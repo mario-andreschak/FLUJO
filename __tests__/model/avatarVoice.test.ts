@@ -12,6 +12,7 @@ jest.mock('@/backend/execution/extensions', () => ({ assertExecutionConversation
 import { canonicalVoiceResult, handleAvatarVoice, handleAuthenticatedAvatarVoice, type TrustedAvatarVoiceContext } from '@/backend/services/avatar/voice';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
 import { PublicError } from '@/vendor/avatar/server/support.mjs';
+import { voiceResponseError } from '@/vendor/avatar/client/voiceLocale';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -46,15 +47,63 @@ const nativeWire = (text = 'Recorded reply.') => [
   { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.001 } }, '[DONE]',
 ].map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join('');
 describe('avatar native voice uses canonical Flujo results', () => {
-  it('refuses a long work report instead of reading its first 600 characters', async () => {
+  it('speaks a long reply piece by piece to its end, without signs, addresses and code', async () => {
+    process.env.FLUJO_AVATAR_POCKET_ORIGIN = 'http://127.0.0.1:43947';
     FlowExecutor.conversationStates.set('conversation', state() as never);
-    jest.mocked(recoverConversationTranscript).mockResolvedValue({ messages: [{ id: 'reply', role: 'assistant', content: 'Long work report. '.repeat(60) }], source: 'snapshot' } as never);
-    const original = global.fetch;
-    global.fetch = jest.fn() as typeof fetch;
+    const sentences = Array.from({ length: 60 }, (_, index) => `Sentence number ${index} of the **report**.`);
+    jest.mocked(recoverConversationTranscript).mockResolvedValue({ messages: [{ id: 'reply', role: 'assistant',
+      content: `# Result\n\n${sentences.join(' ')}\n\n\`\`\`js\nconst secret = 1;\n\`\`\`\n- See [the page](https://example.com/a).` }], source: 'snapshot' } as never);
+    const original = global.fetch, spoken: string[] = [];
+    global.fetch = jest.fn(async (_url, options) => { spoken.push(JSON.parse(String(options?.body)).text); return new Response(new Uint8Array(Buffer.from(recordingPayload().audio, 'base64'))); }) as typeof fetch;
     try {
-      const response = await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en' }), 'local-speech');
-      expect(response.status).toBe(409); expect((await response.json()).code).toBe('conversation_reply_required');
-      expect(global.fetch).not.toHaveBeenCalled();
+      let pieces = 1;
+      for (let piece = 0; piece < pieces; piece++) {
+        const response = await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en', ...(piece ? { piece } : {}) }), 'local-speech');
+        expect(response.status).toBe(200); pieces = Number(response.headers.get('x-speech-pieces'));
+      }
+      expect(pieces).toBeGreaterThan(5);
+      expect(spoken.join(' ').replace(/\s+/g, ' ')).toBe(`Result ${sentences.map(sentence => sentence.replaceAll('**', ' ')).join(' ')} See the page.`.replace(/\s+/g, ' '));
+      expect((await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en', piece: pieces }), 'local-speech')).status).toBe(400);
+    } finally { global.fetch = original; delete process.env.FLUJO_AVATAR_POCKET_ORIGIN; }
+  });
+  it.each([
+    ['a one-line command', 'Run this:\n```npm install```\nThen open the page.', 'Run this: npm install Then open the page.'],
+    ['a block fenced with more signs', 'Before.\n````md\n```js\nsecret()\n```\n````\nAfter.', 'Before. After.'],
+    ['a table and a link with brackets', '| Name | Size |\n|:---|---:|\n| [Foo](https://example.com/Foo_(bar)) | 3 |', 'Name Size Foo 3'],
+  ])('speaks the words around %s', async (_name, content, words) => {
+    process.env.FLUJO_AVATAR_POCKET_ORIGIN = 'http://127.0.0.1:43947';
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    jest.mocked(recoverConversationTranscript).mockResolvedValue({ messages: [{ id: 'reply', role: 'assistant', content }], source: 'snapshot' } as never);
+    const original = global.fetch, spoken: string[] = [];
+    global.fetch = jest.fn(async (_url, options) => { spoken.push(JSON.parse(String(options?.body)).text); return new Response(new Uint8Array(Buffer.from(recordingPayload().audio, 'base64'))); }) as typeof fetch;
+    try {
+      expect((await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en' }), 'local-speech')).status).toBe(200);
+      expect(spoken.join(' ').replace(/\s+/g, ' ').trim()).toBe(words);
+    } finally { global.fetch = original; delete process.env.FLUJO_AVATAR_POCKET_ORIGIN; }
+  });
+  it('tells the browser of a silent recognition service that asking again may help', async () => {
+    const original = global.fetch, timers = jest.spyOn(global, 'setTimeout');
+    global.fetch = jest.fn(() => new Promise<Response>(() => {})) as typeof fetch;
+    try {
+      const pending = handleAvatarVoice(request(recordingPayload()), 'native-input');
+      await waitUntil(() => jest.mocked(global.fetch).mock.calls.length === 1);
+      (timers.mock.calls.find(([, ms]) => ms === 45_000)![0] as () => void)();
+      const answer = await pending;
+      expect(answer.status).toBe(504);
+      expect(await voiceResponseError(answer)).toMatchObject({ temporary: true });
+    } finally { global.fetch = original; timers.mockRestore(); }
+  });
+  it('asks the voice for the same question once, however often the service failed before', async () => {
+    const original = global.fetch, client = crypto.randomUUID(), asked: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    global.fetch = jest.fn(async (_url, options) => {
+      asked.push(JSON.parse(String(options?.body)));
+      return asked.length < 5 ? new Response('down', { status: 502 }) : new Response(nativeWire(), { headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+    try {
+      const ask = () => handleAvatarVoice(request({ message: 'Tell me a story.', avatar: 'moss', locale: 'en' }, client), 'native-turn');
+      for (let failed = 0; failed < 4; failed++) expect((await ask()).status).toBe(502);
+      await (await ask()).text();
+      expect(asked.at(-1)!.messages.filter(({ content }) => content === 'Tell me a story.')).toHaveLength(1);
     } finally { global.fetch = original; }
   });
   it('uses Pocket without an online key, reading and rechecking the saved reply', async () => {
@@ -110,14 +159,43 @@ describe('avatar native voice uses canonical Flujo results', () => {
     expect(await canonicalVoiceResult('conversation', 'reply')).toEqual({ reply: 'A recorded result.', mode: 'flujo', status: 'completed' });
     expect(assertExecutionStateAccess).toHaveBeenCalledWith(FlowExecutor.conversationStates.get('conversation'), 'conversation');
   });
-  it('says of a reply that is too long to speak that it goes on in the chat', async () => {
+  it('gives the voice a long reply whole', async () => {
     const spoken = transcript();
-    spoken.messages.find(({ id }) => id === 'reply')!.content = 'word '.repeat(5_000);
+    spoken.messages.find(({ id }) => id === 'reply')!.content = `${'word '.repeat(5_000)}\u001b[31mend`;
     jest.mocked(recoverConversationTranscript).mockResolvedValue(spoken as never);
     FlowExecutor.conversationStates.set('conversation', state() as never);
-    const { reply } = await canonicalVoiceResult('conversation', 'reply');
-    expect(reply).toHaveLength(8_000);
-    expect(reply).toMatch(/\[This reply goes on in the chat\.\]$/);
+    expect((await canonicalVoiceResult('conversation', 'reply')).reply).toBe(`${'word '.repeat(5_000)}[31mend`);
+  });
+  it('knows at the end of a long talk what was said at its beginning', async () => {
+    const original = global.fetch, client = crypto.randomUUID(), asked: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    global.fetch = jest.fn(async (_url, options) => {
+      asked.push(JSON.parse(String(options?.body)));
+      return new Response(nativeWire(`Answer ${asked.length}.`), { headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+    let time = Date.now(); const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
+    try {
+      for (let turn = 0; turn < 40; turn++) {
+        const response = await handleAvatarVoice(request({ message: turn ? `Question ${turn}` : 'My dog is called Bruno.', avatar: 'moss', locale: 'en' }, client), 'native-turn');
+        const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line)), { turnId, samples } = events.at(-1);
+        expect((await handleAvatarVoice(request({ turnId, playedSamples: samples, complete: true, locale: 'en' }, client), 'native-played')).status).toBe(200);
+        time += 45 * 60_000;
+      }
+      expect(asked.at(-1)!.messages.filter(({ role }) => role !== 'system')).toHaveLength(79);
+      expect(asked.at(-1)!.messages[1]).toEqual({ role: 'user', content: 'My dog is called Bruno.' });
+      expect(asked.at(-1)!.messages[2]).toEqual({ role: 'assistant', content: 'Answer 1.' });
+    } finally { global.fetch = original; clock.mockRestore(); }
+  });
+  it('narrates a result that waited behind a long answer', async () => {
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    const original = global.fetch, client = crypto.randomUUID();
+    global.fetch = jest.fn(async () => new Response(nativeWire(), { headers: { 'Content-Type': 'text/event-stream' } })) as typeof fetch;
+    let time = Date.now(); const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
+    try {
+      const { taskId } = await (await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en' }, client), 'native-result-receipt')).json();
+      time += 20 * 60_000;
+      const narration = await handleAvatarVoice(request({ taskId, avatar: 'moss', locale: 'en' }, client), 'native-result');
+      expect(JSON.parse((await narration.text()).trim().split('\n').at(-1)!).type).toBe('complete');
+    } finally { global.fetch = original; clock.mockRestore(); }
   });
   it('checks conversation authority before lookup and state authority before transcript recovery', async () => {
     const denied = new Error('private denial');

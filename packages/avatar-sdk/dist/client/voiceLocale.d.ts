@@ -6,8 +6,6 @@ declare const es: {
     streamFailed: string;
     unsupportedAudio: string;
     speechUnrecognized: string;
-    recordingTooLong: string;
-    messageTooLong: string;
     providerUnavailable: string;
 };
 export declare function voiceCopy(locale: Locale): {
@@ -17,13 +15,13 @@ export declare function voiceCopy(locale: Locale): {
     streamFailed: string;
     unsupportedAudio: string;
     speechUnrecognized: string;
-    recordingTooLong: string;
-    messageTooLong: string;
     providerUnavailable: string;
 };
 export declare class VoiceLocaleError extends Error {
     readonly key: keyof typeof es;
-    constructor(key: keyof typeof es);
+    readonly temporary: boolean;
+    /** Asking again in a moment may help. */
+    constructor(key: keyof typeof es, temporary?: boolean);
 }
 export declare function voiceError(locale: Locale, error: unknown, fallback?: keyof typeof es): string;
 export declare function voiceRequestError(_status: number, _code: unknown): VoiceLocaleError;

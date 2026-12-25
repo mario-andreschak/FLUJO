@@ -115,16 +115,6 @@ export function splitSpeechText(text: string, maximum = 1200): string[] {
   return chunks;
 }
 
-export function boundedVoiceHistory<T extends { role: 'user' | 'assistant'; content: string }>(history: T[]): T[] {
-  const result:T[]=[]; let characters=0;
-  for(let index=history.length-1; index>=0 && result.length<10; index--) {
-    const item=history[index]; if(!item.content.trim()) continue;
-    const content=item.content.slice(-4000);
-    if(characters+content.length>8000) break;
-    result.unshift({...item,content}); characters+=content.length;
-  }
-  return result;
-}
 export function base64Bytes(bytes: Uint8Array): string {
   let binary = ''; for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(binary);
