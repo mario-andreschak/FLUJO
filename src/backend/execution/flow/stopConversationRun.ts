@@ -2,7 +2,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import type { SharedState } from '@/backend/execution/flow/types';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
-import { listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
+import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -138,11 +138,8 @@ export async function stopConversationRun(
   // blocked inside canUseTool. Reject every pending call so the adapter
   // unblocks; the run loop then observes isCancelled and terminates itself
   // (emitting its own run:done), so no state finalization is needed here.
-  const hadLiveApprovals = listPendingToolCalls(conversationId).length > 0;
-  if (hadLiveApprovals) {
-    log.info(`Rejecting live in-request tool approvals on cancel`, { requestId, conversationId });
-    clearPendingApprovals(conversationId);
-  }
+  const isWorking = isConversationExecutionLocked(conversationId);
+  const endsItself = clearPendingApprovals(conversationId) && isWorking;
 
   // 3b. Parked runs (pause/resume tool approval, debug pause) have NO live
   // loop that could ever observe the flag — without finalizing here the
@@ -151,10 +148,7 @@ export async function stopConversationRun(
   // loop's own cancellation outcome (status 'error' + cancelled message).
   // The same holds for a conversation that still says 'running' while no run
   // of this process works on it: its run ended without saying so (#1802).
-  const runEndedSilently = sharedState.status === 'running' && !isConversationExecutionLocked(conversationId);
-  const wasParked =
-    !hadLiveApprovals &&
-    (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
+  const wasParked = !endsItself && isUnderWay(sharedState) && !(sharedState.status === 'running' && isWorking);
   if (wasParked) {
     log.info(`Finalizing parked conversation on cancel`, { requestId, conversationId, parkedStatus: sharedState.status });
     await endStandingRun(sharedState, askingHelpers);

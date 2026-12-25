@@ -47,8 +47,16 @@ describe('toolApprovalRegistry', () => {
     const decision = new Promise<ToolDecision>(resolve =>
       registerPendingApproval('conv-C', mkCall('x'), resolve)
     );
-    clearPendingApprovals('conv-C');
+    expect(clearPendingApprovals('conv-C')).toBe(true);
     await expect(decision).resolves.toEqual({ approved: false });
     expect(listPendingToolCalls('conv-C')).toEqual([]);
+  });
+
+  it('clearPendingApprovals says that no run of the chat waited when only work beside it asked', () => {
+    const answered = jest.fn();
+    registerPendingApproval('conv-D', mkCall('of-a-team'), answered, { background: true });
+    expect(clearPendingApprovals('conv-D')).toBe(false);
+    expect(answered).toHaveBeenCalledWith({ approved: false });
+    expect(clearPendingApprovals('conv-D')).toBe(false);
   });
 });

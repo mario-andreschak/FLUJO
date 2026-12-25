@@ -11,6 +11,8 @@ interface PendingApproval {
   /** Opaque id the approval inbox lists for this one call (#1284); it stops working once the call is answered. */
   receipt: string;
   createdAt: number;
+  /** Work beside the chat asks, such as a team: no run of the chat waits for the answer. */
+  background: boolean;
 }
 
 /** A live wait as the approval inbox lists it: ids, tool name and times, never arguments. */
@@ -32,6 +34,7 @@ export function registerPendingApproval(
   conversationId: string,
   toolCall: HeldToolCall,
   resolve: (decision: ToolDecision) => void,
+  { background = false }: Partial<Pick<PendingApproval, 'background'>> = {},
 ): string {
   const key = workspaceCacheKey(conversationId);
   let perConv = registry.get(key);
@@ -40,7 +43,7 @@ export function registerPendingApproval(
     registry.set(key, perConv);
   }
   const receipt = `apr_${randomUUID()}`;
-  perConv.set(toolCall.id, { conversationId, toolCall, resolve, receipt, createdAt: Date.now() });
+  perConv.set(toolCall.id, { conversationId, toolCall, resolve, receipt, createdAt: Date.now(), background });
   return receipt;
 }
 
@@ -106,12 +109,13 @@ export function findLiveApproval(receipt: string): LiveApprovalListing | undefin
   return listLiveApprovals().find((listed) => listed.receipt === receipt);
 }
 
-/** Reject and clear all pending approvals for a conversation (e.g. on cancel). */
-export function clearPendingApprovals(conversationId: string): void {
+/** Reject and clear all pending approvals of a stopped conversation. Returns whether its own run waited for one. */
+export function clearPendingApprovals(conversationId: string): boolean {
   const key = workspaceCacheKey(conversationId);
-  const perConv = registry.get(key);
-  if (!perConv) return;
-  for (const pending of perConv.values()) pending.resolve({ approved: false });
+  const pending = [...registry.get(key)?.values() ?? []];
+  if (pending.length === 0) return false;
   registry.delete(key);
+  for (const { resolve } of pending) resolve({ approved: false });
   tellConversationIndex({ type: 'approval:answered', conversationId });
+  return pending.some(({ background }) => !background);
 }
