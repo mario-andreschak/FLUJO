@@ -113,7 +113,13 @@ test('an open security alert makes the run red but not main: the verification jo
   const verify = [mainCheck({ sha: HEAD })];
   const [alerts] = red(ALERTS_JOB);
   const alone = fullCheck({ conclusion: 'failure', jobs: [...green(), alerts] });
-  assert.equal((await github({ verify, full: [alone] }).prove()).state, 'proven');
+  const proof = await github({ verify, full: [alone] }).prove();
+  assert.equal(proof.state, 'proven');
+  assert.match(proof.message, /Its look at the security alerts did not pass: run npm run check:security-response before this release goes out\.$/);
+  const said = async (look) => (await github({ verify, full: [fullCheck({ jobs: [...green(), ...look] })] }).prove()).message;
+  assert.match(await said([{ name: ALERTS_JOB, status: 'in_progress', conclusion: null }]), /security alerts has not finished yet/);
+  for (const conclusion of ['success', 'skipped']) assert.doesNotMatch(await said([{ name: ALERTS_JOB, status: 'completed', conclusion }]), /alerts/);
+  assert.doesNotMatch(await said([]), /alerts/);
   const ending = fullCheck({ status: 'in_progress', conclusion: null, jobs: [...green(), { name: 'Continue a release', status: 'queued', conclusion: null }] });
   assert.equal((await github({ verify, full: [ending] }).prove()).state, 'proven');
   const early = github({ verify, full: [fullCheck({ status: 'in_progress', conclusion: null, jobs: [alerts, ...running()] })] });

@@ -18,7 +18,7 @@ async function fixture(t) {
 }
 const environment = (root, mode) => ({ ...safeEnv, FLUJO_DATA_DIR: root,
   FLUJO_ACCEPTANCE_MIGRATION_ROOT: root, FLUJO_ACCEPTANCE_MIGRATION_FAULT: mode });
-const run = (code, env) => spawnSync(process.execPath, ['--require', preload, '-e', code], { env, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+const run = (code, env, ...args) => spawnSync(process.execPath, ['--require', preload, '-e', code, ...args], { env, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
 
 test('fault equipment refuses a mismatched root and an unknown mode', async t => {
   const root = await fixture(t);
@@ -45,7 +45,7 @@ test('fault equipment leaves a rename outside its exact root working', async t =
 test('snapshot equipment observes a real partial write before ENOSPC', async t => {
   const root = await fixture(t), file = path.join(root, 'workspaces/.worker-restore-fixture/userdata/proof.txt');
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const result = run(`(async()=>{const h=await require('node:fs').promises.open(${JSON.stringify(file)},'wx');try{const b=Buffer.alloc(8192,42);const first=await h.write(b,0,b.length);if(first.bytesWritten!==4096)throw Error('bad partial');try{await h.write(b,4096,4096);process.exitCode=2}catch(e){process.exitCode=e.code==='ENOSPC'?0:3}}finally{await h.close()}})().catch(()=>process.exitCode=4)`, environment(root, 'enospc-snapshot'));
+  const result = run(`(async()=>{const h=await require('node:fs').promises.open(process.argv[1],'wx');try{const b=Buffer.alloc(8192,42);const first=await h.write(b,0,b.length);if(first.bytesWritten!==4096)throw Error('bad partial');try{await h.write(b,4096,4096);process.exitCode=2}catch(e){process.exitCode=e.code==='ENOSPC'?0:3}}finally{await h.close()}})().catch(()=>process.exitCode=4)`, environment(root, 'enospc-snapshot'), file);
   assert.equal(result.status, 0); assert.equal((await fs.readFile(file)).length, 4096);
 });
 

@@ -1,7 +1,10 @@
 import { isHigherThan, markedParts, searchAt, writeFound, writeInto } from '@/frontend/chat/box/writing';
 import { freeName } from '@/frontend/chat/store/mentions';
 
-const at = (text: string) => ({ text: text.replace('|', ''), cursor: text.indexOf('|') });
+const at = (withCursor: string) => {
+  const [before, after] = withCursor.split('|');
+  return { text: before + after, cursor: before.length };
+};
 const search = (withCursor: string, mentions = {}) => {
   const { text, cursor } = at(withCursor);
   return searchAt(text, cursor, mentions);

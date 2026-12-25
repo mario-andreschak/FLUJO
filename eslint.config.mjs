@@ -116,6 +116,7 @@ export default defineConfig([
       'flujo/disable-needs-reason': 'error',
       'flujo/no-double-cast': 'error',
       'flujo/no-node-vm': 'error',
+      'flujo/no-server-actions': 'error',
       'flujo/no-sync-child-process': 'error',
       'flujo/no-sync-fs': 'error',
       'flujo/no-unbounded-child-wait': 'error',
