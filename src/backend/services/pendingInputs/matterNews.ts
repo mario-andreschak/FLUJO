@@ -1,10 +1,11 @@
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
-import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
+import { chatOfMatter, chatsThatAsk, openMattersOf, type AppNames } from './openMatters';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
@@ -29,6 +30,7 @@ interface MatterNews {
   listeners: Set<(word: MatterWord) => void>;
   /** One reading after the other, so that an older one never replaces a newer one. */
   turn: Promise<unknown>;
+  loading?: Promise<void>;
   loaded: boolean;
   /** Chats, and linked machines, that changed since they were looked at. */
   changed: Set<string>;
@@ -93,10 +95,13 @@ function take(news: MatterNews, chat: string, { matters: read, onlyHere }: Await
   if (news.loaded) for (const listener of [...news.listeners]) listener({ from, version: news.version, opened, closed });
 }
 
+/** Looks at each chat in a turn of its own: who wants to know about one chat never waits for all of them. */
 async function readAll(news: MatterNews): Promise<void> {
-  for (const chat of [...await chatsThatAsk(), ...await machinesThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
-  await lookAtChanged(news);
-  news.loaded = true;
+  const appNames = await shownAppNames();
+  for (const chat of new Set([...await chatsThatAsk(), ...await machinesThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)])) {
+    await inTurn(news, () => lookAt(news, chat, appNames));
+  }
+  await inTurn(news, () => lookAtChanged(news));
 }
 
 function noteAskedHere({ askedHere, changed }: MatterNews, chat: string, standsFor: readonly string[] = []): void {
@@ -119,34 +124,36 @@ async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Prom
   });
 }
 
-async function lookAtChanged(news: MatterNews): Promise<void> {
-  for (const chat of news.changed) {
-    news.changed.delete(chat);
-    try {
-      if (isMachineId(chat)) {
-        take(news, chat, { matters: await lookAtMachine(news, chat), onlyHere: false });
-      } else {
-        const open = await openMattersOf(chat);
-        noteAskedHere(news, chat, open.standsFor);
-        take(news, chat, open);
-      }
-    } catch (error) {
-      news.changed.add(chat);
-      throw error;
+async function lookAt(news: MatterNews, chat: string, appNames: AppNames): Promise<void> {
+  news.changed.delete(chat);
+  try {
+    if (isMachineId(chat)) {
+      take(news, chat, { matters: await lookAtMachine(news, chat), onlyHere: false });
+    } else {
+      const open = await openMattersOf(chat, appNames);
+      noteAskedHere(news, chat, open.standsFor);
+      take(news, chat, open);
     }
+  } catch (error) {
+    news.changed.add(chat);
+    throw error;
   }
+}
+
+async function lookAtChanged(news: MatterNews): Promise<void> {
+  if (!news.changed.size) return;
+  const appNames = await shownAppNames();
+  for (const chat of news.changed) await lookAt(news, chat, appNames);
 }
 
 /** Starts to follow the open matters. Until then nobody needs their numbers. */
 async function openNews(): Promise<MatterNews> {
   const news = currentNews();
-  if (news.loaded) {
-    if (news.changed.size) await inTurn(news, () => lookAtChanged(news));
-    return news;
+  if (!news.loaded) {
+    news.loading ??= readAll(news).then(() => { news.loaded = true; }).finally(() => { news.loading = undefined; });
+    await news.loading;
   }
-  await inTurn(news, async () => {
-    if (!news.loaded) await readAll(news);
-  });
+  if (news.changed.size) await inTurn(news, () => lookAtChanged(news));
   return news;
 }
 
@@ -155,8 +162,8 @@ const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: 
 
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
 export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnswer> {
-  const news = await openNews();
-  await inTurn(news, () => readAll(news));
+  const news = currentNews();
+  await (news.loaded ? readAll(news) : openNews());
   const isSeen = seenBy(news, viewer);
   return {
     version: news.version,
