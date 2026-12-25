@@ -3,25 +3,65 @@
 import { bringResult } from '@/backend/execution/flow/bringResult';
 import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { listConversationSummaries, openConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
+import { holdLeftBehindChat, isInterruptedRun, mayGoOn } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { isOwnerAlive, learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { reconcilePersonaLease } from '@/backend/services/enduringAgents/activityRuntime';
+import {
+  cancelPersonaFlowDispatch, findPersonaFlowDispatchByAttribution, PersonaFlowDispatchNotFoundError,
+  type PersonaFlowDispatchIdentity, type PersonaFlowDispatchRecord,
+} from '@/backend/services/enduringAgents/personaDispatcher';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
-import { answerPendingInput, goOn, loadWaitingParents, rootOf } from './answerPendingInput';
+import { answerPendingInput, goOn, goOnWithLeftWork, loadWaitingParents, rootOf, workOfPersona } from './answerPendingInput';
 
 const log = createLogger('backend/services/pendingInputs/goOnAfterRestart');
+
+/** The work of an agent with memory, or undefined when it is over. */
+async function openWork(work: PersonaFlowDispatchIdentity): Promise<PersonaFlowDispatchRecord | undefined> {
+  try {
+    const dispatch = await findPersonaFlowDispatchByAttribution(work);
+    return dispatch.completedAt === undefined ? dispatch : undefined;
+  } catch (error) {
+    if (error instanceof PersonaFlowDispatchNotFoundError) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * A chat says that an agent with memory works in it, and it does not. Its work goes on through its dispatcher. Where that
+ * is over or may not go on, the chat says that it stopped. A helper goes on with the chat that waits for it.
+ */
+async function goOnWithPersona(state: SharedState): Promise<void> {
+  const goesOn = await mayGoOn(state);
+  if (!state.parentRunId) {
+    const work = workOfPersona(state);
+    if (await openWork(work)) {
+      if (!isInterruptedRun(state)) return;
+      await reconcilePersonaLease(work.personaId);
+    }
+    if (await openWork(work)) {
+      if (goesOn) return goOnWithLeftWork(state);
+      await cancelPersonaFlowDispatch(work, { waitForCompletion: true });
+    }
+  } else if (goesOn) return;
+  await holdLeftBehindChat(state.conversationId!);
+}
 
 async function goOnWith(conversationId: string): Promise<void> {
   const state = await loadConversationState(conversationId);
   if (!state || hasRunHere(conversationId)) return;
-  if (isInterruptedRun(state) && !isAnsweredByPersona(state)) return;
-  for (const input of state.pendingInputs ?? []) {
-    if (input.kind === 'pause' && input.resumesAt <= Date.now()) await answerPendingInput(conversationId, input.id, { kind: 'pause' });
-  }
-  await goOn(rootOf(state, await loadWaitingParents(state)));
+  const isLeft = isInterruptedRun(state);
+  const isPersona = isAnsweredByPersona(state);
+  if (isLeft && (!isPersona || await isOwnerAlive(state.recovery!))) return;
+  const over = (state.pendingInputs ?? []).filter((input) => input.kind === 'pause' && input.resumesAt <= Date.now());
+  for (const { id } of over) await answerPendingInput(conversationId, id, { kind: 'pause' });
+  if (over.length > 0) return;
+  if (isPersona && (isLeft || state.status === 'running')) return goOnWithPersona(state);
+  goOn(rootOf(state, await loadWaitingParents(state)));
   await bringResult(conversationId);
 }
 
@@ -31,8 +71,8 @@ async function goOnWith(conversationId: string): Promise<void> {
  * agent that waits for it. Then the messages go out that no agent has taken yet. `full`: also what FLUJO began in its last moments and has not in its saved list.
  */
 export async function goOnAfterRestart({ full }: { full: boolean }): Promise<void> {
-  if (await isEncryptionLocked()) return;
   await learnRunOwner();
+  if (await isEncryptionLocked()) return;
   if (full) await listConversationSummaries();
   const chats = await openConversationIndex();
   const left = [...chats.ids()].flatMap((id) => {

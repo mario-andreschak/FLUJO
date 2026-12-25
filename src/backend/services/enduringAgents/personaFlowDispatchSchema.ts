@@ -54,14 +54,14 @@ function isPlainJsonValue(value: unknown, seen = new Set<object>()): value is Js
     }
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return false;
-    return Object.values(value).every((item) => isPlainJsonValue(item, seen));
+    return Object.values(value).every((item) => item === undefined || isPlainJsonValue(item, seen));
   } finally {
     seen.delete(value);
   }
 }
 
 const JsonValueSchema = z.unknown().refine(isPlainJsonValue, {
-  message: 'Value must be plain JSON without cycles, undefined values, or non-finite numbers.',
+  message: 'Value must be plain JSON without cycles, undefined list items, or non-finite numbers.',
 });
 
 const McpSkillSelectionSchema = z.object({

@@ -10,13 +10,15 @@ import { StorageKey, type Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
+import { saveBetweenRuns } from './conversationChange';
 import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
+import { lendExecutionAuthority } from './executionAuthority';
 import { loadConversationState } from './loadConversationState';
 import { pushStepNotice, tellPerson } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
-import { commitRecoveryTransition } from './recoveryCheckpoint';
+import { commitRecoveryTransition, setRecoveryTransition } from './recoveryCheckpoint';
 import { isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
@@ -50,6 +52,16 @@ export async function takeOverInterruptedRun(storageKey: StorageKey, state: Shar
   return takeOver(storageKey, state);
 }
 
+/**
+ * What the chat knows of the work of an agent with memory whose FLUJO is gone. `new`: it had not begun, so nothing has
+ * happened. `open`: the chat goes on from there, and asks the person where nobody knows what has happened.
+ */
+export async function workLeftInChat({ id, conversationId }: { id: string; conversationId?: string }): Promise<'new' | 'open' | undefined> {
+  const { personaAttribution, recovery, status } = conversationId ? await loadConversationFileMetadata<SharedState>(conversationId) ?? {} : {};
+  if (personaAttribution?.activityId !== id || !recovery) return 'new';
+  return isUnderWay(status) && recovery.ownerId && !await isOwnerAlive(recovery) ? 'open' : undefined;
+}
+
 async function takeOver(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
   const id = state.conversationId;
   if (!id || !isInterruptedRun(state)) return state;
@@ -57,6 +69,7 @@ async function takeOver(storageKey: StorageKey, state: SharedState): Promise<Sha
     const saved = (await loadConversationFileMetadata<SharedState>(id))?.recovery;
     if (saved && saved.ownerId !== recoveryOwnerId() && await isOwnerAlive(saved)) return undefined;
     const current = !saved || saved.ownerId === state.recovery!.ownerId ? state : await loadConversationFile(id, state);
+    lendExecutionAuthority(current, state.executionAuthority);
     if (isInterruptedRun(current)) await settle(storageKey, current);
     return current;
   });
@@ -72,34 +85,47 @@ async function goesOnAfterRestart(): Promise<boolean> {
 }
 
 /** A helper goes on with the chat that waits for it. */
-async function mayGoOn(state: SharedState): Promise<boolean> {
+export async function mayGoOn(state: SharedState): Promise<boolean> {
   if (!await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
   return Boolean(state.recovery?.owner) && !isLedElsewhere(state) && isExpected(state);
 }
 
+type SavedChat = Omit<SharedState, 'messages'>;
+
+async function waitsFor({ helperCalls = {}, subflowInvocations = {}, launchedTaskIds = [] }: SavedChat, helperId: string): Promise<boolean> {
+  return Object.values(helperCalls).includes(helperId)
+    || Object.values(subflowInvocations).some(({ lanes }) =>
+      lanes.some((lane) => lane.conversationId === helperId && (lane.status === 'running' || lane.status === 'waiting')))
+    || isHelperAtWork(launchedTaskIds, helperId);
+}
+
 async function isExpected({ conversationId, parentRunId }: SharedState): Promise<boolean> {
   if (!parentRunId) return true;
   const parent = await loadConversationFileMetadata<SharedState>(parentRunId);
-  if (!parent) return false;
-  const { helperCalls = {}, subflowInvocations = {}, launchedTaskIds = [], status } = parent;
-  return Object.values(helperCalls).includes(conversationId!)
-    || Object.values(subflowInvocations).some(({ lanes }) =>
-      lanes.some((lane) => lane.conversationId === conversationId && (lane.status === 'running' || lane.status === 'waiting')))
-    || (isUnderWay(status) && await isHelperAtWork(launchedTaskIds, conversationId!));
+  return parent !== undefined && isUnderWay(parent.status) && waitsFor(parent, conversationId!);
+}
+
+/** The chat it helped knows nothing of it and asks another helper. */
+async function isForgotten({ conversationId, parentRunId, resultFor }: SharedState): Promise<boolean> {
+  const parent = parentRunId && !resultFor ? await loadConversationFileMetadata<SharedState>(parentRunId) : undefined;
+  return parent !== undefined && !await waitsFor(parent, conversationId!);
 }
 
 const isUnderWay = (status: SharedState['status']): boolean => status === 'running' || status === 'awaiting_tool_approval';
 
 async function settle(storageKey: StorageKey, state: SharedState): Promise<void> {
+  const { owner } = state.recovery!;
   await recoverMessagesFromLog(state);
+  // The log can name a FLUJO that was killed while it took the run over.
+  state.recovery!.owner ??= owner;
   if (endAsLogged(state)) {
     await persistConversationState(storageKey, state);
     return;
   }
   const waited = state.status === 'awaiting_tool_approval' || isWaitingForPerson(state);
   if (!await mayGoOn(state) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length) {
-    await holdForPerson(storageKey, state);
+    await commitRecoveryTransition(storageKey, state, ...await endInterrupted(state));
     return;
   }
   keepForGoingOn(state);
@@ -168,6 +194,7 @@ async function bringHelpersAlong(state: SharedState): Promise<void> {
   ];
   for (const { id, toolCallId, lane } of helpers) {
     const saved = await loadConversationFile<SharedState | undefined>(id, undefined);
+    if (saved) lendExecutionAuthority(saved, state.executionAuthority);
     const helper = saved && await takeOver(`conversations/${id}` as StorageKey, saved);
     if (!helper) continue;
     if (lane) lane.status = 'waiting';
@@ -184,21 +211,27 @@ function openCalls(state: SharedState): OpenAI.ChatCompletionMessageFunctionTool
   return toolCalls(state).filter((call) => !answered.has(call.id));
 }
 
-/** The run does not go on by itself. The person sees where it stopped and decides. */
-async function holdForPerson(storageKey: StorageKey, state: SharedState): Promise<void> {
+/** The run does not go on by itself. The person sees where it stopped and decides, unless it is the run of a forgotten helper. */
+async function endInterrupted(state: SharedState): Promise<[RecoveryClassification, Parameters<typeof setRecoveryTransition>[2]?]> {
   state.status = 'error';
-  state.isCancelled = false;
-  state.lastResponse = {
-    success: false,
-    error: 'Execution was interrupted before it reached a terminal boundary.',
-  };
-  await commitRecoveryTransition(storageKey, state, 'interrupted' satisfies RecoveryClassification, {
-    failure: {
-      category: 'unclean_process_interruption',
-      message: 'The process that owned this run is no longer active.',
-      retryable: false,
-    },
+  state.isCancelled = await isForgotten(state);
+  state.lastResponse = { success: false, error: 'Execution was interrupted before it reached a terminal boundary.' };
+  if (state.isCancelled) return ['cancelled'];
+  return ['interrupted', {
+    failure: { category: 'unclean_process_interruption', message: 'The process that owned this run is no longer active.', retryable: false },
     manualActionRequired: true,
+  }];
+}
+
+/** An agent with memory no longer works in this chat. */
+export async function holdLeftBehindChat(conversationId: string): Promise<void> {
+  await saveBetweenRuns(conversationId, async (chat) => {
+    if (chat.status !== 'running' && !isInterruptedRun(chat)) return false;
+    await recoverMessagesFromLog(chat);
+    chat.pendingInputs = undefined;
+    chat.pendingToolCalls = undefined;
+    setRecoveryTransition(chat, ...await endInterrupted(chat));
+    return true;
   });
 }
 

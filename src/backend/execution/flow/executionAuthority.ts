@@ -59,6 +59,11 @@ export function subflowExecutionAuthority(authority?: FlowExecutionAuthority): F
   return frozen;
 }
 
+/** The state works under this authority from now on. It is never saved with it. */
+export function lendExecutionAuthority(state: FlowDurableMutationContext, authority: FlowExecutionAuthority | undefined): void {
+  if (authority) Object.defineProperty(state, 'executionAuthority', { value: authority, enumerable: false, configurable: true, writable: true });
+}
+
 export function isFlowExecutionAuthorityError(
   error: unknown,
 ): error is FlowExecutionAuthorityError {

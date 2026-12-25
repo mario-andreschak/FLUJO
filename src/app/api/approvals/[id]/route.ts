@@ -373,7 +373,6 @@ async function POST_handler(
         conversationId: entry.conversationId,
         reason: 'approval',
         flowInputPatch: {
-          messages: state.messages,
           requireApproval: requireApprovalOf(state.requireApproval),
           debug: state.debugMode ?? false,
           continueDebug: false,

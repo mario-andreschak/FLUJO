@@ -1059,6 +1059,25 @@ it('goes on from every write after which FLUJO can be killed', async () => {
   expect(requests.filter(({ messages }) => !JSON.stringify(messages).includes('Found a letter.'))).toEqual([]);
 });
 
+it('goes on when FLUJO is killed again right while it takes a chat over', async () => {
+  const id = 'killed-twice';
+  script = { 'Ask main.': [] };
+  thinksAbout = 'Ask main.';
+  globals.__flujoRunOwner = goneProcess(1);
+  void start(id, chatFlow(id, 'Ask main.'));
+  await waitUntil(() => requests.length === 1, { waitingFor: 'the AI to think' });
+  await restart();
+  const { recovery } = (await savedChat(id))!;
+  const last = JSON.parse((await fs.readFile(flujo.conversationLogFile(id), 'utf8')).trimEnd().split('\n').at(-1)!);
+  await fs.appendFile(flujo.conversationLogFile(id), `${JSON.stringify({
+    type: 'recovery:transition', conversationId: id, seq: last.seq + 1, timestamp: Date.now(), recovery: { ...recovery, owner: undefined, ownerId: 'killed-too', updatedAt: Date.now() },
+  })}\n`);
+  thinksAbout = undefined;
+  globals.__flujoRunOwner = goneProcess(3);
+  await flujo.goOnAfterRestart({ full: true });
+  expect((await finished(id)).lastResponse).toBe('Ask main. is done');
+});
+
 describe('an AI that takes no more work', () => {
   const HOUR = 60 * 60_000;
   const emptyPlan = { status: 429, message: 'You have reached your usage limit.', retryAfter: 3 * 60 * 60 };

@@ -224,7 +224,6 @@ export async function continueWaitingParent(
         conversationId: rootId,
         reason: 'approval',
         flowInputPatch: {
-          messages: parent.messages,
           requireApproval: requireApprovalOf(parent.requireApproval),
           debug: parent.debugMode ?? false,
           continueDebug: false,
@@ -350,7 +349,6 @@ export async function continueHumanTask(
         conversationId,
         reason: 'approval',
         flowInputPatch: {
-          messages: state.messages,
           requireApproval: requireApprovalOf(state.requireApproval),
           debug: state.debugMode ?? false,
           continueDebug: false,

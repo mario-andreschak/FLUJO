@@ -172,6 +172,110 @@ describe.each(['queue', 'related_only'] as const)('a message that waits for him 
   });
 });
 
+describe('the plan of his AI is used up', () => {
+  const { now } = Date;
+  const threeHoursLater = () => { Date.now = () => now() + 3 * 60 * 60_000 + 60_000; };
+  const look = () => flujo.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>('backend/services/pendingInputs/goOnAfterRestart')
+    .goOnAfterRestart({ full: false });
+  const answers = async () => (await open()).messages.filter(({ role }) => role === 'assistant').map(({ content }) => content);
+  let tests = 0;
+  beforeEach(async () => {
+    chat = `plan-empty-${tests += 1}`;
+    setup = setups.queue;
+    flujo.ai.refusesWith = 'You have reached your usage limit. Try again in 3 hours.';
+    await send('first');
+    await waitUntil(async () => (await open()).row.resumesAt !== undefined, { waitingFor: 'the chat to stand still' });
+    await waitUntil(async () => (await dispatcher().listPersonaFlowDispatches(setup.answerer.id))
+      .some(({ state, flowInput }) => state === 'waiting' && flowInput?.conversationId === chat), { waitingFor: 'Jim to put the work aside' });
+  });
+  afterEach(() => { Date.now = now; });
+
+  it.each(['running', 'restarted'])('he goes on by himself when it is full again (%s)', async kind => {
+    if (kind === 'restarted') await flujo.restart();
+    await look();
+    expect(await answers()).toEqual([]);
+    threeHoursLater();
+    await look();
+    await waitUntil(async () => (await answers()).join() === 'Done.', { waitingFor: 'the answer of Jim' });
+    await flujo.rest();
+    expect(await said()).toEqual(['first']);
+    expect((await open()).row).not.toHaveProperty('resumesAt');
+  });
+
+  it('he does not when the person pressed Stop', async () => {
+    await flujo.api().stopChat(chat, { messages: ['first'] });
+    threeHoursLater();
+    await look();
+    await flujo.rest();
+    expect(await answers()).toEqual([]);
+    expect((await open()).row).not.toHaveProperty('resumesAt');
+  });
+
+  it('another agent goes on when the person chooses one', async () => {
+    await choose(realSetup);
+    await waitUntil(async () => (await answers()).join() === 'Done.', { waitingFor: 'the other answer' });
+    await flujo.rest();
+    expect(await answeredBy()).toEqual(['agent']);
+  });
+});
+
+it('he works on after the computer slept', async () => {
+  chat = 'slept';
+  setup = setups.queue;
+  flujo.ai.thinks = true;
+  await send('first');
+  await isThinkingAbout('first for Jim');
+  const { now } = Date;
+  Date.now = () => now() + 8 * 60 * 60_000;
+  try {
+    expect((await fetch(`/v1/personas/${setup.answerer.id}`)).status).toBe(200);
+    flujo.ai.finishAll();
+    await waitUntil(async () => (await open()).run === undefined, { waitingFor: 'Jim to end his work' });
+    expect((await open()).messages.map(({ content }) => content)).toEqual(['first for Jim', 'Done.']);
+  } finally {
+    Date.now = now;
+  }
+});
+
+describe('FLUJO is killed while he works', () => {
+  let tests = 0;
+  const saveSetting = (goOnAfterRestart: boolean) =>
+    flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveItem('speech_settings' as StorageKey, { goOnAfterRestart });
+  const isRestarted = async () => (await open()).messages.some(({ flujoNotice }) => flujoNotice === 'restarted');
+  const talk = async () => (await open()).messages.filter(({ flujoNotice }) => !flujoNotice).map(({ content }) => content);
+
+  beforeEach(async () => {
+    chat = `killed-${tests += 1}`;
+    setup = setups.queue;
+    flujo.ai.thinks = true;
+    await send('first');
+    await isThinkingAbout('first for Jim');
+  });
+
+  it('he goes on with what he had begun, and then with what waited for him', async () => {
+    await send('later');
+    await flujo.restart();
+    await flujo.ai.goOn('first for Jim', 'Begun again.');
+    flujo.ai.finishAll();
+    await waitUntil(async () => (await talk()).length === 4, { waitingFor: 'Jim to end his work' });
+    expect(await talk()).toEqual(['first for Jim', 'Begun again.', 'later for Jim', 'Done.']);
+    expect(await isRestarted()).toBe(true);
+  });
+
+  it('he does nothing more when the person does not want that, and takes the next message', async () => {
+    await saveSetting(false);
+    await flujo.restart();
+    await waitUntil(async () => (await open()).run === undefined, { waitingFor: 'the chat to say that the work stopped' });
+    expect((await open()).row.status).toBe('error');
+    expect(flujo.ai.isThinkingAbout('first for Jim')).toBe(false);
+    await send('second', { when: 'now' });
+    await flujo.ai.goOn('second for Jim');
+    await waitUntil(async () => (await open()).run === undefined, { waitingFor: 'Jim to end his work' });
+    expect(await talk()).toEqual(['first for Jim', 'second for Jim', 'Done.']);
+    await saveSetting(true);
+  });
+});
+
 it('Stop ends his work in the chat, and what waits stays', async () => {
   chat = 'stopped';
   setup = setups.queue;

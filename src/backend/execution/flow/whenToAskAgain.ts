@@ -8,6 +8,7 @@ import { busyRetryDelayMs, isPlanUsedUp, planAutomaticRetry, usageLimitResetAt, 
 import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
 import { unansweredOrdinaryCalls } from './stagedHandoff';
 import type { SharedState } from './types';
+import type { Model } from '@/shared/types/model';
 
 /** A run whose AI takes no work for longer than this lets go of its place. */
 const LONGEST_WAIT_OF_A_RUN_MS = 5 * 60_000;
@@ -26,10 +27,13 @@ const waitsHere = (state: SharedState): boolean => !getHarnessExecution() && ![s
 const isLongWait = (state: SharedState, { status, delayMs }: AutomaticRetryPlan): boolean =>
   (status === 429 && delayMs > LONGEST_WAIT_OF_A_RUN_MS) || isOtherAiChosen(state);
 
-/** The model call leaves this wait to its run, which can let go of its place or go on with another AI. */
-export function runTakesOverWait(conversationId: string | undefined, plan: AutomaticRetryPlan): boolean {
+/** A meeting asks its linked machines again itself, and shows meanwhile which one is away. */
+const meetingWaits = (state: SharedState, model: Pick<Model, 'provider'>): boolean => state.meetingParticipant !== undefined && model.provider === 'fleet';
+
+/** The model call leaves this wait to its run, which can let go of its place or go on with another AI, or to its meeting. */
+export function runTakesOverWait(conversationId: string | undefined, model: Pick<Model, 'provider'>, plan: AutomaticRetryPlan): boolean {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  return state !== undefined && waitsHere(state) && isLongWait(state, plan);
+  return state !== undefined && (meetingWaits(state, model) || (waitsHere(state) && isLongWait(state, plan)));
 }
 
 export interface NextTry {

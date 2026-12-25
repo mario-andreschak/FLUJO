@@ -255,7 +255,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   if (flowNotResolved) return flowNotResolved;
 
   await resolveRunFlowRevision(sharedState);
-  if (!resumingPausedLogicalRun && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
+  if (!(resumingPausedLogicalRun && sharedState.answer) && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
   ensureRunStarted();
 
   // --- Bring the append-only conversation log in line with this turn's input ---

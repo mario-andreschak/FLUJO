@@ -1,3 +1,4 @@
+import type { RecoveryRecord } from '@/shared/types/execution/events';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPToolParameterPresets } from '@/shared/types/mcp';
 
@@ -1307,6 +1308,8 @@ export interface PersonaLease {
   personaId: string;
   activityId: string;
   holderId: string;
+  /** The FLUJO that works under this lease. When it is gone, nobody has to wait for the lease to run out. */
+  holder?: Pick<RecoveryRecord, 'ownerId' | 'owner'>;
   status: PersonaLeaseStatus;
   fencingToken: number;
   acquiredAt: number;

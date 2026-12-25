@@ -1794,6 +1794,14 @@ export const PersonaLeaseSchema = z.object({
   personaId: EnduringAgentIdSchema,
   activityId: EnduringAgentIdSchema,
   holderId: EnduringAgentIdSchema,
+  holder: z.object({
+    ownerId: NonEmptyText(256),
+    owner: z.object({
+      pid: z.number().int().positive(),
+      processInstanceId: NonEmptyText(256),
+      processBirthMarkerV2: NonEmptyText(256).optional(),
+    }).strict().optional(),
+  }).strict().optional(),
   status: z.enum(PERSONA_LEASE_STATUSES),
   fencingToken: z.number().int().positive(),
   acquiredAt: TimestampSchema,

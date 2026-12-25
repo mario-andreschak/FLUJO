@@ -6,7 +6,7 @@ import { SharedState } from './types';
 import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
-import { takeOverInterruptedRun } from './interruptedRun';
+import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
 import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
 import { validateContextCheckpoints } from './context/checkpoint';
@@ -123,6 +123,15 @@ function validateSessions(state: SharedState, conversationId: string): void {
   state.responsesSessions = validateResponsesSessions(state.responsesSessions, { workspace: getCurrentWorkspace(), conversationId });
 }
 
+/** A run that began while this chat was read has its own copy, and that is the one that counts. */
+function keepInMemory(conversationId: string, state: SharedState): SharedState {
+  const live = getConversationStates().get(conversationId);
+  if (live) return live;
+  getConversationStates().set(conversationId, state);
+  noteWrite(conversationId, state);
+  return state;
+}
+
 /**
  * The durable half of the load: snapshot -> conversation-log replay ->
  * interrupted-recovery reconciliation -> dangling-tool repair -> cache adoption.
@@ -143,9 +152,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // recovery steps.
         if (!mayRepairSavedState(state)) {
           validateSessions(state, conversationId);
-          getConversationStates().set(conversationId, state);
-          noteWrite(conversationId, state);
-          return state;
+          return isInterruptedRun(state) ? state : keepInMemory(conversationId, state);
         }
         // Per-step durability lives in the append-only log; the snapshot is only
         // written at run boundaries. Fold in anything the snapshot missed.
@@ -178,9 +185,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         } catch (repairError) {
           log.warn('Failed to repair dangling tool calls on load; continuing', { conversationId, repairError });
         }
-        getConversationStates().set(conversationId, state);
-        noteWrite(conversationId, state);
-        return state;
+        return keepInMemory(conversationId, state);
       }
       return undefined;
     });

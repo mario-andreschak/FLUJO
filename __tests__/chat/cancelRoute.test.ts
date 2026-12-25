@@ -23,12 +23,17 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 }));
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: new Map() },
+  FlowExecutor: {
+    conversationStates: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>('@/backend/execution/flow/conversationStateRegistry')
+      .getConversationStates(),
+  },
 }));
 
 const persistMock = jest.fn(async () => {});
+const persistAtRestMock = jest.fn(async () => {});
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({
   persistConversationState: (...a: unknown[]) => persistMock(...(a as [])),
+  persistConversationAtRest: (...a: unknown[]) => persistAtRestMock(...(a as [])),
 }));
 
 jest.mock('@/utils/storage/backend', () => ({
@@ -243,9 +248,15 @@ describe('cancel route', () => {
     expect(body.success).toBe(true);
   });
 
-  it('uses scoped dispatcher cancellation for an attributed conversation', async () => {
+  it.each([
+    ['cancelled', 200, 'error', 1],
+    ['running', 202, 'awaiting_tool_approval', 0],
+  ] as const)('uses scoped dispatcher cancellation for an attributed conversation, and closes the chat when it is %s', async (dispatchState, status, chatStatus, saves) => {
+    persistAtRestMock.mockClear();
     const state = seedState({
-      status: 'paused_debug',
+      status: 'awaiting_tool_approval',
+      pendingToolCalls: [toolCall('call-1')],
+      messages: [{ id: 'm1', role: 'assistant', content: '', tool_calls: [toolCall('call-1')], timestamp: 1 }],
       personaAttribution: {
         personaId: 'persona_test',
         activityId: 'activity_test',
@@ -255,12 +266,12 @@ describe('cancel route', () => {
     cancelPersonaFlowDispatchMock.mockResolvedValue({
       id: 'dispatch_test',
       personaId: 'persona_test',
-      state: 'cancelled',
+      state: dispatchState,
     });
 
     const res = await cancel();
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(status);
     expect(cancelPersonaFlowDispatchMock).toHaveBeenCalledWith({
       personaId: 'persona_test',
       activityId: 'activity_test',
@@ -268,10 +279,12 @@ describe('cancel route', () => {
       conversationId: CONV_ID,
       reason: 'Execution was cancelled by the user.',
     }, { waitForCompletion: true });
-    expect(state.isCancelled).toBeUndefined();
-    expect(state.status).toBe('paused_debug');
+    expect(state.isCancelled).toBe(saves ? true : undefined);
+    expect(state.status).toBe(chatStatus);
+    expect(state.messages.filter(({ role }) => role === 'tool')).toHaveLength(saves);
     expect(persistMock).not.toHaveBeenCalled();
-    expect(emitMock).not.toHaveBeenCalled();
+    expect(persistAtRestMock).toHaveBeenCalledTimes(saves);
+    expect(emitMock.mock.calls).toEqual(saves ? [[CONV_ID, { type: 'run:done', status: 'error' }]] : []);
   });
 
   it('403s a cross-origin (DNS-rebinding) request before touching state (#142/#143 DiD)', async () => {

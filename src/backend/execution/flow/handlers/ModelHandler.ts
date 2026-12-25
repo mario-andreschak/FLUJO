@@ -1356,7 +1356,7 @@ export class ModelHandler {
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left) return left;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
-          const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, plan);
+          const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, model, plan);
           if (!plan || runWaits()) return attemptResult;
 
           retryWaitingSince ??= Date.now();

@@ -256,6 +256,7 @@ async function goOnAsChanged(conversationId: string): Promise<void> {
       const changed = await installAtRest(conversationId, chat, chat.nextSetup, () => {
         helpers = releaseWaitingSubflows(chat, OTHER_GOES_ON, OTHER_GOES_ON);
         chat.isCancelled = false;
+        delete chat.answer;
         chat.status = memory ? 'completed' : 'awaiting_tool_approval';
         chat.pendingInputs = memory ? undefined : [];
         if (memory) setRecoveryTransition(chat, 'completed');

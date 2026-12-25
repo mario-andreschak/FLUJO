@@ -5,6 +5,7 @@ const path = require('node:path');
 const { importTasksPackage } = require('../../helpers/runSources.cjs');
 
 const [aiAddress, ...chats] = process.argv.slice(2);
+const PASSPHRASE = 'only for this test';
 const source = (file) => require(path.join(process.cwd(), 'src', file));
 
 const node = (id, type, properties = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
@@ -23,6 +24,36 @@ const worker = (chat) => agent(`worker-${chat}`, 'You are the worker.', 'fixed',
   node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' }),
 ], [edge('fixed', 'work'), edge('fixed', 'tools', 'mcp'), edge('work', 'helper_step')]);
 
+/** The last chat is answered by an agent with memory that works the same way. */
+const chatWithMemory = chats.at(-1);
+async function agentWithMemory() {
+  const { createRoleVersion, getRoleDefinition, saveRoleDefinition } = source('backend/services/enduringAgents/store');
+  const { buildDefaultRoleBehaviorSlots } = source('backend/services/enduringAgents/roleBehaviorDefaults');
+  const { ROLE_DEFINITION_SCHEMA_VERSION, ROLE_VERSION_SCHEMA_VERSION } = source('shared/types/enduringAgent');
+  const [role, version] = [`role_${chatWithMemory}`, `version_${chatWithMemory}`];
+  if (!await getRoleDefinition(role)) {
+    await saveRoleDefinition({ schemaVersion: ROLE_DEFINITION_SCHEMA_VERSION, id: role, name: role, currentVersionId: version, createdAt: 1, updatedAt: 1 });
+  }
+  await createRoleVersion({
+    schemaVersion: ROLE_VERSION_SCHEMA_VERSION, id: version, roleDefinitionId: role, version: 1, name: role, mission: 'Works.', createdAt: 1,
+    coreFlowTemplate: worker(chatWithMemory), behaviorSlots: buildDefaultRoleBehaviorSlots(role, role),
+    defaults: { autonomyLevel: 'propose_overrides', interruptionPolicy: 'queue', memory: { candidateLimitPerActivity: 3, coreMemoryMaxItems: 32 } },
+  });
+  const { persona } = await source('backend/services/enduringAgents').createPersonaFromRole({ name: 'Jim', roleVersionId: version, idempotencyKey: chatWithMemory });
+  return { kind: 'memory', id: persona.id, name: persona.name };
+}
+
+async function unlock() {
+  const { saveItem, loadItem } = source('utils/storage/backend');
+  const { newKeyring, wrapKeyring } = source('utils/encryption/format');
+  if (chats.length > 0 && !await loadItem('encryption_key', undefined)) {
+    await saveItem('encryption_key', await wrapKeyring(newKeyring(), 'user', PASSPHRASE, 'passphrase'));
+  }
+  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between two looks for what the other process saves first
+  while (!await loadItem('encryption_key', undefined)) await new Promise((resolve) => setTimeout(resolve, 30));
+  await source('utils/encryption/secure').authenticate(PASSPHRASE);
+}
+
 async function firstStart() {
   const { saveItem, loadItem } = source('utils/storage/backend');
   const { flowService } = source('backend/services/flow');
@@ -39,14 +70,20 @@ async function firstStart() {
 (async () => {
   await importTasksPackage();
   source('backend/services/workspace/layoutReadiness').setWorkspaceLayoutPreparation(Promise.resolve());
+  await unlock();
   await firstStart();
+  const withMemory = chatWithMemory && await agentWithMemory();
+  const agents = source('backend/services/enduringAgents');
+  for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
+  await agents.startPersonaFlowDispatcher();
   const { sendMessage } = source('backend/execution/flow/chatMessages');
-  const { loadConversationState } = source('backend/execution/flow/loadConversationState');
+  const { readConversationPage } = source('backend/execution/flow/conversationPage');
   const { flushConversationLog } = source('backend/execution/flow/conversationLog');
   const { shownStatus } = source('backend/execution/flow/pendingInputs');
-  const { isNestedStep, shownMessages } = source('backend/execution/flow/shownMessages');
+  const { isNestedStep } = source('backend/execution/flow/shownMessages');
   const { answerMatter, openMattersOf } = source('backend/services/pendingInputs/openMatters');
   const { goOnAfterRestart } = source('backend/services/pendingInputs/goOnAfterRestart');
+  const { isStoppedConversation } = source('utils/shared/conversationStatus');
   const { conversationNow, openChats } = source('backend/execution/flow/conversationList');
 
   process.on('message', async ({ id, action }) => {
@@ -60,22 +97,24 @@ async function firstStart() {
 
   await goOnAfterRestart({ full: true });
   for (const chat of chats) {
-    const setup = { answerer: { kind: 'agent', id: `worker-${chat}`, name: chat }, apps: [], level: 'never' };
+    const answerer = chat === chatWithMemory ? withMemory : { kind: 'agent', id: `worker-${chat}`, name: chat };
+    const setup = { answerer, apps: [], level: 'never' };
     await sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
   }
   process.send({ started: true });
 
   for (;;) {
     await goOnAfterRestart({ full: false });
-    const list = await openChats();
+    const list = await openChats(true);
     const seen = {};
     for (const id of list.ids()) {
-      const state = await loadConversationState(id);
-      if (!state) continue;
+      const page = await readConversationPage(id);
+      if (!page) continue;
+      const { state, messages } = page;
       seen[id] = {
-        status: shownStatus(state), listed: conversationNow(list.get(id)).status, parent: state.parentRunId, error: state.lastError?.message,
+        status: isStoppedConversation(state) ? 'stopped' : shownStatus(state), listed: conversationNow(list.get(id)).status, parent: state.parentRunId, error: state.lastError?.message,
         matters: (await openMattersOf(id)).matters.map(({ id: matter, kind, actions, options }) => ({ id: matter, kind, actions, options })),
-        messages: shownMessages(state).filter((message) => !isNestedStep(message)).map(({ id: message, role, content, tool_calls: calls, tool_call_id: call, flujoNotice, outOfContext }) => ({
+        messages: messages.filter((message) => !isNestedStep(message)).map(({ id: message, role, content, tool_calls: calls, tool_call_id: call, flujoNotice, outOfContext }) => ({
           id: message, role, content, calls: calls?.map((each) => [each.id, each.function.name, each.function.arguments]), call, flujoNotice, outOfContext,
         })),
       };

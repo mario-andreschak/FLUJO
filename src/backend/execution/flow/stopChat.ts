@@ -8,7 +8,7 @@ import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
-import { stopConversationRun } from './stopConversationRun';
+import { closeCalledOffChat, stopConversationRun } from './stopConversationRun';
 import { clearPendingApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
@@ -88,6 +88,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
       conversationId,
       reason: 'Execution was cancelled by the user.',
     }, { waitForCompletion: true });
+    if (dispatch.state === 'cancelled') await closeCalledOffChat(conversationId);
     return { status: dispatch.state === 'cancelled' ? 200 : 202, body: {
       success: true,
       message: 'Cancellation request processed.',

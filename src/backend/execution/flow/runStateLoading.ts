@@ -12,6 +12,7 @@ import { SharedState } from '@/backend/execution/flow/types';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { ChatWorksElsewhereError } from './chatRequestError';
+import { lendExecutionAuthority } from './executionAuthority';
 import { takeOverInterruptedRun } from './interruptedRun';
 import type { FlowRunInput } from './runFlowContract';
 import { normalizeRecoveredBehaviorRules } from './personaActivityState';
@@ -67,14 +68,7 @@ export async function loadRunState(
           input.personaAttribution?.personaId === loadedState.personaAttribution.personaId
           && Boolean(input.executionAuthority)
         );
-        if (loadedState.personaAttribution && mayRecoverPersonaState) {
-          Object.defineProperty(loadedState, 'executionAuthority', {
-            value: input.executionAuthority,
-            enumerable: false,
-            configurable: true,
-            writable: true,
-          });
-        }
+        if (loadedState.personaAttribution && mayRecoverPersonaState) lendExecutionAuthority(loadedState, input.executionAuthority);
         if (mayRecoverPersonaState) {
           // Per-step durability lives in the append-only log; the snapshot is
           // only written at run boundaries. Fold in anything it missed (e.g. a
@@ -209,12 +203,7 @@ export async function assertLoadedStateMayRun(
     if (loadedState.personaAttribution.personaId !== input.personaAttribution.personaId) {
       throw new Error(`Conversation ${effectiveConvId} belongs to a different Persona.`);
     }
-    Object.defineProperty(loadedState, 'executionAuthority', {
-      value: input.executionAuthority,
-      enumerable: false,
-      configurable: true,
-      writable: true,
-    });
+    lendExecutionAuthority(loadedState, input.executionAuthority);
   }
   if (loadedState?.personaTargetId) {
     if (!input.personaAttribution || !input.executionAuthority) {

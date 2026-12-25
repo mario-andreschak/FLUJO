@@ -72,7 +72,16 @@ it('takes a wait over from the call of the AI when it is long or another AI was 
   const short = { ...plan, delayMs: MINUTE, status: 529 };
   const state = refusedWith({});
   getConversationStates().set('asks', state);
-  expect([runTakesOverWait('asks', plan), runTakesOverWait('asks', short), runTakesOverWait('unknown', plan)]).toEqual([true, false, false]);
+  const ai = { provider: 'openai' as const };
+  expect([runTakesOverWait('asks', ai, plan), runTakesOverWait('asks', ai, short), runTakesOverWait('unknown', ai, plan)]).toEqual([true, false, false]);
   state.nextSetup = { fields: { flowId: 'other' } };
-  expect(runTakesOverWait('asks', short)).toBe(true);
+  expect(runTakesOverWait('asks', ai, short)).toBe(true);
+});
+
+it('leaves a linked machine that is away to the meeting it takes part in, which shows that and asks it again', () => {
+  const plan = { delayMs: MINUTE, retryAt: NOW + MINUTE, reason: 'provider_interruption' as const, status: 502 };
+  getConversationStates().set('seat', refusedWith({}, { meetingParticipant: {} } as Partial<SharedState>));
+  getConversationStates().set('chat', refusedWith({}));
+  const waits = (chat: string, provider: 'fleet' | 'openai') => runTakesOverWait(chat, { provider }, plan);
+  expect([waits('seat', 'fleet'), waits('seat', 'openai'), waits('chat', 'fleet')]).toEqual([true, false, false]);
 });

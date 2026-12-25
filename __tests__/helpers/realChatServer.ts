@@ -236,6 +236,7 @@ export class RealChatServer {
   private server!: Server;
   private port = 0;
   private readonly killed: Server[] = [];
+  private stopTimers = () => {};
   private busy = 0;
   readonly way = new Way(() => this.port);
   private address = '';
@@ -280,6 +281,7 @@ export class RealChatServer {
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(): Promise<void> {
     this.way.breakAll();
+    this.stopTimers();
     await waitUntil(() => this.busy === 0, { waitingFor: 'the requests under way to end' });
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     this.killed.push(this.server);
@@ -311,6 +313,28 @@ export class RealChatServer {
     await fs.rm(this.folder, { recursive: true, force: true, maxRetries: 10 });
   }
 
+  /** Nobody renews the right to work of an agent with memory after its FLUJO was killed. */
+  private keepTimers(): () => void {
+    const timers = new Set<NodeJS.Timeout>();
+    let isKilled = false;
+    this.part<typeof import('@/backend/services/enduringAgents/runtimeClock')>('backend/services/enduringAgents/runtimeClock')
+      ._setPersonaRuntimeClockForTests({
+        now: () => Date.now(),
+        monotonicNow: () => performance.now(),
+        // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the real clock of FLUJO, which only forgets its timers
+        sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+        setTimer: (done, ms) => {
+          const timer = isKilled ? undefined : setTimeout(done, ms);
+          if (timer) timers.add(timer);
+          return { clear: () => clearTimeout(timer), unref: () => { timer?.unref(); } };
+        },
+      });
+    return () => {
+      isKilled = true;
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }
+
   private forget(): void {
     const memory = globalThis as unknown as Memory;
     for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
@@ -323,6 +347,7 @@ export class RealChatServer {
   private async boot(prepare: () => Promise<void> = async () => undefined): Promise<void> {
     this.forget();
     globalThis.__flujoRunOwner = goneProcess(this.killed.length);
+    this.stopTimers = this.keepTimers();
     this.part<typeof import('@/backend/services/workspace/layoutReadiness')>('backend/services/workspace/layoutReadiness')
       .setWorkspaceLayoutPreparation(Promise.resolve());
     await prepare();

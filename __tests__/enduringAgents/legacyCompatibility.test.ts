@@ -102,6 +102,7 @@ jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({
 }));
 
 jest.mock('@/backend/execution/flow/interruptedRun', () => ({
+  ...jest.requireActual<object>('@/backend/execution/flow/interruptedRun'),
   takeOverInterruptedRun: jest.fn(async (_key: string, state: unknown) => state),
 }));
 

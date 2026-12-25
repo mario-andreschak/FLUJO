@@ -35,6 +35,9 @@ const plans: Record<string, (chat: string) => Call[][]> = {
   helper: (chat) => [[reads(`${chat}/c`)], [sends(`${chat}/6`)], [sends(`${chat}/7`), reads(`${chat}/d`)]],
 };
 
+/** An agent with memory asks once more after its work, whether there is something to remember. */
+const isAskedToRemember = ({ tools = [] }: Asked) => !tools.some((tool) => tool.function.name.includes('read_it'));
+
 /** The AI looks at its talk: what has a result is done, the person's word counts, and everything else is asked for again. */
 function nextOf(messages: Wire[]): Call[] | string {
   const told = JSON.stringify(messages);
@@ -53,7 +56,7 @@ function nextOf(messages: Wire[]): Call[] | string {
 let turn = 0;
 interface Asked { stream?: boolean; messages: Wire[]; tools?: Array<{ function: { name: string } }> }
 async function answerAsAi(response: ServerResponse, body: Asked): Promise<void> {
-  const next = nextOf(body.messages);
+  const next = isAskedToRemember(body) ? 'Nothing to remember.' : nextOf(body.messages);
   const offered = (name: string) => body.tools!.find((tool) => tool.function.name.includes(name))!.function.name;
   turn += 1;
   const calls = typeof next === 'string' ? undefined : next.map(({ name, key, task }, index) => ({
@@ -178,8 +181,8 @@ class Round {
 
   private look(flujo: Flujo): void {
     if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
-    for (const [chat, { messages, status, parent }] of Object.entries(flujo.seen)) {
-      if (status === 'error' && !parent) this.fail(`${chat} ended with an error`, flujo);
+    for (const [chat, { messages, status }] of Object.entries(flujo.seen)) {
+      if (status === 'error') this.fail(`${chat} ended with an error`, flujo);
       const now = new Map(messages.map((message) => [message.id, message]));
       const lost = [...this.known.get(chat)?.values() ?? []].filter(({ id }) => !now.has(id));
       if (lost.length > 0) this.fail(`${chat} lost ${JSON.stringify(lost)}`, flujo);
@@ -217,6 +220,7 @@ class Round {
       const keys = sent.filter((key) => key.startsWith(`${chat}/`)).map((key) => key.split('/')[1]).sort();
       if (keys.join() !== '1,2,3,4,5,6,7,8,9') this.fail(`${chat} sent ${keys}`, flujo);
       expect(listed).toBe('completed');
+      expect(messages.filter(({ role, flujoNotice }) => role === 'user' && !flujoNotice)).toHaveLength(1);
       expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: `Everything of ${chat} is done.` });
       expect(messages.flatMap(({ content }) => /note\.$/.test(String(content)) ? [content] : [])).toEqual(['First note.', 'Second note.']);
       const calls = messages.flatMap(({ calls: each = [] }) => each.map(([id]) => id));
