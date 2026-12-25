@@ -11,7 +11,8 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
  * db/statistics holds one file of records per UTC day while it is written, a
  * packed one afterwards, and three small files made from it:
  * runs/<day>.json.gz (every run, added up), columns/<day> (the same, laid
- * out for filters) and totals/<day>.jsonl.
+ * out for filters) and totals/<day>.jsonl. A finished month adds
+ * months/<month>: its totals, without a filter and for each one often used.
  */
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.(jsonl|jsonl\.gz|json\.gz)$/;
 const DAY_MS = 86_400_000;
@@ -38,11 +39,13 @@ export const packedFile = (directory: string, day: string) => path.join(director
 export const runsFile = (directory: string, day: string) => path.join(directory, 'runs', `${day}.json.gz`);
 export const columnsFile = (directory: string, day: string) => path.join(directory, 'columns', day);
 export const totalsFile = (directory: string, day: string) => path.join(directory, 'totals', `${day}.jsonl`);
+export const monthFile = (directory: string, month: string) => path.join(directory, 'months', month);
 
 export const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) / DAY_MS;
 export const dayName = (number: number): string => new Date(number * DAY_MS).toISOString().slice(0, 10);
 export const isDay = (value: string): boolean =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(dayNumber(value)) && dayName(dayNumber(value)) === value;
+export const monthOf = (day: string): string => day.slice(0, 7);
 export const utcToday = (): string => new Date().toISOString().slice(0, 10);
 
 /** Runs tasks for one day of one folder one after another. */
@@ -94,6 +97,12 @@ export async function dayFiles(directory: string, day: string): Promise<DayFiles
     ...(packed ? { packed: true } : {}),
     ...(runsStamp ? { runsStamp } : {}),
   };
+}
+
+/** Changes when the totals of a month are added up. */
+export async function monthStamps(directory: string): Promise<string[]> {
+  const months = await fs.readdir(path.join(directory, 'months')).catch(absentAs<string[]>([]));
+  return Promise.all(months.map(async month => `${month} ${await stampOf(monthFile(directory, month))}`));
 }
 
 /** Every day there is something about, oldest first. */
@@ -179,6 +188,17 @@ export async function replaceStatisticsFile(
   } finally {
     await fs.rm(temporary, { force: true });
   }
+}
+
+/** A multiple of eight, so every list in a body stands where any type of number can be read. */
+export const START_BYTES = 512;
+
+/** Writes what a file was made from in a first line of a fixed length, then its body, and last a head that knows its way around the body. */
+export function writeFramed(file: string, made: object, body: readonly Buffer[], head: object): Promise<void> {
+  const headAt = START_BYTES + body.reduce((total, { length }) => total + length, 0);
+  return replaceStatisticsFile(file, Buffer.concat([
+    Buffer.from(`${JSON.stringify({ ...made, headAt }).padEnd(START_BYTES - 1)}\n`), ...body, Buffer.from(JSON.stringify(head)),
+  ]));
 }
 
 /** Packs lines into a file, which stays as it was when `keep` answers no at the end. */

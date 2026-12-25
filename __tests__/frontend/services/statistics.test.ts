@@ -35,7 +35,7 @@ describe('statistics frontend service', () => {
       modelIds: ['model-a'],
       providerIds: ['provider-a'],
       credentialIds: ['cred_opaque'],
-    });
+    }, ['models', 'apps']);
     const parsed = new URL(url, 'http://localhost');
 
     expect(parsed.pathname).toBe('/api/statistics');
@@ -51,5 +51,11 @@ describe('statistics frontend service', () => {
     expect(parsed.searchParams.getAll('modelId')).toEqual(['model-a']);
     expect(parsed.searchParams.getAll('providerId')).toEqual(['provider-a']);
     expect(parsed.searchParams.getAll('credentialId')).toEqual(['cred_opaque']);
+    expect(parsed.searchParams.getAll('rankings')).toEqual(['models', 'apps']);
+  });
+
+  it('says so when it needs no rankings, because without a word every one is counted', () => {
+    const url = buildStatisticsUrl({ range: { from: '2026-07-24', to: '2026-07-30' } }, []);
+    expect(new URL(url, 'http://localhost').searchParams.getAll('rankings')).toEqual(['']);
   });
 });

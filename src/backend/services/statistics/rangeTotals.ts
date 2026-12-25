@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { STATISTICS_DIMENSIONS, type StatisticsDimension, type StatisticsFilters } from '@/shared/types/statistics';
 import { mayHold, type DayColumns } from './columns';
 import { ColumnScan } from './columnScan';
@@ -12,7 +13,20 @@ import {
   type Names,
   type RunPart,
 } from './dayRecords';
-import { addSpread, addTally, emptyTotals, METRICS, tallyOf, tallyReader, type Tally, type Totals } from './numbers';
+import {
+  addSpread,
+  addTable,
+  addTally,
+  emptyTotals,
+  METRICS,
+  tableOf,
+  tallyOf,
+  tallyReader,
+  type Tally,
+  type TallyTable,
+  type Totals,
+} from './numbers';
+import { WORK_MS } from './pace';
 import { callDimensions, isFiltered, matchingCells, runDimensions, runMatches, skipMatches, type Place } from './selection';
 
 /** A part of a run without the calls that are counted already, only with everything they were for. */
@@ -39,25 +53,29 @@ function unique(places: readonly Place[]): Place[] {
   return [...new Map(places.map(place => [place.join(' '), place])).values()];
 }
 
-/** What a file with the totals of one finished day holds; the rows follow in lines of their own. */
+/** The first line about some finished days that are added up; the rows follow in lines of their own. */
 export interface TotalsHead {
   metrics: readonly string[];
   total: Tally;
-  slots: Array<[number, Tally]>;
+  slots: number[];
+  numbers: TallyTable;
   open: OpenRun[];
+  activeDays: string[];
+  versionDays: Array<[id: string, day: string]>;
 }
-export interface TotalsRows {
+interface TotalsRows {
   dimension: StatisticsDimension;
   names?: Record<string, string>;
-  rows: Record<string, Tally>;
+  ids: string[];
+  numbers: TallyTable;
 }
 
-/** Adds up days, whole ones from their totals and cut or filtered ones from their runs. */
+/** Adds up days: whole ones from totals or columns, cut ones from their runs. */
 export class RangeTotals {
   readonly total = emptyTotals();
   readonly buckets = new Map<string, Totals>();
   private readonly dimensions = new Map<StatisticsDimension, Rows>();
-  private readonly names: Names = {};
+  readonly knownNames: Names = {};
   private readonly open = new Map<string, OpenRun[]>();
   /** The days of each run that has parts on more than one, or only a part in this range. */
   readonly daysOfRun = new Map<string, string[]>();
@@ -78,7 +96,7 @@ export class RangeTotals {
 
   rows(dimension: StatisticsDimension): TotalsRow[] {
     return [...this.dimensions.get(dimension) ?? []].map(([id, totals]) => {
-      const name = this.names[dimension]?.[id];
+      const name = this.knownNames[dimension]?.[id];
       return { id, ...(name ? { name } : {}), totals };
     });
   }
@@ -130,8 +148,12 @@ export class RangeTotals {
     if (moment) this.add(slotOf(moment), runTally(run), [...runDimensions(run), ...touched]);
   }
 
-  private addNames(dimension: StatisticsDimension, names: Record<string, string> | undefined): void {
-    if (names && this.dimensions.has(dimension)) Object.assign(this.names[dimension] ??= {}, names);
+  addNames(names: Names): void {
+    for (const dimension of STATISTICS_DIMENSIONS) this.addNamesOf(dimension, names[dimension]);
+  }
+
+  private addNamesOf(dimension: StatisticsDimension, names: Record<string, string> | undefined): void {
+    if (names && this.dimensions.has(dimension)) Object.assign(this.knownNames[dimension] ??= {}, names);
   }
 
   private keepOpen(run: OpenRun): void {
@@ -143,7 +165,7 @@ export class RangeTotals {
   /** Adds the runs of one day. Days come in their order, so newer names win. */
   addRuns(day: string, records: DayRecords): void {
     this.day = day;
-    for (const dimension of STATISTICS_DIMENSIONS) this.addNames(dimension, records.names[dimension]);
+    this.addNames(records.names);
     const filtered = isFiltered(this.filters);
     for (const run of records.runs) {
       if (isWhole(run)) {
@@ -186,7 +208,7 @@ export class RangeTotals {
     for (const [id, day] of other.versionDays) this.addVersion(id, day);
     for (const [bucket, totals] of other.buckets) addTally(this.bucket(bucket), tallyOf(totals));
     for (const [dimension, rows] of other.dimensions) {
-      this.addNames(dimension, other.names[dimension]);
+      this.addNamesOf(dimension, other.knownNames[dimension]);
       for (const [id, totals] of rows) {
         const row = this.row(dimension, id);
         if (row) addTally(row, tallyOf(totals));
@@ -197,8 +219,14 @@ export class RangeTotals {
   }
 
   /** Counts the runs that went on past midnight. Call it once, after the last day. */
-  settle(): this {
-    for (const parts of this.open.values()) this.settleRun(parts);
+  async settle(): Promise<this> {
+    let from = performance.now();
+    for (const parts of this.open.values()) {
+      this.settleRun(parts);
+      if (performance.now() - from < WORK_MS) continue;
+      await setImmediate();
+      from = performance.now();
+    }
     this.open.clear();
     return this;
   }
@@ -226,53 +254,49 @@ export class RangeTotals {
     this.addToRows(runTally(run), touched({ ...late, head: run.head }).filter(place => !known.has(place.join(' '))));
   }
 
-  /** The totals of one finished UTC day as lines of a file: the head, then one line per dimension. */
-  lines(): { head: Omit<TotalsHead, 'metrics'>; dimensions: TotalsRows[] } {
-    return {
-      head: {
-        total: tallyOf(this.total),
-        slots: [...this.buckets].map(([slot, totals]): [number, Tally] => [Number(slot), tallyOf(totals)]),
-        open: [...this.open.values()].flat(),
-      },
-      dimensions: [...this.dimensions].map(([dimension, rows]) => ({
-        dimension,
-        ...(this.names[dimension] ? { names: this.names[dimension] } : {}),
-        rows: Object.fromEntries([...rows].map(([id, totals]) => [id, tallyOf(totals)])),
-      })),
+  /** Finished days as lines of a file, with `made` in the first one. Whoever saves a filtered selection keeps the names apart. */
+  lines(made: object = {}): string[] {
+    const slots = [...this.buckets];
+    const head: TotalsHead = {
+      metrics: METRICS,
+      total: tallyOf(this.total),
+      slots: slots.map(([slot]) => Number(slot)),
+      numbers: tableOf(slots.map(([, totals]) => tallyOf(totals))),
+      open: [...this.open.values()].flat(),
+      activeDays: [...this.activeDays],
+      versionDays: [...this.versionDays],
     };
+    const dimensions = [...this.dimensions].map(([dimension, rows]): TotalsRows => ({
+      dimension,
+      ...(isFiltered(this.filters) ? {} : { names: this.knownNames[dimension] }),
+      ids: [...rows.keys()],
+      numbers: tableOf([...rows.values()].map(tallyOf)),
+    }));
+    return [{ ...made, ...head }, ...dimensions.filter(({ names, ids }) => names || ids.length > 0)].map(line => JSON.stringify(line));
   }
 
-  addHead(day: string, head: TotalsHead): void {
-    this.day = day;
-    const read = tallyReader(head.metrics);
-    const total = read(head.total);
+  /** Adds what {@link lines} gave. */
+  addLines(head: TotalsHead, rows: readonly string[]): void {
+    this.day = undefined;
+    const total = tallyReader(head.metrics)(head.total);
     addTally(this.total, total);
     addSpread(this.total, total);
-    for (const [slot, tally] of head.slots) {
-      const bucket = this.bucketOf(slot);
-      if (bucket !== undefined) addTally(this.bucket(bucket), read(tally));
-    }
+    const buckets = head.slots.map(slot => this.bucketOf(slot));
+    addTable(buckets.map(bucket => (bucket === undefined ? undefined : this.bucket(bucket))), head.numbers, head.metrics);
     head.open.forEach(run => this.keepOpen(run));
-  }
-
-  addDimension(metrics: readonly string[], { dimension, names, rows }: TotalsRows): void {
-    const read = tallyReader(metrics);
-    this.addNames(dimension, names);
-    for (const [id, tally] of Object.entries(rows)) {
-      const row = this.row(dimension, id);
-      if (row) addTally(row, read(tally));
+    head.activeDays.forEach(day => this.activeDays.add(day));
+    if (this.wants('revisions')) head.versionDays.forEach(([id, day]) => this.addVersion(id, day));
+    for (const line of rows) {
+      // The name stands first, so rows nobody asked for are never read.
+      const wanted = /^\{"dimension":"(\w+)"/.exec(line)?.[1] as StatisticsDimension | undefined;
+      if (!wanted || !this.wants(wanted)) continue;
+      const { dimension, names, ids, numbers } = JSON.parse(line) as TotalsRows;
+      this.addNamesOf(dimension, names);
+      addTable(ids.map(id => this.row(dimension, id)), numbers, head.metrics);
     }
   }
 
   wants(dimension: StatisticsDimension): boolean {
     return this.dimensions.has(dimension);
   }
-}
-
-/** The totals of one whole UTC day, ready to be written. */
-export function totalsOfDay(day: string, columns: DayColumns) {
-  const totals = new RangeTotals(STATISTICS_DIMENSIONS, slot => String(slot));
-  totals.addColumns(day, columns);
-  const { head, dimensions } = totals.lines();
-  return { head: { metrics: METRICS, ...head } satisfies TotalsHead, dimensions };
 }
