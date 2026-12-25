@@ -1,5 +1,6 @@
 'use client';
 
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { Ask } from './ask';
@@ -194,14 +195,13 @@ async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress 
 
 export function createChatPageApi(): ChatPageApi {
   const ask: Ask = async <Value>(
-    path: string, method = 'GET', body?: unknown, headers: HeadersInit = { 'Content-Type': 'application/json' },
-    signal?: AbortSignal,
+    path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
   ) => answerOf<Value>(
     await fetchAndKeep(withWorkspaceUrl(path), {
       method,
       cache: 'no-store',
       signal,
-      ...(body === undefined ? {} : { headers, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { headers: OWNER_ACTION_HEADERS, body: JSON.stringify(body) }),
     }),
   );
   const chats = '/v1/chat/conversations';

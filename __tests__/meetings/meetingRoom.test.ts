@@ -283,12 +283,14 @@ describe('the chat of a meeting', () => {
     await send(chat, 'first', 'Hello', { setup: setupWith(plan(['Ada', 'Ben'])) });
     await waitUntil(() => outboxEntries(chat)[0]?.state === 'failed');
     expect((await roomOf(chat)).lastError?.message).toContain('was not found');
+    expect(outboxEntries(chat)[0].why).toContain('was not found');
 
     jest.mocked(flowService.getFlow).mockImplementation(async (id: string) => ({
       id, name: id, nodes: [{ id: 'start', type: 'start', data: { type: 'start' } }], edges: [],
     }) as never);
     const { patchMessage } = await import('@/backend/execution/flow/chatMessages');
     await patchMessage(chat, 'first', {});
+    expect(outboxEntries(chat)[0]?.why).toBeUndefined();
     await isOver(chat);
     expect(await linesOf(chat)).toEqual(expect.arrayContaining(['Hello', 'Ada: Ada 1', 'Ben: Ben 1']));
   });

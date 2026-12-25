@@ -386,6 +386,8 @@ export interface OutboxEntry extends Pick<SendMessage, 'to'> {
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
+  /** Why it failed, when nothing else in the chat says it. */
+  why?: string;
   acceptedAt: number;
 }
 

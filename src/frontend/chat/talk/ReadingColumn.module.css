@@ -169,6 +169,21 @@
   color: var(--bad);
 }
 
+.reason {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.reason[open] {
+  flex-basis: 100%;
+}
+
+.reason summary {
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
 .together {
   display: flex;
   gap: 4px;

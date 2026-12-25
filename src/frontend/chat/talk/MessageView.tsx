@@ -39,10 +39,11 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
 function SendingState({ own }: { own: OwnMessage }) {
   const { t, formatNumber } = useI18n();
   const { onAction } = useTalk();
-  const { clientId, state, problem, uploaded } = own;
+  const { clientId, state, why, problem, uploaded } = own;
   if (state === 'delivered') return <div className={styles.below} />;
   const isFailed = state === 'failed';
   const isOverSoon = !isFailed && !problem && uploaded === undefined;
+  const reason = isFailed && (why ?? problem?.detail);
   const words = () => {
     if (problem) return t(problem.key as TranslationKey);
     if (isFailed) return t('chat.page.messageRefused');
@@ -61,6 +62,7 @@ function SendingState({ own }: { own: OwnMessage }) {
         <QuietButton onClick={() => onAction('edit', clientId)}>{t('chat.talk.edit')}</QuietButton>
         {!isFailed && <QuietButton onClick={() => onAction('take-back', clientId)}>{t('chat.box.takeBack')}</QuietButton>}
       </span>
+      {reason && <details className={styles.reason}><summary>{t('chat.page.errorDetails')}</summary>{reason}</details>}
     </div>
   );
 }

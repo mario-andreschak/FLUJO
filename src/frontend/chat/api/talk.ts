@@ -4,7 +4,6 @@ import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
-import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { OneAnswerer, ChangeAnswer, ChatFindAnswer } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
@@ -88,7 +87,7 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
   const meetings = '/v1/meetings';
   return {
     findInChat: (chatId, words, signal) =>
-      ask(`${chat(chatId)}/search?${new URLSearchParams({ q: words })}`, 'GET', undefined, undefined, signal),
+      ask(`${chat(chatId)}/search?${new URLSearchParams({ q: words })}`, 'GET', undefined, signal),
     previewGoBack: (chatId, messageId) => chatService.previewRevert(chatId, messageId),
     async goBack(chatId, messageId, previewId, mode, operationId) {
       await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId);
@@ -107,7 +106,7 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       upToMessageId,
       ...(question ? { ask: question } : {}),
       ...(answerers?.length ? { participants: answerers.map(({ kind, id, name }) => ({ name, [participantId[kind]]: id })) } : {}),
-    }, OWNER_ACTION_HEADERS),
+    }),
     secondOpinions: async chatId => (await ask<MeetingSummary[]>(`${meetings}?${new URLSearchParams({ originConversationId: chatId })}`))
       .filter(({ origin, mode, status }) =>
         origin?.conversationId === chatId && mode === 'consult' && !origin.putAway && status !== 'cancelled')

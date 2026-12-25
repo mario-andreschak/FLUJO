@@ -168,7 +168,7 @@ async function sayInMeeting(chat: string, state: SharedState, outbox: Outbox): P
       if (!await asSentBy(waiting, () => sayWhileItWorks(chat, partOfMeeting(waiting)))) outbox.given.delete(waiting.clientId);
     } catch (error) {
       log.warn(`A message of chat ${chat} could not be given to its meeting.`, error);
-      await failMessage(chat, waiting);
+      await failMessage(chat, waiting, error);
     }
   }
 }
@@ -192,7 +192,7 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
       message = await talkMessageOf(chat, waiting);
     } catch (error) {
       log.warn(`A message of chat ${chat} could not be given to its agent.`, error);
-      await failMessage(chat, waiting);
+      await failMessage(chat, waiting, error);
       continue;
     }
     await inOutboxLane(chat, async () => {
@@ -351,15 +351,17 @@ async function deliver(chat: string): Promise<void> {
     const work = startWith(chat, state, next, stop.signal);
     starts.set(keyOf(chat), { message: next.clientId, stop, ended: work.then(() => undefined, () => undefined) });
     let hadItsTurn = true;
+    let whyNot: unknown;
     try {
       hadItsTurn = await work;
     } catch (error) {
       if (stop.signal.aborted || (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID')) continue;
       log.warn(`The work on a message of chat ${chat} ended with an error.`, error);
+      if (state.meetingRoom) whyNot = error;
     } finally {
       starts.delete(keyOf(chat));
     }
-    if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next);
+    if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next, whyNot);
   }
 }
 

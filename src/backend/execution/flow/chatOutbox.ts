@@ -49,8 +49,8 @@ export function forgetOutbox(chat: string): void {
   outboxes.delete(keyOf(chat));
 }
 
-export function entryOf({ clientId, text, files, when, state, acceptedAt, to }: WaitingMessage): OutboxEntry {
-  return { clientId, text, ...(files ? { files } : {}), when, state, acceptedAt, ...(to ? { to } : {}) };
+export function entryOf({ clientId, text, files, when, state, why, acceptedAt, to }: WaitingMessage): OutboxEntry {
+  return { clientId, text, ...(files ? { files } : {}), when, state, ...(why ? { why } : {}), acceptedAt, ...(to ? { to } : {}) };
 }
 
 /** What the person wrote and still waits. What an agent wrote is news in the talk, once it stands there. */
@@ -107,12 +107,12 @@ export async function holdMessages(chat: string): Promise<void> {
 }
 
 /** Says that the agent did not take the message, unless it does not wait any more or was changed meanwhile. */
-export function failMessage(chat: string, message: WaitingMessage): Promise<void> {
+export function failMessage(chat: string, message: WaitingMessage, why?: unknown): Promise<void> {
   return inOutboxLane(chat, async () => {
     const outbox = await openOutbox(chat);
     if (!outbox.messages.includes(message)) return;
     outbox.given.delete(message.clientId);
-    outbox.messages = outbox.messages.map(other => other === message ? { ...message, state: 'failed' } : other);
+    outbox.messages = outbox.messages.map(other => other === message ? { ...message, state: 'failed', why: why instanceof Error ? why.message : undefined } : other);
     tell(chat);
     await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that a message of chat ${chat} failed.`, error));
   });

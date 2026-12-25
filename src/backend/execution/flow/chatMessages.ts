@@ -187,7 +187,7 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
       if (isRewritten) throw agentHasIt();
       return { at: positionsOf(chat) };
     }
-    const changed: WaitingMessage = { ...waiting, ...patch, state: 'waiting' };
+    const changed: WaitingMessage = { ...waiting, ...patch, state: 'waiting', why: undefined };
     await changeOutbox(chat, outbox, { messages: now => now.map(message => message.clientId === clientId ? changed : message) });
     return { at: positionsOf(chat) };
   };
