@@ -22,7 +22,7 @@ export function programEnvironment(node = process.execPath): NodeJS.ProcessEnv {
 
 const PROBLEMS: Array<[RenewalProblem, RegExp]> = [
   ['noSpace', /ENOSPC|EDQUOT|no space left|not enough space|disk full/i],
-  ['offline', /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET|could not resolve host|could not connect|failed to connect|unable to access/i],
+  ['offline', /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|\bE\w*TIMED?OUT\b|ENETUNREACH|EHOSTUNREACH|could not resolve host|could not connect|failed to connect|unable to access/i],
   ['noRights', /EACCES|EPERM|EROFS|permission denied|access is denied/i],
 ];
 

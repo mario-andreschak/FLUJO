@@ -104,11 +104,8 @@ test('a packed production consumer includes official CLI discovery and the ACP l
   try {
     const packed = JSON.parse(await runNpm('root pack', ['pack', '--json', '--ignore-scripts', '--pack-destination', tarballs, '.'], root, PACK_TIMEOUT_MS, deadlineAt))[0];
     const files = packed.files.map(entry => entry.path.replaceAll('\\', '/'));
-    assert.ok(files.includes('packages/avatar-sdk/flujo-ai-avatar-sdk-0.1.0.tgz'), 'Root tarball omitted the pinned Avatar SDK');
-    assert.ok(files.includes('packages/avatar-sdk/package.json'), 'Root tarball omitted the SDK directory');
     assert.ok(files.includes('bin/antigravity-runtime.cjs'), 'Root tarball omitted official CLI discovery');
-    assert.deepEqual(files.filter(file => file.startsWith('packages/') && !file.startsWith('packages/avatar-sdk/')), [],
-      'Only the Avatar SDK ships from packages/: no CLI wrapper and no host native cache');
+    assert.deepEqual(files.filter(file => file.startsWith('packages/')), [], 'Nothing ships from packages/: the build takes the Avatar SDK in');
     assert.deepEqual(files.filter(file => /(?:^|\/)agy(?:\.exe)?$/i.test(file)), [], 'The package must not ship an Antigravity executable');
     const packages = [path.join(tarballs, packed.filename)];
     for (const name of ['filesystem', 'bash', 'browser', 'flujo']) {
@@ -121,9 +118,6 @@ test('a packed production consumer includes official CLI discovery and the ACP l
     const installed = JSON.parse(await readFile(manifest, 'utf8'));
     assert.deepEqual(Object.keys(installed.dependencies).filter(name => /antigravity|(?:^|[/@-])agy(?:$|[/-])/i.test(name)), []);
     assert.deepEqual(Object.keys(installed.bin), ['flujo']);
-    const sdk = JSON.parse(await readFile(createRequire(manifest).resolve('@flujo-ai/avatar-sdk/package.json'), 'utf8'));
-    assert.equal(sdk.name, '@flujo-ai/avatar-sdk');
-    assert.equal(sdk.version, '0.1.0');
     const native = createRequire(manifest)('./bin/antigravity-runtime.cjs');
     assert.equal(typeof native.resolveBinary, 'function');
     assert.ok(native.supportedVersion('1.5.22'));

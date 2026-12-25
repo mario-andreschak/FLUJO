@@ -210,6 +210,15 @@ describe('renewing', () => {
     expect(mockStartAgain).toHaveBeenCalledTimes(1);
   });
 
+  it('says that there is no network while npm would go on trying', async () => {
+    await startAnew();
+    await setRegistry({ hangs: true, fails: 'npm error code EIDLETIMEOUT' });
+    await flujo.renew();
+    await untilSettled();
+    expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'offline' }, canRenew: true });
+    expect(await versions()).toEqual([]);
+  });
+
   it('is ended together with FLUJO, and the next start says that it was interrupted', async () => {
     await startAnew();
     await setRegistry({ hangs: true });

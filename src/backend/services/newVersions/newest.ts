@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { compareVersions } from '../../../../bin/versions.mjs';
 import type { NewestVersion, ReleaseNotes } from '@/shared/types/newVersions';
 import { createLogger } from '@/utils/logger';
@@ -44,8 +47,18 @@ async function releaseNotes(newest: string): Promise<ReleaseNotes[]> {
 /** Somebody may be waiting for the answer, and FLUJO asks again by itself within the hour. */
 const QUICK_ANSWER = ['--fetch-retries=0', '--fetch-timeout=30000'];
 
+/** Without a network npm answers with what it stored earlier. With an empty store it says that there is no network. */
+async function askRegistry(): Promise<string> {
+  const emptyStore = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-new-version-'));
+  try {
+    return await runNpm(['view', 'flujo-ai@latest', 'version', ...QUICK_ANSWER, `--cache=${emptyStore}`, '--loglevel=error', '--user-agent=FLUJO'], getDataDir());
+  } finally {
+    await fs.rm(emptyStore, { recursive: true, force: true, maxRetries: 5 }).catch(error => log.debug('A temporary folder stays', error));
+  }
+}
+
 async function newestPackage(): Promise<NewestVersion | undefined> {
-  const answer = await runNpm(['view', 'flujo-ai@latest', 'version', ...QUICK_ANSWER, '--loglevel=error', '--user-agent=FLUJO'], getDataDir());
+  const answer = await askRegistry();
   const version = /^\d+\.\d+\.\d+\S*$/m.exec(answer)?.[0];
   if (!version) throw new RenewalFailure('notReady', answer);
   if (compareVersions(version, runningVersion().version) <= 0) return undefined;
