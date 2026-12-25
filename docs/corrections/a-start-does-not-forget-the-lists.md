@@ -11,5 +11,6 @@ Enforced by:
 - `__tests__/utils/collectionIndex.test.ts`
 - `__tests__/flow/conversationIndex.test.ts`
 - `__tests__/flow/openMattersAtOnce.test.ts`
+- `__tests__/flow/openMattersReadOnce.test.ts`
 
 Verified by: `__tests__/enduringAgents/personaRecordIndex.test.ts`
