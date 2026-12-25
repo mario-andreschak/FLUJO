@@ -8,6 +8,27 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACES_TRACE_IGNORE = '**/workspaces/**';
 
+/**
+ * Next writes our own code into every server file that uses it, about 40 copies in development, and a source map of every
+ * package with it. Sharing the code and mapping only our own takes a first start from 7 GB of memory to 4.3 GB (#1984).
+ */
+function keepDevelopmentSmall(config, isServer) {
+  const groups = config.optimization?.splitChunks?.cacheGroups;
+  if (isServer && groups) {
+    groups.own = {
+      test: /[\\/]src[\\/]/,
+      chunks: 'all',
+      minChunks: 2,
+      minSize: 0,
+      maxInitialRequests: Infinity,
+      maxAsyncRequests: Infinity,
+    };
+  }
+  for (const plugin of config.plugins ?? []) {
+    if (plugin.constructor.name === 'EvalSourceMapDevToolPlugin') plugin.options.exclude = /[\\/]node_modules[\\/]/;
+  }
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Allow a local build to be prepared without replacing a running server's assets.
@@ -140,14 +161,15 @@ const nextConfig = {
         [`${defaultAdapterModule}.ts$`]: adapterModule,
       };
     }
-    // Production builds keep no webpack cache. Measured again in December 2026:
-    // it is 2.9 GB after one build and grows with every further one, and the
-    // compiler then holds up to 8.3 GB of memory instead of 5.6 GB, more than
-    // many computers that update FLUJO have. It is also too large for GitHub's
-    // cache. Development keeps Next's cache for fast HMR.
-    if (!dev) {
-      config.cache = false;
-    }
+    // No webpack cache on disk. Measured in December 2026 for builds: it is 2.9 GB
+    // after one build and grows with every further one, and the compiler then
+    // holds up to 8.3 GB of memory instead of 5.6 GB, more than many computers
+    // that update FLUJO have. It is also too large for GitHub's cache.
+    // Measured for development: a second start took 15 minutes and 17 GB with it,
+    // 3 minutes and 6 GB without. Edits stay fast, because Next keeps the modules
+    // in memory itself.
+    config.cache = false;
+    if (dev) keepDevelopmentSmall(config, isServer);
 
     // Only apply these settings in development mode
     if (dev && !isServer) {
