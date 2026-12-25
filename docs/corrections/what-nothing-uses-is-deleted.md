@@ -9,5 +9,8 @@ other script leads to. What is loaded by its name or path stands in `knip.jsonc`
 with the reason, and the check fails for an entry that is no longer needed, so
 that list only shrinks.
 
+Functions that only a test uses are not found, because a test counts as a user.
+Delete such a function together with its test when you come across one.
+
 Enforced by:
 - `npm run check:unused`
