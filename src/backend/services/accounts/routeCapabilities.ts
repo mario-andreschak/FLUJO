@@ -86,6 +86,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
   '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
   '/api/fleet/machines/[machineId]/actions': 'admin',
+  '/api/fleet/machines/actions': 'admin', // the same for several of the person's machines at once
   '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
   '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
   '/api/fleet/machines/[machineId]/in-step': 'admin', // what is kept in step on another machine, with keys when chosen (#1892)

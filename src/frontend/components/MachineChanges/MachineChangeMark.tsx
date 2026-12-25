@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Box, Chip } from '@mui/material';
+import { useState } from 'react';
+import { Box } from '@mui/material';
 import DevicesRounded from '@mui/icons-material/DevicesRounded';
 import type { MachineChangeKind } from '@/shared/types/fleet';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { changeLine } from './changeWords';
 import MachineChangeSheet from './MachineChangeSheet';
@@ -18,16 +19,9 @@ export default function MachineChangeMark({ kind, itemId }: { kind: MachineChang
   const line = changeLine(change, t, formatDate);
   return (
     <Box onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} sx={{ minWidth: 0 }}>
-      <Chip
-        size="small"
-        color="info"
-        variant="outlined"
-        icon={<DevicesRounded />}
-        label={line}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        sx={{ maxWidth: '100%', height: 'auto', minHeight: 24, '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }}
-      />
+      <QuietButton size="small" startIcon={<DevicesRounded />} aria-haspopup="dialog" onClick={() => setOpen(true)} sx={{ ml: -1, textAlign: 'left' }}>
+        {line}
+      </QuietButton>
       {open && <MachineChangeSheet change={change} onClose={() => setOpen(false)} />}
     </Box>
   );

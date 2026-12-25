@@ -174,9 +174,9 @@ describe('fleet_machines', () => {
     expect(calls[0].workspace).toBeTruthy();
   });
 
-  it('says how to link a machine when there is none', async () => {
+  it('says how to connect a machine when there is none', async () => {
     answers['GET /api/fleet/directory'] = () => ({ status: 200, body: { machines: [] } });
-    expect(textOf(await callFleetTool('fleet_machines', {}))).toMatch(/Fleet page/);
+    expect(textOf(await callFleetTool('fleet_machines', {}))).toMatch(/page Machines/);
   });
 });
 
@@ -207,7 +207,7 @@ describe('fleet_ask', () => {
   it('names the linked machines when the one asked for does not exist', async () => {
     const result = await callFleetTool('fleet_ask', { machine: 'Toaster', message: 'hi' });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('There is no linked machine called "Toaster"');
+    expect(textOf(result)).toContain('There is no connected machine called "Toaster"');
     expect(textOf(result)).toContain('"Laptop"');
     expect(textOf(await callFleetTool('fleet_ask', { machine: 'GPU Box' }))).toBe('Say what to ask (message).');
   });

@@ -325,6 +325,13 @@ it('names every description part that takes more than three seconds', async () =
   expect(mockLog.info).toHaveBeenCalledWith('Fleet: a machine description part was slow', { part: 'swarms', ms: 3_001 });
 });
 
+it('says how much memory the machine has and how much of it is free', async () => {
+  const { memory } = (await machine.run(describeThisMachine)).resources;
+  expect(memory!.total).toBeGreaterThan(0);
+  expect(memory!.free).toBeGreaterThan(0);
+  expect(memory!.free).toBeLessThanOrEqual(memory!.total);
+});
+
 it('never keeps a read that started before the machine changed', async () => {
   const before = machine.run(startDescribeRead);
   machine.run(() => noteDescriptionChanged('m_aaaaaaaaaaaaaaaaaaaaaaaaaa'));

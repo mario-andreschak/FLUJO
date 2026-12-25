@@ -213,7 +213,7 @@ it('open Fleet pages hear of a new name, new rights and the switch for introduct
   const told = jest.fn();
   const stop = followWorkspaceChanges(told);
   const edits: Record<string, () => Promise<unknown>> = {
-    'a linked machine': () => updateLink(x.id, link => ({ ...link, localName: 'Studio', scopesGranted: ['read'] })),
+    'a connected machine': () => updateLink(x.id, link => ({ ...link, localName: 'Studio', scopesGranted: ['read'] })),
     'this machine': async () => announceOwnName((await renameThisMachine('Main PC')).card.name, null),
     'the switch': () => changeIntroductionSettings({ enabled: false }),
   };

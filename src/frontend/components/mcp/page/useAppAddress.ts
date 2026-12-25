@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { usePageAddress } from '@/frontend/hooks/usePageAddress';
+import { usePageAddress, type AddressChanges } from '@/frontend/hooks/usePageAddress';
 
 /** What a link or the way to add an app opens in the sheet. */
 const ADD_PAGES = ['menu', 'ai', 'myself'] as const;
@@ -27,11 +27,11 @@ function argumentsIn(text: string | null): Record<string, unknown> {
  * `?add=…` a way to add one above it. Back closes the upper one.
  */
 export function useAppAddress() {
-  const { params, hrefOf, replace, open, close } = usePageAddress('/mcp');
+  const { params, hrefOf, open, exchange, close } = usePageAddress('/mcp');
   const openName = params.get('server') ?? params.get('app') ?? undefined;
   const add = params.get('add');
-  const go = (address: string) => (openName !== undefined || add !== null ? replace : open)(address);
-  const hrefOfApp = (name: string) => hrefOf({ ...NO_APP, server: name, add: null });
+  const go = (changes: AddressChanges) => (openName !== undefined || add !== null ? exchange : open)(changes);
+  const onlyApp = (name: string) => ({ ...NO_APP, server: name, add: null });
   const toolName = params.get('tool');
   const toolArguments = params.get('args');
   const tool = useMemo<ToolToTry | undefined>(
@@ -42,10 +42,10 @@ export function useAppAddress() {
     openName,
     tool,
     addPage: add === null ? undefined : ADD_PAGES.find(page => page === add) ?? 'menu',
-    hrefOfApp,
-    openApp: (name: string) => go(hrefOfApp(name)),
-    openTool: (name: string, wanted: string | undefined) => go(hrefOf({ ...NO_APP, server: name, tool: wanted ?? null })),
-    add: (page: AddPage = 'menu') => open(hrefOf({ add: page })),
+    hrefOfApp: (name: string) => hrefOf(onlyApp(name)),
+    openApp: (name: string) => go(onlyApp(name)),
+    openTool: (name: string, wanted: string | undefined) => go({ ...NO_APP, server: name, tool: wanted ?? null }),
+    add: (page: AddPage = 'menu') => open({ add: page }),
     close: () => close({ ...NO_APP, add: null }),
     closeAdd: () => close({ add: null }),
   };

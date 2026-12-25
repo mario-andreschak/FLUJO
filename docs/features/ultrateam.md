@@ -42,9 +42,9 @@ Buttons on the card pause or resume the whole team, stop it, or stop one member.
 Each member is a real chat of its own. You find them below your chat in the list,
 named after the member and its role (for example "ana · Ultrateam builder").
 
-The tab **Teams at work** of the page **Automations** lists every chat team of the workspace,
-live, with a link back to its chat. It shows FACTORY's cloud swarm fleets the same
-way (see [FACTORY in the Wave Observatory](./factory-wave-observatory.md)).
+The page **Machines** lists every team under **Teams at work**, live, wherever it
+works, with its board and a link back to its chat. FACTORY's own teams on rented
+machines stand in the same list (see [FACTORY teams](./factory-wave-observatory.md)).
 
 ## Tests
 

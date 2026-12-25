@@ -212,7 +212,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Apps](connected-apps.md): add apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with an AI or a saved agent: the list, the talk, the message box, the setup and the details.
-- [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
+- [Machines](fleet.md): every computer FLUJO works with, what it does and what it has; add computers, rent machines, watch the AI teams.
 - [Automations](automations.md): agents that work by themselves, as a list, over a day and as a map (also at `/executions` and `/waves`).
 - [Meetings](meetings.md): several agents discussing a question in rounds.
 - [Personas](personas.md): long-lived AI teammates built from a Role.

@@ -93,8 +93,8 @@ export async function assertRelayToken(request: Request, machineId: string): Pro
     const found = tokens.filter(isHeld).find(entry => entry.machineId === machineId && timingSafeEqual(Buffer.from(entry.hash, 'hex'), hash));
     if (found) return found;
   }
-  throw FleetError.of('SCOPE_DENIED', 'This relay only answers models and tool servers that Fleet set up.', {
-    action: 'Use the machine\'s model or tool server again from the Fleet page.',
+  throw FleetError.of('SCOPE_DENIED', 'This relay only answers AI models and apps that were set up on the page Machines.', {
+    action: 'Use the machine\'s model or app again on the page Machines.',
   });
 }
 
@@ -131,7 +131,7 @@ export async function checkFleetRelayRequest(request: Request): Promise<FleetRel
     if (!MACHINE_ID.test(machineId)) throw FleetError.of('INVALID_REQUEST', 'That is not a machine id.', { detail: machineId.slice(0, 80) });
     if (!isFleetLoopbackRequest(request)) {
       throw FleetError.of('SCOPE_DENIED', 'This relay only answers FLUJO itself, on this computer.', {
-        action: 'Pick the machine\'s model or tool server inside FLUJO instead of calling the relay from outside.',
+        action: 'Pick the machine\'s model or app inside FLUJO instead of calling the relay from outside.',
       });
     }
     await assertRelayToken(request, machineId);

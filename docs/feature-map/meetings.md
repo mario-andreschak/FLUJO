@@ -9,7 +9,7 @@ Meetings ("Agent Meetings") put several agents in one room to discuss a question
 - `meetings-list`: "Recent meetings" with one card per meeting; an empty page shows "Put your best agents in one room".
 - `meetings-wizard`: "New meeting" opens "Set up a meeting" with four steps: "Topic", "Participants", "Facilitation", "Review".
 - `meetings-participants`: "What are you adding?" choice between "A Persona" (default, "Recommended"), "An agent", "AI models" and "Other machines"; at least two are needed.
-- `meetings-remote`: "Other machines" lists the linked machines with their state and what they share, says that a choice adds it to the AI models, and says for a machine that cannot be asked what to do. Below it are the outside agents, each as a whole or by skill, with "Connect an outside agent", which leads to the Fleet page (`fleet-outside-agents`). An answer of another machine has "Open on <machine>" under it in the "Conversation"; a participant that failed shows its reason there.
+- `meetings-remote`: "Other machines" lists the linked machines with their state and what they share, says that a choice adds it to the AI models, and says for a machine that cannot be asked what to do. Below it are the agents of other programs, each as a whole or by skill, with "Connect an agent of another program", which leads to the page Machines (`fleet-outside-agents`). An answer of another machine has "Open on <machine>" under it in the "Conversation"; a participant that failed shows its reason there.
 - `meetings-team`: "Start an AI team" asks for a goal and starts a team for the meeting; its card shows its state with pause, stop and "Open", and its result.
 - `meetings-second-opinion`: second opinions asked in chats stay out of "Recent meetings"; the switch "Show second opinions from chats (…)", there when a chat has any, adds them, marked "Second opinion" (see `talk-second-opinion`).
 - `meetings-facilitation`: "Open room", "Host opens & closes", "Actively facilitated" (with "Choose the moderator"), plus "Discussion rounds", "Agents at once", "Finish vote" and "If one agent fails".
@@ -22,7 +22,7 @@ Meetings ("Agent Meetings") put several agents in one room to discuss a question
 
 - Choose "More for the chat list" beside the search in the left column, then "All meetings".
 - Choose "Meet" on a Persona's page.
-- For a meeting on another machine: choose the machine on the `Fleet` page, then its "Meetings" tab and "New meeting" (see `fleet-meetings`).
+- For a meeting on another machine: choose the machine on the page `Machines`, then "Meetings (n)" under "What it has" and "New meeting" (see `fleet-meetings`).
 - Open `http://127.0.0.1:<port>/meetings` directly, `/meetings?meeting=<id>` for one meeting, or `/meetings?new=1` for the setup of a new one.
 
 ## Driving it with flujo-drive
@@ -33,7 +33,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - **Open the wizard**: `node scripts/flujo-drive.mjs click /meetings --role button --name "New meeting" --then-aria meeting-wizard.aria.txt` → "Set up a meeting" on the "Topic" step with "Meeting name" and "Opening brief".
 - **Fill the topic and reach Participants**: use `steps`: click button "New meeting", fill label "Meeting name" (3+ characters), fill label "Opening brief" (10+ characters), click button "Next", then aria → "Who belongs in the room?".
 - **Pick agents and start** (needs two agents and a model): continue the same `steps` file: click radio "An agent", choose two agent cards, click button "Next" twice, click button "Create & start meeting", expect-text "Conversation".
-- **See where remote participants come from**: `steps` on `/meetings`: click button "New meeting", fill "Meeting name" with `Remote guests`, fill "Opening brief" with `Compare two ways to store the data.`, click button "Next", click radio "Other machines", expect-text "No other FLUJO machine is linked yet.", expect-text "Connect an outside agent".
+- **See where remote participants come from**: `steps` on `/meetings`: click button "New meeting", fill "Meeting name" with `Remote guests`, fill "Opening brief" with `Compare two ways to store the data.`, click button "Next", click radio "Other machines", expect-text "No other machine is connected yet.", expect-text "Connect an outside agent".
 - **Proof**: an ARIA snapshot and a screenshot of the running or finished meeting page.
 
 ## Gotchas

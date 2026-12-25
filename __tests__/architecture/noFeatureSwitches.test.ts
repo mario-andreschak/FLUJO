@@ -27,7 +27,6 @@ const SETTINGS_SWITCHES: Record<string, string> = {
   'SpeechSettings.enabled': 'The user decides whether FLUJO listens and speaks.',
   'UpdateSettings.checkOnStartup': 'The user decides whether FLUJO contacts the update server.',
   'OnboardingSettings.completed': 'Records that the guided tour is done; not a switch.',
-  'OnboardingSettings.dashboardCardsHidden': 'The user hid the start cards.',
   'TelemetrySettings.enabled': 'Privacy: the user decides whether usage counts leave the machine.',
   'NetworkSettings.allowAllMcpAppContent': 'Security: the owner widens what MCP Apps may load.',
   'McpSettings.requireAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',

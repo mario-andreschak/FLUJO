@@ -99,7 +99,7 @@ export enum StorageKey {
   PERSONA_RUNTIME_RETENTION_STATE = 'persona_runtime_retention_state',
   /** Persona history cleanup: what the last run left aside, read once per run (#1678). */
   PERSONA_RUNTIME_RETENTION_SET_ASIDE = 'persona_runtime_retention_set_aside',
-  /** FACTORY fleets for "Teams at work" (#1817): address, encrypted viewer and control tokens. */
+  /** FACTORY fleets for the page Machines (#1817): address, encrypted viewer and control tokens. */
   FACTORY_FLEETS = 'factory_fleets',
   /** Subscriptions FLUJO already added a model for on its own, so a deleted one never comes back (#1740). */
   SUBSCRIPTION_AUTO_SETUP = 'subscription_auto_setup'

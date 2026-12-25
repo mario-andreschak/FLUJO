@@ -208,7 +208,7 @@ describe('pairing', () => {
     expect(nowhere.address).toBeUndefined();
     for (const refused of [a.run(() => linkWithInvite({ invite: nowhere.inviteLink })), a.run(() => previewInvite(nowhere.inviteLink))]) {
       const problem = await refused.then(() => null, (error: FleetError) => error.problem);
-      expect(problem).toMatchObject({ code: 'PEER_UNREACHABLE', action: expect.stringContaining('"Let FLUJOs on my network reach this one"') });
+      expect(problem).toMatchObject({ code: 'PEER_UNREACHABLE', action: expect.stringContaining('"In the home network"') });
       expect(problem?.action).toContain('make a new invite');
       expect(problem?.action).not.toContain('anyway');
     }
@@ -237,7 +237,7 @@ describe('pairing', () => {
     await b.run(() => updateLink(ids.a, link => ({ ...link, localName: 'Office laptop' })));
     await pair(b, a, ADDRESS.b);
     const linked = b.run(() => recentFleetEvents(500)).filter(event => event.kind === 'machine.linked' && event.machineId === ids.a);
-    expect(linked.at(-1)?.text).toBe('Linked with Office laptop');
+    expect(linked.at(-1)?.text).toBe('Connected with Office laptop');
   });
 });
 
@@ -272,7 +272,7 @@ describe('signed calls', () => {
     await b.run(() => updateLink(ids.a, link => ({ ...link, scopesGranted: ['read'] })));
     const error = await a.run(() => fleetJson(ids.b, '/v1/models')).catch((caught: unknown) => caught);
     expect((error as FleetError).problem.code).toBe('SCOPE_DENIED');
-    expect((error as FleetError).problem.message).toContain('"models"');
+    expect((error as FleetError).problem.message).toContain('"Use AI models"');
     await b.run(() => updateLink(ids.a, link => ({ ...link, scopesGranted: ['read', 'models', 'chat', 'impersonate'] })));
     expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models')))).toBe('OK');
   });

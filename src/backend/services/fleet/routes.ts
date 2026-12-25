@@ -48,6 +48,8 @@ export interface RouteCheck {
   checkedAt: number;
   failures: number;
   problem?: FleetProblem;
+  /** A signed call failed there after the last check. */
+  needsCheck?: true;
 }
 
 interface RouteState {
@@ -64,7 +66,7 @@ const shared = (): RouteState => installState<RouteState>('routes', () => ({
 const answered = (): Map<string, number> => installState<Map<string, number>>('route-answers', () => new Map());
 const keyOf = (machineId: string, address: string) => `${machineId} ${address}`;
 /** Set while this machine asks its other links where a machine went, so those calls never ask again in turn. */
-const rereading = new AsyncLocalStorage<boolean>();
+const rereading = new AsyncLocalStorage<number>();
 
 /** What a call is, as far as choosing its route goes. */
 export interface RouteCall {
@@ -112,7 +114,7 @@ function skipFor(failures: number): number {
 function mismatchProblem(link: FleetLinkRecord, detail: string): FleetProblem {
   return fleetProblem('ROUTE_MISMATCH', `Another machine answers at one of ${linkName(link)}'s addresses; FLUJO does not use it.`, {
     detail,
-    action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and link it again.',
+    action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and connect it again.',
   });
 }
 
@@ -227,7 +229,7 @@ export function noteAddressFailed(machineId: string, address: string, why: strin
   const previous = state.checks.get(key);
   state.checks.set(key, {
     state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
-    problem: fleetProblem('PEER_UNREACHABLE', 'The call did not arrive.', { detail: why }),
+    problem: fleetProblem('PEER_UNREACHABLE', 'The call did not arrive.', { detail: why }), needsCheck: true,
   });
 }
 
@@ -273,6 +275,8 @@ export function routeViews(link: FleetLinkRecord): RouteView[] {
  * of the machine that only runs over plain http, so the machine is there, only not for a call with keys.
  */
 export interface RouteNotes {
+  /** When this try of the call began. An address that did not answer a check since then is not checked again for it. */
+  since: number;
   failures: string[];
   plainLeftOut: boolean;
   relayPlainLeftOut: boolean;
@@ -280,7 +284,12 @@ export interface RouteNotes {
 }
 
 export function newRouteNotes(): RouteNotes {
-  return { failures: [], plainLeftOut: false, relayPlainLeftOut: false, targetOnPlainLine: false };
+  return { since: tryBegins(), failures: [], plainLeftOut: false, relayPlainLeftOut: false, targetOnPlainLine: false };
+}
+
+/** The time a try of a call begins; a question asked on the way to finding a machine belongs to the try that asks it. */
+export function tryBegins(): number {
+  return rereading.getStore() ?? Date.now();
 }
 
 /**
@@ -314,6 +323,9 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: Flee
     else if (check?.state === 'mismatch' && now - check.checkedAt < MISMATCH_SKIP_MS) {
       tried.add(address);
       notes.failures.push(`${address}: ${check.problem?.detail ?? 'another machine answers there'}`);
+    } else if (check?.state === 'failed' && stage === 'last' && !check.needsCheck && check.checkedAt >= notes.since) {
+      tried.add(address);
+      notes.failures.push(`${address}: ${check.problem?.detail ?? check.state}`);
     } else if (check?.state === 'failed' && stage !== 'last') {
       if (now - check.checkedAt >= skipFor(check.failures)) checkAddress(link, address, fetcher).catch(error => log.warn(`Could not check ${address} of ${link.machineId} again`, error));
     } else if (stage !== 'checked') checkNow.push(address);
@@ -340,13 +352,13 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: Flee
 export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes,
   options: { stage: RouteStage; tried: Set<string> }): Promise<string[]> {
   const found: string[] = [];
-  const own = newRouteNotes();
+  const own = { ...newRouteNotes(), since: notes.since };
   for await (const address of candidates(link, call, fetcher, own, options.tried, options.stage)) found.push(address);
   if (own.plainLeftOut) notes.relayPlainLeftOut = true;
   return found;
 }
 
-async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch): Promise<FleetLinkRecord | null> {
+async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch, since: number): Promise<FleetLinkRecord | null> {
   const state = shared();
   const now = Date.now();
   if (now - (state.rereadAt.get(link.machineId) ?? 0) < REREAD_EVERY_MS) return null;
@@ -357,7 +369,7 @@ async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch): Prom
     .slice(0, REREAD_SOURCES);
   if (others.length === 0) return null;
   const { fleetJson } = await import('./client');
-  const answers = await Promise.allSettled(others.map(other => rereading.run(true, () => fleetJson<FleetReachCardAnswer>(
+  const answers = await Promise.allSettled(others.map(other => rereading.run(since, () => fleetJson<FleetReachCardAnswer>(
     other.machineId, `/api/fleet/reach/card?machineId=${encodeURIComponent(link.machineId)}`, { background: true, timeoutMs: REREAD_TIMEOUT_MS },
   ))));
   const known = new Set([...knownAddresses(link), ...linkAddresses(link)]);
@@ -420,8 +432,8 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
   await cardsRead;
   const current = await getLink(link.machineId) ?? link;
   const deliveredNow = current.card.issuedAt === link.card.issuedAt ? null : await attempt(current);
-  if (deliveredNow || rereading.getStore()) return deliveredNow;
-  const fresh = await rereadAddresses(current, options.fetcher).catch(error => {
+  if (deliveredNow || rereading.getStore() !== undefined) return deliveredNow;
+  const fresh = await rereadAddresses(current, options.fetcher, options.notes.since).catch(error => {
     log.warn(`Could not ask the other machines where ${link.machineId} is`, error);
     return null;
   });

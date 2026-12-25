@@ -1,6 +1,6 @@
 import { FLEET_SCOPES, type FleetScope } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { assertFleetScope, FLEET_SCOPE_RULES, normalizeFleetPath, requiredScope } from '@/backend/services/fleet/scopes';
+import { assertFleetScope, FLEET_SCOPE_RULES, normalizeFleetPath, requiredScope, SCOPE_NAMES } from '@/backend/services/fleet/scopes';
 
 function problemOf(work: () => void): FleetError | null {
   try {
@@ -27,7 +27,7 @@ describe('fleet scopes', () => {
     const others = FLEET_SCOPES.filter(other => other !== scope && other !== 'impersonate') as FleetScope[];
     const refused = problemOf(() => assertFleetScope(method, path, others));
     expect(refused?.problem.code).toBe('SCOPE_DENIED');
-    expect(refused?.problem.message).toContain(`"${scope}"`);
+    expect(refused?.problem.message).toContain(`"${SCOPE_NAMES[scope]}"`);
   });
 
   it('lets "impersonate" reach every path but the protocol, pages and assets included', () => {
@@ -40,7 +40,7 @@ describe('fleet scopes', () => {
     expect(requiredScope('GET', '/api/browse')).toBeNull();
     const refused = problemOf(() => assertFleetScope('GET', '/api/browse', FLEET_SCOPES.filter(scope => scope !== 'impersonate')));
     expect(refused?.problem.code).toBe('SCOPE_DENIED');
-    expect(refused?.problem.message).toContain('"impersonate"');
+    expect(refused?.problem.message).toContain('"Open it in a browser"');
   });
 
   it('never lets a fleet call reach the fleet protocol', () => {

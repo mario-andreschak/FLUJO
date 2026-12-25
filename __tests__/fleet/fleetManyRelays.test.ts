@@ -10,7 +10,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
-import { createInvite, linkWithInvite, setPairingTransportForTests } from '@/backend/services/fleet/links';
+import { createInvite, linkWithInvite, listLinks, setPairingTransportForTests } from '@/backend/services/fleet/links';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc } from '@/backend/services/fleet/protocol';
 import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
@@ -30,6 +30,7 @@ const RELAYS = 6;
 const machines: TestMachine[] = [];
 const byOrigin = new Map<string, TestMachine>();
 const offline = new Set<string>();
+const checked: string[] = [];
 let desktopId: string;
 let ids: string[];
 
@@ -53,6 +54,7 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
     return Response.json({ object: 'list', data: [] });
   }
   const target = byOrigin.get(url.origin);
+  if (url.pathname === CARD_PATH) checked.push(url.origin);
   if (!target || offline.has(url.origin)) {
     throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.origin}`), { code: 'ENOTFOUND' }) });
   }
@@ -102,4 +104,14 @@ it('tries every linked machine as a relay', async () => {
   await waitUntil(() => last.run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
   offline.add(DESKTOP);
   await expect(home.run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 5_000 }))).resolves.toMatchObject({ object: 'list' });
+}, 60_000);
+
+it('checks an address once for all calls that wait for it while every machine is away', async () => {
+  const [home] = machines;
+  const links = await home.run(() => listLinks());
+  for (const origin of byOrigin.keys()) offline.add(origin);
+  checked.length = 0;
+  await Promise.all(links.map(link => expect(home.run(() => fleetJson(link.machineId, '/v1/models', { method: 'POST', background: true, timeoutMs: 5_000 }))).rejects.toThrow()));
+  const times = links.map(link => checked.filter(origin => origin === link.address).length);
+  expect(times).toEqual(links.map(() => 1));
 }, 60_000);

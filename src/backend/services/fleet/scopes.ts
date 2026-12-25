@@ -15,6 +15,18 @@ export interface FleetScopeRule {
   scope: FleetScope;
 }
 
+/** What the page Machines calls each scope. */
+export const SCOPE_NAMES: Record<FleetScope, string> = {
+  read: 'See what it has',
+  chat: 'Chat',
+  models: 'Use AI models',
+  tools: 'Use apps',
+  manage: 'Change settings',
+  operate: 'Run agents and teams',
+  logins: 'Copy logins',
+  impersonate: 'Open it in a browser',
+};
+
 const READS = ['GET', 'HEAD'] as const;
 const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
@@ -139,8 +151,8 @@ export function assertFleetScope(method: string, path: string, granted: readonly
   if (needed && granted.includes(needed)) return;
   if (granted.includes('impersonate')) return;
   const scope = needed ?? 'impersonate';
-  throw FleetError.of('SCOPE_DENIED', `This link does not allow "${scope}" on that machine.`, {
+  throw FleetError.of('SCOPE_DENIED', `This connection does not allow "${SCOPE_NAMES[scope]}" on that machine.`, {
     detail: `${method.toUpperCase()} ${pathname} needs the "${scope}" scope.`,
-    action: `On that machine, open Fleet and allow "${scope}" for this machine.`,
+    action: `On that machine, open Machines and allow "${SCOPE_NAMES[scope]}" for this machine.`,
   });
 }

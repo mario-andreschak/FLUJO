@@ -390,7 +390,7 @@ test('an AI that another machine shares answers here, and one hears why that did
   global.fetch = (async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/fleet/directory')) {
       return answer({ machines: [{
-        machineId, name: 'Workshop', kind: 'local', isThis: false, state: 'online', scopesHeld: ['models'],
+        machineId, name: 'Workshop', kind: 'desktop', isThis: false, state: 'online', scopesHeld: ['models'],
         offers: { models: [{ id: 'big', name: 'Big', callAs: 'model-Big' }], agents: [], tools: [] },
       }] });
     }

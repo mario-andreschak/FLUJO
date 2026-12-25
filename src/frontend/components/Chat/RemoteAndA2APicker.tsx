@@ -19,9 +19,9 @@ import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
-import { kindName, machineStateName } from '@/frontend/components/Fleet/fleetText';
-import KindLogo from '@/frontend/components/Fleet/KindLogo';
-import { offerSections, type Offer } from '@/frontend/components/Fleet/UseHereDialog';
+import { kindName, STATE_KEYS } from '@/frontend/components/Fleet/fleetText';
+import MachineIcon from '@/frontend/components/Fleet/page/MachineIcon';
+import { offerSections, type Offer } from '@/frontend/components/Fleet/offers';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { a2aService } from '@/frontend/services/a2a';
@@ -144,7 +144,7 @@ function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }:
     const text = !allowed ? t('fleet.use.needModels', { name: machine.name })
       : machine.offers ? (machine.offers.models.length === 0 ? t('fleet.use.noModels', { name: machine.name }) : null)
         : machine.state === 'sleeping' ? t(saved.length > 0 ? 'chat.remote.asleepSaved' : 'fleet.use.asleep', { name: machine.name })
-          : t('chat.remote.cannotAsk', { name: machine.name, state: machineStateName(machine, t) });
+          : t('chat.remote.cannotAsk', { name: machine.name, state: t(STATE_KEYS[machine.state]) });
     return text && (
       <Alert
         severity="info"
@@ -161,10 +161,10 @@ function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }:
     <Paper variant="outlined" role="group" aria-label={machine.name} sx={{ p: 1.25, borderRadius: 2 }}>
       <Stack spacing={1}>
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <KindLogo kind={machine.kind} size={26} dimmed={machine.state !== 'online'} />
+          <MachineIcon of={machine.kind} />
           <Typography variant="subtitle2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{machine.name}</Typography>
           <Typography variant="caption" color="text.secondary">{kindName(machine.kind, t)}</Typography>
-          <Chip size="small" color={machine.state === 'online' ? 'success' : machine.state === 'failed' ? 'error' : 'default'} label={machineStateName(machine, t)} />
+          <Chip size="small" color={machine.state === 'online' ? 'success' : machine.state === 'failed' ? 'error' : 'default'} label={t(STATE_KEYS[machine.state])} />
         </Stack>
         {explanation}
         {sections.map((section) => (
@@ -263,8 +263,8 @@ export default function RemoteAndA2APicker({ purpose, pickedKeys, pendingKey = n
         </Stack>
       </Box>
 
-      <Box component="section" aria-label={t('fleet.outside.title')}>
-        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 0.5 }}>{t('fleet.outside.title')}</Typography>
+      <Box component="section" aria-label={t('machines.section.outside')}>
+        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 0.5 }}>{t('machines.section.outside')}</Typography>
         <Stack spacing={1}>
           {peers.problem && (
             <Alert severity="error" action={<Button size="small" color="inherit" onClick={reload}>{t('chat.target.retry')}</Button>}>

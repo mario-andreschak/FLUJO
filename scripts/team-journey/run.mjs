@@ -32,9 +32,9 @@ stage passed.`;
 
 const seeText = (scope, text, timeout = WAIT) => scope.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
 const openTeam = (page) => showEverything(page, /^AI team: /);
-/** The whole team, in the details of its chat or in the window of the page Automations. */
-const teamView = (page) => visible(page.getByRole('dialog').or(detailsPanel(page)).filter({ has: page.getByRole('tablist', { name: 'Ultrateam' }) }));
-const showTab = (page, name) => visible(teamView(page).getByRole('tab', { name })).click({ timeout: WAIT });
+/** The whole team in the details of its chat. */
+const teamView = detailsPanel;
+const unfold = (page, name) => visible(teamView(page).getByRole('button', { name, expanded: false })).click({ timeout: WAIT });
 
 async function postJson(baseUrl, route, body, log, attempts = 3) {
   for (let attempt = 1; ; attempt += 1) {
@@ -82,6 +82,7 @@ export const STAGES = [
       await visible(page.getByRole('listbox', { name: 'Suggestions' })).getByText('/ultrateam').waitFor({ timeout: WAIT });
       await sendMessage(page, `/ultrateam ${JOB}`);
       await openTeam(page);
+      await unfold(page, /^Members \(/);
       for (const member of [TEAM.lead, ...TEAM.builders, TEAM.reviewer]) await visible(teamView(page).getByRole('listitem', { name: member, exact: true })).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
@@ -102,7 +103,6 @@ export const STAGES = [
         }
         throw new Error(`The added task never belonged to ${name}.`);
       };
-      await showTab(page, 'Board');
       await visible(view.getByRole('button', { name: 'Add task' })).click({ timeout: WAIT });
       await visible(view.getByRole('textbox', { name: 'What should be done?' })).fill(ADDED.text);
       await visible(view.getByRole('button', { name: 'Add', exact: true })).click({ timeout: WAIT });
@@ -118,7 +118,7 @@ export const STAGES = [
       const given = visible(page.getByText(`${TEAM.builders[1]} has it now: ${ADDED.changed}`));
       await visible(given.locator('..').getByRole('button', { name: 'Undo' })).click({ timeout: WAIT });
       await ownerIs(TEAM.builders[0]);
-      await visible(view.getByText(ADDED.changed, { exact: true })).click({ timeout: WAIT });
+      await visible(view.getByRole('button', { name: new RegExp(`^${ADDED.changed}`) })).click({ timeout: WAIT });
       await visible(view.getByRole('button', { name: 'Changes', exact: true })).click({ timeout: WAIT });
       await seeText(view, /^new text · by you · /);
       await save(page, 'shot', path.join(notes.evidence, 'team-tasks-changes.png'), log);
@@ -141,7 +141,6 @@ export const STAGES = [
         }
         throw new Error(`Part one never showed the tests as "${tests}" in round ${round}: ${JSON.stringify(await partOne())}`);
       };
-      await showTab(page, 'Board');
       for (const round of [1, 2]) {
         await reaches('asking', round);
         await seeText(teamView(page), 'Tests need your OK in the chat');
@@ -157,7 +156,6 @@ export const STAGES = [
         await save(page, 'shot', path.join(notes.evidence, `team-tests-question-${round}.png`), log);
         await asked.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
         await openTeam(page);
-        await showTab(page, 'Board');
       }
       await reaches('passed', 2);
       await seeText(teamView(page), 'Tests passed');
@@ -180,7 +178,7 @@ export const STAGES = [
       if (!team.tasks.every((task) => task.column === 'done')) throw new Error(`Not every task is accepted: ${JSON.stringify(notes.team.tasks)}`);
       const said = (from, to, text) => team.messages.some((message) => message.from === from && message.to === to && message.text === text);
       if (!said('ana', 'ben', QUESTION) || !said('ben', 'ana', ANSWER)) throw new Error(`The builders did not message each other: ${JSON.stringify(team.messages)}`);
-      await showTab(page, 'Messages');
+      await unfold(page, /^Messages \(/);
       await seeText(teamView(page), QUESTION);
       await seeText(teamView(page), ANSWER);
       await settle(page, log);
@@ -188,18 +186,17 @@ export const STAGES = [
   },
   {
     id: 'team-board',
-    title: 'The Board tab shows every task accepted, both parts after a second round',
+    title: 'The board shows every task accepted, both parts after a second round',
     async run({ page, log }) {
-      await showTab(page, 'Board');
       await visible(teamView(page).getByRole('group', { name: 'Accepted' })).getByText('round 2').nth(1).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
   },
   {
     id: 'team-graph',
-    title: 'The Graph tab replays who talked to whom',
+    title: 'The picture replays who talked to whom',
     async run({ page }) {
-      await showTab(page, 'Graph');
+      await unfold(page, 'Who talked to whom');
       await visible(teamView(page).getByRole('img', { name: 'Who talked to whom' })).waitFor({ timeout: WAIT });
       await seeText(teamView(page), TEAM.builders[1]);
       await visible(teamView(page).getByRole('button', { name: 'Play' })).click({ timeout: WAIT });
@@ -217,16 +214,15 @@ export const STAGES = [
     },
   },
   {
-    id: 'waves-factory',
-    title: '"Teams at work" on the page Automations shows the chat team and opens it',
+    id: 'machines-teams',
+    title: 'The page Machines lists the team and opens its board',
     async run({ page, baseUrl, log }) {
-      await gotoWithRetry(page, routeUrl(baseUrl, 'automation/waves'), log);
+      await gotoWithRetry(page, routeUrl(baseUrl, 'fleet'), log);
       await settle(page, log);
-      await visible(page.getByRole('tab', { name: 'Teams at work' })).click({ timeout: WAIT });
-      await visible(page.getByTestId('factory-chat-teams')).waitFor({ timeout: WAIT });
-      await seeText(page.getByTestId('factory-chat-teams'), JOB.slice(0, 40));
-      await visible(page.getByTestId('factory-chat-teams').getByRole('button', { name: 'Open team' })).click({ timeout: WAIT });
-      await visible(teamView(page).getByRole('tab', { name: 'Graph' })).waitFor({ timeout: WAIT });
+      await visible(page.getByRole('combobox', { name: 'Show' })).click({ timeout: WAIT });
+      await page.getByRole('option', { name: 'Only teams' }).click({ timeout: WAIT });
+      await visible(page.getByRole('link').filter({ hasText: JOB.slice(0, 40) })).click({ timeout: WAIT });
+      await visible(page.getByRole('group', { name: 'Accepted' })).getByText('round 2').nth(1).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
   },

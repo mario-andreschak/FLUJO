@@ -3,17 +3,19 @@
 import React, { useId, useState } from 'react';
 import Link from 'next/link';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
-import { IconButton, Menu, MenuItem } from '@mui/material';
+import { IconButton, Menu, MenuItem, Typography } from '@mui/material';
 
 export type MoreMenuItem = { key: string; label: React.ReactNode } & (
-  | { href: string; onSelect?: never }
-  | { href?: never; onSelect: () => void }
+  | { href: string; onSelect?: never; why?: never }
+  | { href?: never; onSelect: () => void; why?: never }
+  /** Off, with the reason below it. */
+  | { href?: never; onSelect?: never; why: string }
 );
 
 export interface MoreMenuProps {
   /** Names the thing the actions are for, such as "More for Weekly report". */
   label: string;
-  /** Leave out what cannot be done now. */
+  /** Leave out what makes no sense now. What the person could have by a change elsewhere says `why` it is off. */
   items: MoreMenuItem[];
 }
 
@@ -33,8 +35,8 @@ export default function MoreMenu({ label, items }: MoreMenuProps) {
       >
         <MoreHorizRounded fontSize="small" />
       </IconButton>
-      <Menu id={id} anchorEl={anchor} open={open} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label } }}>
-        {items.map((item) => (
+      <Menu id={id} anchorEl={anchor} open={open} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label, disabledItemsFocusable: true } }}>
+        {items.map((item) => (item.why === undefined ? (
           <MenuItem
             key={item.key}
             {...(item.href ? { component: Link, href: item.href } : {})}
@@ -46,7 +48,12 @@ export default function MoreMenu({ label, items }: MoreMenuProps) {
           >
             {item.label}
           </MenuItem>
-        ))}
+        ) : (
+          <MenuItem key={item.key} aria-disabled="true" disableRipple sx={{ display: 'block', whiteSpace: 'normal', maxWidth: 320, cursor: 'default' }}>
+            <Typography component="div" color="textDisabled">{item.label}</Typography>
+            <Typography component="div" variant="body2" color="textSecondary">{item.why}</Typography>
+          </MenuItem>
+        )))}
       </Menu>
     </>
   );

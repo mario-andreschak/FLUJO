@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Box, FormControlLabel, Switch, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Switch } from '@mui/material';
 import type { FleetIntroductionsView, FleetProblem } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { SettingRow } from '@/frontend/components/ui';
 import { FLEET_API, fleetRequest } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
 
@@ -41,13 +42,19 @@ export default function IntroductionSetting() {
   };
 
   return (
-    <Box data-testid="fleet-introductions" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, px: 1.5, py: 1 }}>
-      <FormControlLabel
-        control={<Switch checked={view?.enabled ?? true} disabled={busy || !view} onChange={(event) => { void save(event.target.checked); }} />}
-        label={<Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.introductions.label')}</Typography>}
-      />
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('fleet.introductions.help')}</Typography>
-      {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense heading={view ? t('fleet.reach.notSaved') : undefined} /></Box>}
-    </Box>
+    <div data-testid="fleet-introductions">
+      <SettingRow label={t('fleet.introductions.label')} description={t('fleet.introductions.help')}>
+        {({ id, descriptionId }) => (
+          <Switch
+            id={id}
+            checked={view?.enabled ?? true}
+            disabled={busy || !view}
+            onChange={(event) => { void save(event.target.checked); }}
+            slotProps={{ input: { 'aria-describedby': descriptionId } }}
+          />
+        )}
+      </SettingRow>
+      {problem && <FleetProblemAlert problem={problem} dense heading={view ? t('fleet.reach.notSaved') : undefined} />}
+    </div>
   );
 }
