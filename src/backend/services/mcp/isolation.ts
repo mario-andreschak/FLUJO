@@ -269,6 +269,13 @@ async function assertProtectedStreamableDispatch(client: Client, serverName: str
   }
 }
 
+/** Whether a local app still runs with the settings it has now. */
+export async function startedWithSavedSettings(client: Client, serverName: string): Promise<boolean> {
+  const launch = getLocalHostLaunch(client.transport);
+  const saved = launch && await currentServerConfig(serverName);
+  return !launch || !saved || launch.assertCurrent(saved).then(() => true, () => false);
+}
+
 export async function assertMcpIsolationDispatch(client: Client, serverName: string, config?: MCPServerConfig | null): Promise<void> {
   if (await assertProtectedStreamableDispatch(client, serverName)) return;
   const localLaunch = getLocalHostLaunch(client.transport);

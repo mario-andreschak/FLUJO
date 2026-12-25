@@ -288,7 +288,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   }
 
   if (localToolExecutors && toolLoadingCallNames.length > 0) {
-    const identities = liveSessionToolIdentities(toolNameMap, Boolean(input.executionExtensionContext));
+    const identities = liveSessionToolIdentities(toolNameMap, input.executionExtensionContext ? 'protected' : { conversationId, signal: input.signal });
     for (const toolName of toolLoadingCallNames) {
       localToolExecutors[toolName] = async (args: Record<string, unknown>, call): Promise<unknown> => {
         const progressCallId = `${toolName}_${randomUUID()}`;

@@ -50,6 +50,7 @@ function context(overrides: Partial<ToolLoadingContext> = {}) {
     },
     toolNameMap,
     service,
+    identities: createSessionToolIdentities(overrides.toolNameMap ?? toolNameMap, overrides.service ?? service, undefined),
     markToolsLoaded: (names) => loaded.push(...names),
     approve: createLiveToolApproval({ conversationId: 'conversation', level: 'ask' }),
     ...overrides,
@@ -142,25 +143,25 @@ describe('call_tool in a session that keeps its tools for the whole turn', () =>
       getToolSchemaHash: () => identity.schemaHash,
     };
     const map = { mcp_search_2: identity };
-    const identities = createSessionToolIdentities(map, service, async () => [{ name: 'search', inputSchema: offeredSchema }]);
+    const identities = createSessionToolIdentities(map, service, {
+      ready: async (server) => server,
+      tools: async () => ({ tools: [{ name: 'search', inputSchema: offeredSchema }] }),
+    });
     const { value } = context({ toolNameMap: map, service, identities, approve: undefined });
     const call = () => executeToolLoadingTool('call_tool', { name: 'mcp_search_2', arguments: { q: 'x' } }, value);
     return { first: await call(), second: await call(), callTool };
   }
 
-  it('refuses the call planned before a reconnect, then runs the retry on the new connection', async () => {
+  it('runs the call planned before a reconnect on the new connection', async () => {
     const { first, second, callTool } = await twoCallsAfterReconnect(schema);
-    expect(first.success).toBe(false);
-    expect(first.content).toContain('call it again');
-    expect(second.success).toBe(true);
-    expect(callTool).toHaveBeenCalledTimes(1);
+    expect([first.success, second.success]).toEqual([true, true]);
+    expect(callTool).toHaveBeenCalledTimes(2);
   });
 
   it('keeps refusing a tool whose input schema changed on the new connection', async () => {
     const { first, second, callTool } = await twoCallsAfterReconnect({ type: 'object', properties: { q: { type: 'number' } } });
-    expect(first.success).toBe(false);
-    expect(second.success).toBe(false);
-    expect(second.content).toContain('re-registered');
+    expect([first.success, second.success]).toEqual([false, false]);
+    expect(second.content).toContain('takes other fields now');
     expect(callTool).not.toHaveBeenCalled();
   });
 });

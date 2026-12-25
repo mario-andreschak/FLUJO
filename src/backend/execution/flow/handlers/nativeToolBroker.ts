@@ -4,7 +4,7 @@ export { nativeDigest } from './nativeDigest';
 import type OpenAI from 'openai';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { DecodedTool, ToolIdentityService } from './toolNamespace';
-import { assertToolIdentityFresh } from './toolNamespace';
+import { toolOfNow } from './toolNamespace';
 import type { CompletionInput, LocalToolExecutors, NativeToolPort, NativeToolPortResult } from '@/backend/services/model/adapters/types';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { beginNativeTool, finishNativeTool, markNativeToolEffectMayHaveStarted, nativeToolFingerprint } from './nativeToolJournal';
@@ -252,11 +252,14 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
         await input.authority.assertCurrent();
         await input.afterToolDispatch?.();
       } else {
-        const decoded = bound[name];
-        const effectiveArgs = await applyPresetArguments(callArgs, decoded.presetArgs, decoded.context);
+        const offered = bound[name];
+        const effectiveArgs = await applyPresetArguments(callArgs, offered.presetArgs, offered.context);
         await assertCurrent();
-        await input.authorizePersonaCoreMcp?.(decoded.server, decoded.nodeId);
-        const freshness = assertToolIdentityFresh(name, decoded, input.service);
+        await input.authorizePersonaCoreMcp?.(offered.server, offered.nodeId);
+        const { appsOfNow } = await import('./liveToolIdentities');
+        const freshness = await toolOfNow(name, offered, input.service, executionContext ? undefined
+          : appsOfNow({ conversationId: input.receipt.owner.conversationId, signal: combined }));
+        const decoded = freshness.ok ? freshness.tool : offered;
         const exactIdentity = Boolean(input.service.getClient(decoded.server))
           && input.service.getClientGeneration(decoded.server) === decoded.clientGeneration
           && input.service.getToolSchemaHash(decoded.server, decoded.tool) === decoded.schemaHash;

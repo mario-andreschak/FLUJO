@@ -7,7 +7,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import type { SharedState } from './types';
 
 type ChatWithApps = Partial<Pick<SharedState,
-  'flowSnapshot' | 'chosen' | 'nextSetup' | 'personaCoreAppRefs' | 'personaAttribution' | 'appNamesAt' | 'updatedAt'>>;
+  'flowSnapshot' | 'chosen' | 'nextSetup' | 'personaCoreAppRefs' | 'personaAttribution' | 'toolNameMap' | 'appNamesAt' | 'updatedAt'>>;
 type Names = ReadonlyMap<string, string>;
 interface NamesApp { id?: string; properties?: Record<string, unknown> }
 
@@ -56,6 +56,7 @@ const appsNamedIn = (chat: ChatWithApps): string[] => [
   ...appsNamedBy(chat.nextSetup?.fields.flowSnapshot),
   ...[chat.chosen, chat.nextSetup?.fields.chosen].flatMap((chosen) => chosen?.apps?.map(({ server }) => server) ?? []),
   ...chat.personaCoreAppRefs ?? [],
+  ...Object.values(chat.toolNameMap ?? {}).map(({ server }) => server),
 ];
 
 function putAppNames(chat: ChatWithApps, names: Names): void {
@@ -63,6 +64,7 @@ function putAppNames(chat: ChatWithApps, names: Names): void {
     if (setup.flowSnapshot) setup.flowSnapshot = withAppNames(setup.flowSnapshot, names, Boolean(chat.personaAttribution));
     if (setup.chosen?.apps) setup.chosen = { ...setup.chosen, apps: setup.chosen.apps.map((app) => ({ ...app, server: names.get(app.server) ?? app.server })) };
   }
+  for (const tool of Object.values(chat.toolNameMap ?? {})) tool.server = names.get(tool.server) ?? tool.server;
   const given = chat.personaCoreAppRefs;
   given?.splice(0, given.length, ...given.map((name) => names.get(name) ?? name));
 }

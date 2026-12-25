@@ -1,15 +1,32 @@
 import { mcpService } from '@/backend/services/mcp';
-import { createSessionToolIdentities, type DecodedTool, type SessionToolIdentities } from './toolNamespace';
+import { currentServerName } from '@/backend/services/mcp/appNames';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
+import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
+import { createSessionToolIdentities, type AppsOfNow, type DecodedTool, type SessionToolIdentities } from './toolNamespace';
 
-/**
- * Tool identities for a session that keeps its tools for a whole turn or run
- * (agent CLIs, `call_tool`, Ultracode workflows), re-listing a reconnected
- * server through the MCP service. A protected execution never re-binds.
- */
+/** The work that calls: a chat says that it waits for an app, and Stop ends the wait. */
+export interface CallingWork { conversationId?: string; signal?: AbortSignal }
+
+export const appsOfNow = (work: CallingWork): AppsOfNow => ({
+  async ready(server) {
+    const name = await currentServerName(server);
+    const saved = async () => {
+      const configs = await mcpService.loadServerConfigs();
+      return Array.isArray(configs) ? serverConfigInUse(configs, name) ?? null : null;
+    };
+    if (!await untilAppIsReady(saved, work)) work.signal?.throwIfAborted();
+    return name;
+  },
+  async tools(server) {
+    const { success, error } = await mcpService.connectServer(server);
+    return success ? mcpService.listServerTools(server, 'model') : { tools: [], error: error ?? 'it does not start' };
+  },
+});
+
+/** The tools of a session that keeps them for a whole turn or run. A protected execution never changes its connection. */
 export function liveSessionToolIdentities(
   toolNameMap: Readonly<Record<string, DecodedTool>> | undefined,
-  protectedExecution = false,
+  work: CallingWork | 'protected',
 ): SessionToolIdentities {
-  return createSessionToolIdentities(toolNameMap, mcpService, async (server) =>
-    protectedExecution ? undefined : (await mcpService.listServerTools(server, 'model')).tools);
+  return createSessionToolIdentities(toolNameMap, mcpService, work === 'protected' ? undefined : appsOfNow(work));
 }
