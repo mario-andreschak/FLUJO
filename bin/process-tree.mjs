@@ -189,12 +189,12 @@ export class ProcessTree {
     return !(known.pid === this.root && this.#rootEnded && now.started);
   }
 
-  /** Ends the whole tree at once. */
-  async kill() {
+  /** Ends the whole tree at once, or only its programs that count. @param {(program: Program) => boolean} [counts] */
+  async kill(counts = () => true) {
     const isWindows = process.platform === 'win32';
     // A halted program starts nothing new, so once a look finds only halted ones, none is missed.
     const reached = new Set();
-    const next = async () => (await this.look()).filter(({ pid }) => !reached.has(pid));
+    const next = async () => (await this.look()).filter((program) => !reached.has(program.pid) && counts(program));
     for (let found = await next(); found.length > 0; found = await next()) {
       if (isWindows && !this.#isListed) return this.#rootEnded ? undefined : endWindowsTree(this.root);
       for (const { pid } of found) {

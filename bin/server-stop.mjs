@@ -64,7 +64,7 @@ export function stopServerWithLauncher(child, { startedAt, hearsMessages, onStop
       stop();
     } else if (toldAt === undefined) {
       toldAt = performance.now();
-      console.error(`[FLUJO] ${notSaved[0]} FLUJO then closes by itself. Press Ctrl+C again to close it now and lose this.`);
+      console.error(`[FLUJO] ${notSaved[0]} FLUJO closes by itself once this is saved. Press Ctrl+C again to close it now and lose this.`);
     }
   }
 

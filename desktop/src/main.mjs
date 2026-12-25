@@ -85,9 +85,12 @@ async function askAboutNotSaved(notSaved, allSaved) {
 }
 
 let asking = null;
-/** Ends FLUJO and then does the rest, once nothing would be lost or the person says so. */
+let ending = null;
+let lastWish = null;
+/** Ends FLUJO and then does what the person asked for last, once nothing would be lost or the person says so. */
 function quitThen(finish) {
-  const go = () => void quitNow().then(finish);
+  lastWish = finish;
+  const go = () => { ending ??= quitNow().then(() => lastWish()); };
   if (stopping || !server) { go(); return; }
   asking ??= mayClose(server, { ask: askAboutNotSaved, later: go })
     .then((may) => { if (may) go(); })
@@ -290,6 +293,8 @@ if (wantsToQuit(process.argv)) void quitOtherApp();
 else if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
   app.on('second-instance', (_event, argv) => {
+    // The setup that asks for this lies above everything else.
+    if (wantsToQuit(argv) && server?.notSaved) show();
     if (wantsToQuit(argv)) app.quit();
     else if (life === 'running' && server) show();
   });

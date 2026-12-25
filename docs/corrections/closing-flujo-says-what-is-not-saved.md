@@ -9,6 +9,9 @@ its launcher (`src/backend/launcher.ts`), in all seven languages:
 - An update starts the new version only once everything is saved.
 - A signal from the system (shutdown, `docker stop`) is never held up. FLUJO tries each save once more, then ends.
 
+A retry saves the chat FLUJO holds at that moment, never a copy from when the disk was full: a chat restored from a backup,
+or saved and renamed meanwhile, would be replaced by its older self (`src/backend/execution/flow/saveChatLater.ts`).
+
 A new record that waits for the disk goes through `saveUntilStored` or `HeldCollection`, so it is counted by itself.
 
 Enforced by:

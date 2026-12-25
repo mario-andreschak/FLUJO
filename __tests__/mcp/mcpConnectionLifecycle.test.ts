@@ -46,7 +46,7 @@ import {
   capabilityKey,
 } from "@/backend/services/mcp/connection";
 import { MCPServerConfig, type MCPStdioConfig } from "@/shared/types/mcp";
-import { endStdioServersNow } from "@/backend/services/mcp/stdioProcess";
+import { endStdioServer, endStdioServersNow } from "@/backend/services/mcp/stdioProcess";
 import { killProcessTreeAndWait } from "@/utils/process/killProcessTree";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
@@ -416,10 +416,14 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       expect(pids.filter(runs)).toEqual([]);
     }, PRIVATE_READ_TEST_MS);
 
-    it("ends what a server leaves behind that ends without being asked", async () => {
+    it("ends what a server leaves behind that ends without being asked, but not what stands apart from it", async () => {
       const { wrapper } = await startWrapped("abandons");
+      const closed = once(wrapper, "close");
       wrapper.stdin!.end();
-      await endsEverything();
+      await closed;
+      await endStdioServer(wrapper, patience);
+      const standsApart = process.platform === "win32" ? [] : [pids[2]];
+      expect(pids.filter(runs)).toEqual(standsApart);
     }, PRIVATE_READ_TEST_MS);
   },
 );

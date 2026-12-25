@@ -91,7 +91,7 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
     }
     const child = spawn(node, command, {
       stdio: ['inherit', 'inherit', patienceMs ? 'pipe' : 'inherit', 'ipc'],
-      env: environment,
+      env: { ...environment, FLUJO_DATA_DIR: dataRoot },
     });
     running = child;
     let said = '';

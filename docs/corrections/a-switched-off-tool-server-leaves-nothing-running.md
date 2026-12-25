@@ -13,7 +13,7 @@ On Windows `taskkill` finds only what hangs on a program that still runs, so wha
 a starter left behind went on. There a program names the one that started it also
 after that one has ended, and `ProcessTree` compares the times: a program counts
 only when it started while its starter surely had that number. What a server
-leaves running that ends without being asked is ended too.
+leaves running in its own group that ends without being asked is ended too.
 
 A server that ends by itself keeps what it put in a group of its own, such as
 the person's browser; on Windows that is a program with a window of its own.

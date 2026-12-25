@@ -110,13 +110,13 @@ export function treeProgramsEnd(tree: ProcessTree, milliseconds: number, counts:
 }
 
 /** Windows has no polite signal: there a program ends at once. */
-async function endTree(tree: ProcessTree, graceMs: number, finalWaitMs: number): Promise<boolean> {
+async function endTree(tree: ProcessTree, graceMs: number, finalWaitMs: number, counts: (program: Program) => boolean = () => true): Promise<boolean> {
   if (process.platform !== 'win32') {
-    for (const { pid } of await tree.look()) signalProgram(pid, 'SIGTERM');
-    if (await treeProgramsEnd(tree, graceMs)) return true;
+    for (const { pid } of (await tree.look()).filter(counts)) signalProgram(pid, 'SIGTERM');
+    if (await treeProgramsEnd(tree, graceMs, counts)) return true;
   }
-  await tree.kill();
-  return treeProgramsEnd(tree, finalWaitMs);
+  await tree.kill(counts);
+  return treeProgramsEnd(tree, finalWaitMs, counts);
 }
 
 /**
@@ -202,11 +202,11 @@ export interface KillTreeResult {
  * POSIX: `endProcessGroup` ends the whole group, also when the shell that led it
  * is already gone and a program it started ignores the polite stop. Windows:
  * taskkill /T /F, then wait for the exit. With its `tree`, everything the child
- * started ends on every system. Never throws.
+ * started ends on every system, or only what `counts`. Never throws.
  */
 export async function killProcessTreeAndWait(
   child: ChildProcess,
-  options?: { graceMs?: number; finalWaitMs?: number; tree?: ProcessTree },
+  options?: { graceMs?: number; finalWaitMs?: number; tree?: ProcessTree; counts?: (program: Program) => boolean },
 ): Promise<KillTreeResult> {
   const startedAt = Date.now();
   const graceMs = options?.graceMs ?? 2000;
@@ -220,7 +220,7 @@ export async function killProcessTreeAndWait(
 
   let exited: boolean;
   if (options?.tree) {
-    exited = await endTree(options.tree, graceMs, finalWaitMs) && await waitForExit(child, finalWaitMs);
+    exited = await endTree(options.tree, graceMs, finalWaitMs, options.counts) && await waitForExit(child, finalWaitMs);
   } else if (process.platform === 'win32') {
     if (child.exitCode !== null || child.signalCode !== null) {
       return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid };

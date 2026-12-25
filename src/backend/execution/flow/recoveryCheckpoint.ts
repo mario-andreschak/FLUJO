@@ -215,7 +215,7 @@ export async function persistRunSnapshot(storageKey: StorageKey, state: SharedSt
   try {
     await persistConversationState(storageKey, state);
   } catch (error) {
-    saveChatLater(state, error);
+    saveChatLater(state.conversationId, error);
     throw error;
   }
 }
