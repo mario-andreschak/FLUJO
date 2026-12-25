@@ -233,6 +233,27 @@ it('keeps the numbers it has when reading again fails, and tries again', async (
   await waitFor(() => expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument());
 });
 
+it('says so while older days are still being added up', async () => {
+  answers(() => usage({ isPreparing: true }));
+  open();
+  expect(await screen.findByText(/The numbers are right/)).toBeInTheDocument();
+});
+
+it('says why when reading takes very long', async () => {
+  jest.useFakeTimers();
+  try {
+    answers(() => new Promise(() => undefined));
+    open();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('progressbar', { name: 'Reading the numbers' })).toBeInTheDocument();
+    expect(screen.queryByText(/adding up older days/)).not.toBeInTheDocument();
+    await act(() => jest.advanceTimersByTimeAsync(4_000));
+    expect(screen.getByText(/adding up older days/)).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('says when days are counted in world time', async () => {
   answers(() => usage({ timeZone: 'Known/ByTheServer' }));
   open();
