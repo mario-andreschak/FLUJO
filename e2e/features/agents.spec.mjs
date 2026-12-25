@@ -83,6 +83,41 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(row(page, /^Invoices/)).toBeVisible();
 });
 
+test('"Try it" opens one chat with exactly this agent, also when another one has a star, and Back closes it again on a phone', async ({ page }, { project }) => {
+  const chatsWith = async agent => {
+    const { groups, rows } = await environment.request('/v1/chat/conversations/list');
+    return [...groups.needsYou, ...groups.working, ...rows].filter(({ flowId }) => flowId === agent).length;
+  };
+  await environment.request('/api/flow/report', { favorite: true }, undefined, 'PATCH');
+  const [tried, starred] = [await chatsWith('invoices'), await chatsWith('report')];
+  await open(page);
+  await row(page, /^Invoices/).click();
+  await page.getByRole('main').getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Try it' }).click();
+  await expect(page.frameLocator('iframe[data-flujo-avatar-panel]').getByRole('textbox').last()).toBeVisible();
+  await expect.poll(() => chatsWith('invoices')).toBe(tried + 1);
+  await page.waitForTimeout(1_000);
+  expect([await chatsWith('invoices'), await chatsWith('report')]).toEqual([tried + 1, starred]);
+  if (project.name === '360px') {
+    await page.goBack();
+    await expect(page.locator('iframe[data-flujo-avatar-panel]')).toHaveCount(0);
+    await expect(page).toHaveURL(/flow=invoices&mode=edit$/);
+  }
+  await environment.request('/api/flow/report', { favorite: false }, undefined, 'PATCH');
+});
+
+test('the list keeps its search and its place while somebody looks into an agent', async ({ page }) => {
+  await open(page);
+  await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('invoices');
+  await row(page, /^Invoices/).click();
+  await page.getByRole('main').getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Invoices/ })).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+  await expect(page.getByRole('searchbox', { name: 'Search', exact: true })).toHaveValue('invoices');
+  await expect(row(page, /^Weekly report/)).toHaveCount(0);
+});
+
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
   test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
     const { width, height } = project.use.viewport;
