@@ -1750,7 +1750,7 @@ async function listConversations(args: Record<string, unknown>): Promise<CallToo
 }
 
 /**
- * Compact one transcript message for model consumption: role/content/timestamp
+ * Compact one transcript message for model consumption: role/content/timestamp, who said it in a meeting,
  * plus depth for nested subflow steps; assistant tool calls are reduced to
  * name + (truncated) arguments, tool results keep their call id for matching.
  */
@@ -1767,6 +1767,7 @@ function compactMessage(msg: FlujoChatMessage): Record<string, unknown> {
 
   const out: Record<string, unknown> = {
     role: msg.role,
+    ...(msg.agentMessage?.senderName ? { from: msg.agentMessage.senderName } : {}),
     ...(content ? { content } : {}),
     ...(msg.timestamp ? { timestamp: msg.timestamp } : {}),
     ...(msg.depth ? { depth: msg.depth } : {}),
@@ -1801,6 +1802,7 @@ function compactMessage(msg: FlujoChatMessage): Record<string, unknown> {
  * GET /v1/chat/conversations/{id}: flush + project the append-only conversation
  * log (carries subflow depth, never contains node system prompts), falling back
  * to the snapshot's messages minus system-role ones for pre-log conversations.
+ * What only some of a meeting heard is not told: whoever reads this is none of them.
  * Newest messages win the size budget: the transcript is trimmed from the front.
  */
 async function readConversation(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -1822,10 +1824,8 @@ async function readConversation(args: Record<string, unknown>): Promise<CallTool
 
   return withConversationLogEvents(id, async events => {
   const projected = events ? projectMessages(events) : [];
-  const all =
-    projected.length > 0
-      ? projected
-      : (state.messages || []).filter((msg) => msg.role !== 'system');
+  const all = (projected.length > 0 ? projected : (state.messages || []).filter((msg) => msg.role !== 'system'))
+    .filter((msg) => !msg.notForAll);
 
   const limit =
     typeof args?.limit === 'number' && args.limit > 0 ? Math.floor(args.limit) : READ_CONVERSATION_DEFAULT_LIMIT;

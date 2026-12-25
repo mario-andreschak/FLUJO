@@ -386,7 +386,59 @@ svg.chevron {
   text-align: center;
 }
 
+.now {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.speaker {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px 4px 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-2);
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: start;
+}
+
+.speaker > b {
+  flex: none;
+  max-width: 40%;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.speaker > .words {
+  flex: 1;
+}
+
+button.speaker {
+  cursor: pointer;
+}
+
+button.speaker:hover {
+  background: var(--hover);
+}
+
+button.speaker:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 @media (pointer: coarse) {
+  button.speaker {
+    min-height: 44px;
+  }
+
   .choice,
   .file,
   button.line {

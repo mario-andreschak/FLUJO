@@ -19,12 +19,12 @@ async function POST_handler(request: NextRequest, { params }: { params: Promise<
   if (!json.ok) return json.response;
   const { run, messages = [] } = json.value as { run?: unknown; messages?: unknown };
   if (!areConversationIds([conversationId]) || (run !== undefined && typeof run !== 'string')
-    || !Array.isArray(messages) || !messages.every(isMessageId)) {
+    || !Array.isArray(messages)) {
     return NextResponse.json({ error: 'Say which work should end.' }, { status: 400 });
   }
   return answerChatRequest(async () => (await openChats(personas)).isHidden(conversationId)
     ? NextResponse.json({ error: 'There is no such chat.' }, { status: 404 })
-    : NextResponse.json(await stopWork(conversationId, { run, messages })));
+    : NextResponse.json(await stopWork(conversationId, { run, messages: messages.filter(isMessageId) })));
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

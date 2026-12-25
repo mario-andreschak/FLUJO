@@ -61,7 +61,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) =>
   withAsker(params._meta, () => flujoRequest<ReadResourceResult>('readResource', { uri: params.uri })),
 );
 server.setRequestHandler(McpListSkillsRequestSchema, async ({ params }) =>
-  withAsker(params?._meta, () => flujoRequest<StandaloneListSkillsResult>('listSkills')),
+  withAsker(params?._meta, () => flujoRequest<StandaloneListSkillsResult>('listSkills', { cursor: params?.cursor })),
 );
 server.setRequestHandler(McpGetSkillRequestSchema, async ({ params }) =>
   withAsker(params._meta, () => flujoRequest<StandaloneGetSkillResult>('getSkill', { skillUri: params.uri })),

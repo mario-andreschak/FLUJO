@@ -1,29 +1,27 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { mcpService } from '@/frontend/services/mcp';
 import {
   getActiveMcpSkillConversation, getConversationMcpSkills, reconcileConversationMcpSkills, recordConversationMcpSkill, subscribeMcpSkillSession,
 } from '@/frontend/services/mcp/skillSessionStore';
-import { mcpSkillCacheKey, type McpServerSkillsResult, type McpSkillEntry } from '@/shared/types/mcp';
+import { mcpSkillCacheKey, type McpSkillEntry } from '@/shared/types/mcp';
 
 const digestOf = ({ resources, uri }: McpSkillEntry) =>
   resources === 'dynamic' ? undefined : resources.find(resource => resource.uri === uri)?.digest;
 
-/** Every page of the list. `isWhole` is false when a later page did not come. */
-async function listSkills(name: string): Promise<McpServerSkillsResult & { isWhole: boolean }> {
+interface Listed { name: string; skills: McpSkillEntry[]; failed?: string; isWhole: boolean }
+
+/** What was found after each page, until a page brings nothing new. */
+async function* listSkills(name: string, signal: AbortSignal): AsyncGenerator<Listed> {
   mcpService.clearSkillsCache(name);
-  const first = await mcpService.listServerSkills(name);
-  const skills = [...first.skills];
-  const seen = new Set<string>();
-  let cursor = first.nextCursor;
-  while (cursor && !seen.has(cursor)) {
-    seen.add(cursor);
-    const page = await mcpService.listServerSkills(name, cursor);
-    if (page.error) return { ...first, skills, error: page.error, isWhole: false };
-    skills.push(...page.skills);
-    cursor = page.nextCursor;
-  }
-  return { ...first, skills, isWhole: true };
+  const found = new Map<string, McpSkillEntry>();
+  let cursor: string | undefined;
+  do {
+    const page = await mcpService.listServerSkills(name, cursor, signal);
+    const before = found.size;
+    for (const entry of page.skills) if (!found.has(entry.uri)) found.set(entry.uri, entry);
+    cursor = found.size > before && !page.error ? page.nextCursor : undefined;
+    yield { name, skills: [...found.values()], failed: page.error, isWhole: !cursor && !page.error };
+  } while (cursor && !signal.aborted);
 }
 
 /** The open chat and the skills it uses, as one text that only changes with them. */
@@ -36,11 +34,20 @@ const skillsInUse = () => {
 /** The skills an app offers. One is only used in the chat the person loads it for. */
 export function useAppSkills(name: string | null) {
   const [chat, ...used] = JSON.parse(useSyncExternalStore(subscribeMcpSkillSession, skillsInUse, () => '[]')) as string[];
-  const loaded = useLoaded(listSkills, name);
-  const { value } = loaded;
+  const [listed, setListed] = useState<Listed>();
+  const value = listed?.name === name ? listed : undefined;
   const keyOf = useCallback((entry: McpSkillEntry) => {
     const digest = digestOf(entry);
     return digest && name ? mcpSkillCacheKey(name, entry.uri, digest) : undefined;
+  }, [name]);
+
+  useEffect(() => {
+    if (!name) return undefined;
+    const gone = new AbortController();
+    void (async () => {
+      for await (const found of listSkills(name, gone.signal)) if (!gone.signal.aborted) setListed(found);
+    })();
+    return () => gone.abort();
   }, [name]);
 
   useEffect(() => {
@@ -59,7 +66,7 @@ export function useAppSkills(name: string | null) {
 
   return {
     skills: value?.skills ?? [],
-    failed: value?.error,
+    failed: value?.failed,
     hasChat: chat !== undefined,
     isInChat: (entry: McpSkillEntry) => used.includes(keyOf(entry) ?? ''),
     /** What it says can change at any time, so nobody can check it. */

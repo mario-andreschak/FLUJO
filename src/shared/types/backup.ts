@@ -27,10 +27,11 @@ export interface RestoreResponse {
  * - `incomplete`: it is there, without messages that are lost
  * - `missing`: the file is gone
  * - `host-access`: an app that runs on the server computer, which this person may not add or change
+ * - `start-value`: a shared value such an app starts with
  * - `link`: it only points to something else
  * - `name`: other computers cannot have a file with this name
  */
-export type LeftOutReason = 'agent-memory' | 'unreadable' | 'incomplete' | 'missing' | 'host-access' | 'link' | 'name';
+export type LeftOutReason = 'agent-memory' | 'unreadable' | 'incomplete' | 'missing' | 'host-access' | 'start-value' | 'link' | 'name';
 
 export interface LeftOut {
   selection: string;

@@ -4,8 +4,8 @@
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
 import type {
-  AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview,
-  SecondOpinion,
+  AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
+  RevertPreview, SecondOpinion,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
@@ -34,6 +34,7 @@ import {
   type MatterAnswer,
   type MatterMachine,
   type MessagePage,
+  type OneAnswerer,
   type OutboxEntry,
   type Positions,
   type SeenMessage,
@@ -41,6 +42,7 @@ import {
   type StopChat,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
+import type { MeetingNote, MeetingRecord } from '@/shared/types/meeting';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
@@ -52,8 +54,10 @@ export class StandInApiError extends Error {
   }
 }
 
+const standInAi: OneAnswerer = { kind: 'ai', id: 'model-1', name: 'Claude' };
+
 export const standInSetup: ChatSetup = {
-  answerer: { kind: 'ai', id: 'model-1', name: 'Claude' },
+  answerer: standInAi,
   apps: [],
   level: 'ask',
 };
@@ -104,7 +108,7 @@ export class StandInServer {
   private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
-  answerers: Array<ChatSetup['answerer']> = [standInSetup.answerer];
+  answerers: OneAnswerer[] = [standInAi];
   /** The files that change when somebody goes back. */
   changedFiles: RevertPreview['files'] = [];
   /** Work beside the talk. `setWork` changes it and says so, as the real server does. */
@@ -116,6 +120,10 @@ export class StandInServer {
   agents = new Map<string, AgentState>();
   readonly stoppedSteps: Array<[chat: string, step: string]> = [];
   teams = new Map<string, UltrateamView[]>();
+  /** Chats that are meetings. */
+  meetings = new Map<string, MeetingRecord>();
+  notes = new Map<string, MeetingNote[]>();
+  readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
   isFull = false;
@@ -1062,6 +1070,20 @@ export class StandInNetwork {
         run.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'running';
         server.setWork(id, { workflows: server.workflows.get(id) });
       }),
+      meeting: id => ask('meeting', () => {
+        const meeting = server.meetings.get(id);
+        if (!meeting) throw new StandInApiError('There is no such meeting.', 404);
+        return meeting;
+      }),
+      goOnWithMeeting: (id, rounds) => ask('goOnWithMeeting', () => { server.wishes.push([id, { rounds }]); }),
+      askMeeting: (id, wish) => ask('askMeeting', () => { server.wishes.push([id, wish]); }),
+      notesOfMeeting: id => ask('notesOfMeeting', () => server.notes.get(id) ?? []),
+      noteInMeeting: (id, content) => ask('noteInMeeting', () => {
+        const notes = server.notes.get(id) ?? [];
+        server.notes.set(id, [...notes, { id: `note-${notes.length + 1}`, content, at: Date.now() }]);
+      }),
+      teamsOfMeeting: id => ask('teamsOfMeeting', () => server.teams.get(id) ?? []),
+      startTeamInMeeting: (id, team) => ask('startTeamInMeeting', () => { server.wishes.push([id, { team }]); }),
       goal: id => ask('goal', () => server.goals.get(id) ?? null),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {

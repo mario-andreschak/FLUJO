@@ -1,7 +1,9 @@
 'use client';
 
 import { useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import omit from 'lodash/omit';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
+import ForumOutlined from '@mui/icons-material/ForumOutlined';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { visuallyHidden } from '@mui/utils';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
@@ -10,6 +12,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
+import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { Alongside, type AlongsidePart } from './Alongside';
@@ -22,6 +25,7 @@ import { PlusMenu } from './PlusMenu';
 import { SendButton, WhenChoice } from './SendButton';
 import { SkillChips } from './SkillChips';
 import { Suggestions } from './Suggestions';
+import { ToWhom } from './ToWhom';
 import { useAddedFiles } from './useAddedFiles';
 import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
@@ -48,6 +52,7 @@ export interface MessageBoxHandle {
 
 /** What is chosen under the text. */
 export type BoxChoice = 'answerer' | 'folder' | 'level';
+type Choice = BoxChoice | 'to';
 
 export interface MessageBoxProps {
   ref?: Ref<MessageBoxHandle>;
@@ -66,6 +71,8 @@ export interface MessageBoxProps {
   onOpenChat?: (chatId?: string) => void;
   /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
   onMoved?: (chatId: string | undefined) => void;
+  /** Lets several answer in this new chat. */
+  onMeeting?: () => void;
   /** Nobody can answer, and somebody sends a first message or wants to choose who answers. */
   onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
   onOpenDetails?: (part: AlongsidePart) => void;
@@ -76,10 +83,10 @@ export interface MessageBoxProps {
  * Somebody who may only look has no box; what they typed before stays readable.
  */
 export function MessageBox({
-  ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onNoAnswerer,
-  onOpenDetails,
+  ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
+  onNoAnswerer, onOpenDetails,
 }: MessageBoxProps) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const isLookOnly = useIsLookOnly();
   const store = useChatActions();
   const listId = useId();
@@ -93,11 +100,15 @@ export function MessageBox({
   const files = draft?.files ?? [];
   const problems = useChatStore(({ uploads }) => files.map(({ id }) => uploads.get(id)?.problem?.key));
   const skills = useSkills(chatId);
-  const [chooser, setChooser] = useKeyedState<BoxChoice | undefined>(box, undefined);
+  const [chooser, setChooser] = useKeyedState<Choice | undefined>(box, undefined);
   const [when, setWhen] = useKeyedState<SendMessage['when']>(box, 'now');
+  const [toWhom, setToWhom] = useKeyedState<string | undefined>(box, undefined);
   const [remark, setRemark] = useKeyedState<TranslationKey | undefined>(box, undefined);
 
   const isWorking = run !== undefined;
+  const isMeeting = setup?.answerer.kind === 'meeting';
+  const members = isMeeting ? setup.meeting?.participants ?? [] : [];
+  const hearer = members.find(({ id }) => id === toWhom);
   const isEmpty = !text.trim() && !files.length;
   const troubles = files.flatMap(({ name }, index) =>
     problems[index] ? [`${name}: ${t(problems[index] as TranslationKey)}`] : []).join(' ');
@@ -107,15 +118,20 @@ export function MessageBox({
     const { mentions, files: written, skills: chosen } = drafts.get(box) ?? {};
     const message = { text: words, mentions, files: written?.length ? written : undefined, skills: chosen };
     if (chatId !== undefined) {
-      store.send(chatId, { ...message, when: chats.get(chatId)?.run ? when : 'now' });
+      store.send(chatId, {
+        ...message,
+        when: chats.get(chatId)?.run ? when : 'now',
+        ...(hearer ? { to: { id: hearer.id, name: hearer.name } } : {}),
+      });
       setWhen('now');
+      setToWhom(undefined);
       return chatId;
     }
-    if (!setup?.answerer.id) {
+    if (!setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {
       onNoAnswerer?.('before sending');
       return undefined;
     }
-    const started = store.startChat({ ...message, setup });
+    const started = store.startChat({ ...message, setup: isMeeting ? setup : omit(setup, 'meeting') });
     onStarted?.(started);
     return started;
   };
@@ -181,19 +197,34 @@ export function MessageBox({
     if (!event.repeat) send();
   };
 
+  const placeholder = () => {
+    if (!isMeeting) return t(isWorking ? 'chat.box.placeholderWorking' : 'chat.box.placeholder');
+    if (chatId === undefined) return t('chat.meeting.aboutExample');
+    return hearer ? t('chat.meeting.sayToOne', { name: hearer.name }) : t('chat.meeting.sayToAll');
+  };
   const isMissing = setup !== undefined && !isLooking && !setup.answerer.id;
   const closeChooser = () => {
     setChooser(undefined);
     comeBack();
   };
-  const choice = (name: BoxChoice) => ({
+  const choices = (name: Choice) => name !== 'to' ? renderChoices(name, closeChooser) : (
+    <ToWhom
+      members={members}
+      chosen={hearer?.id}
+      onChoose={id => {
+        setToWhom(id);
+        closeChooser();
+      }}
+    />
+  );
+  const choice = (name: Choice) => ({
     open: chooser === name,
     onOpen: () => {
       if (name === 'answerer' && isMissing && onNoAnswerer) onNoAnswerer('before writing');
       else setChooser(name);
     },
     onClose: closeChooser,
-    children: chooser === name && renderChoices(name, closeChooser),
+    children: chooser === name && choices(name),
   });
 
   return (
@@ -235,7 +266,7 @@ export function MessageBox({
             aria-autocomplete="list"
             aria-controls={suggestions.isOpen ? listId : undefined}
             aria-activedescendant={suggestions.isOpen && index >= 0 ? optionId(listId, index) : undefined}
-            placeholder={t(isWorking ? 'chat.box.placeholderWorking' : 'chat.box.placeholder')}
+            placeholder={placeholder()}
             onKeyDown={press}
             onPaste={paste}
           />
@@ -248,17 +279,31 @@ export function MessageBox({
               onBegin={picks.begin}
               onFolder={() => setChooser('folder')}
               onLevel={() => setChooser('level')}
+              isMeeting={isMeeting}
+              onMeeting={isMeeting ? undefined : onMeeting}
               onClosed={comeBack}
             />
             {setup && (
               <>
-                <Chooser
-                  {...choice('answerer')}
-                  label={t('chat.box.whoAnswers')}
-                  tour="chat-answerer"
-                  value={setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
-                  isMissing={isMissing}
-                />
+                {isMeeting && chatId !== undefined ? (
+                  <Chooser
+                    {...choice('to')}
+                    label={t('chat.meeting.toWhom')}
+                    value={hearer?.name ?? t('chat.meeting.toEverybody')}
+                    icon={<ForumOutlined />}
+                  />
+                ) : (
+                  <Chooser
+                    {...choice('answerer')}
+                    label={t('chat.box.whoAnswers')}
+                    tour="chat-answerer"
+                    value={isMeeting
+                      ? `${t('chat.meeting.title')} (${formatNumber(members.length)})`
+                      : setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
+                    icon={isMeeting && <ForumOutlined />}
+                    isMissing={isMissing}
+                  />
+                )}
                 <Chooser
                   {...choice('folder')}
                   className={styles.onlyWide}
@@ -266,17 +311,19 @@ export function MessageBox({
                   value={setup.folder?.name ?? t('chat.box.noFolder')}
                   icon={<FolderOpenRounded />}
                 />
-                <Chooser
-                  {...choice('level')}
-                  className={styles.onlyWide}
-                  label={t('chat.box.level')}
-                  value={t(`chat.box.level.${setup.level}`)}
-                  icon={<ShieldOutlined />}
-                />
+                {!isMeeting && (
+                  <Chooser
+                    {...choice('level')}
+                    className={styles.onlyWide}
+                    label={t('chat.box.level')}
+                    value={t(`chat.box.level.${setup.level}`)}
+                    icon={<ShieldOutlined />}
+                  />
+                )}
               </>
             )}
             <span className={styles.space} />
-            {isWorking && !isEmpty && recorder.state === 'idle' && <WhenChoice when={when} onChoose={setWhen} onClosed={comeBack} />}
+            {isWorking && !isMeeting && !isEmpty && recorder.state === 'idle' && <WhenChoice when={when} onChoose={setWhen} onClosed={comeBack} />}
             <Voice recorder={recorder} />
             <SendButton
               stops={isWorking && isEmpty}

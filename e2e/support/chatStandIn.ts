@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
 import type { Page } from '@playwright/test';
-import type { ChatPageApi, RestoreMode, WorkflowAction } from '@/frontend/chat/api';
+import type { ChatPageApi, MeetingWish, RestoreMode, WorkflowAction } from '@/frontend/chat/api';
 import type { ChatListQuery, ChatMarks, ChatPageStreamRequest, ChatSetup, MatterAnswer, SendMessage, StopChat } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
 import { StandInNetwork, StandInServer } from '../../__tests__/frontend/chat/standInServer';
@@ -37,6 +37,7 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
   const chats = '/v1/chat/conversations';
   const chat = `${chats}/([^/]+)`;
   const message = `${chat}/messages/([^/]+)`;
+  const meeting = '/v1/meetings/([^/]+)';
   const statusOf = { asking: 'running', resting: 'paused', answered: 'completed', failed: 'error' };
   return [
     on('GET', `${chats}/list`, ({ query }) => api.list({ ...query, limit: PAGE })),
@@ -100,7 +101,12 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
       });
       return { meeting: {} };
     }),
-    on('POST', '/v1/meetings/([^/]+)/cancel', async ({ ids: [id] }) => ({ meeting: await api.actOnSecondOpinion(id, 'stop') })),
+    on('GET', meeting, async ({ ids: [id] }) => ({ meeting: await api.meeting(id) })),
+    on('POST', `${meeting}/resume`, async ({ ids: [id], body }) => api.goOnWithMeeting(id, (await body<{ maxRounds?: number }>()).maxRounds)),
+    on('POST', `${meeting}/interventions`, async ({ ids: [id], body }) => api.askMeeting(id, await body<MeetingWish>())),
+    on('GET', `${meeting}/private-notes`, async ({ ids: [id] }) => ({ notes: await api.notesOfMeeting(id) })),
+    on('GET', `${meeting}/teams`, async ({ ids: [id] }) => ({ teams: await api.teamsOfMeeting(id) })),
+    on('POST', `${meeting}/cancel`, async ({ ids: [id] }) => ({ meeting: await api.actOnSecondOpinion(id, 'stop') })),
     on('PUT', '/api/uploads/([^/]+)', async ({ ids: [id], query, request }) => {
       let end = Number(query.offset);
       for await (const piece of request) end += (piece as Buffer).length;

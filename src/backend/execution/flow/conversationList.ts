@@ -30,7 +30,7 @@ import { isPersonaOwnedConversationState } from './personaConversationOwnership'
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
 import { shortTurn } from '@/utils/shortTurn';
-import { conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
 /** Which chats somebody may see, and which chat is the helper of which. */
@@ -67,7 +67,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     lastUserMessageAt: live?.lastUserMessageAt ?? summary.lastUserMessageAt ?? null,
     source: live?.source ?? summary.source ?? null,
     plannedExecutionId: live?.plannedExecutionId ?? summary.plannedExecutionId ?? null,
-    parentConversationId: live?.parentConversationId ?? summary.parentConversationId ?? null,
+    parentConversationId: (live && chatAboveOf(live)) ?? summary.parentConversationId ?? null,
     rootConversationId: live?.rootConversationId ?? summary.rootConversationId ?? null,
     sessionKey: live?.subflowLane?.sessionKey ?? summary.sessionKey,
     sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,
@@ -196,13 +196,18 @@ function shownSource(source: ConversationSummary['source']): ConversationListIte
   }
 }
 
-/** The rows of chats at rest. There is nothing in them but the summary and the person's marks, and both are replaced when they change. */
-const restingRows = new WeakMap<ConversationSummary, { mark: PersonMarks['marks'][string] | undefined; since: number; row: ConversationListItem }>();
+/** The rows of chats at rest. There is nothing in them but the summary, the person's marks and the name of where a meeting began. */
+const restingRows = new WeakMap<
+  ConversationSummary,
+  { mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; row: ConversationListItem }
+>();
 
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
 export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => ConversationListItem {
   const marks = newestMarks(loaded);
   const questions = openQuestions();
+  const beganIn = ({ meetingFrom: from }: ConversationSummary) =>
+    from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
   const now = (id: string) => {
     const chat = conversationNow(chats.get(id)!);
     const waiting = questions.get(id)
@@ -220,6 +225,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const activity = chat.status === 'running' ? conversationActivity(id) : undefined;
     const mark = marks.marks[id];
     const run = chatRunOf(id);
+    const from = beganIn(chat);
     return {
       id,
       title: chat.title,
@@ -252,6 +258,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.ai ? { ai: chat.ai } : {}),
       ...(chat.agentName ? { agentName: chat.agentName } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
+      ...(from ? { from } : {}),
       ...(mark?.pinned ? { pinned: true } : {}),
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
       seenAt: mark?.seenAt ?? marks.since,
@@ -263,9 +270,10 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const summary = chats.get(id)!;
     if (!isAtRest(id, summary)) return rowOf(id);
     const mark = marks.marks[id];
+    const from = beganIn(summary);
     let known = restingRows.get(summary);
-    if (!known || known.mark !== mark || known.since !== marks.since) {
-      known = { mark, since: marks.since, row: rowOf(id) };
+    if (!known || known.mark !== mark || known.since !== marks.since || known.from !== from) {
+      known = { mark, since: marks.since, from, row: rowOf(id) };
       restingRows.set(summary, known);
     }
     return known.row;

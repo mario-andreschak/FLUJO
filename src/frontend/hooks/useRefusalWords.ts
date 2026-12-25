@@ -15,16 +15,24 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
   ACCOUNTS_DAMAGED: 'signIn.owner.account.damaged',
 };
 
+/** The apps that start with a value the person wanted to change. */
+const appsOf = (cause: unknown): string[] => (cause instanceof Error && 'apps' in cause && Array.isArray(cause.apps) ? cause.apps : []);
+
 const codeOf = (cause: unknown) => (cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '');
+
+/** Whether FLUJO said no for a reason that trying again does not change. */
+export const isRefusal = (cause: unknown): boolean => codeOf(cause) in WORDS;
 
 /** Says in the person's language why FLUJO said no; for any other reason it says `otherwise`, or what FLUJO said. */
 export function useRefusalWords(): (cause: unknown, otherwise?: string) => string {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   return useCallback((cause, otherwise) => {
+    const apps = appsOf(cause);
+    if (apps.length > 0) return t('refused.startValue', { names: formatList(apps) });
     const words = WORDS[codeOf(cause)];
     if (words) return t(words);
     return otherwise ?? (cause instanceof Error ? cause.message : String(cause));
-  }, [t]);
+  }, [t, formatList]);
 }
 
 /** Says that something is not saved, and why or that FLUJO keeps trying. */

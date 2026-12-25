@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import partition from 'lodash/partition';
 import { InputAdornment, TextField, Typography } from '@mui/material';
+import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlankRounded';
+import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
@@ -27,11 +29,22 @@ interface Row {
 
 const CHOICES = 'choices';
 
-function Group({ title, rows, chosen, onChoose, more }: {
+interface Choosing {
+  /** The ids of those who are chosen. */
+  chosen: ReadonlySet<string>;
+  /** Any number can be chosen, and choosing one again lets it go. */
+  several?: boolean;
+  onChoose: (answerer: Answerer) => void;
+}
+
+function Mark({ several, isChosen }: { several: boolean; isChosen: boolean }) {
+  if (!several) return isChosen && <CheckRounded color="primary" fontSize="small" />;
+  return isChosen ? <CheckBoxRounded color="primary" fontSize="small" /> : <CheckBoxOutlineBlankRounded color="disabled" fontSize="small" />;
+}
+
+function Group({ title, rows, chosen, several = false, onChoose, more }: Choosing & {
   title: string;
   rows: readonly Row[];
-  chosen: Answerer;
-  onChoose: (answerer: Answerer) => void;
   more?: ReactNode;
 }) {
   if (!rows.length && !more) return null;
@@ -40,14 +53,15 @@ function Group({ title, rows, chosen, onChoose, more }: {
       <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
       <div data-part={CHOICES}>
         {rows.map(({ answerer, name, about }) => {
-          const isChosen = answerer.id === chosen.id;
+          const isChosen = chosen.has(answerer.id);
           return (
             <div key={answerer.id} data-answerer={answerer.id}>
               <ItemRow
                 primary={name}
                 secondary={about && <CutText variant="inherit">{about}</CutText>}
                 selected={isChosen}
-                trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
+                checked={several ? isChosen : undefined}
+                trailing={<Mark several={several} isChosen={isChosen} />}
                 onSelect={() => onChoose(answerer)}
               />
             </div>
@@ -59,9 +73,9 @@ function Group({ title, rows, chosen, onChoose, more }: {
   );
 }
 
-export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
-  chosen: Answerer;
-  onChoose: (answerer: Answerer) => void;
+export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: Choosing & {
+  /** Stands above everybody as long as nobody is searched. */
+  meeting?: ReactNode;
   onConnect: () => void;
   onInOrder: () => void;
 }) {
@@ -108,7 +122,6 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
     inOrder: found(inOrder.map(rowOfOrder)),
   };
   const areAllKnown = (needsAgent || ais.value) && agents.value && agentsWithMemory.value;
-  const shared = { chosen, onChoose };
 
   return (
     <div className={styles.chooser}>
@@ -126,6 +139,7 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
       />
+      {!wanted && meeting}
       {areAllKnown && Object.values(fits).every(({ length }) => !length) && wanted && (
         <Typography variant="body2" color="textSecondary" role="status">{t('chat.find.nothing')}</Typography>
       )}
@@ -136,23 +150,23 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
               title={t('chat.setup.ais')}
               rows={fits.ais}
               more={<QuietButton onClick={onConnect}>{t(single.length ? 'chat.setup.connectAnother' : 'chat.connect.title')}</QuietButton>}
-              {...shared}
+              {...choosing}
             />
           )}
         </Loaded>
       )}
       <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
-        {() => <Group title={t('chat.setup.agents')} rows={fits.agents} {...shared} />}
+        {() => <Group title={t('chat.setup.agents')} rows={fits.agents} {...choosing} />}
       </Loaded>
       <Loaded from={agentsWithMemory} failed={t('chat.setup.memoryNotLoaded')}>
-        {() => <Group title={t('chat.setup.agentsWithMemory')} rows={fits.memory} {...shared} />}
+        {() => <Group title={t('chat.setup.agentsWithMemory')} rows={fits.memory} {...choosing} />}
       </Loaded>
       {single.length > 1 && (
         <Group
           title={t('chat.setup.inOrder')}
           rows={fits.inOrder}
           more={<QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
-          {...shared}
+          {...choosing}
         />
       )}
     </div>

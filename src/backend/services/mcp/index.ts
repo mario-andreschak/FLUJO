@@ -19,7 +19,7 @@ import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { executionApprovalFailure } from './executionApproval';
-import { startRefusal } from './startRefusal';
+import { executionRefusal, startRefusal } from './startRefusal';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
@@ -522,19 +522,8 @@ export class MCPService {
     const serverName =
       typeof configOrName === "string" ? configOrName : configOrName.name;
 
-    try {
-      if (executionExtensionContext) {
-        await assertExecutionExtensionCurrent(executionExtensionContext);
-        if (serverName !== executionExtensionProtectedServer(executionExtensionContext)) {
-          throw new ExecutionExtensionError('execution_mcp_server_forbidden');
-        }
-      } else if (isProtectedExecutionServer(serverName)) {
-        throw new ExecutionExtensionError('trusted_execution_context_required');
-      }
-    } catch (error) {
-      return { success: false, error: error instanceof ExecutionExtensionError ? error.code : 'execution_authorization_unavailable',
-        statusCode: error instanceof ExecutionExtensionError ? error.status : 503, errorType: 'execution-authorization' };
-    }
+    const unauthorized = await executionRefusal(serverName, executionExtensionContext);
+    if (unauthorized) return unauthorized;
     await assertBundledFlujoWorkloadEffectCurrent();
     try { await settleMcpRuntimeAuthorityRetirement(serverName); }
     catch (error) {

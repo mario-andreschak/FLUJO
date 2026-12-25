@@ -105,6 +105,13 @@ describe('what one upkeep run reads', () => {
     expect((await heard('ada', { from: ben.reading.through })).texts).toEqual([]);
   }));
 
+  it('leaves out what only some of a meeting heard', async () => fresh(async () => {
+    const [question, answer] = said(2);
+    await addAndSave(newChat(chat), [question, { ...question, id: 'note', content: 'Only for me', notForAll: true }, answer]);
+    await restartFlujo(chat);
+    expect((await readUpkeepPart(chat))!.messages.map(({ content }) => content)).toEqual(['Fact 0.', 'Fact 1.']);
+  }));
+
   it('never cuts a character in two', async () => fresh(async () => {
     await saveAsOlderFlujo(said(1, () => `a${'😀'.repeat(120_000)}`));
     const { read, finished } = await upkeep(text => text.isWellFormed());

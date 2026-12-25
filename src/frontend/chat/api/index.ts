@@ -1,8 +1,11 @@
 'use client';
 
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { Ask } from './ask';
+import { createMeetingsApi, type MeetingsApi } from './meetings';
 import { createTalkApi, type TalkApi } from './talk';
 import type {
   AnsweredMatter,
@@ -64,9 +67,10 @@ export interface ChatPageStreamHandlers {
   onLost(): void;
 }
 
+export type * from './meetings';
 export type * from './talk';
 
-export interface ChatPageApi extends TalkApi {
+export interface ChatPageApi extends TalkApi, MeetingsApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
   /** Chats in which somebody said the words, or whose agent has them in its name. Not those with the words in their title. */
   searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
@@ -178,15 +182,14 @@ async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress 
 }
 
 export function createChatPageApi(): ChatPageApi {
-  const ask = async <Value>(
-    path: string, method = 'GET', body?: unknown, headers: HeadersInit = { 'Content-Type': 'application/json' },
-    signal?: AbortSignal,
-  ): Promise<Value> => answerOf<Value>(
+  const ask: Ask = async <Value>(
+    path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
+  ) => answerOf<Value>(
     await fetchAndKeep(withWorkspaceUrl(path), {
       method,
       cache: 'no-store',
       signal,
-      ...(body === undefined ? {} : { headers, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { headers: OWNER_ACTION_HEADERS, body: JSON.stringify(body) }),
     }),
   );
   const chats = '/v1/chat/conversations';
@@ -195,6 +198,7 @@ export function createChatPageApi(): ChatPageApi {
 
   return {
     ...createTalkApi(ask, chat),
+    ...createMeetingsApi(ask),
     list: query => ask(withQuery(`${chats}/list`, query)),
     searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
     filterChoices: () => ask(`${chats}/filters`),

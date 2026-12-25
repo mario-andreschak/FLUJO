@@ -23,6 +23,7 @@ type RowFact =
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'archived' }
+  | { kind: 'from'; name: string }
   | { kind: 'folder'; name: string };
 
 /** What several chats of this list have differently, so that it is worth saying. */
@@ -46,6 +47,7 @@ function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[]
   return [
     ...(state ? [state] : []),
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
+    ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
   ];
@@ -77,6 +79,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t, true);
     case 'archived': return t('chat.list.archivedMark');
+    case 'from': return t('chat.meeting.from', { name: fact.name });
     case 'folder': return fact.name;
   }
 }

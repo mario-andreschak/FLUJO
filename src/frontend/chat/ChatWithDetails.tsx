@@ -59,7 +59,7 @@ function ChatBeside({ chatId, children }: { chatId: string; children: ReactNode 
  * A chat, and beside it the panel with everything that belongs to it. What stands in it stays while the chat changes, also
  * on Start, where there is no chat yet.
  */
-export function ChatWithDetails({ chatId, startsAt, renderTalk, children }: {
+export function ChatWithDetails({ chatId, startsAt, renderTalk, openSetup, followUp, children }: Pick<TalkForDetails, 'openSetup' | 'followUp'> & {
   chatId: string | undefined;
   /** Opens the panel here, whatever the person had open last. */
   startsAt?: DetailsPart;
@@ -73,7 +73,9 @@ export function ChatWithDetails({ chatId, startsAt, renderTalk, children }: {
       <GoBackSheet chatId={chatId} message={message} isMine={isFromPerson(message)} onClose={onClose} onDone={onClose} />
     ),
     createWorkReader,
-  }), [chatId, renderTalk]);
+    openSetup,
+    followUp,
+  }), [chatId, renderTalk, openSetup, followUp]);
   return (
     <DetailsProvider chatId={chatId ?? NEW_CHAT} startsAt={startsAt}>
       <WithDetails chatId={chatId} talk={talk}>{children}</WithDetails>

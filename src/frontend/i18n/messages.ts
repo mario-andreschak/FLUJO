@@ -18,6 +18,7 @@ import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
 import { chatListMessageRows } from './catalogs/chatList';
+import { chatMeetingMessageRows } from './catalogs/chatMeeting';
 import { chatPageMessageRows } from './catalogs/chatPage';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { aiModelsMessageRows } from './catalogs/aiModels';
@@ -36,7 +37,6 @@ import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
-import { meetingsMessageRows } from './catalogs/meetings';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
@@ -158,6 +158,7 @@ export const messageRows = {
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,
   ...chatListMessageRows,
+  ...chatMeetingMessageRows,
   ...chatPageMessageRows,
   ...chatSetupMessageRows,
   ...aiModelsMessageRows,
@@ -176,7 +177,6 @@ export const messageRows = {
   ...validationMessageRows,
   ...ticketsMessageRows,
   ...trashMessageRows,
-  ...meetingsMessageRows,
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,

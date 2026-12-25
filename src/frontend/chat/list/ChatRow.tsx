@@ -66,7 +66,8 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const sign = signOf(row);
   const signText = doing ? t(doingName[doing]) : sign && t(signName[sign]);
   const second = doing ? signText : said ?? secondLineOf(row, props.worthSaying, startOfToday, i18n);
-  const helpers = row.helpers?.total ? tp('chat.list.helpers', row.helpers.total) : undefined;
+  const isMeeting = row.source === 'meeting';
+  const helpers = row.helpers?.total ? tp(isMeeting ? 'chat.list.members' : 'chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
   const className = [
     styles.row,
@@ -117,7 +118,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
               tabIndex={reachable ? 0 : -1}
               aria-expanded={props.helpers !== 'closed'}
               aria-busy={props.helpers === 'reading'}
-              aria-label={`${helpers}. ${t('chat.list.showHelpers', { name: row.title })}`}
+              aria-label={`${helpers}. ${t(isMeeting ? 'chat.list.showMembers' : 'chat.list.showHelpers', { name: row.title })}`}
               data-part="helpers"
             >
               {helpers}

@@ -9,7 +9,7 @@ import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/hum
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { errorOf } from '@/backend/execution/flow/summarizeConversation';
+import { chatAboveOf, errorOf } from '@/backend/execution/flow/summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
@@ -108,7 +108,8 @@ function matterOf(conversationId: string, state: WaitingChat | undefined, input:
 }
 
 function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<Matter, 'source' | 'chat' | 'title' | 'helper'> {
-  const chat = (state?.source === 'subflow' && (state.rootConversationId ?? state.parentConversationId)) || conversationId;
+  const chat = (state?.source === 'subflow' && (state.rootConversationId ?? state.parentConversationId))
+    || (state?.meetingParticipant && chatAboveOf(state)) || conversationId;
   return { source: state ? sourceOf(state) : 'chat', chat, title: state?.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}) };
 }
 

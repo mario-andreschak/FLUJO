@@ -2,15 +2,30 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { GLOBAL_VARIABLE_NOT_SENT, type MCPServiceResponse } from '@/shared/types/mcp';
 import { McpIsolationError } from '../security/isolatedMcp';
-import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { fillsGlobalVariables, type ToolCallSource } from './appsProtocol';
 import { executionApprovalFailure } from './executionApproval';
-import { assertIsolatedMcpArguments, assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
+import { assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
 import { getManagedTrustedHost } from './trustedHost';
 
-class GlobalVariableNotSentError extends Error {
+export class GlobalVariableNotSentError extends Error {
   constructor(readonly errorType: 'mcp-isolation' | 'mcp-host-consent') {
     super('This protected app does not get FLUJO’s global variables. Write the value itself instead of ${global:…}.');
+  }
+}
+
+function namesGlobalVariable(value: unknown): boolean {
+  const seen = new Set([value]);
+  for (const item of seen) {
+    if (typeof item === 'string' && item.includes('${global:')) return true;
+    if (item && typeof item === 'object') for (const child of Object.values(item)) seen.add(child);
+  }
+  return false;
+}
+
+/** The approval of an isolated or trusted server covers what it was reviewed with, not FLUJO's variables. */
+export function refuseGlobalVariables(client: Client, value: unknown): void {
+  if (namesGlobalVariable(value)) {
+    throw new GlobalVariableNotSentError(getManagedTrustedHost(client.transport) ? 'mcp-host-consent' : 'mcp-isolation');
   }
 }
 
@@ -20,14 +35,9 @@ class GlobalVariableNotSentError extends Error {
  * trusted server, checked again here, does not cover FLUJO's variables.
  */
 export async function valueForServer<T>(client: Client, serverName: string, value: T, source: ToolCallSource): Promise<T> {
-  const trustedHost = getManagedTrustedHost(client.transport);
-  if (trustedHost || getManagedMcpIsolation(client.transport)) {
+  if (getManagedTrustedHost(client.transport) || getManagedMcpIsolation(client.transport)) {
     await assertMcpIsolationDispatch(client, serverName);
-    try { assertIsolatedMcpArguments(value); }
-    catch (error) {
-      if (JSON.stringify(value).includes('${global:')) throw new GlobalVariableNotSentError(trustedHost ? 'mcp-host-consent' : 'mcp-isolation');
-      throw trustedHost ? new TrustedHostMcpError('HOST_POLICY_INVALID') : error;
-    }
+    refuseGlobalVariables(client, value);
     return value;
   }
   return value === undefined || !fillsGlobalVariables(source) ? value : await resolveGlobalVars(value) as T;

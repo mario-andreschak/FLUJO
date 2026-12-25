@@ -56,6 +56,13 @@ it('shows the saved message and hides it after 3 seconds', async () => {
   expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
 });
 
+it('says which app starts with a value this person may not change', async () => {
+  setGlobalEnvVarsMock.mockRejectedValue(Object.assign(new Error('x'), { code: 'HOST_ACCESS_REQUIRED', apps: ['files', 'mail'] }));
+  render(<GlobalEnvSettings />);
+  await save();
+  expect(screen.getByRole('alert')).toHaveTextContent('Not saved: Apps that start with one of these values: files and mail. Only someone who may use the computer FLUJO runs on may change such a value.');
+});
+
 it('starts the 3 seconds again when the user saves again', async () => {
   render(<GlobalEnvSettings />);
   await save();
