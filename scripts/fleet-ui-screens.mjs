@@ -125,7 +125,7 @@ async function copyToSeveral(page, fixture) {
     const lines = [
       { result: { results } },
       { result: { results: [{ ...results[0], ok: false, problem: fixture.copyResult.results.find(({ ok }) => !ok).problem }, ...results.slice(1)] } },
-      { problem: { code: 'MACHINE_OFFLINE', message: 'This machine cannot be reached.', action: 'Switch it on, then copy again.', at: new Date().toISOString() } },
+      { problem: { code: 'PEER_UNREACHABLE', message: 'The machine cannot be reached.', action: 'Check that it is on.', at: new Date().toISOString() } },
     ];
     await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: machineIds.map((machineId, index) => `${JSON.stringify({ machineId, ...lines[index % lines.length] })}\n`).join('') });
   });
@@ -310,6 +310,7 @@ const SCENES = [
   { name: '15a-addresses', at: machineAt('home'), run: async (page) => { await folds(page, 'How this computer reaches it', 'About this machine'); await page.getByRole('button', { name: 'About this machine' }).scrollIntoViewIfNeeded(); } },
   { name: '15b-reach', at: ({ IDS }) => `?machine=${IDS.studio}&show=reach` },
   { name: '15c-reach-without-keys', prepare: onlyPlainAddress, options: { noAddress: true }, at: ({ IDS }) => `?machine=${IDS.studio}&show=reach` },
+  { name: '15d-reach-without-keys-phone', viewport: PHONE, prepare: onlyPlainAddress, options: { noAddress: true }, at: ({ IDS }) => `?machine=${IDS.studio}&show=reach` },
   {
     name: '16-start-team',
     at: machineAt('home'),
