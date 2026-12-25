@@ -88,6 +88,12 @@ export async function initializeNodeRuntime(): Promise<void> {
       startLoginRoaming();
     });
 
+    // While something works here, this computer does not fall asleep by itself.
+    void untilItWorks('keeping this computer awake', async () => {
+      const { startStayingAwake } = await import('@/backend/services/stayAwake');
+      await startStayingAwake();
+    });
+
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {
