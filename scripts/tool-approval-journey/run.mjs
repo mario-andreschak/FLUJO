@@ -125,13 +125,12 @@ const firstQuestion = (page) => questions(page).first();
 const isAsked = (page) => firstQuestion(page).waitFor({ timeout: WAIT });
 const allow = (question) => question.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
 
-/** Says no. Where the card then asks for a word to the AI, there is none. */
-async function refuse(question) {
-  const no = question.getByRole('button', { name: 'Don’t allow' });
+/** Says no with `press`. Where the card then asks for a word to the AI, there is none. */
+async function refuse(question, press = () => question.getByRole('button', { name: 'Don’t allow' }).click({ timeout: WAIT })) {
   const word = question.getByLabel('What should the AI do instead?');
-  await no.click({ timeout: WAIT });
+  await press();
   await Promise.any([word.waitFor({ timeout: WAIT }), question.waitFor({ state: 'detached', timeout: WAIT })]);
-  if (await word.isVisible()) await no.click({ timeout: WAIT });
+  if (await word.isVisible()) await press();
 }
 
 /** The button under the message box that says how much the AI may do. */
@@ -434,9 +433,7 @@ export const STAGES = [
       await page.keyboard.press('Enter');
       await staysFor(async () => (await questions(page).count()) === 1, 'Enter on "Allow" did not decide exactly one call.');
       await keyTo('Don’t allow');
-      await page.keyboard.press('Enter');
-      await page.getByLabel('What should the AI do instead?').waitFor({ timeout: WAIT });
-      await page.keyboard.press('Enter');
+      await refuse(firstQuestion(page), () => page.keyboard.press('Enter'));
       await seeText(page, 'Finished TWO-CALLS keys.txt');
       await seeText(page, 'tool denied');
       if (!existsSync(path.join(folder, 'keys.txt'))) throw new Error('The write approved by keyboard did not run.');

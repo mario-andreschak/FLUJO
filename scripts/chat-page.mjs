@@ -26,7 +26,7 @@ export async function openSetup(page) {
 /** "Ask first", "Ask when it matters" or "Don’t ask". */
 export async function chooseHowMuchItMayDo(page, level) {
   const sheet = await openSetup(page);
-  await sheet.getByRole('radio', { name: new RegExp(`^${level}`) }).check({ timeout: WAIT });
+  await sheet.getByRole('radio', { name: new RegExp(`^${level}`) }).click({ timeout: WAIT });
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'detached', timeout: WAIT });
 }
