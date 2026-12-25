@@ -104,6 +104,15 @@ describe('the requests of the chat page', () => {
     expect(fetched.mock.calls.at(-1)![1]!.signal).toBe(signal);
   });
 
+  it('lets changes go on when the page goes away, as far as browsers allow it', async () => {
+    const fetched = jest.spyOn(globalThis, 'fetch');
+    const letters = (count: number) => 'x'.repeat(count);
+    await api.list({});
+    await Promise.all([api.renameChat('a', letters(40_000)), api.renameChat('b', letters(40_000)), api.renameChat('c', 'New')]);
+    await api.renameChat('d', letters(40_000));
+    expect(fetched.mock.calls.map(([, options]) => options?.keepalive === true)).toEqual([false, true, false, true, true]);
+  });
+
   it('unpacks the helpers', async () => {
     answer = () => Response.json({ id: 'a', children: [{ id: 'helper', children: [] }] });
     expect(await api.helpers('a')).toEqual([{ id: 'helper', children: [] }]);
