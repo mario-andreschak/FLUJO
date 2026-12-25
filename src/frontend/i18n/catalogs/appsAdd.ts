@@ -66,13 +66,9 @@ export const appsAddMessageRows = {
     'Son auteur n’indique aucun moyen pour FLUJO de la lancer.', 'L’autore non indica un modo in cui FLUJO possa avviarla.', 'O autor não indica nenhuma forma de o FLUJO iniciá-lo.', '制作者没有说明 FLUJO 可以怎样启动它。',
   ],
   'apps.repository.about': [
-    'FLUJO downloads the code, finds out how the app starts and makes it ready.', 'FLUJO descarga el código, averigua cómo se inicia la app y la prepara.', 'FLUJO lädt den Code herunter, findet heraus, wie die App startet, und macht sie startklar.',
-    'FLUJO télécharge le code, trouve comment l’application se lance et la prépare.', 'FLUJO scarica il codice, scopre come si avvia l’app e la prepara.', 'O FLUJO baixa o código, descobre como o app inicia e o prepara.', 'FLUJO 会下载代码，弄清应用如何启动，并准备好它。',
-  ],
-  'apps.repository.failed': ['The code could not be downloaded.', 'No se pudo descargar el código.', 'Der Code konnte nicht heruntergeladen werden.', 'Le code n’a pas pu être téléchargé.', 'Non è stato possibile scaricare il codice.', 'Não foi possível baixar o código.', '无法下载代码。'],
-  'apps.repository.notReady': [
-    'The code is here, but FLUJO could not make the app ready by itself.', 'El código está aquí, pero FLUJO no pudo preparar la app por sí solo.', 'Der Code ist da, aber FLUJO konnte die App nicht allein startklar machen.',
-    'Le code est là, mais FLUJO n’a pas pu préparer l’application tout seul.', 'Il codice c’è, ma FLUJO non è riuscito a preparare l’app da solo.', 'O código está aqui, mas o FLUJO não conseguiu preparar o app sozinho.', '代码已下载，但 FLUJO 无法自行准备好应用。',
+    'FLUJO downloads the code, finds out how the app starts and makes it ready. This goes on when you close the page.', 'FLUJO descarga el código, averigua cómo se inicia la app y la prepara. Sigue aunque cierres la página.',
+    'FLUJO lädt den Code herunter, findet heraus, wie die App startet, und macht sie startklar. Das geht weiter, auch wenn du die Seite schließt.', 'FLUJO télécharge le code, trouve comment l’application se lance et la prépare. Cela continue même si vous fermez la page.',
+    'FLUJO scarica il codice, scopre come si avvia l’app e la prepara. Continua anche se chiudi la pagina.', 'O FLUJO baixa o código, descobre como o app inicia e o prepara. Isso continua mesmo se você fechar a página.', 'FLUJO 会下载代码，弄清应用如何启动，并准备好它。关闭页面后也会继续。',
   ],
   'apps.repository.myself': ['Enter the rest myself', 'Introducir el resto yo mismo', 'Den Rest selbst eingeben', 'Saisir le reste moi-même', 'Inserisco io il resto', 'Preencher o resto eu mesmo', '其余自己填写'],
   'apps.ai.wish': ['What should the app do?', '¿Qué debe hacer la app?', 'Was soll die App tun?', 'Que doit faire l’application ?', 'Cosa deve fare l’app?', 'O que o app deve fazer?', '应用应该做什么？'],

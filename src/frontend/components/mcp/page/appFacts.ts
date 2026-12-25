@@ -1,4 +1,5 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { missingRequiredValues } from '@/utils/mcp/values';
 
@@ -6,14 +7,21 @@ export type AppConfig = MCPServerConfig;
 
 /** How one app is doing, as a person sees it. */
 export type AppState =
-  | { kind: 'works' | 'sleeps' | 'starting' | 'off' }
+  | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' }
+  /** Without a step it waits until others are finished. */
+  | { kind: 'installing'; step?: AppInstallation['step'] }
+  | { kind: 'notInstalled'; isUpdate: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
   | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
 
 /** Nothing is said about an app FLUJO has not asked yet. */
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
+  const installation = status?.installation;
+  if (installation && isInstalling(installation)) return { kind: 'installing', step: installation.state === 'waiting' ? undefined : installation.step };
+  if (installation?.needsInstall) return { kind: 'notInstalled', isUpdate: installation.kind === 'update' };
   if (app.disabled) return { kind: 'off' };
+  if (app.transport === 'stdio' && app.source?.type === 'github' && !app.command?.trim() && !('launch' in app)) return { kind: 'startUnknown' };
   if (isStarting) return { kind: 'starting' };
   if (!status) return undefined;
   switch (status.status) {
@@ -29,8 +37,8 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
 }
 
 /** The person has something to do before the app works. */
-export const isInTrouble = (state: AppState | undefined): state is Extract<AppState, { kind: 'signIn' | 'needsValues' | 'broken' }> =>
-  state?.kind === 'signIn' || state?.kind === 'needsValues' || state?.kind === 'broken';
+export const isInTrouble = (state: AppState | undefined): boolean =>
+  state !== undefined && ['signIn', 'needsValues', 'broken', 'notInstalled', 'startUnknown'].includes(state.kind);
 
 export const nameOfApp = (app: Pick<AppConfig, 'name' | 'shownName'>): string => app.shownName || app.name;
 

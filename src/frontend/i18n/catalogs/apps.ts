@@ -61,6 +61,10 @@ export const appsMessageRows = {
   'apps.state.signInAgain': ['Sign in again', 'Inicia sesión de nuevo', 'Neu anmelden', 'Reconnectez-vous', 'Accedi di nuovo', 'Entre de novo', '需要重新登录'],
   'apps.state.needsValues': ['Needs {names}', 'Necesita {names}', 'Braucht {names}', 'A besoin de {names}', 'Ha bisogno di {names}', 'Precisa de {names}', '需要 {names}'],
   'apps.state.broken': ['Does not start', 'No se inicia', 'Startet nicht', 'Ne démarre pas', 'Non si avvia', 'Não inicia', '无法启动'],
+  'apps.state.waits': ['Waits for its turn', 'Espera su turno', 'Wartet, bis sie dran ist', 'Attend son tour', 'Aspetta il suo turno', 'Espera a vez', '等待中'],
+  'apps.state.notInstalled': ['Not installed yet', 'Aún no instalada', 'Noch nicht installiert', 'Pas encore installée', 'Non ancora installata', 'Ainda não instalado', '尚未安装'],
+  'apps.state.newNotInstalled': ['The new version is here but not installed', 'La nueva versión está aquí, pero no instalada', 'Die neue Version ist da, aber nicht installiert', 'La nouvelle version est là, mais pas installée', 'La nuova versione c’è, ma non è installata', 'A nova versão está aqui, mas não instalada', '新版本已下载，但尚未安装'],
+  'apps.state.startUnknown': ['FLUJO does not know how it starts', 'FLUJO no sabe cómo se inicia', 'FLUJO weiß nicht, wie sie startet', 'FLUJO ne sait pas comment elle se lance', 'FLUJO non sa come si avvia', 'O FLUJO não sabe como ele inicia', 'FLUJO 不知道如何启动它'],
   'apps.toolCount.one': ['1 tool', '1 herramienta', '1 Werkzeug', '1 outil', '1 strumento', '1 ferramenta', '1 个工具'],
   'apps.toolCount.other': ['{count} tools', '{count} herramientas', '{count} Werkzeuge', '{count} outils', '{count} strumenti', '{count} ferramentas', '{count} 个工具'],
   'apps.usedByAgents.one': ['used by 1 agent', 'la usa 1 agente', 'von 1 Agent benutzt', 'utilisée par 1 agent', 'usata da 1 agente', 'usado por 1 agente', '1 个智能体在用'],
@@ -263,6 +267,9 @@ export const appsMessageRows = {
 
   'apps.install': ['Install and update', 'Instalar y actualizar', 'Installieren und aktualisieren', 'Installer et mettre à jour', 'Installazione e aggiornamento', 'Instalar e atualizar', '安装和更新'],
   'apps.install.now': ['Install again', 'Instalar de nuevo', 'Neu installieren', 'Réinstaller', 'Installa di nuovo', 'Instalar de novo', '重新安装'],
+  'apps.installNow': ['Install now', 'Instalar ahora', 'Jetzt installieren', 'Installer maintenant', 'Installa ora', 'Instalar agora', '立即安装'],
+  'apps.install.failed': ['The installation did not work.', 'La instalación no funcionó.', 'Die Installation hat nicht geklappt.', 'L’installation n’a pas fonctionné.', 'L’installazione non ha funzionato.', 'A instalação não funcionou.', '安装未成功。'],
+  'apps.update.oldBack': ['The update did not work. The version before is back.', 'La actualización no funcionó. Ha vuelto la versión anterior.', 'Das Update hat nicht geklappt. Die Version davor ist wieder da.', 'La mise à jour n’a pas fonctionné. La version précédente est de retour.', 'L’aggiornamento non ha funzionato. È tornata la versione precedente.', 'A atualização não funcionou. A versão anterior está de volta.', '更新未成功，已恢复之前的版本。'],
   'apps.update.ready': ['There is a newer version.', 'Hay una versión más nueva.', 'Es gibt eine neuere Version.', 'Il existe une version plus récente.', 'C’è una versione più recente.', 'Há uma versão mais nova.', '有较新的版本。'],
   'apps.update.now': ['Update', 'Actualizar', 'Aktualisieren', 'Mettre à jour', 'Aggiorna', 'Atualizar', '更新'],
   'apps.update.newest': ['This is the newest version.', 'Es la versión más nueva.', 'Das ist die neueste Version.', 'C’est la version la plus récente.', 'Questa è la versione più recente.', 'Esta é a versão mais nova.', '已是最新版本。'],
@@ -276,6 +283,4 @@ export const appsMessageRows = {
   'apps.update.step.install': ['Installing', 'Instalando', 'Wird installiert', 'Installation', 'Installazione in corso', 'Instalando', '正在安装'],
   'apps.update.step.build': ['Building', 'Compilando', 'Wird gebaut', 'Construction', 'Compilazione in corso', 'Compilando', '正在构建'],
   'apps.update.step.start': ['Starting', 'Iniciando', 'Startet', 'Démarrage', 'Avvio in corso', 'Iniciando', '正在启动'],
-  'apps.update.done': ['Done', 'Listo', 'Fertig', 'Terminé', 'Fatto', 'Concluído', '完成'],
-  'apps.update.failed': ['This did not work.', 'No funcionó.', 'Das hat nicht geklappt.', 'Cela n’a pas fonctionné.', 'Non ha funzionato.', 'Não funcionou.', '未成功。'],
 } as const satisfies Record<string, MessageRow>;

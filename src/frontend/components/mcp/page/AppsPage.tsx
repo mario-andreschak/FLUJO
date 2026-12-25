@@ -13,6 +13,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
+import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AddAppSheet from './add/AddAppSheet';
@@ -46,7 +47,7 @@ function download(fileName: string, text: string) {
 export default function AppsPage() {
   const { t } = useI18n();
   const address = useAppAddress();
-  const { store, apps: known, statuses, starting, usage, jobs, newNames, isLoaded, loadFailed, problems, gone, change } = useApps();
+  const { store, apps: known, statuses, starting, usage, newNames, isLoaded, loadFailed, problems, gone, change } = useApps();
   const load = store.loadAll;
   useAfterMachineChangeUndone('app', load);
   const lineOf = useAppLine();
@@ -109,6 +110,10 @@ export default function AppsPage() {
   const restart = async (name: string) => {
     const reason = await store.restart(name);
     if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason });
+  };
+  const install = async (name: string, kind: AppInstallation['kind']) => {
+    const refusal = await store.startInstallation(name, kind);
+    if (refusal) setFailed({ text: t('apps.install.failed'), reason: refusal.hostAccessRequired ? NEEDS_HOST_ACCESS : refusal.error });
   };
   const remove = (names: readonly string[]) => {
     const last = shown.findLastIndex(({ name }) => names.includes(name));
@@ -218,6 +223,7 @@ export default function AppsPage() {
                   lineOf={lineOfApp}
                   hrefOf={({ name }) => address.hrefOfApp(name)}
                   onSelect={select}
+                  onInstall={({ name }) => void install(name, 'install')}
                 />
                 {chosen && (
                   <ChosenBar
@@ -244,15 +250,13 @@ export default function AppsPage() {
                 state={stateOfApp(opened)}
                 line={lineOfApp(opened)}
                 usedBy={usedBy(opened)}
-                job={jobs[opened.name]}
-                store={store}
                 tool={wanted && address.tool}
                 menu={(
                   <AppMenu
                     app={opened}
                     folders={folders}
                     actions={{
-                      restart: opened.disabled ? undefined : () => void restart(opened.name),
+                      restart: opened.disabled || stateOfApp(opened)?.kind === 'installing' ? undefined : () => void restart(opened.name),
                       star: () => change(opened.name, { favorite: !opened.favorite }),
                       setFolder: folder => change(opened.name, { folder: folder ?? '' }),
                       remove: () => remove([opened.name]),
@@ -265,6 +269,8 @@ export default function AppsPage() {
                 onSave={changes => saveTogether(opened.name, changes)}
                 onRename={name => void rename(opened.name, name)}
                 onRestart={() => void restart(opened.name)}
+                onInstall={kind => void install(opened.name, kind)}
+                onEndInstallation={() => void store.endInstallation(opened.name)}
                 onLook={() => void store.look()}
                 onComputer={() => setIsComputerOpen(true)}
                 onRestored={() => void load()}
