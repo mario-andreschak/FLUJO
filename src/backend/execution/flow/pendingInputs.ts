@@ -269,9 +269,9 @@ function parsedArguments(args: string): unknown {
 }
 
 /** Whether a person allowed exactly this call before FLUJO was restarted. It passes once. */
-export async function useAllowedCall(state: SharedState, name: string, args: string): Promise<boolean> {
+export async function useAllowedCall(state: SharedState, name: string, args: Record<string, unknown>): Promise<boolean> {
   const allowed = state.allowedCalls?.findIndex((call) =>
-    call.name === name && isDeepStrictEqual(parsedArguments(call.arguments), parsedArguments(args))) ?? -1;
+    call.name === name && isDeepStrictEqual(parsedArguments(call.arguments), args)) ?? -1;
   if (allowed < 0) return false;
   state.allowedCalls = state.allowedCalls!.filter((_call, index) => index !== allowed);
   await save(state);

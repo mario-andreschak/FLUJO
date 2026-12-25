@@ -1,20 +1,17 @@
 // Which tool calls a step requires a person for, and the live decision a sub-flow asks for instead of pausing.
 import type OpenAI from 'openai';
-import { askedAbout } from '@/backend/services/approvals/askedCall';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createLogger } from '@/utils/logger';
 import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
-import { waitForLiveToolDecision } from './toolApprovalGate';
+import { stillToAsk, waitForLiveToolDecision } from './toolApprovalGate';
 import { isToolOfferedInStep } from '@/backend/execution/flow/handlers/toolNamespace';
 import { levelForBatch } from './approvalSetting';
-import { isCallerToolOffered } from './callerToolOffers';
 import { isParkAbortSignal } from './cancellation';
 import { isQuestionToolName } from './handlers/runQuestionTool';
 import { parkedToolCallIds } from './toolCallIds';
-import { CALL_TOOL_TOOL_NAME } from './toolLoading/deferredTools';
 
 const log = createLogger('backend/execution/flow/runToolApproval');
 
@@ -30,17 +27,15 @@ function argumentsOf(call: OpenAI.ChatCompletionMessageFunctionToolCall): Record
 
 /**
  * The calls of a batch a person must decide first, each with what it asks. Left out: a call that dispatch refuses
- * anyway, because the step does not offer it or nobody can read its arguments; `call_tool`, whose inner call asks with
- * the real tool; and a tool of the app that started the run, which is that app's to approve (#1975).
+ * anyway, because the step does not offer it or nobody can read its arguments, and what `stillToAsk` leaves out.
  */
 export async function heldForApproval(sharedState: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): Promise<HeldToolCall[]> {
   const level = levelForBatch(sharedState);
   const held = await Promise.all(calls.map(async (call): Promise<HeldToolCall[]> => {
     const { name } = call.function;
     const args = argumentsOf(call);
-    if (!args || name === CALL_TOOL_TOOL_NAME || isCallerToolOffered(name, sharedState.conversationId)
-      || !isToolOfferedInStep(name, sharedState.offeredToolNames, sharedState.toolNameMap)) return [];
-    const asks = await askedAbout({ name, args }, level, sharedState);
+    if (!args || !isToolOfferedInStep(name, sharedState.offeredToolNames, sharedState.toolNameMap)) return [];
+    const asks = await stillToAsk({ name, args }, () => level, sharedState, { asking: sharedState, callerChat: sharedState.conversationId });
     return asks ? [{ ...call, asks }] : [];
   }));
   return held.flat();

@@ -9,7 +9,9 @@ import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import type { ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
-import { askedAbout } from '@/backend/services/approvals/askedCall';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { askedAbout, type AskingRun } from '@/backend/services/approvals/askedCall';
+import type { MadeCall } from '@/backend/services/approvals/toolAction';
 import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import type { ApprovalLevel, AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
@@ -124,6 +126,18 @@ export async function waitForLiveToolDecision(
 export const mayAskPerson = async (level: ApprovalLevel, toolNameMap: ToolNameMap = {}): Promise<boolean> =>
   level !== 'never' || Object.values(toolNameMap).some(({ requiresApproval }) => requiresApproval) || await asksAtLeast() !== 'never';
 
+/** What a person has to decide before this call runs, whichever way it comes. A yes given before FLUJO was restarted counts once. */
+export async function stillToAsk(
+  call: MadeCall & { asks?: AskedCall; offeredAs?: string }, level: () => ApprovalLevel, run: AskingRun,
+  { asking, callerChat }: { asking?: SharedState; /** Whose app runs its own tools, under its own approvals (#1975). */ callerChat?: string },
+): Promise<AskedCall | undefined> {
+  if (asking?.allowedCalls?.length && await useAllowedCall(asking, call.name, call.args)) return undefined;
+  if (call.asks) return call.asks;
+  // `call_tool` only forwards to a step tool, and that call is asked about itself, with its real name and arguments (#1448).
+  if (call.name === CALL_TOOL_TOOL_NAME || isCallerToolOffered(call.name, callerChat)) return undefined;
+  return askedAbout({ name: call.offeredAs ?? call.name, args: call.args }, level(), run);
+}
+
 export interface LiveToolApprovalOptions extends LiveDecisionOptions {
   /** The conversation whose chat shows the card. Missing means nobody can answer. */
   conversationId?: string;
@@ -149,19 +163,12 @@ export function createLiveToolApproval(options: LiveToolApprovalOptions): (call:
   const follows = options.followSetting === true && Boolean(options.conversationId) && (options.onApprovalRequired ?? 'auto') === 'auto';
   const levelNow = () => (follows ? approvalLevelNow(options.conversationId, options.level) : options.level);
   return async (call) => {
-    const args = JSON.stringify(call.args ?? {});
-    const asking = liveRunState(options.askedBy ?? { conversationId: options.conversationId });
-    if (asking?.allowedCalls?.length && await useAllowedCall(asking, call.name, args)) return { approved: true };
-    // `call_tool` only forwards to a step tool, and that call asks this gate
-    // itself with the real tool name and arguments (#1448). Asking twice would
-    // show the person the wrapper instead of the tool.
-    // A tool of the app that started the run runs in that app, under its own approvals (#1975).
-    const isAskedElsewhere = call.name === CALL_TOOL_TOOL_NAME || isCallerToolOffered(call.name, options.conversationId);
-    const asks = call.asks ?? (isAskedElsewhere ? undefined : await askedAbout({ name: call.offeredAs ?? call.name, args: call.args ?? {} }, levelNow(), {
+    const args = call.args ?? {};
+    const asks = await stillToAsk({ ...call, args }, levelNow, {
       conversationId: options.askedBy?.conversationId ?? options.conversationId,
       approvalConversationId: options.conversationId,
       toolNameMap: options.toolNameMap,
-    }));
+    }, { asking: liveRunState(options.askedBy ?? { conversationId: options.conversationId }), callerChat: options.conversationId });
     if (!asks) return { approved: true };
     if (options.onApprovalRequired === 'fail') {
       throw new ToolApprovalUnavailableError(call.name, 'approvalPolicy: fail');
@@ -175,7 +182,7 @@ export function createLiveToolApproval(options: LiveToolApprovalOptions): (call:
     const toolCall: HeldToolCall = {
       id: call.id,
       type: 'function',
-      function: { name: call.name, arguments: args },
+      function: { name: call.name, arguments: JSON.stringify(args) },
       asks,
     };
     return waitForLiveToolDecision(options.conversationId, toolCall, {
