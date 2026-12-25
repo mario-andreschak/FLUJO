@@ -33,10 +33,14 @@ function Content({ message }: { message: FlujoChatMessage }) {
 function WorksWithout({ app: { name, why, values = [] } }: { app: MissingApp }) {
   const { t, formatList } = useI18n();
   return (
-    <p className={styles.together}>
-      {t(`chat.messages.worksWithout.${why}`, { name, values: formatList(values) })}
-      <QuietButton href={magicLinkPath({ kind: 'mcp-server', id: name })} aria-label={t('chat.messages.showAppNamed', { name })}>
-        {t('chat.messages.showApp')}
+    <p className={styles.worksWithout}>
+      {t(`chat.messages.worksWithout.${why}`, { name, values: formatList(values) })}{' '}
+      <QuietButton
+        size="small"
+        href={magicLinkPath({ kind: 'mcp-server', id: name })}
+        aria-label={why === 'not_here' ? undefined : t('chat.messages.showAppNamed', { name })}
+      >
+        {t(why === 'not_here' ? 'apps.title' : 'chat.messages.showApp')}
       </QuietButton>
     </p>
   );
