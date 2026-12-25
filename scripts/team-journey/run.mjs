@@ -14,7 +14,7 @@ import {
   EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
 import { STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
-import { ANSWER, FINAL_PREFIX, NEW_TEST_REASON, PARTS, QUESTION, TEAM, TEST_FILE, planTeamCompletion } from './team-brain.mjs';
+import { ANSWER, FINAL_PREFIX, NEW_TEST, NEW_TEST_REASON, PARTS, QUESTION, TEAM, TEST_FILE, planTeamCompletion } from './team-brain.mjs';
 
 export const JOB = 'Write a short guide for new bakers in two parts: why bread rises, and how to knead.';
 const WAIT = 300_000;
@@ -179,6 +179,7 @@ export const STAGES = [
       const task = await partTwo();
       if (task?.tests !== 'asking' || !task.changedAt || task.round !== 2) throw new Error(`The lead did not replace part two's test: ${JSON.stringify(task)}`);
       await visible(teamView(page).getByRole('button', { name: /^Write part two/ })).click({ timeout: WAIT });
+      await seeText(teamView(page), ['node', ...NEW_TEST.args].join(' '));
       await visible(teamView(page).getByRole('button', { name: 'Changes', exact: true })).click({ timeout: WAIT });
       await seeText(teamView(page), new RegExp(`^new tests · by ${TEAM.lead} · .*${NEW_TEST_REASON}$`));
       await seeText(teamView(page), /^Tests: .*page-check.* part-2\.md$/);
