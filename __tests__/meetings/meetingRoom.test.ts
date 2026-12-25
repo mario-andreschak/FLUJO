@@ -56,6 +56,9 @@ import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { flowService } from '@/backend/services/flow';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
+import { getWorkspaceDbDir } from '@/utils/workspace';
+import { goneProcess } from '../helpers/goneProcess';
 import { afterPowerLoss } from '../helpers/powerLoss';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -438,6 +441,23 @@ describe('a meeting that goes on after it was stopped', () => {
     await restarted.resume(chat);
     expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
     expect(names()).toEqual(['Ben']);
+  });
+
+  it('is left to its meeting when the work after a restart is looked for', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    const file = path.join(getWorkspaceDbDir(), 'conversations', `${chat}.json`);
+    const room = JSON.parse(await fs.readFile(file, 'utf8')) as SharedState;
+    Object.assign(room, { status: 'running', recovery: { ...room.recovery, classification: 'running', terminalAt: undefined, ownerId: 'gone', owner: goneProcess(1) } });
+    await fs.writeFile(file, JSON.stringify(room));
+    getConversationStates().clear();
+
+    await goOnAfterRestart({ full: true });
+    expect(await roomOf(chat)).toMatchObject({ status: 'error', recovery: { classification: 'interrupted' } });
+    await bringToRoom(chat);
+    expect(await roomOf(chat)).toMatchObject({ status: 'completed' });
+    expect(names()).toEqual(['Ada', 'Ben']);
   });
 
   describe('right after a restart, while the run from before still holds the meeting', () => {

@@ -14,6 +14,11 @@ changed, and after a restart it was refused as unknown.
   them: `stopConversationRun(…, 'new-message')` holds nothing back.
 - Stop waits for work that begins only when the agent has the message already
   (`stopStart`). It breaks off everything before that.
+- The work of an agent with memory never waits for `inOutboxLane`: whoever takes a
+  message back holds the lane until that work has let go of it, and both would wait
+  forever. `isStillAsked` reads the file instead.
+- One chat that is held up never keeps another one waiting: `startChatDelivery` and
+  `goOnAfterRestart` go on with the others.
 - Whose turn it is decides `nextMessage` alone, also after a restart. Do not
   leave out a chat before asking it.
 - A damaged file is set aside once (`readOutbox`). What fails for a moment is
@@ -24,6 +29,9 @@ changed, and after a restart it was refused as unknown.
   more it closes the chat itself (`endStandingPersonaRun`).
 - Do not hold the right of an agent with memory to work (`commitWhileCurrent`)
   around something that saves its chat: the save takes it too and waits forever.
+- An answer is given to the chat as it is when its turn comes (`findMatter` inside
+  the lock). The chat loaded before the wait can be an old copy by then: the agent
+  would go on without the answer.
 - An agent with memory gets a message only when its turn has come
   (`personaChatDelivery.ts`), and the entry goes out of its inbox again when
   the message is held, changed or taken back.
@@ -37,4 +45,5 @@ Enforced by:
 - `__tests__/chat/memoryAgentSwitchedOff.test.ts`
 - `__tests__/chat/memoryAgentWorksElsewhere.test.ts`
 - `__tests__/chat/memoryAgentAsksAndChanges.test.ts`
+- `__tests__/chat/memoryAgentGoesOn.test.ts`
 - `__tests__/chat/agentsWriteToEachOther.test.ts`
