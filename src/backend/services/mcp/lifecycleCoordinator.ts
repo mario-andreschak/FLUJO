@@ -26,6 +26,7 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { randomUUID } from 'node:crypto';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { MCPShutdownObservation, MCPShutdownReceipt } from '@/shared/types/mcp/shutdown';
 
 const log = createLogger('backend/services/mcp/lifecycleCoordinator');
@@ -178,6 +179,18 @@ export async function beginConnect<T>(
     });
   record.connectPromise = promise;
   return promise;
+}
+
+/**
+ * What decides which program or address an app is started with. It only tells that a runtime belongs to an older
+ * configuration, and never holds a resolved secret.
+ */
+export function configFingerprint(config: MCPServerConfig | string): string | undefined {
+  if (typeof config === 'string') return undefined;
+  const { transport, command, args, url, websocketUrl, rootPath, disabled } = config as MCPServerConfig & {
+    command?: string; args?: string[]; url?: string; websocketUrl?: string;
+  };
+  return [transport, command ?? '', (args ?? []).join(' '), url ?? '', websocketUrl ?? '', rootPath ?? '', disabled ? 'disabled' : 'enabled'].join('\0');
 }
 
 /** Record success without invalidating leases when the same client was revalidated. */

@@ -2,6 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { endLeftOverProgram, programAtWork } from '@/utils/process/programAtWork';
+import { killProcessTreeAndWait } from '@/utils/process/killProcessTree';
 import { waitUntil } from '../helpers/waitFor';
 
 let child: ChildProcess;
@@ -10,7 +11,7 @@ const start = (code: string) => {
   return child.pid!;
 };
 const hasEnded = () => child.exitCode !== null || child.signalCode !== null;
-afterEach(() => { child.kill('SIGKILL'); });
+afterEach(() => killProcessTreeAndWait(child));
 
 it('sees that a program works although it writes nothing, also when it only waits for one it started', async () => {
   const busy = 'const end = Date.now() + 60000; while (Date.now() < end) {}';

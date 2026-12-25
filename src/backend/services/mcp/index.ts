@@ -53,6 +53,7 @@ import { withServerConfigTurn } from "./serverConfigTurn";
 import {
   beginConnect,
   beginTeardown,
+  configFingerprint,
   getLifecycleDiagnostics,
   getShutdownReceipt,
   peekRuntime,
@@ -569,7 +570,7 @@ export class MCPService {
         // Revalidation still checks current authority/configuration, but a
         // healthy reused client must not invalidate another caller's lease.
         const reusedClient = previousClient !== undefined && this.getClient(serverName) === previousClient;
-        markConnected(serverName, this.configFingerprint(configOrName), reusedClient);
+        markConnected(serverName, configFingerprint(configOrName), reusedClient);
       } else {
         // A transport that is still registered while no client landed means the
         // failure happened DURING the handshake (post-spawn), which is the case
@@ -584,33 +585,6 @@ export class MCPService {
       }
       return result;
     });
-  }
-
-  /**
-   * Cheap identity fingerprint of the configuration a runtime was built from.
-   *
-   * Used only to detect that a runtime belongs to a superseded configuration
-   * generation, so it never needs to be stable across processes or reversible.
-   * Never includes resolved secrets: only the shape that decides WHAT is spawned.
-   */
-  private configFingerprint(configOrName: MCPServerConfig | string): string | undefined {
-    if (typeof configOrName === "string") return undefined;
-    const config = configOrName as MCPServerConfig & {
-      command?: string;
-      args?: string[];
-      url?: string;
-      websocketUrl?: string;
-      rootPath?: string;
-    };
-    return [
-      config.transport,
-      config.command ?? "",
-      (config.args ?? []).join(" "),
-      config.url ?? "",
-      config.websocketUrl ?? "",
-      config.rootPath ?? "",
-      config.disabled ? "disabled" : "enabled",
-    ].join("\0");
   }
 
   private async assertProtectedConnectionIntent(

@@ -160,6 +160,7 @@ client and transport registries.
 | `connectionScheduling.ts` | Startup sweep and backoff retries after an unexpected close | A retry pings a live client before tearing anything down; needs-user-action failures stop retrying. A disabled or deleted server is checked again when the retry fires. Any successful connection resets the backoff. After five failed retries it stops; the next use of the server connects it again through a lease (`mcpLeasePool.ts`), and the startup sweep does at the next start. |
 | `connectionTest.ts` | The "Test Run" probe on a throwaway client | Never registers the client; one classic-handshake retry. |
 | `serverStatus.ts` | The status the MCP page shows for one server | A live client is authoritative over stale OAuth hints. |
+| `appInstallations.ts` | Updating, installing and adding apps from GitHub, step by step and also after a restart (`installerCommand.ts` runs the programs, `repositoryFolder.ts` gets the files, `restingApps.ts` holds back starts meanwhile) | Written down with `lastingJobs.ts`. However it ends, the app may start again. |
 | `appStatuses.ts` | The status of all servers in one answer (`GET /api/mcp/status`) | Reads the settings once and waits for no server. |
 | `appUsage.ts` | Which agents and automations use each app (`GET /api/mcp/usage`) | Leaves out the names a person may not see, and still counts them. |
 | `toolCounts.ts` | How many tools each server has | Counted in the background once per connection; the pages are told when a number is known. |
