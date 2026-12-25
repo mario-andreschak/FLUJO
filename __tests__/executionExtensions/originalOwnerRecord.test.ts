@@ -5,7 +5,8 @@ import { ticketService } from '@/backend/services/ticket';
 import { ensureWorkspaceDirs } from '@/utils/workspace';
 import { interruptedTasks, isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
 import { liveSteps, startRun, usedBudget, wasAdmitted, wasSpent } from '@/backend/services/originalOwner/record';
-import { flushOriginalOwnerBook, mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename, readOriginalOwnerBook,
+import { deleteChatRecords, deleteOwnerRunsWithoutChat } from '@/backend/services/storageCare/chatRecords';
+import { addOriginalOwnerRun, flushOriginalOwnerBook, mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename, ownerRunFiles, readOriginalOwnerBook,
   readOriginalOwnerBooks, readOriginalOwnerEnrollments, readOriginalOwnerRuns, releaseInterruptedTask } from '@/backend/services/originalOwner/store';
 import { ownerDigest, type OriginalOwnerAccount, type OriginalOwnerEnrollment, type OriginalOwnerRun,
   type OriginalOwnerStep } from '@/backend/services/originalOwner/types';
@@ -177,6 +178,41 @@ describe('a file with the owner accounts that cannot be read', () => {
     await expect(readOriginalOwnerBook(task)).rejects.toThrow('Update FLUJO, then start this task again.');
     expect(await fs.readFile(originalOwnerFilename(), 'utf8')).toBe(newer);
     expect(await kept()).toEqual([]);
+  });
+});
+
+describe('which chat a run belongs to', () => {
+  const conversations = async () => (await ownerRunFiles()).map(({ conversationId }) => conversationId).sort();
+  const long = Date.now() + 2 * 24 * 60 * 60 * 1_000;
+  beforeEach(async () => {
+    await mutateOriginalOwnerBook(null, async () => {
+      for (const id of ['kept', 'gone', 'trash']) await addOriginalOwnerRun(run(id, 1));
+    });
+  });
+
+  it('goes with the chat', async () => {
+    expect(await deleteChatRecords(new Set(['conversation-gone']))).toEqual(new Set());
+    expect(await conversations()).toEqual(['conversation-kept', 'conversation-trash']);
+    expect(await readOriginalOwnerRuns(run('kept', 1))).toEqual([run('kept', 1)]);
+  });
+
+  it('goes after a start when an earlier FLUJO left it, but not of a chat that is there, in the trash or only just begun', async () => {
+    const folder = path.join(path.dirname(path.dirname(path.dirname(originalOwnerFilename()))), 'conversations');
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, 'conversation-kept.json'), '{}');
+    const inTrash = (id: string) => id === 'conversation-trash';
+    await deleteOwnerRunsWithoutChat(inTrash);
+    expect(await conversations()).toEqual(['conversation-gone', 'conversation-kept', 'conversation-trash']);
+    await deleteOwnerRunsWithoutChat(inTrash, long);
+    expect(await conversations()).toEqual(['conversation-kept', 'conversation-trash']);
+  });
+
+  it('stays when nobody can read it', async () => {
+    const [{ filename }] = await ownerRunFiles();
+    await fs.writeFile(filename, 'damaged');
+    await deleteOwnerRunsWithoutChat(() => false, long);
+    expect(await fs.readFile(filename, 'utf8')).toBe('damaged');
+    expect(await conversations()).toEqual([]);
   });
 });
 

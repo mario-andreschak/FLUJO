@@ -234,11 +234,22 @@ export async function flushOriginalOwnerBook(): Promise<void> {
     current.saved[1] = task;
   }
 }
-/** Which owner a conversation's run belongs to. Nothing removes it, also not after the conversation is gone. */
+/** Which owner a conversation's run belongs to. It goes with the conversation. */
 export async function readOriginalOwnerRuns(run: Pick<OriginalOwnerRun, 'conversationId' | 'runId'>): Promise<OriginalOwnerRun[]> {
   await readOriginalOwnerBook(null);
   return (await read(runFilename(run), RunBookSchema))?.runs ?? [];
 }
 export async function addOriginalOwnerRun(run: OriginalOwnerRun): Promise<void> {
   await write(writer().lock, runFilename(run), RunBookSchema, { version: 1, runs: [...await readOriginalOwnerRuns(run), run] });
+}
+export interface OwnerRunFile { filename: string; conversationId: string }
+/** The files that say which chat an owner account worked in. One nobody can read is left out and stays. */
+export async function ownerRunFiles(): Promise<OwnerRunFile[]> {
+  const names = await fs.readdir(directory('runs')).catch(error => { if (isNotThere(error)) return []; throw error; });
+  const found: OwnerRunFile[] = [];
+  await runWithConcurrency(names, FILES_AT_ONCE, async name => {
+    const filename = directory('runs', name), book = await readable(filename, () => read(filename, RunBookSchema));
+    if (book?.runs[0]) found.push({ filename, conversationId: book.runs[0].conversationId });
+  });
+  return found;
 }

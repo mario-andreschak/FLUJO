@@ -343,5 +343,10 @@ async function sweep(trash: Trash): Promise<void> {
 
 /** Runs beside the start of the server: a trash that cannot be read or emptied never holds anything up. */
 export function startConversationTrash(): void {
-  void openTrash().then(sweep).catch(error => log.warn('The trash of the chats could not be read; it is tried again when it is used.', error));
+  void openTrash().then(async trash => {
+    await sweep(trash);
+    const { deleteOwnerRunsWithoutChat } = await import('@/backend/services/storageCare/chatRecords');
+    const inTrash = new Set([...trash.records.values()].map(({ id }) => id));
+    await deleteOwnerRunsWithoutChat(id => inTrash.has(id));
+  }).catch(error => log.warn('The trash of the chats could not be looked through; it is tried again when it is used.', error));
 }
