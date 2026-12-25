@@ -105,6 +105,16 @@ export default defineConfig([
     },
   },
   {
+    // docs/corrections/what-came-first-is-never-read-from-the-computers-clock.md
+    files: ['addressNotices', 'reachReports', 'relayPauses', 'routes'].map((name) => `src/backend/services/fleet/${name}.ts`),
+    rules: {
+      'no-restricted-properties': ['error', {
+        object: 'Date', property: 'now',
+        message: "The computer's clock can be set back. Measure with performance.now(); a time a person sees is new Date().toISOString().",
+      }],
+    },
+  },
+  {
     // Corrections become checks (AGENTS.md). Each rule here replaced a review
     // comment that kept coming back. Code that already breaks a rule is listed
     // in eslint-suppressions.json; that list may only shrink

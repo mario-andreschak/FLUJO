@@ -39,6 +39,7 @@ const TOLD_CHECK_FAILURES = 3;
 
 interface Pending {
   failures: number;
+  /** In the time of `performance.now()`. */
   nextAt: number;
   problem?: FleetProblem;
 }
@@ -173,7 +174,7 @@ export function sendAddressNotices(): Promise<void> {
   const run = (async () => {
     do {
       state.again = false;
-      await sweep(Date.now()).catch(error => log.warn('Could not tell linked machines about this machine\'s addresses', error));
+      await sweep(performance.now()).catch(error => log.warn('Could not tell linked machines about this machine\'s addresses', error));
     } while (state.again);
   })().finally(() => { state.running = undefined; });
   state.running = run;
