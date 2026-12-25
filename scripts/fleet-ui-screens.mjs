@@ -106,6 +106,17 @@ async function chooseSeveral(page) {
   for (const name of [/^Docker sandbox/, /^Fly edge/, /^Modal worker/]) await page.getByRole('checkbox', { name }).click();
 }
 
+/** One of the machines that can be updated has two chats at work. */
+function backupWorks({ overview }) {
+  Object.assign(overview.machines.find(({ name }) => name === 'Fly backup'), { state: 'online', resources: { ...overview.thisMachine.resources, runningChats: 2 } });
+}
+
+async function putSeveralToSleep(page) {
+  await page.route('**/api/fleet/machines/actions*', () => undefined);
+  await chooseSeveral(page);
+  await page.getByRole('button', { name: /^Put to sleep/ }).click();
+}
+
 /** As many machines as a small company has. */
 function manyMachines({ overview }) {
   const [machine] = overview.machines;
@@ -172,6 +183,9 @@ const SCENES = [
   { name: '04b-list-360', viewport: { width: 360, height: 780 } },
   { name: '04c-choose-several', run: chooseSeveral },
   { name: '04d-choose-several-phone', viewport: PHONE, run: chooseSeveral },
+  { name: '04e-several-update', prepare: backupWorks, run: async (page) => { await chooseSeveral(page); await page.getByRole('checkbox', { name: /^Fly backup/ }).click(); } },
+  { name: '04f-several-update-phone', viewport: PHONE, prepare: backupWorks, run: async (page) => { await chooseSeveral(page); await page.getByRole('checkbox', { name: /^Fly backup/ }).click(); } },
+  { name: '04g-several-doing', at: ({ IDS }) => `?machine=${IDS.docker}&beside=1`, run: putSeveralToSleep },
   { name: '05-machine-problem', at: machineAt('runpod') },
   { name: '06-machine', at: machineAt('laptop') },
   { name: '06a-machine-has', at: machineAt('laptop'), run: async (page) => { await folds(page, /^AI models/, /^Apps/, /^Meetings/); await page.getByRole('button', { name: /^AI models/ }).scrollIntoViewIfNeeded(); } },
