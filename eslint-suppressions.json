@@ -540,11 +540,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/shared/PromptRendererDemo.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/shared/SchemaParamsForm.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1

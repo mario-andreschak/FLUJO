@@ -12,15 +12,11 @@ The theme utilities provide a consistent way to handle theme-aware styling acros
   - `getThemeValue(lightValue, darkValue)`: Returns the appropriate value based on the current theme
   - `isDarkMode`: Boolean indicating if dark mode is currently active
 
-- `getCssVar(variableName)`: Returns a CSS variable reference (e.g., `var(--background)`)
-
-- `applyThemeStyles(element, isDarkMode)`: Applies theme-specific styles to an HTML element
-
 ### Usage Examples
 
 ```tsx
 // Using useThemeUtils
-import { useThemeUtils } from '@/frontend/utils';
+import { useThemeUtils } from '@/frontend/utils/theme';
 
 function MyComponent() {
   const { getThemeValue, isDarkMode } = useThemeUtils();
@@ -31,20 +27,6 @@ function MyComponent() {
   return (
     <div style={{ backgroundColor }}>
       {isDarkMode ? 'Dark Mode' : 'Light Mode'}
-    </div>
-  );
-}
-
-// Using getCssVar
-import { getCssVar } from '@/frontend/utils';
-
-function AnotherComponent() {
-  return (
-    <div style={{ 
-      color: getCssVar('foreground'),
-      backgroundColor: getCssVar('background')
-    }}>
-      Using CSS Variables
     </div>
   );
 }
