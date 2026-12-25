@@ -29,7 +29,8 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
     'services/mcp/shippedWorkspacePackages.ts', 'services/workspace/migration.ts',
   ],
   'brings apps here from another place, each with everything that names it': [
-    'services/backups/readBackup.ts', 'services/fleet/machineChangeActions.ts', 'services/fleet/receive.ts', 'services/workspace/snapshotRestore.ts',
+    'services/backups/readBackup.ts', 'services/fleet/machineChangeActions.ts', 'services/fleet/receive.ts', 'services/mcp/serverConfigRestore.ts',
+    'services/workspace/snapshotRestore.ts',
   ],
   'was given to exactly this name by a person, who is asked again for another': ['services/security/bundledMcpConsent.ts'],
   'shows the name an app had when something happened': ['services/statistics/index.ts'],

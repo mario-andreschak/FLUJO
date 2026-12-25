@@ -116,6 +116,29 @@ it('says that automations came back switched off, and leads to them', async () =
   expect(screen.getByRole('link', { name: 'Open the automations' })).toHaveAttribute('href', expect.stringContaining('/automation/triggers'));
 });
 
+it('says "Everything is back" only when it is so, else what needs the person by name and where', async () => {
+  const restore = { success: true, status: 'complete' as const, selectionResults: { models: { restored: 1, failed: 0 } } };
+  serve([job({ id: 'a', kind: 'restore', restore })]);
+  const { unmount } = render(<BackupSettings />);
+  await shown();
+  expect(screen.getByText(/^Everything is back\./)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open the apps' })).toBeNull();
+  unmount();
+
+  serve([job({ id: 'a', kind: 'restore', restore: { ...restore, stillNeeded: [
+    { selection: 'models', name: 'GPT', what: 'key' }, { selection: 'models', name: 'Mistral', what: 'key' },
+    { selection: 'mcpServers', name: 'github', what: 'key' }, { selection: 'mcpServers', name: 'notes', what: 'sign-in' },
+  ] } })]);
+  render(<BackupSettings />);
+  await shown();
+  expect(screen.queryByText(/^Everything is back\./)).toBeNull();
+  for (const text of ['AI models that need their key again: GPT and Mistral', 'Apps that need their key again: github', 'Apps where you sign in again: notes']) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  expect(screen.getByRole('link', { name: 'Open the AI models' })).toHaveAttribute('href', expect.stringContaining('/models'));
+  expect(screen.getByRole('link', { name: 'Open the apps' })).toHaveAttribute('href', expect.stringContaining('/mcp'));
+});
+
 it('restores a backup that is kept here without sending it, once (#1509)', async () => {
   const server = serve([job()]);
   render(<BackupSettings />);
