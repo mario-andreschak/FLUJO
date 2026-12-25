@@ -540,6 +540,15 @@ test('an example fills the box and sends nothing', async () => {
   expect(opened()).toBeNull();
 });
 
+test('there are no examples to try for somebody who may only look', async () => {
+  const [here] = knownWorkspaces.get();
+  knownWorkspaces.set([{ ...here, may: ['read'] }]);
+  await start();
+  expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
+  act(() => knownWorkspaces.set([here]));
+  expect(await screen.findByRole('group', { name: 'Examples' })).toBeTruthy();
+});
+
 test('examples are not in the way of what the person has written', async () => {
   await start();
   expect(await screen.findByRole('group', { name: 'Examples' })).toBeTruthy();

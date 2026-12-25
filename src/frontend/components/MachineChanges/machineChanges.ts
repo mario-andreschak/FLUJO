@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
+import { mayNow } from '@/frontend/access/rights';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
@@ -24,8 +25,9 @@ function publish(next: readonly MachineChangeView[]): void {
   listeners.forEach(listener => listener());
 }
 
-/** Reads the changes again. When that fails, the ones already shown stay. */
+/** Reads the changes again, for who may see the machines. When that fails, the ones already shown stay. */
 export async function refreshMachineChanges(): Promise<void> {
+  if (!mayNow('installation')) return;
   const read = ++latestRead;
   try {
     const response = await fetch(FLEET_API.changes, { cache: 'no-store' });

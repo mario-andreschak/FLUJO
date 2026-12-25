@@ -1,6 +1,7 @@
 'use client';
 
 import { Alert } from '@mui/material';
+import { useMay } from '@/frontend/access/rights';
 import NewVersionNotice from '@/frontend/components/NewVersion/NewVersionNotice';
 import { QuietButton } from '@/frontend/components/ui';
 import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
@@ -9,23 +10,25 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { useSetupServices } from './services';
 import { useLoaded } from './useLoaded';
 
-/** What matters for the whole installation. Each stands here until it is settled. */
+/** What matters for the whole installation, for those who can settle it. Each stands here until then. */
 export function Notices() {
   const { t } = useI18n();
   const { isActive, isBigTutorialActive } = useTour();
-  const isTouring = isActive || isBigTutorialActive;
+  const mayRunFlujo = useMay('installation');
+  const maySetPassword = useMay('admin');
+  const showsNews = mayRunFlujo && !isActive && !isBigTutorialActive;
   const services = useSetupServices();
   const keysHaveNoPassword = useLoaded(services.keysHaveNoPassword, 'password').value;
 
   return (
     <>
-      {!isTouring && <UsageSignalNotice />}
-      {keysHaveNoPassword && (
+      {showsNews && <UsageSignalNotice />}
+      {maySetPassword && keysHaveNoPassword && (
         <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}
         </Alert>
       )}
-      {!isTouring && <NewVersionNotice />}
+      {showsNews && <NewVersionNotice />}
     </>
   );
 }

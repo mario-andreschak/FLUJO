@@ -1,7 +1,8 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { Notices } from '@/frontend/chat/setup/Notices';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { showPart } from './setupPage';
 
@@ -30,4 +31,17 @@ test('says that the saved keys have no password, and leads to where one is set',
   await show({ keysHaveNoPassword: async () => true });
   expect(await screen.findByText(/^Your saved keys have no password yet/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Set a password' })).toHaveAttribute('href', '/settings?section=encryption');
+});
+
+test('says nothing to a person who could settle none of it', async () => {
+  const [here] = knownWorkspaces.get();
+  const services = { keysHaveNoPassword: async () => true };
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  await show(services);
+  expect(document.body).toHaveTextContent(/^$/);
+  act(() => knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run', 'admin'] }]));
+  expect(await screen.findByRole('link', { name: 'Set a password' })).toBeInTheDocument();
+  expect(screen.queryByText(/FLUJO counts/)).not.toBeInTheDocument();
+  act(() => knownWorkspaces.set([here]));
+  expect(await screen.findByText(/FLUJO counts/)).toBeInTheDocument();
 });
