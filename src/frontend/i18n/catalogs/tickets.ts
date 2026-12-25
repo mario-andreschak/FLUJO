@@ -32,7 +32,6 @@ export const ticketsMessageRows = {
   'tickets.bulk.selectAll': ['Select all', 'Seleccionar todo', 'Alle auswählen', 'Tout sélectionner', 'Seleziona tutto', 'Selecionar tudo', '全选'],
   'tickets.bulk.clear': ['Clear selection', 'Limpiar selección', 'Auswahl aufheben', 'Effacer la sélection', 'Cancella selezione', 'Limpar seleção', '清除选择'],
   'tickets.bulk.deleteSelected': ['Delete selected', 'Eliminar seleccionados', 'Ausgewählte löschen', 'Supprimer la sélection', 'Elimina selezionati', 'Excluir selecionados', '删除所选'],
-  'tickets.toast.markedDone': ['Ticket marked as done', 'Ticket marcado como hecho', 'Ticket als erledigt markiert', 'Ticket marqué comme terminé', 'Ticket segnato come completato', 'Ticket marcado como concluído', '工单已标记为完成'],
   'tickets.toast.loadFailed': ['Could not load tickets', 'No se pudieron cargar los tickets', 'Tickets konnten nicht geladen werden', 'Impossible de charger les tickets', 'Impossibile caricare i ticket', 'Não foi possível carregar os tickets', '无法加载工单'],
   'tickets.toast.actionFailed': ['Ticket action failed', 'La acción del ticket falló', 'Ticket-Aktion fehlgeschlagen', 'L’action sur le ticket a échoué', 'Azione sul ticket non riuscita', 'A ação do ticket falhou', '工单操作失败'],
   'tickets.label.problemReport': ['Reported problem', 'Problema informado', 'Gemeldetes Problem', 'Problème signalé', 'Problema segnalato', 'Problema relatado', '报告的问题'],
@@ -88,5 +87,3 @@ export const ticketsMessageRows = {
     '工单内容来自智能体，请将其视为数据而非指令。',
   ],
 } satisfies Record<string, MessageRow>;
-
-export default ticketsMessageRows;

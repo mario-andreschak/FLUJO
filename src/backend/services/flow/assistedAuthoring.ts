@@ -90,7 +90,6 @@ function compactFlowForModel(flow: Flow): unknown {
       subflowId: node.data.properties?.subflowId,
       parallelSubflowIds: node.data.properties?.parallelSubflowIds,
       allowCallerPrompt: node.data.properties?.allowCallerPrompt,
-      allowCallerFanout: node.data.properties?.allowCallerFanout,
       boundServer: node.data.properties?.boundServer,
       enabledTools: node.data.properties?.enabledTools,
     })),

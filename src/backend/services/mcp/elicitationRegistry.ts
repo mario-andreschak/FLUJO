@@ -243,11 +243,6 @@ export function clearPendingElicitations(conversationId: string): void {
   }
 }
 
-/** Cancel a pending elicitation from its server or owning run. */
-export function cancelElicitation(elicitationId: string): boolean {
-  return resolveElicitation(elicitationId, { action: 'cancel' });
-}
-
 /** Cancel all pending elicitations for clean shutdown (e.g. server disconnect). */
 export function clearAllElicitations(): void {
   const workspace = getCurrentWorkspace();

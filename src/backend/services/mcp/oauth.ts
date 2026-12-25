@@ -12,6 +12,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { assertOAuthCredentialsAvailable, readOAuthClientInformation, readOAuthCodeVerifier, readOAuthTokens, sealOAuthCredential } from './oauthCredentialStorage';
 import { resolveOAuthClientMetadataUrl } from './oauthClientMetadata';
 import { isValidOAuthIssuer, knownOAuthIssuer } from '@/utils/mcp/oauthIssuer';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/mcp/oauth');
 
@@ -26,21 +27,10 @@ const OAUTH_NONCE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 // Next route bundles and background MCP connections share the same process.
 // Serialize credential and authorization writes across those module instances.
 // Servers share one workspace config file, so the lock covers the whole file.
-const authorizationLocks = globalThis as typeof globalThis & { __flujo_oauth_authorization_locks?: Map<string, Promise<void>> };
-async function withAuthorizationLock<T>(operation: () => Promise<T>): Promise<T> {
+const authorizationLocks = globalThis as typeof globalThis & { __flujo_oauth_authorization_locks?: Map<string, Promise<unknown>> };
+function withAuthorizationLock<T>(operation: () => Promise<T>): Promise<T> {
   const locks = authorizationLocks.__flujo_oauth_authorization_locks ??= new Map();
-  const key = getWorkspaceDataDir();
-  const previous = locks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>(resolve => { release = resolve; });
-  const queued = previous.then(() => current);
-  locks.set(key, queued);
-  await previous;
-  try { return await operation(); }
-  finally {
-    release();
-    if (locks.get(key) === queued) locks.delete(key);
-  }
+  return oneAfterTheOther(locks, getWorkspaceDataDir(), operation);
 }
 
 /** Routing hint only: the complete state still needs its persisted nonce/TTL check. */

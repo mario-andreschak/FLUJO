@@ -22,7 +22,7 @@ import {
   mcpEventSource,
   validateAutomationAiGate,
   withoutLegacyAiGate,
-  normalizeStartRestrictions,
+  withStartRestrictions,
   OverlapStrategy,
   PlannedExecution,
   PlannedExecutionsFile,
@@ -141,6 +141,7 @@ import {
   inspectWorkerRecovery, observeWorkerOccurrence, recordWorkerLocalCreation,
   recordWorkerTerminalObservation, reconcileWorkerTerminalObservation,
 } from './workerLocalRecovery';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/scheduler/index');
 
@@ -599,13 +600,7 @@ export class SchedulerService {
   }
 
   private withScheduleState<T>(id: string, task: () => Promise<T>): Promise<T> {
-    const pending = (this.scheduleStateChains.get(id) ?? Promise.resolve())
-      .catch(() => undefined).then(task);
-    this.scheduleStateChains.set(id, pending);
-    void pending.finally(() => {
-      if (this.scheduleStateChains.get(id) === pending) this.scheduleStateChains.delete(id);
-    }).catch(() => undefined);
-    return pending;
+    return oneAfterTheOther(this.scheduleStateChains, id, task);
   }
 
   private initializeSchedule(execution: PlannedExecution, armedAt: number): Promise<void> {
@@ -1126,10 +1121,7 @@ export class SchedulerService {
       version: 1,
       paused: file.paused === true,
       executions: Array.isArray(file.executions)
-        ? file.executions.map(execution => ({
-            ...execution,
-            ...normalizeStartRestrictions(execution),
-          }))
+        ? file.executions.map(withStartRestrictions)
         : [],
     };
   }
@@ -1432,11 +1424,7 @@ export class SchedulerService {
     input = withAutomationStarter(input);
     const restrictionError = this.validateRestrictionFields(input);
     if (restrictionError) return { error: restrictionError };
-    const normalizedInput = {
-      ...input,
-      ...normalizeStartRestrictions(input),
-      trigger: this.normalizeTrigger(input.trigger),
-    };
+    const normalizedInput = { ...withStartRestrictions(input), trigger: this.normalizeTrigger(input.trigger) };
     const error = this.validateInput(normalizedInput);
     if (error) {
       return { error };
@@ -1529,7 +1517,7 @@ export class SchedulerService {
       if (current.personaRetired || current.personaArchived) {
         return { error: 'A retired Persona planned execution is read-only' };
       }
-      const merged = omitUndefinedPersonaTargetFields({
+      const merged = omitUndefinedPersonaTargetFields(withStartRestrictions({
         ...current,
         ...patch,
         // An explicit blank folder clears the assignment. When folder is absent
@@ -1542,8 +1530,7 @@ export class SchedulerService {
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,
         updatedAt: new Date().toISOString(),
-        ...normalizeStartRestrictions({ ...current, ...patch }),
-      });
+      }));
       const error = this.validateInput(merged);
       if (error) return { error };
       const personaTargetError = await this.validatePersonaTarget(merged);
@@ -1659,7 +1646,7 @@ export class SchedulerService {
         if (trigger.type === 'webhook' && !trigger.token) back.newAddress += 1;
         if (!current) added.push(id.id);
         executions.set(id.id, {
-          ...saved, ...normalizeStartRestrictions(saved), id: id.id, trigger: this.normalizeTrigger(trigger), enabled,
+          ...withStartRestrictions(saved), id: id.id, trigger: this.normalizeTrigger(trigger), enabled,
           generationId: current ? this.executionGenerationId(current) : uuidv4(),
           createdAt: current?.createdAt ?? saved.createdAt ?? now, updatedAt: now,
         });
@@ -1788,9 +1775,6 @@ export class SchedulerService {
     ) {
       return 'Overlap strategy must be one of: skip, queue, parallel, error';
     }
-    if (input.exclusive !== undefined && typeof input.exclusive !== 'boolean') {
-      return 'Exclusive must be true or false';
-    }
     if (
       input.startRestriction !== undefined
       && !['unrestricted', 'singleton', 'exclusive'].includes(input.startRestriction)
@@ -1804,7 +1788,7 @@ export class SchedulerService {
       return 'Emergency must be true or false';
     }
     if (
-      normalizeStartRestrictions(input).startRestriction === 'singleton'
+      input.startRestriction === 'singleton'
       && input.overlapStrategy === 'parallel'
     ) {
       return 'Singleton start restriction cannot use parallel overlap';
@@ -2153,7 +2137,7 @@ export class SchedulerService {
    */
   exclusiveGateFor(execution: PlannedExecution): 'queue' | 'skip' | 'error' | null {
     if (
-      normalizeStartRestrictions(execution).startRestriction === 'exclusive'
+      execution.startRestriction === 'exclusive'
       || !this.isExclusiveActive()
     ) {
       return null;
@@ -2192,7 +2176,7 @@ export class SchedulerService {
     this.exclusiveClaim = live;
     this.exclusiveHolder = live.execution.id;
     this.exclusiveHolderBehavior = live.execution.nonExclusiveBehavior ?? 'queue';
-    this.exclusiveHolderPersistent = normalizeStartRestrictions(live.execution).superExclusive;
+    this.exclusiveHolderPersistent = live.execution.superExclusive === true;
   }
 
   private releaseExclusiveClaim(live: LiveStart): void {
@@ -2281,7 +2265,7 @@ export class SchedulerService {
     // the UI can show an "Exclusive" badge and a "blocked by exclusive" hint.
     const exclusiveHolderId = this.exclusiveHolder ?? undefined;
     const blockedByExclusive = execution.id !== this.exclusiveHolder
-      && normalizeStartRestrictions(execution).startRestriction !== 'exclusive'
+      && execution.startRestriction !== 'exclusive'
       && this.isExclusiveActive();
     const waiting = waitingStarts.get(execution.id);
     const startProblem = this.startProblems.get(execution.id);
@@ -3309,7 +3293,6 @@ export class SchedulerService {
       this.startProblems.delete(execution.id);
     }
 
-    const restrictions = normalizeStartRestrictions(execution);
     const isChainedFire = payload.kind === 'flow-event';
     const bypassRestrictions = payload.kind === 'manual' || isChainedFire;
     let workspaceBarrierRelease: (() => void) | null = null;
@@ -3332,10 +3315,10 @@ export class SchedulerService {
     // Persona work racing an EMERGENCY sweep without borrowing Flow overlap state.
     // The mailbox decides when this run starts, so a Super-Exclusive run takes
     // the barrier then. Held any earlier, it would stop the work ahead of the run.
-    const superExclusive = !bypassRestrictions && restrictions.superExclusive;
+    const superExclusive = !bypassRestrictions && execution.superExclusive === true;
     if (execution.personaId) {
       if (!bypassRestrictions) {
-        if (restrictions.emergency) {
+        if (execution.emergency) {
           const endSweep = await prepareEmergency();
           endSweep();
         } else {
@@ -3354,10 +3337,10 @@ export class SchedulerService {
     }
     if (!live) throw new Error('Only a Persona start may skip the line');
 
-    if (bypassRestrictions || restrictions.emergency || restrictions.startRestriction !== 'exclusive') {
+    if (bypassRestrictions || execution.emergency || execution.startRestriction !== 'exclusive') {
       this.releaseExclusiveClaim(live);
     }
-    if (!bypassRestrictions && restrictions.emergency) {
+    if (!bypassRestrictions && execution.emergency) {
       workspaceBarrierRelease = await prepareEmergency();
     }
 
@@ -3367,7 +3350,7 @@ export class SchedulerService {
     // and is exempt; a flow-event fire is emitted synchronously as another run
     // finishes, so gating it here could deadlock the chain — it too is exempt.
     if (!bypassRestrictions) {
-      if (restrictions.startRestriction === 'exclusive' && !restrictions.emergency) {
+      if (execution.startRestriction === 'exclusive' && !execution.emergency) {
         // Exclusive: only start when the scheduler is globally idle AND the lock
         // is free — unless this fire already holds it (dequeued from the
         // exclusive-waiting queue by acquireNextExclusive).
@@ -3382,7 +3365,7 @@ export class SchedulerService {
           this.takeExclusiveLock(live);
           log.info(`Exclusive "${execution.name}" reserved the scheduler idle window`);
         }
-      } else if (!restrictions.emergency && this.isExclusiveActive()) {
+      } else if (!execution.emergency && this.isExclusiveActive()) {
         // Non-exclusive fire while an exclusive holds/awaits the lock: apply the
         // exclusive execution's nonExclusiveBehavior (default 'queue').
         const behavior = this.currentExclusiveBehavior();
@@ -3436,7 +3419,7 @@ export class SchedulerService {
       || (configuredStrategy === 'error' && payload.kind === 'manual')
         ? 'queue'
         : configuredStrategy;
-    if (!restrictions.emergency && (this.isRunning(execution.id)
+    if (!execution.emergency && (this.isRunning(execution.id)
       || (strategy === 'queue' && this.hasStartBefore(live)))) {
       if (strategy === 'skip') {
         const record: RunRecord = {
@@ -3486,7 +3469,7 @@ export class SchedulerService {
     // registering scheduler state so cards/history never claim a blocked run is
     // already executing. The barrier holder passes by presenting its run id.
     if (!bypassRestrictions) {
-      if (restrictions.superExclusive && !workspaceBarrierRelease) {
+      if (execution.superExclusive && !workspaceBarrierRelease) {
         workspaceBarrierRelease = await acquireWorkspaceRunBarrierWhenAvailable(runId);
       } else {
         await waitForWorkspaceRunAdmission(runId);
@@ -3510,7 +3493,7 @@ export class SchedulerService {
     }
     // EMERGENCY without Super-Exclusive protects the cancellation sweep and
     // admission only. Once this run is dispatched, ordinary work may start.
-    if (workspaceBarrierRelease && restrictions.emergency && !restrictions.superExclusive) {
+    if (workspaceBarrierRelease && execution.emergency && !execution.superExclusive) {
       workspaceBarrierRelease();
       workspaceBarrierRelease = null;
     }

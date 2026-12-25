@@ -117,5 +117,3 @@ export const automationPageMessageRows = {
   'automations.map.helperCount.other': ['{count} helpers', '{count} ayudantes', '{count} Helfer', '{count} assistants', '{count} aiutanti', '{count} ajudantes', '{count} 个助手'],
   'automations.map.signal': ['signal “{topic}”', 'señal «{topic}»', 'Signal „{topic}“', 'signal « {topic} »', 'segnale «{topic}»', 'sinal “{topic}”', '信号“{topic}”'],
 } satisfies Record<string, MessageRow>;
-
-export default automationPageMessageRows;

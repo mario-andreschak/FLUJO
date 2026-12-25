@@ -485,7 +485,7 @@ export async function addUnfinishedApp(app: UnfinishedApp, reason: string): Prom
   return asking(place, async () => {
     const letGo = letAppsRest(place);
     try {
-      const added = await mcpService.updateServerConfig(app.name, app);
+      const added = await mcpService.updateServerConfig(app.name, app, { add: true });
       if (!('error' in added)) {
         await begin({
           kind: 'install', isNew: true, needsInstall: true, state: 'failed', ...whyFailed(reason),

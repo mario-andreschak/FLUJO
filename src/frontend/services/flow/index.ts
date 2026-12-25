@@ -1,14 +1,12 @@
 'use client';
 
 import { v4 as uuidv4 } from 'uuid';
-import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import { Flow, FlowNode } from '@/shared/types/flow';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
-import { Edge } from '@xyflow/react';
 import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
-import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict } from '@/frontend/services/sharedItems';
 import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
 import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import type { FlowDifference } from '@/shared/utils/flowDifference';
@@ -208,7 +206,7 @@ class FlowService {
   }
 
   /**
-   * Create a new flow (POST /api/flow). Use updateFlow for an existing flow.
+   * Create a new flow (POST /api/flow). Use saveChanges for an existing flow.
    */
   async addFlow(flow: Flow): Promise<{ success: boolean; error?: string }> {
     log.debug('addFlow: Entering method', {
@@ -328,63 +326,6 @@ class FlowService {
     }
   }
 
-  /**
-   * Update an existing flow (PUT /api/flow/{id}). Use addFlow to create a new flow.
-   *
-   * Multi-user mode (#575): the save names the version it started from (the
-   * builder's registered version, else the flow's own `updatedAt`). When
-   * someone else saved in between, the server answers 409 and the result
-   * carries `conflict` instead of saving. With the mode off the server ignores
-   * the version.
-   */
-  async updateFlow(flow: Flow, options: { baseRevision?: string | null } = {}): Promise<{ success: boolean; error?: string; conflict?: EditConflict }> {
-    log.debug('updateFlow: Entering method', {
-      flowId: flow.id,
-      flowName: flow.name,
-      nodeCount: flow.nodes.length,
-      edgeCount: flow.edges.length
-    });
-
-    try {
-      const fallbackBase = typeof flow.updatedAt === 'number' ? flowRevision(flow.updatedAt) : null;
-      const baseHeaders = baseRevisionHeaders('flow', flow.id, options.baseRevision);
-      const response = await fetch(`/api/flow/${encodeURIComponent(flow.id)}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(Object.keys(baseHeaders).length > 0 ? baseHeaders : baseRevisionHeaders('flow', flow.id, fallbackBase)),
-        },
-        body: JSON.stringify(flow)
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        const conflict = editConflictFrom(response.status, errorData);
-        if (conflict) return { success: false, error: conflict.message, conflict };
-        return {
-          success: false,
-          error: errorData.error || 'Failed to update flow'
-        };
-      }
-
-      const savedFlow = (await response.json()) as Flow;
-      // Hand the server's version stamp back to the caller's object, so the
-      // page keeps knowing which version it shows (the next save names it).
-      if (typeof savedFlow.updatedAt === 'number') flow.updatedAt = savedFlow.updatedAt;
-      if (typeof savedFlow.createdAt === 'number') flow.createdAt = savedFlow.createdAt;
-
-      this.recordSavedChange(flows => withFlow(flows, savedFlow));
-
-      log.debug('updateFlow: Flow updated successfully', { flowId: flow.id });
-      return { success: true };
-    } catch (error) {
-      log.warn('updateFlow: Failed to update flow:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to update flow'
-      };
-    }
-  }
 
   /** What a list shows of every agent. */
   async listAgents(): Promise<AgentRow[]> {
@@ -580,107 +521,6 @@ class FlowService {
       updatedAt: now,
       nodes: [this.createStartNode()],
       edges: [],
-    };
-  }
-
-  /**
-   * Create a history entry for undo/redo functionality
-   */
-  createHistoryEntry(nodes: FlowNode[], edges: Edge[]): HistoryEntry {
-    log.debug('createHistoryEntry: Entering method');
-    return {
-      nodes: [...nodes],
-      edges: [...edges]
-    };
-  }
-
-  /**
-   * Generate sample flow data for testing
-   */
-  generateSampleFlow(name: string = 'Sample Flow'): Flow {
-    log.debug('generateSampleFlow: Entering method', { name });
-    
-    // Call the API to generate a sample flow
-    // For client-side performance, we'll generate it locally instead of making an API call
-    const sampleNodes: FlowNode[] = [
-      {
-        id: '1',
-        type: 'start',
-        position: { x: 250, y: 50 },
-        data: { 
-          label: 'Start Node', 
-          type: 'start',
-          properties: {
-            prompt: 'Enter your query here',
-            systemMessage: 'You are a helpful assistant',
-            temperature: 0.0
-          }
-        }
-      },
-      {
-        id: '2',
-        type: 'process',
-        position: { x: 250, y: 200 },
-        data: { 
-          label: 'Process Node', 
-          type: 'process',
-          properties: {
-            operation: 'transform',
-            enabled: true
-          }
-        }
-      },
-      {
-        id: '3',
-        type: 'finish',
-        position: { x: 250, y: 350 },
-        data: { 
-          label: 'Finish Node', 
-          type: 'finish',
-          properties: {
-            format: 'json',
-            template: '{ "result": {{data}} }'
-          }
-        }
-      },
-      {
-        id: '4',
-        type: 'mcp',
-        position: { x: 450, y: 200 },
-        data: { 
-          label: 'MCP Node', 
-          type: 'mcp',
-          properties: {
-            channels: 2,
-            // NOTE: this `mode: 'parallel'` is unrelated demo scaffolding for an MCP
-            // sample node — it is NOT the SubflowNode fan-out feature (issue #102),
-            // which is controlled by SubflowNodeProperties.parallelSubflowIds.
-            mode: 'parallel'
-          }
-        }
-      }
-    ];
-    
-    const sampleEdges: Edge[] = [
-      {
-        id: 'e1-2',
-        source: '1',
-        target: '2',
-        type: 'custom'
-      },
-      {
-        id: 'e2-3',
-        source: '2',
-        target: '3',
-        type: 'custom'
-      }
-    ];
-    
-    return {
-      id: uuidv4(),
-      name,
-      nodes: sampleNodes,
-      edges: sampleEdges,
     };
   }
 }

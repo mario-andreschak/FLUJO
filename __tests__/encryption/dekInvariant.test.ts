@@ -70,7 +70,7 @@ it('retires the public-default key through full migration and keeps the private 
   const ciphertext = (await secure.encryptWithPassword('preserved-secret'))!;
   expect(ciphertext).toMatch(/^v2:/);
   await storage.saveItem(StorageKey.MODELS, [{ id: 'preserved', ApiKey: `encrypted:${ciphertext}` }]);
-  await expect(secure.migrateToUserEncryption('first-private-password')).rejects.toBeInstanceOf(secure.CredentialMigrationRequiredError);
+  await expect(secure.initializeEncryption('first-private-password')).rejects.toBeInstanceOf(secure.CredentialMigrationRequiredError);
   const migration = await import('@/backend/services/workspace/credentialMigration');
   const options = { recoveryPassphrase: 'first-private-password' };
   const plan = await migration.preflightCredentialMigration(options);

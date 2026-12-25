@@ -16,8 +16,8 @@ import { runWithProjectDir } from '@flujo-ai/mcp-shared';
 import {
   bashCallTool as uncheckedBashCallTool,
   _resetBashSessionsForTests,
-} from '@/backend/services/mcp/internal/bashTools';
-import { filesystemCallTool } from '@/backend/services/mcp/internal/filesystemTools';
+} from '../../mcp-servers/bash/src/tools';
+import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
 
 const mockedRoots = loadServerRoots as jest.Mock;
 const bashCallTool = (...args: Parameters<typeof uncheckedBashCallTool>) =>

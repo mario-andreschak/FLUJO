@@ -15,8 +15,14 @@ function routes(directory) {
   });
 }
 
-function exportedMethods(file) {
-  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+/** The `@deprecated` comment on a handler says which route does its work today. */
+function useInstead(source) {
+  return [...new Set(source.statements
+    .map(statement => ts.getTextOfJSDocComment(ts.getJSDocDeprecatedTag(statement)?.comment)?.replace(/\s+/g, ' ').trim())
+    .filter(Boolean))].join(' ');
+}
+
+function exportedMethods(source, file) {
   const found = new Set();
   for (const statement of source.statements) {
     if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
@@ -36,15 +42,17 @@ const rows = routes(app).map(file => {
   const relative = path.relative(app, path.dirname(file)).split(path.sep).filter(part => !/^\(.*\)$/.test(part));
   const route = '/' + relative.map(part => part.replace(/^\[\[?([^\]]+)\]\]?$/, '{$1}')).join('/');
   const source = path.relative(root, file).split(path.sep).join('/');
-  return { route, methods: exportedMethods(file), source };
+  const parsed = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  return { route, methods: exportedMethods(parsed, file), useInstead: useInstead(parsed), source };
 }).sort((a, b) => a.route < b.route ? -1 : a.route > b.route ? 1 : 0);
 
 const output = [
   '# HTTP route inventory', '',
   'Generated from the App Router source by `node scripts/generate-api-inventory.mjs`. Do not edit this table by hand.', '',
   'This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.', '',
-  '| Path | Explicit methods | Handler |', '| --- | --- | --- |',
-  ...rows.map(row => `| \`${row.route}\` | ${row.methods} | [source](../../${row.source}) |`), '',
+  'Routes FLUJO itself no longer needs stay for the programs that call them. "Use instead" names what does their work today; it comes from the `@deprecated` comment on the handler.', '',
+  '| Path | Explicit methods | Handler | Use instead |', '| --- | --- | --- | --- |',
+  ...rows.map(row => `| \`${row.route}\` | ${row.methods} | [source](../../${row.source}) | ${row.useInstead} |`.replace(/  \|$/, ' |')), '',
 ].join('\n');
 
 if (process.argv.includes('--check')) {

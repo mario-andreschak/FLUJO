@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Link as TextLink, Stack, Typography } from '@mui/material';
-import { chatAddress } from '@/frontend/chat/addresses';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPManagerConfig } from '@/shared/types/mcp';
 

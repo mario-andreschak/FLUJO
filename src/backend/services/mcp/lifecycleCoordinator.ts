@@ -228,14 +228,6 @@ export function markConnectFailed(
   record.retryAttempts += 1;
 }
 
-/** Record that the runtime is cold again (after a completed teardown). */
-export function markCold(serverName: string): void {
-  const record = getRuntime(serverName);
-  record.state = 'cold';
-  record.warmSince = undefined;
-  record.configFingerprint = undefined;
-}
-
 /**
  * ONE idempotent, awaitable teardown per runtime.
  *
@@ -321,12 +313,6 @@ export function getShutdownReceipt(serverName: string): MCPShutdownReceipt | und
   if (!record || record.connectPromise) return undefined;
   return record.shutdownReceipt?.generation === record.generation
     ? record.shutdownReceipt : undefined;
-}
-
-/** True when `generation` is no longer the live generation (stale callback). */
-export function isStaleGeneration(serverName: string, generation: number): boolean {
-  const record = peekRuntime(serverName);
-  return !record || record.generation !== generation;
 }
 
 // --- Demand accounting (leases + pins) --------------------------------------

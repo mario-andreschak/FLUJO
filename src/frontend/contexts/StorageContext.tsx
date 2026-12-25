@@ -27,13 +27,9 @@ interface StorageContextType {
   setKey: (key: string) => Promise<void>;
   changeKey: (oldKey: string, newKey: string) => Promise<boolean>;
   verifyKey: (key: string) => Promise<boolean>;
-  isEncryptionInitialized: () => Promise<boolean>;
   globalEnvVars: ShownValues;
   /** Saves `vars`, which holds only what the person changed, and removes `changes.removed`, all in one write. */
   setGlobalEnvVars: (vars: Record<string, ShownValue>, changes?: GlobalEnvChanges) => Promise<void>;
-  encryptValue: (value: string, password?: string) => Promise<string | null>;
-  decryptValue: (encryptedValue: string, password?: string) => Promise<string | null>;
-  isUserEncryptionEnabled: () => Promise<boolean>;
   isLoading: boolean; // Loading state
   settings: Settings; // Application settings
   /**
@@ -62,12 +58,8 @@ const StorageContext = createContext<StorageContextType>({
   setKey: async () => {},
   changeKey: async () => false,
   verifyKey: async () => false,
-  isEncryptionInitialized: async () => false,
   globalEnvVars: {},
   setGlobalEnvVars: async () => {},
-  encryptValue: async () => null,
-  decryptValue: async () => null,
-  isUserEncryptionEnabled: async () => false,
   isLoading: true,
   settings: createDefaultSettings(),
   settingsHydrated: false,
@@ -320,94 +312,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     loadData();
   }, [isEncryptionInitialized, loadSettings]);
 
-  const encryptValue = useCallback(async (value: string, password?: string): Promise<string | null> => {
-    log.debug('encryptValue: Entering method');
-    try {
-      // Check if we have a token in session storage (from authentication)
-      const sessionToken = typeof window !== 'undefined'
-        ? sessionStorage.getItem(encryptionSessionStorageKey('encryption_token'))
-        : null;
-      // Check if we have a password in session storage (legacy support)
-      const sessionPassword = typeof window !== 'undefined'
-        ? sessionStorage.getItem(encryptionSessionStorageKey('encryption_key'))
-        : null;
-      
-      // Prepare the request body
-      const requestBody: {
-        action: 'encrypt';
-        data: string;
-        token?: string;
-        password?: string;
-      } = {
-        action: 'encrypt',
-        data: value
-      };
-      
-      // Use token first, then provided password, then session password
-      if (sessionToken) {
-        requestBody.token = sessionToken;
-      } else if (password) {
-        requestBody.password = password;
-      } else if (sessionPassword) {
-        requestBody.password = sessionPassword;
-      }
-      
-      // Use the secure server-side API for encryption
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to encrypt value');
-      }
-
-      const data = await response.json();
-      return data.result;
-    } catch (error) {
-      log.warn('encryptValue: Failed to encrypt value:', error);
-      return null;
-    }
-  }, []);
-
-  // This method is deprecated and should not be used
-  // Decryption should only happen on the backend
-  const decryptValue = useCallback(async (encryptedValue: string, password?: string): Promise<string | null> => {
-    log.debug('decryptValue: Entering method - THIS METHOD IS DEPRECATED');
-    log.warn('decryptValue: Frontend decryption is deprecated for security reasons');
-    
-    // For backward compatibility, return null instead of throwing an error
-    return null;
-  }, []);
-
-  const isUserEncryptionEnabled = useCallback(async (): Promise<boolean> => {
-    log.debug('isUserEncryptionEnabled: Entering method');
-    try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_user_encryption'
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to check user encryption status');
-      }
-
-      const data = await response.json();
-      return data.userEncryption === true;
-    } catch (error) {
-      log.warn('isUserEncryptionEnabled: Failed to check user encryption status:', error);
-      return false;
-    }
-  }, []);
-
   const setGlobalEnvVars = useCallback(async (
     vars: Record<string, ShownValue>,
     { removed = [], renames = {}, seen = {} }: GlobalEnvChanges = {},
@@ -462,12 +366,8 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setKey,
         changeKey,
         verifyKey,
-        isEncryptionInitialized,
         globalEnvVars,
         setGlobalEnvVars,
-        encryptValue,
-        decryptValue,
-        isUserEncryptionEnabled,
         isLoading: !isHydrated,
         settings,
         settingsHydrated,

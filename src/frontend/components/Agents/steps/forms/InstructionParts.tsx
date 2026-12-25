@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { Checkbox, FormControlLabel, FormGroup, Typography } from '@mui/material';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
@@ -18,12 +19,11 @@ export default function InstructionParts({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const [showsAll, setShowsAll] = useState(false);
   const leftOut = normalizeExcludedSystemPromptSections(values.excludeSystemPromptSections);
-  const readAll = useCallback(async () => {
-    await save();
-    return { text: await flowService.previewInstructions(agent.id, step.id) };
-  }, [save, agent.id, step.id]);
   const chosen = [leftOut, values.excludeModelPrompt, values.excludeStartNodePrompt, values.excludeSystemPrompt, values.systemPromptPolicy].join();
-  const all = useLoaded(readAll, showsAll ? chosen : null);
+  const all = useReading(showsAll ? [agent.id, step.id, chosen].join() : null, async () => {
+    await save();
+    return flowService.previewInstructions(agent.id, step.id);
+  });
   return (
     <Group title={t('agentEdit.parts')}>
       <Toggle label={t('agentEdit.parts.model')} checked={values.excludeModelPrompt !== true} onChange={isOn => set({ excludeModelPrompt: isOn ? undefined : true })} />
@@ -53,7 +53,7 @@ export default function InstructionParts({ step }: { step: FlowNode }) {
       />
       <Fold title={t('agentEdit.preview')} open={showsAll} onToggle={setShowsAll}>
         <Loaded from={all} failed={t('agentEdit.preview.failed')}>
-          {({ text }) => <Typography component="pre" variant="body2" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit' }}>{text}</Typography>}
+          {text => <Typography component="pre" variant="body2" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit' }}>{text}</Typography>}
         </Loaded>
       </Fold>
     </Group>

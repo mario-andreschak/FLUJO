@@ -10,7 +10,7 @@ import {
   decryptWithPassword, encryptWithPassword, initializeDefaultEncryption, isEncryptionInitialized,
 } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
-import { isSecretEnvVar } from '@/utils/shared';
+import { isSecretEnvVar } from '@/utils/shared/common';
 import { inItemTurn, loadItem } from '@/utils/storage/backend';
 
 const log = createLogger('backend/services/globalValues');

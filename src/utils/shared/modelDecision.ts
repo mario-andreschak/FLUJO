@@ -9,7 +9,7 @@
  * This module is pure so the Flow builder, the compiler and the engine share one meaning.
  */
 
-import { EDGE_CONDITION_TARGETS, type EdgeConditionTarget } from './edgeConditions';
+import { EDGE_CONDITION_TARGETS } from './edgeConditions';
 import { isValidRunVarName } from './resolveRunVars';
 
 export type DecisionQuestionType = 'choice' | 'score' | 'noul';
@@ -210,5 +210,3 @@ export function decisionResultFrom(question: DecisionQuestion, answer: DecisionM
     model,
   };
 }
-
-export type { EdgeConditionTarget };

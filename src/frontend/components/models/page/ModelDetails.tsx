@@ -76,7 +76,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const { t, tp, formatList } = useI18n();
   const stateText = useStateText();
   const titleId = useId();
-  const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true, { registerBase: false });
+  const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const technical = useRef<HTMLDivElement>(null);
   useEffect(() => {

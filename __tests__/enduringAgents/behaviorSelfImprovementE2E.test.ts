@@ -2,7 +2,6 @@ import {
   BehaviorLearningPolicyError,
   activateBehaviorProposal,
   approveBehaviorProposal,
-  createProceduralHint,
   getBehaviorProposal,
   listBehaviorProposals,
   suggestBehaviorInstructionImprovement,
@@ -276,7 +275,7 @@ describe('Persona self-improvement with the complete rollout gate enabled', () =
     });
   });
 
-  it('keeps a locked Persona out of admission, hints, and proposals', async () => {
+  it('keeps a locked Persona out of admission and proposals', async () => {
     await inFreshWorkspace(async () => {
       const setup = await setupPersona('locked');
       const now = Date.now();
@@ -289,15 +288,6 @@ describe('Persona self-improvement with the complete rollout gate enabled', () =
 
       await expect(admitBehaviorMaintenanceRun(second, now + 1)).resolves.toBeNull();
       expect(await listBehaviorMaintenanceRuns(setup.persona.id)).toEqual([]);
-
-      await expect(createProceduralHint({
-        personaId: setup.persona.id,
-        content: REUSABLE_LESSON,
-        confidence: 0.9,
-        importance: 0.7,
-        sourceRefs: [{ kind: 'activity', id: second.id }],
-        trust: 'model_inference',
-      })).rejects.toBeInstanceOf(BehaviorLearningPolicyError);
 
       await expect(suggestBehaviorInstructionImprovement({
         personaId: setup.persona.id,

@@ -22,7 +22,6 @@
  */
 
 import { createLogger } from '@/utils/logger';
-import { getCurrentWorkspace } from '@/utils/workspace';
 import { connectionCacheKey } from './connectionNames';
 
 const log = createLogger('backend/services/mcp/taskInputRegistry');
@@ -93,13 +92,6 @@ export function noteTaskInputResolved(
   );
 }
 
-export function getTaskInputState(
-  serverName: string,
-  taskId: string,
-): TaskInputState | undefined {
-  return registry.get(keyOf(serverName, taskId));
-}
-
 /** Outstanding elicitation ids for a task (safe to persist: ids only). */
 export function outstandingTaskInputKeys(serverName: string, taskId: string): string[] {
   return [...(registry.get(keyOf(serverName, taskId))?.outstanding ?? [])];
@@ -108,12 +100,4 @@ export function outstandingTaskInputKeys(serverName: string, taskId: string): st
 /** Drop all correlation state for a task (terminal state / lifecycle exit). */
 export function clearTaskInputState(serverName: string, taskId: string): void {
   registry.delete(keyOf(serverName, taskId));
-}
-
-/** Test helper. */
-export function _clearAllTaskInputState(): void {
-  const prefix = `${getCurrentWorkspace()}\0`;
-  for (const key of registry.keys()) {
-    if (key.startsWith(prefix)) registry.delete(key);
-  }
 }
