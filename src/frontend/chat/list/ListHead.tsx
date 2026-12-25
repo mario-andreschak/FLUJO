@@ -10,6 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { chatAddress, CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { isPartOfWord } from '@/frontend/utils/keyboard';
+import { BringInSheet } from '../bringIn/BringInSheet';
 import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';
@@ -41,6 +42,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
   const { t } = useI18n();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
+  const [isBringingIn, setIsBringingIn] = useState(false);
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
   const going = useGoing();
@@ -132,6 +134,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
       <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
         {item(t('chat.list.menu.filter'), () => setFilterAt(menuAt))}
         {item(t('chat.list.menu.choose'), onChoose)}
+        {item(t('bringIn.title'), () => setIsBringingIn(true))}
         <Divider />
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
@@ -143,6 +146,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
           : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty)}
       </Menu>
       <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
+      <BringInSheet open={isBringingIn} onClose={() => setIsBringingIn(false)} />
     </div>
   );
 }

@@ -251,6 +251,8 @@ export interface McpSettings {
 export interface Settings {
   speech: SpeechSettings;
   onboarding?: OnboardingSettings;
+  /** The line on the start page about the chats of other apps was used or clicked away. */
+  otherChatsLine?: 'gone';
   telemetry?: TelemetrySettings;
   /** Missing on existing installs; the secure default is localhost-only. */
   network?: NetworkSettings;

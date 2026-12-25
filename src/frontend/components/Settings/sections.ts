@@ -6,6 +6,7 @@ import AgentCapacitySettings from './AgentCapacitySettings';
 import AppearanceSettings from './AppearanceSettings';
 import ApprovalSettings from './ApprovalSettings';
 import AppsKeptReadySettings from './AppsKeptReadySettings';
+import BringInSettings from './BringInSettings';
 import CreateBackupSettings from './CreateBackupSettings';
 import EncryptionSettings from './EncryptionSettings';
 import FileStatesSettings from './FileStatesSettings';
@@ -150,6 +151,15 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.backup.restore',
     words: ['settings.backup.title', 'settings.backup.selectFile', 'settings.words.restore'],
     Component: RestoreBackupSettings,
+  },
+  {
+    id: 'bringIn',
+    group: 'storage',
+    title: 'bringIn.title',
+    description: 'bringIn.settings.description',
+    words: ['settings.words.bringIn'],
+    names: ['Claude Code', 'Codex', 'ChatGPT', 'OpenAI', 'Anthropic'],
+    Component: BringInSettings,
   },
   {
     id: 'transfer',

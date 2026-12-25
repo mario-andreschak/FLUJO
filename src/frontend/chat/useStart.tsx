@@ -17,6 +17,7 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { WhoShouldAnswer } from './setup/WhoShouldAnswer';
+import { BringInLine } from './bringIn/BringInLine';
 import { StartNews } from './StartNews';
 import { NEW_CHAT } from './store';
 import { useChatActions, useChatStore } from './store/react';
@@ -170,6 +171,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
+        {!isInside && !question && <BringInLine />}
         {!isInside && <StartNews onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={inHand}

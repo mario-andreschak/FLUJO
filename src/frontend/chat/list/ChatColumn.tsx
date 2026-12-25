@@ -4,6 +4,7 @@ import { useForkRef } from '@mui/material/utils';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ComingInLine } from '../bringIn/ComingInLine';
 import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
@@ -82,6 +83,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
         below={(
           <>
             <ListProblems />
+            <ComingInLine />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>
         )}
