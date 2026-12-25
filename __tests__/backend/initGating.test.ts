@@ -299,23 +299,20 @@ describe('backend init startup gating (#78)', () => {
       }
       return realSetTimeout(callback, ms);
     }) as typeof setTimeout);
-    const settle = async (done: () => boolean) => {
-      for (let i = 0; i < 100 && !done(); i++) await new Promise(resolve => realSetTimeout(resolve, 5));
-    };
 
     await ensureBackendInitialized();
     expect(startEnabledServersMock).not.toHaveBeenCalled();
-    await settle(() => retries.length === 1);
+    await waitUntil(() => retries.length === 1);
     expect(retries.map(retry => retry.ms)).toEqual([5_000]);
 
     retries[0].run();
-    await settle(() => retries.length === 2);
+    await waitUntil(() => retries.length === 2);
     expect(retries[1].ms).toBe(10_000);
     expect(startEnabledServersMock).not.toHaveBeenCalled();
 
     isEncryptionLockedMock.mockResolvedValue(false);
     retries[1].run();
-    await settle(() => startEnabledServersMock.mock.calls.length > 0);
+    await waitUntil(() => startEnabledServersMock.mock.calls.length > 0);
     expect(startEnabledServersMock).toHaveBeenCalledTimes(1);
     expect(retries).toHaveLength(2);
   });

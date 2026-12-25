@@ -13,8 +13,9 @@
  * Not for `test.concurrent`.
  */
 
-/** The pause between two checks passes also in a test that stopped the clock. */
+/** A pause passes and is measured also in a test that stopped the clock. */
 const { setTimeout: startPause } = jest.requireActual<typeof import('node:timers')>('node:timers');
+const now = performance.now.bind(performance);
 
 let finishedTests = 0;
 try {
@@ -56,11 +57,11 @@ export async function waitUntil(
 ): Promise<void> {
   assertRealTimers();
   const test = finishedTests;
-  const started = performance.now();
-  for (let turn = 0, asked = started; !(await reached()); turn++, asked = performance.now()) {
-    const checkMs = performance.now() - asked;
+  const started = now();
+  for (let turn = 0, asked = started; !(await reached()); turn++, asked = now()) {
+    const checkMs = now() - asked;
     if (finishedTests !== test) throw new Error(`Gave up waiting for ${waitingFor}: the test has ended`);
-    if (timeoutMs !== undefined && performance.now() - started > timeoutMs) {
+    if (timeoutMs !== undefined && now() - started > timeoutMs) {
       throw new Error(`Gave up waiting for ${waitingFor} after ${timeoutMs} ms`);
     }
     if (turn < QUICK_TURNS && checkMs < POLL_MS) await nextTurn();
