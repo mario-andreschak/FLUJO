@@ -89,7 +89,6 @@ rebased, closed or deleted.
 | Edit lease + revision + restore rules (team-resources.ts) | Reuse the idea | Short lease, revision check on save, restore creates a new revision. |
 | Allowlists of what may be copied for models, flows and MCP servers (shared-model.ts, shared-flow.ts, shared-mcp.ts) | Reuse the idea; rebuild the field lists from today's types | An allowlist stops new secret fields from leaking. The draft's field lists are out of date. |
 | Team pages and team catalogue services (`src/frontend/components/Teams`, `src/app/teams`, `*/teamCatalogue.ts`, changes in flow/model services) | Do not reuse | Built for the controller APIs. Team workspaces reuse the normal pages. |
-| `shared-runtime-inventory.json` | Do not reuse | Out-of-date text scan. `routeCoverage.test.ts` is the living inventory. |
 | Controller tests (`packages/shared-controller/test`) | Use as a checklist only | Good cases: guessed IDs, membership removed during an edit, stale edit lease, restore after revoke. |
 
 ## Data layout

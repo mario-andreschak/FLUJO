@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { Typography } from '@mui/material';
 import { Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { ChatGptSignInEnd, ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
 import { isLocalHost } from '@/shared/utils/elicitationUrl';
@@ -11,7 +12,6 @@ import { answererOfAi } from './answerers';
 import { Failed } from './Failed';
 import { useSetupServices } from './services';
 import { CheckSignIn, Command, CopyButton, type SignInProps } from './SignInPages';
-import { useLoaded } from './useLoaded';
 import styles from './Setup.module.css';
 
 const endings: Record<ChatGptSignInEnd, TranslationKey> = {
@@ -31,7 +31,7 @@ function OtherWays({ way, canOpenHere, onWay, onConnected }: Pick<SignInProps, '
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const computer = useLoaded(services.computer, 'computer');
+  const computer = useReading('computer', services.computer);
   return (
     <div className={styles.sheet}>
       {way === 'browser' && <div><QuietButton className={styles.wayButton} onClick={() => onWay('code')}>{t('chat.connect.chatgpt.withCode')}</QuietButton></div>}
@@ -39,7 +39,7 @@ function OtherWays({ way, canOpenHere, onWay, onConnected }: Pick<SignInProps, '
         <div><QuietButton className={styles.wayButton} onClick={() => onWay('browser')}>{t('chat.connect.chatgpt.withBrowser')}</QuietButton></div>
       )}
       <Typography>{t('chat.connect.chatgptCommand')}</Typography>
-      {computer.value || computer.failed
+      {computer.value || computer.failure
         ? <Command command={computer.value?.codexLogin ?? 'codex login'} />
         : <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
       <CheckSignIn provider="codex" onConnected={onConnected} />

@@ -15,7 +15,8 @@ import { KeyForm, services, type KeyServiceName } from './KeyForm';
 import { useSetupServices } from './services';
 import { ConnectFailed, GoogleSignIn, type SignInProps } from './SignInPages';
 import { useDoing } from './useDoing';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 const signIns = { chatgpt: 'ChatGPT', claude: 'Claude', antigravity: 'Google Antigravity' } as const;
@@ -48,7 +49,7 @@ const signInAbout: Record<SignIn, TranslationKey> = {
 
 /** The sign-ins this person can use on the computer FLUJO runs on. */
 export function useSignIns(): readonly SignIn[] {
-  const { value: computer } = useLoaded(useSetupServices().computer, 'computer');
+  const { value: computer } = useReading('computer', useSetupServices().computer);
   const all = keysOf(signIns);
   if (!computer || computer.maySignIn) return all;
   return all.filter(signIn => signIn === 'claude' && computer.mayUsePrograms);
@@ -114,7 +115,7 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
 function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }) {
   const { t } = useI18n();
   const { localAis, connectLocal } = useSetupServices();
-  const loaded = useLoaded(localAis, 'local');
+  const loaded = useReading('local', localAis);
   const [chosen, setChosen] = useState<string>();
   const connecting = useDoing();
   const use = (name: string) => {

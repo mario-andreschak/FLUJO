@@ -498,11 +498,6 @@ export class ExecutionEventBus {
     };
   }
 
-  /** The next globalSeq the firehose will assign (current high-water mark). */
-  currentGlobalSeq(): number {
-    return this.getFirehose().seq;
-  }
-
   globalReplayWindow(): ReplayWindow {
     const firehose = this.getFirehose();
     return { firstSeq: firehose.buffer[0]?.globalSeq ?? firehose.seq, nextSeq: firehose.seq, epoch: firehose.epoch };

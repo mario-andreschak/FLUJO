@@ -88,37 +88,6 @@ export class EmbeddingProvider {
       );
     }
   }
-
-  /**
-   * Compute cosine similarity between two vectors.
-   * Both vectors should be normalized to unit length (which OpenAI embeddings are by default).
-   *
-   * @param a First vector
-   * @param b Second vector
-   * @returns Cosine similarity in range [0, 1]
-   */
-  static cosineSimilarity(a: readonly number[], b: readonly number[]): number {
-    if (a.length !== b.length) {
-      throw new Error('Vectors must have the same length');
-    }
-    if (a.length === 0) {
-      return 0;
-    }
-
-    let dotProduct = 0;
-    let normA = 0;
-    let normB = 0;
-
-    for (let i = 0; i < a.length; i++) {
-      dotProduct += a[i] * b[i];
-      normA += a[i] * a[i];
-      normB += b[i] * b[i];
-    }
-
-    // Vectors are already normalized by OpenAI, but compute anyway for robustness
-    const denominator = Math.sqrt(normA) * Math.sqrt(normB);
-    return denominator === 0 ? 0 : dotProduct / denominator;
-  }
 }
 
 /**
@@ -134,11 +103,4 @@ export function getEmbeddingProvider(): EmbeddingProvider {
     embeddingProvider = new EmbeddingProvider();
   }
   return embeddingProvider;
-}
-
-/**
- * Reset the singleton (used in testing).
- */
-export function resetEmbeddingProvider(): void {
-  embeddingProvider = null;
 }

@@ -571,16 +571,6 @@ export const PROVIDER_INFO: Record<ModelProvider, Omit<ProviderInfo, 'id'>> = {
 };
 
 /**
- * Helper function to get all providers as an array
- */
-export function getProvidersArray(): ProviderInfo[] {
-  return Object.entries(PROVIDER_INFO).map(([id, info]) => ({
-    id: id as ModelProvider,
-    ...info
-  }));
-}
-
-/**
  * Current native Gemini text-generation fallbacks, newest stable families
  * first. Runtime discovery remains authoritative; these keep the free-text
  * picker useful before a key is available or when Google's catalogue cannot
@@ -604,7 +594,6 @@ export const ANTIGRAVITY_CLI_DEFAULT_MODEL = 'default';
 
 /** Only the stable CLI default is suggested offline. Model names come from agy's ACP model list. */
 export const ANTIGRAVITY_CLI_MODELS = [ANTIGRAVITY_CLI_DEFAULT_MODEL] as const;
-export const ANTIGRAVITY_CLI_API_KEY_MODELS = ANTIGRAVITY_CLI_MODELS;
 export const ANTIGRAVITY_CLI_GUIDED_MODELS = ANTIGRAVITY_CLI_MODELS;
 
 export function getAntigravityCliModelLabel(name: string): string {

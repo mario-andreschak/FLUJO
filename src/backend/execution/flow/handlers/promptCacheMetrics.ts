@@ -254,11 +254,6 @@ export function classifyDrift(
   return { drift, divergedAt: diverged, stableMessages: stable, totalMessages: total };
 }
 
-/** Drop a conversation's fingerprint (e.g. on delete) — purely housekeeping. */
-export function forgetConversationPrefix(conversationId: string): void {
-  lastPrefix().delete(conversationId);
-}
-
 /** Test seam: reset the in-process fingerprint map. */
 export function __resetPrefixTracking(): void {
   lastPrefix().clear();

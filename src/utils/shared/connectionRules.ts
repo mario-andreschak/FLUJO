@@ -2,7 +2,7 @@ import { NodeType } from '@/shared/types/flow';
 
 /**
  * Single source of truth for which nodes may connect to which. Both the connection validator
- * (edgeUtils.validateConnection) and the drop-on-pane node picker (NodeSelectionModal) derive
+ * (edgeUtils.connectionErrorReason) and the drop-on-pane node picker (NodeSelectionModal) derive
  * from getConnectionError, so the picker can never offer a node type the validator then
  * rejects. The auto-repair planner (flowAutoRepair.ts) uses the same rules so every edge it
  * injects is one the builder would have allowed.

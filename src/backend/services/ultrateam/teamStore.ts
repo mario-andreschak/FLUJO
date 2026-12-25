@@ -4,7 +4,8 @@ import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import type { UltrateamChangeMaker, UltrateamSink } from '@/shared/types/ultrateam';
-import type { UltrateamMember, UltrateamProposal } from './teamSpec';
+import type { UltrateamMember } from './teamSpec';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 export type { UltrateamSink } from '@/shared/types/ultrateam';
 
@@ -181,10 +182,7 @@ export async function mutateUltrateam(
   options: { keepUpdatedAt?: boolean } = {},
 ): Promise<UltrateamRecord | null> {
   store.__flujoUltrateamChains ??= new Map();
-  const chains = store.__flujoUltrateamChains;
-  const key = workspaceCacheKey('ultrateam', teamId);
-  const previous = chains.get(key) ?? Promise.resolve();
-  const run = previous.catch(() => undefined).then(async () => {
+  return oneAfterTheOther(store.__flujoUltrateamChains, workspaceCacheKey('ultrateam', teamId), async () => {
     const current = await loadUltrateam(teamId);
     if (!current) return null;
     const next = change(current);
@@ -194,12 +192,6 @@ export async function mutateUltrateam(
     announceTeamChange(saved);
     return saved;
   });
-  chains.set(key, run);
-  try {
-    return await run;
-  } finally {
-    if (chains.get(key) === run) chains.delete(key);
-  }
 }
 
 /** The team's goal is the text of its whole job on the board, also after that changed. */
@@ -212,15 +204,7 @@ export async function createUltrateamRecord(record: UltrateamRecord): Promise<vo
   announceTeamChange(record);
 }
 
-export async function deleteUltrateamRecord(teamId: string): Promise<void> {
-  await teams.delete(teamId);
-}
-
 /** The chat of the team shows it anew. */
 function announceTeamChange({ teamId, conversationId }: Pick<UltrateamRecord, 'teamId' | 'conversationId'>): void {
   void executionEventBus.announce(conversationId, { type: 'team:update', teamId });
-}
-
-export function proposalOf(record: UltrateamRecord): UltrateamProposal {
-  return { goal: record.goal, members: record.members, ...(record.checklist ? { checklist: record.checklist } : {}) };
 }

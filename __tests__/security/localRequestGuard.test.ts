@@ -108,7 +108,7 @@ jest.mock('@/utils/encryption/secure', () => ({
   isUserEncryptionEnabled: jest.fn(async () => false),
   initializeDefaultEncryption: jest.fn(async () => undefined),
 }));
-jest.mock('@/utils/shared', () => ({ isSecretEnvVar: () => true }));
+jest.mock('@/utils/shared/common', () => ({ isSecretEnvVar: () => true }));
 
 import type { NextRequest } from 'next/server';
 import { isLocalRequest, assertLocalRequest } from '@/utils/http/localRequest';

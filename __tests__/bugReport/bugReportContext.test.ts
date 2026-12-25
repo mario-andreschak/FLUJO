@@ -14,7 +14,7 @@ import {
   sanitizePageUrl,
   collectBugReportContext,
 } from '@/frontend/utils/bugReportContext';
-import { formatContextBlock, SAFE_BUG_CONTEXT_KEYS } from '@/shared/types/bugReport';
+import { formatContextBlock } from '@/shared/types/bugReport';
 
 describe('detectOs / detectBrowser', () => {
   it('classifies common user agents', () => {
@@ -103,7 +103,7 @@ describe('buildBugReportContext', () => {
     const ctx = buildBugReportContext(malicious);
 
     // Only the allowlisted keys are present.
-    expect(Object.keys(ctx).sort()).toEqual([...SAFE_BUG_CONTEXT_KEYS].sort());
+    expect(Object.keys(ctx).sort()).toEqual(['appVersion', 'browser', 'installMode', 'os', 'pageUrl', 'timestamp']);
 
     const serialized = JSON.stringify(ctx);
     for (const secret of ['sk-SECRET-123', 'sk-SECRET-456', 'shh', 'hunter2', 'Bearer SECRET']) {

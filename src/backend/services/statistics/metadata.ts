@@ -215,18 +215,3 @@ export async function statisticsRevisionId(
     .catch(() => undefined);
   return fingerprint ? `rev_${fingerprint.slice('cred_'.length)}` : undefined;
 }
-
-/**
- * Guards a logical operation so exactly ONE terminal record can be emitted for
- * it, even when several producers (ModelHandler plus a self-orchestrating
- * adapter) observe the same invocation.
- */
-export function createTerminalGuard(): (invocationId: string | undefined) => boolean {
-  const seen = new Set<string>();
-  return (invocationId) => {
-    if (!invocationId) return true;
-    if (seen.has(invocationId)) return false;
-    seen.add(invocationId);
-    return true;
-  };
-}

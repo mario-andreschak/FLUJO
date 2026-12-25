@@ -103,19 +103,11 @@ describe('SubflowNode fan-out (issue #102)', () => {
     expect(runFlowMock).not.toHaveBeenCalled();
   });
 
-  it('falls back to the configured prompt when a parallel handoff omits prompt', async () => {
+  it('falls back to the configured prompt when a handoff omits prompt', async () => {
     const node = makeNode();
-    const shared = makeShared({
-      handoffInput: {
-        targetNodeId: 'sub-1',
-        parallelFlows: ['a', 'b'],
-      },
-    });
+    const shared = makeShared({ handoffInput: { targetNodeId: 'sub-1' } });
 
-    const prep = await node.prep(shared, makeParams({
-      allowCallerFanout: true,
-      parallelSubflowIds: ['fallback'],
-    }));
+    const prep = await node.prep(shared, makeParams({ parallelSubflowIds: ['a', 'b'] }));
 
     expect(prep.inputText).toBe('GO');
     expect(prep.lanes?.map((lane) => lane.subflowId)).toEqual(['a', 'b']);

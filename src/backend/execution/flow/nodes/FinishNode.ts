@@ -1,6 +1,7 @@
 // Local implementation of PocketFlow for debugging
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
+import { latestAnswer } from '../conversationMessages';
 import { SharedState, FinishNodeParams, FinishNodePrepResult, FinishNodeExecResult, FINAL_RESPONSE_ACTION } from '../types'; // Import FINAL_RESPONSE_ACTION
 
 // Create a logger instance for this file
@@ -64,8 +65,8 @@ export class FinishNode extends BaseNode<FinishNodeParams, SharedState, FinishNo
       nodeParams: node_params
     }));
     
-    // Store the last message as the response if available
-    const lastMessage = prepResult.messages[prepResult.messages.length - 1];
+    // Store the last answer as the response if available
+    const lastMessage = latestAnswer(prepResult.messages);
     if (lastMessage && lastMessage.role === 'assistant' && lastMessage.content) {
       if (typeof lastMessage.content === 'string') {
         sharedState.lastResponse = lastMessage.content;

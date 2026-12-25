@@ -7,7 +7,7 @@ import { GET as previewPersonaDeletion } from '@/app/v1/personas/[personaId]/del
 import { DELETE as forgetMemory } from '@/app/v1/personas/[personaId]/memories/[memoryId]/route';
 import { POST as correctMemory } from '@/app/v1/personas/[personaId]/memories/[memoryId]/correct/route';
 import { POST as pinMemory } from '@/app/v1/personas/[personaId]/memories/[memoryId]/pin/route';
-import { GET as searchMemory, POST as rememberMemory } from '@/app/v1/personas/[personaId]/memories/route';
+import { GET as searchMemory, POST as storeMemoryCandidate } from '@/app/v1/personas/[personaId]/memories/route';
 import { GET as listWorkItems, POST as createWorkItem } from '@/app/v1/personas/[personaId]/work-items/route';
 import { POST as createPersona } from '@/app/v1/personas/route';
 import { GET as listRoles } from '@/app/v1/roles/route';
@@ -162,7 +162,7 @@ describe('enduring-agent production routes', () => {
     const path = `/v1/personas/${created.persona.id}/memories`;
     const params = Promise.resolve({ personaId: created.persona.id });
     const wait = async (content: string): Promise<MemoryItem> => {
-      const response = await rememberMemory(request(path, workspaceA, {
+      const response = await storeMemoryCandidate(request(path, workspaceA, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -276,7 +276,7 @@ describe('enduring-agent production routes', () => {
       expect.objectContaining({ title: 'Ship the Phase 4 API' }),
     ]);
 
-    const memoryResponse = await rememberMemory(request(`/v1/personas/${personaId}/memories`, workspaceA, {
+    const memoryResponse = await storeMemoryCandidate(request(`/v1/personas/${personaId}/memories`, workspaceA, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

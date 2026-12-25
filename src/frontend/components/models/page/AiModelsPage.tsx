@@ -7,7 +7,7 @@ import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
 import { useSetupServices } from '@/frontend/chat/setup/services';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
@@ -58,8 +58,8 @@ export default function AiModelsPage() {
   const { models: known, isLoaded, loadFailed, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
   const { subscriptions } = useSetupServices();
-  const found = useLoaded(subscriptions, 'found');
-  const flows = useLoaded(loadFlows, 'flows');
+  const found = useReading('found', subscriptions);
+  const flows = useReading('flows', loadFlows);
   const [tested, setTested] = useState<Record<string, boolean>>({});
   const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
@@ -148,7 +148,7 @@ export default function AiModelsPage() {
     if (changes.before === models[0].id && canAnswerChats(model, models)) forgetLastAnswerer();
     change(model.id, changes);
     await save();
-    flows.readAgain();
+    void flows.readAgain();
   };
   const duplicate = async ({ favorite: _starred, ...source }: Model) => {
     setFailed(undefined);
@@ -298,8 +298,8 @@ export default function AiModelsPage() {
         models={models}
         signsIn={wanted && isSignInOf(address.addPage, wanted) ? wanted : undefined}
         onClose={address.closeAdd}
-        onSignedIn={() => void load().then(() => { found.readAgain(); address.closeAdd(); })}
-        onAdded={id => void load().then(() => { found.readAgain(); address.openModel(id); })}
+        onSignedIn={() => void load().then(() => { void found.readAgain(); address.closeAdd(); })}
+        onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); })}
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
       {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}

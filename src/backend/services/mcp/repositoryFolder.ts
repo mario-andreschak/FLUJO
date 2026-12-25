@@ -50,6 +50,7 @@ const turns = new Map<string, Promise<unknown>>();
 
 /** Whatever changes the files of one folder goes one after the other. Who waits for its turn can leave. */
 export function inTurn<Result>(folder: string, work: () => Promise<Result>, signal?: AbortSignal): Promise<Result> {
+  // eslint-disable-next-line flujo/queue-through-helper -- who waits here can leave
   const myTurn = turns.get(folder) ?? Promise.resolve();
   const result = myTurn.then(() => { signal?.throwIfAborted(); return work(); });
   const turn = result.catch(() => undefined).finally(() => { if (turns.get(folder) === turn) turns.delete(folder); });

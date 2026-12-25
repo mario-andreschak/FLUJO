@@ -4,14 +4,15 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, Typography } from '@mui/material';
 import { Field, Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useIsVisible } from '@/frontend/hooks/useIsVisible';
+import { useReading } from '@/frontend/hooks/useReading';
 import { createAsking } from '../store/asking';
 import { answererOfAi } from './answerers';
 import { KeyForm } from './KeyForm';
 import { useSetupServices } from './services';
 import { CheckSignIn, Command, ConnectFailed, type SignInProps } from './SignInPages';
 import { useDoing } from './useDoing';
-import { Loaded, useLoaded } from './useLoaded';
 import styles from './Setup.module.css';
 
 const HOW_TO_INSTALL = 'https://code.claude.com/docs/en/setup';
@@ -130,7 +131,7 @@ function WithToken({ isMain, onConnected }: Pick<SignInProps, 'onConnected'> & {
 /** FLUJO works with Claude Code and its sign-in on the computer it runs on. */
 export function ClaudeSignIn({ isAgain, onConnected }: SignInProps) {
   const { t } = useI18n();
-  const computer = useLoaded(useSetupServices().computer, 'computer');
+  const computer = useReading('computer', useSetupServices().computer);
   const [usesKey, setUsesKey] = useState(false);
   if (usesKey) return <KeyForm service="anthropic" onConnected={onConnected} />;
   return (

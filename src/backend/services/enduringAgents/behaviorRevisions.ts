@@ -202,7 +202,7 @@ export function behaviorSubflowTargets(node: FlowNode): string[] {
   }
   const staticTargets = (parallel ?? []) as string[];
   const targets = [...new Set([...(typeof single === 'string' ? [single] : []), ...staticTargets])];
-  if (properties.parallelSubflowIdsVar || properties.allowCallerFanout === true) {
+  if (properties.parallelSubflowIdsVar) {
     if (targets.length === 0 || targets.length > 32) {
       throw new BehaviorDependencyValidationError(
         `Dynamic Subflow ${node.id} requires 1–32 authored subflowId/parallelSubflowIds targets as its immutable allow-list.`,

@@ -10,7 +10,7 @@ import type { Answerer } from './answerers';
 import { useConnectionTitle, useSignIns, type Connection } from './ConnectPages';
 import type { ConnectPlace } from './ConnectSheet';
 import { FoundHere } from './FoundHere';
-import type { Loadable } from './useLoaded';
+import type { Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 interface Way {
@@ -58,14 +58,14 @@ function MainWays({ onConnect }: { onConnect: (at: ConnectPlace) => void }) {
  * then every other way. A message that waits for the answer goes out with it.
  */
 export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
-  found: Loadable<DetectedSubscription[]>;
+  found: Reading<DetectedSubscription[]>;
   /** A message waits for the answer to this question. */
   isSending: boolean;
   onUse: (answerer: Answerer) => void;
   onConnect: (at: ConnectPlace) => void;
 }) {
   const { t } = useI18n();
-  const isNothingHere = found.value ? found.value.every(({ next }) => next === 'not-allowed') : found.failed;
+  const isNothingHere = found.value ? found.value.every(({ next }) => next === 'not-allowed') : found.failure !== undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 

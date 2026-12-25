@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTour } from '@/frontend/contexts/TourContext';
 import { useChatStore } from '../store/react';
 import { useSetupServices } from './services';
-import { useLoaded } from './useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 
 function useIsTouring(): boolean {
   const { isActive, isBigTutorialActive } = useTour();
@@ -26,7 +26,7 @@ export function Notices() {
   const isTouring = useIsTouring();
   const hasChats = useChatStore(({ rows }) => rows.size > 0);
   const services = useSetupServices();
-  const keysHaveNoPassword = useLoaded(services.keysHaveNoPassword, 'password').value;
+  const keysHaveNoPassword = useReading('password', services.keysHaveNoPassword).value;
 
   return (
     <>

@@ -26,7 +26,7 @@ import { FleetError } from '@/backend/services/fleet/errors';
 import { recordFleetEvent, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
-import { updateFleetState } from '@/backend/services/fleet/stateFile';
+import { updateFleetState } from '@/backend/services/fleet/store';
 import { fleetSavesSettled, installState } from '@/backend/services/fleet/store';
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { Matter, MattersAnswer } from '@/shared/types/chatPage';
@@ -64,7 +64,7 @@ const forgetWhatIsInMemory = () => {
   globalThis.__flujoMatterNews?.clear();
 };
 /** Saves of one file run one after the other, so this one is the last. */
-const listsAreSaved = () => updateFleetState('needs-you', {}, (state) => ({ state, result: undefined }));
+const listsAreSaved = () => updateFleetState('needs-you.json', {}, (value) => ({ value, result: undefined }));
 const open = () => { ends.push(watchMachineMatters()); };
 
 beforeEach(async () => {

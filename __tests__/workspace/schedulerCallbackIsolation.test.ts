@@ -52,7 +52,6 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
 
 jest.mock('@/backend/services/scheduler/triggers/schedule', () => ({
   validateSchedule: jest.fn(() => ({ valid: true })),
-  isCatchUpDue: jest.fn(() => false),
   armSchedule: jest.fn((
     _config: unknown,
     onFire: (occurrence: Date) => void | Promise<void>,

@@ -26,15 +26,6 @@ export interface PackageUninstallPlan {
   servers: Record<string, DeletePlan>;
 }
 
-/** 409 answer while places outside the package still use what it would remove. */
-export interface PackageInUseResponse {
-  error: string;
-  code: typeof PACKAGE_IN_USE_CODE;
-  usage: PackageUsage;
-  /** The places changed since the plan was made; the person should look again. */
-  changed?: boolean;
-}
-
 const MAX_ENTRIES = 500;
 
 function readPlans(value: unknown): Record<string, DeletePlan> | 'invalid' {

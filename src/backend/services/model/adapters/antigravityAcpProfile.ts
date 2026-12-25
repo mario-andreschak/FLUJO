@@ -10,6 +10,7 @@ import { processAlive } from '@/utils/process/processAlive';
 import { removeWithRetry } from '@/utils/transientFileRetry';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 /**
  * FLUJO's own agy profiles. One persistent profile holds the computer's Google
@@ -231,16 +232,8 @@ async function prepareNow(profile: AntigravityProfile): Promise<void> {
 }
 
 /** Write FLUJO's files into the profile before every agy start, and check they are exactly FLUJO's. */
-export async function prepareAntigravityProfile(profile: AntigravityProfile): Promise<void> {
-  const previous = preparing.get(profile.root) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(() => prepareNow(profile));
-  preparing.set(profile.root, next);
-  try {
-    await next;
-  } finally {
-    if (preparing.get(profile.root) === next) preparing.delete(profile.root);
-  }
-}
+export const prepareAntigravityProfile = (profile: AntigravityProfile): Promise<void> =>
+  oneAfterTheOther(preparing, profile.root, () => prepareNow(profile));
 
 // ---------------------------------------------------------------------------
 // How agy starts

@@ -1,20 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useRef } from 'react';
+import { useIsShown } from './useIsShown';
 import { useLatest } from './useLatest';
 
 /** After this long a read counts as stuck, and the timer reads again beside it. */
 const STUCK_READ_MS = 60_000;
-
-/** A ref that says whether the component is still on screen, for work that ends after an await. */
-export function useOnScreen(): RefObject<boolean> {
-  const onScreen = useRef(true);
-  useEffect(() => {
-    onScreen.current = true;
-    return () => { onScreen.current = false; };
-  }, []);
-  return onScreen;
-}
 
 export interface FreshRead {
   /** Reads now, also beside a read that is under way. Settles when this read has ended, with `false` when it failed. */
@@ -30,11 +21,11 @@ export interface FreshRead {
  */
 export function useFreshRead<T>(source: () => Promise<T>, onRead: (value: T) => void, onFailed: (error: unknown) => void): FreshRead {
   const latest = useLatest({ source, onRead, onFailed });
-  const onScreen = useOnScreen();
+  const isShown = useIsShown();
   const reads = useRef({ started: 0, startedAt: 0, shown: 0, underWay: 0 });
 
   const readNow = useCallback(async () => {
-    if (!onScreen.current) return true;
+    if (!isShown.current) return true;
     const state = reads.current;
     const id = ++state.started;
     state.startedAt = Date.now();
@@ -44,12 +35,12 @@ export function useFreshRead<T>(source: () => Promise<T>, onRead: (value: T) => 
       (error: unknown) => ({ works: false, show: () => latest.current.onFailed(error) }),
     );
     state.underWay -= 1;
-    if (onScreen.current && id >= state.shown) {
+    if (isShown.current && id >= state.shown) {
       state.shown = id;
       show();
     }
     return works;
-  }, [latest, onScreen]);
+  }, [latest, isShown]);
 
   const readWhenIdle = useCallback(() => {
     const { underWay, startedAt } = reads.current;

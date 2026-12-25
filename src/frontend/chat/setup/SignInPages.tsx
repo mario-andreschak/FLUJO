@@ -8,11 +8,11 @@ import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SubscriptionProvider } from '@/shared/types/model/subscriptions';
+import { useReading } from '@/frontend/hooks/useReading';
 import { answererOfAi, type Answerer } from './answerers';
 import { Failed } from './Failed';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
-import { useLoaded } from './useLoaded';
 import styles from './Setup.module.css';
 
 export interface SignInProps {
@@ -87,10 +87,10 @@ export function CheckSignIn({ provider, isMain = false, onConnected }: Pick<Sign
 export function GoogleSignIn({ onConnected }: SignInProps) {
   const { t } = useI18n();
   const { checkGoogleSignIn } = useSetupServices();
-  const checked = useLoaded(useCallback(() => checkGoogleSignIn().then(
+  const checked = useReading('google', () => checkGoogleSignIn().then(
     (): AntigravityAccountStatus => ({ kind: 'signed_in' }),
     (error: unknown): AntigravityAccountStatus => ({ kind: 'failed', error }),
-  ), [checkGoogleSignIn]), 'google');
+  ));
   const status = checked.value && !checked.isReadingAgain ? checked.value : { kind: 'loading' as const };
   const here = useSignInHere('antigravity-cli', onConnected);
   return (

@@ -16,7 +16,7 @@ jest.mock('@/backend/services/mcp/config', () => ({
 }));
 
 import { loadServerRoots } from '@/backend/services/mcp/config';
-import { filesystemCallTool } from '@/backend/services/mcp/internal/filesystemTools';
+import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
 
 const mockedRoots = loadServerRoots as jest.Mock;
 
