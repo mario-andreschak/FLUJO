@@ -19,6 +19,7 @@ import type { SharedState } from '../types';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
 import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
+import { tellSetup } from './tellSetup';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
 
 const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
@@ -157,6 +158,7 @@ export function changeSetupOfChat(
       ...(folder === undefined ? {} : { folder }),
     });
     await executionEventBus.announce(conversationId, { type: 'setup:changed' });
+    await tellSetup(conversationId);
     return changed;
   });
 }
@@ -217,7 +219,7 @@ async function endWaitingAnswer(conversationId: string, chat: SharedState): Prom
     return;
   }
   const { stopConversationRun } = await import('../stopConversationRun');
-  await stopConversationRun(conversationId, chat, `setup-${conversationId}`);
+  await stopConversationRun(conversationId, chat, `setup-${conversationId}`, 'new-message');
 }
 
 /**

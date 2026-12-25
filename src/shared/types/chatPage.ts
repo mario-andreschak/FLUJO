@@ -4,6 +4,7 @@
  */
 import type { AskedCall } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
+import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskView } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
@@ -58,6 +59,8 @@ export interface ConversationListItem {
   ai?: string;
   agentName?: string;
   machine?: string;
+  /** The chat is on a linked machine. Only what waits there is known here. `isAnswered`: all of it, but the machine does not have the answers yet. */
+  elsewhere?: MatterMachine & { isAnswered?: true };
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;
@@ -153,7 +156,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (query.machine !== undefined && row.machine !== query.machine) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
-  return !query.q || holdsWords(row.title, searchWords(query.q));
+  return !query.q || holdsWords(row.elsewhere ? `${row.title} ${row.elsewhere.name}` : row.title, searchWords(query.q));
 }
 
 /**
@@ -356,7 +359,6 @@ export interface OutboxEntry {
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
-  reason?: string;
   acceptedAt: number;
 }
 
@@ -367,12 +369,14 @@ export interface SendAnswer extends ChangeAnswer {
 export interface Matter {
   id: string;
   kind: 'question' | 'form' | 'approval' | 'decision' | 'task' | 'ticket';
-  source: 'chat' | 'automation' | 'persona' | 'meeting' | 'machine';
+  source: 'chat' | 'automation' | 'persona' | 'meeting';
   /** The chat it stands under in the list. */
   chat: string;
   /** The helper's chat it was asked in. */
   helper?: string;
   title: string;
+  /** The name of the chat, when `title` is the name of something in it, such as a step or a helper. */
+  chatTitle?: string;
   text: string;
   why?: string;
   options?: unknown;
@@ -381,6 +385,36 @@ export interface Matter {
   /** The no may come with a word to the AI: `reason`. */
   takesReason?: true;
   askedAt: number;
+  /** The linked machine it waits on. Its id stands in front of the ids of the matter and of its chats. */
+  machine?: MatterMachine;
+  /** The workspace it is in, for a linked machine that asks for those of all workspaces. Missing for the default one. */
+  workspace?: string;
+  /** Of a linked machine: when it was answered here. The answer is on its way to that machine. */
+  answeredAt?: number;
+}
+
+export const chatNameOf = ({ chatTitle, title }: Matter): string => chatTitle ?? title;
+
+/** The linked machine in front of the id of a matter or a chat that is not here. */
+export function machineInId(id: string): string | undefined {
+  const [machineId, ...there] = id.split('~');
+  return there.length && isMachineId(machineId) ? machineId : undefined;
+}
+
+/** An id as it is on its machine, and the workspace that machine has it in when that is not the default one. */
+export function placeThere(id: string): { id: string; workspace?: string } {
+  const there = id.slice(id.indexOf('~') + 1);
+  const [, workspace, inWorkspace] = /^@([^~]+)~(.+)$/.exec(there) ?? [];
+  return workspace ? { id: inWorkspace, workspace } : { id: there };
+}
+
+export interface MatterMachine {
+  id: string;
+  name: string;
+  /** The machine does not answer right now: when it said this last. */
+  knownAt?: number;
+  /** It is a cloud machine that sleeps. An answer wakes it up. */
+  isAsleep?: true;
 }
 
 /** What a card reads from the `options` of a matter, by its kind. */
@@ -413,6 +447,8 @@ export interface MattersAnswer {
 export interface AnsweredMatter extends ChangeAnswer {
   /** The answer that counts: the first one the server got. It may leave out what the person wrote. */
   answer: MatterAnswer;
+  /** The machine on which somebody gave that answer before, when it is not the one that asks now. */
+  by?: string;
 }
 
 /** What was changed for the answers from here on. */
@@ -433,6 +469,14 @@ export interface TurnBegin {
   /** The tools that were called and the helpers that answered. */
   steps: number;
   files: Array<{ path: string; status: string }>;
+}
+
+/** What messages that stand behind one another add to the turn that goes through them. */
+export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files'> {
+  /** The last turn that begins here. Without it the turn from before goes on. */
+  begin?: Pick<TurnBegin, 'id' | 'at'>;
+  /** The last message here of the turn from before. */
+  last?: string;
 }
 
 /** Messages that stand directly behind one another. */

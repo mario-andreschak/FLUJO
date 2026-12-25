@@ -10,8 +10,9 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
-import { createInvite, linkWithInvite, setPairingTransportForTests } from '@/backend/services/fleet/links';
+import { createInvite, linkWithInvite, listLinks, setPairingTransportForTests } from '@/backend/services/fleet/links';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc } from '@/backend/services/fleet/protocol';
+import { machineCardAnswers } from '@/backend/services/fleet/routes';
 import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
@@ -30,6 +31,8 @@ const RELAYS = 6;
 const machines: TestMachine[] = [];
 const byOrigin = new Map<string, TestMachine>();
 const offline = new Set<string>();
+const checked: string[] = [];
+let whileRelayIsAsked: ((relay: string) => Promise<void>) | undefined;
 let desktopId: string;
 let ids: string[];
 
@@ -53,6 +56,10 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
     return Response.json({ object: 'list', data: [] });
   }
   const target = byOrigin.get(url.origin);
+  if (url.pathname === CARD_PATH) {
+    checked.push(url.origin);
+    if (url.origin !== DESKTOP) await whileRelayIsAsked?.(url.origin);
+  }
   if (!target || offline.has(url.origin)) {
     throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.origin}`), { code: 'ENOTFOUND' }) });
   }
@@ -102,4 +109,31 @@ it('tries every linked machine as a relay', async () => {
   await waitUntil(() => last.run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
   offline.add(DESKTOP);
   await expect(home.run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 5_000 }))).resolves.toMatchObject({ object: 'list' });
+}, 60_000);
+
+const sendToDesktop = () => machines[0].run(() => fleetJson(desktopId, '/v1/chat/completions', { method: 'POST', timeoutMs: 5_000 }));
+const allAway = () => { for (const origin of byOrigin.keys()) offline.add(origin); };
+
+it("reaches a machine through a relay that did not answer before the computer's clock was set back", async () => {
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => performance.timeOrigin + performance.now() + 60 * 60_000);
+  allAway();
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
+  clock.mockRestore();
+  for (const origin of byOrigin.keys()) if (origin !== DESKTOP) offline.delete(origin);
+  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
+}, 60_000);
+
+it('asks no relay again that another look just missed, but asks the machine itself again, which is back meanwhile', async () => {
+  const [home] = machines;
+  const links = await home.run(() => listLinks());
+  allAway();
+  checked.length = 0;
+  whileRelayIsAsked = async relay => {
+    whileRelayIsAsked = undefined;
+    await home.run(() => Promise.all(links.filter(link => link.address !== relay).map(machineCardAnswers)));
+    offline.delete(DESKTOP);
+  };
+  await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
+  expect(checked.sort()).toEqual([...links.map(link => link.address!), DESKTOP].sort());
 }, 60_000);

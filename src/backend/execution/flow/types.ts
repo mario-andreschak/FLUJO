@@ -767,6 +767,8 @@ export interface HumanTaskDecision {
     decidedAt: string;
     /** Where the answer came from. `expiry` is the deadline, never a person. */
     channel: 'chat' | 'api' | 'approvals' | 'mcp' | 'expiry' | 'evaluation';
+    /** The linked machine the answer came from. */
+    answeredOn?: string;
     idempotencyKey?: string;
 }
 
@@ -1303,7 +1305,7 @@ export interface SharedState extends DebuggerStateView {
     /** A Human step that waits for a person, or whose answer the node has not applied yet. */
     humanTask?: HumanTaskState;
     /** The latest Human step answers of this conversation, newest last, for the record. */
-    humanTaskLog?: Array<Pick<HumanTaskDecision, 'decisionId' | 'outcome' | 'decidedAt' | 'channel' | 'valueDigest'> & {
+    humanTaskLog?: Array<Pick<HumanTaskDecision, 'decisionId' | 'outcome' | 'decidedAt' | 'channel' | 'valueDigest' | 'answeredOn'> & {
       requestId: string;
       nodeId: string;
       candidateDigest: string;

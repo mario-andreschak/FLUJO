@@ -4,6 +4,7 @@ import {
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
+import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -32,6 +33,8 @@ const log = createLogger('backend/services/fleet/overview');
 export const DESCRIBE_PATH = '/api/fleet/local/describe';
 const DESCRIBE_TIMEOUT_MS = 10_000;
 const DESCRIBE_CACHE_MS = 30_000;
+/** Pages that are open look again before this; an answer older than this is shown with its time. */
+const SHOWN_WITH_TIME_MS = 2 * DESCRIBE_CACHE_MS;
 const LOCAL_CACHE_MS = 15_000;
 const PART_WAIT_MS = 6_000;
 const SLOW_PART_MS = 3_000;
@@ -42,6 +45,8 @@ const ASK_CARD_AFTER_MS = 2_000;
 const MAX_CHATS = 200;
 const MAX_MEETINGS = 200;
 const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
+/** A chat that stands still until a person answers does not work. */
+const WORKING_CHAT = new Set(['running', 'paused_debug']);
 export const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
 
 interface CachedDescription {
@@ -143,7 +148,7 @@ async function readAgents(): Promise<FleetRemoteResources['agents']> {
 async function readTools(): Promise<{ tools: FleetRemoteResources['tools']; problems: FleetProblem[]; isCounting: boolean }> {
   const { mcpService } = await import('@/backend/services/mcp');
   const configs = await mcpService.loadServerConfigs();
-  if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The tool servers could not be read.', { detail: configs.error });
+  if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The apps could not be read.', { detail: configs.error });
   const statuses = await mcpService.getAllServerStatuses();
   const problems: FleetProblem[] = [];
   const tools = configs.map(({ name, disabled }) => {
@@ -162,16 +167,17 @@ async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; tota
   ]);
   const live = getConversationStates();
   const summaries = (await knownConversationSummaries()).filter(summary => !summary.personaOwned && !summary.executionExtensionOwned);
-  const isRunning = (id: string, status?: string) => Boolean(status && ACTIVE_CHAT.has(status) && ACTIVE_CHAT.has(live.get(id)?.status ?? ''));
+  const isRunning = ({ id, status, waitingFor }: (typeof summaries)[number]) =>
+    !waitingFor && WORKING_CHAT.has(status ?? '') && WORKING_CHAT.has(live.get(id)?.status ?? '');
   const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
   return {
     total: summaries.length,
-    running: summaries.filter(summary => isRunning(summary.id, summary.status)).length,
+    running: summaries.filter(isRunning).length,
     chats: sorted.slice(0, MAX_CHATS).map(summary => ({
       id: summary.id,
       title: summary.title,
       updatedAt: new Date(summary.updatedAt).toISOString(),
-      ...(isRunning(summary.id, summary.status) ? { running: true } : {}),
+      ...(isRunning(summary) ? { running: true } : {}),
     })),
   };
 }
@@ -253,7 +259,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     getThisMachine(),
     part(workspace, tick, 'models', readModels, []),
     part(workspace, tick, 'agents', readAgents, []),
-    part(workspace, tick, 'tool servers', readTools, { tools: [], problems: [], isCounting: false }),
+    part(workspace, tick, 'apps', readTools, { tools: [], problems: [], isCounting: false }),
     part(workspace, tick, 'chats', readChats, { chats: [], total: 0, running: 0 }),
     part(workspace, tick, 'personas', readPersonas, []),
     part(workspace, tick, 'meetings', readMeetings, { meetings: [], total: 0 }),
@@ -278,6 +284,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     busy: await isWorking(teamsAtWork),
     counts,
     resources: {
+      memory: { free: process.availableMemory(), total: machineFacts().totalMemoryBytes },
       models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
     },
     swarms: swarms.value,
@@ -414,7 +421,7 @@ const no = (reason: FleetControlReason, why: string): FleetControlState => ({ av
 
 function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<FleetMachineControl, FleetControlState> {
   const managed = Boolean(link.managed);
-  const notManaged = no('not-managed', 'Fleet did not create this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
+  const notManaged = no('not-managed', 'FLUJO did not make this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
   const unreachable = no('unreachable', 'That machine cannot be reached right now.');
   const notRunning = no('not-running', 'It is not running right now.');
   const reachable = state === 'online';
@@ -422,7 +429,7 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
   const fixedDisk = link.managed?.provider === 'runpod' && link.managed.resources.storage === 'machine-disk';
   return {
     open: !link.scopesHeld.includes('impersonate')
-      ? no('no-impersonate', 'That machine does not let this one open it. On that machine, allow "Open it in a browser" for this one in Fleet.')
+      ? no('no-impersonate', 'That machine does not let this one open it. On that machine, allow "Open it in a browser" for this one on the page Machines.')
       : reachable || managed ? yes : unreachable,
     wake: !managed ? notManaged : canWake ? yes : no('awake', 'It is already awake.'),
     sleep: !managed ? notManaged : state === 'online' ? yes : notRunning,
@@ -434,7 +441,7 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
     'set-power': !managed ? notManaged : yes,
     copy: link.scopesHeld.includes('manage')
       ? (reachable || managed ? yes : unreachable)
-      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" for this one in Fleet (and "Copy logins" to send keys and logins too).'),
+      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" for this one on the page Machines (and "Copy logins" to send keys and logins too).'),
     rename: yes,
     unlink: yes,
     delete: !managed ? notManaged : yes,
@@ -479,6 +486,10 @@ function homeNetworkNotEncrypted(link: FleetLinkRecord): FleetMachineView['homeN
   return calledPlain ? 'its-address' : 'our-address';
 }
 
+/** While one of these parts is still read, a machine that names no work may be working all the same. */
+const WHAT_WORKS_THERE = new Set(['chats', 'swarms', 'teams at work']);
+const isWorkStillRead = ({ stillReading }: FleetLocalDescription) => Boolean(stillReading?.some(part => WHAT_WORKS_THERE.has(part)));
+
 const isAsleep = (state: FleetMachineState | undefined) => state !== undefined && ASLEEP.has(state);
 
 /** Asks the provider of a cloud machine and then the machine itself (cached), unless it is known to be asleep. */
@@ -509,13 +520,15 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   const isCurrent = last && Date.now() - last.at < DESCRIBE_CACHE_MS
     && (isAsleep(managed?.state) || (last.peer && isDescriptionCurrent(last.peer.tick, link.machineId)));
   const view = viewOf(link, myPublicKey, { ...last, managed });
+  const asOf = last && !isCurrent && Date.now() - last.at > SHOWN_WITH_TIME_MS ? new Date(last.at).toISOString() : undefined;
   if (!isCurrent && !asking.has(link.machineId)) {
     asking.add(link.machineId);
     void machineView(link, myPublicKey).then((answer) => {
-      if (!last || lastingWords(view) !== lastingWords(answer)) tellChangeEverywhere('fleet');
+      if (!last || asOf || lastingWords(view) !== lastingWords(answer)) tellChangeEverywhere('fleet');
     }).catch(error => log.warn(`Fleet: ${linkName(link)} could not be asked`, error)).finally(() => asking.delete(link.machineId));
   }
-  return last ? view : { ...view, stillReading: true };
+  if (!last) return { ...view, stillReading: true };
+  return asOf ? { ...view, asOf } : view;
 }
 
 function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
@@ -545,7 +558,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     ...(cost ? { cost } : {}),
     ...(description ? { resources: description.counts } : {}),
     ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
-    ...(description?.stillReading?.length ? { stillReading: true } : {}),
+    ...(description && isWorkStillRead(description) ? { stillReading: true } : {}),
     swarms: description?.swarms ?? [],
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
@@ -579,7 +592,7 @@ function thisMachineView(local: FleetLocalDescription): FleetMachineView {
     resources: local.counts,
     swarms: local.swarms,
     controls: THIS_MACHINE_CONTROLS,
-    ...(local.stillReading?.length ? { stillReading: true } : {}),
+    ...(isWorkStillRead(local) ? { stillReading: true } : {}),
     ...(local.problems?.length ? { problem: local.problems[0] } : {}),
     fingerprint: fingerprint(local.card.publicKey),
   };

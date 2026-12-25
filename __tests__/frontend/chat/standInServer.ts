@@ -13,6 +13,7 @@ import {
   chatGroupOf,
   compareChats,
   isInChatList,
+  isUnread,
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
@@ -23,6 +24,7 @@ import {
   type FileReference,
   type Matter,
   type MatterAnswer,
+  type MatterMachine,
   type MessagePage,
   type OutboxEntry,
   type Positions,
@@ -60,7 +62,6 @@ interface ServerChat {
   open?: FlujoChatMessage;
   run?: ChatRun;
   todos?: TodoEventItem[];
-  seen?: SeenMessage;
   /** The messages of the person the run works on. */
   worksOn: Set<string>;
   outbox: OutboxEntry[];
@@ -114,6 +115,7 @@ export class StandInServer {
   private matters = new Map<string, Matter>();
   /** What the server says about an answer. Like the real one it does not repeat what the person typed into a form. */
   private answers = new Map<string, MatterAnswer>();
+  private answeredOn = new Map<string, string>();
   /** The answers that count, as they came. */
   readonly given = new Map<string, MatterAnswer>();
   private files = new Map<string, FileReference>();
@@ -196,10 +198,18 @@ export class StandInServer {
     }, false);
   }
 
-  /** The person saw everything up to this message, at another device. */
+  /** The person saw everything up to this message, at another device. The rest came later. */
   setSeen(chatId: string, messageId: string): void {
-    const chat = this.chat(chatId);
-    chat.seen = { messageId, at: chat.messages.find(({ id }) => id === messageId)!.timestamp };
+    const { messages } = this.chat(chatId);
+    this.changeRow(chatId, {
+      seenAt: messages.find(({ id }) => id === messageId)!.timestamp, finishedAt: messages.at(-1)!.timestamp,
+    });
+  }
+
+  private seen(chatId: string): SeenMessage | undefined {
+    const row = this.rows.get(chatId)!;
+    const last = isUnread(row) ? this.chat(chatId).messages.findLast(({ timestamp }) => timestamp <= (row.seenAt ?? 0)) : undefined;
+    return last && { messageId: last.id, at: last.timestamp };
   }
 
   addMessage(chatId: string, message: Partial<FlujoChatMessage> & { id: string }): void {
@@ -349,6 +359,25 @@ export class StandInServer {
     this.changeRow(chatId, { waitingFor: 'question', waitingSince: matter.askedAt, waitingText: matter.text });
   }
 
+  /** Something waits on a linked machine. The list of chats has none of its chats. */
+  askElsewhere(machine: MatterMachine, chat: string, id: string, facts: Partial<Matter> = {}): void {
+    const matter: Matter = {
+      id: `${machine.id}~${id}`,
+      kind: 'question',
+      source: 'chat',
+      chat: `${machine.id}~${chat}`,
+      title: chat,
+      text: 'Which one?',
+      options: [{ prompt: 'Which one?', options: [] }],
+      actions: ['answer', 'decline'],
+      askedAt: this.now(),
+      machine,
+      ...facts,
+    };
+    this.matters.set(matter.id, matter);
+    this.sayMatters([matter], []);
+  }
+
   /** What was not saved is lost and all numbers begin anew. The work that ran is over. */
   restart(): void {
     this.lives += 1;
@@ -435,6 +464,7 @@ export class StandInServer {
 
   openChat(chatId: string, query: MessagePageQuery): ChatSnapshot {
     const chat = this.chat(chatId);
+    const seen = this.seen(chatId);
     return {
       ...this.page(chat, query),
       at: { list: this.listVersion, matters: this.mattersVersion, chat: chat.seq },
@@ -442,8 +472,8 @@ export class StandInServer {
       setup: chat.setup,
       ...(chat.open ? { open: { message: chat.open } } : {}),
       ...(chat.run ? { run: chat.run } : {}),
+      ...(seen ? { seen } : {}),
       ...(chat.todos ? { todos: chat.todos } : {}),
-      ...(chat.seen ? { seen: chat.seen } : {}),
       outbox: chat.outbox,
       matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
     };
@@ -499,7 +529,7 @@ export class StandInServer {
       throw new StandInApiError('The agent has this message.', 409);
     }
     if (known.state !== 'delivered') {
-      const next: OutboxEntry = { ...known, ...patch, state: 'waiting', reason: undefined };
+      const next: OutboxEntry = { ...known, ...patch, state: 'waiting' };
       chat.taken.set(clientId, next);
       chat.outbox = chat.outbox.map(entry => entry.clientId === clientId ? next : entry);
       this.sayOutbox(chatId);
@@ -522,11 +552,11 @@ export class StandInServer {
   }
 
   /** A waiting message that could not be given to the agent. */
-  failWaiting(chatId: string, reason: string): void {
+  failWaiting(chatId: string): void {
     const chat = this.chat(chatId);
     const entry = chat.outbox.find(item => item.state === 'waiting');
     if (!entry) return;
-    const failed: OutboxEntry = { ...entry, state: 'failed', reason };
+    const failed: OutboxEntry = { ...entry, state: 'failed' };
     chat.taken.set(entry.clientId, failed);
     chat.outbox = chat.outbox.map(item => item.clientId === entry.clientId ? failed : item);
     this.sayOutbox(chatId);
@@ -595,22 +625,30 @@ export class StandInServer {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
 
-  answer(matterId: string, given: MatterAnswer) {
+  /** `on`: the linked machine on which the person answers, when it is not this one. */
+  answer(matterId: string, given: MatterAnswer, on?: string) {
     const matter = this.matters.get(matterId);
+    const by = this.answeredOn.get(matterId);
     if (matter) {
       const { reason, content, value, ...heard } = copy(given);
       this.given.set(matterId, copy(given));
       this.answers.set(matterId, { ...heard, ...(matter.takesReason && reason ? { reason } : {}) });
-      this.matters.delete(matterId);
-      this.sayMatters([], [matterId]);
+      if (matter.machine?.knownAt === undefined) {
+        this.matters.delete(matterId);
+        this.sayMatters([], [matterId]);
+      } else {
+        this.matters.set(matterId, { ...matter, answeredAt: this.now() });
+        this.sayMatters([this.matters.get(matterId)!], []);
+      }
       const open = [...this.matters.values()].some(other => other.chat === matter.chat);
-      if (!open) {
+      if (on) this.answeredOn.set(matterId, on);
+      if (!open && !matter.machine) {
         this.changeRow(matter.chat, { waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
       }
     }
     const answer = this.answers.get(matterId);
-    if (!answer) throw new StandInApiError('This item is no longer waiting.', 404);
-    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer };
+    if (!answer) throw new StandInApiError('Nothing waits for this answer any more.', 404);
+    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer, ...(by && { by }) };
   }
 
   listen(request: Parameters<ChatPageApi['stream']>[0], say: Listener['deliver'], end: () => void): () => void {

@@ -95,19 +95,33 @@ it('answers before any of 40 machines has, asks each of them once, and tells the
   expect(mockFleetJson).toHaveBeenCalledTimes(40);
 });
 
-it('shows an old answer while it asks again, and tells nothing when the new one is the same', async () => {
+async function asksAgainAfter(ms: number) {
   mockLinks = [link(1)];
   mockFleetJson.mockResolvedValue(says(3));
   await overview();
   await waitUntil(() => heard.includes('fleet'), { waitingFor: 'the first answer' });
   heard = [];
-  const later = Date.now() + 5 * 60_000;
-  jest.spyOn(Date, 'now').mockImplementation(() => later);
-
-  expect((await overview()).machines[0]).toMatchObject({ state: 'online', resources: { models: 3 } });
+  const askedAt = Date.now();
+  jest.spyOn(Date, 'now').mockImplementation(() => askedAt + ms);
+  const shown = (await overview()).machines[0];
   await waitUntil(() => mockFleetJson.mock.calls.length === 2, { waitingFor: 'the machine to be asked again' });
   await quiet();
+  return { shown, askedAt };
+}
+
+it('shows an answer of a moment ago while it asks again, and tells nothing when the new one is the same', async () => {
+  const { shown } = await asksAgainAfter(45_000);
+  expect(shown).toMatchObject({ state: 'online', resources: { models: 3 } });
+  expect(shown).not.toHaveProperty('asOf');
   expect(heard).not.toContain('fleet');
+});
+
+it('shows an old answer with its time while it asks again, and tells the pages once the time is no longer needed', async () => {
+  const { shown, askedAt } = await asksAgainAfter(5 * 60_000);
+  expect(shown).toMatchObject({ state: 'online', resources: { models: 3 } });
+  expect(Math.abs(Date.parse(shown.asOf!) - askedAt)).toBeLessThan(5_000);
+  expect(heard.filter((topic) => topic === 'fleet')).toHaveLength(1);
+  expect((await overview()).machines[0]).not.toHaveProperty('asOf');
 });
 
 it('never sends a cloud machine anything before its provider said that it runs', async () => {

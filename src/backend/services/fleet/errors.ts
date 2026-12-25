@@ -17,7 +17,6 @@ const STATUS: Record<FleetErrorCode, number> = {
   VERSION_MISMATCH: 409,
   SELF_LINK: 400,
   ACCOUNT_NOT_LINKED: 409,
-  ACCOUNT_IN_USE: 409,
   PROVIDER_AUTH_REJECTED: 401,
   PROVIDER_PERMISSION: 403,
   PROVIDER_QUOTA: 429,
@@ -83,7 +82,7 @@ export function isFleetError(value: unknown): value is FleetError {
 export function problemFrom(error: unknown, fallback: FleetErrorCode = 'INTERNAL'): FleetProblem {
   if (isFleetError(error)) return error.problem;
   const detail = error instanceof Error ? error.message : String(error);
-  return fleetProblem(fallback, 'Something went wrong in Fleet.', { detail });
+  return fleetProblem(fallback, 'Something went wrong.', { detail });
 }
 
 export function fleetStatus(error: unknown): number {

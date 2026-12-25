@@ -343,3 +343,18 @@ describe('a RunPod machine\'s life', () => {
     expect(await runpodAdapter.logs(account, ref, 10)).toEqual(['FLUJO is ready on 4200', 'fleet: waiting for the join']);
   });
 });
+
+test('an account has a machine as long as the pod or its data volume is there', async () => {
+  const has = (pods: unknown[], networkVolumes: unknown[]) => {
+    restore?.();
+    fake([
+      { method: 'GET', match: /\/v2\/pods\/[^/]+$/, reply: json(404, { title: 'Not Found' }) },
+      { method: 'GET', match: /\/v2\/pods$/, reply: json(200, { pods }) },
+      { method: 'GET', match: /\/v2\/network-volumes$/, reply: json(200, { networkVolumes }) },
+    ]);
+    return runpodAdapter.holds?.(account, 'abcde12345', { pod: 'old-pod' });
+  };
+  expect(await has([POD], [])).toBe(true);
+  expect(await has([], [{ id: 'vol_9', name: 'flujo-fleet-abcde12345' }])).toBe(true);
+  expect(await has([{ ...POD, name: 'flujo-studio-zzzzz99999' }], [{ id: 'vol_1', name: 'flujo-fleet-zzzzz99999' }])).toBe(false);
+});

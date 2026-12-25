@@ -79,6 +79,7 @@ export interface ChatCompletionMetadata {
 }
 
 import OpenAI from 'openai';
+import type { TurnPart } from './chatPage';
 import type { ModelMediaPart } from './model/media';
 import type { FlujoFunctionToolCall } from './openai';
 
@@ -231,6 +232,12 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    * correction. Shown as a FLUJO note; stripped from provider wire messages.
    */
   flujoNotice?: import('./flujoNotice').FlujoNoticeKind;
+
+  /**
+   * What the person wrote, on a message sent with files: `content` then also holds what the AI gets of them. Pages and
+   * outside programs get the person's words as `content` and the files as `media`.
+   */
+  written?: string;
 
   /** Latest model request's context. null explicitly means unavailable. */
   contextUsage?: import('./model/contextUsage').ModelContextUsage | null;
@@ -415,4 +422,5 @@ export interface ConversationMessageSegment {
   tellsContextUsage?: true;
   /** One of the messages says on which machine it was made. */
   tellsMachine?: true;
+  turn?: TurnPart;
 }

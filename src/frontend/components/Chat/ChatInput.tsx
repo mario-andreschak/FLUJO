@@ -39,7 +39,7 @@ import BugReportIcon from '@mui/icons-material/BugReport';
 import ApprovalLevelChoice from './ApprovalLevelChoice';
 import FlowNodePicker from './FlowNodePicker';
 import { v4 as uuidv4 } from 'uuid';
-import type { Attachment } from './chatApiContent';
+import type { Attachment } from '@/shared/chatAttachments/apiContent';
 import { filesToAttachments, pendingAttachment, resolveIntakeLimits } from './attachmentIntake';
 import { attachmentStatusText } from './attachmentStatus';
 import { discardUpload } from '@/frontend/utils/uploadInParts';

@@ -1,6 +1,7 @@
 // A whole fleet for page tests and screenshots: seven machines across every kind of place, three swarms,
 // sleeping and failed machines, an account the provider refused and a cloud machine being set up.
 // Only erasable TypeScript here, so the screenshot script can load it with plain Node.
+import type { A2APeerView } from '@/shared/types/a2a';
 import type {
   FleetControlState,
   FleetCopyResult,
@@ -24,6 +25,7 @@ import type {
   FleetScope,
   FleetSizePreset,
   FleetSwarmSummary,
+  MachineChangeDetail,
 } from '@/shared/types/fleet';
 
 /** A machine id the way FLUJO makes them: `m_` and 26 base32 letters. */
@@ -43,6 +45,7 @@ export const IDS = {
   office: fixtureId('office'),
 };
 
+const GB = 1024 ** 3;
 const IMAGE = 'ghcr.io/mario-andreschak/flujo:3.51.0';
 const ALL_SCOPES: FleetScope[] = ['read', 'chat', 'models', 'tools', 'manage', 'operate', 'logins', 'impersonate'];
 const CONTROLS: FleetMachineControl[] = ['open', 'wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'copy', 'rename', 'unlink', 'delete'];
@@ -97,6 +100,10 @@ export interface FleetFixture {
   /** A Modal machine being made, as `GET /api/fleet/machines` lists it while it runs. */
   building: FleetMachineCreationView;
   resources: FleetRemoteResources;
+  /** `GET /api/a2a/peers`: one agent of another program. */
+  outsideAgents: A2APeerView[];
+  /** `GET /api/fleet/changes/[changeId]`: what work of other machines changed here. */
+  changes: MachineChangeDetail[];
   /** `GET /api/fleet/directory`: what each machine shares for "Use here". */
   directory: FleetDirectoryEntry[];
   /** `POST /api/fleet/machines/[id]/copy` with one refused Antigravity sign-in (answered with 207). */
@@ -133,7 +140,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     code: 'PROVIDER_AUTH_REJECTED',
     message: 'RunPod refused this key.',
     detail: 'RunPod answered 401: {"errors":[{"message":"Unauthorized: invalid API key"}]}',
-    action: 'Make a new key with Read/Write access in RunPod and link it again.',
+    action: 'Make a new key with Read/Write access in RunPod and connect it again.',
     href: 'https://www.console.runpod.io/user/settings',
     at: ago(42),
   };
@@ -146,28 +153,28 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     state: 'online',
     route: 'local',
     flujoVersion: '3.51.0',
-    platform: 'Windows 11',
+    platform: 'win32-x64',
     lastSeenAt: ago(0),
     scopesGranted: ALL_SCOPES,
     scopesHeld: ALL_SCOPES,
     resources: { models: 9, agents: 14, tools: 11, chats: 236, runningChats: 1, personas: 4, swarms: 1 },
     swarms: [],
-    controls: controls({ rename: { available: true }, open: { available: false, why: 'You are already using this FLUJO.' } }),
+    controls: controls({ rename: { available: true }, open: { available: false, why: 'You are already using this FLUJO.', reason: 'this-flujo' } }),
     fingerprint: 'amber orbit falcon meadow',
   };
 
   const laptop: FleetMachineView = {
     machineId: IDS.laptop, name: 'Travel laptop', kind: 'desktop', isThis: false, state: 'online', route: 'direct',
-    flujoVersion: '3.51.0', platform: 'macOS 16', lastSeenAt: ago(1), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.51.0', platform: 'darwin-arm64', lastSeenAt: ago(1), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
     resources: { models: 5, agents: 6, tools: 7, chats: 88, runningChats: 1, personas: 2, swarms: 1 }, swarms: [],
-    controls: controls({ resize: notManaged, 'set-power': notManaged, wake: { available: false, why: 'It is already awake.' }, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
+    controls: controls({ resize: notManaged, 'set-power': notManaged, wake: { available: false, why: 'It is already awake.', reason: 'awake' }, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.', reason: 'not-managed' } }),
     fingerprint: 'cedar lantern quartz river',
   };
   const homeServer: FleetMachineView = {
     machineId: IDS.home, name: 'Home server', kind: 'server', isThis: false, state: 'online', route: 'reverse',
-    flujoVersion: '3.50.3', homeNetworkNotEncrypted: 'older-version', platform: 'Ubuntu 26.04', lastSeenAt: ago(2), scopesGranted: ['read', 'chat', 'models', 'tools', 'operate'], scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.50.3', homeNetworkNotEncrypted: 'older-version', platform: 'linux-x64', lastSeenAt: ago(2), scopesGranted: ['read', 'chat', 'models', 'tools', 'operate'], scopesHeld: ALL_SCOPES,
     resources: { models: 3, agents: 4, tools: 5, chats: 12, runningChats: 0, personas: 0, swarms: 1 }, swarms: [],
-    controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
+    controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.', reason: 'not-managed' } }),
     fingerprint: 'harbor pepper willow comet',
     routes: [
       { address: 'https://home.example.test', kind: 'public', state: 'verified', ms: 84, checkedAt: ago(3), answeredAt: ago(1) },
@@ -177,41 +184,41 @@ export function fleetFixture(now = Date.now()): FleetFixture {
   };
   const docker: FleetMachineView = {
     machineId: IDS.docker, name: 'Docker sandbox', kind: 'docker', isThis: false, state: 'online', route: 'direct',
-    flujoVersion: '3.51.0', platform: 'Linux (container)', lastSeenAt: ago(0), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.51.0', platform: 'linux-x64', lastSeenAt: ago(0), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
     managed: { provider: 'docker', accountId: 'acc-docker', providerMachineId: '4f2a9c1e', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle', idleMinutes: 30, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     resources: { models: 2, agents: 3, tools: 4, chats: 5, runningChats: 1, personas: 0, swarms: 0 }, swarms: [],
     controls: controls(), fingerprint: 'pebble violet thunder maple',
   };
   const modal: FleetMachineView = {
     machineId: IDS.modal, name: 'Modal worker', kind: 'modal', isThis: false, state: 'sleeping', route: 'direct',
-    flujoVersion: '3.51.0', platform: 'Linux (Modal sandbox)', lastSeenAt: ago(95), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.51.0', platform: 'linux-x64', lastSeenAt: ago(95), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
     managed: { provider: 'modal', accountId: 'acc-modal', providerMachineId: 'sb-7Hq2', region: 'us-east', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, power: 'sleep-when-idle', idleMinutes: 15, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.19, sleepingPerMonthUsd: 0.4 },
     resources: { models: 4, agents: 5, tools: 6, chats: 21, runningChats: 0, personas: 1, swarms: 0 }, swarms: [],
-    controls: controls({ sleep: { available: false, why: 'It is already asleep.' }, restart: { available: false, why: 'Wake it up first.' } }),
+    controls: controls({ sleep: { available: false, why: 'It is already asleep.', reason: 'not-running' }, restart: { available: false, why: 'Wake it up first.', reason: 'not-running' } }),
     fingerprint: 'tundra saffron beacon otter',
   };
   const runpod: FleetMachineView = {
     machineId: IDS.runpod, name: 'RunPod GPU', kind: 'runpod', isThis: false, state: 'failed', route: 'none',
-    flujoVersion: '3.50.3', platform: 'Linux (RunPod pod)', lastSeenAt: ago(180), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.50.3', platform: 'linux-x64', lastSeenAt: ago(180), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
     managed: { provider: 'runpod', accountId: 'acc-runpod', providerMachineId: 'pod-x81', region: 'EU-RO-1', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, power: 'sleep-when-idle', idleMinutes: 20, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.79, sleepingPerMonthUsd: 5.6, note: 'Storage is billed while it is stopped.' },
     swarms: [],
-    controls: controls({ open: { available: false, why: 'It isn’t running. Fix the problem above, then wake it up.' }, sleep: { available: false, why: 'It isn’t running.' }, copy: { available: false, why: 'It isn’t running.' } }),
+    controls: controls({ open: { available: false, why: 'It isn’t running. Fix the problem above, then wake it up.', reason: 'not-running' }, sleep: { available: false, why: 'It isn’t running.', reason: 'not-running' }, copy: { available: false, why: 'It isn’t running.', reason: 'not-running' } }),
     problem: runpodBalance,
     fingerprint: 'ember glacier sparrow velvet',
   };
   const flyEdge: FleetMachineView = {
     machineId: IDS.flyEdge, name: 'Fly edge', kind: 'fly', isThis: false, state: 'online', route: 'relay',
-    flujoVersion: '3.51.0', platform: 'Linux (Fly Machine)', lastSeenAt: ago(0), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.51.0', platform: 'linux-x64', lastSeenAt: ago(0), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
     managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: 'e2865013', region: 'fra', size: { cpus: 2, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 0, image: IMAGE, createdAt: ago(60 * 24 * 9) },
     cost: { perHourUsd: 0.016, sleepingPerMonthUsd: 1.5 },
     resources: { models: 2, agents: 2, tools: 3, chats: 9, runningChats: 0, personas: 0, swarms: 0 }, swarms: [],
-    controls: controls({ wake: { available: false, why: 'It is already awake.' } }), fingerprint: 'mosaic juniper harvest lagoon',
+    controls: controls({ wake: { available: false, why: 'It is already awake.', reason: 'awake' } }), fingerprint: 'mosaic juniper harvest lagoon',
   };
   const flyBackup: FleetMachineView = {
     machineId: IDS.flyBackup, name: 'Fly backup', kind: 'fly', isThis: false, state: 'sleeping', route: 'direct',
-    flujoVersion: '3.50.3', platform: 'Linux (Fly Machine)', lastSeenAt: ago(60 * 26), scopesGranted: ['read', 'chat'], scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.50.3', platform: 'linux-x64', lastSeenAt: ago(60 * 26), scopesGranted: ['read', 'chat'], scopesHeld: ALL_SCOPES,
     managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: '9185e7b', region: 'ams', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, power: 'sleep-when-idle', idleMinutes: 10, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 },
     swarms: [],
@@ -260,17 +267,17 @@ export function fleetFixture(now = Date.now()): FleetFixture {
   ];
 
   const accounts: FleetProviderAccountView[] = [
-    { accountId: 'acc-docker', provider: 'docker', label: 'Docker on this PC', status: 'linked', identity: 'Docker Desktop 4.52', checkedAt: ago(3) },
-    { accountId: 'acc-modal', provider: 'modal', label: 'Modal', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: ago(12) },
-    { accountId: 'acc-runpod', provider: 'runpod', label: 'RunPod', status: 'invalid', checkedAt: ago(42), problem: runpodRefusal },
-    { accountId: 'acc-fly', provider: 'fly', label: 'Fly.io personal', status: 'linked', identity: 'personal org', checkedAt: ago(30) },
+    { accountId: 'acc-docker', provider: 'docker', label: 'Docker on this PC', status: 'linked', identity: 'Docker Desktop 4.52', checkedAt: ago(3), machines: ['Docker sandbox'] },
+    { accountId: 'acc-modal', provider: 'modal', label: 'Modal', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: ago(12), machines: ['Modal worker'] },
+    { accountId: 'acc-runpod', provider: 'runpod', label: 'RunPod', status: 'invalid', checkedAt: ago(42), problem: runpodRefusal, machines: ['RunPod GPU'] },
+    { accountId: 'acc-fly', provider: 'fly', label: 'Fly.io personal', status: 'linked', identity: 'personal org', checkedAt: ago(30), machines: ['Fly edge', 'Fly backup'] },
   ];
 
   const events: FleetEvent[] = [
     { id: 'e1', at: ago(180), machineId: IDS.runpod, kind: 'machine.state', text: 'RunPod GPU stopped.' },
     { id: 'e2', at: ago(95), machineId: IDS.modal, kind: 'machine.state', text: 'Modal worker went to sleep after 15 quiet minutes.' },
-    { id: 'e3', at: ago(52), machineId: IDS.flyEdge, kind: 'machine.linked', text: 'Fly edge joined the fleet.' },
-    { id: 'e4', at: ago(31), machineId: IDS.laptop, kind: 'copy', text: 'Copied 3 AI models and 2 tool servers.' },
+    { id: 'e3', at: ago(52), machineId: IDS.flyEdge, kind: 'machine.linked', text: '"Fly edge" was made on Fly.io and is connected.' },
+    { id: 'e4', at: ago(31), machineId: IDS.laptop, kind: 'copy', text: 'Copied 3 AI models and 2 apps.' },
     { id: 'e5', at: ago(18), machineId: IDS.home, kind: 'swarm', swarmId: 'fleet-nightly', text: 'Nightly checks started 4 tasks.' },
     { id: 'e6', at: ago(7), machineId: IDS.runpod, kind: 'problem', text: 'RunPod GPU couldn’t start: the balance is too low.', problem: runpodBalance },
     { id: 'e7', at: ago(2), machineId: IDS.laptop, kind: 'swarm', swarmId: 'team-docs', text: 'Docs translation was paused.' },
@@ -325,6 +332,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
       { id: 'c2', title: 'Trip planning', updatedAt: ago(60 * 5) },
     ],
     personas: [{ id: 'p1', name: 'Travel planner' }],
+    memory: { free: 9 * GB, total: 32 * GB },
     meetings: [{ id: 'mt-1', title: 'Weekly planning', updatedAt: ago(30), running: true }],
   };
 
@@ -332,6 +340,27 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     creationId: 'cr-modal-helper', provider: 'modal', accountId: 'acc-modal', name: 'Modal helper', state: 'running', step: 'boot',
     startedAt: ago(3), updatedAt: ago(0),
   };
+
+  const outsideAgents: A2APeerView[] = [{
+    id: 'peer-papers', name: 'Paper reader', url: 'https://papers.example.test', cardUrl: 'https://papers.example.test/.well-known/agent-card.json',
+    endpointUrl: 'https://papers.example.test/a2a', hasAuthToken: true, createdAt: now - 60_000, updatedAt: now - 60_000, lastCheckedAt: now - 60_000,
+    card: {
+      protocolVersion: '1.0', name: 'Paper reader', description: 'Reads research papers and sums them up.', url: 'https://papers.example.test/a2a', version: '2.1',
+      capabilities: { streaming: true }, defaultInputModes: ['text/plain'], defaultOutputModes: ['text/plain'],
+      skills: [{ id: 'sum-up', name: 'Sum up a paper', description: 'One page in plain words, with the numbers that matter.', tags: ['papers'] }],
+    } as A2APeerView['card'],
+  }];
+
+  const changes: MachineChangeDetail[] = [
+    {
+      id: 'change-planner', kind: 'agent', itemId: 'flow-planner', name: 'Trip planner', what: 'changed', by: [{ machineId: IDS.laptop, name: 'Travel laptop', at: now - 40 * 60_000 }],
+      values: [{ field: 'description', before: 'Plans a trip.', after: 'Plans a trip and checks the trains.' }], canUndo: true,
+    },
+    {
+      id: 'change-search', kind: 'app', itemId: 'search', name: 'search', what: 'deleted', by: [{ machineId: IDS.home, name: 'Home server', at: now - 3 * 3_600_000 }],
+      values: [], canUndo: true,
+    },
+  ];
 
   const directory: FleetDirectoryEntry[] = [
     { machineId: IDS.studio, name: 'Studio PC', kind: 'desktop', isThis: true, state: 'online', scopesHeld: [] },
@@ -379,6 +408,8 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     runpodGpuSize: RUNPOD_GPU_SIZE,
     building,
     resources,
+    outsideAgents,
+    changes,
     directory,
     copyResult,
     invite: { code: FIXTURE_INVITE_PAYLOAD.code, inviteLink: FIXTURE_INVITE_LINK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
@@ -398,7 +429,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
         machineId: linkedMachine.machineId,
         card: {
           protocol: 1, machineId: linkedMachine.machineId, publicKey: 'b2ZmaWNlLWRlc2t0b3Atc2lnbmluZy1rZXktZml4dHVyZQ', name: linkedMachine.name,
-          kind: 'desktop', flujoVersion: '3.51.0', platform: 'Windows 11', addresses: ['https://office.example.test:4200'], issuedAt: ago(0),
+          kind: 'desktop', flujoVersion: '3.51.0', platform: 'win32-x64', addresses: ['https://office.example.test:4200'], issuedAt: ago(0),
         },
         scopesGranted: ALL_SCOPES,
         scopesHeld: ALL_SCOPES,

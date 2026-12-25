@@ -89,9 +89,13 @@ all chats, helpers, Personas, meetings and automations. An entry keeps its `id`
 until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions` and
 replies with the answer that counts. The shapes are `Matter`, `MattersAnswer` and
 `AnsweredMatter` in `src/shared/types/chatPage.ts`. The list and the reply carry
-the version of the chat index. When FLUJO is open to other devices, both work
+the number of the last change of this list, and a window hears every change after it
+(`chat-sending.md`). When FLUJO is open to other devices, both work
 there like the chats do; what a Persona asks stays at the computer that runs
-FLUJO. The list reads no messages, only the state of the chats that wait. What a person wrote into a form is not kept with
+FLUJO. What waits on the linked machines stands in the same list
+([fleet.md](../features/fleet.md), "What needs you on your other machines"). A
+receipt keeps the machine the answer came from, so a second answer is told `by`
+whom the first one was given. The list reads no messages, only the state of the chats that wait. What a person wrote into a form is not kept with
 the chat, so a second answer to a form only gets the first one's `action`.
 
 ## Limits that are left

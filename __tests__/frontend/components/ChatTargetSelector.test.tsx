@@ -469,7 +469,7 @@ describe('ChatTargetSelector', () => {
       const dialog = screen.getByRole('dialog');
       fireEvent.click(within(dialog).getByRole('tab', { name: 'Other machines' }));
       fireEvent.click(await within(dialog).findByRole('button', { name: /Small model/ }));
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent('What to do:');
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Check that it is switched on');
       expect(onSelectModel).not.toHaveBeenCalled();
       expect(within(dialog).getByRole('button', { name: /Small model/ })).toBeEnabled();
     });

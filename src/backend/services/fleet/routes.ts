@@ -48,6 +48,8 @@ export interface RouteCheck {
   checkedAt: number;
   failures: number;
   problem?: FleetProblem;
+  /** When a check found nobody there, in the time of `performance.now()`, which goes on when the computer's clock is set back. Missing when a signed call failed there since. */
+  foundAwayAt?: number;
 }
 
 interface RouteState {
@@ -112,7 +114,7 @@ function skipFor(failures: number): number {
 function mismatchProblem(link: FleetLinkRecord, detail: string): FleetProblem {
   return fleetProblem('ROUTE_MISMATCH', `Another machine answers at one of ${linkName(link)}'s addresses; FLUJO does not use it.`, {
     detail,
-    action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and link it again.',
+    action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and connect it again.',
   });
 }
 
@@ -162,6 +164,14 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFe
   const nonce = randomBytes(18).toString('base64url');
   const started = Date.now();
   const peerKey = peerKeyAt(link, address);
+  const nobodyThere = (detail: string): RouteCheck => {
+    const failed: RouteCheck = {
+      state: 'failed', checkedAt: Date.now(), foundAwayAt: performance.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
+      problem: fleetProblem('PEER_UNREACHABLE', `${linkName(link)} does not answer at ${address}.`, { detail }),
+    };
+    state.checks.set(key, failed);
+    return failed;
+  };
   let answer: unknown;
   let status = 0;
   try {
@@ -177,12 +187,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFe
     const somebodyThere = !(error instanceof Error && error.name === 'TimeoutError');
     if (peerKey && somebodyThere) await readCardInPlain(link, address, fetcher);
     const cause = (error as { cause?: { message?: string } })?.cause?.message;
-    const failed: RouteCheck = {
-      state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
-      problem: fleetProblem('PEER_UNREACHABLE', `${linkName(link)} does not answer at ${address}.`, { detail: cause ?? (error instanceof Error ? error.message : String(error)) }),
-    };
-    state.checks.set(key, failed);
-    return failed;
+    return nobodyThere(cause ?? (error instanceof Error ? error.message : String(error)));
   }
   const ms = Date.now() - started;
   const verdict = checkChallengeAnswer(answer, { machineId: link.machineId, publicKey: link.card.publicKey }, nonce, address);
@@ -192,14 +197,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFe
     await learnNewerCard(link, verdict.card);
     return verified;
   }
-  if (verdict.reason === 'not-a-card') {
-    const failed: RouteCheck = {
-      state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
-      problem: fleetProblem('PEER_UNREACHABLE', `${linkName(link)} does not answer at ${address}.`, { detail: `${verdict.detail} (${status})` }),
-    };
-    state.checks.set(key, failed);
-    return failed;
-  }
+  if (verdict.reason === 'not-a-card') return nobodyThere(`${verdict.detail} (${status})`);
   return noteMismatch(link, address, verdict.detail, ms);
 }
 
@@ -293,9 +291,10 @@ export type RouteStage = 'first' | 'last' | 'checked';
 
 /**
  * The addresses to try for `call` in `stage`, best first: checked ones by speed, then the ones checked now (in the
- * order they answer). Addresses where another machine answers are skipped and named in `notes`.
+ * order they answer). Addresses where another machine answers are skipped and named in `notes`. `since`: an address
+ * where a check found nobody after that moment is not checked again.
  */
-async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes, tried: Set<string>, stage: RouteStage): AsyncGenerator<string> {
+async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes, tried: Set<string>, stage: RouteStage, since = Infinity): AsyncGenerator<string> {
   const state = shared();
   const now = Date.now();
   const secret = carriesSecrets(call);
@@ -314,7 +313,7 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: Flee
     else if (check?.state === 'mismatch' && now - check.checkedAt < MISMATCH_SKIP_MS) {
       tried.add(address);
       notes.failures.push(`${address}: ${check.problem?.detail ?? 'another machine answers there'}`);
-    } else if (check?.state === 'failed' && stage !== 'last') {
+    } else if (check?.state === 'failed' && (stage !== 'last' || (check.foundAwayAt ?? 0) > since)) {
       if (now - check.checkedAt >= skipFor(check.failures)) checkAddress(link, address, fetcher).catch(error => log.warn(`Could not check ${address} of ${link.machineId} again`, error));
     } else if (stage !== 'checked') checkNow.push(address);
   }
@@ -335,13 +334,14 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: Flee
 /**
  * Checked addresses of a relay for `stage`, fastest first, chosen the way a machine's own addresses are: `first`
  * leaves an address that failed a moment ago for its check in the background, `last` waits for that check.
- * Addresses in `tried` are left out and the ones returned are added to it.
+ * Addresses in `tried` are left out and the ones returned are added to it. An address where any call found nobody
+ * after `since` is not checked again, so the calls that go through the same relays at once share their checks.
  */
 export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes,
-  options: { stage: RouteStage; tried: Set<string> }): Promise<string[]> {
+  options: { stage: RouteStage; tried: Set<string>; since: number }): Promise<string[]> {
   const found: string[] = [];
   const own = newRouteNotes();
-  for await (const address of candidates(link, call, fetcher, own, options.tried, options.stage)) found.push(address);
+  for await (const address of candidates(link, call, fetcher, own, options.tried, options.stage, options.since)) found.push(address);
   if (own.plainLeftOut) notes.relayPlainLeftOut = true;
   return found;
 }

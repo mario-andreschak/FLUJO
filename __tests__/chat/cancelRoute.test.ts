@@ -23,12 +23,17 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 }));
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: new Map() },
+  FlowExecutor: {
+    conversationStates: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>(
+      '@/backend/execution/flow/conversationStateRegistry').getConversationStates(),
+  },
 }));
 
 const persistMock = jest.fn(async () => {});
+const persistAtRestMock = jest.fn(async () => {});
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({
   persistConversationState: (...a: unknown[]) => persistMock(...(a as [])),
+  persistConversationAtRest: (...a: unknown[]) => persistAtRestMock(...(a as [])),
 }));
 
 jest.mock('@/utils/storage/backend', () => ({
@@ -40,6 +45,9 @@ jest.mock('@/utils/storage/backend', () => ({
     }
   },
 }));
+
+const holdMessagesMock = jest.fn(async (_chat: string) => undefined);
+jest.mock('@/backend/execution/flow/chatOutbox', () => ({ holdMessages: (chat: string) => holdMessagesMock(chat) }));
 
 const emitMock = jest.fn();
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
@@ -99,6 +107,7 @@ const cancel = (conversationId = CONV_ID) =>
 beforeEach(() => {
   conversationStates.clear();
   persistMock.mockClear();
+  persistAtRestMock.mockClear();
   emitMock.mockClear();
   cancelPersonaFlowDispatchMock.mockReset();
 });
@@ -240,20 +249,30 @@ describe('cancel route', () => {
     expect(body.success).toBe(true);
   });
 
-  it('uses scoped dispatcher cancellation for an attributed conversation', async () => {
-    const state = seedState({
-      status: 'paused_debug',
-      personaAttribution: {
-        personaId: 'persona_test',
-        activityId: 'activity_test',
-        behaviorRevisionId: 'revision_test',
-      },
-    });
-    cancelPersonaFlowDispatchMock.mockResolvedValue({
-      id: 'dispatch_test',
-      personaId: 'persona_test',
-      state: 'cancelled',
-    });
+  const personaAttribution = {
+    personaId: 'persona_test',
+    activityId: 'activity_test',
+    behaviorRevisionId: 'revision_test',
+  };
+
+  it('leaves the chat of a Persona that works to its run', async () => {
+    const state = seedState({ status: 'running', personaAttribution });
+    let finishRun!: () => void;
+    const liveRun = withConversationExecutionLock(CONV_ID, () => new Promise<void>((resolve) => { finishRun = resolve; }));
+    cancelPersonaFlowDispatchMock.mockResolvedValue({ id: 'dispatch_test', personaId: 'persona_test', state: 'cancelled' });
+
+    const res = await cancel();
+    finishRun();
+    await liveRun;
+
+    expect(await res.json()).toMatchObject({ success: true, dispatch_id: 'dispatch_test', dispatch_state: 'cancelled' });
+    expect(state.status).toBe('running');
+    expect(persistAtRestMock).not.toHaveBeenCalled();
+  });
+
+  it('closes the chat of a Persona nobody works in at once, whatever its dispatcher still waits for', async () => {
+    const state = seedState({ status: 'paused_debug', debugPendingToolCalls: [toolCall('tc-1')], personaAttribution });
+    cancelPersonaFlowDispatchMock.mockReturnValue(new Promise(() => undefined));
 
     const res = await cancel();
 
@@ -265,8 +284,9 @@ describe('cancel route', () => {
       conversationId: CONV_ID,
       reason: 'Execution was cancelled by the user.',
     }, { waitForCompletion: true });
-    expect(state.isCancelled).toBeUndefined();
-    expect(state.status).toBe('paused_debug');
+    expect(state).toMatchObject({ status: 'error', recovery: { classification: 'cancelled' } });
+    expect(state.debugPendingToolCalls).toBeUndefined();
+    expect(persistAtRestMock).toHaveBeenCalledTimes(1);
     expect(persistMock).not.toHaveBeenCalled();
     expect(emitMock).not.toHaveBeenCalled();
   });

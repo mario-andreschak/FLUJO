@@ -39,6 +39,7 @@ import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetu
 import { optionsOf } from '@/backend/execution/flow/chatSetup/options';
 import { refusedSetup } from '@/backend/execution/flow/chatSetup/refusedSetup';
 import { asNextAnswerFinds, setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { ChatSetupError } from '@/backend/execution/flow/chatSetup/types';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -349,8 +350,10 @@ async function PATCH_handler(
       const saved = await (approval === undefined ? save() : saveApprovalSetting(conversationId, save));
       if (saved) {
         log.info('Saved the change into the running conversation', { requestId, conversationId });
-        if (saved.nextSetup && approval !== undefined) await changeSetupOfChat(conversationId, withRequested);
-        return NextResponse.json(conversationSummaryOf(conversationId, saved), { status: 200 });
+        if (approval !== undefined) {
+          await (saved.nextSetup ? changeSetupOfChat(conversationId, withRequested) : tellSetup(conversationId));
+        }
+        return NextResponse.json({ ...conversationSummaryOf(conversationId, saved), at: { list: touchConversationsInIndex([]) } }, { status: 200 });
       }
     } catch (error) {
       log.error('Could not save the change during a run', { requestId, conversationId,

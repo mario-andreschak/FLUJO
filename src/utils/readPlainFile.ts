@@ -21,7 +21,7 @@ function identityDetail(first: BigIntStats, second: BigIntStats): IdentityField 
   return undefined;
 }
 
-function sameFile(first: BigIntStats, second: BigIntStats): boolean {
+export function sameFile(first: BigIntStats, second: BigIntStats): boolean {
   return first.dev === second.dev && first.ino === second.ino
     && first.size === second.size && first.mtimeNs === second.mtimeNs
     && first.ctimeNs === second.ctimeNs && first.mode === second.mode

@@ -54,7 +54,8 @@ it ran last, and looks there once a day for what became too old meanwhile. The c
 rests for each Persona by itself, until one of its records is saved or the next one is old enough.
 
 All of this follows what FLUJO itself saves. When a second FLUJO works in the same folder, or somebody changes a file by
-hand, the regular checks of the first one see it after its next start.
+hand, the first one sees some of it only after its next start: its regular checks, the lists that come from an index,
+such as the tickets, and the settings with which it connects an app.
 
 A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
 which these are. Automations and their page wait for this step, so it must not grow with finished work.
@@ -65,6 +66,9 @@ Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/wa
 Fleet windows, only while one is open, and with pauses that grow from 30 seconds to 5 minutes while the answers stay the
 same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. What a
 person changes here, such as an account or a name, says `fleet` where it is saved.
+
+What waits for the person on linked machines is asked for by `services/fleet/askForMatters.ts` in the same way, only
+while a window shows the open matters.
 
 ## Checking it
 

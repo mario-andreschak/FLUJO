@@ -9,9 +9,12 @@ import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFil
 import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { unmarkConversationDeleted } from './cancellation';
+import { forgetOutbox } from './chatOutbox';
+import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS } from './conversationFiles';
 import {
+  listConversationSummaries,
   openConversationIndex,
   refreshConversationInIndex,
   removeConversationFromIndex,
@@ -76,6 +79,7 @@ function partsBeside(id: string): Part[] {
     { files: [path.join('a2a_chats', `${id}.json`)], queue: task => runInWriteChain(`a2a_chats/${id}`, task) },
     { files: [path.join('model-turns', id)], queue: task => inModelTurnQueue(id, task) },
     { files: [path.join('run-resources', id)], queue: task => withRunResourcesOf(id, task) },
+    { files: [outboxFile(id)], queue: task => inOutboxLane(id, async () => { forgetOutbox(id); await task(); }) },
   ];
 }
 
@@ -224,13 +228,15 @@ async function putBack(record: TrashRecord, trash: Trash): Promise<void> {
 
 /**
  * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
- * restored, so the same request can be made again. Returns the chats that were asked for and are there now.
+ * restored, so the same request can be made again. Returns the chats that were asked for and are there now. The list
+ * may still name a chat that was deleted right before FLUJO ended, so the files are looked at first.
  */
 export async function restoreConversations(
   ids: string[],
   mayRestore: (summary: ConversationSummary) => boolean,
 ): Promise<string[]> {
   const trash = await openTrash();
+  await listConversationSummaries();
   const deleted = await deletedConversations();
   const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
   const helpers = new Map<string, string[]>();
@@ -251,6 +257,7 @@ export async function restoreConversations(
       await refreshConversationInIndex(id, deleted.get(id)!.summary);
     });
   }
+  for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);
   const chats = await openConversationIndex();
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }

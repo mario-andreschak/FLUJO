@@ -113,6 +113,20 @@ it('answers the same request the same way again', async () => {
   expect(await restore('nobody')).toEqual([]);
 });
 
+it('brings a chat back although FLUJO ended before the list knew of the deletion', async () => {
+  await wholeChat('chat');
+  await live();
+  const list = inDb('conversation-index.json');
+  await waitUntil(() => exists(list), { waitingFor: 'the saved list' });
+  const beforeTheDeletion = await fs.readFile(list, 'utf8');
+  expect(beforeTheDeletion).toContain('"chat"');
+  await remove('chat');
+  server = startServer();
+  await fs.writeFile(list, beforeTheDeletion);
+  expect(await restore('chat')).toEqual(['chat']);
+  expect(await exists(PARTS('chat')[0])).toBe(true);
+});
+
 describe('when the process ends in the middle', () => {
   const ALL_MOVES = PART_FILES('chat').length;
   const afterEachMove = Array.from({ length: ALL_MOVES + 1 }, (_none, moves) => moves);

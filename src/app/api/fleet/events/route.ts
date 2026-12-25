@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { fleetReadDenied } from '@/app/api/fleet/_access';
+import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
 import { recentFleetEvents, startFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { watchMachines } from '@/backend/services/fleet/watching';
 import type { FleetEvent } from '@/shared/types/fleet';
@@ -18,7 +19,8 @@ const frame = (event: FleetEvent) => `event: fleet\ndata: ${JSON.stringify(event
 /**
  * GET /api/fleet/events: live fleet events (`FleetEvent`) as server-sent events (`event: fleet`). `?after=<id>` first
  * sends the kept events that came after that one, or everything kept but the calls between machines when that one is
- * not kept any more. While a page listens, FLUJO also asks the linked machines how they are (`watching.ts`).
+ * not kept any more. While a page listens, FLUJO also asks the linked machines how they are (`watching.ts`) and
+ * what waits for the person there (`askForMatters.ts`).
  */
 async function GET_handler(request: Request): Promise<Response> {
   const denied = await fleetReadDenied(request);
@@ -41,14 +43,14 @@ async function GET_handler(request: Request): Promise<Response> {
         }
       };
       const unsubscribe = subscribeFleetEvents(event => send(frame(event)));
-      const unwatch = watchMachines();
+      const unwatch = [watchMachines(), watchMachineMatters()];
       const keepalive = setInterval(() => send(': ping\n\n'), KEEPALIVE_MS);
       const window = setTimeout(() => stop(), STREAM_MS);
       stop = () => {
         if (!open) return;
         open = false;
         unsubscribe();
-        unwatch();
+        unwatch.forEach(end => end());
         clearInterval(keepalive);
         clearTimeout(window);
         request.signal.removeEventListener('abort', stop);

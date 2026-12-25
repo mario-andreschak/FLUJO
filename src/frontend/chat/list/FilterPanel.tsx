@@ -8,7 +8,8 @@ import { sourceOf, type ChatState, type ConversationListItem } from '@/shared/ty
 import { useChatActions, useChatStore } from '../store/react';
 import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
-import { sourceName, startOfDay } from './rowFacts';
+import { startOfDay } from '../store/timeWords';
+import { sourceName } from './rowFacts';
 
 type Choice = readonly [value: string, name: string];
 

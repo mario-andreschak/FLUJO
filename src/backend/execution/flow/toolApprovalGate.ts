@@ -13,7 +13,7 @@ import { askedAbout } from '@/backend/services/approvals/askedCall';
 import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import type { ApprovalLevel, AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
+import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall, type CallOnMachine } from './pendingInputs';
 import { parkRun, parkUnwatchedRun } from './runParking';
 
 /**
@@ -45,6 +45,8 @@ export interface ToolApprovalCall {
    * the caller-tool rule never answer it; with nobody to ask, the gate fails instead.
    */
   asks?: AskedCall;
+  /** The call on that machine. */
+  standsFor?: CallOnMachine;
   /** The model's own call that runs this one, for example a program that calls a tool. */
   forToolCallId?: string;
   /** Aborts when the AI program lets go of this call: the chat is then parked with what it asked. */
@@ -73,7 +75,7 @@ function announce(conversationId: string): void {
 export async function waitForLiveToolDecision(
   conversationId: string,
   toolCall: HeldToolCall,
-  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'programSignal' | 'background'> = {},
+  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'standsFor' | 'forToolCallId' | 'programSignal' | 'background'> = {},
 ): Promise<ToolDecision> {
   const { programSignal } = options;
   const toolCallId = options.forToolCallId ?? toolCall.id;
@@ -107,7 +109,7 @@ export async function waitForLiveToolDecision(
     programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
   const saved = savePendingInput(asking, {
-    kind: 'approval', id: toolCall.id, toolCallId, text: toolCall.function.name, toolCall,
+    kind: 'approval', id: toolCall.id, toolCallId, text: toolCall.function.name, toolCall, ...(options.standsFor ? { standsFor: options.standsFor } : {}),
   });
   const show = () => {
     announce(conversationId);
@@ -177,7 +179,7 @@ export function createLiveToolApproval(options: LiveToolApprovalOptions): (call:
       asks,
     };
     return waitForLiveToolDecision(options.conversationId, toolCall, {
-      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, programSignal: call.programSignal, background: call.background,
+      signal: options.signal, askedBy: options.askedBy, standsFor: call.standsFor, forToolCallId: call.forToolCallId, programSignal: call.programSignal, background: call.background,
     });
   };
 }

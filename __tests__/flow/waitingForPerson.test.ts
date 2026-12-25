@@ -167,9 +167,11 @@ function loadFlujo() {
     ...require('@/backend/services/approvals/permissions') as typeof import('@/backend/services/approvals/permissions'),
     ...require('@/backend/execution/meeting') as typeof import('@/backend/execution/meeting'),
     ...require('@/backend/services/agentPermissions') as typeof import('@/backend/services/agentPermissions'),
+    ...require('@/backend/services/fleet/fleetCaller') as typeof import('@/backend/services/fleet/fleetCaller'),
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
     ...require('@/backend/services/pendingInputs/answerPendingInput') as typeof import('@/backend/services/pendingInputs/answerPendingInput'),
+    ...require('@/backend/services/pendingInputs/matterNews') as typeof import('@/backend/services/pendingInputs/matterNews'),
     ...require('@/backend/services/pendingInputs/openMatters') as typeof import('@/backend/services/pendingInputs/openMatters'),
     ...require('@/backend/services/workspace/layoutReadiness') as typeof import('@/backend/services/workspace/layoutReadiness'),
     ...require('@/utils/storage/backend') as typeof import('@/utils/storage/backend'),
@@ -312,7 +314,7 @@ const start = async (conversationId: string, flow: Flow, input: Record<string, u
   })));
 };
 /** What waits in the chats this case started. */
-const openMatters = async () => (await flujo.listOpenMatters(true)).matters.filter((matter) => chats.has(matter.chat));
+const openMatters = async () => (await flujo.listOpenMatters({ personas: true, machines: false })).matters.filter((matter) => chats.has(matter.chat));
 function requestFor(conversationId: string, method: string, path = '', body?: unknown) {
   const { NextRequest } = require('next/server') as typeof import('next/server');
   return new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}${path}`, {
@@ -408,9 +410,10 @@ describe('a question of a chat', () => {
     void start(`twice-${kind}`, chatFlow(`twice-${kind}`, 'Ask main.'));
     const [open] = await matters();
     if (kind === 'restarted') await restart();
-    const first = await answer(open.id, pick('Red'));
+    const phone = `m_${'p'.repeat(26)}`;
+    const first = await flujo.runForLinkedMachine(flujo.actingAsPerson(phone), () => answer(open.id, pick('Red')));
     const second = await answer(open.id, pick('Blue'));
-    expect(first).toMatchObject({ input: { outcome: 'answered', answer: { action: 'answer', value: [['Red']] } } });
+    expect(first).toMatchObject({ input: { outcome: 'answered', answer: { action: 'answer', value: [['Red']], answeredOn: phone } } });
     expect(first).not.toMatchObject({ input: { repeat: true } });
     expect(second).toEqual({ input: { ...(first as { input: object }).input, repeat: true } });
     expect(resultOf(await finished(`twice-${kind}`), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);

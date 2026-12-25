@@ -13,8 +13,8 @@ const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
 const MEMBER = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
 
 function onlyLinkedMachines() {
-  const problem = fleetProblem('SCOPE_DENIED', 'Only a linked FLUJO can run a team member\'s turn here.', {
-    action: 'Link the two machines on the Fleet page, then give the member this machine again.',
+  const problem = fleetProblem('SCOPE_DENIED', 'Only a connected FLUJO can run a team member\'s turn here.', {
+    action: 'Connect the two machines on the page Machines, then give the member this machine again.',
   });
   return NextResponse.json({ error: problem.message, problem }, { status: 403 });
 }

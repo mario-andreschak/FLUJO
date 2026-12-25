@@ -144,7 +144,6 @@ export function createChatSlashCommands(
       case 'workflows':
       case 'workflow-command':
         if (!context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
-        if (context.personaId) return unavailable('chat.slash.unavailable.workflowsPersona');
         return context.readOnly ? unavailable('chat.slash.unavailable.readOnly') : ok;
     }
   };

@@ -27,6 +27,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [Sending a message](./chat-sending.md): how a message is taken once, waits and
+  reaches the agent; opening a chat and the one stream of a window.
 - [The setup of a chat](./chat-setup.md): who and what answers, how a change waits
   for the next answer, and the record every answer keeps.
 - [Workspace trash](./workspace-trash.md): how deleting works at once, what stays

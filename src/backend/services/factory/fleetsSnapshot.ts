@@ -6,7 +6,7 @@ import {
 import { checkFleetsUrl, type FactoryFleetsConfig } from './fleetsConfig';
 
 /**
- * FACTORY cloud-lite fleets for the Waves "FACTORY" view: read on the server from FACTORY's fleet view server
+ * FACTORY cloud-lite fleets for the page Machines: read on the server from FACTORY's fleet view server
  * (`factory operator present`, bearer token) and passed on whole, as a checked copy. The tokens stay on the server;
  * the browser only ever gets the fleets. Where the server is and its tokens: fleetsConfig.ts.
  */

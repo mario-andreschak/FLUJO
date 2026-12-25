@@ -4,13 +4,11 @@ import type { CapacityWaitOptions } from '@/utils/capacityWaitQueue';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ChatCompletionRequest } from './requestParser';
 import { streamDirectModelCompletion, type DirectModelStreamHooks } from './directModelStream';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessage from shared types
-import { StorageKey } from '@/shared/types/storage'; // Import StorageKey
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { acquireFlowRunAdmissionWhenAvailable, withFlowRunAdmission, isFlowRunPressureError,
   type FlowRunAdmissionPermit, type FlowRunPressureError } from '@/backend/execution/flow/runAdmission';
@@ -29,6 +27,7 @@ import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { latestTurnHasNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import { normalizeChatError, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
+import { recordFailedRun } from '@/backend/execution/flow/recordFailedRun';
 import { createHash } from 'crypto';
 import {
   getPersonaFlowDispatch,
@@ -127,10 +126,6 @@ export function countTokens(text: string): number {
 
 // Using OpenAI's type for token usage - Keep as is
 export type TokenUsage = OpenAI.CompletionUsage;
-
-// Persist conversation state WITHOUT the in-memory-only debug execution trace
-// (keeps the on-disk conversation lean). See persistConversationState.
-const persistState = persistConversationState;
 
 // Internal function: now a thin OpenAI adapter on top of the flow-as-callable
 // keystone (runFlow). It maps the OpenAI request → FlowRunInput, runs the flow,
@@ -808,40 +803,9 @@ async function processAdmittedChatCompletion(
           // Log any errors that occur during processing
           log.error(`Error in background processing for conversation ${effectiveConvId}:`, error);
 
-          // Ensure the conversation state reflects the error
-          const errorState = FlowExecutor.conversationStates.get(effectiveConvId);
-          if (errorState) {
-            errorState.status = 'error';
-            errorState.lastResponse = {
-              success: false,
-              error: error instanceof Error ? error.message : String(error)
-            };
-            // Issue #383: keep lastError in sync for this background-catch failure
-            // (a throw that escaped runFlow entirely) so the GET route / summary
-            // still has a message + code for it.
-            if (!errorState.errorEventEmitted) {
-              errorState.errorEventEmitted = true;
-              errorState.lastError = normalizeChatError(error);
-            }
-            FlowExecutor.conversationStates.set(effectiveConvId, errorState);
-
-            // Also save to storage
-            const storageKey = `conversations/${effectiveConvId}` as StorageKey;
-            await persistState(storageKey, errorState).catch(storageError => {
-              log.error(`Failed to save error state for conversation ${effectiveConvId}:`, storageError);
-            });
-          }
-
-          // Make sure any open SSE stream for this conversation terminates even if
-          // the run threw before emitting run:done (runFlow emits run:done on its
-          // own error paths, but a throw before/around it would otherwise hang the
-          // stream).
+          // Any open stream of this conversation has to end too, also when the run threw before it could say so.
           try {
-            executionEventBus.emitterFor(effectiveConvId)({
-              type: 'run:done',
-              status: 'error',
-              ...(errorState?.lastError ? { error: errorState.lastError } : {}),
-            });
+            await recordFailedRun(effectiveConvId, error);
           } catch (cleanupError) {
             // A refused terminal marker cannot replace the original failure or
             // leave the consumer waiting for an event that cannot be published.

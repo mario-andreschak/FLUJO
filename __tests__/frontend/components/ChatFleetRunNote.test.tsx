@@ -37,7 +37,7 @@ function renderChat(messages: FlujoChatMessage[]) {
   );
 }
 
-const older = `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools, so this model answered without them. Update Fly.io 1 on the Fleet page.`;
+const older = `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools, so this model answered without them. Update Fly.io 1 on the page Machines.`;
 
 it('says once per chat that an older machine answered without its tools', () => {
   renderChat([

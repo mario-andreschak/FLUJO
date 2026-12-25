@@ -51,6 +51,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/browse': 'host', // lists folders on the server machine
   '/api/bugs/enhance': 'workspace',
   '/api/chat/attachments': 'workspace',
+  '/api/chat/attachments/[id]': 'workspace',
   '/api/cloud/instance': 'protocol', // local instance challenge
   '/api/credential-migration': 'workspace',
   '/api/credential-transfer': 'workspace',
@@ -85,6 +86,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
   '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
   '/api/fleet/machines/[machineId]/actions': 'admin',
+  '/api/fleet/machines/actions': 'admin', // the same for several of the person's machines at once
   '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
   '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
   '/api/fleet/machines/[machineId]/in-step': 'admin', // what is kept in step on another machine, with keys when chosen (#1892)
@@ -310,9 +312,11 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/workflows/[runId]': 'workspace', // a run's card: pause, continue, stop, helpers, save (#1706)
   '/v1/chat/conversations/[conversationId]/inject': 'workspace',
   '/v1/chat/conversations/[conversationId]/messages': 'workspace',
+  '/v1/chat/conversations/[conversationId]/messages/[clientId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]': 'workspace',
+  '/v1/chat/conversations/[conversationId]/open': 'workspace',
   '/v1/chat/conversations/[conversationId]/recovery': 'workspace',
   '/v1/chat/conversations/[conversationId]/resources': 'workspace',
   '/v1/chat/conversations/[conversationId]/resources/[resourceId]/content': 'workspace',
@@ -321,6 +325,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/save-as-agent': 'workspace',
   '/v1/chat/conversations/[conversationId]/search': 'workspace',
   '/v1/chat/conversations/[conversationId]/setup': 'workspace',
+  '/v1/chat/conversations/[conversationId]/stop': 'workspace',
   '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
   '/v1/chat/events': 'workspace',

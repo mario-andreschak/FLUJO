@@ -23,7 +23,7 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
-import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
+import { continueLinkedWork, linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { reconcileScheduledRun } from '@/backend/services/humanTasks/continueHumanTask';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { formResult } from '@/backend/services/mcp/elicitation';
@@ -77,17 +77,19 @@ async function askingChat(conversationId: string, inputId: string): Promise<Shar
 
 /** What the answer means for the open call. `programIsGone`: the AI program or tool that asked ended before the answer came. */
 function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput, answer: PersonAnswer, programIsGone: boolean): PendingInputResolution {
+  const from = linkedMachineAtWork();
+  const answeredOn = from ? { answeredOn: from } : {};
   if (input.kind === 'question' && answer.kind === 'question') {
     if (answer.resolution.action === 'answer') validateQuestionAnswers(input.questions, answer.resolution.answers);
-    return questionResult(input.questions, answer.resolution, programIsGone);
+    return { ...questionResult(input.questions, answer.resolution, programIsGone), ...answeredOn };
   }
   if (input.kind === 'form' && answer.kind === 'form') {
     const checked = validateElicitationResponse(input.mode === 'url'
       ? { conversationId, message: input.text, mode: 'url', url: input.url ?? '' }
       : { conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
-    return formResult(checked, programIsGone);
+    return { ...formResult(checked, programIsGone), ...answeredOn };
   }
-  if (input.kind === 'approval' && answer.kind === 'approval') return approvalResult(answer, input, programIsGone);
+  if (input.kind === 'approval' && answer.kind === 'approval') return { ...approvalResult(answer, input, programIsGone), ...answeredOn };
   throw new InvalidQuestionAnswerError();
 }
 
@@ -305,7 +307,8 @@ export async function answerPendingInput(conversationId: string, inputId: string
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';
-      const done = persona && agrees ? await state?.executionAuthority?.commitWhileCurrent?.(complete) : await complete();
+      if (persona && agrees) await state?.executionAuthority?.assertCurrent();
+      const done = await complete();
       return done ? { outcome: 'answered', conversationId: chat, ...done } : { outcome: 'not_waiting' };
     }
 

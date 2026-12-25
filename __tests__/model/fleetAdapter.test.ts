@@ -346,7 +346,10 @@ describe('approvals and Stop', () => {
     const asked: Array<{ id: string; name: string; args: unknown }> = [];
     const { result } = await run(fleetModel(), { requestToolApproval: async call => { asked.push(call); return { approved: true }; } });
     const step = result.transcript![0];
-    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', offeredAs: 'write · Fly.io 1', args: { x: 1 }, asks: { tool: 'write', reason: 'machine', about: 'Fly.io 1' } }]);
+    expect(asked).toEqual([{
+      id: step.tool_calls![0].id, name: 'write · Fly.io 1', offeredAs: 'write · Fly.io 1', args: { x: 1 }, asks: { tool: 'write', reason: 'machine', about: 'Fly.io 1' },
+      standsFor: { machineId: ONE, toolCallId: 'r1' },
+    }]);
     expect(sent(1)).toMatchObject({ previous_response_id: answered[0], input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r1', approve: true }] });
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     expect(result.transcript![1]).toMatchObject({ tool_call_id: step.tool_calls![0].id, content: 'written' });
@@ -623,7 +626,7 @@ describe('older machines', () => {
     machineAnswers(refusal(400, 'tools_not_supported_for_this_model', 'Tool definitions are not supported for this model via the direct completion endpoint.'));
     await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } })).rejects.toMatchObject({
       code: 'fleet_machine_needs_update_for_tools',
-      message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
+      message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.`,
       text: { code: 'needs-update', machineName: 'Fly.io 1', version: FLEET_CALLER_TOOLS_SINCE },
     });
   });
