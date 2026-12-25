@@ -145,6 +145,27 @@ export async function findMcpServerUsage(serverName: string): Promise<McpServerU
   return { serverName, uses: (await findUsesOfApps()).get(serverName) ?? [] };
 }
 
+const isAutomation = ({ place }: McpServerUse) => place.kind === 'automation';
+
+/** The automations that wait for an app which is not here, by the name of the app. Everything else works without its app. */
+export async function findAutomationsOfMissingApps(): Promise<Map<string, McpServerUse[]>> {
+  const configs = await readConfigs();
+  if (!configs) throw new Error('The apps could not be read right now. Try again in a moment.');
+  const uses = await findUsesOfApps();
+  for (const { name } of configs) uses.delete(name);
+  return new Map([...uses].map(([name, all]) => [name, all.filter(isAutomation)] as const).filter(([, automations]) => automations.length > 0));
+}
+
+/** Gives every automation that waits for an app which is not here another one. Returns why it could not, or `false` when none waits for it. */
+export async function replaceMissingApp(serverName: string, replaceWith: string): Promise<string | boolean> {
+  const uses = (await findAutomationsOfMissingApps()).get(serverName);
+  if (!uses) return false;
+  const plan: DeletePlan = { choices: Object.fromEntries(uses.map(({ key }) => [key, { replaceWith }])) };
+  return checkReplacements({ serverName, uses }, plan, await readConfigs() ?? [])
+    ?? await moveAutomations(serverName, uses, plan, { flows: [], personas: [], automations: [], turnedOffAutomations: [] })
+    ?? true;
+}
+
 /** Whether carrying out this delete changes Personas, which their own pages allow only from this computer. */
 export function mcpServerDeleteTouchesPersonas(usage: McpServerUsage): { personas: boolean; personaAutomations: boolean } {
   return {
@@ -256,6 +277,22 @@ export function needingAnotherApp(usage: McpServerUsage): string[] {
   return usage.uses.flatMap(({ place }) => (place.kind === 'automation' ? [place.automationName] : []));
 }
 
+/** Stops at the first automation that cannot change now and says why. */
+async function moveAutomations(serverName: string, uses: readonly McpServerUse[], plan: DeletePlan, summary: McpServerDeleteSummary): Promise<string | undefined> {
+  for (const { place, key } of uses) {
+    if (place.kind !== 'automation') continue;
+    const scheduler = await schedulerService();
+    const execution = await scheduler.get(place.executionId);
+    if (!execution || !automationRole(execution, serverName)) continue;
+    const patch = automationPatch(execution, plan.choices[key]);
+    const result = await scheduler.update(execution.id, patch);
+    if (result.error) return `Could not change automation "${execution.name}": ${result.error}.`;
+    summary.automations.push(execution.name);
+    if (patch.enabled === false) summary.turnedOffAutomations.push(execution.name);
+  }
+  return undefined;
+}
+
 async function moveServerToTrash(
   config: MCPServerConfig,
   needsReplacement: readonly string[],
@@ -332,22 +369,8 @@ export async function deleteMcpServerAndMoveUses(
     }
   }
 
-  const automationUses = usage.uses.filter((use) => use.place.kind === 'automation');
-  if (automationUses.length > 0) {
-    const scheduler = await schedulerService();
-    for (const use of automationUses) {
-      if (use.place.kind !== 'automation') continue;
-      const execution = await scheduler.get(use.place.executionId);
-      if (!execution || !automationRole(execution, serverName)) continue;
-      const patch = automationPatch(execution, effectivePlan.choices[use.key]);
-      const result = await scheduler.update(execution.id, patch);
-      if (result.error) {
-        return { status: 'refused', error: notDeleted(`Could not change automation "${execution.name}": ${result.error}.`) };
-      }
-      summary.automations.push(execution.name);
-      if (patch.enabled === false) summary.turnedOffAutomations.push(execution.name);
-    }
-  }
+  const stopped = await moveAutomations(serverName, usage.uses, effectivePlan, summary);
+  if (stopped) return { status: 'refused', error: notDeleted(stopped) };
 
   const remaining = await findMcpServerUsage(serverName);
   if (!remaining) return { status: 'not-found' };

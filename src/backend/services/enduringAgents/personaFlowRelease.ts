@@ -103,6 +103,12 @@ export function personaFlowPlaces(
   };
 }
 
+/** Every flow the Persona runs. */
+export function flowsOfPersona({ composition }: Pick<Persona, 'composition'>): string[] {
+  const bindings = [coreBindingOf(composition), ...(composition?.behaviors ?? []).map(normalizeBehaviorBinding)];
+  return [...new Set(bindings.flatMap((binding) => binding ? [effectiveFlowRef(binding)] : []))];
+}
+
 export function personaUsesFlow(places: PersonaFlowPlaces): boolean {
   return Boolean(places.core) || places.behaviors.length > 0 || places.copySource;
 }

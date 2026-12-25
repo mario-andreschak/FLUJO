@@ -6,6 +6,7 @@ import uniqBy from 'lodash/uniqBy';
 import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { nameOfRow } from '@/frontend/utils/waitingWords';
 import {
   chatGroupOf, chatNameOf, chatStateOf, compareChats, isInChatList, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
@@ -39,7 +40,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
   const waiting = asking.slice(0, AT_MOST);
   const working = others.filter(row => chatStateOf(row) === 'working').slice(0, AT_MOST - waiting.length);
   const rows = useChatStore(state => state.rows);
-  const titleOf = (matter: Matter) => rows.get(matter.chat)?.title || chatNameOf(matter);
+  const titleOf = (matter: Matter) => nameOfRow(rows.get(matter.chat) ?? { title: chatNameOf(matter) }, t);
   const more = asking.length + others.length - waiting.length - working.length;
   if (!waiting.length && !working.length) return null;
 

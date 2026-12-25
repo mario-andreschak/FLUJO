@@ -756,7 +756,7 @@ export class StandInServer {
       }
       const open = [...this.matters.values()].some(other => other.chat === matter.chat);
       if (on) this.answeredOn.set(matterId, on);
-      if (!open && !matter.machine) {
+      if (!open && this.rows.has(matter.chat)) {
         this.changeRow(matter.chat, { waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
       }
     }
