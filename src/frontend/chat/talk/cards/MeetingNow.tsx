@@ -20,6 +20,8 @@ export function nextIn({ participants, activeRound }: MeetingRecord, { steps }: 
   });
 }
 
+const NAMED = 3;
+
 /** How a meeting that rests goes on. A message of the person lets it go on as well. */
 function WhatNext({ chatId, meeting: { status }, onShow }: {
   chatId: string;
@@ -39,13 +41,15 @@ function WhatNext({ chatId, meeting: { status }, onShow }: {
 
 /** Who works on an answer now, with the last line of it, and who comes after them. */
 export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target: TalkTarget) => void }) {
-  const { t, formatDate, formatList } = useI18n();
+  const { t, formatDate, formatList, formatNumber } = useI18n();
   const run = useChatStore(state => state.chats.get(chatId)?.run);
   const isStopping = useChatStore(state => state.chats.get(chatId)?.stopping);
   const meeting = useMeeting(chatId);
   if (!run) return meeting && meeting.status !== 'draft' && <WhatNext chatId={chatId} meeting={meeting} onShow={onShow} />;
   const speakers = run.steps.filter(({ state, helperChat }) => state === 'working' && helperChat);
-  const next = meeting ? nextIn(meeting, run) : [];
+  const waiting = meeting ? nextIn(meeting, run) : [];
+  const others = waiting.length - NAMED;
+  const next = others > 1 ? [...waiting.slice(0, NAMED), t('chat.meeting.nextMore', { count: formatNumber(others) })] : waiting;
   return (
     <section className={styles.now} aria-label={t('chat.meeting.now')}>
       {isStopping || !speakers.length

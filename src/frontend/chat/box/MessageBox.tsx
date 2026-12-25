@@ -81,7 +81,7 @@ export function MessageBox({
   ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
   onNoAnswerer, onOpenDetails,
 }: MessageBoxProps) {
-  const { t, formatList } = useI18n();
+  const { t, formatNumber } = useI18n();
   const store = useChatActions();
   const listId = useId();
   const box = chatId ?? NEW_CHAT;
@@ -102,7 +102,6 @@ export function MessageBox({
   const isWorking = run !== undefined;
   const isMeeting = setup?.answerer.kind === 'meeting';
   const members = isMeeting ? setup.meeting?.participants ?? [] : [];
-  const names = formatList(members.map(({ name }) => name));
   const hearer = members.find(({ id }) => id === toWhom);
   const isEmpty = !text.trim() && !files.length;
   const troubles = files.flatMap(({ name }, index) =>
@@ -292,7 +291,7 @@ export function MessageBox({
                   label={t('chat.box.whoAnswers')}
                   tour="chat-answerer"
                   value={isMeeting
-                    ? names || t('chat.meeting.title')
+                    ? `${t('chat.meeting.title')} (${formatNumber(members.length)})`
                     : setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
                   icon={isMeeting && <ForumOutlined />}
                   isMissing={isMissing}

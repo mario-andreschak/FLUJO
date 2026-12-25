@@ -242,6 +242,10 @@
   max-width: 100%;
 }
 
+div.select [role='combobox'] {
+  white-space: normal;
+}
+
 @media (max-width: 479px) {
   .select {
     width: 100vw;

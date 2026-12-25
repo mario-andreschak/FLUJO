@@ -57,6 +57,7 @@ export const chatMeetingMessageRows = {
 
   'chat.meeting.now': ['Who speaks now', 'Quién habla ahora', 'Wer jetzt spricht', 'Qui parle maintenant', 'Chi parla ora', 'Quem fala agora', '正在发言'],
   'chat.meeting.goingOn': ['The meeting goes on', 'La reunión sigue', 'Die Besprechung läuft', 'La réunion se poursuit', 'La riunione prosegue', 'A reunião continua', '会议正在进行'],
+  'chat.meeting.nextMore': ['{count} more', '{count} más', '{count} weitere', '{count} autres', 'altri {count}', 'mais {count}', '另外 {count} 位'],
   'chat.meeting.next': ['Next: {names}', 'Después: {names}', 'Danach: {names}', 'Ensuite : {names}', 'Dopo: {names}', 'Depois: {names}', '接下来：{names}'],
   'chat.meeting.oneMoreRound': ['One more round', 'Una ronda más', 'Noch eine Runde', 'Encore un tour', 'Ancora un giro', 'Mais uma rodada', '再来一轮'],
   'chat.meeting.followUp': ['New meeting about this', 'Nueva reunión sobre esto', 'Neue Besprechung dazu', 'Nouvelle réunion à ce sujet', 'Nuova riunione su questo', 'Nova reunião sobre isto', '就此开新会议'],
