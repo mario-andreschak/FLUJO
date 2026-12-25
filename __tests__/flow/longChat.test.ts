@@ -51,7 +51,7 @@ it('gives the model finished messages as they are, and an unfinished one as it w
   const open = message('open');
   const base = prepareModelInputMaterialization({ canonicalMessages: [finished, open], systemMessage: message('system', { role: 'system' }) });
   const { wireMessages, folded } = finalizeModelInputMaterialization({ ...base, systemContent: null });
-  open.content = 'changed later';
+  Object.assign(open, { content: 'changed later' });
   expect(folded.find(({ id }) => id === 'done')).toBe(finished);
   expect(wireMessages.find(({ id }) => id === 'open')?.content).toBe('text of open');
 });
