@@ -101,6 +101,19 @@ export function teamStages(people) {
     await saveAs(page, place('/api/flow'), appAgent('ask-flujo', people.asker, 'flujo', ['list_flows']));
   };
   const isSaved = (text) => [SAVED, goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build'), see(text)];
+  const onTheWay = [];
+  const writesOnASlowLine = (text) => [
+    ['ben', openAgent],
+    ['ben', ({ page }) => page.route('**/*', async (route) => {
+      if (route.request().method() !== 'GET') await new Promise((arrive) => onTheWay.push(arrive));
+      await route.continue();
+    })],
+    ['ben', [instructions(text)]],
+  ];
+  const lineIsFast = ['ben', async ({ page }) => {
+    onTheWay.splice(0).forEach((arrive) => arrive());
+    await page.unrouteAll({ behavior: 'wait' });
+  }];
   const buildAgent = (inPlace, name, text) => [goto(inPlace('/flows?new=agent')), ...newAgentSteps({ name, instructions: text })];
   return [
     { id: 'anna-turns-on-sign-in', who: 'anna', title: 'Anna turns on sign-in for several people in Settings', steps: [
@@ -172,23 +185,24 @@ export function teamStages(people) {
       ['ben', ({ page, baseUrl, log }) => pressWhatIsOffered({ page, baseUrl, inWorkspace: inTeam, log })],
     ] },
     { id: 'ben-becomes-a-viewer-while-writing', title: 'Anna makes Ben a viewer while he writes: he reads that he may look, and his text is saved once he is a member again', turns: [
-      ['ben', openAgent], ['anna', [...openTeam, ...makeBen('Viewer')]],
-      ['ben', [instructions(WHILE_VIEWER), see(LOOK_ONLY), see(WHILE_VIEWER)]],
+      ...writesOnASlowLine(WHILE_VIEWER), ['anna', [...openTeam, ...makeBen('Viewer')]], lineIsFast,
+      ['ben', [see(LOOK_ONLY), see(WHILE_VIEWER)]],
       ['anna', makeBen('Member')],
       ['ben', [{ do: 'expect-no-text', text: LOOK_ONLY }, ...isSaved(WHILE_VIEWER)]],
     ] },
     { id: 'ben-is-removed-while-writing', title: 'Anna takes Ben out of the team while he writes: he can copy his text, and it is saved once he is back', turns: [
-      ['ben', openAgent], ['anna', [...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection })]],
+      ...writesOnASlowLine(WHILE_REMOVED),
+      ['anna', [...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection })]], lineIsFast,
       ['ben', [
-        instructions(WHILE_REMOVED), waitFor('heading', `You can no longer open ${workspace}.`),
+        waitFor('heading', `You can no longer open ${workspace}.`),
         click('button', 'Copy my text'), see('Copied'), waitFor('button', 'To my workspace'),
       ]],
       ['anna', addBen],
       ['ben', [{ do: 'expect-no-text', text: 'You can no longer open' }, ...isSaved(WHILE_REMOVED)]],
     ] },
     { id: 'ben-is-turned-off-while-writing', title: 'Anna turns Ben off while he writes: he signs in again on the same page, and his text is saved', turns: [
-      ['ben', openAgent], ['anna', [turnBen('Turn off'), see(`Turned off ${ben.display}.`)]],
-      ['ben', [instructions(WHILE_OFF), waitFor('heading', 'Your sign-in has ended.')]],
+      ...writesOnASlowLine(WHILE_OFF), ['anna', [turnBen('Turn off'), see(`Turned off ${ben.display}.`)]], lineIsFast,
+      ['ben', [waitFor('heading', 'Your sign-in has ended.')]],
       ['anna', [turnBen('Turn on'), see(`Turned on ${ben.display}.`)]],
       ['ben', [
         fill('Name', ben.name), fill('Password', ben.password), click('button', 'Sign in', { exact: true }),
