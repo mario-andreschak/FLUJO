@@ -182,6 +182,7 @@ export const STAGES = [
       await visible(teamView(page).getByRole('button', { name: 'Changes', exact: true })).click({ timeout: WAIT });
       await seeText(teamView(page), new RegExp(`^new tests · by ${TEAM.lead} · .*${NEW_TEST_REASON}$`));
       await seeText(teamView(page), /^Tests: .*page-check.* part-2\.md$/);
+      await teamView(page).getByText(/^Tests: .*page-check/).scrollIntoViewIfNeeded();
       await save(page, 'shot', path.join(notes.evidence, 'team-other-test-changes.png'), log);
       await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
       await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
