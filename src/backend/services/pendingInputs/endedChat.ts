@@ -70,6 +70,7 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
       .catch((error) => log.warn('A chat could not go on after its end', { conversationId: chat, error }))
       .finally(overIfNothingBegan);
   } catch (error) {
+    state.answerToEnd = undefined;
     overIfNothingBegan();
     throw error;
   }
@@ -79,7 +80,13 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
 /** The person has seen why the chat ended and leaves it at that, as with Stop. */
 async function putAway(chat: string, state: SharedState, answerId: string): Promise<AnswerOutcome> {
   state.answerToEnd = answerId;
-  return await stopConversationRun(chat, state, `put-away-${chat}`) === 'stopped'
+  let isAway = false;
+  try {
+    isAway = await stopConversationRun(chat, state, `put-away-${chat}`) === 'stopped';
+  } finally {
+    if (!isAway) state.answerToEnd = undefined;
+  }
+  return isAway
     ? { outcome: 'answered', conversationId: chat }
     : { outcome: 'refused', status: 409, error: 'FLUJO could not save this right now. Try again in a moment.' };
 }

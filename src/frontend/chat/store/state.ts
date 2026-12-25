@@ -94,7 +94,7 @@ export interface SaidInChats {
   more: boolean;
   /** The server still reads older chats, so there may be more soon. */
   isReading: boolean;
-  /** The server does not look for this: only the titles were searched. */
+  /** The server does not look for this, or not yet: only the titles were searched. */
   isRefused: boolean;
 }
 

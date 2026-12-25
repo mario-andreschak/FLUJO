@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
+import { panelRoute } from '@/frontend/components/AvatarWorld/AvatarPanelBridge';
 import QuickActionsMenu from '@/frontend/components/AvatarWorld/QuickActionsMenu';
 import { mcpService } from '@/frontend/services/mcp';
 import { subscribeLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
@@ -73,7 +74,8 @@ describe('Navigation quick actions (#396)', () => {
     openQuickActions();
     fireEvent.click(screen.getByTestId('quick-action-new-chat'));
 
-    expect(onNavigate).toHaveBeenCalledWith('/');
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(panelRoute(onNavigate.mock.lastCall[0], window.location.origin, 'mine')).toMatch(/^\/\?/);
   });
 
   it('lists only favorited, app-enabled servers that actually publish apps', async () => {

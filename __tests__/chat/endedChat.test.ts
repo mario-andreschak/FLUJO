@@ -1,4 +1,5 @@
 /** Work that ended before it was done: the chat says why, and goes on where it stopped when the person wants that. */
+import fs from 'node:fs/promises';
 import { matterOfEnd, type SendMessage } from '@/shared/types/chatPage';
 import { summarizeConversation } from '@/backend/execution/flow/summarizeConversation';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -177,6 +178,23 @@ it('leaves it at that when the person puts the error away, and still goes on lat
   await answer('retry');
   await has('completed');
   await waitUntil(async () => (await talk()).length === 2, { waitingFor: 'the answer' });
+});
+
+it('is not put away before that is saved, also when the same answer comes again', async () => {
+  await failsWith('No money.');
+  const rename = fs.rename.bind(fs);
+  const full = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (String(to).includes(chat)) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+  const outcomeOf = (asked: Promise<unknown>) => asked.then(() => 'answered', () => 'not saved');
+  const putAway = () => flujo.api().answerMatter(matterOfEnd(chat), { action: 'put-away', id: 'the-same' });
+  const [first, again] = [await outcomeOf(putAway()), await outcomeOf(putAway())];
+  full.mockRestore();
+  expect([first, again]).toEqual(['not saved', 'not saved']);
+  await putAway();
+  await flujo.rest();
+  expect(await askedSomewhere()).toEqual([]);
 });
 
 it('goes on after Stop, and so does what waits behind it', async () => {

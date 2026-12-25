@@ -9,7 +9,7 @@ import { createChats } from './chats';
 import { contentOf } from './chatWords';
 import { createConnection } from './connection';
 import { createCore } from './core';
-import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
+import { deviceOfThisPage, type DeviceStorage } from './deviceStorage';
 import { createDrafts, type DraftChange } from './drafts';
 import { createLanes } from './lanes';
 import { createChatList } from './list';
@@ -43,7 +43,7 @@ const KEEPS_WATCH = 'flujo-keeps-watch-over-chats';
  */
 export function createChatStore(
   api: ChatPageApi = createChatPageApi(),
-  device: DeviceStorage = createDeviceStorage(),
+  device: DeviceStorage = deviceOfThisPage(),
 ) {
   const core = createCore();
   const asking = createAsking();
