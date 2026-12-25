@@ -3,6 +3,7 @@
 import React from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaPresentationRecordLink } from '@/shared/types/enduringAgent';
@@ -16,7 +17,7 @@ export default function RecordLinks({ links = [] }: { links?: readonly PersonaPr
       size="small"
       href={withWorkspaceUrl(link.kind === 'conversation'
         ? magicLinkPath({ kind: 'conversation', id: link.id })
-        : `/meetings?meeting=${encodeURIComponent(link.id)}`)}
+        : chatAddress(link.id))}
     >
       {t(link.kind === 'conversation' ? 'agentPage.openChat' : 'agentPage.openMeeting')}
     </QuietButton>

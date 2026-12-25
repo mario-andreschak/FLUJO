@@ -271,7 +271,6 @@ export default defineConfig([
     files: [
       'src/frontend/components/AvatarWorld/**/*.tsx',
       'src/frontend/components/HarnessLab/**/*.tsx',
-      'src/frontend/components/Meetings/**/*.tsx',
       'src/frontend/components/Tour/**/*.tsx',
       'src/frontend/components/Settings/**/*.tsx',
       'src/frontend/components/Help/**/*.tsx',
