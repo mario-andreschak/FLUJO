@@ -262,6 +262,42 @@ describe('a team\'s tests on the real board (#1965)', () => {
       expect(await mail('ana')).not.toContain('its test "unit"');
     }, 60_000);
 
+    it('that the person did not allow are not asked about again when the lead adds another test', async () => {
+      requireApproval = true;
+      await handIn('process.exit(0)');
+      gates.look();
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question about the first test' });
+      resolvePendingApproval('chat-1', asked()[0].id, { approved: false });
+      await hears('boss', 'did not allow');
+      const [test] = (await task()).gates!;
+      await change({ gates: [test, { ...test, id: 'second', args: ['test.mjs', 'second'] }] });
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question about the added test' });
+      expect(asked()[0].function.arguments).toContain('node test.mjs second');
+      resolvePendingApproval('chat-1', asked()[0].id, { approved: true });
+      await waitUntil(async () => (await task()).verifications?.length === 1, { waitingFor: 'the added test to pass' });
+      gates.look();
+      await waitUntil(async () => gates.stateOf(await task()) === 'declined', { waitingFor: 'the first test to stay declined' });
+      expect(asked()).toEqual([]);
+    }, 60_000);
+
+    it('start again when the first text comes back while they run', async () => {
+      const started = path.join(folder, 'started');
+      await handIn(`
+        import { existsSync, writeFileSync } from 'node:fs';
+        if (existsSync(${JSON.stringify(started)})) process.exit(0);
+        writeFileSync(${JSON.stringify(started)}, String(process.pid));
+        setInterval(() => {}, 1000);
+      `, { timeoutMs: 600_000 });
+      gates.look();
+      await waitUntil(() => existsSync(started) && readFileSync(started, 'utf8') !== '', { waitingFor: 'the test to start' });
+      await change(newText);
+      await waitUntil(() => !alive(Number(readFileSync(started, 'utf8'))), { waitingFor: 'the outdated test to end' });
+      await change({ problem: 'Write it', acceptance: 'It works' });
+      await statusBecomes('accepted');
+      expect((await task()).candidate!.id).toBe('part-1-v1');
+      expect(await mail('boss')).not.toContain('without a result');
+    }, 60_000);
+
     it('go on with the first hand-in and its review when the first text comes back', async () => {
       await handIn('process.exit(0)');
       await change(newText);

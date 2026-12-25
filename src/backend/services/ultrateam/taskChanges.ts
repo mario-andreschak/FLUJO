@@ -41,6 +41,9 @@ function words(value: unknown, what: string): string | undefined {
   return value;
 }
 
+/** Blank space around a text makes no new one, which would end the work on it. */
+const unlessSame = (text: string | undefined, now: string) => (text?.trim() === now.trim() ? now : text);
+
 async function keepChangeMaker(teamId: string, { taskId, revision }: BoardTask, by: 'person' | 'chat'): Promise<void> {
   if (!revision) return;
   const machineId = by === 'person' ? linkedMachineAtWork() : undefined;
@@ -55,8 +58,8 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
   const record = await liveRecord(teamId);
   const taskId = words(input.taskId, 'taskId is the task on the team\'s board')?.trim();
   if (!taskId) throw new UltrateamActionError('taskId is the task on the team\'s board.');
-  const problem = words(input.text, 'text is what should be done');
-  let acceptance = words(input.acceptance, 'acceptance is what counts as done');
+  const text = words(input.text, 'text is what should be done');
+  const doneWhen = words(input.acceptance, 'acceptance is what counts as done');
   if (input.takenBack !== undefined && typeof input.takenBack !== 'boolean') throw new UltrateamActionError('takenBack is true or false.');
   const assignee = input.name === undefined || input.name === null ? input.name : memberWhoTakesWork(record, input.name).name;
   if (taskId === ULTRATEAM_GOAL_TASK && (assignee !== undefined || input.takenBack !== undefined)) {
@@ -70,6 +73,8 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
     if (taskId === ULTRATEAM_GOAL_TASK && now.status === 'accepted') {
       throw new UltrateamActionError('The whole job is done and accepted, and the answer is on its way to the chat. Start a new team for something different.', 409);
     }
+    const problem = unlessSame(text, now.problem);
+    let acceptance = unlessSame(doneWhen, now.acceptance);
     if (problem && !acceptance && repeatsText(now)) acceptance = now.acceptance === now.problem ? problem : goalAcceptance(problem);
     let changed: BoardTask;
     try {
@@ -92,7 +97,7 @@ export async function addTaskChanges(view: UltrateamView, record: UltrateamRecor
     const { problem, acceptance, gates } = changes[index];
     const by: UltrateamChangeMaker | undefined = change.by && change.by !== 'root' ? { kind: 'member', name: change.by } : record.taskChangeMakers?.[changeKey(taskId, change.revision)];
     return {
-      at: change.at, what: change.what, ...(by ? { by } : {}), ...(change.reason ? { reason: change.reason } : {}),
+      at: change.at, what: change.what.map((what) => (what === 'tests' && change.gates.length === 0 ? 'no_tests' : what)), ...(by ? { by } : {}), ...(change.reason ? { reason: change.reason } : {}),
       ...(change.what.includes('assignee') && change.assignee ? { assignee: change.assignee } : {}),
       ...(change.what.includes('text') ? { before: { problem, acceptance } } : {}),
       ...(change.what.includes('tests') ? { testsBefore: gates.map(commandLine) } : {}),

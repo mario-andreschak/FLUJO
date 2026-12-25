@@ -88,7 +88,7 @@ waits for the reviewer when its task gets another owner is still reviewed.
 
 A task that is done stays as it is: a new text for it becomes a new task. Of the whole job
 you can change the text, which is also the team's goal, until the reviewer has accepted it.
-The details of a changed task show **Changes**: what was changed and when, whether you, the
+The details of a task show its text and its tests as they are now, and of a changed task also **Changes**: what was changed and when, whether you, the
 AI in the chat, another machine or a member of the team did it, and the earlier text or
 tests.
 

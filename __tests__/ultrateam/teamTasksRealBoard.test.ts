@@ -140,12 +140,24 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
       expect(await shown()).toMatchObject({ column: 'done' });
     });
 
-    it('show the tests they had before the lead changed them', async () => {
+    it('go on when a new text differs only in the blank space around it', async () => {
+      await change({ text: 'Fix it on phones,\n', acceptance: 'It works.' });
+      await team.member('ana').call('factory_inbox', {});
+      await handIn('ana', 'fix-1');
+      await change({ text: 'Fix it on phones,', acceptance: ' It works.\n' }, 'chat');
+      const { column, problem, changes } = await shown();
+      expect({ column, problem, changes: changes!.length }).toEqual({ column: 'review', problem: 'Fix it on phones,\n', changes: 1 });
+    });
+
+    it('show the tests they have now, and the ones they had before the lead changed them', async () => {
       const tests = { id: 'unit', command: '$node', args: ['--test', 'a.test.mjs'], adapter: 'exit-code', scope: 'development' };
       await team.member('boss').call('factory_change_task', { taskId: 'fix-it', gates: [tests] });
+      expect((await shown()).testCommands).toEqual(['node --test a.test.mjs']);
       await team.member('boss').call('factory_change_task', { taskId: 'fix-it', gates: [], reason: 'Nothing to run.' });
-      expect((await shown()).changes).toMatchObject([
-        { what: ['tests'], testsBefore: ['node --test a.test.mjs'], reason: 'Nothing to run.', by: { kind: 'member', name: 'boss' } }, { what: ['tests'], testsBefore: [] },
+      const none = await shown();
+      expect(none.testCommands).toBeUndefined();
+      expect(none.changes).toMatchObject([
+        { what: ['no_tests'], testsBefore: ['node --test a.test.mjs'], reason: 'Nothing to run.', by: { kind: 'member', name: 'boss' } }, { what: ['tests'], testsBefore: [] },
       ]);
     });
 

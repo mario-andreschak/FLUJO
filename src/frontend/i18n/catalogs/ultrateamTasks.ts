@@ -44,6 +44,7 @@ export const ultrateamTaskMessageRows = {
   'ultrateam.task.changes': ['Changes', 'Cambios', 'Änderungen', 'Modifications', 'Modifiche', 'Alterações', '更改'],
   'ultrateam.task.changed.text': ['new text', 'texto nuevo', 'neuer Text', 'nouveau texte', 'testo nuovo', 'texto novo', '新内容'],
   'ultrateam.task.changed.tests': ['new tests', 'pruebas nuevas', 'neue Tests', 'nouveaux tests', 'nuovi test', 'novos testes', '新测试'],
+  'ultrateam.task.changed.no_tests': ['no tests any more', 'ya no tiene pruebas', 'keine Tests mehr', 'plus aucun test', 'non ha più test', 'não tem mais testes', '不再有测试'],
   'ultrateam.task.changed.countsAgain': [
     'what was handed in for it counts again',
     'lo que se entregó para él vuelve a contar',
@@ -53,6 +54,7 @@ export const ultrateamTaskMessageRows = {
     'o que foi entregue para ele volta a contar',
     '为它提交的内容重新算数',
   ],
+  'ultrateam.task.tests': ['Tests', 'Pruebas', 'Tests', 'Tests', 'Test', 'Testes', '测试'],
   'ultrateam.task.testsBefore': ['Tests: {tests}', 'Pruebas: {tests}', 'Tests: {tests}', 'Tests : {tests}', 'Test: {tests}', 'Testes: {tests}', '测试：{tests}'],
   'ultrateam.task.noTests': ['none', 'ninguna', 'keine', 'aucun', 'nessuno', 'nenhum', '无'],
   'ultrateam.task.changed.assignee': ['given to {name}', 'dada a {name}', 'an {name} gegeben', 'confiée à {name}', 'affidato a {name}', 'dada a {name}', '交给 {name}'],

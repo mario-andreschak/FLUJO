@@ -861,7 +861,8 @@ describe('the Ultrateam runner (#1706)', () => {
     it('without a time limit hold up only their own task', async () => {
       await start('team-t17');
       board.verify = (raw) => ((raw as Run).candidateId === 'part-2-v1' ? finishes(raw as Run) : { runId: (raw as Run).runId, status: 'running' });
-      board.tasks = [inVerification('part-1', [{ ...gate(), timeoutMs: undefined as never }]), inVerification('part-2')];
+      const { timeoutMs: _none, ...withoutLimit } = gate();
+      board.tasks = [inVerification('part-1', [withoutLimit as ReturnType<typeof gate>]), inVerification('part-2')];
       accepted();
       await until(() => board.tasks[1].status === 'accepted', 1_000);
       await settled(200);

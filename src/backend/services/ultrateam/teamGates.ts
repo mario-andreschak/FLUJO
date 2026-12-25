@@ -46,8 +46,6 @@ export interface GatedTask {
   assignee: string | null;
   status: string;
   gates?: Gate[];
-  /** Set once its tests are other ones than it was given out with. */
-  testsRevision?: number;
   candidate?: { id: string; source?: { kind?: string } } | null;
   verifications?: GateResult[];
 }
@@ -65,10 +63,9 @@ function countsFor(task: GatedTask, candidateId: string, gate: Gate): boolean {
   return task.candidate?.id === candidateId && task.status !== 'cancelled' && Boolean(task.gates?.some((now) => contentDigest(now) === contentDigest(gate)));
 }
 
-/** The stable start of the names of a gate's runs on the task's hand-in. A changed test may keep its id, but not the runs and answers of the one before. */
+/** The stable start of the names of a gate's runs on the task's hand-in. A changed test may keep its id, but not the runs and answers of the one before; an unchanged one keeps them, whatever happens to the others. */
 function runNames(task: GatedTask, gate: Gate): string {
-  const names = [task.candidate!.id, gate.id, ...(task.testsRevision ? [contentDigest(gate)] : [])];
-  return `tests-${createHash('sha256').update(JSON.stringify(names)).digest('hex').slice(0, 24)}`;
+  return `tests-${createHash('sha256').update(JSON.stringify([task.candidate!.id, contentDigest(gate)])).digest('hex').slice(0, 24)}`;
 }
 
 /**
@@ -152,7 +149,7 @@ export class TeamGates {
   /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. Kept in the team's record. */
   private answers: NonNullable<UltrateamRecord['testAnswers']> | undefined;
   private asksAgain = false;
-  private readonly lost = new Map<string, { times: number; notBefore: number; needsPerson: boolean }>();
+  private readonly lost = new Map<string, { times: number; notBefore: number; needsHelp: boolean }>();
 
   constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
     this.root = team.member('root', { allowedScopes: ['development', 'publication', 'release', 'live'] });
@@ -191,7 +188,7 @@ export class TeamGates {
   /** Whether a test runs, or starts again by itself without anybody's help. */
   isAtWork(now = Date.now()): boolean {
     return [...this.busy.values()].some(({ state }) => state === 'running')
-      || [...this.lost.values()].some(({ notBefore, needsPerson }) => !needsPerson && notBefore > now);
+      || [...this.lost.values()].some(({ notBefore, needsHelp }) => !needsHelp && notBefore > now);
   }
 
   private async startDue(): Promise<void> {
@@ -297,12 +294,12 @@ export class TeamGates {
     await this.tryLater(due, times, false, `The test "${gate.id}" of ${task.taskId} ended ${times} times without a result${problem ? `: ${problem}` : '. The program that runs it stopped before it was done.'} FLUJO keeps starting it again by itself, and ${task.taskId} waits for it. You need not do anything; tell the person (recipient root) if the team cannot go on without it.`);
   }
 
-  /** The test waits for its next try, longer each time. The lead hears of it once: at once when a person has to help. */
-  private async tryLater({ task, key }: DueGate, times: number, needsPerson: boolean, text: string): Promise<void> {
+  /** The test waits for its next try, longer each time. The lead hears of it once: at once when the test cannot go on without help. */
+  private async tryLater({ task, key }: DueGate, times: number, needsHelp: boolean, text: string): Promise<void> {
     const team = await this.working();
     if (!team) return;
-    const tellAt = needsPerson ? 1 : LOST_RUNS_BEFORE_NOTE;
-    this.lost.set(key, { times, needsPerson, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
+    const tellAt = needsHelp ? 1 : LOST_RUNS_BEFORE_NOTE;
+    this.lost.set(key, { times, needsHelp, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
     if (times === tellAt) await this.tell(team.lead, task.taskId, text, `${key}-waits`);
   }
 
@@ -384,7 +381,7 @@ export class TeamGates {
     if (recipient) await this.tell(recipient, task.taskId, [
       `The reviewer accepted ${task.taskId}, but its test "${gate.id}" ${result.outcome === 'timed_out' ? 'took too long and was stopped' : 'failed'}: ${commandLine(gate)}. ${result.reason ?? ''}`.trim(),
       ...(shown ? [`Its output:\n${shown}`, `The whole output: factory_artifact {action:"read", ref:"${result.diagnosticsRef}"} (base64).`] : []),
-      'Fix it and hand in again. The test sees only the files you hand in.',
+      'Fix it and hand in again. The test sees only the files you hand in. When the test itself is wrong or cannot start on this computer, tell the lead, who can give the task another one.',
     ].join('\n\n'));
   }
 
