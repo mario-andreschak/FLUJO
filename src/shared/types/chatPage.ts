@@ -10,6 +10,7 @@ import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
+import type { MeetingPlan } from './meeting';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
@@ -254,7 +255,7 @@ export interface ChatMarks {
 
 export interface ChatSetup {
   answerer: {
-    kind: 'ai' | 'agent' | 'memory' | 'choice';
+    kind: 'ai' | 'agent' | 'memory' | 'choice' | 'meeting';
     id: string;
     name: string;
     /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
@@ -279,6 +280,8 @@ export interface ChatSetup {
     /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
   };
+  /** Several take part in this chat: who they are, and how they talk. */
+  meeting?: MeetingPlan;
   newerVersion?: boolean;
   /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
   missing?: {
@@ -364,9 +367,11 @@ export interface SendMessage {
   setup?: ChatSetup;
   skills?: string[];
   appContexts?: McpAppModelContextMap;
+  /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
+  to?: { id: string; name: string };
 }
 
-export interface OutboxEntry {
+export interface OutboxEntry extends Pick<SendMessage, 'to'> {
   clientId: string;
   text: string;
   files?: FileReference[];

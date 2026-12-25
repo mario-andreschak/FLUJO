@@ -89,6 +89,7 @@ function isActivePersonaParticipant(
 ): participant is MeetingParticipant & { personaId: string } {
   return typeof participant.personaId === 'string'
     && participant.status !== 'left'
+    && participant.status !== 'error'
     && !participant.personaRetired
     && !participant.personaArchived;
 }

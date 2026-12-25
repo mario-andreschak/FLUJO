@@ -66,6 +66,10 @@ export async function resolveParticipantModel(participant: CreateMeetingParticip
   return modelSeat(model);
 }
 
+/** The chat under which the chats of those who take part stand. */
+export const chatAbove = ({ id, mode, origin }: Pick<MeetingRecord, 'id' | 'mode' | 'origin'>): string =>
+  mode === 'consult' && origin ? origin.conversationId : id;
+
 /** The meeting as the API shows it, with the name each linked machine and outside agent has here now. */
 export async function meetingForApi(meeting: MeetingRecord): Promise<MeetingRecord> {
   const visible = sanitizeMeetingForApi(meeting);

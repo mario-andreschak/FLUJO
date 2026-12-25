@@ -26,7 +26,7 @@ import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
-import { conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
 /** Which chats somebody may see, and which chat is the helper of which. */
@@ -62,7 +62,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     lastUserMessageAt: live?.lastUserMessageAt ?? summary.lastUserMessageAt ?? null,
     source: live?.source ?? summary.source ?? null,
     plannedExecutionId: live?.plannedExecutionId ?? summary.plannedExecutionId ?? null,
-    parentConversationId: live?.parentConversationId ?? summary.parentConversationId ?? null,
+    parentConversationId: (live && chatAboveOf(live)) ?? summary.parentConversationId ?? null,
     rootConversationId: live?.rootConversationId ?? summary.rootConversationId ?? null,
     sessionKey: live?.subflowLane?.sessionKey ?? summary.sessionKey,
     sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,

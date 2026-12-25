@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_MEETING_POLICY,
   MEETING_SCHEMA_VERSION,
+  MIN_MEETING_PARTICIPANTS,
 } from '@/shared/types/meeting';
 import {
   assertSafeCollectionId,
@@ -46,7 +47,6 @@ const meetingRecords = new HeldCollection<MeetingRecord>(MEETINGS_COLLECTION, 'm
 async function storeErasure(meeting: MeetingRecord): Promise<void> {
   if (!await meetingRecords.save(meeting.id, meeting)) throw new Error(`Meeting ${meeting.id} could not be stored yet`);
 }
-export const MIN_MEETING_PARTICIPANTS = 2;
 
 function requireNonEmpty(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -77,7 +77,7 @@ export function normalizeMeetingPolicy(input: Partial<MeetingPolicy> = {}): Meet
   if (policy.roundMode !== 'barrier') throw new Error('Unsupported meeting round mode');
   if (policy.entryMode !== 'start-each-round') throw new Error('Unsupported meeting entry mode');
   policy.maxRounds = requirePositiveInteger(policy.maxRounds, 'maxRounds');
-  policy.concurrencyLimit = requirePositiveInteger(policy.concurrencyLimit, 'concurrencyLimit');
+  if (policy.concurrencyLimit !== undefined) policy.concurrencyLimit = requirePositiveInteger(policy.concurrencyLimit, 'concurrencyLimit');
   if (!['collect-all', 'fail-fast'].includes(policy.errorStrategy)) {
     throw new Error('Unsupported meeting error strategy');
   }
@@ -283,6 +283,8 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
     title,
     openingPrompt,
     ...(input.openingMedia?.length ? { openingMedia: input.openingMedia.map((part) => ({ ...part })) } : {}),
+    ...(input.openingFiles?.length ? { openingFiles: input.openingFiles } : {}),
+    ...(input.openingMessageId ? { openingMessageId: input.openingMessageId } : {}),
     ...(mode ? { mode } : {}),
     ...(origin ? { origin } : {}),
     ...(teamIds?.length ? { teamIds } : {}),

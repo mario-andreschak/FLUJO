@@ -104,6 +104,10 @@ export function conversationSidebarTitle(
   return executionName ? buildConversationTitle(executionName) : 'Automation run';
 }
 
+/** The chat this one stands under: the one that asked for it, or the meeting it takes part in. */
+export const chatAboveOf = ({ parentConversationId, meetingParticipant }: Pick<SharedState, 'parentConversationId' | 'meetingParticipant'>): string | undefined =>
+  parentConversationId ?? meetingParticipant?.belongsTo ?? meetingParticipant?.meetingId;
+
 export function summarizeConversation(state: SharedState, fallbackId: string): ConversationSummary {
   const agentName = state.flowSnapshot?.name ?? state.statisticsFlowName;
   const machine = machineOf(state);
@@ -116,7 +120,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     updatedAt: state.updatedAt || 0,
     ...(state.lastUserMessageAt !== undefined ? { lastUserMessageAt: state.lastUserMessageAt } : {}),
     ...(state.plannedExecutionId !== undefined ? { plannedExecutionId: state.plannedExecutionId } : {}),
-    ...(state.parentConversationId !== undefined ? { parentConversationId: state.parentConversationId } : {}),
+    ...(chatAboveOf(state) !== undefined ? { parentConversationId: chatAboveOf(state) } : {}),
     ...(state.rootConversationId !== undefined ? { rootConversationId: state.rootConversationId } : {}),
     ...(state.subflowLane?.sessionKey ? { sessionKey: state.subflowLane.sessionKey } : {}),
     ...(state.subflowLane?.sessionIdentity ? { sessionIdentity: state.subflowLane.sessionIdentity } : {}),
@@ -140,6 +144,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       ? { behaviorRevisionId: state.personaAttribution.behaviorRevisionId }
       : {}),
     ...savedWaitOf(state),
+    ...(state.meetingRoom ? { meetingHeardUpTo: state.meetingRoom.heardUpTo } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
     ...(state.status === 'error' && !isStoppedConversation(state) ? (() => {

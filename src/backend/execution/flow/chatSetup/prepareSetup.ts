@@ -166,6 +166,7 @@ export async function prepareSetup(
   options: PrepareOptions = {},
 ): Promise<SetupFields> {
   const { answerer, level } = wanted;
+  if (answerer.kind === 'meeting') throw new ChatSetupError('Begin a new chat to let several talk with each other.', 400);
   const fields = !answerer.id ? withNobody(wanted)
     : answerer.kind === 'memory' ? await withMemory(chat, wanted)
     : answerer.kind === 'agent' ? await withAgent(chat, wanted, options)

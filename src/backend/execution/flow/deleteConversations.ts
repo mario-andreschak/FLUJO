@@ -107,7 +107,10 @@ async function deleteNow(
   const deletedAt = Date.now();
   const remove = async (id: string) => {
     try {
-      if (personaChats === 'with-owner-rules' || !personaFamily.has(id)) await endPersonaWork(id);
+      if (personaChats === 'with-owner-rules' || !personaFamily.has(id)) {
+        if (personaFamily.has(id) && getConversationStates().get(id)?.meetingRoom) await stopForDeletion(id);
+        await endPersonaWork(id);
+      }
       await withConversationExecutionLock(id, async () => {
         const live = getConversationStates().get(id);
         const summary = chats.get(id);

@@ -13,6 +13,7 @@ import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { optionsOf } from './options';
+import { setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
 type Answerer = ChatSetup['answerer'];
@@ -159,6 +160,7 @@ export const levelOf = ({ requireApproval, chosen }: Pick<SharedState, 'requireA
 
 /** Who and what gives the next answer of a chat. */
 export async function setupOfChat(conversationId: string, chat: SavedChat): Promise<ChatSetup> {
+  if (chat.meetingRoom) return setupOfRoom(conversationId, chat);
   const next = asNextAnswerFinds(chat);
   const models = await modelService.loadModels();
   const [{ answerer, gone, instructions, apps, options }, folder] = await Promise.all([

@@ -564,7 +564,7 @@ describe('MeetingEngine Persona integration', () => {
     }));
   });
 
-  it('fails closed after recovery when the Persona binding changed from the durable pin', async () => {
+  it('goes on with an agent with memory as it is now when its version changed since the last round', async () => {
     const meeting = await createMixedMeeting();
     const roundId = `${meeting.id}-round-1`;
     const participantTurnIds = {
@@ -609,14 +609,26 @@ describe('MeetingEngine Persona integration', () => {
       flowSnapshot: flow('flow_rebound_snapshot'),
     });
 
-    await expect(meetingEngine.start(meeting.id)).rejects.toThrow(
-      /pinned to Behavior revision revision_pinned.*now points to revision_rebound/i,
-    );
-    expect(reserveMock).not.toHaveBeenCalled();
-    expect(runFlowMock).not.toHaveBeenCalled();
+    reserveMock.mockImplementation(async (reserved: { id: string }) => {
+      const reservation = personaReservation(reserved.id, 'living');
+      return [{ ...reservation, revision: { ...reservation.revision, id: 'revision_rebound' } }];
+    });
+
+    await meetingEngine.runToCompletion(meeting.id);
+    expect(runFlowMock).toHaveBeenCalled();
     expect((await getMeeting(meeting.id))?.participants.find(
       (participant) => participant.id === 'living',
-    )).toMatchObject({ behaviorRevisionId: 'revision_pinned' });
+    )).toMatchObject({ behaviorRevisionId: 'revision_rebound' });
+  });
+
+  it('goes on without an agent with memory that is gone, and says so', async () => {
+    const meeting = await createMixedMeeting();
+    getPersonaMock.mockResolvedValue(null);
+
+    await expect(meetingEngine.runToCompletion(meeting.id)).resolves.toMatchObject({ status: 'completed' });
+    expect(runFlowMock.mock.calls.map(([input]) => (input as FlowRunInput).meetingParticipant?.participantId)).toEqual(['legacy']);
+    expect((await readMeetingEvents(meeting.id)).find((event) => event.type === 'participant:error'))
+      .toMatchObject({ participantId: 'living', errorCode: 'gone' });
   });
 
   it('durably backfills a missing pin on a legacy Persona meeting before reservation', async () => {

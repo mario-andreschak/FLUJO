@@ -11,6 +11,7 @@ import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import { deleteCopiedChat, loadCopiedChat } from '@/backend/services/meetings/store';
+import { chatAbove } from './participantTargets';
 import { modelService } from '@/backend/services/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import type { FleetRunInfo, FleetRunNotice } from '@/shared/fleetModels';
@@ -296,6 +297,7 @@ export async function runModelParticipantTurn(params: {
       role: participant.role,
       ...(meeting.policy.controlsMode ? { controlsMode: meeting.policy.controlsMode } : {}),
       ...(meeting.policy.ultracode ? { ultracode: meeting.policy.ultracode } : {}),
+      belongsTo: chatAbove(meeting),
     },
     meetingTurn: { turnId, roundId: round.id, actions: [] },
   });

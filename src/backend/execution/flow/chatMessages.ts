@@ -33,6 +33,11 @@ function isFile(value: unknown): value is FileReference {
     && (file.size === undefined || Number.isFinite(file.size)) && (file.mimeType === undefined || isText(file.mimeType));
 }
 
+function isMember(value: unknown): value is NonNullable<SendMessage['to']> {
+  const member = value as SendMessage['to'] | null;
+  return typeof member === 'object' && member !== null && isText(member.id) && isText(member.name);
+}
+
 export function isMessageId(value: unknown): value is string {
   return isText(value) && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 }
@@ -40,11 +45,12 @@ export function isMessageId(value: unknown): value is string {
 /** Reads a message a person sent. What does not fit is refused before anything is saved. */
 export function sentMessageOf(value: unknown): SendMessage {
   const message = (value ?? {}) as SendMessage;
-  const { clientId, text, files, when, setup, skills, appContexts } = message;
+  const { clientId, text, files, when, setup, skills, appContexts, to } = message;
   const chosen = setup && requestedSetup(setup);
   if (!isMessageId(clientId) || !isText(text) || !isWhen(when)
     || (files !== undefined && !(Array.isArray(files) && files.every(isFile)))
     || (setup !== undefined && !chosen)
+    || (to !== undefined && !isMember(to))
     || (skills !== undefined && !(Array.isArray(skills) && skills.every(isText)))) {
     throw new ChatRequestError(400, 'This message is not complete.');
   }
@@ -57,6 +63,7 @@ export function sentMessageOf(value: unknown): SendMessage {
     ...(chosen ? { setup: chosen } : {}),
     ...(skills?.length ? { skills } : {}),
     ...(contexts.contexts ? { appContexts: contexts.contexts } : {}),
+    ...(to ? { to: { id: to.id, name: to.name } } : {}),
   };
 }
 
@@ -83,7 +90,7 @@ function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEnt
 
 /** What waits is looked at before the talk: a message on its way into the talk is then found in one of the two. */
 async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<WaitingMessage, 'sentBy' | 'from'>): Promise<SendAnswer> {
-  const { clientId, text, files, when, skills, appContexts } = sent;
+  const { clientId, text, files, when, skills, appContexts, to } = sent;
   const outbox = await openOutbox(chat);
   const known = outbox.messages.find(message => message.clientId === clientId);
   const existing = await livingChat(chat);
@@ -94,7 +101,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const linkedMachine = linkedMachineMark();
   const message: WaitingMessage = {
     clientId, text, when, state: 'waiting', acceptedAt: Date.now(),
-    ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}),
+    ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(to ? { to } : {}),
     ...(sentBy ? { sentBy } : {}), ...(linkedMachine ? { linkedMachine } : {}), ...(from ? { from } : {}),
   };
   if (outbox.takenBack.includes(clientId)) return { at: positionsOf(chat), entry: entryOf({ ...message, files }) };

@@ -49,8 +49,8 @@ export function forgetOutbox(chat: string): void {
   outboxes.delete(keyOf(chat));
 }
 
-export function entryOf({ clientId, text, files, when, state, acceptedAt }: WaitingMessage): OutboxEntry {
-  return { clientId, text, ...(files ? { files } : {}), when, state, acceptedAt };
+export function entryOf({ clientId, text, files, when, state, acceptedAt, to }: WaitingMessage): OutboxEntry {
+  return { clientId, text, ...(files ? { files } : {}), when, state, acceptedAt, ...(to ? { to } : {}) };
 }
 
 /** What the person wrote and still waits. What an agent wrote is news in the talk, once it stands there. */
