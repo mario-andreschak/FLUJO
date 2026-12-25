@@ -40,8 +40,8 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', teams = false, timezone, readFlows, withMemory = [] }: {
-  address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; teams?: boolean; timezone?: string;
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [] }: {
+  address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; timezone?: string;
   /** For a window that knows no agents yet. */
   readFlows?: () => Promise<Flow[]>;
   withMemory?: Persona[];
@@ -72,7 +72,7 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   if (readFlows) jest.spyOn(flowService, 'readFlows').mockImplementation(readFlows);
   jest.spyOn(personasService, 'list').mockResolvedValue(withMemory);
   jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ configured: teams, tickets: [] }) }) as Response) as typeof fetch;
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ tickets: [] }) }) as Response) as typeof fetch;
   window.localStorage.setItem('flujo.locale', locale);
   if (before) {
     window.history.replaceState(null, '', before);

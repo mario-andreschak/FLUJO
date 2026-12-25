@@ -27,7 +27,7 @@ async function bodyOf(request: Request): Promise<{ ok: true; value: unknown } | 
 }
 
 /**
- * The swarm fleets' connection and controls (#1817), for the Waves FACTORY view. Owner only, and the fleet server's
+ * The swarm fleets' connection and controls (#1817), for the page Machines. Owner only, and the fleet server's
  * tokens never reach the browser.
  *   GET  ?settings                  the connection (address, whether tokens are set, who requests are filed as, policies)
  *   GET  ?fleet=<name>&request=<id> where a filed change stands (waiting, queued, running, retry, done, failed, refused)

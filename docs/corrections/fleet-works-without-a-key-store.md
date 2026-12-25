@@ -14,7 +14,7 @@ starts the image without a sealing secret.
 Enforced by:
 - `__tests__/fleet/fleetWithoutKeyStore.test.ts`
 - `__tests__/fleet/fleetRuntimeKeyProtection.test.ts`
-- `__tests__/frontend/components/Fleet/FleetPage.test.tsx`
+- `__tests__/frontend/components/Fleet/MachinesPage.test.tsx`
 - `scripts/smoke-container-image.test.mjs`
 - `fleetSecretsView` in `src/backend/services/fleet/sealing.ts`
 - `plainFleetProblem` in `scripts/smoke-container-image.mjs`

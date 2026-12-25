@@ -34,7 +34,7 @@ async function GET_handler(request: Request) {
     return NextResponse.json({ models: await listTeamModelChoices() }, { headers: { 'Cache-Control': 'no-store' } });
   }
   if (linkedMachineCaller()) {
-    const problem = problemFrom(FleetError.of('SCOPE_DENIED', 'A linked machine can only read the AIs of the machine it calls.', { detail: machineId }));
+    const problem = problemFrom(FleetError.of('SCOPE_DENIED', 'A connected machine can only read the AIs of the machine it calls.', { detail: machineId }));
     return NextResponse.json({ error: problem.message, problem }, { status: 403 });
   }
   const viaOther = through && through !== here && through !== machineId;

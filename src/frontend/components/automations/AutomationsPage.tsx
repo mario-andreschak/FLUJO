@@ -8,8 +8,6 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { EmptyState, MainButton, PageHead, QuietButton, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
-import FactoryObservatoryPanel from '@/frontend/components/Waves/FactoryObservatoryPanel';
-import { useFactoryConfigured } from '@/frontend/components/Waves/useFactoryConfigured';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -38,7 +36,6 @@ export default function AutomationsPage() {
   const address = useAutomationAddress();
   const { entries, paused, at, timezone, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
-  const hasTeams = useFactoryConfigured();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
   const [newId, setNewId] = useState(() => uuid());
@@ -97,7 +94,7 @@ export default function AutomationsPage() {
 
   const add = <MainButton data-tour="add-execution" onClick={() => address.add()}>{t('automations.page.add')}</MainButton>;
   const isGone = entries && [openId, editId, sourceId].some(id => id && !entries.some(({ execution }) => execution.id === id));
-  const view = address.view === 'teams' && !hasTeams ? 'list' : address.view;
+  const { view } = address;
   const toasts: UndoToastItem[] = left.map(unsaved => ({ id: unsaved.id, message: t('automations.form.left'), onUndo: () => goOn(unsaved) }));
 
   const list = () => {
@@ -142,7 +139,7 @@ export default function AutomationsPage() {
       <Box sx={{ mt: 2 }}>
         <TabbedContent
           label={t('automations.page.title')}
-          tabs={AUTOMATION_VIEWS.filter(key => key !== 'teams' || hasTeams).map(key => ({ key, label: t(`automations.page.tab.${key}`) }))}
+          tabs={AUTOMATION_VIEWS.map(key => ({ key, label: t(`automations.page.tab.${key}`) }))}
           selected={view}
           onSelect={address.showView}
         >
@@ -174,7 +171,6 @@ export default function AutomationsPage() {
             {(view === 'day' || view === 'map') && (
               <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} whenOf={whenOf} />
             )}
-            {view === 'teams' && <FactoryObservatoryPanel />}
           </Box>
         </TabbedContent>
       </Box>

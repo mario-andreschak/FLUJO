@@ -5,20 +5,19 @@ const NO_WAY = { add: null, setup: null };
 
 /** What is open stands in the address: `?edit=<id>` an AI, `?add=…` a way to add one above it. Back closes the upper one. */
 export function useModelAddress() {
-  const { params, hrefOf, replace, open, close } = usePageAddress('/models');
+  const { params, hrefOf, open, exchange, close } = usePageAddress('/models');
   const openId = params.get('edit') ?? undefined;
-  const hrefOfModel = (id: string) => hrefOf({ ...NO_WAY, edit: id });
-  const openModel = (id: string) => (params.has('edit') || params.has('add') ? replace : open)(hrefOfModel(id));
+  const openModel = (id: string) => (params.has('edit') || params.has('add') ? exchange : open)({ ...NO_WAY, edit: id });
   return {
     openId,
     addPage: addPageOf(params.get('add'), params.get('setup')),
-    hrefOfModel,
+    hrefOfModel: (id: string) => hrefOf({ ...NO_WAY, edit: id }),
     openModel,
-    add: () => open(hrefOf({ add: '1', setup: null })),
+    add: () => open({ add: '1', setup: null }),
     /** The way to sign in again, above the AI that needs it. */
     signIn: (id: string, setup: string) => {
       if (openId !== id) openModel(id);
-      open(hrefOf({ edit: id, add: '1', setup }));
+      open({ edit: id, add: '1', setup });
     },
     close: () => close({ ...NO_WAY, edit: null }),
     closeAdd: () => close(NO_WAY),

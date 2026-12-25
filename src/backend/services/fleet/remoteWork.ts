@@ -8,7 +8,7 @@ import { normalizeWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
-import { getLink } from './links';
+import { getLink, linkName } from './links';
 import { machineOffers } from './offers';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { findOffered } from './use';
@@ -23,7 +23,7 @@ const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 async function linked(machineId: string) {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   return link;
 }
 
@@ -321,6 +321,8 @@ function unknownChangeThere(error: unknown, name: string): unknown {
     : error;
 }
 
+const DONE: Partial<Record<FleetTeamChangeRequest['action'], string>> = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped' };
+
 /** A change to a team on another machine (that machine's `PATCH /api/ultrateam/[teamId]`), answered with the team. */
 export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<TeamChangedOnMachine> {
   const link = await linked(machineId);
@@ -330,8 +332,8 @@ export async function changeTeamOn(machineId: string, teamId: string, change: Fl
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(checked),
     timeoutMs: LONGEST_CALL_MS,
-  }).catch((error: unknown) => { throw unknownChangeThere(error, link.card.name); });
-  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `Team ${teamId} on ${link.card.name}: ${checked.action}.` });
+  }).catch((error: unknown) => { throw unknownChangeThere(error, linkName(link)); });
+  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `${DONE[checked.action] ?? 'Changed'} a team on ${linkName(link)}.` });
   return answer;
 }
 

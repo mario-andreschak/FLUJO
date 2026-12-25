@@ -331,7 +331,7 @@ export const dockerAdapter: FleetProviderAdapter = {
     const machineKey = ref.resources.machineKey;
     if (!machineKey) throw FleetError.of('INTERNAL', 'This Docker machine has no key, so its data volume cannot be found.');
     const old = await inspect(ref.providerMachineId, options.signal);
-    if (!old) throw FleetError.of('MACHINE_NOT_FOUND', 'Docker no longer has this machine.', { action: 'Delete it in Fleet and make a new one.' });
+    if (!old) throw FleetError.of('MACHINE_NOT_FOUND', 'Docker no longer has this machine.', { action: 'Delete it on the page Machines and make a new one.' });
     const port = Number(ref.resources.port) || portOf(old);
     if (!port) throw FleetError.of('INTERNAL', 'This Docker machine has no port saved, so its address cannot be kept.');
     await pullImage(runtime.image, options);

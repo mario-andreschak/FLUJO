@@ -4,20 +4,20 @@ import {
 } from '@/frontend/components/Fleet/cloudSteps';
 import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
 import {
-  controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, roleName,
+  controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, powerText, PROVIDER_NAMES, relativeTime, roleName,
   swarmState,
 } from '@/frontend/components/Fleet/fleetText';
-import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/teamForm';
-import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/MachineDialogs';
-import { runpodStorage } from '@/frontend/components/Fleet/CloudPane';
-import { countdownText } from '@/frontend/components/Fleet/InvitePane';
+import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/sheets/power';
+import { runpodStorage } from '@/frontend/components/Fleet/sheets/runpodStorage';
+import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/sheets/teamForm';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import { translate, translatePlural, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { FLEET_INVITE_PREFIX, parseFleetInviteLink, type FleetEvent } from '@/shared/types/fleet';
 import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_PAYLOAD, IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
 const t: Translator = (key, values) => translate('en', key, values);
+const tp = (key: Parameters<typeof translatePlural>[1], count: number) => translatePlural('en', key, count);
 const NOW = Date.parse('2026-12-20T12:00:00.000Z');
 
 function event(id: string, at: string, extra: Partial<FleetEvent> = {}): FleetEvent {
@@ -169,11 +169,8 @@ describe('cloud machine progress', () => {
 describe('words on the page', () => {
   const fixture = fleetFixture(NOW);
 
-  it('splits the four words and counts down the invite', () => {
+  it('splits the four words', () => {
     expect(fingerprintWords(' cedar  lantern quartz-river ')).toEqual(['cedar', 'lantern', 'quartz', 'river']);
-    expect(countdownText(14 * 60_000 + 5_000)).toBe('14:05');
-    expect(countdownText(999)).toBe('0:01');
-    expect(countdownText(-5_000)).toBe('0:00');
   });
 
   it('says how long ago, sizes, costs and power in plain words', () => {
@@ -181,7 +178,8 @@ describe('words on the page', () => {
     expect(relativeTime(new Date(NOW - 10_000).toISOString(), 'en-US', t, NOW)).toBe(t('fleet.time.justNow'));
     expect(relativeTime(new Date(NOW - 5 * 60_000).toISOString(), 'en-US', t, NOW)).toBe('5 minutes ago');
     expect(relativeTime(new Date(NOW - 3 * 3_600_000).toISOString(), 'en-US', t, NOW)).toBe('3 hours ago');
-    expect(formatSize({ cpus: 4, memoryGb: 8, diskGb: 40, gpu: 'L4' }, t)).toContain('L4');
+    expect(formatSize({ cpus: 4, memoryGb: 8, diskGb: 40, gpu: 'L4' }, { t, tp })).toBe('4 CPUs · 8 GB memory · 40 GB disk · GPU: L4');
+    expect(formatSize({ cpus: 1, memoryGb: 1, diskGb: 5 }, { t, tp })).toMatch(/^1 CPU ·/);
     const money = (value: number) => `$${value.toFixed(2)}`;
     expect(formatCost({ perHourUsd: 0.19, sleepingPerMonthUsd: 0.4, note: 'Storage is billed.' }, t, money)).toEqual([
       t('fleet.cost.perHour', { amount: '$0.19' }), t('fleet.cost.sleepingPerMonth', { amount: '$0.40' }), 'Storage is billed.',
@@ -205,20 +203,10 @@ describe('words on the page', () => {
     expect(powerText({ managed: undefined }, t)).toBeNull();
   });
 
-  it('names providers by brand and shows a failed machine by its problem', () => {
+  it('names providers by brand', () => {
     expect(PROVIDER_NAMES).toEqual({ docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' });
     expect(kindName('runpod', t)).toBe('RunPod');
     expect(kindName('desktop', t)).toBe(t('fleet.kind.desktop'));
-    const runpod = fixture.overview.machines.find((machine) => machine.machineId === IDS.runpod);
-    expect(runpod && machineSubtitle(runpod, t)).toBe(runpod?.problem?.message);
-    expect(machineSubtitle(fixture.overview.thisMachine, t)).toBe(t('fleet.map.thisFlujo'));
-  });
-
-  it('says in the list and on the map that a machine answers slowly, but keeps what else is true of it', () => {
-    const docker = fixture.overview.machines.find((machine) => machine.machineId === IDS.docker)!;
-    const slow = { ...docker, slowDescriptionAt: new Date().toISOString() };
-    expect(machineSubtitle({ ...slow, state: 'online' }, t)).toBe('Answers slowly');
-    expect(machineSubtitle({ ...slow, state: 'sleeping' }, t)).toBe(t('fleet.state.sleeping'));
   });
 
   it('says what a team or FACTORY swarm is doing in plain words', () => {
@@ -258,6 +246,15 @@ describe('calling the fleet routes', () => {
     expect(readInit?.body).toBeUndefined();
   });
 
+  it('asks the browser to go on after the page closes, except for a body it would refuse for that', async () => {
+    const fetchMock = answer(200, {});
+    installFetch(fetchMock);
+    for (const count of [1, 5_000]) {
+      await fleetRequest(FLEET_API.machinesAction, { method: 'POST', body: { machineIds: Array.from({ length: count }, (_, index) => `m_a_machine_id_${index}`) }, keepalive: true }, t);
+    }
+    expect(fetchMock.mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, false]);
+  });
+
   it('passes the server problem on unchanged', async () => {
     const fixture = fleetFixture(NOW);
     installFetch(answer(401, { problem: fixture.runpodRefusal }));
@@ -266,7 +263,7 @@ describe('calling the fleet routes', () => {
   });
 
   it('keeps every problem code the server sends, also the newer ones', () => {
-    for (const code of ['ROUTE_MISMATCH', 'SWARM_NOT_FOUND', 'PROGRAM_MISSING', 'IMAGE_NOT_PUBLISHED', 'ACCOUNT_IN_USE'] as const) {
+    for (const code of ['ROUTE_MISMATCH', 'SWARM_NOT_FOUND', 'PROGRAM_MISSING', 'IMAGE_NOT_PUBLISHED'] as const) {
       expect(problemFromAnswer(409, { error: { code, message: 'words', at: 'x' } }, '', t).code).toBe(code);
     }
     expect(problemFromAnswer(409, { error: { code: 'NOT_A_CODE', message: 'words', at: 'x' } }, '', t).code).toBe('INTERNAL');
