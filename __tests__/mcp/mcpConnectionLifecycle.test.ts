@@ -328,18 +328,24 @@ describe("safelyCloseClient graceful shutdown", () => {
 /**
  * Like `npx`: this wrapper starts the real server (`tool`) and hands it its own input and output. The tool ignores
  * every request to stop and has opened a program in a process group of its own, as browser libraries do.
+ * On Windows Node.js ends its children when it ends, except detached ones; other wrappers never do.
  */
 const WRAPPED_DEAF_TOOL = `
 const { spawn } = require('node:child_process');
-const start = (role, options) => spawn(process.execPath, [__filename, role], { windowsHide: true, ...options });
+const start = (role, options) => spawn(process.execPath, [__filename, role], { windowsHide: true, detached: process.platform === 'win32', ...options });
 const role = process.argv[2];
 if (role === 'browser' || role === 'tool') {
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => {});
   setInterval(() => {}, 1000);
 }
 if (role === 'tool') {
-  const browser = start('browser', { detached: process.platform !== 'win32', stdio: 'ignore' });
+  const browser = start('browser', { detached: true, stdio: 'ignore' });
   console.log(JSON.stringify({ jsonrpc: '2.0', method: 'started', params: { pids: [process.pid, browser.pid] } }));
+}
+if (role === 'abandons') {
+  const tool = start('tool', { stdio: ['ignore', 'pipe', 'ignore'] });
+  tool.stdout.once('data', (told) => process.stdout.write(told));
+  process.stdin.on('end', () => process.exit(0)).resume();
 }
 if (role === 'stays' || role === 'leaves') {
   start('tool', { stdio: 'inherit' });
@@ -355,7 +361,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
     const runs = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const endsEverything = () => waitUntil(() => !pids.some(runs), { waitingFor: "the wrapper, the tool and its browser to end" });
 
-    async function startWrapped(role: "stays" | "leaves") {
+    async function startWrapped(role: "stays" | "leaves" | "abandons") {
       const wrapped = installTrustedHostProfile({ name: "wrapped", nodeSource: WRAPPED_DEAF_TOOL, args: [role] });
       const { restore } = approved;
       approved = { ...wrapped, restore: () => { wrapped.restore(); restore(); } };
@@ -395,22 +401,25 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       await endsEverything();
     }, PRIVATE_READ_TEST_MS);
 
-    // Windows forgets who started a program once that one has ended.
-    const itFollows = process.platform === "win32" ? it.skip : it;
-
-    itFollows("ends the tool when only its wrapper leaves on request", async () => {
+    it("ends the tool when only its wrapper leaves on request", async () => {
       const { client } = await startWrapped("leaves");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
       expect(pids.filter(runs)).toEqual([]);
     }, PRIVATE_READ_TEST_MS);
 
-    itFollows("ends the tool when its wrapper was already gone", async () => {
+    it("ends the tool when its wrapper was already gone", async () => {
       const { client, wrapper } = await startWrapped("stays");
       const gone = once(wrapper, "exit");
       wrapper.kill("SIGKILL");
       await gone;
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
       expect(pids.filter(runs)).toEqual([]);
+    }, PRIVATE_READ_TEST_MS);
+
+    it("ends what a server leaves behind that ends without being asked", async () => {
+      const { wrapper } = await startWrapped("abandons");
+      wrapper.stdin!.end();
+      await endsEverything();
     }, PRIVATE_READ_TEST_MS);
   },
 );

@@ -1,12 +1,46 @@
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
+import path from 'node:path';
 
 /**
  * Without a start time nothing is known about the program just now, only that it may still run.
  * `used` is the processor time it needed so far, only to be compared with an earlier one.
- * @typedef {{ pid: number, parent?: number, group?: number, started?: string, used?: string }} Program
+ * `started` is a number only on Windows, where it tells which of two programs started first.
+ * @typedef {{ pid: number, parent?: number, group?: number, started?: string | number, used?: string | number }} Program
+ * @typedef {{ pid: number, parent: number, started: number, used: number, name: string, hasWindow: boolean }} WindowsProgram
  */
+
+const MS_FROM_1601_TO_1970 = 11_644_473_600_000;
+/** A time of this computer in the unit of `WindowsProgram.started`. @param {number} milliseconds */
+export const windowsTime = (milliseconds) => (milliseconds + MS_FROM_1601_TO_1970) * 10_000;
+
+const WINDOWS_LISTING = String.raw`$windows = @{}; foreach ($p in Get-Process) { if ($p.MainWindowHandle -ne 0) { $windows[$p.Id] = 1 } }
+Get-CimInstance Win32_Process FILTER -ErrorAction Stop | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) $($_.KernelModeTime + $_.UserModeTime) $(if ($windows[[int]$_.ProcessId]) { 1 } else { 0 }) $($_.Name)" }`;
+
+/**
+ * What runs on this Windows computer, or only what one program started. Windows says of every program which one
+ * started it, also when that one is gone.
+ * @param {{ parent?: number, timeoutMs?: number }} [which] @returns {Promise<WindowsProgram[]>}
+ */
+export async function windowsPrograms({ parent, timeoutMs = 0 } = {}) {
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const listing = WINDOWS_LISTING.replace('FILTER', parent === undefined ? '' : `-Filter "ParentProcessId=${Math.trunc(parent)}"`);
+  /** @type {string} */
+  const listed = await new Promise((resolve, reject) => {
+    execFile(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', listing], { windowsHide: true, maxBuffer: Infinity, timeout: timeoutMs },
+      (error, stdout) => { if (error) reject(error); else resolve(stdout); });
+  });
+  return listed.split(/\r?\n/).filter(Boolean).map((line) => {
+    const [pid, from, started, used, hasWindow, ...name] = line.split(' ');
+    return { pid: Number(pid), parent: Number(from), started: Number(started), used: Number(used), hasWindow: hasWindow === '1', name: name.join(' ') };
+  });
+}
+
+/** Ends a program with everything Windows still finds behind it. @param {number} pid @returns {Promise<void>} */
+export const endWindowsTree = (pid) => new Promise((resolve) => {
+  execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 }, () => resolve());
+});
 
 /** Programs that have ended and only wait to be collected are left out. */
 const running = (/** @type {string} */ state) => !/^[ZX]/.test(state);
@@ -49,7 +83,14 @@ function programsFromPs() {
   });
 }
 
-const listPrograms = process.platform === 'linux' ? programsFromProc : programsFromPs;
+/** After that long Windows does not say what runs, and the known programs have to do. */
+const WINDOWS_PATIENCE_MS = 20_000;
+
+/** A program with a window of its own, such as the person's browser, stands for a group like the one it would lead elsewhere. */
+const programsFromWindows = async () => (await windowsPrograms({ timeoutMs: WINDOWS_PATIENCE_MS }))
+  .map(({ pid, parent, started, used, hasWindow }) => ({ pid, parent, started, used, group: hasWindow ? pid : undefined }));
+
+const listPrograms = process.platform === 'win32' ? programsFromWindows : process.platform === 'linux' ? programsFromProc : programsFromPs;
 
 /** @type {Promise<Program[]>} */
 let latestListing = Promise.resolve([]);
@@ -73,63 +114,98 @@ export function signalProgram(pid, name) {
 }
 
 /**
- * A program and everything it started, on Mac and Linux. What was seen once stays in the tree when the
- * program that started it ends, and is told from a later program that got the same id by its start time.
+ * A program and everything it started. What was seen once stays in the tree when the program that started it
+ * ends, and is told from a later program that got the same id by its start time.
  */
 export class ProcessTree {
   /** @type {Map<number, Program>} */
   #members;
+  /** When each program was last known to run. @type {Map<number, number>} */
+  #seen = new Map();
+  /** @type {number | undefined} */
+  #rootStarted;
+  /** @type {number | undefined} */
+  #rootEnded;
+  #isListed = false;
   #list;
   /** @type {Promise<Program[]>} */
   #looking = Promise.resolve([]);
 
-  /** @param {number} root @param {() => Promise<Program[]>} list */
-  constructor(root, list = runningPrograms) {
+  /** @param {number} root @param {{ list?: () => Promise<Program[]>, startedAt?: number }} [options] startedAt: a time right before the root was started */
+  constructor(root, { list = runningPrograms, startedAt } = {}) {
     this.root = root;
     /** The process group the root runs in. @type {number | undefined} */
     this.group = undefined;
     this.#members = new Map([[root, { pid: root }]]);
     this.#list = list;
+    this.#rootStarted = startedAt && windowsTime(startedAt);
   }
+
+  /** To be called as soon as Node.js says so: until then no other program can have the id of the root. */
+  rootHasEnded() { this.#rootEnded ??= windowsTime(Date.now()); }
 
   /** What of the tree runs now. A computer too busy to list its programs changes nothing. */
   look() {
-    return this.#looking = Promise.all([this.#list(), this.#looking]).then(([listed]) => this.#refresh(listed));
+    const asked = windowsTime(Date.now());
+    return this.#looking = Promise.all([this.#list(), this.#looking]).then(([listed]) => this.#refresh(listed, asked));
   }
 
-  /** @param {Program[]} listed */
-  #refresh(listed) {
+  /** @param {Program[]} listed @param {number} asked */
+  #refresh(listed, asked) {
     const programs = new Map(listed.map((program) => [program.pid, program]));
-    if (programs.size > 0) {
+    this.#isListed = programs.size > 0;
+    if (this.#isListed) {
+      /** @param {Program} parent @param {number} [until] */
+      const addStartedBy = (parent, until = Infinity) => {
+        for (const program of programs.values()) {
+          if (program.parent !== parent.pid) continue;
+          if (typeof program.started === 'number' && !(program.started >= Number(parent.started) && program.started <= until)) continue;
+          this.#members.set(program.pid, { ...program, group: program.group ?? parent.group });
+          this.#seen.set(program.pid, asked);
+        }
+      };
       for (const [pid, known] of this.#members) {
         const now = programs.get(pid);
-        if (!now || (now.started && known.started && now.started !== known.started)) this.#members.delete(pid);
-        else if (now.started) this.#members.set(pid, now);
+        if (now && this.#isStill(known, now)) {
+          this.#seen.set(pid, asked);
+          if (now.started) this.#members.set(pid, now);
+          continue;
+        }
+        this.#members.delete(pid);
+        // Only Windows still says what an ended program started, so all of that is in this very listing.
+        const started = known.started ?? this.#rootStarted;
+        const until = (pid === this.root && this.#rootEnded) || this.#seen.get(pid);
+        if (typeof listed[0].started === 'number' && started && until) addStartedBy({ ...known, started }, until);
       }
-      for (const member of this.#members.keys()) {
-        for (const program of programs.values()) if (program.parent === member) this.#members.set(program.pid, program);
-      }
+      for (const member of this.#members.values()) addStartedBy(member);
       this.group ??= this.#members.get(this.root)?.group;
     }
-    return [...this.#members.values()];
+    return [...this.#members.values()].filter(({ pid }) => pid !== this.root || !this.#rootEnded);
+  }
+
+  /** @param {Program} known @param {Program} now */
+  #isStill(known, now) {
+    if (now.started && known.started) return now.started === known.started;
+    return !(known.pid === this.root && this.#rootEnded && now.started);
   }
 
   /** Ends the whole tree at once. */
   async kill() {
+    const isWindows = process.platform === 'win32';
     // A halted program starts nothing new, so once a look finds only halted ones, none is missed.
-    const halted = new Set();
-    for (let found = await this.look(); found.length > 0; found = (await this.look()).filter(({ pid }) => !halted.has(pid))) {
-      for (const { pid } of found) { signalProgram(pid, 'SIGSTOP'); halted.add(pid); }
+    const reached = new Set();
+    const next = async () => (await this.look()).filter(({ pid }) => !reached.has(pid));
+    for (let found = await next(); found.length > 0; found = await next()) {
+      if (isWindows && !this.#isListed) return this.#rootEnded ? undefined : endWindowsTree(this.root);
+      for (const { pid } of found) {
+        signalProgram(pid, isWindows ? 'SIGKILL' : 'SIGSTOP');
+        this.#seen.set(pid, windowsTime(Date.now()));
+        reached.add(pid);
+      }
     }
-    for (const pid of halted) signalProgram(pid, 'SIGKILL');
+    if (!isWindows) for (const pid of reached) signalProgram(pid, 'SIGKILL');
   }
 }
 
 /** Ends a process and everything it started at once, also what runs in a process group of its own. @param {number} root */
-export async function endProcessTree(root) {
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(root), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5_000 });
-    return;
-  }
-  await new ProcessTree(root).kill();
-}
+export const endProcessTree = (root) => new ProcessTree(root).kill();

@@ -109,9 +109,12 @@ export function treeProgramsEnd(tree: ProcessTree, milliseconds: number, counts:
   return overWithin(milliseconds, async () => !(await tree.look()).some(counts));
 }
 
+/** Windows has no polite signal: there a program ends at once. */
 async function endTree(tree: ProcessTree, graceMs: number, finalWaitMs: number): Promise<boolean> {
-  for (const { pid } of await tree.look()) signalProgram(pid, 'SIGTERM');
-  if (await treeProgramsEnd(tree, graceMs)) return true;
+  if (process.platform !== 'win32') {
+    for (const { pid } of await tree.look()) signalProgram(pid, 'SIGTERM');
+    if (await treeProgramsEnd(tree, graceMs)) return true;
+  }
   await tree.kill();
   return treeProgramsEnd(tree, finalWaitMs);
 }
@@ -176,7 +179,7 @@ export function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boo
 
 /** Outcome of an awaited descendant-aware termination (issue #413). */
 export interface KillTreeResult {
-  /** The child has exited, and on POSIX nothing in its process group or tree runs any more. */
+  /** The child has exited, and nothing in its tree or (POSIX) its process group runs any more. */
   exited: boolean;
   /** True when termination required a signal/taskkill rather than a voluntary exit. */
   forced: boolean;
@@ -197,9 +200,9 @@ export interface KillTreeResult {
  * were still alive.
  *
  * POSIX: `endProcessGroup` ends the whole group, also when the shell that led it
- * is already gone and a program it started ignores the polite stop. A child that
- * leads no group needs its `tree`. Windows: taskkill /T /F, then wait for the
- * exit. Never throws.
+ * is already gone and a program it started ignores the polite stop. Windows:
+ * taskkill /T /F, then wait for the exit. With its `tree`, everything the child
+ * started ends on every system. Never throws.
  */
 export async function killProcessTreeAndWait(
   child: ChildProcess,
@@ -216,15 +219,16 @@ export async function killProcessTreeAndWait(
   }
 
   let exited: boolean;
-  if (process.platform === 'win32') {
+  if (options?.tree) {
+    exited = await endTree(options.tree, graceMs, finalWaitMs) && await waitForExit(child, finalWaitMs);
+  } else if (process.platform === 'win32') {
     if (child.exitCode !== null || child.signalCode !== null) {
       return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid };
     }
     killProcessTree(child, graceMs);
     exited = await waitForExit(child, graceMs + finalWaitMs);
   } else {
-    exited = await (options?.tree ? endTree(options.tree, graceMs, finalWaitMs) : endProcessGroup(pid, { graceMs, finalWaitMs }))
-      && await waitForExit(child, finalWaitMs);
+    exited = await endProcessGroup(pid, { graceMs, finalWaitMs }) && await waitForExit(child, finalWaitMs);
   }
   if (!exited) {
     log.warn(`Process tree for pid ${pid} did not exit after forced escalation`);

@@ -6,7 +6,6 @@ import { killProcessTreeAndWait, treeProgramsEnd, waitForExit, type KillTreeResu
 const log = createLogger('backend/services/mcp/stdioProcess');
 
 interface StdioServer {
-  /** Mac and Linux only; Windows keeps the tree itself. */
   tree?: ProcessTree;
   ending?: Promise<KillTreeResult>;
 }
@@ -31,12 +30,15 @@ const servers = runtime.__flujoStdioServers ??= new Map<ChildProcess, StdioServe
 
 const hasExited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
 
-function follow(child: ChildProcess): StdioServer {
+function follow(child: ChildProcess, startedAt?: number): StdioServer {
   const known = servers.get(child);
   if (known) return known;
-  const server: StdioServer = process.platform === 'win32' || !child.pid ? {} : { tree: new ProcessTree(child.pid) };
+  const tree = child.pid ? new ProcessTree(child.pid, { startedAt }) : undefined;
+  const server: StdioServer = { tree };
   servers.set(child, server);
-  child.once('close', () => { if (!server.ending) servers.delete(child); });
+  child.once('exit', () => { tree?.rootHasEnded(); });
+  // Nobody can reach any more what a server that ended by itself left running.
+  child.once('close', () => { void endStdioServer(child, SDK_PATIENCE); });
   return server;
 }
 
@@ -48,7 +50,7 @@ async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, pat
   const endedByItself = await waitForExit(child, patience.gracePeriodMs)
     && (!tree || await treeProgramsEnd(tree, startedAt + patience.gracePeriodMs - Date.now(), ({ group }) => group === tree.group));
   if (endedByItself) return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid: child.pid };
-  log.warn(`Tool server ${child.pid} still runs ${patience.gracePeriodMs} ms after its input was closed; ending it with everything it started.`);
+  log.warn(`Tool server ${child.pid} or a program it started still runs ${patience.gracePeriodMs} ms after its input was closed; ending it with everything it started.`);
   const ended = await killProcessTreeAndWait(child, { graceMs: patience.killEscalationMs, finalWaitMs: patience.killEscalationMs, tree });
   return { ...ended, durationMs: Date.now() - startedAt };
 }
@@ -80,10 +82,11 @@ export function attachWholeServerEnd(transport: StdioTransport): void {
   const close = transport.close.bind(transport);
   const currentChild = () => (transport as { _process?: ChildProcess })._process;
   transport.start = async () => {
+    const startedAt = Date.now();
     await start();
     const child = currentChild();
     if (!child) return;
-    const { tree } = follow(child);
+    const { tree } = follow(child, startedAt);
     void tree?.look();
     // Whoever answers runs by now, so it stays known when the wrapper before it ends.
     child.stdout?.once('data', () => { void tree?.look(); });
