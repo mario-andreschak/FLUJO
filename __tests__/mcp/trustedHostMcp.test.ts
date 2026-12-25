@@ -8,6 +8,7 @@ import {
   fingerprintTrustedHostSourceAsync, readPrivateApprovalSetAsync,
   trustedHostMcpPolicyDigest, trustedHostMcpPolicySchema, verifyTrustedHostMcp,
 } from '@/backend/services/security/trustedHostMcp';
+import { waitUntil } from '../helpers/waitFor';
 import { fingerprintTrustedHostExecutable, fingerprintTrustedHostSource } from './fixtures/trustedHostFingerprint';
 
 let root: string;
@@ -215,6 +216,56 @@ describe('a package that already passed a check', () => {
   });
 });
 
+describe('a program that already passed a check', () => {
+  const opens = () => jest.mocked(fs.promises.open).mock.calls.filter(([filename]) => String(filename) === config.command).length;
+  const sameSize = () => Buffer.alloc(fs.statSync(config.command).size, 'x');
+  const refused = () => expect(verifyTrustedHostMcp(config)).rejects.toThrow('package revision changed');
+  beforeEach(async () => {
+    await verifyTrustedHostMcp(config);
+    jest.spyOn(fs.promises, 'open');
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is not read again while unchanged', async () => {
+    await verifyTrustedHostMcp(config);
+    expect(opens()).toBe(0);
+  });
+
+  it('is refused after other bytes of the same length were written into it and its old time was put back', async () => {
+    const { atime, mtime } = fs.statSync(config.command);
+    fs.writeFileSync(config.command, sameSize());
+    fs.utimesSync(config.command, atime, mtime);
+    await refused();
+    expect(opens()).toBeGreaterThan(0);
+  });
+
+  it('is refused after another file of the same length and time took its name', async () => {
+    const { atime, mtime } = fs.statSync(config.command);
+    const other = `${config.command}.other`;
+    fs.writeFileSync(other, sameSize());
+    fs.utimesSync(other, atime, mtime);
+    fs.renameSync(other, config.command);
+    await refused();
+  });
+
+  it('is refused after a link took its name, also one to the same bytes', async () => {
+    const moved = `${config.command}.moved`;
+    fs.renameSync(config.command, moved);
+    fs.symlinkSync(moved, config.command);
+    await refused();
+  });
+
+  it('is accepted again when the approved bytes are back, after they were read', async () => {
+    const approved = fs.readFileSync(config.command);
+    fs.writeFileSync(config.command, sameSize());
+    await refused();
+    fs.writeFileSync(config.command, approved);
+    const before = opens();
+    await verifyTrustedHostMcp(config);
+    expect(opens()).toBeGreaterThan(before);
+  });
+});
+
 it('refuses executable replacement even when the remaining package is unchanged', async () => {
   fs.writeFileSync(config.command, 'different executable revision');
   await expect(verifyTrustedHostMcp(config)).rejects.toThrow('package revision changed');
@@ -292,6 +343,7 @@ it('fresh large-file verification accepts exact bytes and refuses mutation after
     executableDigest: fingerprintTrustedHostExecutable(config.command) };
   approval.approvals[0].policyDigest = trustedHostMcpPolicyDigest(config); persist();
   await expect(verifyTrustedHostMcp(config)).resolves.toMatchObject({ ownerId: approval.ownerId });
+  fs.utimesSync(config.command, new Date(), new Date());
   const open = fs.promises.open.bind(fs.promises);
   let mutated = false, opened = 0, closed = 0;
   const spy = jest.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
@@ -335,7 +387,8 @@ it('fresh large-file verification accepts exact bytes and refuses mutation after
   });
   try {
     await expect(verifyTrustedHostMcp(config, cancellation.signal)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
-    expect(aborted).toBe(true); expect(opened).toBeGreaterThan(0); expect(closed).toBe(opened);
+    expect(aborted).toBe(true); expect(opened).toBeGreaterThan(0);
+    await waitUntil(() => closed === opened, { waitingFor: 'the end of the read that others may share' });
   } finally { abortSpy.mockRestore(); }
 });
 

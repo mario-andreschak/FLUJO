@@ -13,6 +13,7 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { expect as jestExpect } from '@jest/globals';
 import { setWorkspaceLayoutPreparation } from '@/backend/services/workspace/layoutReadiness';
 import { deriveEachKeyOnce } from './__tests__/helpers/derivedKeys';
+import { writesDoNotWaitForTheDisk } from './__tests__/helpers/diskWaits';
 
 // Backend modules imported by jsdom tests also use the platform UTF-8 codecs.
 if (typeof globalThis.TextEncoder === 'undefined') Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true, writable: true });
@@ -21,6 +22,7 @@ if (typeof globalThis.TextDecoder === 'undefined') Object.defineProperty(globalT
 jest.setTimeout(15_000);
 
 deriveEachKeyOnce();
+beforeAll(writesDoNotWaitForTheDisk);
 
 // Jest compares bytes one by one, as if each were a property: seconds for a few megabytes. Unequal bytes still get its full answer.
 jestExpect.addEqualityTesters([(a, b) => (Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b) ? true : undefined)]);

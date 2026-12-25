@@ -158,6 +158,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   global.fetch = realFetch;
   FakeEventSource.instances = [];
   instead.clear();

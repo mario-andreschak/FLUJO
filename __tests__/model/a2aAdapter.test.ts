@@ -16,6 +16,7 @@ import { A2AAdapter } from '@/backend/services/model/adapters/a2aAdapter';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import { startA2AAgent, type A2AAgentStandIn } from '../helpers/a2aAgent';
 import { waitUntil } from '../helpers/waitFor';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
 let dataDir: string;
 let agent: A2AAgentStandIn;
@@ -152,6 +153,7 @@ describe('a question an outside agent works on', () => {
   });
 
   it('waits while the agent is away, and the person sees it', async () => {
+    pausesAreOverAtOnce();
     await agent.goAway();
     const states: unknown[] = [];
     const waiting = ask([says('user', 'Are you there?')], { onSessionEvent: (event) => { states.push(event); } } as Partial<CompletionInput>);
