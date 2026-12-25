@@ -62,11 +62,11 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
   for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) {
     process.on(signal, () => {
       stopSignal ??= signal;
-      if (process.platform === 'win32') askToStop();
+      if (process.platform === 'win32') askToStop(signal);
       else running?.kill(signal);
     });
   }
-  function askToStop() { if (running?.connected) running.send({ type: 'flujo:stop' }, () => {}); }
+  function askToStop(/** @type {NodeJS.Signals | undefined} */ signal = undefined) { if (running?.connected) running.send({ type: 'flujo:stop', signal }, () => {}); }
 
   async function save(/** @type {import('./versions.mjs').Choice} */ choice) {
     await writeChoice(dataRoot, choice).catch((error) => {

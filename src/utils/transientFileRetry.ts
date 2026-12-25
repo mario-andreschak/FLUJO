@@ -35,6 +35,12 @@ export function fileErrorCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/** What the disk said, also when a save reports it in words of its own and gives the disk's error as its cause. */
+export function diskErrorCode(error: unknown): string | undefined {
+  const code = fileErrorCode(error);
+  return code === undefined || !/^(?:E[A-Z0-9]+|UNKNOWN)$/.test(code) ? error instanceof Error && error.cause ? diskErrorCode(error.cause) : undefined : code;
+}
+
 /** No such file or folder: also when a plain file lies where a folder is expected. */
 export function isNotThere(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR'].includes(fileErrorCode(error) ?? '');

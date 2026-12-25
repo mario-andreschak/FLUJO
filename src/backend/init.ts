@@ -21,6 +21,8 @@ import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
 import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
+import { allWaitingSaves, tryWaitingSavesNow } from '@/utils/durableSave';
+import { talkToLauncher } from '@/backend/launcher';
 import { createLogger } from '@/utils/logger';
 import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
@@ -116,6 +118,8 @@ declare global {
 
 /** Hard cap on how long MCP teardown may delay process exit. */
 const SHUTDOWN_TIMEOUT_MS = 20_000;
+/** What of it a disk that does not answer may take, so that there is time left to end the tools. */
+const LAST_SAVE_MS = 5_000;
 
 /**
  * Tear down process-owned background services (issue #413).
@@ -173,6 +177,10 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   return promise;
 }
 
+async function saveOnceMore(): Promise<void> {
+  if (allWaitingSaves().length) await Promise.race([tryWaitingSavesNow(), new Promise(resolve => setTimeout(resolve, LAST_SAVE_MS))]);
+}
+
 function stopFlujo(reason: string, code = 0): void {
   log.info(`Received ${reason}; tearing down MCP servers before exit`);
   const timeout = new Promise<void>(resolve => {
@@ -182,7 +190,7 @@ function stopFlujo(reason: string, code = 0): void {
     }, SHUTDOWN_TIMEOUT_MS);
     timer.unref?.();
   });
-  void Promise.race([shutdownBackendServices(reason), timeout]).then(endStdioServersNow).finally(() => {
+  void Promise.race([saveOnceMore().then(() => shutdownBackendServices(reason)), timeout]).then(endStdioServersNow).finally(() => {
     process.exit(code);
   });
 }
@@ -200,6 +208,8 @@ export const startAgain = () => stopFlujo('a change of version', START_AGAIN);
  * everything it started. They stay armed: Ctrl+C arrives twice, from the terminal
  * and from the launcher, and a second signal without a listener would end the
  * process in the middle of the teardown.
+ *
+ * Ctrl+C also reaches the launcher, which may have to say first what is not saved yet. FLUJO then leaves it to its launcher.
  */
 function registerProcessShutdownHooks(): void {
   if (global.__flujo_shutdown_hooks_registered) return;
@@ -209,21 +219,15 @@ function registerProcessShutdownHooks(): void {
   // SIGHUP is not deliverable on every platform; arming it is best-effort.
   if (process.platform !== 'win32') signals.push('SIGHUP');
 
+  const hasLauncher = process.env.FLUJO_LAUNCHER === '1' && Boolean(process.send);
   for (const signal of signals) {
     try {
-      process.on(signal, () => stopFlujo(signal));
+      process.on(signal, () => { if (signal !== 'SIGINT' || !hasLauncher) stopFlujo(signal); });
     } catch (error) {
       log.debug(`Could not arm ${signal} shutdown hook:`, error);
     }
   }
-  // The launcher asks through its message channel, because Windows ends a process
-  // at once when it is sent SIGTERM. A channel that closes means the launcher is gone.
-  if (process.env.FLUJO_DESKTOP || process.env.FLUJO_KEPT) {
-    process.on('message', (message: { type?: unknown } | null) => {
-      if (message?.type === 'flujo:stop') stopFlujo('a stop request');
-    });
-    process.once('disconnect', () => stopFlujo('the end of its launcher'));
-  }
+  if (hasLauncher) talkToLauncher({ stop: stopFlujo });
   log.info(`Armed process shutdown hooks (${signals.join(', ')})`);
 }
 

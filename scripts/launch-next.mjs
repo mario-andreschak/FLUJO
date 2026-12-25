@@ -33,7 +33,7 @@ import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
-import { stopServerWithLauncher } from '../bin/server-stop.mjs';
+import { HAS_LAUNCHER, stopServerWithLauncher } from '../bin/server-stop.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
@@ -235,9 +235,10 @@ async function launchNext(passthroughArgs) {
   }
 
   const startedAt = Date.now();
+  const isServer = passthroughArgs[0] === 'start';
   const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
-    stdio: keeper || isKept() ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
-    env: instance.env,
+    stdio: ['inherit', 'inherit', 'inherit', ...(isServer ? ['ipc'] : [])],
+    env: { ...instance.env, ...(isServer && HAS_LAUNCHER) },
   });
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');

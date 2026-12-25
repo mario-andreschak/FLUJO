@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -105,6 +106,28 @@ test('ends a FLUJO that does not react to the stop message, with the tools it st
   await server.stop();
   assert.equal(await answers(url), false);
   while (toolRuns()) await delay(20);
+});
+
+test('knows what FLUJO could not save yet, and lets it try again', async (t) => {
+  const { server, reach } = await playing(t, 'full disk');
+  server.start();
+  await reach('ready');
+  while (!server.notSaved) await once(server, 'saving');
+  assert.deepEqual(server.notSaved, ['a chat']);
+  await server.saveNow();
+  assert.deepEqual(server.notSaved, ['a chat']);
+  await server.saveNow();
+  assert.equal(server.notSaved, undefined);
+});
+
+test('nothing waits any more for a FLUJO that is gone', async (t) => {
+  const { server, reach } = await playing(t, 'full disk');
+  server.start();
+  await reach('ready');
+  while (!server.notSaved) await once(server, 'saving');
+  await server.stop();
+  assert.equal(server.notSaved, undefined);
+  await server.saveNow();
 });
 
 test('a locked or signed-out FLUJO answers; one that is still starting does not', async () => {

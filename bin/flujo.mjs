@@ -38,7 +38,7 @@ import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } fr
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
-import { stopServerWithLauncher } from './server-stop.mjs';
+import { HAS_LAUNCHER, stopServerWithLauncher } from './server-stop.mjs';
 import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
@@ -238,7 +238,7 @@ const startedAt = Date.now();
 const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
   stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   cwd: packageRoot,
-  env: instance.env,
+  env: { ...instance.env, ...HAS_LAUNCHER },
 });
 const registered = instance.register(child.pid).catch(() => {
   console.error('[FLUJO] Could not register private local instance discovery.');
@@ -250,7 +250,10 @@ const stopping = stopServerWithLauncher(child, {
   startedAt, hearsMessages: desktop || kept,
   onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
 });
-if (desktop) void tellDesktop({ type: 'flujo:starting', url });
+if (desktop) {
+  void tellDesktop({ type: 'flujo:starting', url });
+  child.on('message', (message) => { if (message?.type === 'flujo:notSaved') void tellDesktop(message); });
+}
 
 child.on('error', (error) => {
   console.error('[FLUJO] Failed to launch:', error);

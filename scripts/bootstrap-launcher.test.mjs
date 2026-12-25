@@ -266,7 +266,9 @@ test('a FLUJO started through a link finds the one that already works with the s
 function startForDesktop(t) {
   const f = fixture(t);
   writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
-    process.on('message', (message) => { console.log('SERVER_TOLD ' + message.type); process.exit(0); });
+    const end = () => { console.log('SERVER_TOLD to end'); process.exit(0); };
+    process.on('SIGTERM', end);
+    process.on('message', ({ type }) => { if (type === 'flujo:stop') end(); });
     console.log('SERVER_ARGS ' + process.argv.slice(2).join(' '));
   `);
   return async (port) => {
@@ -297,14 +299,14 @@ test('the desktop app gets a free port when another program holds the usual one,
   assert.ok(output().includes(`-p ${port}`), output());
   launcher.send({ type: 'flujo:stop' });
   assert.deepEqual(await closed, [0, null]);
-  assert.match(output(), /SERVER_TOLD flujo:stop/);
+  assert.match(output(), /SERVER_TOLD to end/);
 });
 
 test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
   const { launcher, closed, output } = await startForDesktop(t)(43551);
   launcher.disconnect();
   assert.deepEqual(await closed, [0, null]);
-  assert.match(output(), /SERVER_TOLD flujo:stop/);
+  assert.match(output(), /SERVER_TOLD to end/);
 });
 
 const signalsReachTheLauncher = { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' };
@@ -368,5 +370,65 @@ for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-nex
     const [, signal] = await ended;
     if (process.platform !== 'win32') assert.equal(signal, 'SIGTERM');
     while (started.some(runs)) await delay(20);
+  });
+}
+
+for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-next.mjs start -p 43552']) {
+  const name = entry.split(' ')[0];
+
+  /** A FLUJO with a chat the disk does not take. `press` is Ctrl+C the way the keeper passes it on. */
+  async function withUnsavedChat(t) {
+    const f = fixture(t);
+    writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const end = (how) => { console.log('SERVER_TOLD', how); process.exit(); };
+      process.on('SIGTERM', () => end('to end'));
+      process.on('message', ({ type }) => {
+        if (type === 'flujo:stop') end('to end');
+        if (type === 'flujo:saveNow') process.send({ type: 'flujo:notSaved' });
+      });
+      process.send({ type: 'flujo:notSaved', texts: ['Waiting: a chat.', '', '', '', '', '', ''] }, () => console.log('LAUNCHER', process.env.FLUJO_LAUNCHER));
+    `);
+    const launcher = spawn(process.execPath, entry.split(' '), {
+      cwd: f.app, env: { ...f.env, FLUJO_KEPT: '1' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    });
+    const said = { stdout: '', stderr: '' };
+    for (const stream of ['stdout', 'stderr']) launcher[stream].on('data', (data) => { said[stream] += data; });
+    const ended = once(launcher, 'close');
+    while (!said.stdout.includes('LAUNCHER 1')) await once(launcher.stdout, 'data');
+    return {
+      launcher, said, ended,
+      press: () => { if (launcher.connected) launcher.send({ type: 'flujo:stop', signal: 'SIGINT' }, () => {}); },
+      questions: () => said.stderr.match(/Waiting: a chat\..*Ctrl\+C/g) ?? [],
+    };
+  }
+
+  test(`${name} says once with Ctrl+C what is not saved yet, and ends FLUJO as soon as it is`, async (t) => {
+    const { launcher, said, ended, press, questions } = await withUnsavedChat(t);
+    press();
+    press();
+    while (!questions().length) await once(launcher.stderr, 'data');
+    assert.equal(launcher.exitCode, null);
+    launcher.send({ type: 'flujo:saveNow' });
+    await ended;
+    assert.match(said.stdout, /SERVER_TOLD to end/);
+    assert.equal(questions().length, 1);
+  });
+
+  test(`${name} ends FLUJO with another Ctrl+C although something is not saved`, async (t) => {
+    const { said, ended, press, questions } = await withUnsavedChat(t);
+    const pressing = setInterval(press, 100);
+    await ended;
+    clearInterval(pressing);
+    assert.match(said.stdout, /SERVER_TOLD to end/);
+    assert.equal(questions().length, 1);
+  });
+
+  test(`${name} does not wait for a full disk when the computer shuts down`, async (t) => {
+    const { launcher, said, ended, questions } = await withUnsavedChat(t);
+    if (process.platform === 'win32') launcher.send({ type: 'flujo:stop' });
+    else launcher.kill('SIGTERM');
+    await ended;
+    assert.match(said.stdout, /SERVER_TOLD to end/);
+    assert.equal(questions().length, 0);
   });
 }

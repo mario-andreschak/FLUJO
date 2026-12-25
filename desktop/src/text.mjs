@@ -8,6 +8,10 @@ const ROWS = {
   failedDetail: ['Your data is safe. The log says what went wrong.', 'Tus datos están a salvo. El registro indica qué ha fallado.', 'Deine Daten sind sicher. Das Protokoll zeigt, was schiefging.', 'Vos données sont en sécurité. Le journal indique ce qui s’est passé.', 'I tuoi dati sono al sicuro. Il registro indica cosa è andato storto.', 'Seus dados estão seguros. O registro mostra o que deu errado.', '您的数据是安全的。日志中记录了出错原因。'],
   linkToNowhere: ['{link} is a link to {target}, which is not there. Connect that disk or correct the link. Nothing was changed.', '{link} es un enlace a {target}, que no está ahí. Conecta ese disco o corrige el enlace. No se ha cambiado nada.', '{link} ist eine Verknüpfung zu {target}, und dieser Ort ist nicht da. Schließe die Festplatte an oder berichtige die Verknüpfung. Es wurde nichts verändert.', '{link} est un lien vers {target}, qui n’est pas là. Branchez ce disque ou corrigez le lien. Rien n’a été modifié.', '{link} è un collegamento a {target}, che non c’è. Collega quel disco o correggi il collegamento. Non è stato modificato nulla.', '{link} é um link para {target}, que não está lá. Conecte esse disco ou corrija o link. Nada foi alterado.', '{link} 是指向 {target} 的链接，但该位置不存在。请连接该磁盘或更正链接。没有任何内容被更改。'],
   tryAgain: ['Try again', 'Reintentar', 'Erneut versuchen', 'Réessayer', 'Riprova', 'Tentar novamente', '重试'],
+  notSavedTitle: ['Not everything is saved yet', 'Aún no está todo guardado', 'Noch ist nicht alles gespeichert', 'Tout n’est pas encore enregistré', 'Non è ancora tutto salvato', 'Ainda não está tudo salvo', '还有内容未保存'],
+  notSavedDetail: ['If you wait, FLUJO closes by itself as soon as everything is saved. If you close it now, this is lost.', 'Si esperas, FLUJO se cierra solo en cuanto todo esté guardado. Si lo cierras ahora, esto se pierde.', 'Wenn du wartest, schließt sich FLUJO von selbst, sobald alles gespeichert ist. Wenn du es jetzt schließt, geht das verloren.', 'Si vous attendez, FLUJO se ferme tout seul dès que tout est enregistré. Si vous le fermez maintenant, cela est perdu.', 'Se aspetti, FLUJO si chiude da solo appena tutto è salvato. Se lo chiudi ora, questo va perso.', 'Se você esperar, o FLUJO fecha sozinho assim que tudo estiver salvo. Se fechar agora, isso se perde.', '如果等待，全部保存后 FLUJO 会自动关闭。如果现在关闭，这些内容将会丢失。'],
+  wait: ['Wait', 'Esperar', 'Warten', 'Attendre', 'Aspetta', 'Esperar', '等待'],
+  closeAnyway: ['Close anyway', 'Cerrar de todos modos', 'Trotzdem schließen', 'Fermer quand même', 'Chiudi comunque', 'Fechar mesmo assim', '仍然关闭'],
   showLog: ['Show log', 'Mostrar registro', 'Protokoll anzeigen', 'Afficher le journal', 'Mostra registro', 'Mostrar registro', '显示日志'],
   quit: ['Quit FLUJO', 'Salir de FLUJO', 'FLUJO beenden', 'Quitter FLUJO', 'Esci da FLUJO', 'Sair do FLUJO', '退出 FLUJO'],
   open: ['Open FLUJO', 'Abrir FLUJO', 'FLUJO öffnen', 'Ouvrir FLUJO', 'Apri FLUJO', 'Abrir o FLUJO', '打开 FLUJO'],
@@ -53,8 +57,13 @@ export const LANGUAGES = ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh'];
 export const KEYS = Object.keys(ROWS);
 export const rowOf = (key) => ROWS[key];
 
+const languageOf = (/** @type {string} */ locale) => Math.max(0, LANGUAGES.indexOf(String(locale).toLowerCase().split(/[-_]/)[0]));
+
 /** @param {string} locale the system's language, such as de-AT */
 export function texts(locale) {
-  const language = Math.max(0, LANGUAGES.indexOf(String(locale).toLowerCase().split(/[-_]/)[0]));
+  const language = languageOf(locale);
   return (key, values = {}) => ROWS[key][language].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
 }
+
+/** The one of the texts the server sends in every language. @param {string[]} row @param {string} locale */
+export const textFor = (row, locale) => row[languageOf(locale)] ?? row[0];

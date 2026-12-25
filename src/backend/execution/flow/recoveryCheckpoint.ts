@@ -16,6 +16,7 @@ import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { SharedState } from './types';
 import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
+import { saveChatLater } from './saveChatLater';
 import { mayDeferConversationSave } from './lowLatencySaves';
 import { hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { parseRetryAfterMs } from './retryAfter';
@@ -211,7 +212,12 @@ export async function persistRunSnapshot(storageKey: StorageKey, state: SharedSt
     try { await flushConversationLog(state.conversationId); }
     catch (error) { log.warn(`Saving ${state.conversationId} after an unacknowledged log append`, { error }); }
   }
-  await persistConversationState(storageKey, state);
+  try {
+    await persistConversationState(storageKey, state);
+  } catch (error) {
+    saveChatLater(state, error);
+    throw error;
+  }
 }
 
 export async function commitRecoveryCheckpoint(
