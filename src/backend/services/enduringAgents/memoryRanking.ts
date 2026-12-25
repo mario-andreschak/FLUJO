@@ -145,8 +145,6 @@ export function scoreMemoryCandidate(opts: {
   readonly core: boolean;
   readonly asOf: number;
   readonly semantic?: SemanticRankingInput;
-  /** @deprecated Prefer semantic, which represents availability explicitly. */
-  readonly semanticScore?: number;
   readonly weights?: MemoryRankingWeights;
 }): number {
   const {
@@ -154,13 +152,9 @@ export function scoreMemoryCandidate(opts: {
     terms,
     core,
     asOf,
+    semantic,
     weights = MEMORY_RANKING_WEIGHTS,
   } = opts;
-  const semantic = opts.semantic ?? (
-    opts.semanticScore === undefined
-      ? undefined
-      : { available: true, score: opts.semanticScore }
-  );
   const content = lowercaseMemoryContent(item);
   let lexical = (
     item.importance * weights.importanceWeight

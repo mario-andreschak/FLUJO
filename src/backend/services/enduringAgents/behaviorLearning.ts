@@ -40,7 +40,7 @@ import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { randomEnduringAgentId, stableEnduringAgentId } from './ids';
 import {
   type MemoryMutationOptions,
-  rememberMemory,
+  storeMemoryCandidate,
 } from './memoryKernel';
 import { authoredCoreFlowRef } from './personaComposition';
 import { PersonaCoreResolutionError } from './personaCoreResolver';
@@ -319,7 +319,7 @@ export async function createProceduralHint(
   }
   const persona = requirePersona(await getPersona(input.personaId), input.personaId);
   assertCanLearnHint(persona);
-  return rememberMemory({
+  return storeMemoryCandidate({
     ...(input.id ? { id: input.id } : {}),
     personaId: input.personaId,
     kind: 'procedural_hint',

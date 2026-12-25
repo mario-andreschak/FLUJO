@@ -19,15 +19,14 @@ export const runtime = 'nodejs';
 /**
  * POST /api/mcp/test-connection/stream
  *
- * Streaming variant of POST /api/mcp/test-connection (issue #64). Runs the same real MCP
- * handshake probe, but forwards the server's stderr and lifecycle markers to the browser
- * as NDJSON lines while the handshake is in progress, so a slow cold `npx`/`uvx` start
- * fills the console live instead of looking frozen. The non-streaming route is preserved
- * unchanged for backward compatibility.
+ * The same check as POST /api/mcp/test-connection, but what the server writes and how far the
+ * handshake is arrive as NDJSON lines while it runs.
  *
  * The body is the server config to test. The response body is a stream of
  * {@link import('@/shared/types/streaming').TestConnectionEvent} objects, one per line,
  * terminated by a single `{ type: 'result', ... }` event.
+ *
+ * @deprecated `POST /api/mcp/installations` adds the app and `GET /api/mcp/servers/{name}/installation` shows what it writes meanwhile.
  */
 async function POST_handler(request: NextRequest) {
   // Local-only: testConnection spawns child processes from a caller-supplied
