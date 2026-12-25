@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItem, ListItemText, Stack,
   Typography,
@@ -10,6 +10,7 @@ import {
   type HistoryAction, type HistoryEntry, type HistorySummary, type SharedItemKind,
 } from '@/frontend/services/sharedItems';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsShown } from '@/frontend/hooks/useIsShown';
 import type { TranslationKey } from '@/frontend/i18n';
 
 const ACTION_WORDS: Readonly<Record<HistoryAction, TranslationKey>> = {
@@ -61,11 +62,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
   const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+  const isShown = useIsShown();
 
   useEffect(() => {
     if (!open || !itemId) return undefined;
@@ -95,7 +92,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setNotice(null);
     const result = await loadHistory(kind, itemId, shown.older)
       .catch(() => ({ error: t('changeHistory.unreachable'), entries: [], older: undefined }));
-    if (!mounted.current) return;
+    if (!isShown.current) return;
     setBusy(false);
     if (result.error) setNotice({ severity: 'error', text: result.error });
     else setListing({ state: 'ready', entries: [...shown.entries, ...result.entries], older: result.older });
@@ -106,7 +103,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setBusy(true);
     setNotice(null);
     const result = await loadHistoryEntry(kind, itemId, entry.entryId);
-    if (!mounted.current) return;
+    if (!isShown.current) return;
     setBusy(false);
     if (result.entry) setViewing(result.entry);
     else setNotice({ severity: 'error', text: result.error ?? t('changeHistory.readFailed') });
@@ -117,7 +114,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setBusy(true);
     setNotice(null);
     const result = await restoreHistoryEntry(kind, itemId, entry.entryId);
-    if (!mounted.current) return;
+    if (!isShown.current) return;
     setBusy(false);
     if (!result.ok) {
       setNotice({ severity: 'error', text: result.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemId }) : result.error });
