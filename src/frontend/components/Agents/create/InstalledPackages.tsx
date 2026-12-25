@@ -6,8 +6,10 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { ItemRow, LongList, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
+import { useApps } from '@/frontend/components/mcp/page/useApps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { DeletedSummary } from '@/shared/types/trash';
+import AppsOfPackage from './AppsOfPackage';
 import type { PackageToInstall } from './FindPackages';
 import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './packageRequests';
 
@@ -20,6 +22,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   const { t, tp, formatDate, formatList } = useI18n();
   const installed = useLoaded(readInstalled, 'installed');
   const updates = useLoaded(readUpdates, 'updates');
+  const apps = useApps();
   const doing = useDoing();
   const [left, setLeft] = useState<string[]>([]);
 
@@ -45,16 +48,23 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
               const update = updates.value?.[item.packageName];
               const { packageId = '', newVersion } = update ?? {};
               return (
-                <ItemRow
-                  primary={item.packageName}
-                  secondary={contentOf(item)}
-                  trailing={(
-                    <>
-                      {packageId && <QuietButton size="small" onClick={() => onInstall({ id: packageId, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
-                      <MoreMenu label={t('ui.list.moreFor', { name: item.packageName })} items={[{ key: 'remove', label: t('ui.list.delete'), onSelect: () => void remove(item.packageName) }]} />
-                    </>
-                  )}
-                />
+                <>
+                  <ItemRow
+                    primary={item.packageName}
+                    secondary={contentOf(item)}
+                    trailing={(
+                      <>
+                        {packageId && <QuietButton size="small" onClick={() => onInstall({ id: packageId, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
+                        <MoreMenu label={t('ui.list.moreFor', { name: item.packageName })} items={[{ key: 'remove', label: t('ui.list.delete'), onSelect: () => void remove(item.packageName) }]} />
+                      </>
+                    )}
+                  />
+                  <AppsOfPackage
+                    of={item}
+                    all={apps}
+                    onInstallAgain={() => onInstall({ id: item.packageId ?? '', name: item.packageName, version: item.version, isUpdate: true })}
+                  />
+                </>
               );
             }}
           </LongList>

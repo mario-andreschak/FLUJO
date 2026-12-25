@@ -18,6 +18,7 @@ export default function AppStateText({ state }: { state: AppState }) {
   const label = state.kind === 'needsValues'
     ? t('apps.state.needsValues', { names: formatList(state.names) })
     : t(state.kind === 'signIn' && state.isAgain ? 'apps.state.signInAgain'
+      : state.kind === 'notInstalled' && state.isGone ? 'apps.install.gone'
       : state.kind === 'notInstalled' && state.isUpdate ? 'apps.state.newNotInstalled' : `apps.state.${state.kind}`);
   if (state.kind === 'starting') return <StatusLabel state="working" label={label} />;
   return state.kind in TROUBLE

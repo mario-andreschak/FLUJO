@@ -20,7 +20,7 @@ import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import { waitingValueIn } from '@/shared/types/valuePlaces';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { valuesAppWaitsFor } from '@/backend/services/mcp/valuesAppWaitsFor';
 import { offerBrowser } from '@/backend/services/agentPermissions';
 import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExtensionProtectedServer, isProtectedExecutionServer } from '@/backend/execution/extensions';
@@ -64,10 +64,10 @@ function missingWithoutStart(name: string, config: MCPServerConfig | undefined, 
   return before;
 }
 
-function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, error }: MCPServiceResponse): MissingApp {
+async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, error }: MCPServiceResponse): Promise<MissingApp> {
   const waiting = waitingValueIn(error ?? '');
   if (waiting) return { name, why: 'waits_for_yes', values: [waiting.value] };
-  const values = config ? missingRequiredValues(config) : [];
+  const values = config ? await valuesAppWaitsFor(config) : [];
   if (values.length > 0) return { name, why: 'values', values };
   if (requiresAuthentication) return { name, why: 'sign_in' };
   return { name, why: errorType === 'app-updating' ? 'updating' : 'broken' };
@@ -325,7 +325,7 @@ export class ToolHandler {
           if (!connectResult.success) {
             if (goesOnWithout) {
               log.warn(`The step goes on without ${boundServer}: ${connectResult.error}`);
-              missingApps.push(missingAfterStart(boundServer, serverConfig, connectResult));
+              missingApps.push(await missingAfterStart(boundServer, serverConfig, connectResult));
               continue;
             }
             return {

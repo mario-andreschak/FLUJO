@@ -209,8 +209,8 @@ export interface InstallStep {
   id?: string;
   /** The keys or settings an app waits for (`status: 'needs-key'`). */
   needs?: string[];
-  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. */
-  note?: 'old-app-stays' | 'automation-off';
+  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. Or the address of an app leads nowhere. */
+  note?: 'old-app-stays' | 'automation-off' | 'address-gone';
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
 }

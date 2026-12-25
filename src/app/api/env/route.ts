@@ -14,6 +14,7 @@ import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspace
 import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
 import { valuesChanged } from '@/backend/services/sharedValues/agreedPlaces';
+import { startWaitingApps } from '@/backend/services/mcp/startWaitingApps';
 import { v4 } from 'uuid';
 import { readJsonBody } from '@/utils/http/jsonBody';
 const uuidv4 = v4;
@@ -60,6 +61,7 @@ async function saveSharedValues(
     removed: Object.keys(before).filter(name => !Object.hasOwn(after, name)),
   });
   await saveItem(StorageKey.GLOBAL_ENV_VARS, after);
+  void startWaitingApps(before, after).catch((error) => log.warn('Apps that waited for a value start with their next use', error));
   return NextResponse.json({ success: true });
 }
 
