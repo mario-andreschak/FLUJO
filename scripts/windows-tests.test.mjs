@@ -14,10 +14,17 @@ test('a new test about programs, files or locks is in by its folder, its name or
   assert.ok(!isWindowsTest('__tests__/flow/processNode.test.ts', "import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';"));
 });
 
+test('a file with tests only for Mac and Linux stays out, and one with a single test for Windows does not', () => {
+  const skipped = "const posix = process.platform === 'win32' ? describe.skip : describe;\nposix('links', () => {\n  it('works', () => {});\n});";
+  assert.ok(!isWindowsTest('__tests__/mcp/someLock.test.ts', skipped));
+  assert.ok(isWindowsTest('__tests__/mcp/someLock.test.ts', `${skipped}\nit('also here', () => {});`));
+  assert.ok(isWindowsTest('__tests__/mcp/someLock.test.ts', `${skipped}\nconst onWindows = process.platform === 'win32' ? it : it.skip;`));
+});
+
 test('the tests of starting, stopping, updating, backups and unfinished folders run on Windows', () => {
   const chosen = windowsTests();
   for (const file of ['process/killProcessTree', 'process/windowsPrograms', 'newVersions/newVersions', 'storage/heldRecords', 'storage/launcher',
-    'settings/backupsOfAnySize', 'workspace/unfinishedFolders', 'mcp/sandboxShutdownPaths', 'mcp/protectedPackageRunner', 'snapshot/snapshotLock']) {
+    'settings/backupsOfAnySize', 'workspace/unfinishedFolders', 'mcp/protectedPackageRunner', 'snapshot/snapshotLock']) {
     assert.ok(chosen.includes(`__tests__/${file}.test.ts`), file);
   }
 });

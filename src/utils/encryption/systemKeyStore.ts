@@ -83,7 +83,7 @@ function checkSecret(kind: SystemKeyStoreKind, secret: string): string {
 // cannot open it"; exit 4 means the protection API is not available.
 const DPAPI_SCRIPT = (method: 'Protect' | 'Unprotect') => [
   "$ErrorActionPreference = 'Stop'",
-  'try { Add-Type -AssemblyName System.Security } catch { exit 4 }',
+  'try { Microsoft.PowerShell.Utility\\Add-Type -AssemblyName System.Security } catch { exit 4 }',
   '$lines = [Console]::In.ReadToEnd() -split "`n"',
   '$data = [Convert]::FromBase64String($lines[0].Trim())',
   '$entropy = [Text.Encoding]::UTF8.GetBytes($lines[1].Trim())',

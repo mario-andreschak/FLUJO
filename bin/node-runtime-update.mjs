@@ -70,7 +70,7 @@ async function run(executable, args, options = {}) {
 
 export async function extractNodeArchive(archive, directory, platform) {
   if (platform === 'win32') {
-    const source = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+    const source = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; Microsoft.PowerShell.Utility\\Add-Type -AssemblyName System.IO.Compression.FileSystem; "
       + '[IO.Compression.ZipFile]::ExtractToDirectory($env:FLUJO_NODE_ARCHIVE, $env:FLUJO_NODE_EXTRACT_ROOT)';
     await run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(source, 'utf16le').toString('base64')],

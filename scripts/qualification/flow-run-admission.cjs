@@ -336,10 +336,10 @@ async function externalMemory(pid) {
   if (process.platform === 'win32') {
     const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
     return new Promise((resolve, reject) => execFile(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-      `$p = Get-Process -Id ${pid} -ErrorAction Stop; @{rss=$p.WorkingSet64;peakRss=$p.PeakWorkingSet64} | ConvertTo-Json -Compress`],
+      `$p = Microsoft.PowerShell.Management\\Get-Process -Id ${pid} -ErrorAction Stop; @{rss=$p.WorkingSet64;peakRss=$p.PeakWorkingSet64} | Microsoft.PowerShell.Utility\\ConvertTo-Json -Compress`],
     { windowsHide: true, timeout: 2000, maxBuffer: 4096 }, (error, stdout) => {
       if (error) reject(error);
-      else { try { resolve({ ...JSON.parse(stdout), mechanism: 'Get-Process working set' }); } catch (problem) { reject(problem); } }
+      else { try { resolve({ ...JSON.parse(stdout), mechanism: 'working set' }); } catch (problem) { reject(problem); } }
     }));
   }
   throw new Error('External RSS observer unavailable on ' + process.platform + '; worker memoryUsage samples remain recorded');

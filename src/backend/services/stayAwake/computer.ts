@@ -23,16 +23,16 @@ export interface Program {
 /** SetThreadExecutionState counts for as long as the thread that asked for it lives. */
 const windowsScript = (pid: number, onlyPluggedIn: boolean): string => `
 $ErrorActionPreference = 'Stop'
-Add-Type -Namespace Flujo -Name Power -MemberDefinition @'
+Microsoft.PowerShell.Utility\\Add-Type -Namespace Flujo -Name Power -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct Status { public byte OnMains, Battery, Percent, Saver; public int Left, Full; }
 [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out Status status);
 [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint state);
 '@
 $continuous = 2147483648
 $systemRequired = 1
-$flujo = Get-Process -Id ${pid}
+$flujo = Microsoft.PowerShell.Management\\Get-Process -Id ${pid}
 do {
-  $status = New-Object 'Flujo.Power+Status'
+  $status = Microsoft.PowerShell.Utility\\New-Object 'Flujo.Power+Status'
   $onBattery = [Flujo.Power]::GetSystemPowerStatus([ref]$status) -and $status.OnMains -eq 0
   $isHeld = -not (${onlyPluggedIn ? '$true' : '$false'} -and $onBattery)
   [void][Flujo.Power]::SetThreadExecutionState($continuous + $systemRequired * [int]$isHeld)

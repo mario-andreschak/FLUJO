@@ -198,7 +198,7 @@ it('also trusts the authorities given to Node in NODE_EXTRA_CA_CERTS', async () 
     worker.once('message', (pems) => { process.stdout.write(JSON.stringify(pems)); void worker.terminate(); });
   `;
   const { stdout } = await promisify(execFile)(process.execPath, ['-e', readInWorker, TRUSTED_ROOTS_WORKER_SOURCE], {
-    env: { ...process.env, NODE_EXTRA_CA_CERTS: rootFile },
+    env: { ...process.env, NODE_EXTRA_CA_CERTS: rootFile }, maxBuffer: Infinity,
   });
   const fingerprints = (JSON.parse(stdout) as string[]).map((pem) => new X509Certificate(pem).fingerprint256);
   expect(fingerprints).toContain(new X509Certificate(await fs.readFile(rootFile)).fingerprint256);
