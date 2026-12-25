@@ -6,8 +6,8 @@ import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
-import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
 
 const log = createLogger('backend/execution/flow/chatOutboxStore');
