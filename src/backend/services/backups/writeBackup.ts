@@ -2,6 +2,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import type { ZipWriter } from '@/backend/utils/zip/zipWriter';
 import { conversationFileBytes, listConversationIds, readSavedConversation } from '@/backend/execution/flow/conversationFiles';
+import { listConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import { wholeConversation } from '@/backend/execution/flow/conversationLog';
 import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -202,9 +203,12 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
   const status: 'complete' | 'partial' = failed.size > 0 ? 'partial' : 'complete';
   const selectionResults = Object.fromEntries(selections.map((selection): [string, BackupContentResult] =>
     [selection, failed.has(selection) ? 'failed' : written.has(selection) ? 'completed' : 'empty']));
+  const chatTitles = sizesOf.size === 0 ? {} : Object.fromEntries((await listConversationSummaries())
+    .filter(({ id }) => zip.has(namesOf(id).chatFile)).map(({ id, title }) => [id, title]));
   await zip.file(BACKUP_INFO, Buffer.from(JSON.stringify({
     status,
     selectionResults,
+    chatTitles,
     leftOut: leftOut.entries,
     version: BACKUP_VERSION,
     timestamp: new Date().toISOString(),

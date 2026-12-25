@@ -41,6 +41,8 @@ const log = createLogger('backend/services/backups');
 const RUN_RESOURCE_KINDS: ReadonlySet<unknown> = new Set<RunResourceEntry['kind']>(['text', 'image', 'audio', 'blob', 'link']);
 const LEFT_OUT_REASONS: ReadonlySet<unknown> = new Set<LeftOutReason>(['agent-memory', 'unreadable', 'incomplete', 'missing', 'host-access']);
 
+/** Far enough into a chat's file: its title stands in front of its messages. */
+const TITLE_WITHIN = 64 * 1024;
 /** The list of a chat's files is written anew when the files since the last time are worth it: as many as it has lines, or fewer large ones. */
 const WORTH_A_LINE = 64 * 1024;
 
@@ -134,6 +136,23 @@ async function readJson(input: ZipInput, member: StoredZipMember): Promise<unkno
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+/** The title of a chat whose file in the backup is damaged, from the part in front of the damage. */
+async function titleInFrontOfDamage(input: ZipInput, member: StoredZipMember): Promise<string | undefined> {
+  const inPieces = { range: async function* (start: number, length: number) {
+    for await (const bytes of input.range(start, length)) for (let from = 0; from < bytes.length; from += 64) yield bytes.subarray(from, from + 64);
+  } };
+  let text = '';
+  try {
+    for await (const chunk of zipMemberChunks(inPieces, member)) {
+      text += chunk.toString('utf8');
+      const title = /"title":\s*("(?:[^"\\]|\\.)+")/.exec(text)?.[1];
+      if (title) return JSON.parse(title) as string;
+      if (text.length > TITLE_WITHIN) return undefined;
+    }
+  } catch { return undefined; }
+  return undefined;
+}
+
 function namedInBackup(value: unknown, selections: readonly string[]): LeftOut[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).flatMap(({ selection, name, chat, reason, count }) =>
@@ -176,6 +195,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   const { input, selections, unpackTo, newId, before = [], signal, onProgress, onEntry } = run;
   const { members, metadata } = await openBackup(input);
   const failedInBackup = isRecord(metadata.selectionResults) ? metadata.selectionResults : {};
+  const chatTitles = isRecord(metadata.chatTitles) ? metadata.chatTitles : {};
   const results: Record<string, RestoreSelectionResult> = Object.fromEntries(selections.map(selection =>
     [selection, { restored: 0, failed: failedInBackup[selection] === 'failed' ? 1 : 0 }]));
   const sum = (field: 'restored' | 'failed') => Object.values(results).reduce((total, result) => total + result[field], 0);
@@ -378,7 +398,11 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   for (const member of wanted.filter(({ name }) => name.startsWith(CHATS))) {
     signal?.throwIfAborted();
     try { await restoreChat(member); }
-    catch (error) { failed('chatHistory', member.name.slice(CHATS.length).replace(/\.json$/, ''), error); }
+    catch (error) {
+      const id = member.name.slice(CHATS.length).replace(/\.json$/, '');
+      const title = chatTitles[id] ?? await titleInFrontOfDamage(input, member);
+      failed('chatHistory', typeof title === 'string' && title ? title : id, error);
+    }
     passed(member);
   }
 

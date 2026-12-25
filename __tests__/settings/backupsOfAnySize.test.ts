@@ -455,7 +455,7 @@ describe('backups of any size', () => {
 
   it('restores from a kept backup, which may be deleted meanwhile, and tries only what failed again', async () => {
     await addAndSave(newChat('one'), [says('m-1')]);
-    await addAndSave(newChat('two'), [says('m-2')]);
+    await addAndSave({ ...newChat('two'), title: 'Two weeks in Rome' }, [says('m-2')]);
     const made = await finished((await start({ selections: ['chatHistory'] })).id);
     const damaged = await fs.readFile(archiveOf(made.id));
     const name = 'storage/conversations/two.json';
@@ -466,7 +466,7 @@ describe('backups of any size', () => {
     const { id } = await finished((await start({ selections: ['chatHistory'], from: { backupId: made.id } })).id);
     expect((await REMOVE(request(`/api/backups/${made.id}`, 'DELETE'), params(made.id))).status).toBe(204);
     const [restored] = await list();
-    expect(restored).toMatchObject({ id, restore: { status: 'partial' }, leftOut: [{ name: 'two', reason: 'unreadable' }] });
+    expect(restored).toMatchObject({ id, restore: { status: 'partial' }, leftOut: [{ name: 'Two weeks in Rome', reason: 'unreadable' }] });
 
     const one = (await loadConversationState('one'))!;
     await addAndSave(one, [says('later')]);
@@ -476,6 +476,20 @@ describe('backups of any size', () => {
     expect(await finished(id)).toMatchObject({ restore: { status: 'complete', selectionResults: { chatHistory: { restored: 2, failed: 0 } } } });
     await restartFlujo('one');
     expect((await loadConversationState('one'))!.messages.map(({ id: message }) => message)).toEqual(['m-1', 'later']);
+  });
+
+  it('names a damaged chat of an older backup by the title in the part that can still be read', async () => {
+    const id = randomUUID();
+    const name = `storage/conversations/${id}.json`;
+    const older = new JSZip();
+    older.file('backup-info.json', JSON.stringify({ version: '1.1', timestamp: new Date().toISOString(), selections: ['chatHistory'] }));
+    older.file(name, JSON.stringify({ conversationId: id, title: 'Two "weeks" in Rome', messages: [{ ...says('m-1'), content: randomBytes(200_000).toString('base64') }] }));
+    const bytes = await older.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    bytes.fill(0, bytes.indexOf(name) + 100_000, bytes.indexOf(name) + 100_200);
+    const uploadId = randomUUID();
+    await receiveUpload(uploadId, new Blob([Uint8Array.from(bytes)]).stream());
+    const restored = await finished((await start({ selections: ['chatHistory'], from: { uploadId, fileName: 'older.zip' } })).id);
+    expect(restored.leftOut).toEqual([{ selection: 'chatHistory', name: 'Two "weeks" in Rome', reason: 'unreadable' }]);
   });
 
   it('leaves a backup to the other FLUJO on this data folder that works on it, until that one is gone', async () => {
