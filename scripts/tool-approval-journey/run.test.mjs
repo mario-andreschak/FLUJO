@@ -8,9 +8,9 @@ import {
 const tools = [{ type: 'function', function: { name: 'mcp_write_file_ab12cd' } }, { type: 'function', function: { name: 'mcp_get_allowed_directories_ef34gh' } }];
 const callsOf = (message) => message.tool_calls?.map((call) => [call.function.name, JSON.parse(call.function.arguments)]);
 
-test('the journey covers each of the eleven steps that used to be clicked by hand', () => {
+test('the journey covers each of the eleven steps that used to be clicked by hand, and the middle level', () => {
   const titles = STAGES.map((stage) => stage.title).join('\n');
-  for (let step = 1; step <= 11; step += 1) assert.match(titles, new RegExp(`Step ${step}:`), `step ${step} has no stage`);
+  for (let step = 1; step <= 12; step += 1) assert.match(titles, new RegExp(`Step ${step}:`), `step ${step} has no stage`);
   assert.equal(new Set(STAGES.map((stage) => stage.id)).size, STAGES.length);
   assert.deepEqual(STAGES.slice(0, 2).map((stage) => stage.id), ['home', 'connect-ai']);
 });

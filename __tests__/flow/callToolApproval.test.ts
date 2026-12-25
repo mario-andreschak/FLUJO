@@ -9,10 +9,10 @@ jest.mock('@/backend/execution/flow/toolApprovalRegistry', () => ({
   registerPendingApproval: (
     _conversationId: string,
     toolCall: { function: { name: string; arguments: string } },
-    resolve: (approved: boolean) => void,
+    resolve: (decision: { approved: boolean }) => void,
   ) => {
     approvalCards.push({ name: toolCall.function.name, args: JSON.parse(toolCall.function.arguments) });
-    queueMicrotask(() => resolve(approvalAnswer));
+    queueMicrotask(() => resolve({ approved: approvalAnswer }));
   },
   withdrawPendingApproval: () => true,
   listPendingToolCalls: () => [],
@@ -51,7 +51,7 @@ function context(overrides: Partial<ToolLoadingContext> = {}) {
     toolNameMap,
     service,
     markToolsLoaded: (names) => loaded.push(...names),
-    approve: createLiveToolApproval({ conversationId: 'conversation', requireApproval: true }),
+    approve: createLiveToolApproval({ conversationId: 'conversation', level: 'ask' }),
     ...overrides,
   };
   return { value, callTool, loaded };
@@ -64,10 +64,10 @@ beforeEach(() => {
 
 describe('the approval gate and call_tool', () => {
   it('lets call_tool itself through without a card', async () => {
-    const approve = createLiveToolApproval({ conversationId: 'conversation', requireApproval: true })!;
-    await expect(approve({ id: 'a', name: 'call_tool', args: { name: 'x' } })).resolves.toBe(true);
+    const approve = createLiveToolApproval({ conversationId: 'conversation', level: 'ask' });
+    await expect(approve({ id: 'a', name: 'call_tool', args: { name: 'x' } })).resolves.toEqual({ approved: true });
     expect(approvalCards).toEqual([]);
-    await expect(approve({ id: 'b', name: 'mcp_create_issue_1', args: {} })).resolves.toBe(true);
+    await expect(approve({ id: 'b', name: 'mcp_create_issue_1', args: {} })).resolves.toEqual({ approved: true });
     expect(approvalCards.map((card) => card.name)).toEqual(['mcp_create_issue_1']);
   });
 
@@ -100,7 +100,7 @@ describe('the approval gate and call_tool', () => {
   });
 
   it('runs without asking when the run needs no approval', async () => {
-    const { value, callTool } = context({ approve: createLiveToolApproval({ requireApproval: false }) });
+    const { value, callTool } = context({ approve: createLiveToolApproval({ level: 'never' }) });
     const outcome = await executeToolLoadingTool('call_tool', { name: 'create_issue', arguments: {} }, value);
     expect(outcome.success).toBe(true);
     expect(approvalCards).toEqual([]);

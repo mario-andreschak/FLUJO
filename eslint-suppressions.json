@@ -57,7 +57,7 @@
       "count": 1
     },
     "flujo/no-raw-colour-in-ui": {
-      "count": 11
+      "count": 10
     }
   },
   "src/frontend/components/Chat/ChatMarkdown.tsx": {

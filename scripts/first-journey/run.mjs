@@ -138,9 +138,9 @@ export const STAGES = [
     id: 'run-with-approval',
     title: 'Run the agent, approve its tool call, read the answer',
     async run({ page, log }) {
-      const approvals = page.getByRole('checkbox', { name: 'Require tool approvals' });
-      if (!(await visible(approvals).isVisible().catch(() => false))) await button(page, 'Run options', true).click();
-      await visible(approvals).check();
+      const whenItAsks = visible(page.getByRole('combobox', { name: 'When it asks you' }));
+      if (!(await whenItAsks.isVisible().catch(() => false))) await button(page, 'Run options', true).click();
+      await whenItAsks.selectOption('ask');
       await page.keyboard.press('Escape');
       await visible(page.getByRole('textbox', { name: 'Message' })).fill(NAMES.question);
       await button(page, 'Send message', true).click();

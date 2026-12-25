@@ -100,6 +100,7 @@ import ExecutedFlowPanel from './ExecutedFlowPanel';
 import ModelTurnTimeline from './ModelTurnTimeline';
 import ModelTurnInspector, { ArchivedModelTurnChat, type ModelTurnInspectorTab } from './ModelTurnInspector';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
+import type { ApprovalLevel, HeldToolCall } from '@/shared/types/approval';
 import type { RecoveryRecord, PendingInputSnapshot } from '@/shared/types/execution/events';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import ChatErrorDetails from './ChatErrorDetails';
@@ -223,6 +224,7 @@ export interface Conversation {
   /** Read-only retained evidence after Persona identity anonymization. */
   personaArchived?: true;
   requireApproval?: boolean;
+  approvalLevel?: ApprovalLevel;
   createdAt: number;
   updatedAt: number;
   status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
@@ -265,7 +267,7 @@ export interface Conversation {
    *  a reload. */
   lastError?: NormalizedChatError;
   /** The calls a person still has to decide on, while status === 'awaiting_tool_approval'. */
-  pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
+  pendingToolCalls?: HeldToolCall[];
 }
 
 export interface ChatApiResponse extends Partial<Conversation> {
@@ -274,7 +276,7 @@ export interface ChatApiResponse extends Partial<Conversation> {
   /** Someone answered or stopped this before, and that counts. */
   repeat?: boolean;
   conversation_id?: string;
-  pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
+  pendingToolCalls?: HeldToolCall[];
   debugState?: DebuggerStateView;
   error?: { message?: string };
   lastResponse?: DebuggerStateView['lastResponse'];
@@ -620,9 +622,9 @@ const Chat: React.FC = () => {
 
   // Other states
   const [flows, setFlows] = useState<Flow[]>([]); // Use the Flow type from shared types
-  const [requireApproval, setRequireApproval] = useState<boolean>(false);
+  const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>('never');
   // The approval setting as last saved, and the queue of pending saves (#1284).
-  const savedApprovalRef = useRef<{ conversationId: string | null; value: boolean }>({ conversationId: null, value: false });
+  const savedApprovalRef = useRef<{ conversationId: string | null; level: ApprovalLevel }>({ conversationId: null, level: 'never' });
   const approvalSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const approvalSaveAttemptRef = useRef(0);
   // Prevents double-clicking a model card from creating duplicate Quick Chats.
@@ -632,7 +634,7 @@ const Chat: React.FC = () => {
   const [titleDraft, setTitleDraft] = useState<string>('');
   const titleBeforeEditRef = useRef('');
   const [executeInDebugger, setExecuteInDebugger] = useState<boolean>(false); // State for debugger checkbox
-  const [pendingToolCalls, setPendingToolCalls] = useState<OpenAI.ChatCompletionMessageFunctionToolCall[] | null>(null);
+  const [pendingToolCalls, setPendingToolCalls] = useState<HeldToolCall[] | null>(null);
   const answeredToolCallIdsRef = useRef<Set<string>>(new Set());
   const [pendingElicitation, setPendingElicitation] = useState<PendingElicitation | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
@@ -1565,46 +1567,47 @@ const Chat: React.FC = () => {
     recoveryParentSummary?.recovery?.updatedAt,
   ]);
 
-  // Reflect the viewed conversation's persisted "Require Tool Approval" setting in
-  // the checkbox. Keyed on the conversation id so it only re-syncs on a switch, not
-  // on every content refresh (which would clobber a just-toggled value mid-run).
+  // Show when the viewed conversation asks. Keyed on the conversation id so it only
+  // re-syncs on a switch, not on every content refresh (which would clobber a
+  // just-changed choice mid-run).
   useKeyChange(detailedConversation?.id, () => {
-    if (detailedConversation) setRequireApproval(detailedConversation.requireApproval ?? false);
+    if (detailedConversation) setApprovalLevel(detailedConversation.approvalLevel ?? 'never');
   });
   useEffect(() => {
     if (detailedConversation) {
-      savedApprovalRef.current = { conversationId: detailedConversation.id, value: detailedConversation.requireApproval === true };
+      savedApprovalRef.current = { conversationId: detailedConversation.id, level: detailedConversation.approvalLevel ?? 'never' };
     }
   }, [detailedConversation?.id]);
 
-  // Toggle handler: update the checkbox and immediately persist the setting on the
+  // Shows the choice and immediately persists it on the
   // conversation. Saves run one after another, so a later batch always sees the
   // newest saved choice. A brand-new, not-yet-persisted conversation may 404 —
   // harmless, since the value is also sent with the next run and saved then. Any
-  // other failure puts the checkbox back to the saved value and says so (#1284),
+  // other failure puts the choice back to the saved one and says so (#1284),
   // unless the person has moved on to another conversation or a newer choice.
-  const handleRequireApprovalChange = useCallback(async (value: boolean) => {
-    setRequireApproval(value);
+  const handleApprovalLevelChange = useCallback(async (level: ApprovalLevel) => {
+    const before = approvalLevel;
+    setApprovalLevel(level);
     if (!currentConversationId) return;
     const conversationId = currentConversationId;
     const attempt = ++approvalSaveAttemptRef.current;
-    const save = approvalSaveChainRef.current.then(() => chatService.updateConversationApproval(conversationId, value));
+    const save = approvalSaveChainRef.current.then(() => chatService.updateConversationApproval(conversationId, level));
     approvalSaveChainRef.current = save.then(() => undefined, () => undefined);
     try {
       await save;
-      savedApprovalRef.current = { conversationId, value };
+      savedApprovalRef.current = { conversationId, level };
     } catch (err) {
       if (err instanceof ChatApiError && err.status === 404) return;
-      log.warn('Failed to persist requireApproval setting', { conversationId, err });
+      log.warn('Failed to persist when the conversation asks', { conversationId, err });
       if (attempt !== approvalSaveAttemptRef.current || currentConversationIdRef.current !== conversationId) return;
       const saved = savedApprovalRef.current;
-      setRequireApproval(saved.conversationId === conversationId ? saved.value : !value);
+      setApprovalLevel(saved.conversationId === conversationId ? saved.level : before);
       // The line shows the details of `errorInfo` when there are any, so drop an
       // older run error (for example a Stop) or this message would stay hidden.
       setErrorInfo(null);
       setError(t('chat.page.approvalSaveFailed'));
     }
-  }, [currentConversationId, t]);
+  }, [approvalLevel, currentConversationId, t]);
 
   // --- Conversation Management Functions ---
 
@@ -1695,7 +1698,7 @@ const Chat: React.FC = () => {
     data: {
       conversation: detailedConversation,
       selectedFlow: currentFlow,
-      requireApproval,
+      approvalLevel,
       executeInDebugger,
     },
     capabilities: {
@@ -3852,7 +3855,8 @@ const Chat: React.FC = () => {
             const personaRouting = personaChatRoutingMetadata(conversation);
             const meta: ChatCompletionMetadata = {
                 flujo: "true",
-                requireApproval: requireApproval ? "true" : undefined,
+                requireApproval: approvalLevel === 'never' ? undefined : "true",
+                approvalLevel: approvalLevel === 'matters' ? approvalLevel : undefined,
                 flujodebug: executeInDebugger ? "true" : undefined, // Add flujodebug flag
                 conversationId: conversation.id, // Pass the correct ID
                 compactToolPayloads: "true",
@@ -3873,6 +3877,7 @@ const Chat: React.FC = () => {
             const filteredMeta: { [key: string]: string } = {};
             if (meta.flujo) filteredMeta.flujo = meta.flujo;
             if (meta.requireApproval) filteredMeta.requireApproval = meta.requireApproval;
+            if (meta.approvalLevel) filteredMeta.approvalLevel = meta.approvalLevel;
             if (meta.flujodebug) filteredMeta.flujodebug = meta.flujodebug; // Include flujodebug
             if (meta.conversationId) filteredMeta.conversationId = meta.conversationId;
             if (meta.compactToolPayloads) filteredMeta.compactToolPayloads = meta.compactToolPayloads;
@@ -4420,7 +4425,7 @@ const Chat: React.FC = () => {
     splitConversationAtMessage(messageId, 'tail');
 
   // Handle Approve/Reject Tool Call
-  const handleToolResponse = async (action: 'approve' | 'reject', toolCallId: string) => {
+  const handleToolResponse = async (action: 'approve' | 'always' | 'reject', toolCallId: string) => {
     if (!currentConversationId) return;
     // A second click on the same call (a double click, or one before the card
     // closed) is the answer already on its way, not a new request (#1284).
@@ -4446,6 +4451,16 @@ const Chat: React.FC = () => {
       // returns the next natural stop point — another approval prompt, a debug
       // pause, completion, or error — which we hand to the shared response
       // handler. Live updates also arrive over the already-open SSE stream.
+      if (action === 'always') {
+        // The run then goes on in the background and reports through the event stream.
+        await chatService.allowToolCallForGood(currentConversationId, toolCallId);
+        if (unansweredToolCalls(pendingToolCalls, answeredToolCallIdsRef.current)?.length) {
+          setIsLoading(false);
+          setLoadingConversationId(null);
+          patchConversationStatus(currentConversationId, 'awaiting_tool_approval');
+        }
+        return;
+      }
       const data = await chatService.respondToToolCall(currentConversationId, action, toolCallId);
       log.debug(`Tool response successful`, { conversationId: currentConversationId, action, toolCallId });
       if (data.chat_status && runRequestsRef.current.isNewest(request)) {
@@ -4467,7 +4482,7 @@ const Chat: React.FC = () => {
         return;
       }
       log.error(`Error sending tool response (${action})`, { conversationId: currentConversationId, toolCallId, err });
-      let errorMessage = action === 'approve' ? t('chat.page.approveFailed') : t('chat.page.rejectFailed');
+      let errorMessage = t(action === 'reject' ? 'chat.page.rejectFailed' : 'chat.page.approveFailed');
       if (err instanceof ChatApiError) {
         errorMessage += ` (${chatApiErrorMessage(err)})`;
       } else if (err instanceof Error) {
@@ -4476,7 +4491,11 @@ const Chat: React.FC = () => {
       setError(errorMessage);
       // Stop loading on error since polling won't restart — unless the live
       // view has since moved on to another conversation's run.
-      if (loadingConversationIdRef.current === currentConversationId) setIsLoading(false);
+      if (loadingConversationIdRef.current === currentConversationId) {
+        loadingConversationIdRef.current = null; // the refresh below shows the card again
+        setIsLoading(false);
+        setLoadingConversationId(null);
+      }
       markConvRunning(currentConversationId, false);
       // The answer did not arrive, so the call may still be waiting: offer it again.
       answeredToolCallIdsRef.current.delete(toolCallId);
@@ -4486,6 +4505,10 @@ const Chat: React.FC = () => {
 
   const handleApproveToolCall = (toolCallId: string) => {
     handleToolResponse('approve', toolCallId);
+  };
+
+  const handleAllowToolCallForGood = (toolCallId: string) => {
+    handleToolResponse('always', toolCallId);
   };
 
   /**
@@ -5364,14 +5387,14 @@ const Chat: React.FC = () => {
           : viewedConversationRunning ? 'running' : 'idle',
     nextNodeLabel: currentNodeId ? availableNodes.find(node => node.id === currentNodeId)?.label : undefined,
     queuedCount: currentConversationId ? getMsgQueue(queuedMessages, currentConversationId).length : 0,
-    requireApproval,
+    approvalLevel,
     usage: detailedConversation?.usage,
     contextInfo: detailedConversation?.contextInfo,
     ultracode: chatWorkflows.ultracode,
     workflowCommands: chatWorkflows.commands,
   }), [
     availableNodes, currentConversationId, currentConversationSummary, currentNodeId, detailedConversation,
-    flowNames, isDebugPaused, isLoadingDetails, personaNames, queuedMessages, requireApproval, slashFlowId,
+    flowNames, isDebugPaused, isLoadingDetails, personaNames, queuedMessages, approvalLevel, slashFlowId,
     slashPersonaId, viewedConversationAwaitingApproval, viewedConversationRunning, chatWorkflows.ultracode, chatWorkflows.commands,
   ]);
   const slashCommands = useChatSlashCommands(slashContext, slashActions);
@@ -6055,6 +6078,7 @@ const Chat: React.FC = () => {
                 onBeginEditMessage={beginEditMessage} // "Edit" opens the input editor
                 onApproveToolCall={handleApproveToolCall}
                 onRejectToolCall={handleRejectToolCall}
+                onAllowToolCallForGood={handleAllowToolCallForGood}
                 onAnswerHumanStep={handleAnswerHumanStep}
                 onCancelToolCall={handleCancelToolCall}
                 onSubmitElicitation={handleSubmitElicitation}
@@ -6523,8 +6547,8 @@ const Chat: React.FC = () => {
             // QUEUE follow-up messages (issue #177); still disabled for load, missing
             // target, a pending tool approval, or a debugger pause.
             disabled={conversationUnavailable || !!pendingToolCalls || isDebugPaused}
-            requireApproval={requireApproval}
-            onRequireApprovalChange={handleRequireApprovalChange}
+            approvalLevel={approvalLevel}
+            onApprovalLevelChange={handleApprovalLevelChange}
             // The box stays usable while a card waits: a change applies to the
             // next batch and never releases a call already on the card (#1284).
             approvalSettingDisabled={conversationUnavailable}

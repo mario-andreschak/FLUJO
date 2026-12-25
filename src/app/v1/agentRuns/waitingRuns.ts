@@ -5,7 +5,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -52,7 +52,7 @@ async function decidePaused(conversationId: string, decisions: readonly RunAppro
     const appended: FlujoChatMessage[] = [];
     let applied = false;
     for (const decision of decisions) {
-      const outcome = await applyApprovalDecision(state, decision.toolCallId, decision.approve ? 'approve' : 'reject', { channel: 'chat' });
+      const outcome = await applyApprovalDecision(state, decision.toolCallId, decision.approve ? 'approve' : 'reject', { channel: 'chat' }, undefined, decision.reason);
       if (outcome.outcome !== 'awaiting' && outcome.outcome !== 'ready') continue;
       applied = true;
       appended.push(...outcome.appendedMessages);
@@ -85,7 +85,7 @@ export async function decideRunApprovals(
   let decided = false;
   const paused: RunApprovalDecision[] = [];
   for (const decision of decisions) {
-    const answered = await answerPendingInput(conversationId, decision.toolCallId, { kind: 'approval', approved: decision.approve });
+    const answered = await answerPendingInput(conversationId, decision.toolCallId, { kind: 'approval', approved: decision.approve, ...(decision.reason ? { said: decision.reason } : {}) });
     if (answered.outcome === 'answered') decided = true;
     else paused.push(decision);
   }
@@ -100,7 +100,7 @@ export async function decideRunApprovals(
     void continueLinkedWork(resumed.state, () => processChatCompletion(
       { model, messages: resumed.state.messages },
       forFlujo,
-      requireApprovalOf(resumed.state.requireApproval),
+      approvalLevelOf(resumed.state),
       false,
       conversationId,
       false, false, undefined, undefined, undefined,

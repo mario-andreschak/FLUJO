@@ -46,12 +46,21 @@ const deliver = jest.fn(async (..._args: unknown[]) => true);
 jest.mock('@/backend/execution/flow/ultracode/workflowDelivery', () => ({ deliverWorkflowResult: (...args: unknown[]) => deliver(...args) }));
 const events: Array<Record<string, unknown>> = [];
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
-  executionEventBus: { emit: (_conversationId: string, event: Record<string, unknown>) => { events.push(event); } },
+  executionEventBus: { emit: (_conversationId: string, event: Record<string, unknown>) => { events.push(event); }, emitterFor: () => () => undefined },
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn(async () => undefined) }));
 let owner = 'owner-now';
 jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ recoveryOwnerId: () => owner }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
+const mockApp = { generation: 1, schema: { type: 'object' }, callTool: jest.fn(async () => ({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } })) };
+jest.mock('@/backend/services/mcp', () => ({ mcpService: {
+  callTool: (...args: unknown[]) => mockApp.callTool(...args as []),
+  connectServer: async () => ({ success: true }),
+  getClient: () => ({}),
+  getClientGeneration: () => mockApp.generation,
+  getToolSchemaHash: () => undefined,
+  listServerTools: async () => ({ tools: [{ name: 'send_it', inputSchema: mockApp.schema }] }),
+  loadServerConfigs: async () => [],
+} }));
 jest.mock('@/backend/execution/flow/subflowCommunication', () => ({ publishSubflowCompletion: jest.fn() }));
 
 import os from 'node:os';
@@ -69,7 +78,10 @@ import {
   stopWorkflowHelper,
   stopWorkflowRun,
 } from '@/backend/execution/flow/ultracode/workflowEngine';
+import { hashSchema } from '@/backend/execution/flow/handlers/toolNamespace';
 import { usageLimitResetAt } from '@/backend/execution/flow/retryAfter';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
+import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { loadWorkflowRun, saveWorkflowRun } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { createTask } from '@/backend/services/subflowTasks';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -290,6 +302,53 @@ return [a, b, c];`;
     expect(promptsAsked()).toEqual(['third']);
     expect((await getWorkflowRun(finished.runId))!.status).toBe('completed');
     expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 0 });
+  });
+});
+
+describe('an app a script calls', () => {
+  const name = 'mail__send_it';
+  const script = `export const meta = { name: 'Mail' };\nreturn await tools.mail.send_it({ to: 'ada' });`;
+  const asked = () => listPendingToolCalls('chat');
+  /** The workflow waited for the person when FLUJO stopped. */
+  const interrupted = async () => {
+    const toolNameMap = { [name]: { server: 'mail', tool: 'send_it', clientGeneration: mockApp.generation, schemaHash: hashSchema(mockApp.schema) } };
+    Object.assign(getConversationStates().get('chat')!, { requireApproval: true, toolNameMap });
+    const started = await startWorkflowRun({
+      conversationId: 'chat', script, stepTools: { toolNameMap, offeredToolNames: [name] }, approve: createLiveToolApproval({ conversationId: 'chat', level: 'ask', toolNameMap }),
+    });
+    if (!started.ok) throw new Error(started.error);
+    const { runId } = started.run;
+    await until(() => asked().length === 1);
+    const [{ id }] = asked();
+    const record = structuredClone((await loadWorkflowRun(runId))!);
+    await stopWorkflowRun(runId);
+    await saveWorkflowRun({ ...record, status: 'running', ownerId: 'owner-before-restart' });
+    mockApp.generation += 1;
+    return { runId, id };
+  };
+  beforeEach(() => { mockApp.callTool.mockClear(); mockApp.schema = { type: 'object' }; });
+
+  it('is asked for under the same name after a restart, and runs once the person said yes', async () => {
+    const { runId, id } = await interrupted();
+    expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 1 });
+    await until(() => asked().length === 1);
+    expect(asked()[0]).toMatchObject({ id, asks: { app: 'mail', tool: 'send_it' } });
+    expect(mockApp.callTool).not.toHaveBeenCalled();
+    resolvePendingApproval('chat', id, { approved: true });
+    await _waitForWorkflowRun(runId);
+    expect((await getWorkflowRun(runId))!.result).toBe('sent');
+    expect(mockApp.callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not called when its tool became another one while FLUJO was closed', async () => {
+    const { runId, id } = await interrupted();
+    mockApp.schema = { type: 'object', required: ['everything'] } as never;
+    await resumeInterruptedWorkflowRuns();
+    await until(() => asked().length === 1);
+    resolvePendingApproval('chat', id, { approved: true });
+    await _waitForWorkflowRun(runId);
+    expect((await getWorkflowRun(runId))!.status).toBe('failed');
+    expect(mockApp.callTool).not.toHaveBeenCalled();
   });
 });
 

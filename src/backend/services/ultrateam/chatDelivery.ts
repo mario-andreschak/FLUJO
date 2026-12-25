@@ -5,7 +5,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -70,7 +70,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
     flujo: true,
     messages: [chat],
     resumeAsNewTurn: true,
-    requireApproval: requireApprovalOf(state.requireApproval),
+    requireApproval: approvalLevelOf(state),
     userTurn: false,
     source: isWorkerMode() ? 'internal' : 'chat',
   })).catch((error) => log.warn('The chat turn for a team message ended with an error', { teamId: record.teamId, error }));

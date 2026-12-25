@@ -225,7 +225,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         chat: translated.chat as ChatCompletionRequest,
         peerId: fleetPeer,
         ingress,
-        requireApproval: metadata.requireApproval === 'true' ? true : metadata.requireApproval === 'false' ? false : undefined,
+        requireApproval: metadata.requireApproval === 'true' ? (metadata.approvalLevel === 'matters' ? 'matters' : true) : metadata.requireApproval === 'false' ? false : undefined,
         ...(waiting ? { waiting } : {}),
         approvals: translated.approvalResponses,
         onAnswerEnd: seq => { end.seq = seq; },

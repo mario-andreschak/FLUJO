@@ -301,7 +301,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     const nonce = randomBytes(16).toString('hex');
     const toolPayload = { content: [{ type: 'text', text: JSON.stringify(`synthetic-tool-nonce:${nonce}`) }] };
     mockMcpCallTool.mockResolvedValue({ success: true, data: toolPayload });
-    const approval = jest.fn(async () => true);
+    const approval = jest.fn(async () => ({ approved: true }));
     let advertised: string[] = [];
     let receivedResult = false;
     const standIn = await startStandIn((body, res, streaming) => {
@@ -354,7 +354,7 @@ async function useCheckedAgy(source: string): Promise<string> {
   it('drains the final answer and usage after a plain handoff and refuses a later tool call', async () => {
     const finalText = `Handoff receipt READY ${randomBytes(12).toString('hex')}`;
     const executor = jest.fn(async () => 'must not execute after handoff');
-    const approval = jest.fn(async () => true);
+    const approval = jest.fn(async () => ({ approved: true }));
     let step = 0;
     let sawEnded = false;
     const standIn = await startStandIn((body, res, streaming) => {

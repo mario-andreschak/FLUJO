@@ -1,3 +1,4 @@
+import type { ToolDecision } from '@/shared/types/approval';
 import { v4 as uuidv4 } from 'uuid';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
@@ -46,7 +47,7 @@ export interface StepToolInvokerOptions {
   /** Model-facing names of the MCP tools this step offers, deferred or loaded. */
   allowedNames: ReadonlySet<string>;
   /** The approval gate. Missing means no call in this run needs a person. */
-  approve?: (call: ToolApprovalCall) => Promise<boolean>;
+  approve?: (call: ToolApprovalCall) => Promise<ToolDecision>;
   service: StepToolService;
   conversationId?: string;
   runId?: string;
@@ -128,13 +129,13 @@ export async function invokeStepTool(
 
   if (options.signal?.aborted) return { ok: false, name, error: 'The run stopped before this call.' };
   if (options.approve) {
-    let approved: boolean;
+    let decision: ToolDecision;
     try {
-      approved = await options.approve({ id: callId, name, args, ...(options.toolCallId ? { forToolCallId: options.toolCallId } : {}) });
+      decision = await options.approve({ id: callId, name, args, ...(options.toolCallId ? { forToolCallId: options.toolCallId } : {}) });
     } catch (error) {
       return { ok: false, name, error: error instanceof Error ? error.message : String(error) };
     }
-    if (!approved) return { ok: false, name, error: `The person did not approve "${name}", so it did not run.` };
+    if (!decision.approved) return { ok: false, name, error: `The person did not approve "${name}", so it did not run.${decision.said ? ` They said: ${decision.said}` : ''}` };
   }
 
   const startedAt = Date.now();
