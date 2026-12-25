@@ -166,7 +166,6 @@ describe('SubflowNode media output promotion', () => {
       inputMode: 'isolated',
       spawnBriefs: ['first', 'second'],
       concurrencyLimit: 2,
-      resultPresentation: 'joined',
     });
     const shared = makeShared();
 
@@ -178,7 +177,7 @@ describe('SubflowNode media output promotion', () => {
       'flujo://run/child-first/first',
       'flujo://run/child-second/second',
     ]);
-    expect((shared.messages.at(-1) as FlujoChatMessage).media?.map(part => part.resourceUri)).toEqual([
+    expect((shared.messages.slice(-2) as FlujoChatMessage[]).flatMap(({ media }) => media?.map(part => part.resourceUri))).toEqual([
       'flujo://run/parent-conv/parent-first',
       'flujo://run/parent-conv/parent-second',
     ]);

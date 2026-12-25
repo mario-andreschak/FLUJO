@@ -121,10 +121,6 @@ export const modernToolResultSchema = z.custom<Record<string, unknown>>(value =>
     ? parseCreateTaskResult(value, '2026-07-28').ok : isValidTaskToolResult(value);
 });
 
-export function invalidateTaskNegotiation(client: Client | undefined): void {
-  if (client) negotiationCache.delete(client);
-}
-
 /** Per-tool `execution.taskSupport` declaration, cached briefly per client. */
 type ToolTaskSupport = 'optional' | 'required' | 'forbidden' | undefined;
 interface ToolSupportSnapshot {

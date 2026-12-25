@@ -32,6 +32,7 @@ function sayWhileInFront(name: string): () => void {
     }
   };
   look();
+  // eslint-disable-next-line flujo/person-returns-through-helper -- says whether this window is in front, also when it no longer is
   window.addEventListener('focus', look);
   window.addEventListener('blur', look);
   document.addEventListener('visibilitychange', look);

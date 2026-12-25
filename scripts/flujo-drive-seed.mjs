@@ -48,12 +48,15 @@ export function seedRequest(options, now = new Date()) {
   return { size, seed, today };
 }
 
-/** Runs the seeding program on the folder. FLUJO must not be running on it: it keeps what it read in memory. */
+/**
+ * Runs the seeding program on the folder. FLUJO must not be running on it: it keeps what it read in memory. The key store
+ * of this computer takes no part: it answers one time and not the next, and would keep a key for every folder ever filled.
+ */
 export async function fillDataDir(dataDir, request, env, log) {
   assertFillable(dataDir);
   writeNote(dataDir, { seeded: request });
   const child = spawn(process.execPath, [path.join(SCRIPTS, 'lots-of-data', 'seed-folder.cjs'), JSON.stringify(request)], {
-    cwd: path.dirname(SCRIPTS), env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    cwd: path.dirname(SCRIPTS), env: { ...env, FLUJO_SYSTEM_KEY_STORE: 'off' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let output = '';
   let problems = '';

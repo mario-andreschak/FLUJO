@@ -7,7 +7,7 @@ import { issueOwnerCredential, type OwnerPolicy } from '@/backend/services/secur
 import { resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
 import { flowToolsCallTool } from '@/backend/services/mcp/flowTools';
 import { serverTaskStore } from '@/backend/services/mcp/serverTasks';
-import { handleModernFlowsMcpRequest, isLegacyFlowsMcpRequest } from '@/backend/services/mcp/flowsTasksServer';
+import { handleModernFlowsMcpRequest } from '@/backend/services/mcp/flowsTasksServer';
 import { executionExtensionAdapter, hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { CallToolResultV2Schema, CreateTaskResultV2Schema, GetTaskResultV2Schema } from '@modelcontextprotocol/ext-tasks/core/v2';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -140,18 +140,6 @@ describe('modern Flows Tasks through actual SDK HTTP serving', () => {
     createdIds.push(task.taskId);
     return task;
   }
-
-  it('classifies legacy using the SDK and leaves its original body readable', async () => {
-    const legacy = new Request('http://localhost/mcp-flows', { method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
-        protocolVersion: '2025-11-25', clientInfo: { name: 'legacy', version: '1' }, capabilities: {},
-      } }),
-    });
-    expect(await isLegacyFlowsMcpRequest(legacy)).toBe(true);
-    expect((await legacy.json()).method).toBe('initialize');
-    expect(await isLegacyFlowsMcpRequest(request('server/discover'))).toBe(false);
-  });
 
   it('denies anonymous and insufficient scopes before modern body parsing', async () => {
     const incoming = request('tools/call', { name: 'owned_flow' }, { bearer: null });

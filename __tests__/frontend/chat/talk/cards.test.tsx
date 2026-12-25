@@ -689,7 +689,7 @@ describe('an AI that does not answer', () => {
     expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
     server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Unknown test: sequence' } });
     await wait();
-    expect(screen.getByText(/The AI does not answer\. FLUJO tries again at/)).toBeTruthy();
+    expect(screen.getByText(/The AI does not answer\. Next try: /)).toBeTruthy();
     await click('Details');
     expect(screen.getByText('Unknown test: sequence')).toBeTruthy();
     await click('Use another AI');

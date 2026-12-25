@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { packageService, type InstallSummary } from '@/frontend/services/packages';
@@ -9,7 +9,7 @@ import { useNewNames } from './useNewNames';
 
 /** Looks into a package without changing anything here, and installs it as the person wants it. */
 export function useInstall({ packageId, version, onInstalled }: { packageId: string; version?: string; onInstalled: () => void }) {
-  const look = useLoaded(useMemo(() => () => packageService.installFromRegistry({ packageId, version, consentGranted: false }), [packageId, version]), 'look');
+  const look = useReading(`${packageId} ${version}`, () => packageService.installFromRegistry({ packageId, version, consentGranted: false }));
   const package_ = look.value;
   const inside = package_?.preview;
   const names = useNewNames(inside?.flowDetails, inside?.triggerDetails);
@@ -63,7 +63,7 @@ export function useInstall({ packageId, version, onInstalled }: { packageId: str
     failed: doing.failed,
     install: () => void doing.run(install, setResult),
     result,
-    tryAgain: () => { setResult(undefined); look.readAgain(); },
+    tryAgain: () => { setResult(undefined); void look.readAgain(); },
   };
 }
 

@@ -14,7 +14,7 @@ import {
   bashCallTool,
   collectShellInfo,
   _resetBashShellCacheForTests,
-} from '@/backend/services/mcp/internal/bashTools';
+} from '../../mcp-servers/bash/src/tools';
 
 function parse(result: CallToolResult): Record<string, unknown> {
   return JSON.parse((result.content[0] as { text: string }).text);

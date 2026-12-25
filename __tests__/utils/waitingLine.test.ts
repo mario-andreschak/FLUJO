@@ -218,3 +218,26 @@ it('is one line for every copy of the module that asks for it by name', () => {
   expect(waitingLine('test: one name', size)).toBe(waitingLine('test: one name', { places: () => 9 }));
   expect(waitingLine('test: another name', size)).not.toBe(waitingLine('test: one name', size));
 });
+
+it('gives a place to work that ends in another function, and takes it back once', async () => {
+  let places = 1;
+  const line = new WaitingLine({ places: () => places });
+  const entered: string[] = [];
+  const ask = (name: string, signal?: AbortSignal) => line.take({ signal }).then(giveBack => { entered.push(name); return giveBack; });
+  const stopped = new AbortController();
+  const giveBack = await ask('a');
+  const leaving = ask('b', stopped.signal);
+  const waiting = ['c', 'd', 'e'].map(name => ask(name));
+  stopped.abort(new Error('the run ended'));
+  await expect(leaving).rejects.toThrow('the run ended');
+  await expect(line.take({ signal: stopped.signal })).rejects.toThrow('the run ended');
+  expect(entered).toEqual(['a']);
+  places = 2;
+  giveBack();
+  giveBack();
+  await turn();
+  expect(entered).toEqual(['a', 'c', 'd']);
+  (await waiting[0])();
+  await turn();
+  expect(entered).toEqual(['a', 'c', 'd', 'e']);
+});

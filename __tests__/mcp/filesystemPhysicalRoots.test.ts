@@ -6,10 +6,10 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 jest.mock('@/backend/services/mcp/config', () => ({ loadServerRoots: jest.fn() }));
 
 import { loadServerRoots } from '@/backend/services/mcp/config';
-import { filesystemCallTool } from '@/backend/services/mcp/internal/filesystemTools';
+import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
 import {
   _clearTouchedFilesForTests, filesystemListResources, readTouchedFileResource,
-} from '@/backend/services/mcp/internal/filesystemResources';
+} from '../../mcp-servers/filesystem/src/resources';
 
 const originalCeiling = process.env.FLUJO_FS_ROOTS;
 const mockedRoots = loadServerRoots as jest.Mock;

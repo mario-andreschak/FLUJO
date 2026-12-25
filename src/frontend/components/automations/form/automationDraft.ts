@@ -7,7 +7,6 @@ import type { PlannedExecutionInput, PlannedExecutionPatch } from '@/frontend/se
 import {
   automationAiGate,
   mcpEventSource,
-  normalizeStartRestrictions,
   validateAutomationAiGate,
   withoutLegacyAiGate,
   type AutomationAiGate,
@@ -54,8 +53,7 @@ export function newStart(type: TriggerType, timezone?: string): TriggerConfig {
 }
 
 export function draftOf(execution?: PlannedExecution, timezone?: string): AutomationDraft {
-  const { startRestriction, superExclusive, emergency } = normalizeStartRestrictions(execution ?? {});
-  const { overlapStrategy = 'queue' } = execution ?? {};
+  const { overlapStrategy = 'queue', startRestriction, superExclusive = false, emergency = false } = execution ?? {};
   return {
     name: execution?.name ?? '',
     trigger: withoutLegacyAiGate(execution?.trigger ?? newStart('schedule', timezone)),
@@ -126,7 +124,7 @@ export function missingIn({ trigger, condition, flowId }: AutomationDraft): Miss
 /** What a copy does not take over as it is: what FLUJO gives each automation itself, and what the draft says in its own words. */
 const NOT_COPIED = [
   'id', 'generationId', 'createdAt', 'updatedAt', 'startedBy', 'personaRetired', 'personaArchived',
-  'personaId', 'behaviorSlotKey', 'exclusive',
+  'personaId', 'behaviorSlotKey',
 ] as const satisfies readonly (keyof PlannedExecution)[];
 
 /** A copy also has what the form does not show, such as asking before it uses tools, its folder, and being switched off. */
@@ -146,7 +144,7 @@ export function patchOf({ condition, personaId, behaviorSlotKey, ...draft }: Aut
   return { ...draft, name, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
 }
 
-/** Only what differs from what is saved, so what somebody else changed meanwhile stays, and rules in the words of older versions arrive in today's. */
+/** Only what differs from what is saved, so what somebody else changed meanwhile stays. */
 export function changesOf(draft: AutomationDraft, name: string, before: PlannedExecution): PlannedExecutionPatch {
   const known: Partial<Record<string, unknown>> = { ...defaults({}, before, patchOf(draftOf(), before.name)) };
   return pickBy(patchOf(draft, name), (value, key) => !isEqual(value, known[key]));

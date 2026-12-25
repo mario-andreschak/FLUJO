@@ -8,7 +8,6 @@
  */
 import { Connection, Edge, MarkerType } from '@xyflow/react';
 import {
-  validateConnection,
   isConnectionAllowed,
   connectionErrorReason,
   createEdgeFromConnection,
@@ -97,50 +96,50 @@ describe('getReplacedEdgeIds', () => {
   });
 });
 
-describe('validateConnection', () => {
+describe('isConnectionAllowed', () => {
   it('rejects connections into a Start node and out of a Finish node', () => {
     const withFinish = [...nodes, node('f1', 'finish')];
-    expect(validateConnection(connect('p1', 'process-bottom', 'start', 'start-top'), withFinish)).toBe(false);
-    expect(validateConnection(connect('f1', 'finish-bottom', 'p1', 'process-top'), withFinish)).toBe(false);
+    expect(isConnectionAllowed(connect('p1', 'process-bottom', 'start', 'start-top'), withFinish, [])).toBe(false);
+    expect(isConnectionAllowed(connect('f1', 'finish-bottom', 'p1', 'process-top'), withFinish, [])).toBe(false);
   });
 
   it('rejects an MCP node connecting to anything but a Process node', () => {
     const withFinish = [...nodes, node('f1', 'finish')];
-    expect(validateConnection(connect('m1', 'mcp-left', 'p1', 'process-right-mcp'), nodes)).toBe(true);
-    expect(validateConnection(connect('m1', 'mcp-left', 'f1', 'finish-top'), withFinish)).toBe(false);
+    expect(isConnectionAllowed(connect('m1', 'mcp-left', 'p1', 'process-right-mcp'), nodes, [])).toBe(true);
+    expect(isConnectionAllowed(connect('m1', 'mcp-left', 'f1', 'finish-top'), withFinish, [])).toBe(false);
   });
 
   it('rejects an MCP handle used for flow control between two Process nodes', () => {
-    expect(validateConnection(connect('p1', 'process-left-mcp', 'p2', 'process-top'), nodes)).toBe(false);
+    expect(isConnectionAllowed(connect('p1', 'process-left-mcp', 'p2', 'process-top'), nodes, [])).toBe(false);
   });
 });
 
-describe('validateConnection — subflow single outgoing path', () => {
+describe('isConnectionAllowed — subflow single outgoing path', () => {
   const withSubflow = [...nodes, node('s1', 'subflow'), node('f1', 'finish')];
   const bidi = (e: Edge): Edge => ({ ...e, data: { ...e.data, bidirectional: true } });
 
   it('allows the first outgoing edge from a subflow', () => {
-    expect(validateConnection(connect('s1', 'subflow-bottom', 'p1', 'process-top'), withSubflow, [])).toBe(true);
+    expect(isConnectionAllowed(connect('s1', 'subflow-bottom', 'p1', 'process-top'), withSubflow, [])).toBe(true);
   });
 
   it('rejects a second outgoing edge from a subflow', () => {
     const existing = createEdgeFromConnection(connect('s1', 'subflow-bottom', 'p1', 'process-top'), withSubflow);
-    expect(validateConnection(connect('s1', 'subflow-bottom', 'p2', 'process-top'), withSubflow, [existing])).toBe(false);
+    expect(isConnectionAllowed(connect('s1', 'subflow-bottom', 'p2', 'process-top'), withSubflow, [existing])).toBe(false);
   });
 
   it('rejects an outgoing edge when a bidirectional edge already points at the subflow', () => {
     const back = bidi(createEdgeFromConnection(connect('p1', 'process-bottom', 's1', 'subflow-top'), withSubflow));
-    expect(validateConnection(connect('s1', 'subflow-bottom', 'f1', 'finish-top'), withSubflow, [back])).toBe(false);
+    expect(isConnectionAllowed(connect('s1', 'subflow-bottom', 'f1', 'finish-top'), withSubflow, [back])).toBe(false);
   });
 
   it('still allows re-drawing the existing outgoing edge (replacement, not addition)', () => {
     const existing = createEdgeFromConnection(connect('s1', 'subflow-bottom', 'p1', 'process-top'), withSubflow);
-    expect(validateConnection(connect('s1', 'subflow-bottom', 'p1', 'process-top'), withSubflow, [existing])).toBe(true);
+    expect(isConnectionAllowed(connect('s1', 'subflow-bottom', 'p1', 'process-top'), withSubflow, [existing])).toBe(true);
   });
 
   it('does not restrict Process nodes with multiple outgoing edges', () => {
     const existing = createEdgeFromConnection(connect('p1', 'process-bottom', 'p2', 'process-top'), withSubflow);
-    expect(validateConnection(connect('p1', 'process-bottom', 'f1', 'finish-top'), withSubflow, [existing])).toBe(true);
+    expect(isConnectionAllowed(connect('p1', 'process-bottom', 'f1', 'finish-top'), withSubflow, [existing])).toBe(true);
   });
 });
 
@@ -183,7 +182,7 @@ describe('canConvertToBidirectional', () => {
 });
 
 describe('validTargetTypesFor', () => {
-  it('agrees with validateConnection for every source/handle combination', () => {
+  it('agrees with isConnectionAllowed for every source/handle combination', () => {
     expect(validTargetTypesFor('mcp', 'mcp-bottom')).toEqual(['process', 'static']);
     expect(validTargetTypesFor('process', 'process-left-mcp')).toEqual(['mcp']);
     expect(validTargetTypesFor('static', 'static-right-mcp')).toEqual(['mcp']);
@@ -292,13 +291,6 @@ describe('isConnectionAllowed / connectionErrorReason — the Loose-mode live ga
     isConnectionAllowed(connect('p1', 'process-bottom', 'start', 'start-bottom'), gateNodes, []);
     connectionErrorReason(connect('p1', 'process-bottom', 'start', 'start-bottom'), gateNodes, []);
     expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-
-  it('validateConnection stays the logging commit-path wrapper', () => {
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    expect(validateConnection(connect('p1', 'process-bottom', 'start', 'start-bottom'), gateNodes, [])).toBe(false);
-    expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 });

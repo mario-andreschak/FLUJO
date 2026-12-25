@@ -1,0 +1,66 @@
+{
+  // Finds files, functions, types and packages that nothing uses: `npm run check:unused`.
+  // The second run, `--production`, begins only at the entries with a "!" and so finds files that only tests load.
+  // Every entry of an "ignore" list needs its reason, and the check fails for an entry that is no longer needed.
+  "$schema": "https://unpkg.com/knip@6.58.0/schema-jsonc.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreFiles": [
+    // An exact copy of packages/avatar-sdk (docs/corrections/vendored-avatar-copy-unchanged.md).
+    "src/vendor/avatar/client/*"
+  ],
+  "ignoreIssues": {
+    "src/vendor/avatar/client/*": ["exports", "types"],
+    "packages/avatar-sdk/server/support.mjs": ["exports"],
+    // What the Fleet addresses take and answer, named in docs/features/fleet.md.
+    "src/shared/types/fleet.ts": ["types"],
+    // Their tests load a fresh copy of the module and use it as a whole.
+    "src/backend/execution/flow/turnTrace.ts": ["exports"],
+    "src/backend/services/fleet/loginRoaming.ts": ["exports"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": [
+        "src/instrumentation*.ts!",
+        "bin/*.mjs!",
+        "scripts/**/*.{mjs,cjs,ts,js}!",
+        // Loaded by their path, which a native build names.
+        "src/backend/**/configuredNative{Parent,Source}.ts!",
+        // The list noFeatureSwitches.test.ts compares the code with.
+        "src/shared/environmentAllowlist.ts!",
+        "e2e/**/*.{ts,mjs}",
+        "tests/**/*.{ts,mjs}",
+        "jest.*.{ts,cjs,mjs}",
+        "playwright.*.config.mjs",
+        "__tests__/**/*.{ts,tsx,js,cjs,mjs}",
+        "src/**/__tests__/**/*.{ts,tsx}",
+        ".claude/**/*.mjs",
+        "mcp-servers/*.mjs!"
+      ],
+      "project": ["src/**/*.{ts,tsx}!", "!src/**/*.test.{ts,tsx}!", "bin/**/*.mjs", "scripts/**/*.{mjs,cjs,ts,js}"],
+      "ignoreDependencies": [
+        // FLUJO starts its own apps as programs.
+        "@mario.andreschak/mcp-.+",
+        // Loaded by their path.
+        "@jitl/quickjs-wasmfile-release-sync",
+        "quickjs-emscripten-core",
+        "@modelcontextprotocol/conformance",
+        // tooling/next-lint-glob stands in for fast-glob and is built on tinyglobby.
+        "fast-glob",
+        "tinyglobby",
+        // next.config.mjs names node-loader, which asks for webpack.
+        "node-loader",
+        "webpack"
+      ]
+    },
+    "mcp-servers/*": {
+      "entry": ["scripts/**/*.mjs"],
+      "project": ["src/**/*.ts"]
+    },
+    "mcp-servers/bash": {
+      "project": ["src/**/*.ts"],
+      // Read as files and put into the page of the terminal.
+      "ignoreDependencies": ["@xterm/addon-fit", "@xterm/xterm"]
+    },
+    "packages/*": {}
+  }
+}

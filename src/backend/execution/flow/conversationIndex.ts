@@ -138,7 +138,7 @@ function sameFolder(folder: ConversationSummary['folder'], before: ConversationS
 
 /** The error was there already when this chat asked about nothing, as in a FLUJO that did not ask about errors yet. */
 const isOldError = (next: ConversationSummary, before: ConversationSummary): boolean =>
-  next.waitingFor === 'decision' && !before.waitingFor && before.lastError?.message === next.lastError?.message;
+  next.waitingFor === 'decision' && next.lastError !== undefined && !before.waitingFor && before.lastError?.message === next.lastError.message;
 
 /** Everything comes from the saved chat. Only what the chat file does not say is taken from before. */
 function withWhatWasKnown(summary: ConversationSummary, before: ConversationSummary): ConversationSummary {

@@ -27,7 +27,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 // startup migration barrier. Avoid coupling every request to filesystem
 // migration fixtures that other Jest workers may intentionally perturb.
 jest.mock('@/backend/services/workspace/migration', () => ({
-  ensureWorkspaceLayoutReady: jest.fn(async () => undefined),
+  migrateWorkspaceLayout: jest.fn(async () => undefined),
 }));
 jest.mock('@/utils/workspace', () => ({
   ...jest.requireActual('@/utils/workspace'),

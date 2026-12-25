@@ -215,6 +215,7 @@ import {
   getPersonaMailboxItem,
   getRoleVersion,
 } from './store';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const runtimeClock = getPersonaRuntimeClock();
 
@@ -1728,22 +1729,11 @@ export class PersonaFlowDispatcher {
     return null;
   }
 
-  private async serializeRelatedInputOperation(
+  private serializeRelatedInputOperation(
     fence: PersonaLeaseFence,
     operation: () => Promise<void>,
   ): Promise<void> {
-    const previous = this.deliveryChains.get(fence.activityId) ?? Promise.resolve();
-    const delivery = previous
-      .catch(() => undefined)
-      .then(() => this.inWorkspace(operation));
-    this.deliveryChains.set(fence.activityId, delivery);
-    try {
-      await delivery;
-    } finally {
-      if (this.deliveryChains.get(fence.activityId) === delivery) {
-        this.deliveryChains.delete(fence.activityId);
-      }
-    }
+    return oneAfterTheOther(this.deliveryChains, fence.activityId, () => this.inWorkspace(operation));
   }
 
   /**

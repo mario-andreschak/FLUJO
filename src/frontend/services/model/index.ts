@@ -10,7 +10,6 @@ import {
   type AntigravitySignOut,
 } from '@/shared/types/model/antigravitySignInFlow';
 import { createLogger } from '@/utils/logger';
-import { baseRevisionHeaders, editConflictFrom, type EditConflict } from '@/frontend/services/sharedItems';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
 
 const log = createLogger('frontend/services/model');
@@ -21,8 +20,6 @@ export interface ModelResult {
   success: boolean;
   model?: Model;
   error?: string;
-  /** Multi-user mode (#575): someone else saved this model first; nothing was saved. */
-  conflict?: EditConflict;
   /** FLUJO answered that this cannot be saved as it is. Otherwise trying again can help. */
   refused?: boolean;
   /** It is not there any more. */
@@ -228,12 +225,7 @@ export class ModelService {
     }
   }
 
-  /**
-   * Multi-user mode (#575): the save names the version its editor opened
-   * (registered by the model editor's edit lease). When someone else saved in
-   * between, the result carries `conflict` and nothing is saved.
-   */
-  async updateModel(model: Model, options: { baseRevision?: string | null } = {}): Promise<ModelResult> {
+  async updateModel(model: Model): Promise<ModelResult> {
     try {
       // First validate the model has required fields
       if (!model.id) {
@@ -253,7 +245,6 @@ export class ModelService {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          ...baseRevisionHeaders('model', model.id, options.baseRevision),
         },
         body: JSON.stringify(model),
       });
@@ -277,9 +268,6 @@ export class ModelService {
         displayName: model.displayName,
         error: error instanceof Error ? error.message : error 
       });
-
-      const conflict = error instanceof ModelRequestError ? editConflictFrom(error.status, error.data) : null;
-      if (conflict) return { success: false, error: conflict.message, conflict };
 
       // Return a user-friendly error message
       const errorMessage = error instanceof Error ? error.message : 'Failed to update model';
@@ -329,29 +317,6 @@ export class ModelService {
     } catch (error) {
       log.warn('Failed to delete model', { modelId: id, error });
       return { success: false, error: 'Failed to delete model' };
-    }
-  }
-
-  async updateModelApiKey(modelId: Model["id"], newApiKey: string): Promise<ModelResult> {
-    try {
-      const model = await this.getModel(modelId);
-      
-      if (!model) {
-        return {
-          success: false,
-          error: 'Model not found',
-        };
-      }
-
-      const result = await this.updateModel({...model,ApiKey:newApiKey});
-
-      return result;
-    } catch (error) {
-      log.error('Failed to update model API key', { modelId, error });
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to update API key',
-      };
     }
   }
 
