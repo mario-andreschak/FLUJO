@@ -4,6 +4,16 @@ import type { MessageRow } from '../schema';
 export const usageMessageRows = {
   'usage.title': ['Usage', 'Consumo', 'Verbrauch', 'Consommation', 'Consumo', 'Consumo', '用量'],
   'usage.reading': ['Reading the numbers', 'Leyendo los números', 'Die Zahlen werden gelesen', 'Lecture des chiffres', 'Lettura dei numeri', 'Lendo os números', '正在读取数据'],
+  'usage.reading.long': [
+    'FLUJO is adding up older days. This takes longer only the first time.', 'FLUJO está sumando días anteriores. Solo tarda más la primera vez.', 'FLUJO zählt ältere Tage zusammen. Das dauert nur beim ersten Mal länger.',
+    'FLUJO additionne des jours plus anciens. C’est plus long seulement la première fois.', 'FLUJO sta sommando i giorni più vecchi. Ci vuole più tempo solo la prima volta.', 'O FLUJO está somando dias mais antigos. Só demora mais na primeira vez.', 'FLUJO 正在汇总较早的日期。只有第一次会花更长时间。',
+  ],
+  'usage.preparing': [
+    'Some older days are not added up yet. FLUJO does that in the background. The numbers are right, and this page will open faster once that is done.', 'Algunos días anteriores todavía no están sumados. FLUJO lo hace en segundo plano. Los números son correctos y esta página se abrirá más rápido cuando termine.',
+    'Einige ältere Tage sind noch nicht zusammengezählt. FLUJO macht das im Hintergrund. Die Zahlen stimmen, und diese Seite öffnet sich schneller, sobald das fertig ist.', 'Certains jours plus anciens ne sont pas encore additionnés. FLUJO le fait en arrière-plan. Les chiffres sont justes, et cette page s’ouvrira plus vite une fois que ce sera terminé.',
+    'Alcuni giorni più vecchi non sono ancora sommati. FLUJO lo fa in background. I numeri sono corretti e questa pagina si aprirà più velocemente quando avrà finito.', 'Alguns dias mais antigos ainda não foram somados. O FLUJO faz isso em segundo plano. Os números estão corretos, e esta página abrirá mais rápido quando terminar.',
+    '部分较早的日期尚未汇总，FLUJO 会在后台完成。数据是正确的，完成后此页面会打开得更快。',
+  ],
   'usage.failed': [
     'The numbers could not be read. FLUJO keeps trying.', 'No se pudieron leer los números. FLUJO sigue intentándolo.', 'Die Zahlen konnten nicht gelesen werden. FLUJO versucht es weiter.',
     'Les chiffres n’ont pas pu être lus. FLUJO continue d’essayer.', 'Non è stato possibile leggere i numeri. FLUJO continua a provare.', 'Não foi possível ler os números. O FLUJO continua tentando.', '无法读取数据。FLUJO 会继续尝试。',
