@@ -63,7 +63,7 @@ beforeEach(() => {
   // Default: no resources (graceful fallback for all existing tests)
   mockService.listServerResources?.mockResolvedValue({ resources: [] });
   mockService.listServerResourceTemplates?.mockResolvedValue({ resourceTemplates: [] });
-  mockService.loadServerConfigs.mockResolvedValue([]);
+  mockService.loadServerConfigs.mockResolvedValue(['demo-mcp-server'].map((name) => ({ name })));
 });
 
 describe('ToolHandler.processMCPNodes', () => {
@@ -120,6 +120,20 @@ describe('ToolHandler.processMCPNodes', () => {
     expect(result.error.code).toBe('server_connection_failed');
     // We must NOT have proceeded to list tools after a failed connect.
     expect(mockService.listServerTools).not.toHaveBeenCalled();
+  });
+
+  it('goes on without an app that was deleted, and says so when the list of apps could not be read', async () => {
+    mockService.connectServer.mockResolvedValue({ success: true });
+    mockService.listServerTools.mockResolvedValue({ tools: [{ name: 'demo_read', inputSchema: { type: 'object' } }] });
+    const both = { mcpNodes: [mcpNode('deleted-app', ['demo_read']), mcpNode('demo-mcp-server', ['demo_read'])] as any };
+
+    const result = await ToolHandler.processMCPNodes(both);
+    expect(result).toMatchObject({ success: true, value: { availableTools: [{ server: 'demo-mcp-server' }] } });
+    expect(mockService.connectServer.mock.calls.map(([server]) => server)).toEqual(['demo-mcp-server']);
+
+    mockService.connectServer.mockImplementation(async (server: string) => ({ success: server !== 'deleted-app' }));
+    mockService.loadServerConfigs.mockResolvedValue({ success: false, error: 'busy' });
+    await expect(ToolHandler.processMCPNodes(both)).resolves.toMatchObject({ success: false, error: { code: 'server_connection_failed' } });
   });
 
   it('hides merged fixed parameters from the model schema and carries their effective values', async () => {

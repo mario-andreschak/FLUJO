@@ -26,6 +26,13 @@ function Content({ message }: { message: FlujoChatMessage }) {
   );
 }
 
+/** What a line of FLUJO says in the words of the person. What it says to the AI only is shown as it is. */
+function useNotice({ flujoNotice, missingApps }: FlujoChatMessage): string | undefined {
+  const { t, formatList } = useI18n();
+  if (flujoNotice === 'restarted') return t('chat.messages.restarted');
+  return missingApps && t('chat.messages.missingApps', { names: formatList(missingApps) });
+}
+
 /** Who speaks when it is neither the person nor the AI that answers here. */
 function useSpeaker({ agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): string | undefined {
   const { t } = useI18n();
@@ -91,6 +98,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
   const { editor } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const speaker = useSpeaker(message);
+  const notice = useNotice(message);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
@@ -129,7 +137,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
       <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
       {speaker && <p className={styles.speaker} aria-hidden="true">{speaker}</p>}
       <div className={styles.body}>
-        {message.flujoNotice === 'restarted' ? <p>{t('chat.messages.restarted')}</p> : <Content message={message} />}
+        {notice ? <p>{notice}</p> : <Content message={message} />}
       </div>
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} />}
