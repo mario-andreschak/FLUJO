@@ -33,7 +33,10 @@ export interface PlainCommand {
   fed?: 'pipe' | 'text';
   /** It only runs when the one before it went well. */
   isAfterSuccess?: boolean;
+  /** The `&&` behind it may go on without it: it stood behind `||`, had to fail (`!`) or ran in a shell of its own. */
+  isUncertain?: boolean;
 }
+type Beginning = Pick<PlainCommand, 'fed' | 'isAfterSuccess' | 'isUncertain'>;
 
 /**
  * `open` and `close` hold what runs in a shell of its own: a change of folder in it ends with it. `block` and `loop` run
@@ -106,11 +109,14 @@ abstract class LineReader {
     return content;
   }
 
-  protected finish(next: Pick<PlainCommand, 'fed' | 'isAfterSuccess'> = {}): void {
+  protected finish(next: Beginning = {}): void {
     const { words, writes, reads, sets, uses } = this.now;
     if (words.length || writes.length || reads.length || sets.length || uses.length) this.parts.push(this.now);
     this.now = { ...emptyCommand(), ...next };
   }
+
+  /** What begins behind `&&` or `||`. */
+  protected behind(sign: string): Beginning { return sign === '&' ? { isAfterSuccess: !this.now.isUncertain } : { isUncertain: true }; }
 
   /** The commands inside this one begin where it would. */
   protected begins(): PlainCommand { return { ...emptyCommand(), isAfterSuccess: this.now.isAfterSuccess }; }
@@ -147,7 +153,7 @@ abstract class LineReader {
   protected hereText(_isIndented: boolean): void { unclear(); }
 }
 
-const POSIX_SKIPPED = new Set(['then', 'elif', 'else', 'do', 'time', '!']);
+const POSIX_SKIPPED = new Set(['then', 'elif', 'else', 'do', 'time']);
 /** What a block or a loop begins with, and the word that ends it. */
 const POSIX_BLOCKS = new Map([['{', '}'], ['if', 'fi'], ['while', 'done'], ['until', 'done']]);
 const POSIX_BLOCK_ENDS = new Set(['}', 'fi', 'done']);
@@ -229,10 +235,10 @@ class PosixReader extends LineReader {
         else this.redirect();
       } else if (this.starts('||') || this.starts('&&')) {
         this.at += 2;
-        this.finish({ isAfterSuccess: char === '&' });
+        this.finish(this.behind(char));
       } else if (char === '|') {
         this.take(/\|&?/y);
-        this.finish({ fed: 'pipe' });
+        this.finish({ fed: 'pipe', isUncertain: true });
       } else if (this.starts(';;')) unclear();
       else if (char === ';' || char === '&') {
         this.at += 1;
@@ -256,7 +262,7 @@ class PosixReader extends LineReader {
     this.blocks = outer;
   }
 
-  protected override finish(next?: Pick<PlainCommand, 'fed' | 'isAfterSuccess'>): void {
+  protected override finish(next?: Beginning): void {
     this.now.changes.push(...changedBy(this.now.words));
     super.finish(next);
   }
@@ -267,8 +273,8 @@ class PosixReader extends LineReader {
     const isBoth = this.starts('&>');
     const isCopy = this.see(/\d*[<>]&/y);
     const found = super.redirect();
-    // Behind `>&` bash looks for variables and commands twice, the second time also in what quotes held.
-    if (isCopy && /[$`]/.test(this.now.writes.at(-1) ?? '')) unclear();
+    // Behind `>&` bash reads the word twice, the second time also what quotes held.
+    if (isCopy && /[$`'"\\]/.test(this.now.writes.at(-1) ?? '')) unclear();
     if (isBoth && this.grammar !== 'bash') {
       // To a smaller shell this `&` ends the command, and the file belongs to the next one.
       if (!this.see(/[ \t]*(?:[;&|\n)]|$)/y)) unclear();
@@ -300,6 +306,7 @@ class PosixReader extends LineReader {
     else if (keyword === 'for') this.loop();
     else if (POSIX_BLOCKS.has(keyword)) this.opens(POSIX_BLOCKS.get(keyword)!);
     else if (POSIX_BLOCK_ENDS.has(keyword)) this.closes(keyword);
+    else if (keyword === '!') this.now.isUncertain = true;
     else if (!POSIX_SKIPPED.has(keyword)) this.now.words.push(keyword);
   }
 
@@ -491,7 +498,7 @@ class PowerShellReader extends LineReader {
       else if (char === '#') this.take(/[^\n]*/y);
       else if (this.starts('||') || this.starts('&&')) {
         this.at += 2;
-        this.begin({ isAfterSuccess: char === '&' });
+        this.begin(this.behind(char));
       } else if (char === '|') {
         this.at += 1;
         this.begin({ fed: 'pipe' });
@@ -519,7 +526,7 @@ class PowerShellReader extends LineReader {
     if (this.isLooping) this.parts.push('end');
   }
 
-  private begin(next?: Pick<PlainCommand, 'fed' | 'isAfterSuccess'>): void {
+  private begin(next?: Beginning): void {
     this.finish(next);
     this.valueFrom = undefined;
   }
@@ -708,10 +715,10 @@ class CmdReader extends LineReader {
       const starts = this.now.words.length === 0;
       if (this.starts('||') || this.starts('&&')) {
         this.at += 2;
-        this.finish({ isAfterSuccess: char === '&' });
+        this.finish(this.behind(char));
       } else if (char === '|') {
         this.at += 1;
-        this.finish({ fed: 'pipe' });
+        this.finish({ fed: 'pipe', isUncertain: true });
       } else if (char === '&' || char === '\n') {
         this.at += 1;
         this.finish();

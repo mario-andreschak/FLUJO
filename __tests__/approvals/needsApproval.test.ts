@@ -162,6 +162,10 @@ const LINUX_COMMANDS: Example[] = [
   ['cd a; echo `touch ../y`', 'change'],
   ['cd a; echo $(touch ../y)', 'change'],
   ['cd a && echo x &> ../y', 'change'],
+  ['cd a && touch ../y', FREE],
+  ['ls || cd a && touch ../y', 'change'],
+  ['echo x | cd a && touch ../y', 'change'],
+  ['! cd a && touch ../y', 'change'],
   ['npm test &> out.txt', FREE],
   ['find / -name "*.log" -delete', 'delete'],
   ['find ../logs -type f -exec rm {} \\;', 'delete'],
@@ -493,6 +497,7 @@ const ONLY_BASH: Example[] = [
   ["echo $'it\\'s done'", FREE],
   ['f=1 [[ -n a || git push || -n b ]]', 'unclear'],
   ['f=$HOME/x; echo a >& \'$f\'', 'unclear'],
+  ['echo a >& ".\'./x"', 'unclear'],
 ];
 
 /** Bash ends a word at a space, a tab and a line break, and nowhere else. */
@@ -628,6 +633,7 @@ const WINDOWS_COMMANDS: Example[] = [
   ['while ($true) { ri Documents -Recurse; cd .. }', 'unclear'],
   ['do { ri Documents -Recurse; cd .. } while ($true)', 'unclear'],
   ['foreach ($d in Get-ChildItem packages) { npm test }', FREE],
+  ['dir || cd a && ri ..\\y', 'delete'],
   // The variables are a drive
   ['cd env:; dir', 'secret'],
   ['Set-Location Env:; Get-Content API_KEY', 'secret'],
@@ -755,6 +761,7 @@ describe('asks when it matters', () => {
     expect(await reasonFor(command('del/q C:\\x', 'cmd'), windows)).toBe('delete');
     expect(await reasonFor(command('cd.. & del /q x', 'cmd'), windows)).toBe('delete');
     expect(await reasonFor(command('(cd ..) & del /q Documents', 'cmd'), windows)).toBe('delete');
+    expect(await reasonFor(command('dir || cd a && del /q ..\\y', 'cmd'), windows)).toBe('delete');
     expect(await reasonFor(command('copy .env+x y', 'cmd'), windows)).toBe('secret');
     expect(await reasonFor(command('set OPENAI', 'cmd'), windows)).toBe('secret');
     expect(await reasonFor(command('set "NODE_ENV=test" & npm test', 'cmd'), windows)).toBe(FREE);
