@@ -55,10 +55,6 @@ class RolesService {
     return request(`${BASE}${includeArchived ? '?includeArchived=true' : ''}`);
   }
 
-  get(roleId: string): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}`);
-  }
-
   create(input: CreatePublicRoleInput): Promise<PublicRole> {
     return request(BASE, 'POST', input);
   }
@@ -69,10 +65,6 @@ class RolesService {
 
   duplicate(roleId: string, input: DuplicatePublicRoleInput = {}): Promise<PublicRole> {
     return request(`${BASE}/${encodeURIComponent(roleId)}/duplicate`, 'POST', input);
-  }
-
-  archive(roleId: string): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', { action: 'archive' });
   }
 
   restore(roleId: string): Promise<PublicRole> {

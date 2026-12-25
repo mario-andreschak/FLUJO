@@ -133,19 +133,3 @@ export const loadItem = async <T,>(key: StorageKey, defaultValue: T): Promise<T>
     return defaultValue;
   }
 };
-
-export const clearItem = async (key: StorageKey): Promise<void> => {
-  log.verbose('clearItem: Entering method'); // Changed to verbose
-  try {
-    const response = await fetch(`/api/storage?key=${encodeURIComponent(key)}`, {
-      method: 'DELETE',
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to clear item');
-    }
-  } catch (error) {
-    log.error('Error clearing storage item:', error);
-    throw error;
-  }
-};

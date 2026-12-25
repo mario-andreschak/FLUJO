@@ -5,13 +5,15 @@ import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { FleetError, fleetProblem } from './errors';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/fleet/store');
 
 /**
  * Installation-wide fleet files in `<data>/fleet/` (never inside a workspace, so backups, snapshots and team copies
- * never carry fleet authority). Every write replaces the file atomically and then refreshes `<name>.bak`; a damaged
- * main file is read from the `.bak` copy and repaired by the next write. Writes to one file run one after another.
+ * never carry fleet authority). Every write replaces the file atomically and then refreshes `<name>.bak`, as far as
+ * that works; a damaged main file is read from the `.bak` copy and repaired by the next write. Writes to one file run
+ * one after another.
  */
 
 export function fleetDir(): string {
@@ -56,17 +58,8 @@ export function installState<T>(name: string, create: () => T): T {
 }
 
 /** Runs `task` after every earlier task for the same file in this process. */
-export function inFleetQueue<T>(name: string, task: () => Promise<T>): Promise<T> {
-  const key = fleetFile(name);
-  const chains = shared().chains;
-  const previous = chains.get(key) ?? Promise.resolve();
-  const run = previous.catch(() => undefined).then(task);
-  chains.set(key, run);
-  void run.catch(() => undefined).finally(() => {
-    if (chains.get(key) === run) chains.delete(key);
-  });
-  return run;
-}
+export const inFleetQueue = <T>(name: string, task: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(shared().chains, fleetFile(name), task);
 
 /** Resolves once every fleet save queued so far has finished, for example before an install's folder is removed. */
 export async function fleetSavesSettled(): Promise<void> {
@@ -105,7 +98,7 @@ export class DamagedFleetFileError extends FleetError {
   constructor(name: string, file: string) {
     super(fleetProblem('INTERNAL', `The file ${name} about your machines is damaged.`, {
       detail: `${file} and ${file}.bak cannot be read.`,
-      action: `Restore ${name} from a backup, or move it away to start that part fresh.`,
+      action: `Restore ${name} from a backup, or move ${name} and ${name}.bak away to start that part fresh.`,
     }));
     this.name = 'DamagedFleetFileError';
   }
@@ -144,8 +137,34 @@ export async function writeFleetFile(name: string, value: unknown): Promise<void
   await writePrivateFile(file, text, `fleet-${name}`);
   shared().cache.delete(file);
   noteFleetWrite();
-  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
+  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`).catch(error => {
+    log.warn(`${name} is saved, but not its copy ${name}.bak. The next change writes both again.`, error);
+  });
 }
+
+/** Reads, changes and saves what one file holds, without another change in between. The same value again is not saved. */
+export const updateFleetFile = <T, R>(
+  name: string, read: () => Promise<T>, change: (value: T) => { value: T; result: R } | Promise<{ value: T; result: R }>,
+): Promise<R> => inFleetQueue(name, async () => {
+  const current = await read();
+  const { value, result } = await change(current);
+  if (value !== current) await writeFleetFile(name, value);
+  return result;
+});
+
+/** For what FLUJO can start anew: when neither the file nor its copy can be read, that part begins `empty`. */
+export async function readFleetState<T extends object>(name: string, empty: T): Promise<T> {
+  try {
+    return await readFleetFile(name, value => value && typeof value === 'object' ? value as T : null) ?? empty;
+  } catch (error) {
+    if (!(error instanceof DamagedFleetFileError)) throw error;
+    log.warn(`${name} and its copy are damaged; that part starts anew.`, error);
+    return empty;
+  }
+}
+
+export const updateFleetState = <T extends object, R>(name: string, empty: T, change: (value: T) => { value: T; result: R }): Promise<R> =>
+  updateFleetFile(name, () => readFleetState(name, empty), change);
 
 /** Keeps a file nobody can read beside the one that takes its place. */
 export async function setFleetFileAside(name: string): Promise<void> {

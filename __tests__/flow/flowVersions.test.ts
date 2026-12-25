@@ -163,44 +163,6 @@ describe('flow version history', () => {
     expect(record?.flow).not.toHaveProperty('permissionRules');
   });
 
-  it('backs up and idempotently migrates legacy Behavior-rule fields', async () => {
-    const rules = [{ effect: 'deny', action: 'question', resource: '*' }];
-    (collections.flows ??= {}).legacy = {
-      ...flowFixture('legacy', 'legacy'),
-      permissionRules: rules,
-    };
-    collections.flows.canonical = {
-      ...flowFixture('canonical', 'canonical'),
-      behaviorRules: rules,
-    };
-    collections.flows.conflict = {
-      ...flowFixture('conflict', 'conflict'),
-      behaviorRules: rules,
-      permissionRules: [{ effect: 'allow', action: 'question', resource: '*' }],
-    };
-
-    const svc = new FlowService();
-    await expect(svc.migrateBehaviorRulesField()).resolves.toEqual({
-      migrated: 1,
-      alreadyCanonical: 1,
-      failed: 1,
-      failedFlowIds: ['conflict'],
-    });
-    expect(collections.flows.legacy).toMatchObject({ behaviorRules: rules });
-    expect(collections.flows.legacy).not.toHaveProperty('permissionRules');
-    expect(collections['flow-behavior-rules-backups'].legacy).toMatchObject({
-      flowId: 'legacy',
-      flow: { permissionRules: rules },
-    });
-
-    await expect(svc.migrateBehaviorRulesField()).resolves.toEqual({
-      migrated: 0,
-      alreadyCanonical: 2,
-      failed: 1,
-      failedFlowIds: ['conflict'],
-    });
-  });
-
   it('lists versions newest first', async () => {
     const svc = new FlowService();
     const t = jest.spyOn(Date, 'now');

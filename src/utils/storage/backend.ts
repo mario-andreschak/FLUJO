@@ -22,6 +22,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
 import { SharedFreshChecks } from '../sharedFreshCheck';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('utils/storage/backend');
 
@@ -377,28 +378,12 @@ export async function inItemTurn<R>(
     log.verbose(`Successfully saved item to: ${filePath}`);
   };
   return withWorkspaceMutation(async () => {
-    // Serialize against any in-flight write for the same key. We chain off the
-    // previous write (ignoring its outcome) so a failure doesn't wedge the key.
-    // The chain is keyed per workspace (#406): the same StorageKey in two
-    // workspaces is two different files and must not serialize against — or, far
-    // worse, be deduplicated with — each other.
-    const chainKey = workspaceCacheKey('item', key);
-    const previous = writeChains.get(chainKey) ?? Promise.resolve();
-    const run = previous
-      .catch(() => { /* prior write's error is surfaced to its own caller */ })
-      .then(() => task(save));
-    writeChains.set(chainKey, run);
-
     try {
-      return await run;
+      // Keyed per workspace (#406): the same StorageKey in two workspaces is two different files.
+      return await oneAfterTheOther(writeChains, workspaceCacheKey('item', key), () => task(save));
     } catch (error) {
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
       throw error;
-    } finally {
-      // Drop the chain entry once it's the tail, so the map doesn't grow forever.
-      if (writeChains.get(chainKey) === run) {
-        writeChains.delete(chainKey);
-      }
     }
   });
 }
@@ -1046,21 +1031,7 @@ export async function deletePersonaCollectionShard(
 // neither can ever complete. Code already running inside a chain must call the
 // unchained form of whatever it needs.
 export function runInWriteChain<T>(chainKey: string, task: () => Promise<T>): Promise<T> {
-  return withWorkspaceMutation(async () => {
-    const scopedKey = workspaceCacheKey('chain', chainKey);
-    const previous = writeChains.get(scopedKey) ?? Promise.resolve();
-    const run = previous
-      .catch(() => { /* prior task's error is surfaced to its own caller */ })
-      .then(task);
-    writeChains.set(scopedKey, run);
-    // Drop the entry once it's the tail so the map doesn't grow forever.
-    void run.catch(() => { /* handled by the caller awaiting `run` */ }).finally(() => {
-      if (writeChains.get(scopedKey) === run) {
-        writeChains.delete(scopedKey);
-      }
-    });
-    return run;
-  });
+  return withWorkspaceMutation(() => oneAfterTheOther(writeChains, workspaceCacheKey('chain', chainKey), task));
 }
 
 export async function saveCollectionItem<T>(collection: string, id: string, value: T): Promise<void> {

@@ -62,7 +62,7 @@ const USES_THE_COMPUTER = new Set(['browser', 'screen']);
 export default function AppDetails({ app, status, state, line, usedBy, tool, menu, ...act }: AppDetailsProps) {
   const { t, formatList } = useI18n();
   const titleId = useId();
-  const { enabled: hasManyPeople, others } = useEditLease('mcp-server', app.name, true, { registerBase: false });
+  const { enabled: hasManyPeople, others } = useEditLease('mcp-server', app.name, true);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [needsClient, setNeedsClient] = useState(false);
   const [wantsForm, setWantsForm] = useState(false);

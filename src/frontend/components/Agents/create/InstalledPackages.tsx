@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Alert } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { ItemRow, LongList, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
 import { useApps } from '@/frontend/components/mcp/page/useApps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -20,8 +21,8 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   onRecentlyDeleted: (onRestored: () => void) => void;
 }) {
   const { t, tp, formatDate, formatList } = useI18n();
-  const installed = useLoaded(readInstalled, 'installed');
-  const updates = useLoaded(readUpdates, 'updates');
+  const installed = useReading('installed', readInstalled);
+  const updates = useReading('updates', readUpdates);
   const apps = useApps();
   const doing = useDoing();
   const [left, setLeft] = useState<string[]>([]);
@@ -29,7 +30,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   const remove = (name: string) => doing.run(() => uninstall(name), result => {
     setLeft(result.left);
     if (result.deleted) onRemoved(name, result.deleted, installed.readAgain);
-    installed.readAgain();
+    void installed.readAgain();
   });
   const contentOf = ({ entityCounts, version, installedAt }: InstalledPackage) => [
     ...(['flows', 'models', 'servers', 'plannedExecutions'] as const).filter(key => entityCounts[key]).map(key => tp(`agents.package.${key}`, entityCounts[key])),

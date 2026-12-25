@@ -27,14 +27,7 @@ import type {
   PackageMetadataInput,
   BuildManifestResult,
 } from '@/shared/types/package/build';
-export type {
-  PackageSelection,
-  PackageEntityType,
-  AutoAddedRef,
-  ResolvedSelection,
-  PackageMetadataInput,
-  BuildManifestResult,
-} from '@/shared/types/package/build';
+export type { PackageSelection, ResolvedSelection, PackageMetadataInput, BuildManifestResult } from '@/shared/types/package/build';
 import { createLogger } from '@/utils/logger';
 import { GLOBAL_VAR_REGEX, IDENTIFIER_REGEX } from '@/shared/types/package/constants';
 import {

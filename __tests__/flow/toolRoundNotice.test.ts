@@ -6,7 +6,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toolRoundNotice, withToolRoundNotice } from '@/backend/execution/flow/toolRoundNotice';
 import { scopeMessagesForInput, toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { AFTER_CUT_OFF_LINE, clockLine, stampTurnClock } from '@/backend/execution/flow/messageClock';
-import { jobLimitLine, taskTiming } from '@/backend/services/subflowTasks/timing';
+import { taskTiming } from '@/backend/services/subflowTasks/timing';
 
 const message = (fields: Partial<FlujoChatMessage> & { role: FlujoChatMessage['role'] }): FlujoChatMessage =>
   ({ id: Math.random().toString(36).slice(2), timestamp: 1, content: '', ...fields }) as FlujoChatMessage;
@@ -49,8 +49,6 @@ describe('a background job\'s runtime limit', () => {
       startedAt: '2026-12-11T10:00:00.000Z', elapsedMinutes: 12, stopsAfterMinutes: 30,
     });
     expect(taskTiming({ createdAt: start, completedAt: start + 5 * 60_000 }, start + 60 * 60_000)).toEqual({ startedAt: '2026-12-11T10:00:00.000Z', elapsedMinutes: 5 });
-    expect(jobLimitLine(30 * 60_000)).toBe('[FLUJO] You run as a background job. It stops after 30 min if you have not finished by then.');
-    expect(jobLimitLine(0)).toBeUndefined();
   });
 });
 

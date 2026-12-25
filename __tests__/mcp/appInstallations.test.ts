@@ -8,6 +8,7 @@ import { POST as INSTALL } from '@/app/api/mcp/installations/route';
 import { DELETE as END, GET as LOG, POST as START } from '@/app/api/mcp/servers/[name]/installation/route';
 import { GET as STATUS } from '@/app/api/mcp/status/route';
 import { mcpService } from '@/backend/services/mcp';
+import { getLifecycleDiagnostics } from '@/backend/services/mcp/lifecycleCoordinator';
 import { inTurn } from '@/backend/services/mcp/repositoryFolder';
 import { pauseInstallations, resumeInterruptedInstallations } from '@/backend/services/mcp/appInstallations';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
@@ -284,7 +285,7 @@ it('keeps an app that is always on so when FLUJO is started again during its upd
   await mcpService.startEnabledServers();
   await goOn();
   await ended();
-  expect(mcpService.getLifecycleReport().runtimes).toContainEqual(expect.objectContaining({ server: 'notes', pins: ['always-on'] }));
+  expect(getLifecycleDiagnostics()).toContainEqual(expect.objectContaining({ server: 'notes', pins: ['always-on'] }));
   mcpService.unpinServer('notes', 'always-on');
 }, 90_000);
 
@@ -422,7 +423,7 @@ it('leaves a folder outside its own, and removes an empty one inside', async () 
   await fs.mkdir(outside);
   await fs.mkdir(folder('..', 'empty'), { recursive: true });
   for (const [name, rootPath] of [['outside', outside], ['empty', 'mcp-servers/empty']]) {
-    await mcpService.updateServerConfig(name, { name, transport: 'stdio', command: 'node', args: ['-e', '0'], rootPath, disabled: true } as never);
+    await mcpService.updateServerConfig(name, { name, transport: 'stdio', command: 'node', args: ['-e', '0'], rootPath, disabled: true } as never, { add: true });
     await deleteTrashItemForGood((await remove(name)).id);
   }
   expect(await fs.readdir(outside)).toEqual([]);

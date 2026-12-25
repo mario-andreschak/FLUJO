@@ -278,7 +278,7 @@ describe('Conversation sequence safety before execution', () => {
       status: 'folded', depth: 1, showSteps: false, concurrencyLimit: 1, joinSeparator: '\n\n',
       errorStrategy: 'collect-all', sharedInput: { prompt: 'original child task' }, createdAt: 1, updatedAt: 1,
       foldedAt: 1, foldReceipt: { version: 1, id: 'folded-visit:fold:v1', action: 'FINAL_RESPONSE',
-        presentation: 'joined', messageIds: ['folded-visit:fold:v1:joined:0'] },
+        messageIds: ['folded-visit:fold:v1:joined:0'] },
       lanes: [{ id: 'original-lane', index: 0, count: 1, subflowId: 'child-flow', conversationId: 'original-child',
         status: 'completed', attempt: 1, updatedAt: 1, outputText: 'Already folded child result' }],
     };

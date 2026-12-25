@@ -216,6 +216,7 @@ const sessionTails = new Map<string, Promise<void>>();
 /** Serialize complete invocations, including prompt configuration and accounting. */
 export async function acquireClaudeSession(key: string, signal?: AbortSignal): Promise<() => Promise<void>> {
   const scope = JSON.stringify([getCurrentWorkspace(), key]);
+  // eslint-disable-next-line flujo/queue-through-helper -- the turn is held until it is given back, and who waits can leave
   const previous = sessionTails.get(scope) ?? Promise.resolve();
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });

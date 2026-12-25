@@ -4,7 +4,7 @@ import path from 'node:path';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { MCPService } from '@/backend/services/mcp';
-import { _resetLifecycleForTests } from '@/backend/services/mcp/lifecycleCoordinator';
+import { _resetLifecycleForTests, listRuntimes, runtimeKey } from '@/backend/services/mcp/lifecycleCoordinator';
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';
 import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import type { AccountUser } from '@/shared/types/accounts';
@@ -46,7 +46,7 @@ it('goes on under each new name, with the call that runs, and is found under the
   await waitUntil(() => Boolean(service.getClient('notes')));
   const file = path.join(folder, 'go');
   const running = answerOf('notes', { until: file });
-  await waitUntil(() => service.getLifecycleReport().runtimes.some(({ leases }) => leases === 1));
+  await waitUntil(() => listRuntimes().some(({ leases }) => leases === 1));
 
   await service.updateServerConfig('notes', { name: 'diary' });
   await service.updateServerConfig('diary', { ...(await service.loadServerConfigs() as MCPServerConfig[])[0], name: 'journal', favorite: true } as MCPServerConfig);
@@ -58,7 +58,7 @@ it('goes on under each new name, with the call that runs, and is found under the
   expect(await answerOf('journal')).toBe(pid);
   expect(await answerOf('notes')).toBe(pid);
   expect(await started('notes')).toEqual([pid]);
-  expect(service.getLifecycleReport().runtimes).toEqual([expect.objectContaining({ server: 'journal', leases: 0 })]);
+  expect(listRuntimes()).toEqual([expect.objectContaining({ key: runtimeKey('journal'), leases: 0 })]);
 
   await service.updateServerConfig('journal', { name: 'notes' });
   expect(await answerOf('notes')).toBe(pid);
@@ -77,7 +77,7 @@ it('is the same running app when it was renamed, deleted and brought back', asyn
   const file = path.join(folder, 'go');
   await service.updateServerConfig('notes', { name: 'diary' });
   const running = answerOf('diary', { until: file });
-  await waitUntil(() => service.getLifecycleReport().runtimes.some(({ leases }) => leases === 1));
+  await waitUntil(() => listRuntimes().some(({ leases }) => leases === 1));
   const [saved] = await service.loadServerConfigs() as MCPServerConfig[];
   await service.deleteServerConfig('diary');
   await service.restoreServerConfig(saved);

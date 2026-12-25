@@ -170,67 +170,6 @@ export abstract class BaseNode<
   }
 }
 
-export abstract class RetryNode<
-    TNodeParams extends BaseNodeParams<object> = BaseNodeParams<object>,
-    TSharedState = unknown,
-    TPrepResult = unknown,
-    TExecResult = unknown,
-> extends BaseNode<TNodeParams, TSharedState, TPrepResult, TExecResult> {
-    protected maxRetries: number;
-    protected intervalMs: number;
-
-    constructor(maxRetries: number, intervalMs: number) {
-        log.debug(`RetryNode constructor called with maxRetries: ${maxRetries}, intervalMs: ${intervalMs}`);
-        super();
-        this.maxRetries = maxRetries;
-        this.intervalMs = intervalMs;
-    }
-
-  public async execWrapper(prepResult: TPrepResult, node_params?: TNodeParams): Promise<TExecResult> {
-    log.debug(`execWrapper called with prepResult`, { prepResult });
-    
-    // Add verbose logging of the input parameters
-    log.verbose('RetryNode execWrapper input', {
-      prepResult,
-      node_params,
-      maxRetries: this.maxRetries,
-      intervalMs: this.intervalMs
-    });
-    
-    for (let i = 0; i < this.maxRetries; i++) {
-      try {
-        const result = await this.execCore(prepResult, node_params);
-        log.debug(`execWrapper finished successfully. Result`, { result });
-        
-        // Add verbose logging of the successful result
-        log.verbose('RetryNode execWrapper success result', result);
-        
-        return result;
-      } catch (error) {
-        log.warn(`Retry attempt ${i+1} failed`, { error });
-        
-        // Add verbose logging of the retry attempt
-        log.verbose('RetryNode execWrapper retry attempt', {
-          attempt: i + 1,
-          maxRetries: this.maxRetries,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        
-        await new Promise(resolve => setTimeout(resolve, this.intervalMs));
-      }
-    }
-
-    log.error(`Max retries reached after ${this.maxRetries} attempts`);
-    
-    // Add verbose logging of the max retries error
-    log.verbose('RetryNode execWrapper max retries reached', {
-      maxRetries: this.maxRetries
-    });
-    
-    throw new Error("Max retries reached after " + this.maxRetries + " attempts");
-  }
-}
-
 export class Flow extends BaseNode<BaseNodeParams<Record<string, never>>> {
     private start: BaseNode;
 

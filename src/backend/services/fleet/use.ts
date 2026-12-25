@@ -19,8 +19,7 @@ import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
 import { pointsAtRelay } from './relayHolders';
-import { withNewRelayToken, type RelayToken } from './relayTokens';
-import { readFleetState } from './stateFile';
+import { hasRelayToken, withNewRelayToken } from './relayTokens';
 
 /**
  * "Use here" (#1884): another machine's model, agent or tool server becomes usable on this FLUJO.
@@ -164,14 +163,6 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   return { kind: request.kind, machineId, localId: id, name: displayName, updated: Boolean(existing) };
 }
 
-/** Whether the saved model still has a key its relay accepts; unlinking a machine retires the keys, the models stay. */
-async function hasRelayToken(machineId: string, modelId: string): Promise<boolean> {
-  const { tokens } = await readFleetState<{ tokens: Array<Partial<RelayToken>> }>('relay', { tokens: [] });
-  const workspace = getCurrentWorkspace();
-  return tokens.some(({ machineId: machine, holder }) => machine === machineId
-    && holder?.kind === 'model' && holder.id === modelId && holder.workspace === workspace);
-}
-
 async function savedFleetModel(machineId: string, wanted: FleetUseRequest): Promise<Model | undefined> {
   const offered = (await modelService.loadModels()).filter(isFleetModel).map(asFleetModel)
     .filter(model => fleetMachineOf(model) === machineId && model.fleet?.kind === wanted.kind);
@@ -194,7 +185,7 @@ export async function fleetModelFor(machineId: string, wanted: FleetUseRequest &
   if (running) return running;
   const making = (async () => {
     const saved = await savedFleetModel(machineId, wanted);
-    if (saved && await hasRelayToken(machineId, saved.id)) return saved;
+    if (saved && await hasRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'model', id: saved.id })) return saved;
     const { localId } = await makeUsableHere(machineId, saved ? { kind: wanted.kind, id: saved.fleet!.callAs } : wanted);
     const made = (await modelService.loadModels()).find(model => model.id === localId);
     if (!made) throw FleetError.of('INTERNAL', 'The model was added, but the model list does not show it yet.', { action: 'Try again in a moment.' });

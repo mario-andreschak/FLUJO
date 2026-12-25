@@ -12,7 +12,6 @@ import {
   type BehaviorProposalAuditEvent,
   type BehaviorProposalEvalResult,
   type BehaviorProposalIssue,
-  type MemoryItem,
   type MemorySourceRef,
   type MemoryTrust,
   type Persona,
@@ -38,10 +37,6 @@ import {
 } from './behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { randomEnduringAgentId, stableEnduringAgentId } from './ids';
-import {
-  type MemoryMutationOptions,
-  rememberMemory,
-} from './memoryKernel';
 import { authoredCoreFlowRef } from './personaComposition';
 import { PersonaCoreResolutionError } from './personaCoreResolver';
 import { normalizeMemorySourceRefs } from './provenance';
@@ -192,15 +187,6 @@ function requirePersona(persona: Persona | null, personaId: string): Persona {
   return persona;
 }
 
-function assertCanLearnHint(persona: Persona): void {
-  if (persona.autonomyLevel === 'locked') {
-    throw new BehaviorLearningPolicyError(
-      'Persona ' + JSON.stringify(persona.id)
-      + ' is locked and cannot retain procedural hints.',
-    );
-  }
-}
-
 function assertCanPropose(persona: Persona): void {
   if (persona.autonomyLevel === 'locked' || persona.autonomyLevel === 'learn_hints') {
     throw new BehaviorLearningPolicyError(
@@ -308,29 +294,6 @@ export async function listBehaviorProposals(personaId: string): Promise<Behavior
     })
     .filter((proposal) => proposal.personaId === personaId)
     .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
-}
-
-export async function createProceduralHint(
-  input: CreateProceduralHintInput,
-  options: MemoryMutationOptions = {},
-): Promise<MemoryItem> {
-  if (input.sourceRefs.length === 0) {
-    throw new BehaviorProposalConflictError('Procedural hints require evidence.');
-  }
-  const persona = requirePersona(await getPersona(input.personaId), input.personaId);
-  assertCanLearnHint(persona);
-  return rememberMemory({
-    ...(input.id ? { id: input.id } : {}),
-    personaId: input.personaId,
-    kind: 'procedural_hint',
-    scope: 'persona',
-    status: 'candidate',
-    content: input.content,
-    confidence: input.confidence,
-    importance: input.importance,
-    sourceRefs: input.sourceRefs,
-    trust: input.trust,
-  }, options);
 }
 
 async function defaultCompileCandidate(spec: unknown): Promise<BehaviorProposalCompileResult> {
@@ -840,7 +803,7 @@ async function revisionForProposal(proposal: BehaviorProposal, persona: Persona)
   if (proposal.slotKey === 'primary') {
     const flowRef = authoredCoreFlowRef(persona);
     if (flowRef) {
-      const authoredFlow = await flowService.getFlow(flowRef);
+      const authoredFlow = (await flowService.readFlowExecutionSnapshot(flowRef))?.flow;
       if (!authoredFlow) {
         throw new PersonaCoreResolutionError(
           `Persona Core Flow ${JSON.stringify(flowRef)} no longer exists.`,

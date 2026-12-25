@@ -153,8 +153,6 @@ export type StepToolResultLimit =
   | { mode: 'auto' }
   | { mode: 'custom'; maxBytes: number };
 
-export const STEP_TOOL_RESULT_LIMIT_MODES = ['off', 'auto', 'custom'] as const;
-
 /** Read a step's saved limit; anything unusable means "use the workspace setting". */
 export function normalizeStepToolResultLimit(value: unknown): StepToolResultLimit | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -370,11 +368,6 @@ export function toolResultLimitChoices(saved: ToolResultLimitChoice): ToolResult
     { kind: 'auto' },
     ...[...sizes].sort((a, b) => a - b).map((bytes): ToolResultLimitChoice => ({ kind: 'size', bytes })),
   ];
-}
-
-export function sameToolResultLimitChoice(a: ToolResultLimitChoice, b: ToolResultLimitChoice): boolean {
-  if (a.kind === 'size' && b.kind === 'size') return a.bytes === b.bytes;
-  return a.kind === b.kind;
 }
 
 /** The change the Settings page sends when a stop is chosen. */

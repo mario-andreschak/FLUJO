@@ -6,6 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
 
@@ -50,12 +51,7 @@ const lanes = globalThis.__flujoChatOutboxLanes ??= new Map();
 
 /** One change of a chat's waiting messages after the other. Whoever repeats a request waits here for the first one. */
 export function inOutboxLane<Value>(chat: string, work: () => Promise<Value>): Promise<Value> {
-  const key = workspaceCacheKey(COLLECTION, chat);
-  const turn = (lanes.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
-  lanes.set(key, turn);
-  const leave = () => { if (lanes.get(key) === turn) lanes.delete(key); };
-  turn.then(leave, leave);
-  return turn;
+  return oneAfterTheOther(lanes, workspaceCacheKey(COLLECTION, chat), work);
 }
 
 /**

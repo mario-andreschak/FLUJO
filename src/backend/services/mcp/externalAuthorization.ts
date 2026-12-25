@@ -8,11 +8,6 @@ import {
   type StdioOAuthMrtrController,
   type ValidatedUrlElicitationRequest,
 } from "mcp-stdio-oauth/client";
-import {
-  STDIO_OAUTH_EXTENSION_CAPABILITY,
-  STDIO_OAUTH_EXTENSION_ID,
-  STDIO_OAUTH_EXTENSION_VERSION,
-} from "mcp-stdio-oauth/protocol";
 import type {
   MCPStdioOAuthAuthorization,
   MCPStdioOAuthStatus,
@@ -23,19 +18,6 @@ import { bindToCurrentWorkspace, getCurrentWorkspace } from "@/utils/workspace";
 import { connectionCacheKey, isSameApp } from "./connectionNames";
 
 const log = createLogger("backend/services/mcp/externalAuthorization");
-
-/**
- * FLUJO host integration for the experimental mcp-stdio-oauth extension. This
- * is deliberately not MCP transport OAuth: a stdio child owns its downstream
- * provider credentials and tokens, while FLUJO coordinates browser consent and
- * gates unattended calls on the readiness reported through the shared package.
- */
-export const MCP_EXTERNAL_AUTHORIZATION_EXTENSION_ID = STDIO_OAUTH_EXTENSION_ID;
-export const MCP_EXTERNAL_AUTHORIZATION_VERSION = STDIO_OAUTH_EXTENSION_VERSION;
-
-export const MCP_EXTERNAL_AUTHORIZATION_CLIENT_CAPABILITY = {
-  ...STDIO_OAUTH_EXTENSION_CAPABILITY,
-} as const;
 
 type CachedStatus = {
   value?: MCPStdioOAuthStatus;

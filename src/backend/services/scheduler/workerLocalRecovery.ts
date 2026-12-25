@@ -7,7 +7,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode, getWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
-import { isPersonaControlledPlannedExecution, normalizeStartRestrictions, type PlannedExecution, type RunRecord } from '@/shared/types/plannedExecution';
+import { isPersonaControlledPlannedExecution, type PlannedExecution, type RunRecord } from '@/shared/types/plannedExecution';
 import type { WorkerRecoveryReason, WorkerRecoveryStatus } from '@/shared/types/plannedExecution/workerRecovery';
 
 interface Authority {
@@ -158,9 +158,8 @@ function check(record: LocalRecord | undefined, execution: PlannedExecution, cur
 }
 
 function supported(execution: PlannedExecution): boolean {
-  const restrictions = normalizeStartRestrictions(execution);
   return execution.trigger.type === 'schedule' && !isPersonaControlledPlannedExecution(execution)
-    && !restrictions.emergency && !restrictions.superExclusive && restrictions.startRestriction !== 'exclusive'
+    && !execution.emergency && !execution.superExclusive && execution.startRestriction !== 'exclusive'
     && ['queue', 'skip'].includes(execution.overlapStrategy ?? 'queue');
 }
 

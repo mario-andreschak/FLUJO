@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import AllowanceBar, { expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import { installChangeStream } from '../../helpers/changeStream';
-import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
 import { translate } from '@/frontend/i18n/core';
 import { WORKSPACE_CHANGED_EVENT } from '@/frontend/utils/workspaceSelection';
@@ -17,8 +16,6 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat('en', options).format(value),
   formatDate: (value: string, options?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', options).format(new Date(value)), locale: 'en',
 }) }));
-jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({}) }));
-jest.mock('@/frontend/components/models/list/ModelTestDialog', () => ({ __esModule: true, default: () => null }));
 
 const now = Date.now();
 const hour = 60 * 60 * 1000;
@@ -267,15 +264,14 @@ test('unlock retries cached GET after a locked mount, without collecting provide
   expect(fetchMock.mock.calls.map(call => call[1].method)).toEqual(['GET', 'GET']);
 });
 
-test('picker allowance expansion is a separate keyboard-focusable action and does not select model', async () => {
+test('opening the allowance on a row is a keyboard-focusable action of its own and does not choose the row', async () => {
   fetchMock.mockResolvedValue(respond(snapshot()));
   const select = jest.fn();
-  render(<AllowanceProvider><div onKeyDown={select}><ModelCard model={{ id: 'one', name: 'Fixture', provider: 'codex', ApiKey: '' }} onSelect={select} /></div></AllowanceProvider>);
+  render(<AllowanceProvider><div onKeyDown={select} onClick={select}><AllowanceBar modelIds={['one']} /></div></AllowanceProvider>);
   await screen.findByRole('progressbar');
   const expand = screen.getByRole('button', { name: /Subscription allowance/ });
   await act(async () => { expand.focus(); await Promise.resolve(); });
   expect(expand).toHaveFocus();
-  expect(expand.closest('.MuiCardActionArea-root')).toBeNull();
   await act(async () => {
     fireEvent.keyDown(expand, { key: 'Enter' }); fireEvent.keyUp(expand, { key: 'Enter' });
     fireEvent.keyDown(expand, { key: ' ' }); fireEvent.keyUp(expand, { key: ' ' });

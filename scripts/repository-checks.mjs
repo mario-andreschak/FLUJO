@@ -84,6 +84,7 @@ export const FIXES = {
   'npm run lint:ratchet': 'Fix the new lint problems instead of suppressing them; `npm run lint:prune` removes entries that are no longer needed.',
   'npm run check:hotspots': 'A file that shrank: run `npm run check:hotspots -- --write`. A file that grew: move the new code into its own module.',
   'npm run check:boundaries': 'Pass what the code needs in as a parameter, or move the shared part into its own module, as the message above says.',
+  'npm run check:unused': 'Delete what it names, together with its tests, a text in every language. Something loaded by its name or path: add it to knip.jsonc with the reason. A hint: take the entry out of knip.jsonc.',
   'npm run check:repo-hygiene': 'Move run records, proof screenshots and handovers out of the repository ("Repository hygiene" in AGENTS.md).',
   'npm run check:feature-map': 'Add or fix the page\'s entry in docs/feature-map/.',
   'npm run check:dependency-engines': 'Pick a version that runs on every Node version in package.json "engines", or hold the update in scripts/dependency-holds.json.',

@@ -8,8 +8,6 @@ import {
   type McpSkillApproval,
   type McpServerSkillsResult,
 } from '@/shared/types/mcp';
-import { TestConnectionEvent } from '@/shared/types/streaming';
-import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
 import type { DeletedSummary } from '@/shared/types/trash';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
@@ -47,17 +45,10 @@ async function askInstallation(address: string, method: 'POST' | 'DELETE', body?
 
 const NOT_SAVED: SaveRefusal = { success: false, error: '', isRefused: false, isGone: false, hostAccessRequired: false };
 
-import { announceEditConflict, baseRevisionHeaders, editConflictFrom } from '@/frontend/services/sharedItems';
 import {
   callStreamingTool,
   type StreamingToolCallOptions,
   type StreamingToolResult,
-} from './streamingToolCall';
-
-export type {
-  StreamingToolCallOptions,
-  StreamingToolProgress,
-  StreamingToolResult,
 } from './streamingToolCall';
 
 // Create a logger instance for this file
@@ -79,10 +70,6 @@ class MCPService {
   private promptsCache: Map<string, { prompts: unknown[], timestamp: number }> = new Map();
   private skillsCache: Map<string, { data: McpServerSkillsResult, timestamp: number }> = new Map();
   private CACHE_TTL = 60000; // 1 minute cache TTL
-  // Tracks the last-seen resourceListVersion per server (from the server-status API).
-  // When the version advances, checkResourceListVersion() evicts the resources cache so
-  // the next call to listServerResources() fetches fresh data from the backend.
-  private resourceListVersions: Map<string, number> = new Map();
 
   /**
    * Load server configurations from the backend
@@ -405,26 +392,6 @@ class MCPService {
   }
 
   /**
-   * Compare a fresh `resourceListVersion` (from the server-status API) against the
-   * locally-tracked version. If the version has advanced, evicts the resources listing
-   * cache for that server and returns `true` so the caller can re-fetch.
-   *
-   * Used by MCPCapabilitiesManager to implement auto-refresh when a server sends a
-   * `notifications/resources/list_changed` notification (#240).
-   */
-  checkResourceListVersion(serverName: string, newVersion: number): boolean {
-    const known = this.resourceListVersions.get(serverName) ?? -1;
-    if (newVersion > known) {
-      this.resourceListVersions.set(serverName, newVersion);
-      // Only invalidate the resources (prompt list is unchanged by list_changed).
-      this.resourcesCache.delete(serverName);
-      log.debug(`checkResourceListVersion: cache invalidated for ${serverName} (${known} -> ${newVersion})`);
-      return true;
-    }
-    return false;
-  }
-
-  /**
    * Call a tool on an MCP server
    */
   async callTool(
@@ -527,37 +494,18 @@ class MCPService {
    * The update is considered successful if the config is saved correctly,
    * regardless of whether the server can connect with the new configuration.
    */
-  async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>,
-    options: { baseRevision?: string | null } = {}): Promise<{ success: true; data: MCPServerConfig } | SaveRefusal> {
+  async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>): Promise<{ success: true; data: MCPServerConfig } | SaveRefusal> {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          // Multi-user mode (#575): the version the open editor started from.
-          ...baseRevisionHeaders('mcp-server', serverName, options.baseRevision),
         },
         body: JSON.stringify(updates),
       });
 
       // PUT /api/mcp/{name} returns the updated config on success, or { error } on failure.
       const data = await response.json();
-
-      // Multi-user mode (#575): someone else saved this server first. Nothing
-      // was saved; the page's conflict host asks what to keep (the editor has
-      // usually closed by now).
-      const conflict = editConflictFrom(response.status, data);
-      if (conflict) {
-        announceEditConflict({
-          conflict,
-          mine: updates,
-          saveMine: async () => {
-            const retry = await this.updateServerConfig(serverName, updates, { baseRevision: conflict.currentRevision });
-            return retry.success;
-          },
-        });
-        return { ...NOT_SAVED, error: conflict.message, isRefused: true };
-      }
 
       if (response.ok) {
         log.info(`Successfully updated server config for ${serverName}`);
@@ -659,105 +607,6 @@ class MCPService {
         success: false,
         error: `Failed to reach the FLUJO backend to run the connection test: ${error instanceof Error ? error.message : 'Unknown error'}`,
       };
-    }
-  }
-
-  /**
-   * Streaming variant of {@link testConnection} (issue #64).
-   *
-   * Runs the same real MCP handshake through the backend, but consumes an NDJSON stream
-   * so the caller can render the server's stderr and lifecycle markers in the console AS
-   * THEY ARRIVE (a slow cold `npx`/`uvx` start no longer looks frozen). Each parsed event
-   * is passed to `onEvent`; the promise resolves with the final `result` payload.
-   *
-   * Gracefully degrades: on a network error, a non-OK response, or a body that cannot be
-   * streamed (e.g. a proxy that buffered it into a plain JSON blob), it falls back to the
-   * non-streaming {@link testConnection} so the test still works.
-   */
-  async testConnectionStreaming(
-    config: MCPServerConfig,
-    onEvent: (event: TestConnectionEvent) => void,
-    storedName?: string
-  ): Promise<{
-    success: boolean;
-    error?: string;
-    requiresAuthentication?: boolean;
-    oauthCapable?: boolean;
-    data?: { toolCount?: number };
-  }> {
-    try {
-      const response = await fetch('/api/mcp/test-connection/stream', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        // storedName rides alongside the config so the backend can hydrate masked secret
-        // headers from the saved config, even after a rename (#137).
-        body: JSON.stringify({ ...config, storedName }),
-      });
-
-      if (!response.ok || !response.body) {
-        log.warn(`Streaming test-connection unavailable (status ${response.status}); falling back`);
-        return this.testConnection(config, storedName);
-      }
-
-      let result: {
-        success: boolean;
-        error?: string;
-        requiresAuthentication?: boolean;
-        oauthCapable?: boolean;
-        data?: { toolCount?: number };
-      } | null = null;
-
-      await readNdjsonStream(response, (event) => {
-        onEvent(event);
-        if (event.type === 'result') {
-          result = {
-            success: event.success,
-            error: event.error,
-            requiresAuthentication: event.requiresAuthentication,
-            oauthCapable: event.oauthCapable,
-            data: event.data,
-          };
-        }
-      });
-
-      if (result) {
-        return result;
-      }
-
-      // Stream ended without a terminal result event — treat as a failure so the caller
-      // does not hang waiting for a success it will never get.
-      log.warn('Streaming test-connection ended without a result event');
-      return {
-        success: false,
-        error: 'The connection test stream ended unexpectedly without a result.',
-      };
-    } catch (error) {
-      log.warn(`Streaming test connection failed for ${config.name}; falling back to non-streaming:`, error);
-      return this.testConnection(config, storedName);
-    }
-  }
-
-  /**
-   * Best-effort probe of whether a remote MCP endpoint advertises OAuth (RFC 9728), used
-   * by the Remote tab to hint at OAuth before the user reaches the full form. Never
-   * rejects loudly: a failed probe resolves to `{ oauthCapable: false }`.
-   */
-  async probeOAuthCapability(serverUrl: string): Promise<{ oauthCapable: boolean; resourceMetadataUrl?: string }> {
-    try {
-      const response = await fetch('/api/mcp/oauth-capability', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ serverUrl }),
-      });
-      if (!response.ok) {
-        return { oauthCapable: false };
-      }
-      return await response.json();
-    } catch (error) {
-      log.warn(`Failed to probe OAuth capability for ${serverUrl}:`, error);
-      return { oauthCapable: false };
     }
   }
 
