@@ -34,6 +34,8 @@ export interface ParticipantTurnOutcome {
   /** Where a Fleet model ran this turn. */
   fleetRun?: FleetRunInfo;
   error?: string;
+  /** When its AI can be asked again, if that is why there is no answer. */
+  triesAgainAt?: number;
 }
 
 /** How long a turn somewhere else may show nothing before FLUJO asks whether that machine or program is still there. */
@@ -44,7 +46,7 @@ const QUIET_BEFORE_ASKING_MS = 60_000;
  * meeting asks it again. A second opinion waits until the answer comes or the person stops it, and one that answers
  * may always work as long as it needs.
  */
-const GONE_BEFORE_GOING_ON_MS = 30 * 60_000;
+export const GONE_BEFORE_GOING_ON_MS = 30 * 60_000;
 
 export function textFromMessage(message: FlujoChatMessage): string {
   if (typeof message.content === 'string') return message.content.trim();

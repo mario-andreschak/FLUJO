@@ -112,6 +112,8 @@ export interface MeetingParticipant {
   lastTurnId?: string;
   error?: string;
   errorCode?: MeetingErrorCode;
+  /** Its AI did not answer. From this time on it gets a turn again. */
+  triesAgainAt?: number;
   /** Its machine or program does not answer at the moment; FLUJO keeps trying. */
   unreachable?: true;
 }

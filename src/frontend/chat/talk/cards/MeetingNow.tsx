@@ -1,5 +1,6 @@
 'use client';
 
+import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
 import { CutText, Face } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatRun } from '@/shared/types/chatPage';
@@ -38,7 +39,7 @@ function WhatNext({ chatId, meeting: { status }, onShow }: {
 
 /** Who works on an answer now, with the last line of it, and who comes after them. */
 export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target: TalkTarget) => void }) {
-  const { t, formatList } = useI18n();
+  const { t, formatDate, formatList } = useI18n();
   const run = useChatStore(state => state.chats.get(chatId)?.run);
   const isStopping = useChatStore(state => state.chats.get(chatId)?.stopping);
   const meeting = useMeeting(chatId);
@@ -49,7 +50,7 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
     <section className={styles.now} aria-label={t('chat.meeting.now')}>
       {isStopping || !speakers.length
         ? <p className={styles.speaker}><Working />{t(isStopping ? 'chat.talk.stopping' : 'chat.meeting.goingOn')}</p>
-        : speakers.map(({ id, helperChat = '', helperName = '', said }) => (
+        : speakers.map(({ id, helperChat = '', helperName = '', said, retryAt }) => (
           <button
             key={id}
             type="button"
@@ -58,7 +59,9 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
           >
             <Face name={helperName} picture={meeting?.participants.find(({ name }) => name === helperName)?.picture} size={24} />
             <b>{helperName}</b>
-            <CutText className={styles.words}>{said ?? t('chat.talk.thinking')}</CutText>
+            <CutText className={styles.words}>
+              {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatDate) }) : said ?? t('chat.talk.thinking')}
+            </CutText>
             <Working />
           </button>
         ))}

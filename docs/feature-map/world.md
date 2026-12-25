@@ -10,12 +10,14 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 - `world-connect`: "Find my AI" opens the "Connect your AI" dialog: it scans this machine ("Looking for connections…"), lists choices plus "More AI options", and tests the chosen one with "Connect and verify"; "Search again" rescans.
 - `world-composer`: a text box labelled "Talk to me or write here…", "Send", and a microphone button "Talk" (only when voice is available); "Stop work" while it works; "See details" opens the conversation.
 - `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Flowwright Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".
-- `world-place`: a landmark opens a side sheet listing its items, "Talk · <name>" for agents and Personas that can chat, and "View all", which opens the real page in an "Open in Flujo" panel.
+- `world-place`: a landmark opens a side sheet with everything there, however much it is: more comes while scrolling. "Talk · <name>" stands under agents and Personas that can chat; "View all" opens the real page in an "Open in Flujo" panel.
+- `world-many`: a few things of each kind stand near and are drawn in full; all others are small lights far away. The number beside a landmark counts all of them. While the window is hidden the World draws and reads nothing.
 - `world-options`: the "Options" button opens settings: the AI in use (change it), "Language" (the seven app languages), the companion style (Moss, Orbit, Spark), "Hear the companion" and "Voice uses" (which saved OpenRouter model pays for the voice) when voice is available, "To talk with your voice, add an AI model from OpenRouter." with "Add an AI model" when it is not, and "Open in Flujo" and "New conversation" once a conversation exists.
 
 ## How to get to it (user POV)
 
-- There is no menu entry. Open `http://127.0.0.1:<port>/world` directly.
+- Choose "Open the world" at the end of Start (there while the landscape is switched on), or in Settings under "Appearance".
+- Open `http://127.0.0.1:<port>/world` directly.
 - The flujo mark in the World's top left goes back to the normal home page.
 
 ## Driving it with flujo-drive

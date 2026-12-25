@@ -39,6 +39,16 @@ describe('what a chat works on', () => {
     expect(after(begun, held, { type: 'run:held', over: true } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
   });
 
+  it('knows of somebody who works along that their AI does not answer, until they write again', () => {
+    const lane = { depth: 1, laneRun: 'turn', laneIndex: 0, laneCount: 1, laneTitle: 'Ana', laneConversationId: 'chat-of-ana' };
+    const waits = [begun, { type: 'subflow:start', ...lane }, { type: 'recovery:retry', retryAt: 99, ...lane }] as Facts[];
+    expect(after(...waits)?.steps).toMatchObject([{ helperName: 'Ana', retryAt: 99 }]);
+    expect(after(...waits)?.retryAt).toBeUndefined();
+    const writes = { type: 'tool:progress', toolCallId: 'turn:0', name: 'subflow', progress: 0, message: 'I think' } as Facts;
+    expect(after(...waits, writes)?.steps[0]).toMatchObject({ said: 'I think', retryAt: undefined });
+    expect(after(begun, waits[2])?.steps).toEqual([]);
+  });
+
   it('keeps the last line a tool wrote while it works', () => {
     const call = { type: 'tool:call', toolCallId: 'a', name: 'bash__run', args: '{}' } as Facts;
     const says = (message: string) => ({ type: 'tool:progress', toolCallId: 'a', name: 'bash__run', progress: 1, message }) as Facts;

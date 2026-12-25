@@ -1,48 +1,45 @@
 # Meetings
 
-Routes: `/meetings` (add ?meeting= and a meeting ID to open one meeting directly, or ?new=1 to open the setup of a new one)
+Routes: `/meetings` (an old address: it leads to the same place among the chats)
 
-Meetings ("Agent Meetings") put several agents in one room to discuss a question in rounds. The user names the meeting, writes an opening brief, picks at least two participants (Personas, Agents, models, or models and agents of other machines), chooses how the talk is run (open room, a host who opens and closes, or an active moderator), and starts it. While it runs, the user watches the conversation, messages the room, saves private notes or proposes a motion. Afterwards the user can continue the same meeting, start a follow-up, or download a meeting log.
+A meeting is a chat in which several talk with each other and with the person: agents, agents with memory, AIs, and those of other machines and programs. It begins in "New chat" with one panel, stands in the chat list, and everything about it is in the details of its chat. There is no page of its own.
 
 ## Sub-features
 
-- `meetings-list`: "Recent meetings" with one card per meeting; an empty page shows "Put your best agents in one room".
-- `meetings-wizard`: "New meeting" opens "Set up a meeting" with four steps: "Topic", "Participants", "Facilitation", "Review".
-- `meetings-participants`: "What are you adding?" choice between "A Persona" (default, "Recommended"), "An agent", "AI models" and "Other machines"; at least two are needed.
-- `meetings-remote`: "Other machines" lists the linked machines with their state and what they share, says that a choice adds it to the AI models, and says for a machine that cannot be asked what to do. Below it are the agents of other programs, each as a whole or by skill, with "Connect an agent of another program", which leads to the page Machines (`fleet-outside-agents`). An answer of another machine has "Open on <machine>" under it in the "Conversation"; a participant that failed shows its reason there.
-- `meetings-team`: "Start an AI team" asks for a goal and starts a team for the meeting; its card shows its state with pause, stop and "Open", and its result.
-- `meetings-second-opinion`: second opinions asked in chats stay out of "Recent meetings"; the switch "Show second opinions from chats (…)", there when a chat has any, adds them, marked "Second opinion" (see `talk-second-opinion`).
-- `meetings-facilitation`: "Open room", "Host opens & closes", "Actively facilitated" (with "Choose the moderator"), plus "Discussion rounds", "Agents at once", "Finish vote" and "If one agent fails".
-- `meetings-run`: "Create & start meeting" creates and starts at once; the meeting page shows status, "Live updates", phases and the "Conversation".
-- `meetings-controls`: "Message the room" box with "Private note", "Propose motion" (dialog "Propose a motion") and send buttons; "Stop meeting" asks "Stop this meeting?".
-- `meetings-after`: "Continue meeting", "Create follow-up" and "Create meeting log" (downloads a Markdown file); "All meetings" goes back to the list.
-- `meetings-from-persona`: the "Meet" button on a Persona opens the wizard with that Persona already added.
+- `meetings-start`: "Meeting" under "Who answers" (and in "Add" of the message box) opens the panel "Meeting": "Who takes part", "What it is about" with files, "Folder and branch", "Rounds at most", and the rest under "More". The AI of the last chat and one more take part already, so a sentence is enough for "Start the meeting". What was chosen is kept and is there the next time.
+- `meetings-people`: "Add somebody" has a search over AIs, agents and agents with memory, "First this, then that", "Connect an AI", and "On other machines and services" with the linked machines and outside agents. A press on somebody shows what is different about them here: their name, the ability of an agent with memory, "Add a second time" and "Take out of the meeting". Two are enough; there is no most.
+- `meetings-ways`: under "More": "Who leads" and "How they lead", "How they decide", "When somebody cannot answer", and "How many work at once" (without a choice as many as the computer can).
+- `meetings-talk`: the talk shows every voice with its name and picture. At its end stand those who work now, with the last line of what they say, and "Next: …" for those who wait for their turn. Votes, small groups, private words and whoever comes or goes are one line each. An answer of another machine says so, with "Open on <machine>".
+- `meetings-say`: the message box works at any time. "Everybody" beside it chooses one who is to answer. What is written while they talk is heard from the next turn on; after the end a message lets the meeting go on.
+- `meetings-without-somebody`: somebody who fails, is deleted, switched off or used up is said in one line with the reason; the others go on, and "Take somebody else" opens who takes part. They get their next turn when they can answer again.
+- `meetings-details`: "Details" → "Meeting": the round and time with "Stop" or "Go on" and "More rounds", "Who takes part" (a press opens what one of them did), "Change who takes part and how it goes" (counts from the next round), "Votes" with "Put something to the vote", "Small groups", "Your notes" (only for the person), "Give work to an AI team", and the meeting it goes on from.
+- `meetings-after`: "One more round" and "New meeting about this" at the end of the talk. The new meeting has the same people and knows what the first one said. "Export" in the menu of the chat saves it; "Duplicate" in the list gives its talk to one AI of choice.
+- `meetings-list`: "All meetings" in the menu of the chat list shows only meetings, also those that automations, tasks, agents and Ask FLUJO began: such a row says "From “<chat>”". Stop, rename, pin, delete with "Undo" and search are those of every chat. Second opinions stand in their chat (see `talk-second-opinion`).
+- `meetings-from-agent`: "Start a meeting" in the menu of an agent with memory opens the panel with that agent in it.
 
 ## How to get to it (user POV)
 
-- Choose "More for the chat list" beside the search in the left column, then "All meetings".
-- Choose "Meet" on a Persona's page.
-- For a meeting on another machine: choose the machine on the page `Machines`, then "Meetings (n)" under "What it has" and "New meeting" (see `fleet-meetings`).
-- Open `http://127.0.0.1:<port>/meetings` directly, `/meetings?meeting=<id>` for one meeting, or `/meetings?new=1` for the setup of a new one.
+- Choose "New chat", then the name of the AI in the message box, then "Meeting".
+- For all of them: "More for the chat list" beside the search in the left column, then "All meetings".
+- Choose "Start a meeting" in the menu of an agent with memory.
+- For a meeting on another machine: choose the machine on the page `Machines`, then "Meetings (n)" under "What it has" (see `fleet-meetings`).
+- Addresses: `/?meeting=` for the panel (`/?meeting=<id>` with that agent with memory in it), `/?list=meetings` for the list, `/chat?conversation=<id>` for one meeting. `/meetings`, `/meetings?new=1` and `/meetings?meeting=<id>` lead there.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. A fresh instance has only the built-in "FLUJO" agent, so the wizard cannot get past "Participants", which needs at least two. To run a real meeting you need a working model and at least two flows (or Personas).
+Preconditions: a throwaway instance from the verify-flujo skill. A meeting needs an AI and somebody else; with one AI the built-in agent "FLUJO" is the second.
 
-- **See the empty page**: `node scripts/flujo-drive.mjs text /meetings` → "Agent Meetings", "Put your best agents in one room" and "New meeting".
-- **Open the wizard**: `node scripts/flujo-drive.mjs click /meetings --role button --name "New meeting" --then-aria meeting-wizard.aria.txt` → "Set up a meeting" on the "Topic" step with "Meeting name" and "Opening brief".
-- **Fill the topic and reach Participants**: use `steps`: click button "New meeting", fill label "Meeting name" (3+ characters), fill label "Opening brief" (10+ characters), click button "Next", then aria → "Who belongs in the room?".
-- **Pick agents and start** (needs two agents and a model): continue the same `steps` file: click radio "An agent", choose two agent cards, click button "Next" twice, click button "Create & start meeting", expect-text "Conversation".
-- **See where remote participants come from**: `steps` on `/meetings`: click button "New meeting", fill "Meeting name" with `Remote guests`, fill "Opening brief" with `Compare two ways to store the data.`, click button "Next", click radio "Other machines", expect-text "No other machine is connected yet.", expect-text "Connect an outside agent".
-- **Proof**: an ARIA snapshot and a screenshot of the running or finished meeting page.
+- **Open the panel**: `node scripts/flujo-drive.mjs aria /?meeting=` → "Who takes part".
+- **Old addresses**: `steps` on `/meetings?new=1`: expect-text "What it is about".
+- **See who can come from elsewhere**: `steps` on `/?meeting=`: click button "Add somebody", click button "On other machines and services", expect-text "No other machine is connected yet.", expect-text "Agents of other programs".
+- **Start a meeting and follow it** (needs an AI): `node scripts/flujo-drive.mjs steps / --file docs/feature-map/steps/meetings-start-and-follow.json` starts one with a sentence, waits for the end of its round, asks for one more, puts something to the vote, writes a note and finds it under "All meetings" (`meetings/over.png`, `meetings/list.png`).
+- **Two machines**: `node scripts/fleet-meetings-real.mjs --proof-dir <folder>` after `npm run build` (see `fleet-meetings`).
+- **Proof**: an ARIA snapshot and a screenshot of the running or finished meeting.
 
 ## Gotchas
 
-- Choosing "Other machines" asks every linked machine first, which can take a while when one is away. Each machine shows as soon as all answers are in; the outside agents do not wait for them.
-- A model or agent that is already in the model list shows once, with "In your models as …".
-
-- "Next" stays disabled until the step is valid: name of 3+ characters and a brief of 10+ characters; two or more participants with unique names; a moderator when the format needs one.
-- The wizard starts on "A Persona". With no Personas it shows "Create a Persona before adding one to the room."; switch to "An agent" for a plain test.
-- "Create & start meeting" starts the agents right away and spends model tokens. There is no separate save-as-draft step.
-- "Create meeting log" downloads a file; it is not needed as proof.
-- A running meeting updates live; wait for text such as "The meeting reached a conclusion" before the final screenshot.
+- "Start the meeting" begins at once and uses the AIs. The box on Start sends the same way while a meeting is chosen there.
+- They use their apps without asking the person first, except where this computer always asks (Settings → "When it asks you").
+- On a FLUJO without an AI the panel says "A meeting needs at least two." and "Start the meeting" stays off. "Add somebody" → "Connect an AI" is the way on.
+- "On other machines and services" asks every linked machine first, which can take a while when one is away. Outside agents do not wait for them.
+- A meeting that runs updates by itself. Wait for "The meeting is over" before the last picture.

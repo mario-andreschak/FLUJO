@@ -330,6 +330,8 @@ export interface StepLine {
   helperName?: string;
   /** The last line it wrote while it works. */
   said?: string;
+  /** Set while its AI does not answer and FLUJO waits before it asks again. */
+  retryAt?: number;
 }
 
 export interface ChatRun {

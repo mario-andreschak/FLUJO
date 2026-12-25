@@ -6,6 +6,7 @@ import {
   clearSteeringInbox,
   peekSteeringMessages,
 } from '@/backend/execution/flow/steeringInbox';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   MEETING_START_INTENT_TTL_MS,
@@ -206,6 +207,37 @@ describe('MeetingEngine', () => {
     expect(betaInbox).toContain('[Alpha]');
     expect(betaInbox).not.toContain('[Beta]');
     expect((alpha.messages as FlujoChatMessage[]).at(-1)?.role).toBe('user');
+  });
+
+  it('goes on without somebody whose AI is used up, and gives them a turn again once the AI may be asked', async () => {
+    const answer = runFlowMock.getMockImplementation()!;
+    const now = Date.now;
+    let later = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + later);
+    runFlowMock.mockImplementation(async (input) => {
+      const { participantId } = input.meetingParticipant!;
+      const round = input.meetingTurn!.roundId.slice(-1);
+      if (participantId === 'ana' && round === '2') later = MEETING_START_INTENT_TTL_MS / 2;
+      if (participantId === 'ana' || round !== '1') return answer(input);
+      executionEventBus.emitterFor(input.conversationId!)({
+        type: 'recovery:retry', attempt: 2, waitingSince: Date.now(), retryAt: Date.now() + MEETING_START_INTENT_TTL_MS / 2,
+        failure: { category: 'rate_limit', message: 'The limit is used up.', retryable: true },
+      });
+      await new Promise((resolve) => input.abortSignal!.addEventListener('abort', resolve));
+      return { status: 'error', error: { message: 'Execution cancelled by user.' }, messages: input.messages, sharedState: {} } as never;
+    });
+    const id = `meeting-${randomUUID()}`;
+    meetingIds.push(id);
+    await meetingEngine.create({
+      id, title: 'Tea shop', openingPrompt: 'Which name?', policy: { maxRounds: 3 },
+      participants: ['ana', 'ben'].map((name) => ({ id: name, name, flowId: `flow-${name}`, conversationId: randomUUID() })),
+    });
+    await meetingEngine.runToCompletion(id).finally(() => clock.mockRestore());
+    const said = (await readMeetingEvents(id)).flatMap((event) => {
+      if (event.type === 'participant:error') return [`${event.roundId?.slice(-1)} ${event.participantId}: ${event.error}`];
+      return event.type === 'participant:spoke' ? [`${event.roundId?.slice(-1)} ${event.participantId}`] : [];
+    });
+    expect(said.sort()).toEqual(['1 ana', '1 ben: The limit is used up.', '2 ana', '3 ana', '3 ben']);
   });
 
   it.each([1, 2])('reports all-participant failure as an error with a %s-round limit', async limit => {

@@ -46,8 +46,11 @@ export function useChatWork<Topic extends keyof ChatWork>(chatId: string | undef
 
 /** How the meeting stands that this chat is. Nothing for every other chat, and until the server says it. */
 export function useMeeting(chatId: string): MeetingRecord | undefined {
-  const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
-  return useChatWork(isMeeting ? chatId : undefined, 'meeting');
+  const hasBegun = useChatStore(({ chats }) => {
+    const chat = chats.get(chatId);
+    return chat?.setup?.answerer.kind === 'meeting' && chat.pages.some(({ messages }) => messages.length > 0);
+  });
+  return useChatWork(hasBegun ? chatId : undefined, 'meeting');
 }
 
 /** These messages, with how far their files are. */

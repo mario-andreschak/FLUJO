@@ -234,6 +234,7 @@ export function showTurnInRoom(
       begun = true;
       emit({ type: 'subflow:start', ...lane });
     }
+    if (event.type === 'recovery:retry') emit({ ...event, ...lane });
     if (event.type === 'model:start') line = '';
     if (event.type !== 'model:delta' || !event.delta) return;
     line = `${line}${event.delta}`.split(/\r?\n/).findLast(part => part.trim()) ?? '';

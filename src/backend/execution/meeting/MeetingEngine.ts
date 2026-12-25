@@ -77,6 +77,7 @@ import {
   turnBeforeRestart,
   type ParticipantTurnOutcome,
 } from './remoteAndModelParticipants';
+import { takeTurns, withoutItsAi } from './roundTurns';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
@@ -477,6 +478,10 @@ function savedError(error: string): { error: string; errorCode: MeetingErrorCode
   return { error, errorCode: ERROR_CODES[error] };
 }
 
+/** Who can take a turn now. Somebody whose AI did not answer can again once it may be asked. */
+const canTakeTurn = ({ status, triesAgainAt = Infinity }: MeetingParticipant): boolean =>
+  status !== 'left' && (status !== 'error' || triesAgainAt <= Date.now());
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -569,24 +574,6 @@ function participantOrder(meeting: MeetingRecord, participants: MeetingParticipa
     return meeting.participants.findIndex((item) => item.id === left.id)
       - meeting.participants.findIndex((item) => item.id === right.id);
   });
-}
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  concurrency: number | undefined,
-  task: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const workerCount = Math.max(1, Math.min(concurrency ?? items.length, items.length));
-  const workers = Array.from({ length: workerCount }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex++;
-      results[index] = await task(items[index], index);
-    }
-  });
-  await Promise.all(workers);
-  return results;
 }
 
 function addUsage(target: UsageTotals, source: UsageTotals, prefix: string): void {
@@ -853,6 +840,7 @@ async function runParticipantTurn(
   round: MeetingRound,
   events: MeetingEvent[],
   handle: RuntimeHandle,
+  goOnWithout: AbortSignal,
   onReachable: (reachable: boolean) => Promise<void>,
 ): Promise<ParticipantTurnOutcome> {
   const turnId = round.participantTurnIds[participant.id];
@@ -888,7 +876,7 @@ async function runParticipantTurn(
             ),
           contextMessageId: contextMessageId(round, participant),
           executionAuthority,
-          abortSignal: handle.abortController.signal,
+          abortSignal: AbortSignal.any([handle.abortController.signal, goOnWithout]),
           onReachable,
         });
         throwIfNotPartOfIt();
@@ -956,7 +944,7 @@ async function runParticipantTurn(
         debug: false,
         userTurn: true,
         source: 'meeting',
-        abortSignal: executionAuthority.signal,
+        abortSignal: AbortSignal.any([executionAuthority.signal, goOnWithout]),
         executionAuthority,
         ...(reservation
             ? {
@@ -2525,8 +2513,7 @@ export class MeetingEngine {
         || event.round.eligibleParticipantIds.some((id) => id !== meeting.moderatorParticipantId)
       )).length;
 
-    const activeParticipants = () => meeting.participants.filter((participant) =>
-      participant.status !== 'left' && participant.status !== 'error');
+    const activeParticipants = () => meeting.participants.filter(canTakeTurn);
     const activeModerator = () => activeParticipants().find((participant) =>
       participant.id === meeting.moderatorParticipantId);
     const discussionParticipants = () => {
@@ -2636,9 +2623,7 @@ export class MeetingEngine {
     if (!onlyOne && !acceptedMotion) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
     if (!onlyOne && meeting.policy.moderatorMode !== 'none' && meeting.moderatorParticipantId) {
       const moderator = meeting.participants.find((participant) =>
-        participant.id === meeting.moderatorParticipantId
-        && participant.status !== 'left'
-        && participant.status !== 'error');
+        participant.id === meeting.moderatorParticipantId && canTakeTurn(participant));
       if (moderator) {
         const closingMeeting = await withControlLock(meeting.id, async () => {
           const latest = (await getMeeting(meeting.id)) ?? meeting;
@@ -2845,8 +2830,7 @@ export class MeetingEngine {
       durableParticipant.unreachable = undefined;
       participant.status = durableParticipant.status;
       if (error) {
-        Object.assign(durableParticipant, savedError(error));
-        Object.assign(participant, savedError(error));
+        for (const one of [durableParticipant, participant]) Object.assign(one, savedError(error), { triesAgainAt: outcome.triesAgainAt });
         // Surface a failed turn while slower peers are still researching. The
         // round commit uses this same event id, so replay remains idempotent.
         await this.emit(durable, errorEvent(round, participant, { ...outcome, error }));
@@ -2924,11 +2908,8 @@ export class MeetingEngine {
     const allEvents = await readMeetingEvents(meeting.id, {
       fromSeq: Math.max(0, Math.min(...eligible.map((participant) => participant.lastDeliveredSeq + 1))),
     });
-    const outcomes = await mapWithConcurrency(
-      eligible,
-      meeting.policy.concurrencyLimit,
-      (participant) => this.takeTurn(meeting, participant, round, allEvents, handle),
-    );
+    const outcomes = await takeTurns(meeting, round, eligible, (participant, goOnWithout) =>
+      this.takeTurn(meeting, participant, round, allEvents, handle, goOnWithout));
     return this.commitRound(meeting, round, outcomes, handle);
   }
 
@@ -2938,11 +2919,12 @@ export class MeetingEngine {
     round: MeetingRound,
     events: MeetingEvent[],
     handle: RuntimeHandle,
+    goOnWithout: AbortSignal,
   ): Promise<ParticipantTurnOutcome> {
     await this.markParticipantThinking(meeting, participant, round, handle);
     const isOver = showTurnInRoom(meeting.id, round.participantTurnIds[participant.id], participant);
-    const outcome = await runParticipantTurn(meeting, participant, round, events, handle,
-      (reachable) => this.markParticipantReachable(meeting.id, participant.id, round, reachable));
+    const outcome = withoutItsAi(await runParticipantTurn(meeting, participant, round, events, handle, goOnWithout,
+      (reachable) => this.markParticipantReachable(meeting.id, participant.id, round, reachable)), goOnWithout);
     isOver(outcome.error === undefined);
     await this.markParticipantWaiting(meeting, participant, round, handle, outcome);
     return outcome;
@@ -2953,11 +2935,11 @@ export class MeetingEngine {
     const events = await readMeetingEvents(meeting.id);
     const answered = answersOf(round, events);
     const seats = meeting.participants.filter((participant) => round.eligibleParticipantIds.includes(participant.id));
-    const outcomes = await mapWithConcurrency(seats, meeting.policy.concurrencyLimit, async (seat): Promise<ParticipantTurnOutcome> => {
+    const outcomes = await takeTurns(meeting, round, seats, async (seat, goOnWithout): Promise<ParticipantTurnOutcome> => {
       const given = answered.get(seat.id);
       if (given) return given;
       const goesOn = meeting.mode === 'consult' ? await canGoOnByItself(seat, round) : await stillWorksElsewhere(seat);
-      if (goesOn) return this.takeTurn(meeting, seat, round, events, handle);
+      if (goesOn) return this.takeTurn(meeting, seat, round, events, handle, goOnWithout);
       return {
         participantId: seat.id,
         turnId: round.participantTurnIds[seat.id],
@@ -3011,7 +2993,7 @@ export class MeetingEngine {
         if (outcome.error) {
           errorCount += 1;
           participant.status = 'error';
-          Object.assign(participant, savedError(outcome.error));
+          Object.assign(participant, savedError(outcome.error), { triesAgainAt: outcome.triesAgainAt });
           stagedEvents.push(errorEvent(round, participant, { ...outcome, error: outcome.error }));
           continue;
         }
