@@ -87,8 +87,8 @@ describe('who answers in a new chat', () => {
     unmount();
     answerRequests();
     await openBox({ device });
+    expect(await screen.findByRole('button', { name: 'Folder: shop' })).toBeInTheDocument();
     expect(await answers('Claude')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Folder: shop' })).toBeInTheDocument();
   });
 
   it.each([
