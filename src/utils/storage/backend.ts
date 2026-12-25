@@ -371,7 +371,6 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
 export async function loadItemForBackup<T>(key: StorageKey, defaultValue: T): Promise<T> {
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  await ensureStorageDir();
   let content: string;
   try {
     content = await readStoredText(filePath);
@@ -418,7 +417,6 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   // Outside tolerant recovery: a pending migration must never look like empty data.
   await assertCredentialStoreReady(getFilePath(key));
   try {
-    await ensureStorageDir();
     const filePath = getFilePath(key);
     const content = await readStoredText(filePath);
 
@@ -465,7 +463,6 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
   const key = `conversations/${conversationId}` as StorageKey;
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  await ensureStorageDir();
   type Outcome = { value: R } | { replacedBy: BigIntStats | undefined };
   const readOf = (expected: BigIntStats) => withConversationLogReadAdmission(Number(expected.size), async (): Promise<Outcome> => {
     let content: string;
