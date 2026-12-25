@@ -86,11 +86,13 @@ function show() {
   );
 }
 
+const openTunnel = async () => fireEvent.click(await screen.findByRole('button', { name: t('machines.reach.tunnel') }));
+
 describe('ReachSettings', () => {
   it('shows each way in, its state and the addresses linked machines use', async () => {
     show();
     expect(await screen.findByText('https://calm-river.trycloudflare.com')).toBeInTheDocument();
-    expect(screen.getByText(t('fleet.reach.title'))).toBeInTheDocument();
+    await openTunnel();
     expect(screen.getByText(t('fleet.reach.cloudflare.quickNote'))).toBeInTheDocument();
     expect(screen.getByText(t('fleet.reach.pending.one'))).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: t('fleet.reach.cloudflare.label') })).toBeChecked();
@@ -110,7 +112,8 @@ describe('ReachSettings', () => {
     view = { ...baseView(), settings: { ...baseView().settings, cloudflare: { enabled: true, mode: 'named', tokenSaved: true } } };
     refuseSave = { code: 'INVALID_REQUEST', message: 'The public host name is a name like flujo.example.com.', at: new Date().toISOString() };
     show();
-    fireEvent.change(await screen.findByLabelText(t('fleet.reach.cloudflare.hostname')), { target: { value: 'my tunnel' } });
+    await openTunnel();
+    fireEvent.change(screen.getByLabelText(t('fleet.reach.cloudflare.hostname')), { target: { value: 'my tunnel' } });
     fireEvent.click(screen.getByRole('button', { name: t('fleet.reach.save') }));
     expect(await screen.findByText(t('fleet.reach.notSaved'))).toBeInTheDocument();
     const before = reads;
@@ -153,7 +156,8 @@ describe('ReachSettings', () => {
   it('asks for the host name and token of a named tunnel and sends the token only once', async () => {
     view = { ...baseView(), settings: { ...baseView().settings, cloudflare: { enabled: true, mode: 'named', tokenSaved: false } } };
     show();
-    fireEvent.change(await screen.findByLabelText(t('fleet.reach.cloudflare.hostname')), { target: { value: 'flujo.example.com' } });
+    await openTunnel();
+    fireEvent.change(screen.getByLabelText(t('fleet.reach.cloudflare.hostname')), { target: { value: 'flujo.example.com' } });
     fireEvent.change(screen.getByLabelText(t('fleet.reach.cloudflare.token')), { target: { value: 'token-abc' } });
     fireEvent.click(screen.getByRole('button', { name: t('fleet.reach.save') }));
     await waitFor(() => expect(patches).toHaveLength(1));

@@ -47,7 +47,7 @@ Direct models and policies need **Other programs may use your AI models directly
 
 ## Fleet models
 
-A model used from another machine with "Use here" on the Fleet page (a Fleet model, see [Fleet](fleet.md)) talks to its machine over this endpoint, never Chat Completions. With `metadata.fleetAgent: "true"`, and only through a fleet link that allows `models`, the model runs there as that machine's agent, with that machine's tools and the tools the asking chat offers:
+A model used from another machine with "Use here…" on the page Machines (a Fleet model, see [Machines](fleet.md)) talks to its machine over this endpoint, never Chat Completions. With `metadata.fleetAgent: "true"`, and only through a fleet link that allows `models`, the model runs there as that machine's agent, with that machine's tools and the tools the asking chat offers:
 
 - that machine's tool steps come as `mcp_call` items (`server_label` is empty for FLUJO's own helpers, which belong to no tool server);
 - a step that waits for the person's approval comes as an `mcp_approval_request` item, answered with an `mcp_approval_response` item and `previous_response_id`;

@@ -146,10 +146,10 @@ export function receiveCopiedLogin(home: string, envelope: unknown): Promise<{ n
 /** `POST /api/fleet/logins/codex`: a linked machine sends the login it holds. Keeps only a newer one. */
 export function receiveLoginPush(principal: FleetPrincipal | null, envelope: unknown): Promise<FleetLoginPushResult> {
   return serial(async () => {
-    if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can send a login here.');
+    if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a connected machine can send a login here.');
     if (!principal.scopes.includes('logins')) {
       throw FleetError.of('SCOPE_DENIED', 'That machine may not send logins here.', {
-        action: 'Allow "logins" for it on the Fleet page of this machine.',
+        action: 'Allow "Copy logins" for it on the page Machines here.',
       });
     }
     const state = await readRoamingState();
@@ -157,7 +157,7 @@ export function receiveLoginPush(principal: FleetPrincipal | null, envelope: unk
     const shares = state && (state.home ? state.home === peer : state.copies.includes(peer));
     if (!state || !shares) {
       throw FleetError.of('LOGIN_NOT_COPYABLE', 'This machine does not share its Codex login with that machine.', {
-        action: 'Copy the Codex login to that machine from the Fleet page first.',
+        action: 'Copy the Codex login to that machine on the page Machines first.',
       });
     }
     const incoming = loginFromEnvelope(envelope);

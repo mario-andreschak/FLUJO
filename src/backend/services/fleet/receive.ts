@@ -72,10 +72,10 @@ export interface Delivery {
 
 /** Things a linked machine sent, once it may add things here. */
 export async function openDelivery(principal: FleetPrincipal | null, body: unknown): Promise<Delivery> {
-  if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can copy things here.');
+  if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a connected machine can copy things here.');
   if (!principal.scopes.includes('manage')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine may not add things here.', {
-      action: 'Allow "manage" for it on the Fleet page of this machine.',
+      action: 'Allow "Change settings" for it on the page Machines here.',
     });
   }
   const request = validate(body);
@@ -108,7 +108,7 @@ export async function receiveOne({ principal, request, from }: Delivery, transfe
   try {
     if ((transfer.carriesSecrets || transfer.item.kind === 'login') && !principal.scopes.includes('logins')) {
       throw FleetError.of('SCOPE_DENIED', 'That machine may not send logins or keys here.', {
-        action: 'Allow "logins" for it on the Fleet page of this machine, or copy without secrets.',
+        action: 'Allow "Copy logins" for it on the page Machines here, or copy without secrets.',
       });
     }
     if (transfer.carriesSecrets && !request.withSecrets) {
@@ -182,12 +182,12 @@ function keepStoredSecrets(values: Record<string, EnvVarValue>): Record<string, 
 
 async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
   if (!isRecord(transfer.data) || typeof transfer.data.name !== 'string' || typeof transfer.data.transport !== 'string') {
-    throw FleetError.of('INVALID_REQUEST', 'The tool server did not arrive complete.');
+    throw FleetError.of('INVALID_REQUEST', 'The app did not arrive complete.');
   }
   const config = { ...(transfer.data as MCPServerConfig) } as MCPServerConfig & Record<string, unknown>;
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) {
-    throw FleetError.of('INTERNAL', 'This machine could not read its tool servers.', { detail: configs.error, action: 'Try again in a moment.' });
+    throw FleetError.of('INTERNAL', 'This machine could not read its apps.', { detail: configs.error, action: 'Try again in a moment.' });
   }
   const existing = configs.find(candidate => candidate.name === config.name);
   const missing = await missingPrograms(config);

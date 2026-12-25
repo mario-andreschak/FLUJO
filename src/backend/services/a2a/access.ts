@@ -19,6 +19,6 @@ export function callerIdForA2ARequest(request: NextRequest): string {
 export function linkedA2AWorkRefusal(): string | null {
   const machine = linkedMachineCaller();
   return machine
-    ? `The linked machine ${machine} started this work, so it cannot use this machine's outside A2A agents. Ask the person on this machine to do it.`
+    ? `The connected machine ${machine} started this work, so it cannot use this machine's outside A2A agents. Ask the person on this machine to do it.`
     : null;
 }

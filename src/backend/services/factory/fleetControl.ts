@@ -49,7 +49,7 @@ export function checkFleetRequest(input: unknown): CheckedFleetRequest {
       body.why = line(fields.why, 'why', 300);
       break;
     case 'resize':
-      if (!Number.isSafeInteger(fields.machines) || (fields.machines as number) < 1 || (fields.machines as number) > 256) refuse('INVALID_FIELD', 'machines: a whole number from 1 to 256.');
+      if (!Number.isSafeInteger(fields.machines) || (fields.machines as number) < 1) refuse('INVALID_FIELD', 'machines: a whole number from 1.');
       body.machines = fields.machines;
       break;
     case 'rollout':

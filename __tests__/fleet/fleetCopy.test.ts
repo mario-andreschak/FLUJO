@@ -298,7 +298,7 @@ describe('copyToMachine', () => {
   it('refuses before reading anything when the other machine does not allow it', async () => {
     jest.mocked(getLink).mockResolvedValue(link(['read', 'manage']));
     await expect(copyToMachine(MACHINE, { items: [{ kind: 'model', id: 'haiku' }], withSecrets: true }))
-      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"logins"') }) });
+      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"Copy logins"') }) });
     jest.mocked(getLink).mockResolvedValue(null);
     await expect(copyToMachine(MACHINE, { items: [{ kind: 'model', id: 'haiku' }], withSecrets: false }))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'NOT_LINKED' }) });

@@ -58,7 +58,7 @@ export const MACHINE_ID = /^m_[A-Za-z0-9]{26}$/;
 
 export function checkMachineId(machineId: string | undefined): string {
   if (!machineId || !MACHINE_ID.test(machineId)) {
-    throw FleetError.of('INVALID_REQUEST', 'That is not a machine id.', { action: 'Use the id the Fleet page shows for the machine.' });
+    throw FleetError.of('INVALID_REQUEST', 'That is not a machine id.', { action: 'Use the id the page Machines shows for the machine.' });
   }
   return machineId;
 }

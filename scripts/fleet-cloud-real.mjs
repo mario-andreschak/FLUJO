@@ -8,7 +8,7 @@
 // (Modal, small) with the Codex login and model copied to it. Then the built-in FLUJO agent on L, running on Claude
 // (or agy with `--agy`), is asked in one chat message to list the machines, start a team on each (lead, builder, reviewer) with a small
 // real programming task, follow both until they finish and report. Every machine step, the chat, the teams' final
-// answers, screenshots of the Fleet page, costs and timings are kept in `--out`. Cleanup always runs: both machines
+// answers, screenshots of the page Machines, costs and timings are kept in `--out`. Cleanup always runs: both machines
 // are put to sleep and deleted through Fleet, RunPod and Modal are checked for leftovers, the Codex login is copied
 // back to ~/.codex/auth.json when it was refreshed during the check, L is stopped and its data folder removed.
 //
@@ -800,6 +800,31 @@ async function shot(page, out, name) {
   console.log(`saved ${file}`);
 }
 
+/** The team's board on L, and the same team in its chat on the machine where it works. */
+async function proofOfTeam({ page, context, base, out, log }, machine, team) {
+  await gotoWithRetry(page, `${base}/fleet?workspace=${WORKSPACE}&team=${team.teamId}&on=${machine.machineId}`, log);
+  await settle(page, log).catch((error) => log(`! ${error.message}`));
+  await page.waitForTimeout(3000);
+  await shot(page, out, `03-${machine.name}-team-board`);
+  for (const part of ['Members', 'Messages']) {
+    await page.getByRole('button', { name: new RegExp(`^${part} \\(`) }).click().catch(() => undefined);
+    await page.waitForTimeout(1500);
+    await shot(page, out, `04-${machine.name}-team-${part.toLowerCase()}`);
+  }
+  await page.getByRole('button', { name: 'More options' }).click().catch(() => undefined);
+  const opening = context.waitForEvent('page', { timeout: 120_000 }).catch(() => undefined);
+  await page.getByRole('menuitem', { name: /chat|Open on/ }).first().click().catch(() => undefined);
+  const popup = await opening;
+  if (!popup) return;
+  await popup.waitForURL((url) => url.href !== 'about:blank', { timeout: 120_000 }).catch(() => undefined);
+  await popup.waitForLoadState('load', { timeout: 120_000 }).catch(() => undefined);
+  await settle(popup, log).catch((error) => log(`! the opened FLUJO: ${error.message}`));
+  await popup.setViewportSize(DESKTOP).catch(() => undefined);
+  await popup.waitForTimeout(3000);
+  await popup.screenshot({ path: path.join(out, `05-${machine.name}-team-chat-there.png`) });
+  await popup.close().catch(() => undefined);
+}
+
 async function proof(check) {
   const { state } = check;
   const base = `http://127.0.0.1:${state.port}`;
@@ -812,62 +837,24 @@ async function proof(check) {
     const page = await context.newPage();
     await gotoWithRetry(page, `${base}/fleet?workspace=${WORKSPACE}`, log);
     await settle(page, log).catch((error) => log(`! ${error.message}`));
-    await page.getByTestId('fleet-page').waitFor({ timeout: 180_000 });
-    await page.getByRole('button', { name: 'Show everything' }).click().catch(() => undefined);
+    await page.getByRole('heading', { name: 'Machines', level: 1 }).waitFor({ timeout: 180_000 });
     await page.waitForTimeout(3000);
-    await shot(page, out, '01-fleet-map');
-    const list = page.getByRole('navigation', { name: 'Machines, swarms and agents' });
+    await shot(page, out, '01-machines');
+    await page.getByRole('tab', { name: 'Map' }).click();
+    await page.waitForTimeout(1500);
+    await shot(page, out, '01b-machines-map');
+    await page.getByRole('tab', { name: 'List' }).click();
     for (const key of ['runpod', 'modal']) {
       const machine = state.machines?.[key];
       if (!machine) continue;
-      const entry = list.getByRole('button', { name: machine.name, exact: true });
-      if (await entry.count()) {
-        await entry.first().click();
-        await page.getByTestId('fleet-machine-panel').waitFor({ timeout: 60_000 }).catch(() => undefined);
-        await page.waitForTimeout(1500);
-        await shot(page, out, `02-${machine.name}-panel`);
-        await page.getByTestId('fleet-machine-panel').getByRole('button', { name: 'Close' }).click().catch(() => undefined);
+      const row = page.getByRole('link', { name: new RegExp(`^${machine.name}`) });
+      if (await row.count()) {
+        await row.first().click();
+        await page.waitForTimeout(3000);
+        await shot(page, out, `02-${machine.name}`);
       }
-      if ((state.collectedTeams ?? []).some((team) => team.machineId === machine.machineId)) {
-        const swarmButtons = list.getByRole('button').filter({ hasText: /slugify|duration|JavaScript|Python|Write a small/i });
-        const count = await swarmButtons.count();
-        for (let index = 0; index < count; index += 1) {
-          await swarmButtons.nth(index).click();
-          const panel = page.getByTestId('fleet-swarm-panel');
-          if (!await panel.waitFor({ timeout: 30_000 }).then(() => true, () => false)) continue;
-          if (!(await panel.innerText()).includes(machine.name)) continue;
-          await page.waitForTimeout(1500);
-          await shot(page, out, `03-${machine.name}-team-board`);
-          const popupPromise = context.waitForEvent('page', { timeout: 120_000 }).catch(() => undefined);
-          await panel.getByRole('button', { name: `Open on ${machine.name}` }).click().catch(() => undefined);
-          const popup = await popupPromise;
-          if (popup) {
-            await popup.waitForURL((url) => url.href !== 'about:blank', { timeout: 120_000 }).catch(() => undefined);
-            await popup.waitForLoadState('load', { timeout: 120_000 }).catch(() => undefined);
-            await settle(popup, log).catch((error) => log(`! the opened FLUJO: ${error.message}`));
-            await popup.setViewportSize(DESKTOP).catch(() => undefined);
-            await popup.waitForTimeout(3000);
-            await popup.screenshot({ path: path.join(out, `04-${machine.name}-team-chat-there.png`) });
-            const card = popup.getByRole('region', { name: 'Ultrateam' }).first();
-            if (await card.count()) {
-              await card.getByRole('button', { name: 'Open', exact: true }).click().catch(() => undefined);
-              const dialog = popup.getByRole('dialog').last();
-              if (await dialog.waitFor({ timeout: 60_000 }).then(() => true, () => false)) {
-                await popup.waitForTimeout(1500);
-                await popup.screenshot({ path: path.join(out, `05-${machine.name}-team-members.png`) });
-                for (const tab of ['Board', 'Messages']) {
-                  await dialog.getByRole('tab', { name: tab }).click().catch(() => undefined);
-                  await popup.waitForTimeout(2000);
-                  await popup.screenshot({ path: path.join(out, `06-${machine.name}-team-${tab.toLowerCase()}.png`) });
-                }
-              }
-            }
-            await popup.close().catch(() => undefined);
-          }
-          await panel.getByRole('button', { name: 'Close' }).click().catch(() => undefined);
-          break;
-        }
-      }
+      const team = (state.collectedTeams ?? []).find((entry) => entry.machineId === machine.machineId);
+      if (team) await proofOfTeam({ page, context, base, out, log }, machine, team);
     }
     for (const driver of (state.drivers ?? []).filter((entry) => entry.conversationId)) {
       await gotoWithRetry(page, `${base}/chat?conversation=${driver.conversationId}&workspace=${WORKSPACE}`, log);
@@ -878,10 +865,10 @@ async function proof(check) {
     }
     await gotoWithRetry(page, `${base}/fleet?workspace=${WORKSPACE}`, log);
     await settle(page, log).catch(() => undefined);
-    await page.getByTestId('fleet-activity').scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.getByText('What happened', { exact: true }).first().scrollIntoViewIfNeeded().catch(() => undefined);
     await page.waitForTimeout(1500);
-    await shot(page, out, '08-fleet-activity');
-    await check.result('screenshots of the Fleet page were taken', true, out);
+    await shot(page, out, '08-what-happened');
+    await check.result('screenshots of the page Machines were taken', true, out);
   } finally {
     await browser.close();
   }

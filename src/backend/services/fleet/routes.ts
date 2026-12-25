@@ -114,7 +114,7 @@ function skipFor(failures: number): number {
 function mismatchProblem(link: FleetLinkRecord, detail: string): FleetProblem {
   return fleetProblem('ROUTE_MISMATCH', `Another machine answers at one of ${linkName(link)}'s addresses; FLUJO does not use it.`, {
     detail,
-    action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and link it again.',
+    action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and connect it again.',
   });
 }
 

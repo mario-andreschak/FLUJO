@@ -168,7 +168,7 @@ describe('the Ultrateam API', () => {
     principal = { peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['chat'] };
     const marked = await readModels(json('/api/ultrateam/models?machineId=m_gpubox', 'GET'));
     expect(marked.status).toBe(403);
-    expect(await marked.json()).toMatchObject({ problem: { code: 'SCOPE_DENIED', message: 'A linked machine can only read the AIs of the machine it calls.' } });
+    expect(await marked.json()).toMatchObject({ problem: { code: 'SCOPE_DENIED', message: 'A connected machine can only read the AIs of the machine it calls.' } });
     expect(fleetJson).not.toHaveBeenCalled();
   });
 

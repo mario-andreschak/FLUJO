@@ -45,7 +45,7 @@ export const a2aService = {
 
   /** Removes the agent and its AI here; the names of AIs that could not be removed with it come back. */
   async deletePeer(peerId: string): Promise<string[]> {
-    const { modelsLeft } = await answer<{ modelsLeft?: string[] }>(await fetch(peerUrl(peerId), { method: 'DELETE', headers: OWNER_ACTION_HEADERS }));
+    const { modelsLeft } = await answer<{ modelsLeft?: string[] }>(await fetch(peerUrl(peerId), { method: 'DELETE', headers: OWNER_ACTION_HEADERS, keepalive: true }));
     return modelsLeft ?? [];
   },
 };
