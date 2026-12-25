@@ -3,12 +3,15 @@
  * access for the person behind the request, or for the workspace owner when
  * FLUJO starts it by itself.
  */
+jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
+
+import { POST } from '@/app/api/env/route';
 import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { HostAccessRequiredError, assertHostAccess, mayStartHostProgram, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { MCPService } from '@/backend/services/mcp';
 import { encryptSecretForSave } from '@/backend/services/mcp/serverConfigSave';
-import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -16,6 +19,7 @@ import { attachHostAccessCheck } from '@/backend/services/mcp/connection';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
+import { makeLocalRequest } from '../utils/localRequest';
 import { passwordHash } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
 
@@ -208,6 +212,67 @@ describe('saving what a local app starts (#1970)', () => {
     expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual({ files: before.files, notes: remote });
     await expect(restoreAs(ids.ben)).resolves.toEqual({ keptAsIs: [] });
     expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual(backup);
+  });
+
+  describe('with values that apps share', () => {
+    const value = (text: string, isSecret = false) => ({ value: text, metadata: { isSecret } });
+    const change = async (body: Record<string, unknown>, userId: string = ids.anna) => {
+      const answer = await runWithAccountPrincipal(session(userId), () => POST(makeLocalRequest({ body })));
+      return { status: answer.status, ...await answer.json() };
+    };
+    const set = (variables: Record<string, unknown>, extra = {}) => change({ action: 'setAll', variables, ...extra });
+    const saved = () => loadItem<Record<string, { value: string }>>(StorageKey.GLOBAL_ENV_VARS, {});
+    const app = (key: string, more = {}) => ({ command: 'node', args: [], env: { TOKEN: `\${global:${key}}` }, disabled: true, ...more });
+
+    beforeEach(async () => {
+      await saveItem(StorageKey.GLOBAL_ENV_VARS, { USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('one'), FREE: value('one') });
+      await saveItem(StorageKey.MCP_SERVERS, {
+        starter: app('USED', { args: ['--name=${global:FREE}'] }),
+        boxed: app('BOXED', { isolation: { profile: 'container' } }),
+        web: { transport: 'streamable', serverUrl: 'https://notes.example/mcp', headers: { Authorization: '${global:FREE}' }, disabled: true },
+      });
+    });
+
+    it('needs host access to change, empty or remove one a local app starts with, and names the app', async () => {
+      const refused = { status: 403, code: 'HOST_ACCESS_REQUIRED', apps: ['starter'] };
+      const before = await saved();
+      expect(await set({ USED: value('two') })).toMatchObject(refused);
+      expect(await set({ USED: value('') })).toMatchObject(refused);
+      expect(await set({ BEHIND: value('two'), FREE: value('two') })).toMatchObject(refused);
+      expect(await set({}, { remove: ['USED'] })).toMatchObject(refused);
+      expect(await set({ NEW: value('one') }, { renames: { NEW: 'USED' }, remove: ['USED'] })).toMatchObject(refused);
+      expect(await change({ action: 'set', key: 'BEHIND', value: 'two' })).toMatchObject(refused);
+      expect(await change({ action: 'delete', key: 'BEHIND' })).toMatchObject(refused);
+      expect(await saved()).toEqual(before);
+
+      expect(await change({ action: 'set', key: 'BEHIND', value: 'two' }, ids.ben)).toEqual({ status: 200, success: true });
+      expect((await saved()).BEHIND.value).toBe('two');
+    });
+
+    it('leaves every other value free, also what an app gets in its container and a name in an argument, which is never filled in', async () => {
+      expect(await set({ USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('two'), FREE: value('two'), NEW: value('one') })).toEqual({ status: 200, success: true });
+      expect(await set({ COPY: value('one') }, { renames: { COPY: 'USED' }, remove: ['FREE'] })).toEqual({ status: 200, success: true });
+      expect(Object.keys(await saved()).sort()).toEqual(['BEHIND', 'BOXED', 'COPY', 'NEW', 'USED']);
+    });
+
+    it('takes a value out of its secret form without calling that a change', async () => {
+      expect(await set({ BEHIND: value('one', true) })).toEqual({ status: 200, success: true });
+      expect((await saved()).BEHIND.value).toMatch(/^encrypted:/);
+      expect(await set({ BEHIND: value('one') })).toEqual({ status: 200, success: true });
+      expect(await set({ BEHIND: value('two', true) })).toMatchObject({ status: 403 });
+    });
+
+    it('a backup brings back every other value', async () => {
+      const restoreAs = (userId: string) => runWithAccountPrincipal(session(userId), async () => (
+        restoredSharedValues(await loadItem(StorageKey.GLOBAL_ENV_VARS, {}), { BEHIND: value('two'), FREE: value('two') })));
+      expect(await restoreAs(ids.anna)).toMatchObject({ keptAsIs: ['BEHIND'], values: { BEHIND: value('one'), FREE: value('two') } });
+      expect(await restoreAs(ids.ben)).toMatchObject({ keptAsIs: [], values: { BEHIND: value('two'), FREE: value('two') } });
+    });
+
+    it('asks nothing while one person uses FLUJO', async () => {
+      await mutateAccounts(current => ({ ...current!, enabled: false }));
+      expect(await set({ USED: value('two') }, { remove: ['BEHIND'] })).toEqual({ status: 200, success: true });
+    });
   });
 
   it('changes nothing while multi-user mode is off', async () => {

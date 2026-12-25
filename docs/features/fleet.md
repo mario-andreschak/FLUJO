@@ -789,12 +789,18 @@ $0.10). The key is read from the file and never printed.
   the provider's start time plus 10 minutes, and an update 20 minutes more
   for downloading the new image (`fleetActionLimitMs`, shared); the page
   waits a minute longer than that, so a slow update is not shown as timed out
-  while it still runs.
+  while it still runs. Meanwhile, `told` of the machine in `GET /api/fleet`
+  names what the person asked for, and why it did not work after it failed, so every page
+  shows the same, also after a reload. Another action or
+  `DELETE /api/fleet/machines/[machineId]/actions` (closing the message)
+  takes that away.
 - `update` (the "Update to <version>" button on a machine Fleet made that runs an older FLUJO) starts the machine
   again on the image of this FLUJO's version
   (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; chats that
-  are working there stop, which the page says beside the button and, with their
-  number, under "Choose several". The link
+  are working there [go on by themselves](../architecture/goes-on-by-itself.md)
+  afterwards, which the page says beside the button and, with their
+  number, under "Choose several". Only the chats of a FLUJO that is older than
+  going on by itself stop once. The link
   stores the image it now runs (`managed.image`). It is refused with
   `IMAGE_NOT_PUBLISHED` when that image does not exist, before the machine is
   touched. Docker makes a new container from the new image on the same volume
@@ -990,6 +996,15 @@ Checks:
 link (scope `logins` for secrets, `manage` for the rest). The receiver stores
 them through its own stores, so encryption stays per machine.
 
+- **Several machines**: "Copy to them" under "Choose several" sends the same
+  things to all chosen machines at the same time. The question about keys comes
+  once and names every machine; each machine shows its own result as soon as
+  it is done, and one that could not be reached can be tried again alone.
+- **Keys typed in on the other machine**: a copy without keys leaves them
+  where they are. An AI model or app that would lose one (its field is gone,
+  a shared value stands there, or the address the key goes to is another one)
+  is not replaced: it answers `KEY_STAYS`, shows as "Different there", and
+  "Replace there" sends it once more with `replace: true`.
 - **API keys, models, tool servers (with their environment), agents**: copied
   as they are. Tool servers that need a program not on the target are
   reported per server, never silently dropped.
@@ -1034,7 +1049,10 @@ repeated in one direction, not a merge:
 - The receiver writes down what it stored for each sending workspace, before
   and after storing it, and the sender forgets its own fingerprint until the
   answer is here. So an answer that gets lost, or a FLUJO that stops in the
-  middle, is not mistaken for a change the person made there.
+  middle, is not mistaken for a change the person made there. A sender that
+  never got that answer still names the state from before; the receiver then
+  goes by its own record alone, so what the person took back there meanwhile
+  stays taken back, also when it had come with "Replace there".
 - What was replaced is listed there under "Changed by other machines", where
   "Undo" brings the old one back, settings included.
 - Deleting something here deletes nothing there.
@@ -1043,16 +1061,20 @@ repeated in one direction, not a merge:
 - Keys and passwords go along only after the person said yes for this machine;
   once no AI models, apps or agents are kept in step any more, the next time
   asks again. A key that is empty there is filled in. One the person entered
-  there stays, and the item is listed as different, until "Replace there".
-  Removing a key here removes it there only when it came from here.
+  there stays: what is sent without keys is stored with the key that is there.
+  Where that key has no place any more (a shared value such as
+  `${global:NAME}` stands there now, the field is gone, or the address the key
+  goes to is another one), the item is listed as different until "Replace
+  there". Removing a key here removes it there only when it came from here.
   Logins are not part of it: the Codex login already follows by itself once it
   was copied, and Antigravity sign-ins are never copied.
 - An AI model or app that an agent needs, of a kind that is not kept in step,
   is added once when it is missing there and never replaced.
 - Apps that come with FLUJO, its FLUJO agent as long as nobody edited it,
   outside agents connected here, and models and apps made by "Use here" belong
-  to their machine and are left out. Agents with memory are not copied yet
-  (#1916).
+  to their machine and are left out. Agents with memory stay where they are,
+  because each has a memory of its own; "Copy to it" takes one over, and the
+  switch "Agents" says so.
 - When `keep-in-step.json` is damaged and its copy too, both are moved aside
   (`.damaged`), everything is off, and the activity list says so.
 - It never wakes a machine. A machine made by Fleet that sleeps is not called;
@@ -1474,9 +1496,16 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   card names some, a FLUJO calls that machine encrypted at every home-network
   address it knows, also at one the card does not name (the invite's address or
   a learned one, when a router, container or virtual machine passes the port
-  on). Only an address the card itself offers as `http://` and not encrypted
-  (`FLUJO_FLEET_PUBLIC_URL`) is still called plain (`linkAddresses` in
-  `inbox.ts`; `knownAddresses` is the full list, for what is told to others).
+  on). Only an address the card itself offers as `http://` and not encrypted is
+  still called plain (`linkAddresses` in `inbox.ts`; `knownAddresses` is the
+  full list, for what is told to others).
+- A home-network address a person set in `FLUJO_FLEET_PUBLIC_URL` is tried
+  encrypted by the machine itself (`checkSetAddresses`, when it starts, when
+  its listener opens and every five minutes) and joins `encryptedAddresses`
+  where it answers with its own key, however it was written. No card goes out
+  before the first check, and an address that worked leaves the card only after
+  three checks in a row failed. Where it does not, the page Machines says
+  on both machines that keys, logins and screens need "In the home network".
 - Machines that were linked before the update move over by themselves: the
   changed card is sent like any other change of address, and an open line is
   opened again encrypted within a minute. An invite still names the
@@ -1748,8 +1777,10 @@ like every other owner write.
   that it is away, so a restart neither repeats the first line nor loses the
   second; linking the machine again starts afresh.
 - A machine that takes too long to answer is slow, not away. Its timeout is
-  listed once and its next answer adds one "answers again" line.
-  `FleetLinkRecord.slowSince` keeps that state across a restart. Every other
+  listed once. A busy machine often answers everything but one kind of request,
+  so the "answers again" line comes when that kind works again, or when nothing
+  took too long for half an hour. `FleetLinkRecord.slowSince` and `slowKinds`
+  keep that state across a restart. Every other
   problem with a linked machine is put on the list once until the machine
   answers again.
 - In multi-user mode a linked machine's loopback call acts as the
@@ -2209,7 +2240,8 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `DELETE /api/fleet/machines` | `{creationId}` | `{ok: true}`; takes a creation that stopped off the list for good; `MACHINE_BUSY` while it is still being made | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
-| `POST /api/fleet/machines/actions` | `FleetMachinesActionRequest` `{ machineIds, action }` with `update`, `wake`, `sleep` or `disconnect`, from "Choose several" | `FleetMachinesActionResult`: one line for each machine, with `problem` where it did not work. They are asked at the same time, and one that cannot does not stop the others | #1972 |
+| `POST /api/fleet/machines/actions` | `FleetMachinesActionRequest` `{ machineIds, action }` with `update`, `wake`, `sleep` or `disconnect`, from "Choose several" | `FleetMachinesActionResult`: one line for each machine, with `problem` where it could not be told. The answer comes as soon as they are told and each goes on at its own pace; `told` of a machine in `GET /api/fleet` says how far it is. `disconnect` is done when it answers | #1972 |
+| `POST /api/fleet/machines/copy` | `FleetMachinesCopyRequest`: `machineIds` and what the row below takes, from "Copy to them" under "Choose several" | one line of JSON for each machine (`FleetMachineCopied`: its `result`, or the `problem` why nothing could be sent), each as soon as that machine is done | #1887 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
 | `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
 | `GET /api/fleet/machines/[machineId]/in-step` | | `FleetKeepInStepView`: what of this workspace is kept in step there, what waits, what was left alone and what failed | #1892 |

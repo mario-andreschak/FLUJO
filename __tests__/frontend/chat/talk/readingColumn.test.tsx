@@ -58,6 +58,11 @@ const own = (state: OwnMessage['state'], problem?: OwnMessage['problem']): OwnMe
 }) as OwnMessage;
 
 describe('ReadingColumn', () => {
+  it('names the files that did not go to the outside agent that answers', () => {
+    show({ pages: pagesOf([asks('1', 'Look at it'), answers('2', 'I see nothing.', { filesLeftOut: [{ type: 'file', name: 'plan.dwg' }, { type: 'audio' }] })]) });
+    expect(screen.getByText('This agent does not take files of this kind. Not sent: plan.dwg, a recording')).toBeTruthy();
+  });
+
   it('folds finished work into one line that opens it', () => {
     const { onUnfold, change } = show({});
     expect(screen.queryByText('I run the tests.')).toBeNull();

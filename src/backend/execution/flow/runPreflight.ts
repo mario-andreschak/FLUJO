@@ -14,6 +14,7 @@ import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSA
 import type { FlowRunInput } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { setFlowRunCaller, withFlowRunCaller } from '@/backend/services/model/adapters/modelCaller';
+import { currentStarter } from '@/backend/services/accounts/context';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 
 export { withFlowRunCaller };
@@ -53,6 +54,7 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
   sharedState.modelCaller = input.flujo === false ? 'outside-app' : parentCaller;
   setFlowRunCaller(sharedState.modelCaller);
   sharedState.linkedMachine = linkedMachineMark();
+  sharedState.startedBy = currentStarter();
   // --- Pre-run consistency check (blocking) ---
   // Only at the start of a run: a genuine new user turn or a brand-new
   // conversation (which covers subflow child runs — this lives in the keystone

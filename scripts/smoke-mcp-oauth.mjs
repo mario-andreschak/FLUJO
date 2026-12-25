@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Needs a real account and a person who signs in, so nothing starts it by itself.
 // Focused #1093 source-production OAuth check. Run through flujo-bash MCP.
 // The browser completes the real provider login/consent; no grant is fabricated.
 import assert from 'node:assert/strict';

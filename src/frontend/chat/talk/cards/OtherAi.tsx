@@ -8,6 +8,7 @@ import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Trouble } from '../Trouble';
 import { AnswererField, type Answerer } from './AnswererField';
+import { ErrorDetails } from './ErrorDetails';
 import styles from './Cards.module.css';
 
 interface OtherAiProps {
@@ -55,4 +56,18 @@ export function useOtherAi(props: OtherAiProps) {
     button: canChoose && <QuietButton onClick={() => setChoosing(true)}>{t('chat.card.useOtherAi')}</QuietButton>,
     choice: canChoose && isChoosing && <OtherAi {...props} onClose={() => setChoosing(false)} />,
   };
+}
+
+/** While its AI does not answer, the chat can go on with another one. The choice stays when that AI is asked again meanwhile. */
+export function useOtherAiMeanwhile(chatId: string) {
+  const isUnanswered = useChatStore(state => state.chats.get(chatId)?.run?.retryAt !== undefined);
+  const aiSaid = useChatStore(state => state.chats.get(chatId)?.run?.aiSaid);
+  const { button, choice } = useOtherAi({ chatId });
+  if (choice || !isUnanswered) return choice;
+  return (
+    <>
+      {aiSaid && <ErrorDetails id={`unanswered:${chatId}`} text={aiSaid} />}
+      {button}
+    </>
+  );
 }

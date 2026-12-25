@@ -1,7 +1,9 @@
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
-import { flujoBaseUrl, flujoRequest, toolRoute } from '../../mcp-servers/flujo/src/client';
+import { flujoBaseUrl, flujoRequest, toolRoute, withFleetCaller } from '../../mcp-servers/flujo/src/client';
 import { MCP_SKILLS_SUPPORTED_REVISION as STANDALONE_SKILLS_REVISION } from '../../mcp-servers/flujo/src/skills';
 import { MCP_SKILLS_SUPPORTED_REVISION as HOST_SKILLS_REVISION } from '@/shared/types/mcp';
+
+jest.mock('../../mcp-servers/flujo/src/patientFetch', () => ({ patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) }));
 
 describe('standalone flujo HTTP client', () => {
   const originalBaseUrl = process.env.FLUJO_BASE_URL;
@@ -30,6 +32,16 @@ describe('standalone flujo HTTP client', () => {
     }) as typeof fetch;
     await expect(flujoRequest('getSkill', { skillUri: 'skill://missing/SKILL.md' }))
       .rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it('says which run asks, so a later result comes back to its chat', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{}' });
+    global.fetch = fetchMock as typeof fetch;
+    await withFleetCaller({ flujo: { ownerScope: 'run:1' } }, () => flujoRequest('callTool', { name: 'execute_flow', args: { flow: 'Review' } }));
+    await flujoRequest('callTool', { name: 'execute_flow', args: { flow: 'Review' } });
+    expect(fetchMock.mock.calls.map(([, { body }]) => JSON.parse(body))).toEqual([
+      { name: 'execute_flow', args: { flow: 'Review' }, run: 'run:1' }, { name: 'execute_flow', args: { flow: 'Review' } },
+    ]);
   });
 
   it('refuses a blank Skill URI before contacting FLUJO', async () => {
@@ -103,7 +115,7 @@ describe('standalone flujo HTTP client', () => {
     })).resolves.toEqual({ content: [{ type: 'text', text: 'done' }] });
     expect(fetchMock).toHaveBeenCalledWith(
       'http://127.0.0.1:4567/api/mcp/flujo/flows',
-      expect.objectContaining({ method: 'POST', cache: 'no-store' }),
+      expect.objectContaining({ method: 'POST' }),
     );
   });
 

@@ -40,6 +40,7 @@ jest.mock('@/backend/services/enduringAgents/activityRuntime', () => {
 jest.mock('@/backend/services/enduringAgents/store', () => ({
   getBehaviorRevision: (...args: unknown[]) => getRevisionMock(...args),
   getPersona: (...args: unknown[]) => getPersonaMock(...args),
+  isPersonaTurnedOff: async (id: string) => (await getPersonaMock(id))?.lifecycleState === 'disabled',
   getRoleVersion: (...args: unknown[]) => getRoleVersionMock(...args),
 }));
 

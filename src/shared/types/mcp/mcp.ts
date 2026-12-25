@@ -109,6 +109,10 @@ export type MCPManagerConfig = {
   shownName?: string;
   /** The person's name for this server when another one already had it as `name`; set by FLUJO. */
   givenName?: string;
+  /** What the app was called before, and until when: chats that kept a copy of their agent from that time still mean it. Set by FLUJO. */
+  formerNames?: { name: string; until: number }[];
+  /** Since when there is an app by this name; an older chat means another one. Set by FLUJO. */
+  nameSince?: number;
   /** The key "Use here" gave an app of another machine; an app that still has it is shown with the machine's current name. */
   fleet?: { savedAs: string };
   disabled: boolean;
@@ -126,6 +130,8 @@ export type MCPManagerConfig = {
    * packageable-vs-abort purely from `source.type`.
    */
   source?: MCPServerSource;
+  /** An AI added this app without the person: when, the agent and the chat it worked in, and what for. */
+  installedByItself?: { at: string; agent?: string; chat?: string; why?: string };
   /** Optional logo variants displayed by MCP management and picker cards. */
   icons?: MCPServerIcon[];
   /** Name-independent host-path security metadata supplied by an installer. */

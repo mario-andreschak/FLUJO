@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useCallback, useState, useEffect, useRef } from 'react';
 import { saveSettingsChange, StorageKey } from '@/utils/storage';
+import { changeSharedValues, ValuesChanged } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
 import type { ShownValue, ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
 import { Settings } from '@/shared/types/storage/storage';
@@ -13,14 +14,6 @@ import {
 
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
-
-/** Others changed the same values, so nothing was saved. `current` is what is there now. */
-export class ValuesChanged extends Error {
-  constructor(readonly current: ValuesChangedMeanwhile['current']) {
-    super('The values were changed meanwhile');
-    this.name = 'ValuesChanged';
-  }
-}
 
 export interface GlobalEnvChanges {
   removed?: string[];
@@ -437,29 +430,14 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       
       // Use the server-side API to securely store environment variables
-      const response = await fetch('/api/env', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'setAll',
-          variables: vars,
-          remove: removed,
-          renames,
-          seen: Object.fromEntries([...Object.keys(vars), ...removed]
-            .map((name) => [name, (Object.hasOwn(seen, name) ? seen[name] : globalEnvVars[name])?.revision ?? null])),
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData.code === 'VALUES_CHANGED_MEANWHILE') throw new ValuesChanged((errorData as ValuesChangedMeanwhile).current);
-        log.error('setGlobalEnvVars: Failed to set environment variables:', errorData.error);
-        throw new Error(errorData.error || `Saving global variables failed (${response.status})`);
-      }
-
-      setGlobalEnvVarsState((await response.json() as { variables: ShownValues }).variables);
+      setGlobalEnvVarsState(await changeSharedValues({
+        action: 'setAll',
+        variables: vars,
+        remove: removed,
+        renames,
+        seen: Object.fromEntries([...Object.keys(vars), ...removed]
+          .map((name) => [name, (Object.hasOwn(seen, name) ? seen[name] : globalEnvVars[name])?.revision ?? null])),
+      }));
     } catch (error) {
       if (!(error instanceof ValuesChanged)) log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;

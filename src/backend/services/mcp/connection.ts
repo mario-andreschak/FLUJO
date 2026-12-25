@@ -78,7 +78,7 @@ import {
   registerElicitationHandler,
   elicitationConfigKey,
 } from "./elicitation";
-import { resolveAndDecryptApiKey } from "@/backend/utils/resolveGlobalVars";
+import { resolveAndDecryptApiKey, type SharedValues } from "@/backend/utils/resolveGlobalVars";
 import { isMaskedHeaderValue } from "@/utils/mcp/headers";
 import {
   isMcpEnvironmentName,
@@ -300,6 +300,7 @@ const log = createLogger("backend/services/mcp/connection");
  */
 export async function resolveConfigHeaders(
   config: MCPServerConfig,
+  sharedValues?: SharedValues,
 ): Promise<MCPServerConfig> {
   let resolvedConfig = config;
 
@@ -313,7 +314,7 @@ export async function resolveConfigHeaders(
       if (!isMcpEnvironmentName(key)) continue;
       const value = ownMcpStringValue(raw);
       if (!value || isMaskedHeaderValue(value)) continue;
-      const out = await resolveAndDecryptApiKey(value);
+      const out = await resolveAndDecryptApiKey(value, 0, sharedValues);
       if (out) resolvedEnv.set(key, out);
     }
     resolvedConfig = { ...resolvedConfig, env: mcpStringDataRecord(resolvedEnv) } as MCPServerConfig;
@@ -335,7 +336,7 @@ export async function resolveConfigHeaders(
     // point; any value still masked here (e.g. a masked secret with no stored counterpart)
     // must be dropped so the remote server can't reject it as "badly formatted".
     if (isMaskedHeaderValue(value)) continue;
-    const out = await resolveAndDecryptApiKey(value);
+    const out = await resolveAndDecryptApiKey(value, 0, sharedValues);
     if (out) {
       resolved.set(key, out);
     }
@@ -1118,7 +1119,8 @@ async function resolveProgramLaunch(
     }
   }
 
-  return { command, args, env: transformedEnv, cwd };
+  const filledArgs = args.map(arg => arg.replace(/\$\{env:([^}]+)\}/g, (given, name: string) => transformedEnv[name] ?? given));
+  return { command, args: filledArgs, env: transformedEnv, cwd };
 }
 
 /** Prepare only workspace-owned shipped code immediately before either SDK spawns it. */

@@ -434,7 +434,7 @@ export class CodexAdapter implements CompletionAdapter {
     // dispatch to their executor. Every other tool belongs to whoever asked and
     // goes to them through clientToolRelay.
     const usedNames = new Set<string>(callerNames);
-    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, executionExtensionContext ? 'protected' : { conversationId, signal: abortController.signal });
     const bridgeTools: BridgeTool[] = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
       .map((t): BridgeTool => {
@@ -530,7 +530,7 @@ export class CodexAdapter implements CompletionAdapter {
                 await streamToolCall({ id: callId, name: fnName, argsJson }, requestSignal);
                 const denied = await gate(callId, fnName, fnName, args ?? {}, undefined, requestSignal);
                 if (denied) return denied;
-                await beforeToolDispatch?.();
+                await beforeToolDispatch?.(callId);
                 requestSignal?.throwIfAborted();
                 log.debug('Codex local tool call', { tool: fnName });
                 const toolStartedAt = Date.now();
@@ -631,7 +631,7 @@ export class CodexAdapter implements CompletionAdapter {
               callSignal,
             );
             if (denied) return denied;
-            await beforeToolDispatch?.();
+            await beforeToolDispatch?.(callId);
             await authorizePersonaCoreMcp?.(server, callerNodeId);
             // Approval may outlive the MCP client that advertised this schema.
             // Check after every asynchronous gate at the final dispatch
@@ -644,7 +644,7 @@ export class CodexAdapter implements CompletionAdapter {
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
             const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-              server,
+              freshness.tool.server,
               originalTool,
               effectiveArgs,
               timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,

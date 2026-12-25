@@ -14,7 +14,7 @@ import MachineAddresses from '../MachineAddresses';
 import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
-import { MACHINE_CAN } from './machineCan';
+import { chatsGoOnAfterUpdate, MACHINE_CAN } from './machineCan';
 import { machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
@@ -39,13 +39,14 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
   const [opened, setOpened] = useState<Opened | null>(null);
   const actions = useMachineActions(machine, page);
   const there = useMachineResources(machine);
-  const { act, problem, doing } = actions;
+  const { act, doing } = actions;
   const { name, controls, managed, routes = [], homeNetworkNotEncrypted } = machine;
   const close = () => setOpened(null);
   const thisVersion = page.thisMachine.flujoVersion;
   const shown = page.stateOf(machine);
-  const trouble = problem ?? machine.problem;
-  const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && trouble === machine.problem;
+  const failed = actions.trouble?.action;
+  const trouble = actions.trouble?.problem ?? machine.problem;
+  const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && (failed !== undefined || trouble === machine.problem);
   const isUpdatable = MACHINE_CAN.update(machine, thisVersion);
 
   const choice = (key: string, control: FleetControlState, label: string, onSelect: () => void): MoreMenuItem[] => {
@@ -91,11 +92,11 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
       <Stack spacing={0.5}>
         <Box aria-live="polite">
           {!isStateInTrouble && <StateWords shown={shown} />}
-          {shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
-          {trouble && <FleetProblemAlert dense problem={trouble} />}
+          {shown.detail && !failed && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
+          {trouble && <FleetProblemAlert dense problem={trouble} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
-        {isUpdatable && <Typography variant="body2" color="textSecondary">{t('machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
+        {isUpdatable && <Typography variant="body2" color="textSecondary">{t(chatsGoOnAfterUpdate(machine) ? 'machines.updateGoesOn' : 'machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
 
       <NeedsYou matters={page.mattersOf(machine.machineId)} />
@@ -113,7 +114,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         <Fold title={t('machines.about.title')}><AboutMachine machine={machine} /></Fold>
       </Box>
 
-      <CopySheet isOpen={opened === 'copy'} machine={machine} page={page} onClose={close} />
+      <CopySheet isOpen={opened === 'copy'} machines={[machine]} page={page} onClose={close} />
       <UseHereSheet isOpen={opened === 'use'} machine={machine} page={page} onClose={close} />
       <StartTeamSheet isOpen={opened === 'team'} machine={machine} page={page} onClose={close} />
       {managed && <SizeSheet isOpen={opened === 'size'} machine={machine} managed={managed} actions={actions} onClose={close} />}

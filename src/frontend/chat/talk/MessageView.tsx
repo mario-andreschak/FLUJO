@@ -16,14 +16,21 @@ import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
-  const remark = remarkOf(message);
+  const remark = remarkOf(message, t);
   return (
     <>
       <TalkText text={textOf(message)} />
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
-      {remark && <p className={styles.remark}>{t(remark)}</p>}
+      {remark && <p className={styles.remark}>{remark}</p>}
     </>
   );
+}
+
+/** What a line of FLUJO says in the words of the person. What it says to the AI only is shown as it is. */
+function useNotice({ flujoNotice, missingApps }: FlujoChatMessage): string | undefined {
+  const { t, formatList } = useI18n();
+  if (flujoNotice === 'restarted') return t('chat.messages.restarted');
+  return missingApps && t('chat.messages.missingApps', { names: formatList(missingApps) });
 }
 
 /** Who speaks when it is neither the person nor the AI that answers here. */
@@ -91,6 +98,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
   const { editor } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const speaker = useSpeaker(message);
+  const notice = useNotice(message);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
@@ -128,7 +136,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
     >
       <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
       {speaker && <p className={styles.speaker} aria-hidden="true">{speaker}</p>}
-      <div className={styles.body}><Content message={message} /></div>
+      <div className={styles.body}>
+        {notice ? <p>{notice}</p> : <Content message={message} />}
+      </div>
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} />}
       {hasActions && (

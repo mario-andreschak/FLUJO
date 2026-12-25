@@ -133,9 +133,9 @@ jest.mock('@/utils/storage/backend', () => ({
 jest.mock('@/backend/services/flow/index', () => ({
   flowService: {
     loadFlows: jest.fn(async () => [{ id: 'flow-1', name: 'TestFlow' }]),
-    getFlow: jest.fn(async () => ({ id: 'flow-1', name: 'TestFlow' })),
+    getFlow: jest.fn(async () => ({ id: 'flow-1', name: 'TestFlow', nodes: [], edges: [] })),
     getFlowByName: jest.fn(async (name: string) => (
-      name === 'TestFlow' ? { id: 'flow-1', name: 'TestFlow' } : null
+      name === 'TestFlow' ? { id: 'flow-1', name: 'TestFlow', nodes: [], edges: [] } : null
     )),
   },
 }));
@@ -2381,6 +2381,14 @@ describe('resume after error — turn replay (issue #151)', () => {
       restore();
       getFlowMock.mockImplementation(previousGetFlow);
     }
+  });
+
+  it('ends with an error instead of working on for ever when no step comes next', async () => {
+    (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState) => ({ sharedState, action: 'a way that is not there', stepName: 'Write the letter' }));
+    const result = await runFlow({ flowId: FLOW_ID, prompt: 'Hi', mode: 'conversation' });
+    expect(result.status).toBe('error');
+    expect(result.sharedState.lastError?.message).toContain('has no step that comes after "Write the letter"');
+    expect(persistedStates.at(-1)?.status).toBe('error');
   });
 
   it('an ephemeral error-resume is NOT redirected (persisted conversations only)', async () => {

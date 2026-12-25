@@ -1046,6 +1046,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
   });
   attachRuntimeOnly(prepResult, 'toolCatalog', stepTools.catalog);
   attachRuntimeOnly(prepResult, 'markToolsLoaded', (names: readonly string[]) => addLoadedDeferredTools(sharedState, names));
+  attachRuntimeOnly(prepResult, 'record', sharedState.record);
   attachRuntimeOnly(prepResult, 'registerLearnedTools', (server: string, tools: readonly string[]) => addLearnedTools(sharedState, server, tools));
   Object.defineProperty(prepResult, 'takeModelStepOrdinal', {
     value: () => takeExecutionModelStepOrdinal(sharedState, nodeId, prepResult.runId),
@@ -1599,6 +1600,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             toolCatalog: prepResult.toolCatalog,
             markToolsLoaded: prepResult.markToolsLoaded,
             registerLearnedTools: prepResult.registerLearnedTools,
+            record: prepResult.record,
             toolResults: prepResult.toolResults,
             conversationId: prepResult.conversationId, // For mid-run tool-approval prompts
             runId: prepResult.runId,

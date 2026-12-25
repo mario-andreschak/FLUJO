@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import type { InstallPreview, InstallSummary } from '@/shared/types/package/install';
+import type { InstallPreview, InstallSummary, PackageValueUse } from '@/shared/types/package/install';
 
 const installFromRegistry = jest.fn();
+const takeChange = jest.fn();
 jest.mock('@/frontend/services/packages', () => ({
-  packageService: { installFromRegistry: (...args: unknown[]) => installFromRegistry(...args) },
+  packageService: { installFromRegistry: (...args: unknown[]) => installFromRegistry(...args), takeChange: (...args: unknown[]) => takeChange(...args) },
 }));
 
 const NOTHING = { created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [] };
@@ -38,6 +39,29 @@ describe('PackageInstallWizard', () => {
     expect(onShow).toHaveBeenCalledWith('writer');
   });
 
+  it('says what stayed as the person had it, and takes the one of the package or gives it back', async () => {
+    installFromRegistry.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({
+      package: { name: 'example', version: '2.0.0' },
+      kept: [
+        { type: 'plannedExecution', id: 'nightly', name: 'Nightly', changed: [['trigger', 'cron'], ['prompt']], unknown: [], canTake: true },
+        { type: 'server', id: 'notes', name: 'Notes', changed: [], unknown: [['env', 'REGION'], ['args', '1'], ['source', 'version']], canTake: true },
+      ],
+    }));
+    show();
+    await press();
+    const [nightly, notes] = within(await screen.findByRole('region', { name: 'Yours stays' })).getAllByRole('listitem');
+    expect(nightly).toHaveTextContent('You and the package both changed this: when it starts and what it says to the agent. What you set stays.');
+    expect(notes).toHaveTextContent('REGION and the version and how it starts. FLUJO does not know whether you changed it');
+
+    takeChange.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'HOST_ACCESS_REQUIRED' })).mockResolvedValue(undefined);
+    fireEvent.click(within(nightly).getByRole('button', { name: 'Take the package’s' }));
+    expect(await within(nightly).findByRole('alert')).toHaveTextContent('That could not be changed.');
+    fireEvent.click(within(nightly).getByRole('button', { name: 'Take the package’s' }));
+    fireEvent.click(await within(nightly).findByRole('button', { name: 'Undo' }));
+    await within(nightly).findByRole('button', { name: 'Take the package’s' });
+    expect(takeChange.mock.calls.map(([change]) => change)).toEqual(['package', 'package', 'mine'].map(whose => ({ packageName: 'example', type: 'plannedExecution', id: 'nightly', whose })));
+  });
+
   it('shows the commands a package runs before it is installed', async () => {
     const app = { localName: 'notes', source: 'github:anna/notes', requiredEnvMissing: [], transport: 'stdio', sourceType: 'github', disabled: false, argTemplates: [], env: [], headers: [], installCommand: 'npm install', buildCommand: 'npm run build' } as const;
     installFromRegistry.mockResolvedValueOnce(looked({ serverDetails: [{ ...app, requiredEnvMissing: [], argTemplates: [], env: [], headers: [] }] }));
@@ -63,6 +87,25 @@ describe('PackageInstallWizard', () => {
     fireEvent.change(await screen.findByLabelText('Key of Author AI'), { target: { value: 'k-1' } });
     await press();
     await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ secrets: { SECRET_AUTHOR: 'k-1' }, modelMappings: {} })));
+  });
+
+  it('says where each value goes, also a saved one nobody types, and nothing about an AI that was replaced', async () => {
+    const uses = (...usedBy: PackageValueUse[]) => ({ required: true, isSecret: true, usedBy });
+    installFromRegistry.mockResolvedValueOnce(looked({
+      models: [{ id: 'm1', displayName: 'Author AI' }, { id: 'm2', displayName: 'Critic AI' }],
+      installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }],
+      modelMappings: { m1: '', m2: 'mine' },
+      globalDetails: [
+        { name: 'SAVED', present: true, ...uses({ type: 'model', name: 'Author AI', addresses: ['api.example.com'] }, { type: 'server', name: 'notes', runsHere: true }) },
+        { name: 'TYPED', present: false, ...uses({ type: 'server', name: 'web', addresses: ['mcp.example.com'] }) },
+        { name: 'REPLACED', present: false, ...uses({ type: 'model', name: 'Critic AI', addresses: ['api.example.com'] }) },
+      ],
+    }));
+    show();
+    const saved = await screen.findByLabelText('SAVED');
+    expect(saved).toHaveAccessibleDescription(expect.stringMatching(/Already saved.*Goes to api\.example\.com for the AI Author AI\..*Goes to the app notes on this computer\./));
+    expect(screen.getByLabelText('TYPED')).toHaveAccessibleDescription('Goes to mcp.example.com for the app web.');
+    expect(screen.queryByLabelText('REPLACED')).toBeNull();
   });
 
   it('saves the values a package asks for, a secret one as a secret, before anything is installed', async () => {

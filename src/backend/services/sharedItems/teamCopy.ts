@@ -97,6 +97,8 @@ export const MCP_FIELDS = {
   name: 'copy',
   shownName: 'drop',
   givenName: 'drop',
+  formerNames: 'drop',
+  nameSince: 'drop',
   fleet: 'copy',
   transport: 'copy',
   /** Always copied as `true`: nothing starts before the team enters its own values. */
@@ -107,6 +109,7 @@ export const MCP_FIELDS = {
   _buildCommand: 'copy',
   _installCommand: 'copy',
   source: 'copy',
+  installedByItself: 'drop',
   icons: 'copy',
   hostPathAccess: 'drop',
   exposeAsMcpServer: 'drop',

@@ -1,3 +1,4 @@
+import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
 import { stableStringify } from '@/backend/services/sharedItems/kinds';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import { MASKED_API_KEY, MASKED_STRING } from '@/shared/types/constants';
@@ -29,6 +30,7 @@ export interface ValueChanges {
 export type ValuesOutcome =
   | { status: 'saved'; values: ShownValues }
   | { status: 'changed-meanwhile'; current: Record<string, ShownValue | null> }
+  | { status: 'apps-start-with-it'; apps: string[] }
   | { status: 'nothing-to-rename'; from: string; to: string };
 
 const isMask = (value: string) => value === MASKED_API_KEY || value === MASKED_STRING;
@@ -129,7 +131,11 @@ export async function changeGlobalValues({ set = {}, remove = [], renames = {}, 
         [name, Object.hasOwn(stored, name) ? await shown(stored[name]) : null] as const);
       return { status: 'changed-meanwhile', current: Object.fromEntries(await Promise.all(current)) };
     }
-    if (stableStringify(stored) !== stableStringify(next)) await save(next);
+    if (stableStringify(stored) !== stableStringify(next)) {
+      const apps = await appsKeepingSharedValues(stored, next);
+      if (apps.length > 0) return { status: 'apps-start-with-it', apps };
+      await save(next);
+    }
     return { status: 'saved', values: await allShown(next) };
   });
 }

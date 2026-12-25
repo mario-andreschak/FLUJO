@@ -72,10 +72,10 @@ async function endStandingRun(state: SharedState, askingHelpers: ReturnType<type
  * Stop in the chat of an agent with memory whose work stands still. No dispatcher runs it, so nobody else closes the
  * chat. Its open tool calls get their result when the agent goes on.
  */
-export async function endStandingPersonaRun(conversationId: string): Promise<void> {
+export async function endStandingPersonaRun(conversationId: string, activityId: string): Promise<void> {
   await withConversationExecutionLock(conversationId, async () => {
     const chat = await loadConversationState(conversationId, { throwOnReadError: true });
-    if (!chat || !isUnderWay(chat)) return;
+    if (!chat || !isUnderWay(chat) || chat.personaAttribution?.activityId !== activityId) return;
     await changeAtRest(conversationId, chat, () => {
       setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
       return endStandingRun(chat, dropQuestions(chat));

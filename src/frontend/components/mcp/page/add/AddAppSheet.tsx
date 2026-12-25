@@ -3,6 +3,7 @@
 import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
 import { Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { WaitingBundle } from '@/frontend/services/mcp/waitingBundles';
 import type { AddPage } from '../useAppAddress';
 import AddMenu from './AddMenu';
 import AiSearch from './AiSearch';
@@ -18,7 +19,7 @@ type Page =
   | { kind: 'myself' }
   | { kind: 'offer'; offer: AppOffer }
   | { kind: 'repository'; repositoryUrl: string }
-  | { kind: 'bundle'; file: File };
+  | { kind: 'bundle'; bundle: WaitingBundle };
 
 export interface AddingActions {
   /** Rejects with the reason when it did not work. `skipped` names what was pasted along and is no app, `note` is something to know. */
@@ -28,13 +29,13 @@ export interface AddingActions {
   onOpen: (name: string) => void;
 }
 
-const firstPages = (at: AddPage | File): Page[] => {
-  if (at instanceof File) return [{ kind: 'bundle', file: at }];
+const firstPages = (at: AddPage | WaitingBundle): Page[] => {
+  if (typeof at !== 'string') return [{ kind: 'bundle', bundle: at }];
   if (at === 'ai') return [{ kind: 'menu' }, { kind: 'ai', wish: '' }];
   return at === 'myself' ? [{ kind: 'menu' }, { kind: 'myself' }] : [{ kind: 'menu' }];
 };
 
-function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | File }) {
+function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | WaitingBundle }) {
   const { t } = useI18n();
   const pages = useSheetPages<Page>(firstPages(at));
   const { open } = pages;
@@ -67,19 +68,19 @@ function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | Fi
           case 'myself': return <MyselfPage onAdd={add} />;
           case 'offer': return <OfferPage offer={page.offer} onAdd={add} onDownload={download} onOpen={onOpen} />;
           case 'repository': return <RepositoryPage repositoryUrl={page.repositoryUrl} onAdded={onAdded} />;
-          case 'bundle': return <BundlePage file={page.file} onAdded={onAdded} />;
+          case 'bundle': return <BundlePage bundle={page.bundle} onAdded={onAdded} />;
         }
       }}
     </SheetPages>
   );
 }
 
-const keyOf = (at: AddPage | File) => at instanceof File ? `${at.name}:${at.lastModified}:${at.size}` : at;
+const keyOf = (at: AddPage | WaitingBundle) => typeof at === 'string' ? at : at.id;
 
 /** Every way to add an app, starting with one field that understands what is pasted into it. */
 export default function AddAppSheet({ at, onClose, ...actions }: AddingActions & {
   /** A page, or a bundle to look at. Closed when missing. */
-  at: AddPage | File | undefined;
+  at: AddPage | WaitingBundle | undefined;
   onClose: () => void;
 }) {
   const { t } = useI18n();

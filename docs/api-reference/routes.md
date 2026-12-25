@@ -70,7 +70,8 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
 | `/api/fleet/machines` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
 | `/api/fleet/machines/actions` | POST | [source](../../src/app/api/fleet/machines/actions/route.ts) |
-| `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
+| `/api/fleet/machines/copy` | POST | [source](../../src/app/api/fleet/machines/copy/route.ts) |
+| `/api/fleet/machines/{machineId}/actions` | DELETE, POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
 | `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |
 | `/api/fleet/machines/{machineId}/in-step` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/in-step/route.ts) |
@@ -201,6 +202,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/packages/build` | POST | [source](../../src/app/api/packages/build/route.ts) |
 | `/api/packages/derive-secrets` | POST | [source](../../src/app/api/packages/derive-secrets/route.ts) |
 | `/api/packages/install` | POST | [source](../../src/app/api/packages/install/route.ts) |
+| `/api/packages/install/changes` | POST | [source](../../src/app/api/packages/install/changes/route.ts) |
 | `/api/packages/install/status` | GET | [source](../../src/app/api/packages/install/status/route.ts) |
 | `/api/packages/installed` | GET | [source](../../src/app/api/packages/installed/route.ts) |
 | `/api/packages/resolve` | POST | [source](../../src/app/api/packages/resolve/route.ts) |

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Needs a real OpenRouter key, so nothing starts it by itself.
 // Focused built-app acceptance for #1093. Run through flujo-bash MCP.
 // The real OpenRouter credential stays in the loopback relay's memory.
 import assert from 'node:assert/strict';

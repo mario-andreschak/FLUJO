@@ -224,8 +224,21 @@ export async function loadHistoryPage(kind: HistoryKind, itemId: string, before?
   return historyPage(pagesDir(historyFilePath(kind, itemId)), await listHistory(kind, itemId), entryIdOf, before);
 }
 
-export async function removeHistory(kind: HistoryKind, itemId: string): Promise<void> {
-  const file = historyFilePath(kind, itemId);
+/** Every history of a kind. A file name says which item it belongs to only to whoever knows the item (`historyFilePath`). */
+export async function historyFiles(kind: HistoryKind): Promise<string[]> {
+  const folder = path.dirname(historyFilePath(kind, ''));
+  const names = await withRetry(() => fs.readdir(folder)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return names.filter(name => name.endsWith('.jsonl')).map(name => path.join(folder, name));
+}
+
+export function removeHistory(kind: HistoryKind, itemId: string): Promise<void> {
+  return removeHistoryFile(kind, historyFilePath(kind, itemId));
+}
+
+export async function removeHistoryFile(kind: HistoryKind, file: string): Promise<void> {
   await runInWriteChain(`history/${kind}/${path.basename(file)}`, async () => {
     await withRetry(() => fs.rm(file, { force: true }));
     await deletePackedPages(pagesDir(file));

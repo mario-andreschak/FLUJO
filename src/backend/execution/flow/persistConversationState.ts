@@ -1,3 +1,4 @@
+import { afterClosing, isClosing } from '@/backend/closing';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { captureChat, writeConversationFile } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -38,6 +39,7 @@ export function persistConversationState(key: StorageKey, state: SharedState): P
 }
 
 async function persistConversationStateUntraced(key: StorageKey, state: SharedState): Promise<void> {
+  if (isClosing()) return afterClosing();
   if (state.executionExtensionOwned && !state.executionExtensionContext) throw new Error('trusted_execution_context_required');
   // Path-traversal guard (issue #126): the key/id becomes a filesystem path via
   // getFilePath(), so an id like "../encryption_key" would escape db/conversations/
@@ -66,6 +68,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
   }
   const authority = state.executionAuthority;
   const extension = state.executionExtensionContext;
+  if (state.flowSnapshot) state.appNamesAt = Date.now();
   const chat = captureChat(state);
   return publishConversation(workspaceCacheKey('conversation-publication', idFromKey), hasSubflowFoldFence(state) ? null : state, async snapshot => {
     // A prior ambiguous fold owns the live state. Reconcile it before using the
@@ -104,6 +107,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
  */
 export async function persistConversationAtRest(conversationId: string, state: SharedState): Promise<void> {
   if (!state.personaAttribution) return persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+  if (state.flowSnapshot) state.appNamesAt = Date.now();
   const chat = captureChat(state);
   await publishConversation(workspaceCacheKey('conversation-publication', conversationId), state, snapshot => withWorkspaceMutation(async () => {
     await writeConversationFile(conversationId, snapshot, chat);

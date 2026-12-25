@@ -306,6 +306,8 @@ export interface ConversationListItem {
    *  Optional/null for legacy conversations (falls back to updatedAt). */
   lastUserMessageAt?: number | null;
   status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped'; // 'capped' = graceful landing at turn cap (#253)
+  /** The chat stands still until its AI takes work again, and goes on by itself then. */
+  resumesAt?: number;
   recovery?: RecoveryRecord;
   /** Durable invocation origin recorded by runFlow. New UI-created
    *  conversations are seeded as `chat`; optional for legacy records. */

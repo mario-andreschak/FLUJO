@@ -1,9 +1,9 @@
 /** Several machines chosen in the list of the page Machines, and one thing done with all of them. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
-import { fleetActionLimitMs } from '@/shared/types/fleet';
+import type { FleetToldAction } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, answerOnce, closeToast, hold, mock, openRow, openedAt, row, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerOnce, closeToast, hold, mock, openRow, openedAt, row, saysInLines, sentTo, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const bodies = () => writes(FLEET_API.machinesAction).map(({ body }) => body);
 const box = (name: string) => screen.findByRole('checkbox', { name: startsWith(name) });
@@ -32,22 +32,58 @@ it('are other machines, found with the search, and opening one is a click again 
   expect(openedAt()).toBe(`?machine=${IDS.flyEdge}`);
 });
 
-it('are put to sleep or woken with one call for all that can, and it says with how many', async () => {
+/** What FLUJO says about a machine after it was told something. */
+function says(machineId: string, told: FleetToldAction | undefined, state?: 'sleeping') {
+  const now = mock.overview();
+  now.machines = now.machines.map((machine) => (machine.machineId === machineId ? { ...machine, told, ...(state ? { state } : {}) } : machine));
+  FakeEventSource.fleetChanged();
+}
+
+it('are put to sleep or woken with one call for all that can', async () => {
   showPage();
   await row('Home server');
   await startChoosing();
   for (const name of ['Fly edge', 'Docker sandbox', 'Modal worker']) fireEvent.click(await box(name));
   expect(bar().getByRole('button', { name: withCount(t('fleet.control.wake'), 1) })).toBeInTheDocument();
-  const limits = jest.spyOn(AbortSignal, 'timeout');
   fireEvent.click(bar().getByRole('button', { name: withCount(t('fleet.control.sleep'), 2) }));
   expect(bodies()).toEqual([{ action: 'sleep', machineIds: [IDS.docker, IDS.flyEdge] }]);
-  expect(limits.mock.calls.map(([ms]) => ms).some((ms) => ms > fleetActionLimitMs('sleep'))).toBe(true);
-  limits.mockRestore();
   expect(bar().queryByRole('button', { name: startsWith(t('fleet.control.sleep')) })).toBeNull();
-  expect(await screen.findByText('Put to sleep: done on 2 machines.')).toBeInTheDocument();
 });
 
-it('say what they do until each of them is done, in the list and in their details', async () => {
+it('get a copy of the same things at the same time, with one question about keys, and each says what came of it as soon as it is known', async () => {
+  showPage();
+  await row('Home server');
+  await startChoosing();
+  for (const name of ['Travel laptop', 'Home server', 'Fly edge']) fireEvent.click(await box(name));
+  fireEvent.click(bar().getByRole('button', { name: startsWith(t('machines.several.copy')) }));
+  const sheet = within(await screen.findByRole('dialog', { name: 'Copy to 3 machines' }));
+  fireEvent.click(await sheet.findByRole('button', { name: `${t('machines.has.models')} (4)` }));
+  fireEvent.click(await sheet.findByRole('checkbox', { name: /GPT 6\.1/ }));
+  fireEvent.click(sheet.getByRole('switch', { name: t('fleet.copy.withSecrets') }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Copy 1 item' }));
+  expect(await sheet.findByText(/^Send keys and passwords to (?=.*Travel laptop)(?=.*Home server)(?=.*Fly edge)/)).toBeInTheDocument();
+  const { answer, say, end } = saysInLines();
+  answerOnce(`POST ${FLEET_API.machinesCopy}`, answer);
+  fireEvent.click(sheet.getByRole('button', { name: t('fleet.copy.secretsSend') }));
+  expect(await sheet.findAllByText(t('fleet.copy.sending'))).toHaveLength(3);
+  const item = { kind: 'model', id: 'mdl-gpt' };
+  const [body] = sentTo(`POST ${FLEET_API.machinesCopy}`);
+  expect(body).toEqual({ machineIds: expect.any(Array), items: [item], withSecrets: true });
+  expect(new Set(body.machineIds)).toEqual(new Set([IDS.laptop, IDS.home, IDS.flyEdge]));
+
+  await say({ machineId: IDS.home, problem: { code: 'SCOPE_DENIED', message: 'Home server does not allow this.', at: '' } });
+  expect(sheet.getByText(t('machines.copy.notCopied')).closest('button')).toHaveTextContent('Home server');
+  expect(sheet.getByRole('button', { name: t('ui.tryAgain') })).toBeInTheDocument();
+  expect(sheet.getAllByText(t('fleet.copy.sending'))).toHaveLength(2);
+
+  await say({ machineId: IDS.laptop, result: { results: [{ item, ok: true }] } });
+  expect(sheet.getByText(t('fleet.copy.itemDone')).closest('button')).toHaveTextContent('Travel laptop');
+  await end();
+  expect(sheet.queryByText(t('fleet.copy.sending'))).toBeNull();
+  expect(sheet.getByText(t('fleet.problem.unreadable'))).toBeInTheDocument();
+});
+
+it('say what they do until each of them is done or has failed, in the list and in their details, also after a reload', async () => {
   showPage({ at: `?machine=${IDS.docker}&beside=1` });
   const docker = await screen.findByRole('region', { name: 'Docker sandbox', hidden: true });
   await startChoosing();
@@ -62,32 +98,39 @@ it('say what they do until each of them is done, in the list and in their detail
   expect(await screen.findByRole('menuitem', { name: startsWith(t('fleet.control.sleep')) })).toHaveAttribute('aria-disabled', 'true');
   fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
-  const now = mock.overview();
-  now.machines = now.machines.map((machine) => (machine.machineId === IDS.docker ? { ...machine, state: 'sleeping' } : machine));
-  FakeEventSource.fleetChanged();
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Docker sandbox') })).toHaveTextContent('Asleep'), { timeout: 10_000 });
+  await act(async () => answer());
+  expect(await box('Docker sandbox')).toHaveTextContent(doing);
+  says(IDS.docker, { action: 'sleep', problem: { code: 'PROVIDER_UNAVAILABLE', message: 'Docker did not answer.', at: new Date().toISOString() } });
+  const failed = 'Put to sleep: did not work';
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Docker sandbox') })).toHaveTextContent(`${failed}Docker did not answer.`), { timeout: 10_000 });
   expect(within(docker).queryByText(doing)).toBeNull();
   expect(await box('Fly edge')).toHaveTextContent(doing);
+  says(IDS.flyEdge, undefined, 'sleeping');
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Fly edge') })).toHaveTextContent('Asleep'), { timeout: 10_000 });
 
-  await act(async () => answer());
-  expect(await screen.findByText('Put to sleep: done on 2 machines.')).toBeInTheDocument();
-  expect(await box('Fly edge')).not.toHaveTextContent(doing);
+  const alert = within(within(docker).getByText(failed).closest<HTMLElement>('[role="alert"]')!);
+  expect(alert.getByText('Docker did not answer.')).toBeInTheDocument();
+  fireEvent.click(alert.getByRole('button', { name: t('ui.close'), hidden: true }));
+  await waitFor(() => expect(writes(FLEET_API.machineAction(IDS.docker))).toEqual([expect.objectContaining({ method: 'DELETE' })]));
 });
 
-it('say before an update that chats stop, when chats work on one of them', async () => {
+it.each([
+  ['stop', '3.51.4', 'An update stops 2 chats that are working there.'],
+  ['go on', '3.52.0', '2 chats are working there. They go on after the update.'],
+])('say before an update that chats %s, when chats work on one of them that has FLUJO %s', async (_, flujoVersion, atWork) => {
   showPage({
     prepare: ({ overview }) => {
+      for (const machine of [overview.thisMachine, ...overview.machines]) machine.flujoVersion = '3.53.0';
       const backup = overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!;
-      Object.assign(backup, { state: 'online', resources: { ...overview.thisMachine.resources, runningChats: 2 } });
+      Object.assign(backup, { state: 'online', flujoVersion, resources: { ...overview.thisMachine.resources, runningChats: 2 } });
     },
   });
   await row('Home server');
   await startChoosing();
   fireEvent.click(await box('Docker sandbox'));
-  const warning = 'An update stops 2 chats that are working there.';
-  expect(screen.queryByText(startsWith('An update stops'))).toBeNull();
+  expect(screen.queryByText(atWork)).toBeNull();
   fireEvent.click(await box('Fly backup'));
-  expect(bar().getByText(warning)).toBeInTheDocument();
+  expect(bar().getByText(atWork)).toBeInTheDocument();
 });
 
 it('stay chosen when more are added with another search', async () => {

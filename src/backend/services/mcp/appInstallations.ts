@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { goesOnLater, LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
+import { uploadPath } from '@/backend/services/uploads';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
@@ -25,7 +26,9 @@ import { bootConcurrency } from './connectionScheduling';
 import { assertRepoHostInstallationAllowed, runInstallerCommand } from './installerCommand';
 import { isInside } from './internal/confinement';
 import { peekRuntime, waitUntilUnused } from './lifecycleCoordinator';
-import { moveDir, pathExists, removeTree } from './mcpb/files';
+import { unpackMcpbArchive } from './mcpb/archive';
+import { mcpbRoot, moveDir, pathExists, removeTree } from './mcpb/files';
+import { prepareMcpbBundle, removeOldMcpbVersion, type McpbInstallInput, type PreparedMcpbBundle } from './mcpb/install';
 import { downloadNews, downloadRepository, inTurn, isFlujoAppRepo, placeOfFolder, putNewsInPlace, resolveRepoRoot } from './repositoryFolder';
 import { letAppsRest } from './restingApps';
 
@@ -39,6 +42,10 @@ interface Installation extends AppInstallation, LastingJob {
   movesTo?: string;
   /** Where the app comes from. */
   repository?: { url: string; branch?: string; subfolder: string };
+  /** What the app starts with once the files of its bundle are there. The bundle lies in the folder of the job. */
+  bundle?: Pick<PreparedMcpbBundle, 'program' | 'config'> & { app: string; isUnpacked?: boolean };
+  /** The folder of the version before, which is not used any more. */
+  before?: string;
   /** The newest state, which is downloaded and not in place yet. */
   news?: string;
   /** The folder whose files change: of the app, or of the whole repository. From then on the apps in there rest. */
@@ -59,6 +66,7 @@ const line = waitingLine('app-installations', { places: bootConcurrency, alwaysE
 
 const isSamePlace = (one: string, other: string) => path.relative(one, other) === '';
 const logOf = (id: string) => path.join(jobs.folderOf(id), 'log.txt');
+const bundleOf = (id: string) => path.join(jobs.folderOf(id), 'bundle.mcpb');
 
 type LocalApp = MCPStdioConfig & { place: string };
 
@@ -108,8 +116,9 @@ function downloadFolderOf({ folder, repository }: Pick<Installation, 'folder' | 
 }
 
 /** The folder whose files change: the whole repository, when the app came with one. */
-async function areaOf(job: Pick<Installation, 'folder' | 'repository'>): Promise<string> {
+async function areaOf(job: Pick<Installation, 'folder' | 'repository' | 'bundle'>): Promise<string> {
   const place = await placeOfFolder(downloadFolderOf(job));
+  if (job.bundle) return place;
   const root = await resolveRepoRoot(place);
   return canonicalRealpath(root && !isFlujoAppRepo(root) ? root : place);
 }
@@ -156,8 +165,43 @@ async function dropCopy(area: string): Promise<void> {
 
 /* The steps. */
 
+/** Unpacks a bundle beside what is there. The app goes on with the version it has. */
+async function unpackBundle(job: Installation, bundle: NonNullable<Installation['bundle']>, signal: AbortSignal): Promise<void> {
+  if (bundle.isUnpacked) return;
+  const files = path.join(jobs.folderOf(job.id), 'files');
+  const place = job.movesTo ?? job.folder;
+  try {
+    await removeTree(files);
+    await unpackMcpbArchive(bundleOf(job.id), files, signal);
+    if (bundle.program && process.platform !== 'win32') await fs.chmod(path.join(files, bundle.program), 0o755);
+    await fs.mkdir(path.dirname(place), { recursive: true });
+    await removeTree(place);
+    await moveDir(files, place);
+  } catch (error) {
+    await removeTree(files).catch(() => undefined);
+    throw error;
+  }
+  bundle.isUnpacked = true;
+  await jobs.save(job);
+}
+
+/** From here on the app is the one in the bundle. */
+async function useBundle(job: Installation, { app, config }: NonNullable<Installation['bundle']>): Promise<void> {
+  const apps = await appsOf(job.folder);
+  const { name } = apps.find(other => other.name === app) ?? apps[0];
+  const saved = await mcpService.updateServerConfig(name, config);
+  if ('error' in saved) throw new Error(saved.error);
+  if (job.movesTo) nowIn(job, job.movesTo);
+  job.changing = await areaOf(job);
+}
+
+function nowIn(job: Installation, folder: string): void {
+  Object.assign(job, { before: job.bundle && job.folder, folder, movesTo: undefined });
+}
+
 /** Gets the files. Those of an app that is there already are not touched yet: `news` says what changes them. */
 async function download(job: Installation, signal: AbortSignal, onStarted: (program: StartedProgram) => void): Promise<void> {
+  if (job.bundle) return unpackBundle(job, job.bundle, signal);
   const place = await placeOfFolder(job.folder);
   const isThere = await pathExists(place);
   if (isThere && !job.isNew && (job.needsInstall || job.kind === 'install')) return;
@@ -188,7 +232,7 @@ async function moveNewApps(job: Installation, folder: string): Promise<void> {
   job.movesTo = folder;
   await jobs.save(job);
   for (const { name } of newApps) await mcpService.updateServerConfig(name, { rootPath: folder });
-  Object.assign(job, { folder, movesTo: undefined });
+  nowIn(job, folder);
 }
 
 async function untilNoneRuns(area: string, signal: AbortSignal): Promise<void> {
@@ -260,7 +304,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
       if (job.command) await endLeftOverProgram(job.command);
       const isHalfway = !job.ending && job.changing && (job.step === 'download' || !await pathExists(job.changing));
       if (isHalfway && await goBack(job.changing!)) Object.assign(job, { step: undefined, needsInstall: undefined });
-      if (job.movesTo && (await appsOf(job.movesTo)).length) Object.assign(job, { folder: job.movesTo, movesTo: undefined });
+      if (job.movesTo && (await appsOf(job.movesTo)).length) nowIn(job, job.movesTo);
       if (!job.ending && !await hasApp()) return 'forget';
       if (!job.ending) await line.run(async () => {
         if (!job.step || job.step === 'download') {
@@ -276,7 +320,8 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
             rest(area);
             await untilNoneRuns(area, signal);
           }
-          if (job.step === 'download') {
+          if (job.step === 'download' && job.bundle) await useBundle(job, job.bundle);
+          else if (job.step === 'download') {
             await removeLeftOver(area);
             const hasCopy = Boolean(job.news) && (job.isNew || !job.needsInstall) && await keepCopy(area, signal);
             if (!hasCopy) await report({ needsInstall: true });
@@ -311,6 +356,10 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
     }
     if (job.ending) {
       await endUnfinished(job, job.ending);
+      if (job.bundle) {
+        if (job.movesTo) await removeTree(job.movesTo);
+        job.bundle.isUnpacked = false;
+      }
       await report({ ending: undefined });
       if (job.changing) await removeLeftOver(job.changing);
     }
@@ -322,6 +371,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
 
   const isOn = await startApps(job.changing ?? await placeOfFolder(job.folder));
   if (goesOnLater(signal)) return;
+  if (job.before) await startApps(job.before).then(() => removeOldMcpbVersion(job.before!));
   const isInstalled = isInstalling(job);
   if (!isInstalled && isOn && job.kind === 'install' && !job.isNew) job.needsInstall = undefined;
   const isWorthTelling = job.state === 'failed' || job.needsInstall || (job.keptAs && (await appsOf(job.folder)).length > 0);
@@ -347,6 +397,7 @@ async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Pr
 async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'>, before?: Installation): Promise<Installation> {
   const job: Installation = { id: randomUUID(), state: 'waiting', startedBy: currentAccountPrincipal()?.userId, ...given };
   await jobs.save(job);
+  if (job.bundle && before?.bundle === job.bundle) await moveDir(bundleOf(before.id), bundleOf(job.id));
   if (before) await jobs.remove(before.id);
   return job;
 }
@@ -366,7 +417,7 @@ export async function startInstallation(name: string, kind: AppInstallation['kin
     const repository = before?.repository ?? (source && { url: source.repositoryUrl, branch: source.ref, subfolder: source.subdirectory ?? '' });
     const { needsInstall, isNew, keptAs } = before ?? {};
     await jobs.start(await begin({
-      kind: needsInstall ? before!.kind : kind, folder: app.rootPath!, repository, needsInstall, isNew, keptAs: needsInstall ? keptAs : undefined,
+      kind: needsInstall ? before!.kind : kind, folder: app.rootPath!, repository, bundle: before?.bundle, movesTo: before?.bundle && before.movesTo, needsInstall, isNew, keptAs: needsInstall ? keptAs : undefined,
     }, before));
   });
   return true;
@@ -407,6 +458,27 @@ export async function installFromRepository(link: string): Promise<Awaited<Retur
   });
 }
 
+/** Adds the app in a bundle that was uploaded and reviewed, or brings the one that is here to its version. */
+export const installFromBundle = (uploadId: string, input: Omit<McpbInstallInput, 'file'>): Promise<{ serverName: string; isNew: boolean }> => asking(mcpbRoot(), async () => {
+  const file = uploadPath(uploadId);
+  const onTheirWay = (await jobs.loadAll()).flatMap(({ movesTo }) => movesTo ?? []);
+  const { askedName, existing, installDir, program, config } = await prepareMcpbBundle({ ...input, file }, onTheirWay);
+  const running = existing?.rootPath ? await jobOf(existing.rootPath) : undefined;
+  if (running) await jobs.stop(running.id);
+  const before = running && await jobs.load(running.id);
+  const app = existing ?? await mcpService.updateServerConfig(askedName, { ...config, name: askedName, command: '', args: [] }, { addBeside: true });
+  if (!('transport' in app)) throw new Error(app.error);
+  const folder = (await localApp(app.name))?.rootPath ?? installDir;
+  const isNew = !existing || before?.isNew;
+  const job = await begin({
+    kind: isNew ? 'install' : 'update', isNew, needsInstall: before?.needsInstall,
+    folder, movesTo: folder === installDir ? undefined : installDir, bundle: { app: app.name, program, config },
+  }, before);
+  await moveDir(file, bundleOf(job.id));
+  await jobs.start(job);
+  return { serverName: app.name, isNew: !existing };
+});
+
 /** Stops the work, or puts a message about it away. Files that are not installed stay so. */
 export async function endInstallation(name: string): Promise<void> {
   const app = await localApp(name);
@@ -441,7 +513,8 @@ export async function withInstallations(statuses: AppStatuses): Promise<AppStatu
   for (const { name, place } of await localApps()) {
     const job = all.find(entry => isSamePlace(entry.place, place))?.job;
     if (!job || !shown[name]) continue;
-    const { id, kind, state, step, error, missingFolder, keptAs, needsInstall, isNew } = job;
+    const { id, kind, state, error, missingFolder, keptAs, needsInstall, isNew } = job;
+    const step = job.bundle && job.step === 'download' ? 'install' : job.step;
     shown[name] = { ...shown[name], installation: { id, kind, state, step, error, missingFolder, keptAs, needsInstall, isNew } };
   }
   return shown;

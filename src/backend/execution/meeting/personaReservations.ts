@@ -24,6 +24,7 @@ import {
 import {
   getBehaviorRevision,
   getPersona,
+  isPersonaTurnedOff,
   getRoleVersion,
 } from '@/backend/services/enduringAgents/store';
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
@@ -207,9 +208,8 @@ async function releasePartialReservations(
 }
 
 async function someoneIsTurnedOff({ participants }: MeetingRecord): Promise<boolean> {
-  const states = await Promise.all(participants.filter(isActivePersonaParticipant)
-    .map(async ({ personaId }) => (await getPersona(personaId))?.lifecycleState));
-  return states.some((state) => state === 'disabled' || state === 'sleeping');
+  const turnedOff = await Promise.all(participants.filter(isActivePersonaParticipant).map(({ personaId }) => isPersonaTurnedOff(personaId)));
+  return turnedOff.includes(true);
 }
 
 function compareStableIds(left: string, right: string): number {

@@ -5,8 +5,10 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import type { StorageKey } from '@/shared/types/storage';
 import { runsElsewhere } from '@/shared/a2aModels';
+import { sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { isRecord, propertyOf } from '@/shared/utils/records';
 import { identityDigest } from '@/backend/utils/identityDigest';
+import { isGlobalReference } from '@/backend/services/sharedItems/secrets';
 import { flowService } from '@/backend/services/flow';
 import { isShippedAgentUnedited } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
@@ -14,7 +16,7 @@ import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServer
 import { modelService } from '@/backend/services/model';
 import { loadItem } from '@/utils/storage/backend';
 import { COPYABLE_SETTINGS } from './copyRules';
-import { shapeFlow, shapeModel, shapeServer, shapeSetting } from './copyShape';
+import { shapeFlow, shapeModel, shapeServer, shapeSetting, type WithSecrets } from './copyShape';
 import { FleetError } from './errors';
 import { canonical } from './machineChanges';
 import { serverRelayOf } from './relayHolders';
@@ -105,7 +107,7 @@ export async function readItem(item: FleetCopyItem): Promise<KeptItem | null> {
 }
 
 /** The parts of an item both machines share. Whether an app is switched on is each machine's own choice. */
-export async function sharedPart({ kind, data }: ItemContent, withKeys: boolean): Promise<unknown> {
+export async function sharedPart({ kind, data }: ItemContent, withKeys: WithSecrets): Promise<unknown> {
   switch (kind) {
     case 'model': return (await shapeModel(data as Model, withKeys)).data;
     case 'mcp-server': {
@@ -129,6 +131,13 @@ export function unchangedSince(now: FleetItemFingerprint, then: FleetItemFingerp
   return now.content === then.content && (!now.keys || !then.keys || now.keys === then.keys);
 }
 
+/** An app without the headers whose secret value was typed in here: a copy without keys brings no such header. */
+export async function withoutTypedHeaders(app: MCPServerConfig): Promise<MCPServerConfig> {
+  const closed = propertyOf(await sharedPart({ kind: 'mcp-server', data: app }, false), 'headers');
+  if (!('headers' in app) || !isRecord(closed)) return app;
+  return { ...app, headers: Object.fromEntries(Object.entries(app.headers ?? {}).filter(([name]) => propertyOf(closed[name], 'value') !== '')) };
+}
+
 function losesSecret(open: unknown, closed: unknown, arriving: unknown): boolean {
   if (isRecord(open)) {
     return Object.entries(open).some(([key, value]) => losesSecret(value, propertyOf(closed, key), propertyOf(arriving, key)));
@@ -140,4 +149,45 @@ function losesSecret(open: unknown, closed: unknown, arriving: unknown): boolean
 export async function losesKeys(current: ItemContent, arriving: ItemContent): Promise<boolean> {
   const [open, closed, next] = await Promise.all([sharedPart(current, true), sharedPart(current, false), sharedPart(arriving, true)]);
   return losesSecret(open, closed, next);
+}
+
+/** Keys and passwords of an app that go to its address, not to the program it starts. */
+const goesToAddress = (field: string) => field !== 'env' && field !== 'launch';
+
+/**
+ * What arrived without its keys and passwords, with those of `here` in the places that were left empty, and whether
+ * one of them has no place there: it was taken out, something else stands in it, or it would go to another address.
+ * A field that did not arrive at all stays as it is here.
+ */
+export async function withKeysOf(here: ItemContent, arriving: unknown): Promise<{ data: unknown; losesKeys: boolean }> {
+  const [stored, closed] = await Promise.all([sharedPart(here, 'as-stored'), sharedPart(here, false)]);
+  const sameAddress = here.kind === 'model'
+    ? sameKeyDestination(here.data as Model, arriving as Model)
+    : ['transport', 'serverUrl'].every(field => propertyOf(closed, field) === propertyOf(arriving, field));
+  let loses = false;
+  const keep = (own: unknown, without: unknown, next: unknown, mayStay: boolean): unknown => {
+    if (isRecord(own)) {
+      const kept = isRecord(next) ? structuredClone(next) : undefined;
+      for (const [field, value] of Object.entries(own)) {
+        const at = propertyOf(next, field);
+        const result = keep(value, propertyOf(without, field), at, mayStay);
+        if (kept && result !== at) kept[field] = result;
+      }
+      return kept ?? next;
+    }
+    if (typeof own !== 'string') return next;
+    if (isGlobalReference(own)) return next === '' && mayStay ? own : next;
+    if (own === without) return next;
+    if (mayStay && (next === without || next === '')) return own;
+    loses = true;
+    return next;
+  };
+  const data = { ...arriving as Record<string, unknown> };
+  for (const [field, value] of Object.entries(stored as Record<string, unknown>)) {
+    const mayStay = sameAddress || (here.kind === 'mcp-server' && !goesToAddress(field));
+    if (mayStay && !(field in data)) continue;
+    const result = keep(value, propertyOf(closed, field), data[field], mayStay);
+    if (result !== data[field]) data[field] = result;
+  }
+  return { data, losesKeys: loses };
 }

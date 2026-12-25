@@ -4,11 +4,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { asksForBrowser } from '@/backend/services/agentPermissions';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { APPROVAL_LEVELS, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
-import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
+import { flowMayWaitForPerson, type FlowShape } from '@/utils/shared/flowApproval';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { realFolderOf } from './chatPlace';
@@ -80,12 +81,18 @@ export async function forgetPermissionsOf(chat: string): Promise<void> {
   if ((await read()).permissions.some(isOfChat)) await change((now) => ({ ...now, permissions: now.permissions.filter((given) => !isOfChat(given)) }));
 }
 
+/** What was allowed for an app counts for that app when it is called something else, and not for the next one by the old name. */
+export async function renameAppInPermissions(from: string, to: string): Promise<void> {
+  if (!(await read()).permissions.some(({ app }) => app === from)) return;
+  await change((now) => ({ ...now, permissions: now.permissions.map((given) => given.app === from ? { ...given, app: to } : given) }));
+}
+
 /** How often this computer asks at least, whatever a chat says. */
 export const asksAtLeast = async (): Promise<ApprovalLevel> => (await read()).atLeast;
 
-/** Whether a run of this flow may stop for a person: the flow says so, or this computer asks in every chat. Such a run is saved. */
-export const runMayWaitForPerson = async (...flow: Parameters<typeof flowMayWaitForPerson>): Promise<boolean> =>
-  await asksAtLeast() !== 'never' || flowMayWaitForPerson(...flow);
+/** Whether a run of this flow may stop for a person: the flow says so, or this computer asks in every chat or before the browser. Such a run is saved. */
+export const runMayWaitForPerson = async (flow: FlowShape, loadFlow: (id: string) => Promise<FlowShape>): Promise<boolean> =>
+  await asksAtLeast() !== 'never' || flowMayWaitForPerson(flow, loadFlow, await asksForBrowser());
 
 export async function setAtLeast(atLeast: ApprovalLevel): Promise<void> {
   await change((now) => ({ ...now, atLeast }));

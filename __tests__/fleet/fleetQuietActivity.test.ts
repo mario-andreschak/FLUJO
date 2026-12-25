@@ -7,6 +7,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 
+import { randomUUID } from 'node:crypto';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fleetFetch, fleetJson, machineAnswers, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
@@ -60,6 +61,7 @@ async function protocolRoute(request: Request): Promise<Response> {
   }
 }
 
+const SLOW_PATH = '/v1/models/slow';
 const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const request = requestOf(input as string, init);
   const url = new URL(request.url);
@@ -74,7 +76,8 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   }
   const target = byOrigin.get(url.origin);
   if (!target || offline.has(url.origin)) notFound(url.origin);
-  if (slow.has(url.origin) && url.pathname === RPC_PATH && request.method === 'POST') {
+  const isSlow = slow.has(url.origin) || (slow.has(SLOW_PATH) && url.pathname === RPC_PATH && (await request.clone().text()).includes(SLOW_PATH));
+  if (isSlow && url.pathname === RPC_PATH && request.method === 'POST') {
     return new Response('gateway timeout', { status: 504 });
   }
   if (resetting.has(url.origin) && url.pathname === RPC_PATH && request.method === 'POST') {
@@ -254,6 +257,39 @@ describe('what is not counted as away', () => {
     expect(backLines(since)[0]).toMatchObject({ recoveredFrom: 'slow', text: expect.stringContaining('answers again') });
     await fleetSavesSettled();
     expect((await homeLinkToDesktop())?.slowSince).toBeUndefined();
+  });
+
+  it('a machine that is too slow for one kind of request and quick for the others is said once in an hour, and once more when it stayed quick', async () => {
+    expect(await readDesktop()).toBe('OK');
+    const since = recentFleetEvents(500).length;
+    let minutes = 0;
+    const realNow = performance.now.bind(performance);
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => realNow() + minutes * 60_000);
+    const readSlowly = () => codeOf(() => home.run(() => fleetJson(ids.desktop, `${SLOW_PATH}/${randomUUID()}?after=${randomUUID()}`, { background: true, timeoutMs: 2000 })));
+    slow.add(SLOW_PATH);
+    for (; minutes < 60; minutes += 5) {
+      expect(await readSlowly()).toBe('PEER_TIMEOUT');
+      expect(await readDesktop()).toBe('OK');
+    }
+    expect([slowLines(since), backLines(since)].map(lines => lines.length)).toEqual([1, 0]);
+    expect((await homeLinkToDesktop())?.slowKinds).toHaveLength(1);
+
+    await restartHome();
+    expect(await readDesktop()).toBe('OK');
+    expect(backLines(since)).toHaveLength(0);
+    slow.clear();
+    expect(await readSlowly()).toBe('OK');
+    expect([slowLines(since), backLines(since)].map(lines => lines.length)).toEqual([1, 1]);
+
+    slow.add(SLOW_PATH);
+    expect(await readSlowly()).toBe('PEER_TIMEOUT');
+    minutes += 20;
+    expect(await readDesktop()).toBe('OK');
+    expect(backLines(since)).toHaveLength(1);
+    minutes += 20;
+    expect(await readDesktop()).toBe('OK');
+    expect(backLines(since)).toHaveLength(2);
+    clock.mockRestore();
   });
 
   it('a change whose connection broke after sending is said once, and the machine is not away', async () => {

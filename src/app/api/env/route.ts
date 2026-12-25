@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
+import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import {
   changeGlobalValues, readGlobalValue, readGlobalValues, type ValueChanges,
 } from '@/backend/services/globalValues';
@@ -88,6 +89,13 @@ async function POST_handler(req: NextRequest) {
         error: 'Some of these values were changed in the meantime, so nothing is saved yet.',
         current: outcome.current,
       } satisfies ValuesChangedMeanwhile, { status: 409 });
+    }
+    if (outcome.status === 'apps-start-with-it') {
+      const { apps } = outcome;
+      const { code, status } = new HostAccessRequiredError('local-mcp-server-launch');
+      return NextResponse.json({
+        error: `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, code, apps,
+      }, { status });
     }
     if (outcome.status === 'nothing-to-rename') {
       return NextResponse.json({

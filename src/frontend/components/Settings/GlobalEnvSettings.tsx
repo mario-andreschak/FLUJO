@@ -5,10 +5,12 @@ import {
   Box,
   Alert,
 } from '@mui/material';
-import { useStorage, ValuesChanged, type GlobalEnvChanges } from '@/frontend/contexts/StorageContext';
+import { useStorage, type GlobalEnvChanges } from '@/frontend/contexts/StorageContext';
 import EnvEditor, { type EnvChanges } from '../mcp/MCPEnvManager/EnvEditor';
 import type { SavedValues } from '@/frontend/components/shared/values/valuesInRows';
+import { ValuesChanged } from '@/frontend/services/sharedValues';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isRefusal, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useTimeout } from '@/frontend/hooks/timing';
 import ValuesChangedQuestion, { type ValuesChoice } from './ValuesChangedQuestion';
 
@@ -22,6 +24,7 @@ interface Asked {
 export default function GlobalEnvSettings() {
   const { globalEnvVars, setGlobalEnvVars } = useStorage();
   const { t, formatList } = useI18n();
+  const wordsOf = useRefusalWords();
   const [message, setMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   const [asked, setAsked] = useState<Asked>();
   useTimeout(() => setMessage(null), message?.type === 'success' ? SUCCESS_MESSAGE_MS : null, message);
@@ -63,7 +66,12 @@ export default function GlobalEnvSettings() {
         ? { type: 'info', text: `${t('settings.globalEnv.success')} ${t('mcp.env.renameKept', { names: formatList(keptNames) })}` }
         : { type: 'success', text: t('settings.globalEnv.success') });
     } catch (error) {
-      if (!(error instanceof ValuesChanged)) setMessage({ type: 'error', text: t('settings.globalEnv.failed') });
+      if (!(error instanceof ValuesChanged)) {
+        setMessage({
+          type: 'error',
+          text: isRefusal(error) ? t('settings.save.refused', { reason: wordsOf(error) }) : t('settings.globalEnv.failed'),
+        });
+      }
       // The editor must know the save failed, so it keeps the rows as typed.
       throw error;
     }

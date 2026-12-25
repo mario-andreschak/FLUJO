@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
@@ -544,8 +545,8 @@ export async function readConversationMessagePage(
   };
 }
 
-export function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
-  return loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined);
+export async function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
+  return followAppNames(await loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined));
 }
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
@@ -642,6 +643,6 @@ export function withConversationFile<T, R>(
   return withConversationSnapshot<T, R>(conversationId, saved => {
     const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
     return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
-      async () => consume(await withSavedMessages(conversationId, saved)));
+      async () => consume(await followAppNames(await withSavedMessages(conversationId, saved))));
   });
 }

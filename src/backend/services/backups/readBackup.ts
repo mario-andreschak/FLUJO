@@ -13,10 +13,9 @@ import { anonymizePersonaConversationState } from '@/backend/services/enduringAg
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
 import { withModelCatalogEdit } from '@/backend/services/model/catalogAdmission';
 import { restoreRunResource } from '@/backend/services/runResources';
-import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -192,6 +191,11 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
 
   const restoreStored = async (selection: string, key: StorageKey, data: unknown): Promise<number> => {
     const result = results[selection];
+    const leaveToHostAccess = (names: string[], reason: LeftOutReason) => {
+      result.failed += names.length;
+      hostAccessNeeded ||= names.length > 0;
+      for (const name of names) leftOut.add({ selection, name, reason });
+    };
     if (key === StorageKey.FLOWS) {
       if (!Array.isArray(data)) throw new Error('Invalid flow collection');
       const flows = data.filter((flow): flow is Flow => isRecord(flow));
@@ -218,14 +222,17 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     }
     if (key === StorageKey.MCP_SERVERS) {
       const { keptAsIs } = await restoreServerConfigs(data);
-      result.failed += keptAsIs.length;
-      hostAccessNeeded ||= keptAsIs.length > 0;
-      for (const name of keptAsIs) leftOut.add({ selection, name, reason: 'host-access' });
+      leaveToHostAccess(keptAsIs, 'host-access');
     } else if (key === StorageKey.CHAT_HISTORY) {
       await saveItem(key, await historyBesideAgentMemory(data, newId));
     } else if (key === StorageKey.MODELS) await withModelCatalogEdit(() => saveItem(key, data));
     else if (key === StorageKey.GLOBAL_ENV_VARS) {
-      await inItemTurn(key, async save => save(mergeRestoredVariables(await loadItem(key, {}), data)));
+      const keptAsIs = await inItemTurn(key, async save => {
+        const back = await restoredSharedValues(await loadItem(key, {}), data);
+        await save(back.values);
+        return back.keptAsIs;
+      });
+      leaveToHostAccess(keptAsIs, 'start-value');
     }
     else await saveItem(key, data);
     return 1;

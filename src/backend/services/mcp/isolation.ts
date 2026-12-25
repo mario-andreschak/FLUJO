@@ -175,22 +175,6 @@ export function getManagedMcpIsolation(transport: unknown): ManagedMcpIsolation 
   return undefined;
 }
 
-/** V1 has environment grants, not grants to interpolate the host secret store into tool maps. */
-export function assertIsolatedMcpArguments(value: unknown): void {
-  const seen = new Set<object>();
-  let visited = 0;
-  function visit(item: unknown, depth: number): void {
-    if (++visited > 4096 || depth > 32) throw new McpIsolationError('ISOLATION_POLICY_INVALID');
-    if (typeof item === 'string' && item.includes('${global:')) throw new McpIsolationError('ISOLATION_POLICY_INVALID');
-    if (item && typeof item === 'object') {
-      if (seen.has(item)) throw new McpIsolationError('ISOLATION_POLICY_INVALID');
-      seen.add(item);
-      for (const child of Object.values(item)) visit(child, depth + 1);
-    }
-  }
-  visit(value, 0);
-}
-
 export function attachMcpIsolation(transport: IsolationTransport, config: MCPStdioConfig, managed: ManagedMcpIsolation, onRetire?: () => Promise<void> | void): void {
   transport.__flujoMcpIsolation = managed;
   const start = transport.start.bind(transport);
@@ -285,6 +269,13 @@ async function assertProtectedStreamableDispatch(client: Client, serverName: str
     if (error instanceof McpIsolationError) throw error;
     throw new McpIsolationError('ISOLATION_UNAVAILABLE');
   }
+}
+
+/** Whether a local app still runs with the settings it has now. */
+export async function startedWithSavedSettings(client: Client, serverName: string): Promise<boolean> {
+  const launch = getLocalHostLaunch(client.transport);
+  const saved = launch && await currentServerConfig(serverName);
+  return !launch || !saved || launch.assertCurrent(saved).then(() => true, () => false);
 }
 
 export async function assertMcpIsolationDispatch(client: Client, serverName: string, config?: MCPServerConfig | null): Promise<void> {

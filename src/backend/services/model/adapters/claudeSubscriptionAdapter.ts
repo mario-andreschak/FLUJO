@@ -764,7 +764,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // whoever asked and goes to them through clientToolRelay.
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
-    const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
+    const toolIdentities = liveSessionToolIdentities(toolNameMap, executionExtensionContext ? 'protected' : { conversationId, signal: abortController.signal });
     const sdkTools = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
       .map(t => {
@@ -862,7 +862,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             let failed = false;
             try {
               abortController.signal.throwIfAborted();
-              await beforeToolDispatch?.();
+              await beforeToolDispatch?.(callId);
               abortController.signal.throwIfAborted();
               const split = splitToolResultMedia(await localExec(args ?? {}, { signal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
@@ -933,7 +933,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           // toolTimeout (seconds, -1 = none, the default).
           const effectiveArgs = await applyPresetArguments(args ?? {}, presetArgs, context);
           abortController.signal.throwIfAborted();
-          await beforeToolDispatch?.();
+          await beforeToolDispatch?.(callId);
           abortController.signal.throwIfAborted();
           await authorizePersonaCoreMcp?.(server, callerNodeId);
           // The SDK permission/approval round trip and preset resolution may
@@ -944,7 +944,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
           const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-            server,
+            freshness.tool.server,
             originalTool,
             effectiveArgs,
             timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,

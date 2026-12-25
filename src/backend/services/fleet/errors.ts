@@ -36,6 +36,7 @@ const STATUS: Record<FleetErrorCode, number> = {
   ROUTE_MISMATCH: 502,
   PROGRAM_MISSING: 424,
   APP_PROGRAM_MISSING: 424,
+  KEY_STAYS: 409,
   IMAGE_NOT_PUBLISHED: 424,
   KEY_STORE_LOCKED: 503,
   KEY_SECRET_MISSING: 503,
@@ -46,6 +47,11 @@ export const PASSING_PROBLEMS: ReadonlySet<string> = new Set<FleetErrorCode>([
   'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'MACHINE_BUSY', 'MACHINE_BOOT_FAILED', 'PROVIDER_NO_CAPACITY', 'PROVIDER_UNAVAILABLE',
   'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
 ]);
+
+/** Undefined when nobody can tell from the code. */
+export function endsByItself(code: string): boolean | undefined {
+  return code in STATUS && code !== 'INTERNAL' ? PASSING_PROBLEMS.has(code) : undefined;
+}
 
 export function fleetProblem(
   code: FleetErrorCode,

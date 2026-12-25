@@ -1,5 +1,6 @@
 import type { ToolDefinition } from '../types';
 import type { EmitFn, RawExecutionEvent } from '@/shared/types/execution/events';
+import { withOutput } from '../callOutput';
 import { cancelToolCall } from '../toolCancelRegistry';
 
 /**
@@ -29,7 +30,6 @@ let handBackAfter: HandBackAfter = HAND_BACK_AFTER_MS;
 export function _setHandBackAfterForTests(after: HandBackAfter = HAND_BACK_AFTER_MS): void {
   handBackAfter = after;
 }
-const LATEST_OUTPUT_CHARS = 2_000;
 
 interface RunningCall {
   toolCallId: string;
@@ -75,29 +75,12 @@ export function offersHandBackTools(conversationId: string | undefined): boolean
   return Boolean(conversationId && armed.has(conversationId));
 }
 
-const STATUS_LINE = /^\[[^\n]*\]$/;
-
-/** Adds a progress message; a repeated "[still running …]" line replaces the previous one instead of piling up. */
-function appendOutput(previous: string, message: string): string {
-  const status = message.trim();
-  if (STATUS_LINE.test(status)) {
-    const lines = previous.split('\n');
-    if (STATUS_LINE.test(lines.at(-1) ?? '')) lines.pop();
-    const base = lines.join('\n');
-    return base && !base.endsWith('\n') ? `${base}\n${status}` : `${base}${status}`;
-  }
-  return previous && STATUS_LINE.test(previous.split('\n').at(-1) ?? '') ? `${previous}\n${message}` : previous + message;
-}
-
 /** Records the newest progress of a running call, for the note and for `wait_tool_call`. */
 export function withHandBackProgress(conversationId: string, emit: EmitFn): EmitFn {
   return (event: RawExecutionEvent) => {
     if (event.type === 'tool:progress' && event.message) {
       const call = calls.get(conversationId)?.get(event.toolCallId);
-      if (call) {
-        const combined = appendOutput(call.latestOutput, event.message);
-        call.latestOutput = combined.length > LATEST_OUTPUT_CHARS ? combined.slice(-LATEST_OUTPUT_CHARS) : combined;
-      }
+      if (call) call.latestOutput = withOutput(call.latestOutput, event.message);
     }
     return emit(event);
   };
