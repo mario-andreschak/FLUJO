@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import { chatWithDetails, click, doing, press } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { standInSetup } from '../../chat/standInServer';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -67,6 +68,22 @@ describe('the panel', () => {
     expect(document.getElementById(button().getAttribute('aria-controls')!)).toBe(panel());
     await screen.findByText('Set a goal');
     expect(reads.count('/resources') + reads.count('/model-turns') + reads.count('/debug/state')).toBe(0);
+  });
+
+  it('asks nothing about a chat before the server has it', async () => {
+    const { network, reads, show } = openedChat();
+    const page = await show();
+    await click(button());
+    await screen.findByText('Set a goal');
+    network.offline = true;
+    let chatId = '';
+    await doing(() => { chatId = page.store.startChat({ text: 'Hello', setup: standInSetup }); });
+    await page.change({ chatId });
+    const askedAbout = () => reads.asked.filter(path => path.includes(chatId));
+    expect(panel()!.textContent).toContain('Loading');
+    expect(askedAbout()).toEqual([]);
+    network.offline = false;
+    await waitFor(() => expect(askedAbout()).not.toEqual([]));
   });
 
   it('comes back as it was: open, with its part, its width and what was opened in it', async () => {

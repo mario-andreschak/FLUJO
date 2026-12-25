@@ -25,7 +25,6 @@ export const FIRST_RUN_LIMIT_SECONDS = 15 * 60;
 
 const WAIT = 90_000;
 const button = (page, name, exact = false) => visible(page.getByRole('button', { name, exact }));
-const link = (page, name, exact = false) => visible(page.getByRole('link', { name, exact }));
 
 async function seeText(page, text, timeout = WAIT) {
   await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout });

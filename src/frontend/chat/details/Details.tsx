@@ -6,6 +6,7 @@ import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyOptional } from '@/frontend/lazy';
+import { useChatStore } from '../store/react';
 import { DetailsHead, PANE_ID, tabId } from './DetailsHead';
 import { COVERS_TALK, useDetails, type DetailsItem, type DetailsPart } from './place';
 import { Resizer } from './Resizer';
@@ -88,6 +89,11 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
 }) {
   const { t } = useI18n();
   const { isOpen, part, path, apps, back, close } = useDetails();
+  /** The server knows a chat from its first message on. */
+  const isOnItsWay = useChatStore(({ chats }) => {
+    const chat = chats.get(chatId);
+    return chat !== undefined && !chat.pages.length && chat.outbox.length > 0;
+  });
   const panel = useRef<HTMLElement>(null);
   const rememberFocus = useFocus(panel, coversTalk);
   const item = path.at(-1);
@@ -132,7 +138,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
           className={styles.pane}
           onFocus={event => rememberFocus(event.target)}
         >
-          <Part chatId={chatId} talk={talk} />
+          {isOnItsWay ? <Loading /> : <Part chatId={chatId} talk={talk} />}
         </div>
       )}
       {keepsApps && apps.length > 0 && (
