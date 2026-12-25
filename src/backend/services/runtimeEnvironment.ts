@@ -39,7 +39,7 @@ function dotenvValue(value: string): string {
   return JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
 }
 
-function parseManagedBlock(contents: string): Record<string, string> {
+function parseManagedBlock(contents: string, names = RUNTIME_ENVIRONMENT_NAMES): Record<string, string> {
   const start = contents.indexOf(MANAGED_START);
   const end = contents.indexOf(MANAGED_END, start + MANAGED_START.length);
   if (start < 0 || end < 0) return {};
@@ -47,7 +47,7 @@ function parseManagedBlock(contents: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of block.split(/\r?\n/)) {
     const match = line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/);
-    if (!match || !RUNTIME_ENVIRONMENT_NAMES.has(match[1])) continue;
+    if (!match || !names.has(match[1])) continue;
     const raw = match[2].trim();
     try {
       values[match[1]] = raw.startsWith('"') ? JSON.parse(raw) : raw;
@@ -58,13 +58,13 @@ function parseManagedBlock(contents: string): Record<string, string> {
   return values;
 }
 
-export async function readRuntimeEnvironmentFile(): Promise<{
+export async function readRuntimeEnvironmentFile(names?: ReadonlySet<string>): Promise<{
   path: string;
   configured: Record<string, string>;
 }> {
   const file = runtimeEnvironmentFile();
   try {
-    return { path: file, configured: parseManagedBlock(await fs.readFile(file, 'utf8')) };
+    return { path: file, configured: parseManagedBlock(await fs.readFile(file, 'utf8'), names) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { path: file, configured: {} };
     throw error;
@@ -128,6 +128,19 @@ export function saveRuntimeValue(name: string, value: string): Promise<SaveAddre
   });
   earlierSave = save.catch(() => undefined);
   return save;
+}
+
+/** A value that has its own place in the app by now leaves the file once that place has kept it. */
+export function moveOutOfRuntimeEnvironment(name: string, keep: (value: string) => Promise<void>): Promise<void> {
+  const move = earlierSave.then(async () => {
+    const value = (await readRuntimeEnvironmentFile(new Set([name]))).configured[name]?.trim();
+    if (!value) return;
+    await keep(value);
+    await writeRuntimeEnvironmentFile((await readRuntimeEnvironmentFile()).configured);
+    if (process.env[name]?.trim() === value) delete process.env[name];
+  });
+  earlierSave = move.catch(() => undefined);
+  return move;
 }
 
 function isHttpAddress(value: string): boolean {
