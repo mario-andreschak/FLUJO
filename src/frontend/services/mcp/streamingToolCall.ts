@@ -12,6 +12,7 @@ export interface StreamingToolResult {
   error?: string;
   statusCode?: number;
   errorType?: string;
+  errorCode?: string;
   httpStatus?: number;
 }
 

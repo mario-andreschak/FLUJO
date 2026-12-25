@@ -65,7 +65,7 @@ import {
 } from './shippedServers';
 import { bundledServerAddress } from './bundledServerAddress';
 import { ensureShippedWorkspacePackages } from './shippedWorkspacePackages';
-import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { assertMayStartApp } from './appUse';
 import { registerRootsHandler } from "./roots";
 import {
   samplingEnabled,
@@ -1142,10 +1142,10 @@ export function attachShippedWorkspaceReadiness(
  * owner when FLUJO starts it by itself. Checked last, right before the spawn,
  * so the other launch wrappers clean up exactly as after any failed start.
  */
-export function attachHostAccessCheck(transport: { start: () => Promise<void> }): void {
+export function attachHostAccessCheck(transport: { start: () => Promise<void> }, config: MCPServerConfig): void {
   const start = transport.start.bind(transport);
   transport.start = async () => {
-    await assertHostAccess('local-mcp-server');
+    await assertMayStartApp(config);
     await start();
   };
 }
@@ -1197,7 +1197,7 @@ export async function createStdioTransport(
 
     transport = new StdioClientTransport(transportoptions);
     attachWholeServerEnd(transport);
-    if (!isolation) attachHostAccessCheck(transport);
+    if (!isolation) attachHostAccessCheck(transport, config);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {

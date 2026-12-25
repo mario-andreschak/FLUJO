@@ -309,6 +309,8 @@ export const AUDIT_ACTIONS = [
   'workspace-owner-changed',
   /** Something was copied from one workspace into another (#575). Never with the secret values. */
   'item-copied',
+  /** An app that reaches the whole computer was opened for everybody in a workspace, or that was taken back. */
+  'app-opened', 'app-closed',
 ] as const;
 export type AuditAction = typeof AUDIT_ACTIONS[number];
 

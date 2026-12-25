@@ -9,6 +9,7 @@ import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import type { StreamingToolResult } from '@/frontend/services/mcp/streamingToolCall';
+import { mcpRefusalText } from '@/frontend/utils/mcpRefusalText';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import PlainText from './PlainText';
@@ -47,8 +48,10 @@ export default function ToolResult({ serverName, tool, answer }: { serverName: s
   const { settings } = useStorage();
   const [showsRaw, setShowsRaw] = useState(false);
   const { success, data, error } = answer;
+  const refusal = mcpRefusalText(answer, t);
   const raw = JSON.stringify(data ?? error ?? null, null, 2);
   const view = extractUiResourceUri(tool._meta);
+  if (refusal) return <Alert severity="info">{refusal}</Alert>;
   if (!success) {
     return (
       <Alert severity="error">

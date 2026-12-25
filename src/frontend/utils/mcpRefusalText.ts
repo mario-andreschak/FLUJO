@@ -1,8 +1,10 @@
 import type { TranslationKey, Translator } from '@/frontend/i18n';
 import { GLOBAL_VARIABLE_NOT_SENT } from '@/shared/types/mcp';
+import { APP_NEEDS_RIGHT } from '@/shared/types/mcp/appUse';
 
 const REFUSALS = new Map<string, TranslationKey>([
   [GLOBAL_VARIABLE_NOT_SENT, 'mcp.refused.globalVariable'],
+  [APP_NEEDS_RIGHT, 'mcp.refused.needsRight'],
   ['ISOLATION_UNAVAILABLE', 'mcp.refused.isolationUnavailable'],
   ['ISOLATION_POLICY_INVALID', 'mcp.refused.reviewSettings'],
   ['HOST_POLICY_INVALID', 'mcp.refused.reviewSettings'],

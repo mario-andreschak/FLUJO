@@ -11,10 +11,12 @@ import AppStateText from './AppStateText';
 import { useWhyBroken } from './useWhyBroken';
 
 /** One app: its name, how many tools it has, who uses it, and whether it works. */
-export default function AppRow({ app, line, state, href, isOpen, isChosen, onSelect, onInstall }: {
+export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, isChosen, onSelect, onInstall }: {
   app: AppConfig;
   line: string;
   state?: AppState;
+  /** An admin opened it for everybody here, though it reaches the whole computer. */
+  isOpenToAll?: boolean;
   /** Where the row leads in a new tab. */
   href: string;
   isOpen: boolean;
@@ -47,6 +49,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
         secondary={(
           <>
             {line}
+            {isOpenToAll && <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t('apps.people.isOpen')}</Typography>}
             {reason && <CutText component="span" variant="body2" color="textSecondary" lines={2}>{reason}</CutText>}
           </>
         )}

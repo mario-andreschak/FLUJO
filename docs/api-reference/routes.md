@@ -160,6 +160,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/servers/{name}/events` | GET | [source](../../src/app/api/mcp/servers/[name]/events/route.ts) |
 | `/api/mcp/servers/{name}/host-consent` | DELETE, GET, POST | [source](../../src/app/api/mcp/servers/[name]/host-consent/route.ts) |
 | `/api/mcp/servers/{name}/installation` | DELETE, GET, POST | [source](../../src/app/api/mcp/servers/[name]/installation/route.ts) |
+| `/api/mcp/servers/{name}/people` | PUT | [source](../../src/app/api/mcp/servers/[name]/people/route.ts) |
 | `/api/mcp/servers/{name}/prompts` | GET | [source](../../src/app/api/mcp/servers/[name]/prompts/route.ts) |
 | `/api/mcp/servers/{name}/prompts/get` | POST | [source](../../src/app/api/mcp/servers/[name]/prompts/get/route.ts) |
 | `/api/mcp/servers/{name}/resources` | GET | [source](../../src/app/api/mcp/servers/[name]/resources/route.ts) |

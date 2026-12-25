@@ -101,6 +101,15 @@ export const mcpMessageRows = {
     "Este app protegido não recebe as variáveis globais do FLUJO. Escreva o próprio valor em vez de ${global:…}.",
     "此受保护的应用不会收到 FLUJO 的全局变量。请直接写出值，而不要使用 ${global:…}。",
   ],
+  "mcp.refused.needsRight": [
+    "This app reaches every file on the computer it runs on. Only people who may use that computer can use it. An admin can open it for everybody here.",
+    "Esta app llega a todos los archivos del equipo en el que funciona. Solo pueden usarla las personas que pueden usar ese equipo. Un administrador puede abrirla para todos aquí.",
+    "Diese App erreicht jede Datei auf dem Rechner, auf dem sie läuft. Nur wer diesen Rechner benutzen darf, kann sie benutzen. Ein Admin kann sie hier für alle freigeben.",
+    "Cette app accède à tous les fichiers de l’ordinateur sur lequel elle fonctionne. Seules les personnes autorisées à utiliser cet ordinateur peuvent l’utiliser. Un administrateur peut l’ouvrir à tout le monde ici.",
+    "Questa app raggiunge tutti i file del computer su cui funziona. Può usarla solo chi può usare quel computer. Un amministratore può aprirla a tutti qui.",
+    "Este app alcança todos os arquivos do computador em que funciona. Só quem pode usar esse computador pode usá-lo. Um administrador pode abri-lo para todos aqui.",
+    "此应用可以访问它所运行的计算机上的所有文件。只有可以使用那台计算机的人才能使用它。管理员可以在这里向所有人开放它。",
+  ],
   "mcp.refused.isolationUnavailable": [
     "The protection for this app is not available right now. Check that Docker is running and has the app’s image, then try again.",
     "La protección de esta app no está disponible ahora. Comprueba que Docker esté en marcha y tenga la imagen de la app, y vuelve a intentarlo.",

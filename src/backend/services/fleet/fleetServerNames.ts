@@ -3,7 +3,7 @@ import type { FleetLinkRecord } from '@/shared/types/fleet';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { fleetModelName } from '@/shared/fleetModels';
 import { linkName } from './links';
-import { serverRelayOf } from './relayHolders';
+import { serverRelayOf } from './relayPaths';
 
 type NamedServer = Pick<MCPServerConfig, 'name' | 'givenName' | 'fleet'> & { serverUrl?: unknown };
 type NamedLink = Pick<FleetLinkRecord, 'machineId' | 'localName' | 'card'>;

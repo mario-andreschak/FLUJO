@@ -14,6 +14,7 @@ import AppAbilities from './AppAbilities';
 import { nameOfApp, type AppConfig, type AppState } from './appFacts';
 import AppForOthers from './AppForOthers';
 import AppInstallation from './AppInstallation';
+import AppPeople from './AppPeople';
 import AppPermissions from './AppPermissions';
 import AppPresets from './AppPresets';
 import AppSettings from './AppSettings';
@@ -49,6 +50,8 @@ export interface AppDetailsProps {
   /** FLUJO updates or installs the app. */
   onInstall: (kind: Installation['kind']) => void;
   onEndInstallation: () => void;
+  /** An admin opens an app that reaches the whole computer for everybody here, or takes that back. */
+  onOpenToAll: (isOpen: boolean) => void;
   onLook: () => void;
   onComputer: () => void;
   /** An older version was brought back. */
@@ -90,6 +93,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
           <Switch data-tour="app-switch" checked={!app.disabled} onChange={event => act.onSwitch(event.target.checked)} slotProps={{ input: { id } }} />
         )}
       </SettingRow>
+      {status?.people && <AppPeople app={app} people={status.people} onOpen={act.onOpenToAll} />}
       <AppSignIn
         app={app}
         state={state}

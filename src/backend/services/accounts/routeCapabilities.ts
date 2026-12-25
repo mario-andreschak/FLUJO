@@ -176,6 +176,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]/events': 'workspace',
   '/api/mcp/servers/[name]/host-consent': 'host', // lets an MCP server run on the server outside a container
   '/api/mcp/servers/[name]/installation': 'workspace',
+  '/api/mcp/servers/[name]/people': 'workspace', // only an admin may answer here
   '/api/mcp/servers/[name]/prompts': 'workspace',
   '/api/mcp/servers/[name]/prompts/get': 'workspace',
   '/api/mcp/servers/[name]/resources': 'workspace',

@@ -70,7 +70,6 @@ import {
   pinServer,
   staysWhileInUse,
   unpinServer,
-  type AcquireResult,
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
@@ -135,7 +134,8 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
-import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay, type ToolCallFolders } from "./roots";
+import { leaseForPerson, type AppLease, type AppUseRequest } from "./appUse";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -1407,12 +1407,15 @@ export class MCPService {
    * Consumers should prefer this over `connectServer` + `getClient`: while the
    * lease is held the idle sweep and LRU eviction cannot close the server, and
    * `lease.isStale()` reports a config-generation replacement so a caller can
-   * never keep using a client that is being torn down.
+   * never keep using a client that is being torn down. Every use also asks
+   * whether the person it is for may use the app (appUse.ts).
    */
-  acquireServerLease(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<AcquireResult> {
-    return acquireLease(this, serverName, executionExtensionContext
+  async acquireServerLease(
+    serverName: string, executionExtensionContext?: ExecutionExtensionContext, use: AppUseRequest = {},
+  ): Promise<AppLease> {
+    return leaseForPerson(await this.getServerConfig(serverName).catch(() => null), use, () => acquireLease(this, serverName, executionExtensionContext
       ? (name) => this.connectServer(name, executionExtensionContext)
-      : undefined);
+      : undefined));
   }
 
   /** Pin a server against idle/LRU closure (subscriptions, MCP App sessions, tasks). */
@@ -1662,7 +1665,7 @@ export class MCPService {
     // only). Resolved up front because it reads — and on a chat's first call
     // writes — workspace metadata, which must not sit between the dispatch
     // checks and the dispatch.
-    const folders = protectedDispatch || !trustedContext?.conversationId
+    const chatFolders = protectedDispatch || !trustedContext?.conversationId
       ? {}
       : await foldersForToolCall(
           await this.getServerConfig(serverName).catch(() => null),
@@ -1712,7 +1715,11 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
+    const acquired = await withHarnessOutsideWork(() => this.acquireServerLease(
+      serverName, executionExtensionContext, { tool: toolName, chatFolders: async () => chatFolders },
+    ));
+    if (acquired.refusal) return { ...acquired.refusal, toolName };
+    const folders = acquired.ownFiles ? { ...chatFolders, roots: acquired.ownFiles } : chatFolders;
     const lease = acquired.lease;
     if (lease) {
       client = lease.client;
@@ -1971,8 +1978,9 @@ export class MCPService {
    */
   private async listWithReconnect<T extends { error?: string }>(
     serverName: string,
-    lister: (client: Client | undefined, serverName: string) => Promise<T>,
+    lister: (client: Client | undefined, serverName: string, folders: ToolCallFolders) => Promise<T>,
     emptyResult: T,
+    chatFolders: () => Promise<ToolCallFolders> = async () => ({}),
   ): Promise<T> {
     // Point-of-use guard on top of the connect-time hard gate (issue #54).
     if (await this.isServerDisabled(serverName)) {
@@ -1982,11 +1990,12 @@ export class MCPService {
     }
 
     const listLeased = async (): Promise<{ client?: Client; result: T }> => {
-      const acquired = await this.acquireServerLease(serverName);
+      const folders = await chatFolders();
+      const acquired = await this.acquireServerLease(serverName, undefined, { chatFolders: async () => folders });
       if (!acquired.lease) return { result: { ...emptyResult, error: acquired.error || 'Server not connected' } };
       const lease = acquired.lease;
       try {
-        const result = await lister(lease.client, serverName);
+        const result = await lister(lease.client, serverName, acquired.ownFiles ? { ...folders, roots: acquired.ownFiles } : folders);
         if (lease.isStale() || this.getClient(serverName) !== lease.client) {
           return { client: lease.client, result: { ...emptyResult, error: 'MCP connection changed during discovery. Try again.' } };
         }
@@ -2025,6 +2034,10 @@ export class MCPService {
     return result;
   }
 
+  private async foldersOfChat(serverName: string, conversationId: string | undefined): Promise<ToolCallFolders> {
+    return conversationId ? foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId) : {};
+  }
+
   /**
    * List the resources a server publishes (#15). Reconnect-and-retry like listServerTools.
    * Pass the chat the list is for: FLUJO's own file server offers a project chat its own project's files.
@@ -2036,11 +2049,8 @@ export class MCPService {
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
-    const folders = conversationId
-      ? await foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId)
-      : {};
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
-      resourceListFor(client, name, cursor, folders), { resources: [] });
+    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name, folders) =>
+      resourceListFor(client, name, cursor, folders), { resources: [] }, () => this.foldersOfChat(serverName, conversationId));
   }
 
   /**
@@ -2061,19 +2071,24 @@ export class MCPService {
   }
 
   /**
-   * Read a resource's contents from a server (#15).
+   * Read a resource's contents from a server (#15). Pass the chat it is for:
+   * somebody who has only the workspace's files also has those of its project.
    */
   async readResource(
     serverName: string,
     uri: string,
     source: ToolCallSource = 'host',
+    conversationId?: string,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source), `${serverName}::${uri}`);
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source, conversationId), `${serverName}::${uri}`);
   }
 
-  private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+  private async readResourceUncached(
+    serverName: string, uri: string, source: ToolCallSource, conversationId: string | undefined,
+  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    const acquired = await this.acquireServerLease(serverName);
+    const acquired = await this.acquireServerLease(serverName, undefined, { file: uri, chatFolders: () => this.foldersOfChat(serverName, conversationId) });
+    if (acquired.refusal) return { ...acquired.refusal, data: undefined };
     if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected', errorCode: acquired.errorCode };
     try {
       const result = await readResourceFn(acquired.lease.client, serverName, uri, source);

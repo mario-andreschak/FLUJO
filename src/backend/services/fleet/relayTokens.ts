@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { FleetError } from './errors';
 import { isFleetLoopbackRequest } from './internalAuth';
 import { readFleetState, updateFleetState } from './stateFile';
@@ -25,6 +26,8 @@ export interface RelayTokenHolder {
   workspace: string;
   kind: 'model' | 'tool-server';
   id: string;
+  /** Whether that tool server reaches every file of its machine, as the machine said when "use here" was pressed. */
+  wholeComputer?: boolean;
 }
 
 /** A token saved before tokens belonged to one model or tool server has no holder and no longer works. */
@@ -78,6 +81,13 @@ export async function withNewRelayToken<T>(machineId: string, holder: RelayToken
 /** Retires the token of `holder`, whose model or tool server is gone or points elsewhere now. */
 export async function retireRelayToken(machineId: string, holder: RelayTokenHolder): Promise<void> {
   await changeTokens(tokens => tokens.filter(entry => !heldBy(entry, machineId, holder)));
+}
+
+/** Whether a tool server used here from another machine reaches every file there; nothing when that machine never said. */
+export async function relayedServerReachesAll(machineId: string, server: string): Promise<boolean | undefined> {
+  const { tokens } = await readFleetState<RelayState>(STATE, EMPTY);
+  const holder: RelayTokenHolder = { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server };
+  return tokens.findLast(entry => heldBy(entry, machineId, holder))?.holder?.wholeComputer;
 }
 
 function bearerOf(request: Request): string {

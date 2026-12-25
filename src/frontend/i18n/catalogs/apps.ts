@@ -190,6 +190,32 @@ export const appsMessageRows = {
   ],
   'apps.skill.failed': ['The chat did not get this skill.', 'El chat no recibió esta habilidad.', 'Der Chat hat diese Fähigkeit nicht bekommen.', 'La discussion n’a pas reçu cette compétence.', 'La chat non ha ricevuto questa competenza.', 'O chat não recebeu esta habilidade.', '聊天未获得此技能。'],
 
+  'apps.people.team': ['Everybody in the team can use this app.', 'Todo el equipo puede usar esta app.', 'Alle im Team können diese App benutzen.', 'Toute l’équipe peut utiliser cette application.', 'Tutto il team può usare questa app.', 'Toda a equipe pode usar este app.', '团队中的每个人都可以使用此应用。'],
+  'apps.people.ownFiles': [
+    'You can use it for the files of this workspace and of a chat’s project. For all other files, an admin has to open it for everybody here.',
+    'Puedes usarla con los archivos de este espacio de trabajo y del proyecto de un chat. Para los demás archivos, un administrador tiene que abrirla para todos aquí.',
+    'Du kannst sie für die Dateien dieses Arbeitsbereichs und des Projekts eines Chats benutzen. Für alle anderen Dateien muss ein Admin sie hier für alle freigeben.',
+    'Vous pouvez l’utiliser pour les fichiers de cet espace de travail et du projet d’une discussion. Pour tous les autres fichiers, un administrateur doit l’ouvrir à tout le monde ici.',
+    'Puoi usarla per i file di questo spazio di lavoro e del progetto di una chat. Per tutti gli altri file, un amministratore deve aprirla a tutti qui.',
+    'Você pode usá-lo para os arquivos deste espaço de trabalho e do projeto de um chat. Para todos os outros arquivos, um administrador precisa abri-lo para todos aqui.',
+    '你可以用它处理此工作区和聊天所属项目的文件。对于其他所有文件，需要管理员在这里向所有人开放它。',
+  ],
+  'apps.people.isOpen': ['Everybody here can use it', 'Todos aquí pueden usarla', 'Alle hier können sie benutzen', 'Tout le monde ici peut l’utiliser', 'Tutti qui possono usarla', 'Todos aqui podem usá-lo', '这里的每个人都可以使用'],
+  'apps.people.open': ['Let everybody here use it', 'Permitir que todos aquí la usen', 'Alle hier dürfen sie benutzen', 'Laisser tout le monde ici l’utiliser', 'Consenti a tutti qui di usarla', 'Permitir que todos aqui o usem', '允许这里的每个人使用'],
+  'apps.people.openMeans': [
+    'They can then read all files on this computer, also those of other people.', 'Entonces podrán leer todos los archivos de este equipo, también los de otras personas.', 'Sie können dann alle Dateien auf diesem Rechner lesen, auch die von anderen Personen.',
+    'Ils pourront alors lire tous les fichiers de cet ordinateur, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file di questo computer, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos deste computador, também os de outras pessoas.', '之后他们可以读取这台计算机上的所有文件，包括其他人的文件。',
+  ],
+  'apps.people.openElsewhereMeans': [
+    'They can then read all files on the computer it runs on, also those of other people.', 'Entonces podrán leer todos los archivos del equipo en el que funciona, también los de otras personas.', 'Sie können dann alle Dateien auf dem Rechner lesen, auf dem sie läuft, auch die von anderen Personen.',
+    'Ils pourront alors lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.', '之后他们可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
+  ],
+  'apps.people.asked': [
+    '{person} wanted to use “{app}” here. It reaches every file on the computer, so an admin decides that.', '{person} quiso usar «{app}» aquí. Llega a todos los archivos del equipo, así que lo decide un administrador.', '{person} wollte hier „{app}“ benutzen. Sie erreicht jede Datei auf dem Rechner, darum entscheidet das ein Admin.',
+    '{person} a voulu utiliser « {app} » ici. Elle accède à tous les fichiers de l’ordinateur : c’est donc à un administrateur de décider.', '{person} voleva usare «{app}» qui. Raggiunge tutti i file del computer, quindi lo decide un amministratore.', '{person} quis usar “{app}” aqui. Ele alcança todos os arquivos do computador, por isso um administrador decide.', '{person} 想在这里使用“{app}”。它可以访问计算机上的所有文件，因此由管理员决定。',
+  ],
+  'apps.people.notNow': ['Not now', 'Ahora no', 'Jetzt nicht', 'Pas maintenant', 'Non ora', 'Agora não', '暂不'],
+
   'apps.settings': ['Settings and keys', 'Ajustes y claves', 'Einstellungen und Schlüssel', 'Réglages et clés', 'Impostazioni e chiavi', 'Configurações e chaves', '设置和密钥'],
   'apps.name': ['Name', 'Nombre', 'Name', 'Nom', 'Nome', 'Nome', '名称'],
   'apps.name.missing': ['Give the app a name.', 'Ponle un nombre a la app.', 'Gib der App einen Namen.', 'Donnez un nom à l’application.', 'Dai un nome all’app.', 'Dê um nome ao app.', '请为应用命名。'],

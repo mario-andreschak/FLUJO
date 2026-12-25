@@ -1,4 +1,5 @@
 import type { AppInstallation } from './appInstallation';
+import type { AppForPeople } from './appUse';
 import type { MCPStdioOAuthStatus } from './mcp';
 
 /** How one app is doing, as `GET /api/mcp/status` reports it. */
@@ -17,6 +18,8 @@ export interface AppStatus {
   resourceListVersion?: number;
   /** Its files are updated or installed, or that is not finished. */
   installation?: AppInstallation;
+  /** Set while several people use this FLUJO and the app is one they are told something about. */
+  people?: AppForPeople;
 }
 
 export type AppStatuses = Record<string, AppStatus>;

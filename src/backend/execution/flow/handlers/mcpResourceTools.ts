@@ -493,7 +493,7 @@ export async function executeNativeReadResource(
         };
       }
     } else {
-      readResult = await mcpService.readResource(owningServer, uri) as typeof readResult;
+      readResult = await mcpService.readResource(owningServer, uri, 'host', ctx.conversationId) as typeof readResult;
     }
     // Resource reads can block on a remote server.  Reject a late response
     // before it is captured, emitted, or returned into a stale transcript.

@@ -5,8 +5,12 @@ import { loadServerConfigs } from './config';
 import { stdioConfigKey } from './connection';
 import { stdioLaunchForm } from './launchForm';
 import { receivedEnvironment } from './serverConfigSave';
+import { shippedDescriptorForConfig } from './shippedServers';
 
-const launchKey = async (config: MCPStdioConfig) => stdioConfigKey({ ...config, env: await receivedEnvironment(config.env) });
+/** What starts, and which app FLUJO takes it for: that decides who may use it (appUse.ts). */
+const launchKey = async (config: MCPStdioConfig) => JSON.stringify([
+  stdioConfigKey({ ...config, env: await receivedEnvironment(config.env) }), shippedDescriptorForConfig(config)?.packageId,
+]);
 
 /**
  * What a local app starts is a choice for people who may start programs on the

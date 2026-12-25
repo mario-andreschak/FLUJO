@@ -10,6 +10,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import { fleetJson } from './client';
 import { FleetError, problemFrom } from './errors';
+import { programReachesAll } from '@/backend/services/mcp/appUse';
 import { isBuiltInFlujoServer } from './fleetCaller';
 import { listLinks } from './links';
 import { describeManaged } from './machines';
@@ -62,7 +63,7 @@ export async function localOffers(forScopes?: readonly FleetScope[]): Promise<Fl
     })),
     tools: (Array.isArray(servers) ? servers : [])
       .filter(server => !forScopes || forScopes.includes('impersonate') || !isBuiltInFlujoServer(server))
-      .map(server => ({ name: server.name, enabled: !server.disabled })),
+      .map(server => ({ name: server.name, enabled: !server.disabled, wholeComputer: programReachesAll(server) })),
   };
 }
 
