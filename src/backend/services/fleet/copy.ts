@@ -61,7 +61,7 @@ export function validateCopyRequest(value: unknown): FleetCopyRequest {
   const run = body.agent && typeof body.agent.run === 'string' ? { run: body.agent.run } : {};
   return {
     items, withSecrets: body.withSecrets === true,
-    ...(body.withMemories === false ? { withMemories: false } : {}), ...(body.agent ? { agent: run } : {}),
+    ...(body.withMemories === false ? { withMemories: false } : {}), ...(body.replace === true ? { replace: true } : {}), ...(body.agent ? { agent: run } : {}),
   };
 }
 
@@ -113,7 +113,7 @@ export async function gatherCopy(request: FleetCopyRequest): Promise<Gathered> {
     seen.add(keyOf(item));
     try {
       const parts = [await gatherOne(item, request, catalog, need)].flat();
-      items.push(...parts.map(part => ({ ...part, ...(neededBy ? { neededBy } : {}) })));
+      items.push(...parts.map(part => ({ ...part, ...(neededBy ? { neededBy } : {}), ...(request.replace && !neededBy ? { replace: true as const } : {}) })));
     } catch (error) {
       failures.push(failed(item, problemFrom(error), neededBy));
     }

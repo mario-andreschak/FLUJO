@@ -1034,7 +1034,10 @@ repeated in one direction, not a merge:
 - The receiver writes down what it stored for each sending workspace, before
   and after storing it, and the sender forgets its own fingerprint until the
   answer is here. So an answer that gets lost, or a FLUJO that stops in the
-  middle, is not mistaken for a change the person made there.
+  middle, is not mistaken for a change the person made there. A sender that
+  never got that answer still names the state from before; the receiver then
+  goes by its own record alone, so what the person took back there meanwhile
+  stays taken back, also when it had come with "Replace there".
 - What was replaced is listed there under "Changed by other machines", where
   "Undo" brings the old one back, settings included.
 - Deleting something here deletes nothing there.
@@ -1043,8 +1046,11 @@ repeated in one direction, not a merge:
 - Keys and passwords go along only after the person said yes for this machine;
   once no AI models, apps or agents are kept in step any more, the next time
   asks again. A key that is empty there is filled in. One the person entered
-  there stays, and the item is listed as different, until "Replace there".
-  Removing a key here removes it there only when it came from here.
+  there stays: what is sent without keys is stored with the key that is there.
+  Where that key has no place any more (a shared value such as
+  `${global:NAME}` stands there now, the field is gone, or the address the key
+  goes to is another one), the item is listed as different until "Replace
+  there". Removing a key here removes it there only when it came from here.
   Logins are not part of it: the Codex login already follows by itself once it
   was copied, and Antigravity sign-ins are never copied.
 - An AI model or app that an agent needs, of a kind that is not kept in step,

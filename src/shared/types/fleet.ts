@@ -87,6 +87,7 @@ export type FleetErrorCode =
   | 'ROUTE_MISMATCH'
   | 'PROGRAM_MISSING'
   | 'APP_PROGRAM_MISSING'
+  | 'KEY_STAYS'
   | 'IMAGE_NOT_PUBLISHED'
   | 'KEY_STORE_LOCKED'
   | 'KEY_SECRET_MISSING';
@@ -717,6 +718,8 @@ export interface FleetCopyRequest {
   withSecrets: boolean;
   /** `false` leaves out what copied Personas remember. */
   withMemories?: boolean;
+  /** The person chose "Replace there": also over keys and passwords that were typed in there. */
+  replace?: true;
   /** Set when an agent asks: each `id` may then be a name, and keys leave only after the person's yes in the chat. */
   agent?: FleetAgentCall;
 }
@@ -796,6 +799,8 @@ export interface FleetTransferItem {
   neededBy?: FleetCopyItem;
   notice?: string;
   leftOut?: string[];
+  /** The person chose "Replace there". A text tells this choice from an earlier one, so a repeated send is no new choice. */
+  replace?: true | string;
 }
 
 export interface FleetReceiveRequest {
@@ -832,8 +837,6 @@ export interface FleetInStepItem extends FleetTransferItem {
   mine?: FleetItemFingerprint;
   /** The receiver's item after the last time it was sent. Absent when it never was. */
   theirs?: FleetItemFingerprint;
-  /** The person chose "Replace there". */
-  replace?: boolean;
   /** An agent needs it, but its kind is not kept in step: it is only added when it is missing. */
   onlyIfMissing?: boolean;
 }
