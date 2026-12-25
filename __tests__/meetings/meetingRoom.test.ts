@@ -457,10 +457,10 @@ describe('what the person changes and writes while a round goes on', () => {
   });
 
   it('keeps somebody who was taken out and put back', async () => {
-    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ name, said }) => name === 'Ada' && !said, 2);
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ said }) => !said, 2);
     await changePlan(chat, ({ participants }) => ({ participants: participants.filter(({ id }) => id !== 'ben') }));
     await changePlan(chat, () => ({ participants: plan(['Ada', 'Ben']).participants }));
-    letAnswer.get('Ada')!();
+    for (const answers of letAnswer.values()) answers();
     await isOver(chat);
     expect(await seatOf(chat, 'ben')).toMatchObject({ status: 'idle' });
     expect(names()).toEqual(['Ada', 'Ben', 'Ada', 'Ben']);

@@ -2,6 +2,7 @@
 /** What a person does with a meeting on the page, all the way to a FLUJO with its real routes, runs and files. Only the AI is played. */
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { MeetingPlan } from '@/shared/types/meeting';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -14,10 +15,9 @@ let leavePage: () => void;
 let chat: string;
 let meetings = 0;
 
-const setup: ChatSetup = {
-  answerer: { kind: 'meeting', id: 'meeting', name: '' }, apps: [], level: 'never',
-  meeting: { participants: ['Ada', 'Ben'].map((name) => ({ id: name.toLowerCase(), name, flowId: 'agent' })), policy: { maxRounds: 1 } },
-};
+const meetingOf = (names: string[], maxRounds = 1): MeetingPlan => (
+  { participants: names.map((name) => ({ id: name.toLowerCase(), name, flowId: 'agent' })), policy: { maxRounds } });
+const setup: ChatSetup = { answerer: { kind: 'meeting', id: 'meeting', name: '' }, apps: [], level: 'never', meeting: meetingOf(['Ada', 'Ben']) };
 const talk = async () => (await flujo.api().openChat(chat, {})).messages;
 const said = async () => (await talk()).flatMap(({ agentMessage, content }) => (agentMessage ? [`${agentMessage.senderName}: ${String(content)}`] : []));
 const isSaid = (line: string) => waitUntil(async () => (await said()).includes(line), { waitingFor: line });
@@ -60,6 +60,16 @@ it('stops a meeting in which somebody has spoken, and lets it go on with whoever
   await flujo.ai.goOn('You are Ben', 'Long ones.');
   await ends();
   expect(await said()).toEqual(['Ada: Short ones.', 'Ben: Long ones.']);
+});
+
+it('asks somebody again who was taken out and put back while they were thinking', async () => {
+  await page.changeSetup(chat, { ...setup, meeting: meetingOf(['Ada'], 2) });
+  await page.changeSetup(chat, { ...setup, meeting: meetingOf(['Ada', 'Ben'], 2) });
+  await flujo.ai.goOn('You are Ada', 'Still short ones.');
+  flujo.ai.finishAll();
+  await ends();
+  expect(await said()).toEqual(['Ada: Short ones.', 'Ada: Still short ones.', 'Ben: Done.']);
+  expect((await talk()).map(({ meetingEvent }) => meetingEvent?.type)).not.toContain('participant:error');
 });
 
 it('brings a message of the last round to both, once each', async () => {
