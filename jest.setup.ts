@@ -19,7 +19,8 @@ import { writesDoNotWaitForTheDisk } from './__tests__/helpers/diskWaits';
 if (typeof globalThis.TextEncoder === 'undefined') Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true, writable: true });
 if (typeof globalThis.TextDecoder === 'undefined') Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true, writable: true });
 
-jest.setTimeout(15_000);
+// Starting a program takes many times longer on Windows, and one test starts dozens. This only ends a test that hangs.
+jest.setTimeout(process.platform === 'win32' ? 120_000 : 15_000);
 
 deriveEachKeyOnce();
 beforeAll(writesDoNotWaitForTheDisk);

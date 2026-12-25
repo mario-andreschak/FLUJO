@@ -9,7 +9,7 @@ const { root } = require('../../helpers/runSources.cjs');
     const { restoreCredentialTransfer } = require(path.join(root, 'src/backend/services/workspace/credentialTransfer.ts'));
     await restoreCredentialTransfer(fs.readFileSync(input.file), input.transferPassphrase, input.workspace, input.localPassphrase, {
       checkpoint: async step => {
-        if (step !== input.holdAt) return;
+        if (step !== input.holdAt || !process.connected) return;
         process.stdout.write('RECIPIENT_HOLDS\n');
         await once(process, 'message');
         process.disconnect();

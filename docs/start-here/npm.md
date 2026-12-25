@@ -15,6 +15,9 @@ an empty one. MCP servers may still need `git`, `python`/`uv`, or Node on your
 `flujo-ai` — the name `flujo` is blocked by npm's similarity rules — but the
 installed command is still `flujo`.)
 
+Ctrl+C closes FLUJO. If something is not saved yet, for example because the disk is full, one line says what, and FLUJO
+closes once it is saved. Ctrl+C again closes it at once and gives that up.
+
 Embedding launchers can set `FLUJO_BOOTSTRAP_DIR` to an absolute directory before
 starting FLUJO. Both the npm entry point and the Next launcher then load dotenv
 files and keep runtime environment settings in that directory. An empty or
