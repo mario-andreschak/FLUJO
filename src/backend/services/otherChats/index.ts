@@ -31,6 +31,8 @@ export type ChatsFrom = { chats: Array<{ id: string; title: string }> } | { uplo
 
 interface StoredJob extends BringingIn, LastingJob {
   from: ChatsFrom;
+  /** The person who asked for it may bring back a backup. */
+  mayRestore: boolean;
   /** So many of them are over. */
   done: number;
   /** Of a backup: the chats that were here before, and what came back so far. */
@@ -44,7 +46,7 @@ const jobs = new LastingJobs<StoredJob>({
   isAtWork,
   work: untilDone,
   unreadable: (id, createdAt) => (
-    { id, createdAt, state: 'failed', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [], from: { chats: [] }, done: 0, roomToCome: 0 }
+    { id, createdAt, state: 'failed', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [], from: { chats: [] }, mayRestore: false, done: 0, roomToCome: 0 }
   ),
 });
 const line = waitingLine('chat-imports', { places: () => 1 });
@@ -98,7 +100,7 @@ async function bringChosen(job: StoredJob, chosen: Array<{ id: string; title: st
 
 /** The chats of a backup of FLUJO that are not here. The ones that are stay as they are. */
 async function bringFromBackup(job: StoredJob, { backup: input, ids }: { backup: ZipInput; ids: string[] }, signal: AbortSignal): Promise<void> {
-  if (await workspaceAdminStepRefused()) {
+  if (!job.mayRestore) {
     job.notRead.push({ title: job.fileName ?? '', reason: 'not-allowed' });
     return;
   }
@@ -182,7 +184,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-const shown = ({ from: _from, done: _done, roomToCome: _roomToCome, backup: _backup, startedBy: _startedBy, worker: _worker, ...job }: StoredJob): BringingIn => job;
+const shown = ({ from: _from, mayRestore: _mayRestore, done: _done, roomToCome: _roomToCome, backup: _backup, startedBy: _startedBy, worker: _worker, ...job }: StoredJob): BringingIn => job;
 
 const isOwn = ({ startedBy }: StoredJob) => startedBy === currentAccountPrincipal()?.userId;
 
@@ -190,7 +192,7 @@ const isOwn = ({ startedBy }: StoredJob) => startedBy === currentAccountPrincipa
 export async function startBringingIn(from: ChatsFrom): Promise<BringingIn> {
   const job: StoredJob = {
     id: randomUUID(), createdAt: Date.now(), state: 'waiting', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [],
-    from, done: 0, roomToCome: 0, startedBy: currentAccountPrincipal()?.userId,
+    from, mayRestore: !await workspaceAdminStepRefused(), done: 0, roomToCome: 0, startedBy: currentAccountPrincipal()?.userId,
     ...('uploadId' in from ? { fileName: from.fileName } : {}),
   };
   await jobs.save(job);
