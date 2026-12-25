@@ -49,7 +49,7 @@ Here a person talks to an AI, an agent or an agent with memory. The left column 
 
 - Choose a chat, or "New chat" (`data-tour="nav-chat"`), in the left column.
 - Open `http://127.0.0.1:<port>/` and send a message.
-- Choose "Use" on an agent card in Agents, or "Try it" / "Try my agent" in the agent editor.
+- Choose "Chat" beside an agent in Agents, or "Try it" on its page.
 - Follow a chat link (`/chat?conversation=<id>`, with `&message=<id>` to one message, with `&details=<part>` to a part of the details). `/chat?flow=<id>` begins a chat with that agent, `/?ai=<id>` with that AI.
 
 ## Driving it with flujo-drive

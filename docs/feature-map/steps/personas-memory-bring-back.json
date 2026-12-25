@@ -1,5 +1,6 @@
 [
-  { "do": "click", "role": "link", "name": "Open desk" },
+  { "do": "click", "role": "link", "name": "Mia" },
+  { "do": "click", "role": "link", "name": "Open", "exact": true },
   { "do": "wait-for", "role": "tab", "name": "Memory", "timeout": 120000 },
   { "do": "click", "role": "tab", "name": "Memory" },
   { "do": "click", "role": "button", "name": "Add a note" },

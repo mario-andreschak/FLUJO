@@ -8,7 +8,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Apps](../features/mcp/overview.md).
 
-**Build at your own pace.** Start in the Simple editor with plain-language steps. Use the Expert graph when you need branches, loops, handoffs or reusable subflows. AI can help draft a flow; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
+**Build at your own pace.** Say what the agent should do in plain words, or start with one step and add more. Branches, loops, handoffs and other agents are steps too. AI can build an agent from your words; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
 
 ## Keep the work visible
 

@@ -1,14 +1,15 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Alert, Autocomplete, Box, Button, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, MenuItem, Stack, Typography } from '@mui/material';
+import { NumberValue, Toggle } from '@/frontend/components/Agents/steps/forms/parts';
+import { Field, Fold, MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
 import { HARNESS_PROBLEMS, HarnessInputSchema, harnessRequestCount, harnessUnprovenShare, type HarnessInput, type HarnessInputDraft } from '@/shared/types/harness';
 import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import CaseEditor from './CaseEditor';
 import ChatExamples from './ChatExamples';
-import { shownRubric, type ModelOption, type TargetOption } from './harnessApi';
+import { shownRubric, toolName, type ModelOption, type TargetOption } from './harnessApi';
 
 export const newDraft = (option: TargetOption | undefined, models: ModelOption[]): HarnessInput => ({
   name: option?.label ?? '', domain: '', modelId: [option?.modelId, models[0]?.id].find(id => models.some(model => model.id === id)) ?? '',
@@ -51,41 +52,51 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
     onStart({ id: identity.current.id, input });
   }
 
-  return <Stack spacing={3}>
-    <Typography variant="h5" component="h2">{t('harness.new')}</Typography>
-    {!models.length && <Alert severity="warning">{t('harness.noModels')}</Alert>}
-    {!option && <TextField label={t('harness.prompt')} value={draft.basePrompt} disabled={busy} fullWidth multiline minRows={5}
-      onChange={event => set({ basePrompt: event.target.value })} />}
-    <Box>
-      <Typography variant="h6" component="h3">{t('harness.examples')}</Typography>
-      <Typography variant="body2" color="text.secondary">{t('harness.examplesHelp')}</Typography>
-    </Box>
-    {option && <ChatExamples key={option.id} workspace={workspace} target={option.target} cases={draft.cases} disabled={busy} onChange={cases => set({ cases })} />}
-    <CaseEditor cases={draft.cases} tools={tools} disabled={busy} onChange={cases => set({ cases })} />
-    <TextField label={t('harness.rubric')} helperText={t('harness.rubric.help')} value={shownRubric(draft.rubric, t)} disabled={busy} fullWidth multiline minRows={2}
-      onChange={event => set({ rubric: event.target.value })} />
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField fullWidth label={t('harness.name')} value={draft.name} disabled={busy} onChange={event => set({ name: event.target.value })} />
-      <TextField select fullWidth label={t('harness.model')} value={draft.modelId} disabled={busy || !models.length} onChange={event => set({ modelId: event.target.value })}>
+  return (
+    <Stack spacing={3}>
+      {!models.length && <Alert severity="warning">{t('harness.noModels')}</Alert>}
+      {!option && <Field label={t('harness.prompt')} value={draft.basePrompt} disabled={busy} multiline minRows={5} onChange={event => set({ basePrompt: event.target.value })} />}
+      <Box role="group" aria-label={t('harness.examples')}>
+        <Typography component="h3" variant="h3">{t('harness.examples')}</Typography>
+        <Typography color="textSecondary" sx={{ mb: 1 }}>{t('harness.examplesHelp')}</Typography>
+        {option && <ChatExamples key={option.id} workspace={workspace} target={option.target} cases={draft.cases} disabled={busy} onChange={cases => set({ cases })} />}
+        <CaseEditor cases={draft.cases} tools={tools} disabled={busy} onChange={cases => set({ cases })} />
+      </Box>
+      <Field label={t('harness.rubric')} help={t('harness.rubric.help')} value={shownRubric(draft.rubric, t)} disabled={busy} multiline minRows={2} onChange={event => set({ rubric: event.target.value })} />
+      <Field select label={t('harness.model')} value={draft.modelId} disabled={busy || !models.length} onChange={event => set({ modelId: event.target.value })}>
         {models.map(model => <MenuItem value={model.id} key={model.id}>{model.label}</MenuItem>)}
-      </TextField>
+      </Field>
+      <Fold title={t('harness.more')}>
+        <Stack spacing={2.5} sx={{ pt: 1 }}>
+          <Field label={t('harness.name')} value={draft.name} disabled={busy} onChange={event => set({ name: event.target.value })} />
+          <NumberValue label={t('harness.rounds')} help={t('harness.rounds.help')} wrong={t('agentEdit.wholeNumber')} isRequired value={draft.rounds} onChange={rounds => set({ rounds: rounds ?? 1 })} />
+          {tools.length > 0 && (
+            <Autocomplete
+              multiple
+              disabled={busy}
+              options={tools}
+              value={draft.realTools}
+              getOptionLabel={toolName}
+              onChange={(_, realTools) => set({ realTools })}
+              renderInput={({ size: _size, ...params }) => <Field {...params} label={t('harness.realTools')} help={t('harness.realTools.help')} />}
+            />
+          )}
+          <div>
+            {option && <Toggle label={t('harness.realReads')} checked={draft.realReads} onChange={realReads => set({ realReads })} />}
+            <Toggle label={t('harness.reuse')} checked={draft.reuseLessons} onChange={reuseLessons => set({ reuseLessons })} />
+          </div>
+        </Stack>
+      </Fold>
+      {draft.cases.length > 0 && (
+        <Typography color="textSecondary">
+          {t(kept ? 'harness.proof.before' : 'harness.proof.beforeNone', { count: kept, share: kept ? harnessUnprovenShare(kept) : 100 })}
+          {' '}{t('harness.requests', { count: harnessRequestCount(draft) })}
+        </Typography>
+      )}
+      <div>
+        {asked && need && <Typography role="alert" color="error" sx={{ mb: 1 }}>{t(need)}</Typography>}
+        <MainButton disabled={busy} onClick={start}>{t('harness.run')}</MainButton>
+      </div>
     </Stack>
-    {tools.length > 0 && <Autocomplete multiple disabled={busy} options={tools} value={draft.realTools} getOptionLabel={tool => tool.replace('::', ' · ')}
-      onChange={(_, realTools) => set({ realTools })}
-      renderInput={params => <TextField {...params} label={t('harness.realTools')} helperText={t('harness.realTools.help')} />} />}
-    {option && <FormControlLabel label={t('harness.realReads')} control={<Switch checked={draft.realReads} disabled={busy} onChange={event => set({ realReads: event.target.checked })} />} />}
-    <AdvancedSection id="improve-agents">
-      <Stack spacing={2} sx={{ pt: 1 }}>
-        <TextField type="number" label={t('harness.rounds')} helperText={t('harness.rounds.help')} value={draft.rounds} disabled={busy} slotProps={{ htmlInput: { min: 1 } }}
-          onChange={event => set({ rounds: Math.max(1, Math.round(Number(event.target.value)) || 1) })} />
-        <FormControlLabel label={t('harness.reuse')} control={<Switch checked={draft.reuseLessons} disabled={busy} onChange={event => set({ reuseLessons: event.target.checked })} />} />
-      </Stack>
-    </AdvancedSection>
-    {draft.cases.length > 0 && <Alert severity="info">
-      {t(kept ? 'harness.proof.before' : 'harness.proof.beforeNone', { count: kept, share: kept ? harnessUnprovenShare(kept) : 100 })}
-      {' '}{t('harness.requests', { count: harnessRequestCount(draft) })}
-    </Alert>}
-    {asked && need && <Alert severity="warning">{t(need)}</Alert>}
-    <Button variant="contained" size="large" disabled={busy} onClick={start}>{t('harness.run')}</Button>
-  </Stack>;
+  );
 }

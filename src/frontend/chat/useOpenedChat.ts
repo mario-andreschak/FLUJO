@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
-import { answererOfLink, AT_MESSAGE, chatAddress, CONNECTED_CHATS, DETAILS, meetingOfLink } from '@/frontend/utils/chatAddresses';
+import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
+import { answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, CONNECTED_CHATS, DETAILS, isChatPage, meetingOfLink } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -19,7 +19,7 @@ export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
   const { areKept, ask, changeDraft, findConnected } = useChatActions();
-  const params = useSearchParams();
+  const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
     messageId: params.get(AT_MESSAGE) ?? undefined,
@@ -35,13 +35,13 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     if (!answerer && !meeting) return;
     if (answerer) changeDraft(NEW_CHAT, { setup: { answerer } });
     if (meeting) beginMeeting(meeting);
-    window.history.replaceState(null, '', chatAddress(undefined, { details: named.details }));
+    writeAddress('replaceState', chatAddress(undefined, { details: named.details }));
   }, [params, changeDraft, named]);
 
   /** Shows a chat, or without one the page for a new chat. */
   const open = useCallback((chatId?: string) => {
     setPlace({ chatId });
-    window.history.pushState(null, '', chatAddress(chatId));
+    writeAddress('pushState', chatAddress(chatId));
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
   const { chatId, details } = place;
@@ -50,7 +50,7 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     if (chatId === named.chatId) return undefined;
     let isHere = true;
     void areKept(chatId ?? NEW_CHAT).then(() => {
-      if (isHere) window.history.replaceState(null, '', chatAddress(chatId, { details }));
+      if (isHere && isChatPage(window.location.pathname)) writeAddress('replaceState', chatAddress(chatId, { details }));
     });
     return () => { isHere = false; };
   }, [chatId, named, details, areKept]);

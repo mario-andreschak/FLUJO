@@ -101,6 +101,7 @@ import { WAITING_FOR_A_PLACE } from '@/backend/execution/flow/backgroundChildJob
 import {
   ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, antigravitySignInRunCount, withAntigravitySignInRun, _resetAntigravitySignInForTests,
 } from '@/backend/services/model/adapters/antigravitySignIn';
+import { waitUntil } from '../helpers/waitFor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 const TOOL = 'start_subflow_worker';
@@ -137,10 +138,7 @@ const flush = async () => {
 };
 
 /** The job starts the child after it took its place, a few storage reads later. */
-const until = async (condition: () => boolean) => {
-  for (let tries = 0; tries < 500 && !condition(); tries++) await new Promise(resolve => setImmediate(resolve));
-  expect(condition()).toBe(true);
-};
+const until = (condition: () => boolean) => waitUntil(condition);
 
 beforeEach(() => {
   setAgentCapacitySettings({ maxHelpers: 4 });
@@ -399,7 +397,7 @@ describe('executeDetachedSubflowStart', () => {
       await withAntigravitySignInRun({}, async () => {
         const started = await executeDetachedSubflowStart(TOOL, { task: 'crunch' }, { conversationId: 'conv-parent' });
         taskId = (started.data as { taskId: string }).taskId;
-        for (let tries = 0; tries < 500 && !waited.mock.calls.length; tries++) await settle();
+        await until(() => waited.mock.calls.length > 0);
         expect(waited).toHaveBeenCalledTimes(1);
         expect(antigravitySignInRunCount()).toEqual({ running: ANTIGRAVITY_SIGN_IN_PARALLEL_RUNS, waiting: 1 });
       });

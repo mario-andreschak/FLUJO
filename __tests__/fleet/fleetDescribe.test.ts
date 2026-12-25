@@ -12,7 +12,7 @@ jest.mock('@/utils/paths', () => ({
 jest.mock('@/utils/logger', () => {
   const log = { debug: jest.fn(), verbose: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   Object.assign(globalThis, { __fleetDescribeTestLog: log });
-  return { createLogger: () => log };
+  return { ...jest.requireActual('@/utils/logger'), createLogger: () => log };
 });
 const mockLog = (globalThis as typeof globalThis & { __fleetDescribeTestLog: Record<string, jest.Mock> }).__fleetDescribeTestLog;
 
@@ -44,6 +44,7 @@ import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from 
 import { describeThisMachine, forgetFleetDescriptions } from '@/backend/services/fleet/overview';
 import { runWithWorkspace } from '@/utils/workspace';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
+import { waitUntil } from '../helpers/waitFor';
 
 let machine: TestMachine;
 let machineId: string;
@@ -63,14 +64,9 @@ const holdTime = () => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTic
 /** Describes this machine while one of its parts is held up, and passes the time it waits for it. */
 async function describeWhileHeldUp(isAsked: () => boolean) {
   const reading = machine.run(describeThisMachine);
-  await flushUntil(isAsked);
+  await waitUntil(isAsked);
   jest.advanceTimersByTime(6_001);
   return reading;
-}
-
-async function flushUntil(done: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 50 && !done(); attempt += 1) await new Promise((resolve) => setImmediate(resolve));
-  expect(done()).toBe(true);
 }
 
 beforeAll(async () => {
@@ -202,7 +198,7 @@ it('keeps a description for 15 seconds from when its read ended', async () => {
   const slow = deferred<FleetSwarmSummary[]>();
   mockSwarms.mockReset().mockImplementationOnce(() => slow.promise).mockResolvedValue([]);
   const first = machine.run(describeThisMachine);
-  await flushUntil(() => mockSwarms.mock.calls.length === 1);
+  await waitUntil(() => mockSwarms.mock.calls.length === 1);
   now = started + 5_000;
   slow.resolve([team('finished')]);
   await first;
@@ -218,7 +214,7 @@ it('lets another caller join a description read that has run for more than 15 se
   const slow = deferred<FleetSwarmSummary[]>();
   mockSwarms.mockReset().mockImplementation(() => slow.promise);
   const first = machine.run(describeThisMachine);
-  await flushUntil(() => mockSwarms.mock.calls.length === 1);
+  await waitUntil(() => mockSwarms.mock.calls.length === 1);
   now = started + 16_000;
   const second = machine.run(describeThisMachine);
   for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve));
@@ -238,10 +234,10 @@ it('answers after six seconds with the last value while a slow part keeps readin
   let answer: Awaited<ReturnType<typeof describeThisMachine>> | undefined;
   const reading = machine.run(describeThisMachine);
   void reading.then((value) => { answer = value; });
-  await flushUntil(() => mockSwarms.mock.calls.length === 2);
+  await waitUntil(() => mockSwarms.mock.calls.length === 2);
   try {
     jest.advanceTimersByTime(6_001);
-    await flushUntil(() => answer !== undefined);
+    await waitUntil(() => answer !== undefined);
     expect(answer?.swarms).toEqual([old]);
     expect(answer?.stillReading).toEqual(['swarms']);
     expect(answer?.problems).toBeUndefined();
@@ -312,10 +308,10 @@ it('starts a fresh read of a part whose read never ends', async () => {
   const joined = machine.run(describeThisMachine);
   let answered = false;
   void joined.then(() => { answered = true; });
-  for (let turn = 0; turn < 50 && !answered; turn += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    jest.advanceTimersByTime(1);
-  }
+  await waitUntil(() => {
+    if (!answered) jest.advanceTimersByTime(1);
+    return answered;
+  });
   expect((await joined).stillReading).toEqual(['swarms']);
   expect(mockSwarms).toHaveBeenCalledTimes(1);
   jest.advanceTimersByTime(40_000);
@@ -332,7 +328,7 @@ it('names every description part that takes more than three seconds', async () =
   const slow = deferred<FleetSwarmSummary[]>();
   mockSwarms.mockReset().mockImplementation(() => slow.promise);
   const reading = machine.run(describeThisMachine);
-  await flushUntil(() => mockSwarms.mock.calls.length === 1);
+  await waitUntil(() => mockSwarms.mock.calls.length === 1);
   now = started + 3_001;
   slow.resolve([team('finished')]);
   await reading;

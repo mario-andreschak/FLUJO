@@ -35,7 +35,7 @@ export default function Field({ label, help, error, id, slotProps, ...props }: F
             {help ? <Typography component="span" variant="inherit" color="textSecondary" sx={{ display: 'block' }}>{help}</Typography> : null}
           </>
         ) : undefined}
-        slotProps={{ ...slotProps, select: { labelId, ...slotProps?.select } }}
+        slotProps={{ ...slotProps, select: { labelId, displayEmpty: true, ...slotProps?.select } }}
       />
     </Box>
   );

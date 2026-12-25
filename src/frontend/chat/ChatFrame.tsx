@@ -1,13 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
+import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
-import { chatAddress, isChatPage, isLinkToMeetings } from '@/frontend/utils/chatAddresses';
+import { CHAT_PAGES, chatAddress, isChatPage, isLinkToMeetings } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
 import type { ListView } from './list/listView';
 import { ChatStoreProvider } from './store/react';
@@ -27,12 +27,12 @@ const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { m
 /** A link to all meetings shows them in the list, and the list, wherever it is. */
 function MeetingsOfLink({ setFilter }: Pick<ListView, 'setFilter'>) {
   const frame = useFrame();
-  const isWanted = isLinkToMeetings(useSearchParams());
+  const isWanted = isLinkToMeetings(useSearchOf(...CHAT_PAGES));
   const show = useEffectEvent(() => {
     setFilter({ source: 'meeting' });
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
-    window.history.replaceState(null, '', addressOf());
+    writeAddress('replaceState', addressOf());
   });
   useEffect(() => { if (isWanted) show(); }, [isWanted]);
   return null;
@@ -50,12 +50,9 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
 
   const open = useCallback((chatId?: string, message?: string) => {
     const address = addressOf(chatId, message);
-    const go = () => {
-      const here = window.location;
-      if (!isChatPage(here.pathname)) router.push(address);
-      else if (`${here.pathname}${here.search}` !== address) window.history.pushState(null, '', address);
-    };
-    if (!interceptNavigation(go)) go();
+    const here = window.location;
+    if (!isChatPage(here.pathname)) router.push(address);
+    else if (`${here.pathname}${here.search}` !== address) writeAddress('pushState', address);
   }, [router]);
 
   return (

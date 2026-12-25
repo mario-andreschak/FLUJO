@@ -25,8 +25,6 @@ jest.mock('@/backend/services/flow/generationContext', () => ({
 
 import {
   checkFlowPlausibility,
-  generateFlowName,
-  improvePromptForFlowStep,
   suggestAgentsForFlowStep,
   suggestToolsForFlowStep,
 } from '@/backend/services/flow/assistedAuthoring';
@@ -81,26 +79,14 @@ describe('assisted flow authoring service', () => {
       id: 'model-1', name: 'Helper', ApiKey: '', ownerCredentialBinding: null,
     } as unknown as Awaited<ReturnType<typeof modelService.getModel>>);
 
-    const result = await generateFlowName({
-      flow: processFlow('root', 'Summarize my notes'), modelId: 'model-1',
+    const result = await suggestToolsForFlowStep({
+      flow: processFlow('root', 'Read my file'), nodeId: 'root-work', modelId: 'model-1',
     });
 
-    expect(result.name).toBeTruthy();
+    expect(result.nodeId).toBe('root-work');
     expect(modelService.resolveAndDecryptApiKey).not.toHaveBeenCalled();
     expect(completionMock).not.toHaveBeenCalled();
   });
-  it('generates a valid, unique name from the first workflow goal', async () => {
-    completionMock.mockResolvedValueOnce({
-      completion: { choices: [{ message: { content: '{"name":"Notes Helper!"}' } }] },
-    });
-
-    await expect(generateFlowName({
-      flow: processFlow('root', 'Summarize my notes in friendly language'),
-      modelId: 'model-1',
-      existingNames: ['Notes Helper'],
-    })).resolves.toEqual({ name: 'Notes Helper 2' });
-  });
-
   it('keeps only exact connected tool suggestions and respects an explicit empty answer', async () => {
     completionMock.mockResolvedValueOnce({
       completion: { choices: [{ message: { content: JSON.stringify({
@@ -223,124 +209,6 @@ describe('assisted flow authoring service', () => {
       nodeId: 'root-work',
       suggestions: [{ flowId: 'writer', flowName: 'Writer', reason: 'draft the final copy' }],
     });
-  });
-
-  it('preserves connected references when improving a prompt', async () => {
-    const root = processFlow('root', 'Read with ${tool:files__read_file}.');
-    root.nodes.push({
-      id: 'child-call',
-      type: 'subflow',
-      position: { x: 0, y: 100 },
-      data: { label: 'Child', type: 'subflow', properties: { subflowId: 'child' } },
-    });
-    const child = processFlow('child', 'Handle the delegated work');
-    completionMock.mockResolvedValueOnce({
-      completion: { choices: [{ message: { content: '{"prompt":"Read the source carefully and summarize it."}' } }] },
-    });
-
-    const result = await improvePromptForFlowStep({
-      flow: root,
-      relatedFlows: [child],
-      nodeId: 'root-work',
-      modelId: 'model-1',
-    });
-
-    expect(result.prompt).toContain('Read the source carefully');
-    expect(result.prompt).toContain('${tool:files__read_file}');
-    const request = completionMock.mock.calls[0][0] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userPayload = JSON.parse(request.messages[1].content);
-    expect(userPayload.workflowTree.map((entry: { id: string }) => entry.id)).toEqual(['root', 'child']);
-  });
-
-  it('gives back improved instructions of any length whole', async () => {
-    const prompt = 'Check every detail. '.repeat(5_000).trim();
-    completionMock.mockResolvedValue({ completion: { choices: [{ message: { content: JSON.stringify({ prompt }) } }] } });
-    const result = await improvePromptForFlowStep({ flow: processFlow('root', 'Check it.'), relatedFlows: [], nodeId: 'root-work', modelId: 'model-1' });
-    expect(result.prompt).toBe(prompt);
-  });
-
-  it('appends validated handoff conditions at the end of an improved prompt', async () => {
-    const root = processFlow('root', 'Check whether there are GitHub issues to plan.');
-    root.nodes.push(
-      {
-        id: 'convert',
-        type: 'process',
-        position: { x: -100, y: 100 },
-        data: {
-          label: 'Convert GitHub Issues to Plans',
-          type: 'process',
-          description: 'Convert discovered issues into implementation plans.',
-          properties: {},
-        },
-      },
-      {
-        id: 'available',
-        type: 'process',
-        position: { x: 100, y: 100 },
-        data: {
-          label: 'Plan Available',
-          type: 'process',
-          description: 'Continue when a plan is already available.',
-          properties: {},
-        },
-      },
-    );
-    root.edges = [
-      {
-        id: 'empty',
-        source: 'root-work',
-        target: 'convert',
-        data: { edgeType: 'standard', condition: { kind: 'equals', value: 'EMPTY', ignoreCase: true } },
-      },
-      {
-        id: 'not-empty',
-        source: 'root-work',
-        target: 'available',
-        data: { edgeType: 'standard' },
-      },
-    ];
-    completionMock.mockResolvedValueOnce({
-      completion: { choices: [{ message: { content: JSON.stringify({
-        prompt: 'Inspect the GitHub issue list. Ignore ${handoff:invented}.',
-        handoffConditions: [
-          {
-            toolName: 'handoff_to_convert_github_issues_to_plans',
-            condition: 'If the issue list IS empty',
-          },
-          {
-            toolName: 'handoff_to_plan_available',
-            condition: 'If the issue list is NOT empty',
-          },
-          { toolName: 'handoff_to_invented', condition: 'Always' },
-        ],
-      }) } }] },
-    });
-
-    const result = await improvePromptForFlowStep({
-      flow: root,
-      nodeId: 'root-work',
-      modelId: 'model-1',
-    });
-    const request = completionMock.mock.calls[0][0] as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    const userPayload = JSON.parse(request.messages[1].content);
-
-    expect(userPayload.handoffs).toEqual([
-      expect.objectContaining({
-        toolName: 'handoff_to_convert_github_issues_to_plans',
-        targetLabel: 'Convert GitHub Issues to Plans',
-        edgeCondition: expect.objectContaining({ kind: 'equals', value: 'EMPTY' }),
-      }),
-      expect.objectContaining({
-        toolName: 'handoff_to_plan_available',
-        targetLabel: 'Plan Available',
-      }),
-    ]);
-    expect(result.prompt).not.toContain('${handoff:invented}');
-    expect(result.prompt).toMatch(/Handoff conditions:\n- If the issue list IS empty, hand off to \$\{tool:handoff__handoff_to_convert_github_issues_to_plans\}\.\n- If the issue list is NOT empty, hand off to \$\{tool:handoff__handoff_to_plan_available\}\.$/);
   });
 
   it('uses unsaved descendants over stored copies and repairs the referenced bundle', async () => {

@@ -1,13 +1,14 @@
+import { agentsMessageRows } from '@/frontend/i18n/catalogs/agents';
 import { personasMessageRows } from '@/frontend/i18n/catalogs/personas';
 import { rolesMessageRows } from '@/frontend/i18n/catalogs/roles';
 import { settingsMessageRows } from '@/frontend/i18n/catalogs/settings';
 import { mcpMessageRows } from '@/frontend/i18n/catalogs/mcp';
 import { chatMessageRows } from '@/frontend/i18n/catalogs/chat';
 
-describe('Persona creation copy', () => {
-  it('keeps beginner-facing wizard copy free of runtime vocabulary', () => {
-    const copy = Object.entries(personasMessageRows)
-      .filter(([key]) => key.startsWith('personas.create.'))
+describe('Words about agents with memory', () => {
+  it('keeps the words of "New agent" free of runtime vocabulary', () => {
+    const copy = Object.entries(agentsMessageRows)
+      .filter(([key]) => key.startsWith('agents.new.'))
       .flatMap(([, translations]) => translations)
       .join(' ');
 
@@ -16,7 +17,7 @@ describe('Persona creation copy', () => {
     );
   });
 
-  it('preserves interpolation fields and supplies localized Persona and Role copy', () => {
+  it('preserves interpolation fields and has every text in Chinese too', () => {
     const rows = [
       ...Object.entries(rolesMessageRows),
       ...Object.entries(personasMessageRows),
@@ -31,10 +32,6 @@ describe('Persona creation copy', () => {
         expect(message.trim()).not.toBe('');
         expect({ key, fields: fields(message) }).toEqual({ key, fields: fields(row[0]) });
       }
-      // Pure interpolation rows intentionally have no language-specific text.
-      if (['personas.role', 'personas.history.when'].includes(key)) continue;
-      // Chinese shares no complete UI message in this surface with English.
-      // This catches a silent all-English row, unlike key-presence checks.
       expect({ key, translated: row[6] !== row[0] }).toEqual({ key, translated: true });
     }
   });

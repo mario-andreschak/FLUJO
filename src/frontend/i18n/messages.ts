@@ -27,6 +27,7 @@ import { appsMessageRows } from './catalogs/apps';
 import { valuesMessageRows } from './catalogs/values';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { helpMessageRows } from './catalogs/help';
+import { newVersionMessageRows } from './catalogs/newVersion';
 import { settingsPageMessageRows } from './catalogs/settingsPage';
 import { settingsStartMessageRows } from './catalogs/settingsStart';
 import { settingsWordsMessageRows } from './catalogs/settingsWords';
@@ -36,6 +37,8 @@ import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
+import { agentEditMessageRows } from './catalogs/agentEdit';
+import { agentsMessageRows } from './catalogs/agents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -61,7 +64,6 @@ import type { MessageRow } from './schema';
  * locale entries impossible and keeps copy reviews pleasantly mechanical.
  */
 const messageRows = {
-  'common.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
   'shell.loading': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
@@ -117,8 +119,6 @@ const messageRows = {
   'settings.section.updates': ['Updates', 'Actualizaciones', 'Aktualisierungen', 'Mises à jour', 'Aggiornamenti', 'Atualizações', '更新'],
   'settings.section.privacy': ['Counting how many use FLUJO', 'Contar cuántos usan FLUJO', 'Zählen, wie viele FLUJO nutzen', 'Compter qui utilise FLUJO', 'Contare quanti usano FLUJO', 'Contar quantos usam o FLUJO', '统计有多少人使用 FLUJO'],
   'settings.section.limits': ['What the AI gets to read', 'Lo que recibe la IA para leer', 'Was die KI zu lesen bekommt', 'Ce que l’IA reçoit à lire', 'Cosa riceve da leggere l’IA', 'O que a IA recebe para ler', 'AI 会读到什么'],
-  'home.updateNow': ['Update now', 'Actualizar ahora', 'Jetzt aktualisieren', 'Mettre à jour', 'Aggiorna ora', 'Atualizar agora', '立即更新'],
-  'home.updateFailed': ['Update failed.', 'La actualización falló.', 'Aktualisierung fehlgeschlagen.', 'Échec de la mise à jour.', 'Aggiornamento non riuscito.', 'Falha na atualização.', '更新失败。'],
   "home.passwordOptional": ["Workspace files are stored on this device. Cloud AI and apps receive the requests you send. Protect stored credentials with a private password in","Los archivos del espacio se guardan en este dispositivo. La IA en la nube y las apps reciben las solicitudes que envías. Protege las credenciales guardadas con una contraseña privada en","Arbeitsbereichsdateien werden auf diesem Gerät gespeichert. Cloud-KI und Apps erhalten deine Anfragen. Schütze gespeicherte Zugangsdaten mit einem privaten Passwort unter","Les fichiers sont stockés sur cet appareil. L’IA cloud et les applications reçoivent vos requêtes. Protégez les identifiants stockés avec un mot de passe privé dans","I file vengono salvati su questo dispositivo. IA cloud e app ricevono le richieste inviate. Proteggi le credenziali salvate con una password privata in","Os arquivos ficam neste dispositivo. A IA na nuvem e os apps recebem suas solicitações. Proteja as credenciais salvas com uma senha privada em","工作区文件存储在此设备上。云端 AI 和应用会接收你发送的请求。请在以下位置设置私有密码以保护已存储的凭据："],
   'feedback.title': ['Are you happy with FLUJO?', '¿Estás satisfecho con FLUJO?', 'Bist du mit FLUJO zufrieden?', 'Êtes-vous satisfait de FLUJO ?', 'Sei soddisfatto di FLUJO?', 'Você está satisfeito com o FLUJO?', '你对 FLUJO 满意吗？'],
   'feedback.description': ['Tell us what is working—or what could be better.', 'Cuéntanos qué funciona o qué podría mejorar.', 'Sag uns, was gut funktioniert oder besser sein könnte.', 'Dites-nous ce qui fonctionne ou ce qui pourrait être amélioré.', 'Dicci cosa funziona o cosa potrebbe migliorare.', 'Conte o que está funcionando ou o que poderia melhorar.', '告诉我们哪些方面做得好，或哪些方面可以改进。'],
@@ -163,6 +163,7 @@ const messageRows = {
   ...valuesMessageRows,
   ...chatSlashMessageRows,
   ...helpMessageRows,
+  ...newVersionMessageRows,
   ...settingsPageMessageRows,
   ...settingsStartMessageRows,
   ...settingsWordsMessageRows,
@@ -172,6 +173,8 @@ const messageRows = {
   ...validationMessageRows,
   ...ticketsMessageRows,
   ...trashMessageRows,
+  ...agentEditMessageRows,
+  ...agentsMessageRows,
   ...agentPageMessageRows,
   ...agentMemoryMessageRows,
   ...agentSetupMessageRows,

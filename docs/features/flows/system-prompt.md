@@ -68,18 +68,15 @@ The AI learns the real limits before they hit, so it can plan for them:
 
 ## Leave parts out
 
-1. Open the agent in **Expert view**, select the AI step and choose **Full
-   settings** in the Inspector.
-2. Open the **Input / output** tab.
-3. To drop FLUJO's part completely, turn on **Exclude system prompt**.
-4. To drop single parts, untick them under **Parts of FLUJO’s system prompt**.
-   Ticked parts are still only added when the step can use them.
-5. Choose **Save changes**, then **Save** to save the agent.
+1. Open the agent and choose the AI step.
+2. Open **More options for this step → Instructions it gets as well**.
+3. To drop FLUJO's part completely, turn off **The ones of FLUJO**.
+4. To drop single parts, turn them off below it. Parts that are on are still only
+   added when the step can use them.
 
-The **Prompt rendering order** box shows **FLUJO system prompt** while at least
-one part is left in. In the **Task** tab, the preview shows the prompt as FLUJO
-would build it from the drawing. A run can add a little more, for example tools
-an app lists only when it is connected, or a note that another agent started it.
+**See everything it is told** shows the instructions as FLUJO would put them
+together from the saved agent. A run can add a little more, for example tools an
+app lists only when it is connected, or a note that another agent started it.
 
 Chats that already started keep the instructions they started with. A change
 applies to new chats, or to every turn when the step uses **Use current

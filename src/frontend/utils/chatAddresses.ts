@@ -60,4 +60,5 @@ export function placeOfMeetingLink(old: URLSearchParams): string {
 }
 
 /** Start and the chats are one page, so nothing is loaded anew between them. */
-export const isChatPage = (pathname: string): boolean => pathname === START || pathname === CHATS;
+export const CHAT_PAGES = [START, CHATS];
+export const isChatPage = (pathname: string): boolean => CHAT_PAGES.includes(pathname);

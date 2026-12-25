@@ -27,7 +27,6 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { clea
 
 import { FlowService } from '@/backend/services/flow';
 import { getFlowVersion } from '@/backend/services/flow/flowVersions';
-import { flowUsesAdvancedFeatures } from '@/utils/shared/flowAuthoringProfile';
 
 const step = (id: string, type: string, properties: Record<string, unknown>): FlowNode => ({
   id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties },
@@ -64,9 +63,4 @@ it('writes the scope into the file with the next save', async () => {
   const service = new FlowService();
   expect(await service.saveFlow(saved())).toEqual({ success: true });
   expect(scopes(collections.flows.caller as Flow)).toEqual(NAMED);
-});
-
-it('leaves an agent of the simple builder editable there', async () => {
-  collections.flows.caller = { ...saved(), nodes: [step('old', 'subflow', { subflowId: 'child' })] };
-  expect(flowUsesAdvancedFeatures((await new FlowService().getFlow('caller'))!)).toBe(false);
 });

@@ -191,9 +191,8 @@ test('in this repository a lockfile change runs the reviewed pins and skips suit
   const suites = selectionHere(['package-lock.json']).run;
   assert.ok(suites.includes('scripts/next-lint-glob.test.mjs'), suites.join(', '));
   assert.ok(suites.includes('scripts/typescript-versions.test.mjs'), suites.join(', '));
-  for (const heavy of ['scripts/antigravity-cli-consumer.test.mjs', 'scripts/avatar-sdk-packed-dependency.test.mjs']) {
-    assert.ok(!suites.includes(heavy), `${heavy} needs a build or packed install`);
-  }
+  assert.ok(suites.includes('scripts/published-dependencies.test.mjs'), suites.join(', '));
+  assert.ok(!suites.includes('scripts/antigravity-cli-consumer.test.mjs'), 'it needs a build and a packed install');
 });
 
 test('in this repository a change to a script runs the suite beside it that imports it', () => {

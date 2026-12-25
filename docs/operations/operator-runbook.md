@@ -123,6 +123,10 @@ the command has ended before you upgrade.
 
 ## 7. Upgrade
 
+FLUJO also renews itself: **Renew now** on its start page, or
+`curl -fsS -X POST -H 'content-type: application/json' -d '{"action":"renew"}' "http://127.0.0.1:$FLUJO_PORT/api/update"`
+([how that works](../start-here/new-versions.md)). By hand:
+
 Start the new version on the same data folder. FLUJO updates the data it finds
 there and keeps it. Then run step 3 again: it must show the new version.
 

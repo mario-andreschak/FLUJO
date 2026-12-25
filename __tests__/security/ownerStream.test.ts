@@ -6,6 +6,7 @@ import { resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
 import { bindOwnerStream } from '@/backend/services/security/ownerStream';
 import { POST, DELETE } from '@/app/api/owner/session/route';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutReady: jest.fn(async () => undefined),
@@ -23,11 +24,6 @@ let token: string;
 let saved: Record<string, string | undefined>;
 const origin = 'http://localhost:4200';
 const encode = (value: string) => new TextEncoder().encode(value);
-const { setImmediate: realTick } = jest.requireActual<typeof import('node:timers')>('node:timers');
-/** Lets real file reads finish while Jest fakes the clock. */
-async function settle(done: () => boolean) {
-  for (let turn = 0; turn < 10_000 && !done(); turn += 1) await new Promise(resolve => realTick(resolve));
-}
 beforeEach(() => {
   saved = { FLUJO_OWNER_AUTH_FILE: process.env.FLUJO_OWNER_AUTH_FILE,
     FLUJO_OWNER_BROWSER_ORIGIN: process.env.FLUJO_OWNER_BROWSER_ORIGIN };
@@ -92,9 +88,9 @@ test('rechecks after a pending read resolves so racing output cannot disclose da
   expect(cancel).toHaveBeenCalledTimes(1);
 });
 test('revokes an idle backpressured stream without waiting for another event', async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   const { response, cancel, canceled } = await open();
-  await settle(() => jest.getTimerCount() === 1);
+  await waitUntil(() => jest.getTimerCount() === 1);
   policy.credentials[0].revokedAt = Date.now(); persist();
   jest.advanceTimersByTime(1000);
   await canceled;
@@ -130,10 +126,10 @@ test('expiry and corrupt policy stop an established stream with generic errors',
   expect(second.cancel).toHaveBeenCalledTimes(1);
 });
 test('request abort cancels the producer and releases the revocation timer', async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   const controller = new AbortController();
   const { response, cancel } = await open(undefined, controller.signal);
-  await settle(() => jest.getTimerCount() === 1);
+  await waitUntil(() => jest.getTimerCount() === 1);
   expect(jest.getTimerCount()).toBe(1);
   controller.abort();
   expect(cancel).toHaveBeenCalledTimes(1);

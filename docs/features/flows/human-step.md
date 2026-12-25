@@ -28,31 +28,33 @@ If the person says no, the flow stops with a short message and nothing is sent.
 
 ## Add a Human step
 
-**Simple builder (Simple view):** choose **Add human step** under your steps. The step
-is added at the end, before the final answer, and its settings open at once. It
-starts as **Approve** with a ready-made question you can change.
+Open the agent, then **Add a step → Ask me**. The plus between two steps puts it
+exactly there. It starts as **Approve** with a ready-made question you can change,
+and like everything on the page it saves by itself.
 
-**Expert builder (canvas):** pick **Ask a person** in the node list, connect it
-between two steps, then open its settings (double-click the node, or select it and
-choose **Full settings**).
+In the step you choose:
 
-In the settings you choose:
-
+- **Question for the person.** It can use `${var:NAME}`.
 - **What should the person do?** Approve, Fill in, or Review and edit.
-- **Title** and **Question for the person.** The question can use `${var:NAME}`.
 - **What to show:** the latest answer from the AI (the usual choice) or a saved
-  result from earlier in the run. For Review and edit you can say the content is
-  JSON; then an edited value must still be valid JSON.
+  answer from earlier in the run.
 - **Questions to fill in** (Fill in only): add, remove and reorder questions. Each
   one has an answer name, an answer type, whether it must be answered, choices for
   the pick types, and a lowest and highest value for numbers.
-- **Result name:** where the answer is saved (`review` unless you change it). Later
-  steps read it with `${var:review.value}`, and `${var:review.outcome}` says what
-  happened (`approved`, `rejected`, `submitted`, `declined` or `timed_out`).
+
+Under **More options for this step**:
+
 - **Wait up to:** leave it empty and the step waits until somebody answers. Or set a
   limit from 1 minute to 365 days.
+- **If the person says no** and, with a limit, **If nobody answers in time**: stop with
+  a message, or go on anyway.
+- **Name of the saved answer** (`review` unless you change it). Later steps read it
+  with `${var:review.value}`, and `${var:review.outcome}` says what happened
+  (`approved`, `rejected`, `submitted`, `declined` or `timed_out`).
+- **Kind of content** (Review and edit only): say that the content is JSON, and an
+  edited value must still be valid JSON.
 
-**Save** stays off, with a short note, until the step can run, for example while the
+A short note stands at the step while it cannot run yet, for example while the
 question is empty.
 
 ## Deadline, and what a no does
@@ -64,17 +66,17 @@ By default a no or a time-out **stops the run** with a message. You can write yo
 own message for each, or keep the default ("Not approved." and "Nobody answered in
 time.").
 
-In the Expert builder a no or a time-out can lead somewhere else instead:
+A no or a time-out can lead somewhere else instead:
 
-- **Draw it.** The step has a red **No** handle on its left and an orange **Timed out**
-  handle on its right. Connect one to the step that should come next, for example
-  "rewrite the draft" after a no. That connection is taken for that answer, instead
-  of stopping. The handle at the bottom is the path after a yes. A drawn **Timed out**
-  path is taken after 7 days when you set no wait time.
-- **Or choose Go on** for a no or a time-out. The flow then continues on its plain
-  connections, and you can add a condition on `${var:review.outcome}` to one of them.
+- **Draw it on the map.** The step has a red connection point **After a no** and an
+  orange one **Without an answer in time**. Connect one to the step that should come
+  next, for example "rewrite the draft" after a no. That way is taken for that
+  answer, instead of stopping. The point at the bottom is the way **After a yes**. A
+  drawn way for a time-out is taken after 7 days when you set no wait time.
+- **Or choose Go on anyway** for a no or a time-out. The agent then goes on along its
+  plain ways, and you can put a rule on `${var:review.outcome}` on one of them.
 
-A flow that uses either of these only opens in the Expert builder.
+The list shows such ways under the step, each with what it stands for.
 
 ## How to answer
 
@@ -102,12 +104,12 @@ A flow that uses either of these only opens in the Expert builder.
   even after a restart of FLUJO. Any other MCP call gets a short note right away: the
   flow waits for a person, in which conversation, and how to answer. The flow goes
   on by itself once someone answers.
-- **A Persona's step** is answered the same way, but only from this computer.
+- **A step of an agent with memory** is answered the same way, but only from this computer.
 
 ## Where a Human step can wait
 
 Everywhere a flow runs: a chat, an automation, an MCP client, FLUJO's own
-`execute_flow` tool, a Persona, and inside a sub-flow. A flow that may ask a person is
+`execute_flow` tool, an agent with memory, and inside a sub-flow. A flow that may ask a person is
 always saved, so its wait survives a restart; FLUJO saves such a run even when it
 would otherwise not keep it (a sub-flow set not to keep its conversation, or a flow
 called as an MCP tool).
@@ -119,7 +121,7 @@ called as an MCP tool).
   step as well.
 - **A sub-flow that an AI step calls as a tool** cannot make that AI step wait. The AI
   is told that the sub-flow waits for a person; the sub-flow goes on by itself once
-  answered. A Persona behavior that an AI step calls as a tool runs only for that call,
+  answered. An ability of an agent with memory that an AI step calls as a tool runs only for that call,
   so a Human step there ends the call with a clear message instead of waiting.
 - Anyone who can use this FLUJO can answer.
 

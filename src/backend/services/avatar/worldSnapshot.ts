@@ -78,7 +78,7 @@ const find: Record<Kind, (atLeast: number) => Promise<Found>> = {
   },
   async package() {
     return all((await listInstalledPackages()).map(({ packageName, version }) => ({
-      id: packageName, name: packageName, kind: 'package', state: `v${version}`, href: '/packages',
+      id: packageName, name: packageName, kind: 'package', state: `v${version}`, href: '/flows?new=package',
     })));
   },
 };

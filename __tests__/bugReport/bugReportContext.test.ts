@@ -138,7 +138,7 @@ describe('collectBugReportContext', () => {
     const originalFetch = global.fetch;
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ currentVersion: '3.21.0', updateMode: 'git' }),
+      json: async () => ({ currentVersion: '3.21.0', kind: 'git' }),
     });
     (global as any).fetch = fetchMock;
 

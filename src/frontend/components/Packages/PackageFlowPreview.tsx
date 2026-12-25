@@ -13,47 +13,15 @@
 // screen-reader users, and never turns a bad package into a broken wizard.
 
 import React, { useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material';
-import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
-import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import { ReactFlow, ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
-import {
-  StartNode,
-  ProcessNode,
-  FinishNode,
-  MCPNode,
-  SubflowNode,
-  ResourceNode,
-  SignalNode,
-  TriggerNode,
-  StaticNode,
-  HumanNode,
-} from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
-import { CustomEdge, MCPEdge, ResourceEdge } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges';
+import { kindName, stepName } from '@/frontend/components/Agents/steps/stepWords';
+import { edgeTypes, nodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Translator } from '@/frontend/i18n/core';
+import type { NodeType } from '@/shared/types/flow';
 import type { PackageFlowInfo } from '@/shared/types/package/install';
-
-// Every builder node type must be registered — an unregistered type falls back
-// to React Flow's default node, which lacks the named handles the edges
-// reference and would silently drop them.
-const nodeTypes = {
-  start: StartNode,
-  process: ProcessNode,
-  finish: FinishNode,
-  mcp: MCPNode,
-  subflow: SubflowNode,
-  resource: ResourceNode,
-  signal: SignalNode,
-  trigger: TriggerNode,
-  static: StaticNode,
-  human: HumanNode,
-};
-
-const edgeTypes = {
-  custom: CustomEdge,
-  mcpEdge: MCPEdge,
-  resourceEdge: ResourceEdge,
-};
 
 /** Hard cap: past this a package graph is outlined textually, never rendered. */
 const MAX_PREVIEW_NODES = 400;
@@ -81,6 +49,13 @@ function previewEdge(value: unknown): Edge | null {
   if (!isRecord(value) || typeof value.id !== 'string'
     || typeof value.source !== 'string' || typeof value.target !== 'string') return null;
   return { ...value, id: value.id, source: value.source, target: value.target };
+}
+
+/** The name of a step, and its kind when the name does not say it already. */
+function stepLine({ type, label }: PackageFlowInfo['nodeSummary'][number], t: Translator): string {
+  const kind = kindName(type, t);
+  const name = stepName({ data: { type: type as NodeType, label } }, t);
+  return name === kind ? kind : `${name} · ${kind}`;
 }
 
 interface Props {
@@ -129,20 +104,19 @@ export default function PackageFlowPreview({ flow, defaultTextual = false }: Pro
         spacing={1}
         sx={{ alignItems: { sm: 'center' }, justifyContent: "space-between",  mb: 1 }}
       >
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="body2" color="textSecondary">
           {t('packages.install.nodesEdges', {
             nodes: formatNumber(flow.nodeCount),
             edges: formatNumber(flow.edgeCount),
           })}
         </Typography>
         {canRenderGraph && (
-          <Button
+          <QuietButton
             size="small"
-            startIcon={textual ? <AccountTreeOutlinedIcon /> : <FormatListBulletedIcon />}
             onClick={() => setTextual((current) => !current)}
           >
             {textual ? t('packages.install.showGraph') : t('packages.install.showList')}
-          </Button>
+          </QuietButton>
         )}
       </Stack>
 
@@ -198,10 +172,9 @@ export default function PackageFlowPreview({ flow, defaultTextual = false }: Pro
           )}
           {flow.nodeSummary.map((node, index) => (
             <Box component="li" key={`${node.id}-${index}`} sx={{ mb: 0.5 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                <Chip size="small" variant="outlined" label={node.type} />
-                <Typography variant="body2">{node.label || node.id}</Typography>
-              </Stack>
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                {stepLine(node, t)}
+              </Typography>
             </Box>
           ))}
         </Box>

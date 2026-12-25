@@ -12,7 +12,7 @@ Start is the page of the chats before a chat is open: "What should we do?" above
 - `home-examples`: three examples on the first visit. One press puts its text into the box.
 - `home-tickets`: "Tickets for you" with "See all (N)". Hidden when there are no tickets. FLUJO files one itself when a file with saved values (`${kv:...}`) was damaged; the ticket says where the damaged file is kept. Tickets FLUJO files itself, their labels and the search follow the chosen language. Opening `/?tickets=<label>` (for example from an automation run's "See the ticket on Home") opens the full list filtered to that label.
 - `home-usage-signal`: on a new FLUJO one line says that FLUJO counts once a day how many people use it, what it never sends, and that nothing has been sent yet, with "Fine" and "Do not count me". It shows once; nothing is sent before it was shown. The choice stays in Settings.
-- `home-update-banner`: "A FLUJO update is ready …" with "Update now". Only shown when update checks on startup are switched on and an update exists.
+- `home-new-version`: one line when there is a newer FLUJO: "FLUJO 3.52.0 is there." with "What is new" (opens in place, or on GitHub when the versions say nothing to people), "Renew now" and "Later" (quiet for a week or until the next version). The first time it also says that FLUJO looks once a day, with "Turn off". While it renews the line says what happens and offers "Stop"; if that failed, why, and "Try again" repeats the same.
 - `home-landscape`: the landscape is drawn around the start page by default. Settings → Appearance can turn it off or show it around every page.
 - `home-world`: a door to the world of the agents at the edge of the page.
 
@@ -35,4 +35,4 @@ Preconditions: a throwaway instance from the verify-flujo skill (`launch`); no A
 - The tour is started again from Help, where feedback is too.
 - The three steps of the earlier dashboard (connect an AI, create an agent, talk to it) are one step now: the first message asks for what is missing.
 - The hint to add a private password stands in Settings.
-- Never press "Update now": it updates and restarts the instance.
+- A throwaway instance never looks for newer versions (`NO_UPDATE_NOTIFIER`), so `home-new-version` does not show there. To see it, start FLUJO without that variable, or answer `/api/update` yourself in the browser.

@@ -53,12 +53,13 @@ jest.mock('@/utils/encryption/secure', () => ({
 
 import {
   cancelHarnessRun, continueHarnessRun, createHarnessRun, deleteHarnessRun, getHarnessRun, harnessExampleEvidence, harnessRunView,
-  listHarnessRuns, pauseHarnessRun, promoteHarnessRun, startHarnessRun,
+  listHarnessRuns, pauseHarnessRun, promoteHarnessRun, putHarnessRunInTrash, startHarnessRun,
 } from '@/backend/services/harness/service';
 import { driveHarnessRun, resumeHarnessRuns, stopHarnessDriver } from '@/backend/services/harness/driver';
 import { activateHarnessVersion, getHarnessProfile } from '@/backend/services/harness/profiles';
 import { deleteHarnessOwner } from '@/backend/services/harness/worker';
 import { loadHarnessRun, openHarnessRunIds, saveHarnessRun } from '@/backend/services/harness/runStore';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { getFlowRunEventBus } from '@/backend/services/scheduler/flowRunEventBus';
@@ -411,6 +412,26 @@ describe('what is kept', () => {
     await expect(getHarnessRun(id)).rejects.toMatchObject({ status: 404 });
     expect((await listHarnessRuns()).runs).toEqual([]);
     expect(await getHarnessProfile(profileId!)).toBeNull();
+  });
+
+  it('brings a deleted test back with every answer, and lets one that was at work go on', async () => {
+    const done = await finished(input());
+    const { id: trashId } = (await putHarnessRunInTrash(done.id))!;
+    expect((await listHarnessRuns()).runs).toEqual([]);
+    await restoreDeletedEntity(trashId);
+    expect((await listHarnessRuns()).runs).toEqual([expect.objectContaining({ id: done.id, name: 'Kinder answers', status: 'completed' })]);
+    expect(harnessExampleEvidence(await getHarnessRun(done.id), 'b').probes.map(probe => probe.output)).toEqual(['Here.', 'Here you are, please.']);
+
+    let release = () => {};
+    reply = question => ({ ...kinder(question), hold: new Promise(resolve => { release = resolve; }) });
+    const asked = questions.length;
+    const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
+    await waitUntil(() => questions.length > asked);
+    const atWork = (await putHarnessRunInTrash(id))!;
+    release();
+    reply = kinder;
+    await restoreDeletedEntity(atWork.id);
+    await waitUntil(async () => (await getHarnessRun(id)).status === 'completed');
   });
 
   it('deletes tests whose files are damaged or already gone, alone and with their agent', async () => {

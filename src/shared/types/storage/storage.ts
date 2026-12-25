@@ -179,14 +179,6 @@ export interface SpeechSettings {
 }
 
 /**
- * Auto-update settings interface
- */
-export interface UpdateSettings {
-  /** When true, the landing page checks GitHub for a newer commit on startup. */
-  checkOnStartup: boolean;
-}
-
-/**
  * Onboarding / guided-tour settings interface
  */
 export interface OnboardingSettings {
@@ -313,7 +305,6 @@ export interface McpSettings {
 
 export interface Settings {
   speech: SpeechSettings;
-  update?: UpdateSettings;
   onboarding?: OnboardingSettings;
   telemetry?: TelemetrySettings;
   /** Missing on existing installs; the secure default is localhost-only. */

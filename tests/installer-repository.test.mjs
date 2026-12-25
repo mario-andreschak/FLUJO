@@ -72,35 +72,9 @@ test('a real child deadline cannot count as a safe checkout refusal', () => {
   assert.throws(() => assertUpdaterProcessExited(result), /error=ETIMEDOUT/);
 });
 
-function update(f, shell, ref = 'main', revision = '', updaterPreflight = false, { remote = f.upstream.replaceAll('\\', '/'), rewrite = 'fetch' } = {}) {
+function update(f, ref = 'main', revision = '', { remote = f.upstream.replaceAll('\\', '/'), rewrite = 'fetch' } = {}) {
   const env = { ...process.env, FLUJO_FIXTURE_DIR: f.checkout, FLUJO_FIXTURE_REMOTE: remote, FLUJO_FIXTURE_REWRITE: rewrite, FLUJO_FIXTURE_GIT: gitBinary, FLUJO_FIXTURE_REF: ref, FLUJO_REVISION: revision };
-  let content;
-  if (shell === 'powershell') {
-    assert.ok(updaterPreflight, 'Only the Windows in-app updater still updates a Git checkout.');
-    content = `$ErrorActionPreference = 'Stop'
-. '${path.join(root, 'scripts/installer-functions.ps1').replaceAll("'", "''")}'
-$InstallDir = $env:FLUJO_FIXTURE_DIR
-$Dir = $InstallDir
-Set-Location -LiteralPath $Dir
-$Branch = $env:FLUJO_FIXTURE_REF
-$isReleaseRef = $Branch -match '^v\\d+\\.\\d+\\.\\d+$'
-$installerEnvironment = @{}
-function git {
-  $forwarded = @($args)
-  $rewriteAll = $env:FLUJO_FIXTURE_REWRITE -eq 'all' -and -not (' ' + ($forwarded -join ' ') + ' ').Contains(' remote get-url ')
-  if ($rewriteAll -or $forwarded -contains 'fetch') { $forwarded = @('-c', ('url.' + $env:FLUJO_FIXTURE_REMOTE + '.insteadOf=${official}')) + $forwarded }
-  & $env:FLUJO_FIXTURE_GIT @forwarded
-}
-function Invoke-InstallerCommand {
-  param($Stage, $Command, $Arguments, $Environment)
-  & $Command @Arguments
-  if ($LASTEXITCODE -ne 0) { throw 'Git operation failed' }
-}
-${['Read-UpdateGit', 'Assert-UpdateCheckout', 'Get-SafeUpdatePlan'].map((name) => extract('scripts/update.ps1', name, true)).join('\n')}
-$plan = Get-SafeUpdatePlan; Write-Output $plan.Revision
-`;
-  } else {
-    content = `set -euo pipefail
+  const content = `set -euo pipefail
 INSTALL_DIR="$FLUJO_FIXTURE_DIR"
 BRANCH="$FLUJO_FIXTURE_REF"
 INSTALL_CHANNEL=development
@@ -120,12 +94,9 @@ run_stage() { shift; "$@"; }
 ${['validate_existing_repository', 'update_existing_repository'].map((name) => extract('scripts/install.sh', name)).join('\n')}
 update_existing_repository
 `;
-  }
-  const script = path.join(f.directory, shell === 'powershell' ? 'update.ps1' : 'update.sh');
+  const script = path.join(f.directory, 'update.sh');
   writeFileSync(script, content);
-  const result = spawnSync(shell === 'powershell' ? ps : bash, shell === 'powershell'
-    ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script] : [script],
-  { env, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  const result = spawnSync(bash, [script], { env, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
   // A deadline or launch failure is not evidence that the updater refused an unsafe checkout.
   assertUpdaterProcessExited(result);
   return result;
@@ -136,7 +107,7 @@ for (const shell of ['bash']) {
     const f = fixture(t);
     writeFileSync(path.join(f.checkout, '.git/info/exclude'), 'user-data.json\n');
     writeFileSync(path.join(f.checkout, 'user-data.json'), 'keep me');
-    const result = update(f, shell);
+    const result = update(f);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), f.after);
     assert.equal(readFileSync(path.join(f.checkout, 'user-data.json'), 'utf8'), 'keep me');
@@ -153,7 +124,7 @@ for (const shell of ['bash']) {
       const before = git(f.checkout, 'rev-parse', 'HEAD');
       const status = git(f.checkout, 'status', '--porcelain');
       const work = readFileSync(path.join(f.checkout, 'work.txt'), 'utf8');
-      const result = update(f, shell);
+      const result = update(f);
       assert.notEqual(result.status, 0, 'unsafe update unexpectedly succeeded');
       assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), before);
       assert.equal(git(f.checkout, 'status', '--porcelain'), status);
@@ -163,11 +134,11 @@ for (const shell of ['bash']) {
 
   test(`${shell}: release update pins the requested tag and repeat install is safe`, { skip: shell === 'bash' && !existsSync(bash) }, (t) => {
     const f = fixture(t);
-    let result = update(f, shell, 'v9.9.9', f.after);
+    let result = update(f, 'v9.9.9', f.after);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), f.after);
     assert.equal(git(f.checkout, 'branch', '--show-current'), '');
-    result = update(f, shell, 'v9.9.9', f.after);
+    result = update(f, 'v9.9.9', f.after);
     assert.equal(result.status, 0, result.stderr);
   });
 }
@@ -245,7 +216,7 @@ for (const shell of ['bash']) {
     f.write('work.txt', 'upstream update\n');
     f.write('githubpages/short/voiceover.mp3', randomBytes(64 * 1024));
     git(f.upstream, 'add', '.'); git(f.upstream, 'commit', '-m', 'fixture update');
-    const updated = update(f, shell, 'main', '', false, { remote: f.url, rewrite: 'all' });
+    const updated = update(f, 'main', '', { remote: f.url, rewrite: 'all' });
     assert.equal(updated.status, 0, updated.stderr);
     assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), git(f.upstream, 'rev-parse', 'HEAD'));
     assert.equal(readFileSync(path.join(f.checkout, 'work.txt'), 'utf8').replace(/\r\n/g, '\n'), 'upstream update\n');
@@ -302,30 +273,6 @@ test('app code reads website files only where the shell installer and the Docker
   }
 });
 
-for (const scenario of ['clean', 'dirty', 'detached', 'ahead', 'unrelated']) {
-  test(`Windows self-updater preflight ${scenario} preserves checkout before any server stop`, { skip: !ps }, (t) => {
-    const f = fixture(t);
-    if (scenario === 'dirty') writeFileSync(path.join(f.checkout, 'work.txt'), 'my edit');
-    if (scenario === 'detached') git(f.checkout, 'checkout', '--detach');
-    if (scenario === 'ahead') { writeFileSync(path.join(f.checkout, 'local.txt'), 'commit'); git(f.checkout, 'add', '.'); git(f.checkout, 'commit', '-m', 'local'); }
-    if (scenario === 'unrelated') git(f.checkout, 'remote', 'set-url', 'origin', 'https://github.com/other/repo.git');
-    const before = git(f.checkout, 'rev-parse', 'HEAD');
-    const status = git(f.checkout, 'status', '--porcelain');
-    const result = update(f, 'powershell', 'main', '', true);
-    if (scenario === 'clean') { assert.equal(result.status, 0, result.stderr); assert.ok(result.stdout.includes(f.after)); }
-    else assert.notEqual(result.status, 0, 'unsafe updater preflight succeeded');
-    assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), before);
-    assert.equal(git(f.checkout, 'status', '--porcelain'), status);
-  });
-}
-
-test('self-updater completes safety preflight before stopping a server and never resets', () => {
-  const source = readFileSync(path.join(root, 'scripts/update.ps1'), 'utf8');
-  assert.ok(source.indexOf('$updatePlan = Get-SafeUpdatePlan') < source.indexOf('    Stop-Port $Port'));
-  assert.ok(!source.includes('git reset --hard'));
-  assert.ok(source.includes('git merge --ff-only'));
-});
-
 function runPowerShellBehavior(t, source, overrides = {}) {
   const temporary = path.resolve(tmpdir());
   const directory = mkdtempSync(path.join(temporary, 'flujo-installer-behavior-'));
@@ -368,36 +315,5 @@ ${source.slice(start, end)}
 `, { FLUJO_SHORTCUT: scenario.shortcut, FLUJO_START: scenario.start });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), { shortcut: scenario.expectedShortcut, start: scenario.expectedStart, prompts: scenario.prompts ?? 0 });
-  });
-}
-
-const updateCommands = ['npm ci --include=dev', 'npm run build', 'npm run validate:mcp-release'];
-for (const failedCommand of [...updateCommands, '']) {
-  test(`Windows updater ${failedCommand ? `stops after failed ${failedCommand}` : 'starts only after every build stage passes'}`, { skip: !ps }, (t) => {
-    const source = readFileSync(path.join(root, 'scripts/update.ps1'), 'utf8');
-    const start = source.indexOf('# Install with dev dependencies:');
-    const end = source.indexOf('# 5. Wait');
-    assert.ok(start > 0 && end > start);
-    const result = runPowerShellBehavior(t, `$ErrorActionPreference = 'Continue'
-function Log([string]$m) { Write-Output $m }
-function cmd.exe {
-  $command = $args[-1]
-  Add-Content -LiteralPath $env:FLUJO_TEST_COMMANDS -Value $command
-  $code = if ($command -eq $env:FLUJO_TEST_FAILED_COMMAND) { 37 } else { 0 }
-  & $env:ComSpec /d /c "exit /b $code"
-  $global:LASTEXITCODE = $LASTEXITCODE
-}
-function Start-Process { Add-Content -LiteralPath $env:FLUJO_TEST_COMMANDS -Value 'START' }
-${extract('scripts/update.ps1', 'Invoke-UpdateCommand', true)}
-${source.slice(start, end)}
-`, { FLUJO_TEST_FAILED_COMMAND: failedCommand });
-    if (failedCommand) {
-      assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stdout, /failed with exit code 37.*not restarted/);
-      assert.deepEqual(result.commands, updateCommands.slice(0, updateCommands.indexOf(failedCommand) + 1));
-    } else {
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(result.commands, [...updateCommands, 'START']);
-    }
   });
 }

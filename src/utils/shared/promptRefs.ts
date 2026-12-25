@@ -238,22 +238,3 @@ export function promptRefLabel(ref: PromptRef): string {
   if (ref.kind === 'global') return `global:${ref.name}`;
   return bindingLabel({ kind: ref.kind, server: ref.server, name: ref.name });
 }
-
-/**
- * The distinct, trimmed NAMEs referenced by `${res:NAME}` across the given
- * texts (e.g. every node's prompt template in a flow), sorted alphabetically.
- * Used to auto-suggest Temporary Data names already in use in the flow.
- */
-export function extractResourceRefNames(texts: Array<string | undefined | null>): string[] {
-  const names = new Set<string>();
-  for (const text of texts) {
-    if (typeof text !== 'string' || text.length === 0) continue;
-    RES_REF_SCAN.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = RES_REF_SCAN.exec(text)) !== null) {
-      const name = m[1].trim();
-      if (name) names.add(name);
-    }
-  }
-  return [...names].sort((a, b) => a.localeCompare(b));
-}

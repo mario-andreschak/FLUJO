@@ -1,9 +1,4 @@
 {
-  "src/app/flows/page.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/app/layout.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 2
@@ -63,345 +58,14 @@
       "count": 1
     }
   },
-  "src/frontend/components/Flow/FlowDashboard/FlowCard.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 10
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowDashboard/QuickChangeModelsDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas.tsx": {
-    "flujo/no-floating-over-content": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges/FlowEdgeBase.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 5
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/NodeTechnicalDetails.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/index.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 16
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/FlowAssistanceDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/GuidedAgentConnections.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/GuidedFlowComposer.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 5
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/InspectorMcpServers.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/InspectorModelBinding.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/InspectorPanel.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 7
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ConvertProcessToSubflowDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/EdgePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/FinishNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/FlowVersionHistoryDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/HumanNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodeToolList.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 3
     }
   },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/NodeTechnicalDetailsModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PromptIOControls.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PromptTemplateEditor.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 3
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools/AgentTools.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools/ServerResources.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools/ServerTools.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools/WiredResources.tsx": {
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ResourceNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/SignalNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/StartNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/StaticNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 12
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/SubflowNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/TriggerNodePropertiesModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/NodePalette.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-floating-over-content": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 9
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/GenerateFlowDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/ImproveFlowDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/VisualGenerationCanvas.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 3
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 3
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Packages/InstallPackageCard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Packages/PackageInstallWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 3
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Packages/PackageWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Packages/index.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/PersonaCreationWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/RoleVersionCard.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/index.tsx": {
-    "flujo/no-floating-over-content": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Roles/RoleVersionHistory.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
     }
   },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {
@@ -433,27 +97,19 @@
       "count": 2
     }
   },
+  "src/frontend/components/Ultrateam/UltrateamTeamView.tsx": {
+    "flujo/dialog-through-shell": {
+      "count": 1
+    }
+  },
   "src/frontend/components/mcp/GlobalMcpAppsHost.tsx": {
     "flujo/no-cut-text-without-full-text": {
       "count": 1
     }
   },
-  "src/frontend/components/mcp/MCPServerManager/ServerCard.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/mcp/MCPServerManager/ServerLogo.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 2
-    }
-  },
-  "src/frontend/components/mcp/MCPServerManager/TransportBadge.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
     }
   },
   "src/frontend/components/models/list/ModelCard.tsx": {
@@ -480,11 +136,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/shared/CardPickerDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/shared/CollapsibleCardSection.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1
@@ -507,18 +158,10 @@
   },
   "src/frontend/components/shared/GlobalReferenceEditor.tsx": {
     "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/shared/OptionCard.tsx": {
-    "flujo/no-raw-colour-in-ui": {
       "count": 1
     }
   },
   "src/frontend/components/shared/PromptBuilder/index.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    },
     "flujo/ui-text-from-catalogs": {
       "count": 2
     }
@@ -541,11 +184,6 @@
       "count": 1
     },
     "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/UsedByChip.tsx": {
-    "flujo/no-raw-colour-in-ui": {
       "count": 1
     }
   },

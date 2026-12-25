@@ -16,7 +16,7 @@ jest.mock('@xyflow/react', () => {
     useEdgesState: useItems,
   };
 });
-jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas', () => ({
+jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes', () => ({
   nodeTypes: { start: () => null, process: () => null, human: () => null }, edgeTypes: {},
 }));
 jest.mock('@/frontend/services/chat', () => ({ chatService: { getConversationFlow: jest.fn() } }));

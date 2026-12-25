@@ -1,14 +1,14 @@
-# Personas (agents with memory)
+# Agents with memory
 
 Routes: `/personas`, `/personas/[personaId]`
 
-A Persona is an agent with memory: a long-lived AI teammate made from a Role. It remembers what matters, keeps a list of tasks and can be given a goal that it works on by itself, also after a restart, while FLUJO is running. The list ("Persona desks") shows each one with what it does now, what needs the user and what is next. Its own page has five parts: "Overview", "Setup", "Memory", "Tasks" and "History". Everything on that page saves by itself, and what is removed can be brought back.
+An agent with memory stays: it remembers what matters, keeps a list of tasks and can be given a goal that it works on by itself, also after a restart, while FLUJO is running. It stands in the list of [Agents](agents.md) with the words "with memory"; beside the list stands what it is for, what it does now and what needs the user. Its own page has five parts: "Overview", "Setup", "Memory", "Tasks" and "History". Everything on that page saves by itself, and what is removed can be brought back.
 
 ## Sub-features
 
-- `personas-gallery`: heading "Persona desks" with one card per Persona and the buttons "Open desk", "Talk" and "Assign"; "Refresh" and "Load more". "Recently deleted" lists deleted ones with "Bring back".
-- `personas-create`: "Create Persona" opens the "Create a Persona" wizard with the steps "About", "Role", "Apps", "Supplemental behaviors" and "Review"; buttons "Next" (or "Skip"), "Back", "Save draft", "Cancel" and, at the end, "Create Persona".
-- `personas-drafts`: "Saved Persona drafts" above the gallery, each with "Resume" and "Discard draft".
+- `personas-list`: "Agents" shows agents with memory among the others; "With memory" beside "Search" shows only them. The details have the main button "Chat" (or "Turn on"), "Open" to its page, "More for <name>", and what "Overview" of its page shows. "More for this list" → "Recently deleted" lists deleted ones with "Restore".
+- `personas-create`: "New agent" → "An agent with memory" asks for "Name", "What is it there for?" and the template it "Starts from"; the template brings its apps. "Create it" opens its page. Without an AI, "Connect an AI" stands in the same place and goes on after it. Everything else is set on its page.
+- `personas-drafts`: what was typed for an agent nobody finished is kept by itself, also when the sheet or the browser is closed. The list says "Not finished" for it and offers "Go on" and "Delete".
 - `personas-page`: the page of one agent: its name with "Agents" before it, "Saved" while and after something is saved ("Not everything is saved yet" while a text is kept that FLUJO did not store), the main button "Chat" (or "Turn on"), "More for <name>" with "Start a meeting", "Improve", "Save its setup as a file" and "Delete agent", and the tabs "Overview", "Setup", "Memory", "Tasks" and "History". A link from before the five tabs still opens the right part.
 - `personas-overview`: what it is for, then "Needs you", "Goals", "Now", "Next", "Done lately", "Learned lately" and "What it can do". Work that asks something shows "Waits for your answer" with "Open chat" or "Open meeting". An agent that hangs shows "Get it going again".
 - `personas-setup`: "About" (name, "What is it for?", picture, language, template), "How it works" ("Its steps"), "Abilities" with "Add ability", "Apps" with "Add app", "On its own" ("What it may learn", "When something new comes in while it works", "Is it there for work?") and, when there are any, suggestions for better ways of working. Removing an ability or an app, or changing its steps, offers "Undo", and so does refusing or using a suggestion.
@@ -25,29 +25,27 @@ A Persona is an agent with memory: a long-lived AI teammate made from a Role. It
 
 ## How to get to it (user POV)
 
-- Choose "Agents" in the left column, then "With memory", which stands under it while one of its pages is open.
-- Open `http://127.0.0.1:<port>/personas`, or `/personas/<id>?area=tasks` to land on one part (`area` is one of `overview`, `setup`, `memory`, `tasks`, `history`). `section` leads further: `abilities`, `apps` or `suggestions` in the setup, `chats` in the history, a note id in the memory, a task id in the tasks. The old areas `behaviors`, `apps`, `conversations`, `improvements` and `settings` lead to their new places.
+- Choose "Agents" in the left column, then "With memory" beside "Search".
+- Open `http://127.0.0.1:<port>/flows?show=memory` (`/personas` leads there), or `/personas/<id>?area=tasks` to land on one part (`area` is one of `overview`, `setup`, `memory`, `tasks`, `history`). `section` leads further: `abilities`, `apps` or `suggestions` in the setup, `chats` in the history, a note id in the memory, a task id in the tasks. The old areas `behaviors`, `apps`, `conversations`, `improvements` and `settings` lead to their new places.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill with a working model under AI models, at least one Role (see roles.md).
+Preconditions: a throwaway instance from the verify-flujo skill with a working AI under AI models. Without a template of your own, the first agent starts from "Helper", which is saved with it.
 
-- **Open the gallery**: `node scripts/flujo-drive.mjs open /personas` → heading "Persona desks"; on a fresh instance "No Personas yet".
-- **Start the wizard**: `node scripts/flujo-drive.mjs click /personas --role button --name "Create Persona" --then-shot personas-wizard.png` → the "Create a Persona" dialog on step "About".
-- **Create one**: use `steps /personas --file <steps.json>`: click button "Create Persona", fill label "Name", click button "Next", click the Role card (role `radio`, name = the Role's name), `expect-text` "The main agent and behaviors are configured", click "Next" through "Apps" and "Supplemental behaviors" (they read "Skip"), then click the last "Create Persona" → its page opens on "Overview".
+- **Open the list**: `node scripts/flujo-drive.mjs open /personas` → "Agents" with "With memory" chosen; on a fresh instance "No agent with memory yet."
+- **Start one**: `node scripts/flujo-drive.mjs open "/flows?new=memory"` → "New agent" with "Name", "What is it there for?" and "Starts from".
+- **Make one, leave it unfinished first** (needs the stand-in model): `node scripts/flujo-drive.mjs steps "/flows?new=memory" --file docs/feature-map/steps/personas-create.json` types a name, closes the sheet, finds it as "Not finished", goes on and makes it → its page opens on "Overview".
 - **Look at one part**: `node scripts/flujo-drive.mjs click /personas/<id> --role tab --name "Tasks" --then-aria personas-tasks.aria.txt` → "Goals" and "Tasks" with "New task".
-- **Forget a note and bring it back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-memory-bring-back.json` → the note leaves "Remembered", stands under "Forgotten", and is remembered again after "Bring back".
-- **Delete a task and bring it back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-task-bring-back.json` → "Read chapter one" leaves "Tasks", stands under "Recently deleted", and is a task again after "Restore".
-- **Change what it is for and bring the earlier text back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-version-bring-back.json` → the earlier text stands under "Versions" and is in the field again after "Bring back".
-- **Delete an agent and bring it back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-delete-bring-back.json` → "Mia is deleted", then the page of Mia again.
-- **Proof**: an ARIA snapshot and a screenshot of the new Persona's page on "Overview".
+- **Forget a note and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-memory-bring-back.json` → the note leaves "Remembered", stands under "Forgotten", and is remembered again after "Bring back".
+- **Delete a task and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-task-bring-back.json` → "Read chapter one" leaves "Tasks", stands under "Recently deleted", and is a task again after "Restore".
+- **Change what it is for and bring the earlier text back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-version-bring-back.json` → the earlier text stands under "Versions" and is in the field again after "Bring back".
+- **Delete an agent and bring it back** (needs the stand-in model and an agent with memory "Mia" made from the template "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-delete-bring-back.json` → "Mia is deleted", then the page of Mia again.
+- **Proof**: an ARIA snapshot and a screenshot of the new agent's page on "Overview".
 
 ## Gotchas
 
-- On the "Role" step, "Next" stays disabled until the Role's setup check passes. Without a working model it shows "Finish setup before creating this Persona" and a "Configure models" link.
-- With no Roles the picker is empty. "Create a simple Role" opens `/roles/new` in a new tab, which the driver does not follow; create the Role first, then use "Refresh Roles".
-- The page button and the wizard's final button are both called "Create Persona"; the driver clicks the first match.
-- Closing the wizard with unsaved input asks first ("Keep editing" or discard).
+- "Create it" stays off until there is a name. Without an AI, "Connect an AI" stands in its place.
+- What is typed is saved as "Not finished" half a second after the last letter; "Create it" removes that again.
 - "Chat" leaves the page for a new conversation in Chats.
 - A change made while the agent works is saved at once. The work that runs ends with what it started with; the next one uses the change.
 - Two windows can change the same agent: what they did to different things is kept from both, for the same field the newest counts and the other text is under "Versions".

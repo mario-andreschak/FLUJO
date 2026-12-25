@@ -1,13 +1,13 @@
 /**
- * Tests for the FlowBuilder "Tidy up" position-preserving de-overlap pass
- * (src/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/tidyLayout.ts),
+ * Tests for the position-preserving de-overlap pass
+ * (src/shared/utils/flowLayout/tidyLayout.ts),
  * introduced to fix issue #373: auto-align used to discard a clean, hand-
  * arranged layout. Tidy keeps every node roughly where the user put it and
  * only resolves actual collisions.
  */
 import { Edge } from '@xyflow/react';
-import { computeTidyLayout } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/tidyLayout';
-import { hasOverlaps } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/layoutGeometry';
+import { computeTidyLayout } from '@/shared/utils/flowLayout/tidyLayout';
+import { hasOverlaps } from '@/shared/utils/flowLayout/layoutGeometry';
 import { FlowNode } from '@/frontend/types/flow/flow';
 
 const node = (id: string, type: string, x = 0, y = 0): FlowNode =>

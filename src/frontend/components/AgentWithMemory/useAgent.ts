@@ -2,7 +2,6 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
-import { invalidatePersonaSummaryCache } from '@/frontend/components/Personas/personaQueries';
 import { PersonasApiError, personasService, type PersonaDetail } from '@/frontend/services/personas';
 import { warnBeforeLeaving } from '@/frontend/services/personas/unsavedValues';
 import { trashService } from '@/frontend/services/trash';
@@ -66,7 +65,6 @@ export function useAgent(agentId: string): LoadedAgent {
       return result;
     } finally {
       allowLeaving();
-      invalidatePersonaSummaryCache();
       await reload();
       setSaves((current) => ({ open: current.open - 1, done }));
     }

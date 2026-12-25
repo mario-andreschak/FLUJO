@@ -7,11 +7,11 @@ import {
 const readme = [
   '### AI models', 'Connect model connections.', '### Apps (MCP)', '### Agent Builder', 'Debugging and tool approvals.',
   '### Automations', 'An OpenAI-compatible API and an MCP proxy.',
-  '| Personas | Experimental |',
+  '| Agents with memory | Experimental |',
   '| Shared or team use (several users on one FLUJO) | Not supported yet |',
 ].join('\n');
 const status = [
-  '| Personas | Experimental |',
+  '| Agents with memory | Experimental |',
   '| Shared or team use (several users on one FLUJO) | Not supported |',
 ].join('\n');
 const good = { [README]: readme, [PROJECT_STATUS]: status, [SECURITY]: '# Security' };

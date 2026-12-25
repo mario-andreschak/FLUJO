@@ -1,0 +1,174 @@
+'use client';
+
+import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
+import { useDoing } from '@/frontend/chat/setup/useDoing';
+import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import Spinner from '@/frontend/components/shared/Spinner';
+import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { trashService } from '@/frontend/services/trash';
+import type { AgentRow } from '@/shared/types/agents';
+import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
+import { AgentEditorContext, type AgentEditor } from '../steps/editor';
+import { ownerOf } from '../steps/stepEdits';
+import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
+import type { useAis, useApps } from '../useAgentsData';
+import type { AgentDocument } from './agentDocument';
+import AgentHead from './AgentHead';
+import BuildTab, { ViewChoice } from './BuildTab';
+import ChangeWithAi from './ChangeWithAi';
+import CheckAgent from './CheckAgent';
+import ImproveTab from './ImproveTab';
+import ShareTab from './ShareTab';
+import TryPanel from './TryPanel';
+import { useAgentState, useOpenedAgent } from './useAgentDocument';
+import { useAskFlujoAgent } from './useAskFlujoAgent';
+import VersionsTab from './VersionsTab';
+
+export interface AgentPageProps {
+  id: string;
+  navigation: AgentsNavigation;
+  agents: AgentRow[] | undefined;
+  /** The agent with memory this one is a part of. The way back leads there. */
+  owner?: { name: string; href: string };
+  ais: ReturnType<typeof useAis>;
+  apps: ReturnType<typeof useApps>;
+  onConnectAi: () => void;
+  onDuplicate: (id: string) => void;
+  /** With its name as it is now. */
+  onDelete: (name: string) => void;
+  offerUndo: (message: ReactNode, undo: () => void) => void;
+  onFailed: (text: string, reason: string) => void;
+}
+
+/** One agent on a page of its own: how it works, how it gets better, what it was before and who may have it. */
+export default function AgentPage(props: AgentPageProps) {
+  const { t } = useI18n();
+  const [opened, openAgain] = useOpenedAgent(props.id);
+  if (opened === 'loading') return <Spinner />;
+  if (opened === 'failed') return <EmptyState wholePage title={t('agentEdit.failed')} action={<QuietButton onClick={openAgain}>{t('ui.tryAgain')}</QuietButton>} />;
+  if (opened === 'missing') {
+    return (
+      <EmptyState
+        wholePage
+        title={t('agentEdit.missing')}
+        action={(
+          <>
+            <BringBack id={props.id} onBack={openAgain} />
+            <QuietButton onClick={() => props.navigation.close()}>{t('agentEdit.allAgents')}</QuietButton>
+          </>
+        )}
+      />
+    );
+  }
+  return <OpenedAgent {...props} work={opened} />;
+}
+
+const findInTrash = async (id: string) => (await trashService.list('flow')).find(({ itemId }) => itemId === id)?.id;
+
+/** Takes a deleted agent out of the trash again. */
+function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
+  const { t } = useI18n();
+  const { value: trashId } = useLoaded(findInTrash, id);
+  const { isBusy, failed, run } = useDoing();
+  if (!trashId) return null;
+  return (
+    <>
+      {failed !== undefined && <Typography role="alert" color="error">{t('agentEdit.bringBackFailed')}</Typography>}
+      <MainButton loading={isBusy} onClick={() => void run(() => trashService.restore(trashId), onBack)}>{t('ui.bringBack')}</MainButton>
+    </>
+  );
+}
+
+function useUndoKeys({ undo, redo }: AgentDocument) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+}
+
+function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
+  const { t, formatList } = useI18n();
+  const { agent, refused, isGone } = useAgentState(work);
+  const { others } = useEditLease('flow', id, true);
+  const [sheet, setSheet] = useState<'change' | 'check'>();
+  const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
+  const open = (step: string | undefined) => {
+    const { step: shown } = navigation;
+    const isPartOfShown = step !== undefined && (ownerOf(agent, step)?.id === shown || agent.edges.some(({ id: way, source }) => way === step && source === shown));
+    navigation.change({ step }, step !== undefined && (!shown || isPartOfShown));
+  };
+  useUndoKeys(work);
+  useAskFlujoAgent({ agent, step: navigation.step, change: work.replace, openStep: open });
+
+  const editor: AgentEditor = {
+    agent,
+    change: work.change,
+    changeWithUndo: (edit, name, says) => {
+      const undo = work.replace(edit);
+      if (undo) offerUndo(<DeletedMessage name={name} message={says} />, undo);
+      return undo !== undefined;
+    },
+    tellFailure: onFailed,
+    models: ais.models,
+    apps: apps.apps,
+    agents,
+    open,
+    openAgent: other => navigation.open({ agent: other, isPage: true }, agent.name),
+    connectAi: onConnectAi,
+    save: work.flush,
+  };
+  const content: Record<AgentTab, () => ReactNode> = {
+    build: () => <BuildTab view={navigation.view} shown={navigation.step} />,
+    improve: () => <ImproveTab shown={navigation.step} />,
+    versions: () => <VersionsTab />,
+    share: () => <ShareTab />,
+  };
+
+  return (
+    <AgentEditorContext value={editor}>
+      <Box sx={{ display: 'flex', gap: 3, alignItems: 'flex-start' }}>
+        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+          <AgentHead
+            work={work}
+            back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
+            onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }, !isWide))}
+            onChangeWithAi={() => setSheet('change')}
+            onCheck={() => setSheet('check')}
+            onDuplicate={() => void work.flush().then(() => onDuplicate(id))}
+            onDelete={() => void work.flush().then(() => onDelete(agent.name))}
+          />
+          <div aria-live="polite">
+            {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
+            {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: refused })}</Alert>}
+            {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
+          </div>
+          <Box sx={{ mt: 2 }}>
+            <TabbedContent
+              label={t('agentEdit.tabs')}
+              tabs={AGENT_TABS.map(key => ({ key, label: t(`agentEdit.tab.${key}`) }))}
+              selected={navigation.tab}
+              onSelect={tab => navigation.change({ tab })}
+              action={navigation.tab === 'build' && <ViewChoice view={navigation.view} onView={view => navigation.change({ view })} />}
+            >
+              <Box sx={{ pt: 2.5 }}>{content[navigation.tab]()}</Box>
+            </TabbedContent>
+          </Box>
+        </Box>
+        {navigation.isTrying && <TryPanel agent={agent} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
+      </Box>
+      <ChangeWithAi isOpen={sheet === 'change'} onClose={() => setSheet(undefined)} />
+      {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}
+    </AgentEditorContext>
+  );
+}

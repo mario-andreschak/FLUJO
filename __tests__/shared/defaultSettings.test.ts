@@ -2,7 +2,7 @@ import { createDefaultSettings } from '@/shared/config/defaultSettings';
 
 describe('fresh-install settings', () => {
   it('holds no feature switches (#1449)', () => {
-    expect(createDefaultSettings()).toEqual({ speech: { enabled: true }, update: { checkOnStartup: false } });
+    expect(createDefaultSettings()).toEqual({ speech: { enabled: true } });
   });
 
   it('returns independent settings objects', () => {

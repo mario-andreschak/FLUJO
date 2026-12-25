@@ -78,7 +78,7 @@ it('marks a waiting child and clears the note once it runs', async () => {
     onState: (state) => states.push(state),
     run: async () => ({ status: 'completed', outputText: 'later' }),
   });
-  for (let i = 0; i < 20 && tasks.get('t3')?.statusMessage !== WAITING_FOR_A_PLACE; i++) await new Promise(resolve => setImmediate(resolve));
+  await waitUntil(() => tasks.get('t3')?.statusMessage === WAITING_FOR_A_PLACE);
   expect(tasks.get('t3')).toMatchObject({ statusMessage: WAITING_FOR_A_PLACE });
   expect(hasRunHere('child-t3')).toBe(true);
   holder.release();
@@ -216,7 +216,7 @@ it('gives a continued child ever more time to stay quiet', async () => {
 });
 
 it('a child that keeps reporting progress is never stopped', async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   try {
     let touch: (() => void) | undefined;
     let finish: ((result: { status: 'completed'; outputText: string }) => void) | undefined;
@@ -224,8 +224,7 @@ it('a child that keeps reporting progress is never stopped', async () => {
       task: task('t6'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false,
       run: (attempt) => new Promise((resolve) => { touch = attempt.touch; finish = resolve; }),
     });
-    for (let i = 0; i < 50 && !touch; i++) await Promise.resolve();
-    expect(touch).toBeDefined();
+    await waitUntil(() => touch !== undefined);
     // Two seconds of work, with progress every 150 ms: far past the 300 ms stall time.
     for (let i = 0; i < 14; i++) {
       await jest.advanceTimersByTimeAsync(150);
@@ -239,7 +238,7 @@ it('a child that keeps reporting progress is never stopped', async () => {
 });
 
 it('a child that waits for a busy model until the time it named is not stopped meanwhile', async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   try {
     let touch: BackgroundAttempt['touch'] | undefined;
     let finish: ((result: { status: 'completed'; outputText: string }) => void) | undefined;
@@ -251,7 +250,7 @@ it('a child that waits for a busy model until the time it named is not stopped m
     const job = runBackgroundChildJob({
       task: task('t8'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false, run,
     });
-    for (let i = 0; i < 50 && !touch; i++) await Promise.resolve();
+    await waitUntil(() => touch !== undefined);
     // The model said "come back in two seconds": far past the 300 ms stall time, but announced.
     touch!(Date.now() + 2_000);
     await jest.advanceTimersByTimeAsync(2_100);

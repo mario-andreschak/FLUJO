@@ -1924,7 +1924,7 @@ export interface FinishNodePrepResult extends BasePrepResult {
 export interface MCPNodePrepResult extends BasePrepResult {
     nodeType: 'mcp';
     mcpServer: string;
-    enabledTools: string[];
+    enabledTools?: string[];
     /** Node-level workspace folders (MCP roots) to overlay on the bound server (issue 46). */
     nodeRoots?: string[];
     conversationId?: string;

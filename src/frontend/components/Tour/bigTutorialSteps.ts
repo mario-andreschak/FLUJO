@@ -17,7 +17,7 @@ export interface BigTutorialStep {
   path: string;
   route?: (progress: TutorialProgress) => string;
   target?: string | ((progress: TutorialProgress) => string | undefined);
-  waitFor?: string;
+  waitFor?: string | ((progress: TutorialProgress) => string);
   /** Goes on when the chat of the tutorial was answered. */
   waitsForAnswer?: true;
   placement?: 'top' | 'bottom' | 'left' | 'right' | 'center';
@@ -28,7 +28,6 @@ export interface BigTutorialStep {
   action?: BigTutorialAction;
   actionLabel?: TranslationKey;
   advanceOnTargetClick?: boolean;
-  onEnter?: 'filter-chat-agent' | 'prepare-app-picker';
   nested?: 'install-web-app' | 'enable-web-app';
 }
 
@@ -131,129 +130,60 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
     next: 'agents-overview', back: 'why-apps', advanceOnTargetClick: true,
   },
   {
-    id: 'agents-overview', path: '/flows', target: '[data-tour="agents-search"]', placement: 'bottom',
+    id: 'agents-overview', path: '/flows', route: progress => `/flows?flow=${encodeURIComponent(progress.flowId ?? '')}`,
+    target: '[data-tour="agent-edit"]', placement: 'bottom',
     title: 'tour.big.agentsOverview.title',
     body: 'tour.big.agentsOverview.body',
-    next: 'find-chat-agent', back: 'agents-navigation',
-  },
-  {
-    id: 'find-chat-agent', path: '/flows', target: '[data-tour="agents-search"]', placement: 'bottom',
-    title: 'tour.big.findChatAgent.title', body: 'tour.big.findChatAgent.body',
-    next: 'edit-chat-agent', back: 'agents-overview', onEnter: 'filter-chat-agent',
-  },
-  {
-    id: 'edit-chat-agent', path: '/flows',
-    target: progress => progress.flowId
-      ? `[data-tutorial-edit-flow-id="${attrValue(progress.flowId)}"]`
-      : undefined,
-    placement: 'top', title: 'tour.big.editChatAgent.title', body: 'tour.big.editChatAgent.body',
-    next: 'builder-overview', back: 'find-chat-agent', advanceOnTargetClick: true,
+    next: 'builder-overview', back: 'agents-navigation', advanceOnTargetClick: true,
   },
   {
     id: 'builder-overview', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-builder"]', placement: 'center',
+    target: '[data-tour="agent-step"]', placement: 'right',
     title: 'tour.big.builderOverview.title',
     body: 'tour.big.builderOverview.body',
-    next: 'start-node', back: 'edit-chat-agent',
-  },
-  {
-    id: 'start-node', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-start-node"]', placement: 'right', title: 'tour.big.startNode.title',
-    body: 'tour.big.startNode.body', next: 'process-node', back: 'builder-overview',
-  },
-  {
-    id: 'process-node', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-process-node"]', placement: 'right', title: 'tour.big.processNode.title',
-    body: 'tour.big.processNode.body', next: 'finish-node', back: 'start-node',
-  },
-  {
-    id: 'finish-node', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-finish-node"]', placement: 'right', title: 'tour.big.finishNode.title',
-    body: 'tour.big.finishNode.body', next: 'select-process', back: 'process-node',
-  },
-  {
-    id: 'select-process', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-process-node"]', placement: 'right', title: 'tour.big.selectProcess.title',
-    body: 'tour.big.selectProcess.body',
-    next: 'inspector', back: 'finish-node', advanceOnTargetClick: true,
-  },
-  {
-    id: 'inspector', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-inspector"]', placement: 'left', title: 'tour.big.inspector.title',
-    body: 'tour.big.inspector.body', next: 'task-prompt', back: 'select-process',
+    next: 'task-prompt', back: 'agents-overview',
   },
   {
     id: 'task-prompt', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-task-prompt"]', placement: 'left', title: 'tour.big.taskPrompt.title',
+    target: '[data-tour="agent-instructions"]', placement: 'right', title: 'tour.big.taskPrompt.title',
     body: progress => {
       const prompt = progress.taskPrompt?.trim() || TUTORIAL_CHAT_PROMPT;
       const shortPrompt = prompt.length > 180 ? `${prompt.slice(0, 177)}…` : prompt;
       return { key: 'tour.big.taskPrompt.body', values: { prompt: shortPrompt } };
     },
-    next: 'full-settings', back: 'inspector',
-  },
-  {
-    id: 'full-settings', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-full-settings"], [data-tour="flow-process-node"]', placement: 'left',
-    title: 'tour.big.fullSettings.title',
-    body: 'tour.big.fullSettings.body',
-    next: 'connected-apps', back: 'task-prompt',
+    next: 'connected-apps', back: 'builder-overview',
   },
   {
     id: 'connected-apps', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-connected-apps"]', placement: 'left', title: 'tour.big.connectedApps.title',
+    target: '[data-tour="agent-apps"]', placement: 'right', title: 'tour.big.connectedApps.title',
     body: 'tour.big.connectedApps.body',
-    next: 'open-app-picker', back: 'full-settings',
-  },
-  {
-    id: 'open-app-picker', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-add-app"]', placement: 'left', title: 'tour.big.openAppPicker.title',
-    body: 'tour.big.openAppPicker.body',
-    next: 'suggest-app', back: 'connected-apps', advanceOnTargetClick: true,
+    next: 'suggest-app', back: 'task-prompt',
   },
   {
     id: 'suggest-app', path: '/flows', route: editorRoute, placement: 'center',
     title: 'tour.big.suggestApp.title',
     body: 'tour.big.suggestApp.body',
-    back: 'open-app-picker', action: 'check-apps', actionLabel: 'tour.big.suggestApp.action',
+    back: 'connected-apps', action: 'check-apps', actionLabel: 'tour.big.suggestApp.action',
   },
   {
     id: 'connect-app', path: '/flows', route: editorRoute,
-    target: progress => progress.recommendedServerName
-      ? `[data-tutorial-server-name="${attrValue(progress.recommendedServerName)}"]`
-      : undefined,
-    placement: 'left', title: appName('tour.big.connectApp.title', 'tour.big.connectApp.titleFallback'),
+    target: progress => `[data-tour="agent-apps"], [data-tutorial-app-to-add="${attrValue(progress.recommendedServerName)}"]`,
+    waitFor: progress => `[data-tutorial-app-added="${attrValue(progress.recommendedServerName)}"]`,
+    placement: 'right', title: appName('tour.big.connectApp.title', 'tour.big.connectApp.titleFallback'),
     body: 'tour.big.connectApp.body',
-    next: 'wait-for-app-connection', back: 'suggest-app', advanceOnTargetClick: true, onEnter: 'prepare-app-picker',
-  },
-  {
-    id: 'wait-for-app-connection', path: '/flows', route: editorRoute, placement: 'center',
-    waitFor: '[data-tutorial-app-connected="true"]', title: 'tour.big.waitForAppConnection.title',
-    body: 'tour.big.waitForAppConnection.body',
-    next: 'app-instructions', back: 'connect-app',
+    next: 'app-instructions', back: 'suggest-app',
   },
   {
     id: 'app-instructions', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-task-prompt"]', placement: 'left', title: 'tour.big.appInstructions.title',
+    target: '[data-tour="agent-instructions"]', placement: 'right', title: 'tour.big.appInstructions.title',
     body: 'tour.big.appInstructions.body',
-    next: 'save-agent', back: 'wait-for-app-connection',
-  },
-  {
-    id: 'save-agent', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-save"]', placement: 'bottom', title: 'tour.big.saveAgent.title',
-    body: 'tour.big.saveAgent.body',
-    next: 'wait-for-save', back: 'app-instructions', advanceOnTargetClick: true,
-  },
-  {
-    id: 'wait-for-save', path: '/flows', route: editorRoute, placement: 'center',
-    waitFor: '[data-tutorial-save-status="saved"]', title: 'tour.big.waitForSave.title',
-    body: 'tour.big.waitForSave.body', next: 'return-to-chat', back: 'save-agent',
+    next: 'return-to-chat', back: 'connected-apps',
   },
   {
     id: 'return-to-chat', path: '/chat', route: conversationRoute,
     target: '[data-tour="chat-input"]', placement: 'top', title: 'tour.big.returnToChat.title',
     body: 'tour.big.returnToChat.body',
-    next: 'send-second-question', back: 'wait-for-save',
+    next: 'send-second-question', back: 'app-instructions',
   },
   {
     id: 'send-second-question', path: '/chat', route: conversationRoute,
@@ -305,20 +235,13 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
     body: 'tour.big.enableAppCheck.body',
     back: 'enable-app', action: 'check-apps', actionLabel: 'tour.big.enableAppCheck.action', nested: 'enable-web-app',
   },
-  {
-    id: 'return-to-app-picker', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-process-node"]', placement: 'right', title: 'tour.big.returnToAppPicker.title',
-    body: 'tour.big.returnToAppPicker.body',
-    next: 'return-select-process', advanceOnTargetClick: true,
-  },
-  {
-    id: 'return-select-process', path: '/flows', route: editorRoute,
-    target: '[data-tour="flow-add-app"]', placement: 'left', title: 'tour.big.returnSelectProcess.title',
-    body: 'tour.big.returnSelectProcess.body', next: 'connect-app', back: 'return-to-app-picker', advanceOnTargetClick: true,
-  },
 ];
 
 export const BIG_TUTORIAL_STEP_BY_ID = new Map(BIG_TUTORIAL_STEPS.map(step => [step.id, step]));
+
+/** A tutorial that was left at a step of the earlier chat page or editor goes on where the chat begins, or where the agent opens now. */
+export const atKnownStep = (progress: TutorialProgress): TutorialProgress =>
+  BIG_TUTORIAL_STEP_BY_ID.has(progress.stepId) ? progress : { ...progress, stepId: progress.conversationId ? 'agents-overview' : 'go-to-chat' };
 
 export function resolveBigTutorialText(
   value: BigTutorialCopy,
@@ -332,4 +255,8 @@ export function resolveBigTutorialTarget(
   progress: TutorialProgress,
 ): string | undefined {
   return typeof step.target === 'function' ? step.target(progress) : step.target;
+}
+
+export function resolveBigTutorialWait(step: BigTutorialStep, progress: TutorialProgress): string | undefined {
+  return typeof step.waitFor === 'function' ? step.waitFor(progress) : step.waitFor;
 }

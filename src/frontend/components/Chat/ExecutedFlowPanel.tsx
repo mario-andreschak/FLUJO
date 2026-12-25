@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react';
 import { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
-import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
+import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { loadChatAgent } from './chatAgent';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';

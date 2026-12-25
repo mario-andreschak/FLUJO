@@ -18,7 +18,7 @@ export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
 
 /** Capabilities that are still experimental. Each must be marked so in README and project status. */
 export const EXPERIMENTAL_CAPABILITIES = Object.freeze([
-  { id: 'personas', name: 'Personas' },
+  { id: 'agents-with-memory', name: 'agents with memory' },
 ]);
 
 /** Ways of running FLUJO that are not supported yet. Each must be named as such in README and project status. */
@@ -57,7 +57,7 @@ export const UNSUPPORTED_CLAIMS = Object.freeze([
 const NEGATION = /\b(?:not|no|never|isn't|aren't|without|nor|cannot)\b/i;
 
 const lines = (text) => String(text ?? '').split(/\r?\n/);
-const mentions = (line, name) => new RegExp(`\\b${name}\\b`).test(line);
+const mentions = (line, name) => new RegExp(`\\b${name}\\b`, 'i').test(line);
 
 /**
  * Check the claim files. `files` maps a repository path to its text (missing

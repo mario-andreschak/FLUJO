@@ -2,14 +2,15 @@
 // The tool result size limit (#1226, #1491) checked the way a person uses it, in a browser on a
 // throwaway FLUJO from the production build with a local stand-in model: a new workspace sends an
 // agent's 110 KB tool result whole and only once, the setting moves to 32 KB and stays there, the same run
-// then gets the result behind a flujo://run/ link, and the agent's AI step with its own "Keep results
-// in full" gets the whole result again. Screenshots, page snapshots and report.json are saved per stage.
+// then gets the result behind a flujo://run/ link, and the agent's AI step with "Always in full"
+// gets the whole result again. Screenshots, page snapshots and report.json are saved per stage.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from './flujo-drive.mjs';
 import { connectByAddress, sendMessage, visible } from './chat-page.mjs';
+import { SAVED, buildAgentAndChat, chatSteps, doSteps } from './first-journey/build-agent.mjs';
 import { startProductionFlujo } from './first-journey/production.mjs';
 import { STUB_MODEL_ID, planCompletion, startStubModel } from './first-journey/stub-model.mjs';
 
@@ -111,29 +112,18 @@ async function ask(page, question, reply) {
   await seeText(page, reply);
 }
 
-/** Finds the agent with the search box, as a person with several agents would, and presses a button on its card. */
-async function openAgentCard(page, action) {
-  await visible(page.getByRole('textbox', { name: 'Search agents…' })).fill(NAMES.agent);
-  await visible(page.getByText('1 of 2 agents')).waitFor({ timeout: WAIT });
-  await button(page, action, true).click();
-}
+const openChat = (page, baseUrl, log) => doSteps(page, chatSteps(NAMES.agent), baseUrl, log);
 
-async function openStepSettings(page, baseUrl, log, notes) {
-  await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
-  await settle(page, log);
-  await openAgentCard(page, 'Edit');
-  await settle(page, log);
-  const expert = visible(page.getByRole('switch', { name: 'Expert view' }));
-  if (!(await expert.isChecked())) await expert.click();
-  await settle(page, log);
-  // Canvas steps have no names of their own; the AI step is the node that shows the agent's goal step.
-  const steps = page.getByRole('group').filter({ has: page.locator('[aria-roledescription="node"]') }).or(page.locator('[aria-roledescription="node"]'));
-  const aiStep = visible(steps.filter({ hasText: /AI|goal|Goal/ }));
-  notes.aiStepText = (await aiStep.innerText()).replace(/\s+/g, ' ').slice(0, 120);
-  await aiStep.click();
-  await button(page, /Full settings/).click();
-  await visible(page.getByRole('tab', { name: 'Input / output' })).click();
-}
+const LIMIT = 'Large results of tools';
+
+/** Opens the agent's only step with all its options. */
+const openStepSettings = (page, baseUrl, log) => doSteps(page, [
+  { do: 'goto', route: '/flows' },
+  { do: 'click', role: 'link', name: NAMES.agent },
+  { do: 'click', role: 'button', name: 'Edit', exact: true },
+  { do: 'click', role: 'button', name: 'More options for this step' },
+  { do: 'wait-for', role: 'combobox', name: LIMIT },
+], baseUrl, log);
 
 const shownLimit = async (page) => (await limit(page).innerText()).trim();
 
@@ -186,18 +176,7 @@ export const STAGES = [
     id: 'big-result-whole-by-default',
     title: 'Run an agent whose tool returns about 110 KB: with the default the model gets all of it, once',
     async run({ page, baseUrl, log }) {
-      await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
-      await settle(page, log);
-      await button(page, 'Start simple').click();
-      await seeText(page, 'Build it like a simple recipe.');
-      await button(page, 'No, I’ll build it myself').click();
-      await visible(page.getByLabel('Workflow goal')).fill(NAMES.goal);
-      await button(page, 'Create goal step').click();
-      await button(page, 'Add an app').click();
-      await visible(page.getByRole('dialog', { name: 'Choose an app' }).getByRole('button', { name: new RegExp(`^${NAMES.app}\\b`) })).click();
-      await visible(page.getByLabel('Agent name')).fill(NAMES.agent);
-      await button(page, 'Try my agent').click();
-      await page.waitForURL(/\/chat/, { timeout: WAIT });
+      await buildAgentAndChat({ page, baseUrl, log, agent: { name: NAMES.agent, instructions: NAMES.goal, app: NAMES.app } });
       await settle(page, log);
       await ask(page, NAMES.question, FULL_REPLY);
       await seeText(page, END_MARKER);
@@ -220,9 +199,7 @@ export const STAGES = [
     id: 'big-result-moved',
     title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 110 KB',
     async run({ page, baseUrl, log }) {
-      await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
-      await settle(page, log);
-      await openAgentCard(page, 'Use');
+      await openChat(page, baseUrl, log);
       await page.waitForURL(/\/chat/, { timeout: WAIT });
       await settle(page, log);
       await ask(page, NAMES.question, MOVED_REPLY);
@@ -231,28 +208,22 @@ export const STAGES = [
   },
   {
     id: 'step-keeps-full',
-    title: 'Give the agent\'s AI step "Keep results in full": the next run gets the whole result',
-    async run({ page, baseUrl, log, notes }) {
-      await openStepSettings(page, baseUrl, log, notes);
-      const limit = visible(page.getByRole('combobox', { name: 'Tool result size limit' }));
-      await limit.click();
-      await visible(page.getByRole('option', { name: 'Custom size' })).click();
-      const size = visible(page.getByRole('spinbutton', { name: 'Size limit for this step (KB)' }));
+    title: 'Set "Large results of tools" of the agent\'s step to "Always in full": the next run gets the whole result',
+    async run({ page, baseUrl, log }) {
+      await openStepSettings(page, baseUrl, log);
+      const limit = visible(page.getByRole('combobox', { name: LIMIT }));
+      const choose = (option) => doSteps(page, [{ do: 'select', label: LIMIT, option }], baseUrl, log);
+      await choose('Up to a size of your own');
+      const size = visible(page.getByRole('textbox', { name: 'Size in kilobytes' }));
       await size.fill('0');
-      await seeText(page, 'Enter a whole number of kilobytes from 1 to 102,400.');
-      if (await button(page, 'Save changes', true).isEnabled()) throw new Error('"Save changes" stayed enabled for 0 KB.');
-      await limit.click();
-      await visible(page.getByRole('option', { name: 'Keep results in full' })).click();
-      await button(page, 'Save changes', true).click();
-      await button(page, 'Save agent', true).click();
-      await seeText(page, 'Agent saved.');
-      await openStepSettings(page, baseUrl, log, notes);
-      const shown = (await visible(page.getByRole('combobox', { name: 'Tool result size limit' })).innerText()).trim();
-      if (shown !== 'Keep results in full') throw new Error(`After saving, the step shows "${shown}".`);
-      await page.keyboard.press('Escape');
-      await gotoWithRetry(page, routeUrl(baseUrl, 'flows'), log);
-      await settle(page, log);
-      await openAgentCard(page, 'Use');
+      await size.press('Tab');
+      await seeText(page, 'A whole number from 1 to 102,400 is needed.');
+      await choose('Always in full');
+      await doSteps(page, [SAVED], baseUrl, log);
+      await openStepSettings(page, baseUrl, log);
+      const shown = (await limit.innerText()).trim();
+      if (shown !== 'Always in full') throw new Error(`After opening the agent again, the step shows "${shown}".`);
+      await openChat(page, baseUrl, log);
       await page.waitForURL(/\/chat/, { timeout: WAIT });
       await settle(page, log);
       await ask(page, NAMES.question, FULL_REPLY);

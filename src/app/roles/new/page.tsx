@@ -1,5 +1,5 @@
-import { RoleEditor } from '@/frontend/components/Roles';
+import { toAgents, type OldAddressProps } from '../../flows/oldAddress';
 
-export default function NewRolePage() {
-  return <RoleEditor mode="create" />;
+export default function NewRolePage(props: OldAddressProps) {
+  return toAgents(props, { new: 'template', template: 'new' });
 }

@@ -5,7 +5,7 @@ import { ALL_MEETINGS } from '@/frontend/utils/chatAddresses';
 import styles from './world.module.css';
 
 export type WorldPlace = 'models' | 'apps' | 'flows' | 'personas' | 'automations' | 'meetings' | 'packages' | 'archive' | 'settings';
-export const PLACE_ROUTES: Record<WorldPlace, string> = { models: '/models', apps: '/mcp', flows: '/flows', personas: '/personas', automations: '/automation/triggers', meetings: ALL_MEETINGS, packages: '/packages', archive: '/chat', settings: '/settings' };
+export const PLACE_ROUTES: Record<WorldPlace, string> = { models: '/models', apps: '/mcp', flows: '/flows', personas: '/flows?show=memory', automations: '/automation/triggers', meetings: ALL_MEETINGS, packages: '/flows?new=package', archive: '/chat', settings: '/settings' };
 export const LANDMARK_POSITIONS: Record<WorldPlace, [number, number]> = {
   models: [17, 49], apps: [77, 59], flows: [30, 62], automations: [83, 42],
   packages: [72, 76], archive: [43, 77], settings: [87, 78], personas: [65, 49], meetings: [15, 72],

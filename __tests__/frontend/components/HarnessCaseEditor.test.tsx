@@ -4,8 +4,6 @@ import CaseEditor from '@/frontend/components/HarnessLab/CaseEditor';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { HarnessCase, HarnessRunView } from '@/shared/types/harness';
 
-jest.mock('@/frontend/components/shared/PageHeader', () => ({ __esModule: true, default: () => null }));
-
 const example: HarnessCase = { id: 'example-1', split: 'train', input: 'Summarize this note', required: [], forbidden: [] };
 const target = { kind: 'flow', flowId: 'shop', nodeId: 'answer' } as const;
 const option = { id: 'step', label: 'Shop / Answer', target, prompt: 'Answer.', modelId: 'ai', tools: ['srv::fetch_hours'] };
@@ -83,12 +81,30 @@ describe('Improve agents', () => {
     expect(screen.queryByRole('button', { name: 'Show older ones' })).not.toBeInTheDocument();
   });
 
-  it('deletes a test from the list without opening it', async () => {
+  it('deletes a test from the list at once, and Undo brings it back', async () => {
     await open();
+    answers['DELETE /api/harness/new%20test'] = answers['DELETE /api/harness/new test'] = { trashId: 'kept' };
     await click('Delete the test “new test”');
-    answers['DELETE /api/harness/new%20test'] = answers['DELETE /api/harness/new test'] = { deleted: true };
-    await click('Delete the test');
-    await waitFor(() => expect(screen.queryByText('new test')).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('There is no test yet.')).toBeInTheDocument();
+    answers['POST /api/trash/kept/restore'] = {};
+    await click(/^Undo/);
+    await waitFor(() => expect(within(screen.getByRole('list')).getByText('new test')).toBeInTheDocument());
+  });
+
+  it('stores the settings for improving by itself when a field is left, and only then', async () => {
+    await open();
+    await click('Settings for improving by itself');
+    const pause = screen.getByRole('textbox', { name: 'Minutes to wait between two tests' });
+    const stored = () => requests.filter(request => request.path === '/api/harness/profiles' && request.body).map(request => request.body!.policy);
+    fireEvent.change(pause, { target: { value: 'soon' } });
+    fireEvent.blur(pause);
+    expect(screen.getByText('A whole number is needed, 0 or more.')).toBeInTheDocument();
+    expect(stored()).toEqual([]);
+    answers['POST /api/harness/profiles'] = {};
+    fireEvent.change(pause, { target: { value: '0' } });
+    await act(async () => { fireEvent.blur(pause); });
+    expect(stored()).toEqual([expect.objectContaining({ cooldownMinutes: 0, automatic: false })]);
   });
 
   it('keeps one example to learn from when the others are taken out', async () => {
@@ -117,7 +133,9 @@ describe('Improve agents', () => {
     await open();
     await click(/^new test/);
     expect(screen.getByText(/The AI did not accept the sign-in or key/)).toBeInTheDocument();
-    expect(screen.getByText('401 invalid x-api-key').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('401 invalid x-api-key')).not.toBeInTheDocument();
+    await click('Details');
+    expect(screen.getByText('401 invalid x-api-key')).toBeInTheDocument();
     const failure = new Error('gone'); failure.name = 'agent-gone';
     answers['POST /api/harness/test'] = failure;
     await click('Go on');

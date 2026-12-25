@@ -69,6 +69,7 @@ import { clearPendingApprovals, listLiveApprovals, listPendingToolCalls, resolve
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { waitUntil } from '../helpers/waitFor';
 
 function record(teamId: string, change: (members: UltrateamRecord['members']) => UltrateamRecord['members'] = (members) => members): UltrateamRecord {
   return {
@@ -85,12 +86,12 @@ const member = (teamId: string, name: string) => records.get(teamId)!.members.fi
 const work = (taskId = 'part-1') => ({ reason: 'work', actions: [{ taskId, action: 'claim', candidateId: null }] });
 
 /** Lets the runner's loops take their next steps (and, with fake timers, its pauses pass) until `done` holds. */
-async function until(done: () => boolean, advanceMs = 0): Promise<void> {
-  for (let step = 0; step < 2000 && !done(); step += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    if (advanceMs) jest.advanceTimersByTime(advanceMs);
-  }
-  expect(done()).toBe(true);
+function until(done: () => boolean, advanceMs = 0): Promise<void> {
+  let step = 0;
+  return waitUntil(() => {
+    if (advanceMs && step++ && !done()) jest.advanceTimersByTime(advanceMs);
+    return done();
+  });
 }
 
 describe('the Ultrateam runner (#1706)', () => {

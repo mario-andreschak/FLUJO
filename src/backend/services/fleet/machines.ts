@@ -8,6 +8,7 @@ import {
   type FleetMachineSize, type FleetMachineState, type FleetMachinesInfo, type FleetMachineStorage, type FleetPowerMode, type FleetProblem,
   type FleetProvider, type FleetProviderMachineRef,
 } from '@/shared/types/fleet';
+import { compareVersions } from '../../../../bin/versions.mjs';
 import { openAccount, readAccountSoon } from './accounts';
 import { DEFAULT_IDLE_MINUTES } from './activity';
 import { base32 } from './encoding';
@@ -18,7 +19,7 @@ import { JOIN_TTL_MINUTES, newInviteCode } from './invites';
 import { getLink, linkWithInvite, unlink, updateLink } from './links';
 import { readFleetFile, updateFleetFile } from './machineFiles';
 import { adapterFor, allSizes } from './providers';
-import { compareVersions, flujoVersion, imageVersion, officialImage } from './providers/image';
+import { flujoVersion, imageVersion, officialImage } from './providers/image';
 import { waitFor } from './providers/request';
 import type { FleetProviderAdapter, ProviderAccount, ProviderChange, ProviderJournal, ProviderRuntime, ProviderStatus } from './providers/types';
 import { openFleetSecret, sealFleetSecret } from './sealing';

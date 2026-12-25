@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useAskFlujo } from '@/frontend/contexts/AskFlujoContext';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { AskFlujoUiAction } from '@/frontend/types/askFlujo';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 
@@ -38,8 +37,8 @@ export default function AvatarPanelBridge() {
       if (action === 'navigate') {
         const route = panelRoute(event.data.path, window.location.origin, getSelectedWorkspace());
         if (!route) { reply(id, { success: false }); return; }
-        const navigate = () => { router.push(route); reply(id, { success: true }); };
-        if (!interceptNavigation(navigate)) navigate();
+        router.push(route);
+        reply(id, { success: true });
       }
       if (action === 'apply') {
         const current = getPageContext();

@@ -9,6 +9,6 @@ save (PUT) keeps the stored star and folder, so an editor holding an older copy
 cannot undo one either.
 
 Enforced by:
-- `__tests__/frontend/components/FlowLabelsSave.test.tsx`
+- `__tests__/frontend/agents/agentsPage.test.tsx`
 - `__tests__/flow/flowRestApi.test.ts`
 - `setFlowLabels` in `src/backend/services/flow/flowLabels.ts`

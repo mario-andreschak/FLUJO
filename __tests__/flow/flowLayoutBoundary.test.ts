@@ -1,9 +1,7 @@
 import path from 'node:path';
 import { computeAutoLayout as sharedAuto } from '@/shared/utils/flowLayout/autoLayout';
-import { computeTidyLayout as sharedTidy } from '@/shared/utils/flowLayout/tidyLayout';
 import * as sharedGeometry from '@/shared/utils/flowLayout/layoutGeometry';
 import { computeAutoLayout as frontendAuto } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/autoLayout';
-import { computeTidyLayout as frontendTidy } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/tidyLayout';
 import * as frontendGeometry from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/layoutGeometry';
 
 const { runLayoutProcess } = require('./fixtures/layoutProcessHarness.cjs');
@@ -12,7 +10,6 @@ const source = path.resolve(__dirname, '../../src/shared/utils/flowLayout');
 describe('shared layout module contract', () => {
   it('keeps existing frontend entry points on the same functions and fallback objects', () => {
     expect(frontendAuto).toBe(sharedAuto);
-    expect(frontendTidy).toBe(sharedTidy);
     expect(frontendGeometry).toEqual(sharedGeometry);
     expect(frontendGeometry.NODE_SIZE_FALLBACK).toBe(sharedGeometry.NODE_SIZE_FALLBACK);
     expect(frontendGeometry.DEFAULT_NODE_SIZE).toBe(sharedGeometry.DEFAULT_NODE_SIZE);

@@ -34,7 +34,7 @@ it('counts thousands of things, names those that stand near and has all of them 
   expect(world.objects).toHaveLength(NEAR_IN_WORLD);
   expect(new Set(world.objects.map(({ kind }) => kind))).toEqual(new Set(['package', 'flow', 'persona']));
   expect(world.objects.find(({ kind }) => kind === 'package'))
-    .toEqual({ id: 'package-0', name: 'package-0', kind: 'package', state: 'v1.2.3', href: '/packages' });
+    .toEqual({ id: 'package-0', name: 'package-0', kind: 'package', state: 'v1.2.3', href: '/flows?new=package' });
   expect(await thingsInWorld('package')).toHaveLength(2_000);
 });
 it('keeps other world entities available when the package ledger fails', async () => {

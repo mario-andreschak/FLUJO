@@ -89,6 +89,10 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_CONTAINER: 'The Docker image marks the install as container-managed.',
     FLUJO_NPM: 'The npm launcher marks the install as npm-managed.',
     FLUJO_DESKTOP: 'The desktop app marks the FLUJO it starts and stops.',
+    FLUJO_KEPT: 'The launcher starts FLUJO again, as the version the person chose, when FLUJO asks for it.',
+    FLUJO_INSTALLED_BY: 'The launcher says how it was installed (npm, npx, setup, git), so FLUJO names the right command.',
+    FLUJO_INSTALLED_BUILD: 'The launcher says which build is installed, so a newer installation wins over an older choice.',
+    FLUJO_GIT_COPY: 'The launcher says where the person\'s Git copy is while a version beside it runs.',
     FLUJO_BUILD_REVISION: 'The build records which source revision it came from.',
     FLUJO_EXPOSURE_MODE_SOURCE: 'The launcher says where the exposure mode came from.',
     FLUJO_RUNTIME_LOCAL_HOSTS: 'The launcher passes the host names it found for this machine.',
@@ -125,6 +129,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_AVATAR_REMOTE_ORIGIN: 'The avatar phone build names its remote voice service.',
   }),
   ...entries('platform', {
+    NO_UPDATE_NOTIFIER: 'People and hosts tell every npm program with it not to look for newer versions.',
     NODE_ENV: 'Node.js and Next.js run mode.',
     NEXT_RUNTIME: 'Next.js says which runtime runs the code.',
     PORT: 'Next.js says which port the server listens on.',

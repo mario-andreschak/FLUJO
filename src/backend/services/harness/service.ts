@@ -3,12 +3,14 @@ import { z } from 'zod';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { flowService } from '@/backend/services/flow';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
+import { putInTrash } from '@/backend/services/trash';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
   HarnessInputSchema, normalizeHarnessTask, type HarnessExampleEvidence, type HarnessProbe, type HarnessRun, type HarnessRunView,
 } from '@/shared/types/harness';
 import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import type { Flow } from '@/shared/types/flow';
+import type { TrashEntry } from '@/shared/types/trash';
 import { promptHash, testableHarnessCases } from './engine';
 import { harnessMetrics } from './evaluation';
 import { getHarnessModel, modelFingerprint } from './model';
@@ -138,6 +140,24 @@ export async function deleteHarnessRun(id: string) {
     if (row?.lessonScope) await deleteCollectionItem(`${LESSONS}/${row.lessonScope}`, lessonId(row));
     await deleteHarnessRunFiles(id, row ?? undefined);
   });
+}
+
+/** What a person deletes can be brought back. Only a test that cannot be read any more goes for good. */
+export async function putHarnessRunInTrash(id: string): Promise<TrashEntry | undefined> {
+  await stopHarnessDriver(id);
+  const run = await loadHarnessRun(id).catch(() => undefined);
+  const entry = run ? await putInTrash({ kind: 'harness-run', itemId: id, label: run.input.name, ownerId: run.profileId, payload: run }) : undefined;
+  await deleteHarnessRun(id);
+  return entry;
+}
+
+/** A test that was at work goes on. */
+export async function restoreHarnessRun(run: HarnessRun): Promise<void> {
+  await harnessRunLock(run.id, async () => {
+    await saveHarnessRun(run);
+    await keepHarnessLesson(run);
+  });
+  if (run.status === 'pending' && !run.paused) void driveHarnessRun(run.id);
 }
 
 /** Everything kept about tests of one step, when its agent is deleted. */

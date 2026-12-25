@@ -49,8 +49,8 @@ describe('i18n core', () => {
 
   it('interpolates values and formats values using the active locale', () => {
     expect(translate('es', 'chat.slash.status.agent', { name: 'Luna' })).toBe('Agente: Luna');
-    expect(translatePlural('zh-CN', 'chat.talk.stepCount', 3)).toContain('3');
-    expect(translatePlural('de', 'chat.talk.stepCount', 1)).toContain('1 Schritt');
+    expect(translatePlural('zh-CN', 'newVersion.changes', 3)).toContain('3');
+    expect(translatePlural('de', 'newVersion.changes', 1)).toContain('1 neue Änderung');
     expect(translatePlural('de', 'chat.find.count', 1234, { count: formatNumber('de', 1234) })).toBe('1.234 Nachrichten');
     expect(formatNumber('en', 1234.5)).not.toBe(formatNumber('de', 1234.5));
     expect(formatDate('en', '2026-07-31T00:00:00Z', { timeZone: 'UTC', dateStyle: 'medium' }))

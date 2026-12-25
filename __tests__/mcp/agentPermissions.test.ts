@@ -26,6 +26,7 @@ import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/servic
 import { hasInteractiveDesktopSession, systemScreenshotHandler } from '@/backend/services/mcp/systemScreenshot';
 import { listPendingQuestions, resolvePendingQuestion } from '@/backend/services/questionRegistry';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
+import { waitUntil } from '../helpers/waitFor';
 
 const config = (name: string) => createShippedServerConfig(SHIPPED_MCP_SERVERS.find(item => item.defaultName === name)!, { FLUJO_APP_ROOT: process.cwd() });
 const picture = (conversationId?: string, source: 'model' | 'host' = 'model', signal?: AbortSignal) =>
@@ -36,9 +37,8 @@ const openPage = (conversationId?: string, source: 'model' | 'host' = 'model') =
 const chat = (id: string, flowId: string, extra: object = {}) =>
   getConversationStates().set(id, { conversationId: id, flowId, logicalRunId: 'run-1', ...extra } as never);
 async function question(conversationId: string) {
-  for (let turn = 0; turn < 50 && !listPendingQuestions(conversationId).length; turn++) await new Promise(resolve => setImmediate(resolve));
+  await waitUntil(() => listPendingQuestions(conversationId).length > 0);
   const [pending] = listPendingQuestions(conversationId);
-  expect(pending).toBeDefined();
   return pending;
 }
 const reply = async (conversationId: string, answer: keyof typeof PERMISSION_ANSWERS) =>
