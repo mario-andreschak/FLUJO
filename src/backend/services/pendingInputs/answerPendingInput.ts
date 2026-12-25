@@ -9,7 +9,8 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun, takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
-import { forgetOutdatedCopy, loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   ancestorsOf, answerOpenCall, approvalResult, cutOffResult, dropAnsweredInputs, hasAllAnswers, hasResult, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,

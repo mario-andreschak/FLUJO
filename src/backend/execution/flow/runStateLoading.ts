@@ -13,7 +13,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { ChatWorksElsewhereError } from './chatRequestError';
 import { lendExecutionAuthority } from './executionAuthority';
 import { takeOverInterruptedRun } from './interruptedRun';
-import { forgetOutdatedCopy } from './loadConversationState';
+import { forgetOutdatedCopy } from './conversationStateCache';
 import type { FlowRunInput } from './runFlowContract';
 import { normalizeRecoveredBehaviorRules } from './personaActivityState';
 import {

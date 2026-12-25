@@ -26,6 +26,7 @@
  */
 import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
+import { loadConversationFileMetadata } from './conversationFiles';
 import { getConversationStates } from './conversationStateRegistry';
 import { recoveryOwnerId } from './runOwner';
 import { SharedState } from './types';
@@ -290,6 +291,12 @@ export function forgetOlderThan(conversationId: string, saved: SharedState['reco
   if (known && saved && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0)) {
     getConversationStates().delete(conversationId);
   }
+}
+
+/** Call it before something is done in a chat that another FLUJO with the same folder can have worked in meanwhile. */
+export async function forgetOutdatedCopy(conversationId: string): Promise<void> {
+  if (!getConversationStates().has(conversationId)) return;
+  forgetOlderThan(conversationId, (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery);
 }
 
 /** Register/refresh a write; only a later successful persistence permits eviction. */

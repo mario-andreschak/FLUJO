@@ -8,7 +8,7 @@ import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
 import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
-import { coalesceLoad, forgetOlderThan, noteRead, noteWrite } from './conversationStateCache';
+import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
 import { validateContextCheckpoints } from './context/checkpoint';
 import { validateResponsesSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -87,12 +87,6 @@ async function readWithoutRepair<Chat extends object>(
     log.warn('Error reading conversation state without recovery', { conversationId, error });
     return undefined;
   }
-}
-
-/** Call it before something is done in a chat that another FLUJO with the same folder can have worked in meanwhile. */
-export async function forgetOutdatedCopy(conversationId: string): Promise<void> {
-  if (!getConversationStates().has(conversationId)) return;
-  forgetOlderThan(conversationId, (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery);
 }
 
 /**
