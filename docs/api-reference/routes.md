@@ -277,7 +277,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/a2a` | GET, OPTIONS, POST | [source](../../src/app/v1/a2a/route.ts) | |
 | `/v1/a2a/card` | GET, OPTIONS | [source](../../src/app/v1/a2a/card/route.ts) | |
 | `/v1/chat/completions` | GET, OPTIONS, POST | [source](../../src/app/v1/chat/completions/route.ts) | |
-| `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) | |
+| `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) | `GET /v1/chat/conversations/{conversationId}/helpers` lists the helpers of a chat, and `GET /v1/chat/conversations/list` all chats. |
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) | |
 | `/v1/chat/conversations/delete` | POST | [source](../../src/app/v1/chat/conversations/delete/route.ts) | |
 | `/v1/chat/conversations/filters` | GET | [source](../../src/app/v1/chat/conversations/filters/route.ts) | |
@@ -316,7 +316,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/chat/conversations/{conversationId}/search` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/search/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/setup` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/setup/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/stop` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/stop/route.ts) | |
-| `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) | |
+| `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) | `GET /v1/chat/conversations/{conversationId}/revert` shows what goes, `POST` with the mode `chat-only` takes it out, and that can be undone. |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/workflows` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/route.ts) | |
