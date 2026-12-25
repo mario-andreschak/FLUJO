@@ -7,7 +7,7 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
-import { CutText, Field, GrowingList, ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import { mcpService } from '@/frontend/services/mcp';
@@ -50,15 +50,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function OfferRow({ offer, onOpen }: { offer: AppOffer; onOpen: () => void }) {
   return (
-    <li>
-      <ItemRow
-        onSelect={onOpen}
-        leading={<ServerLogo name={offer.title} config={{ ...offer.choices[0]?.config, source: undefined } as MCPServerConfig} size={32} />}
-        primary={offer.title}
-        secondary={offer.about && <CutText component="span" variant="body2" color="textSecondary" lines={2}>{offer.about}</CutText>}
-        trailing={<ChevronRightRounded fontSize="small" />}
-      />
-    </li>
+    <ItemRow
+      onSelect={onOpen}
+      leading={<ServerLogo name={offer.title} config={{ ...offer.choices[0]?.config, source: undefined } as MCPServerConfig} size={32} />}
+      primary={offer.title}
+      secondary={offer.about && <CutText component="span" variant="body2" color="textSecondary" lines={2}>{offer.about}</CutText>}
+      trailing={<ChevronRightRounded fontSize="small" />}
+    />
   );
 }
 
@@ -129,12 +127,12 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
       </Stack>
       {pasted.kind === 'search' && readyMatches.length > 0 && (
         <Section title={t('apps.add.ready')}>
-          <GrowingList items={readyMatches}>{offer => <OfferRow key={offer.id} offer={offer} onOpen={() => onOffer(offer)} />}</GrowingList>
+          <LongList apart items={readyMatches} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
         </Section>
       )}
       {words && (
         <Section title={t('apps.add.market')}>
-          <GrowingList items={offers}>{offer => <OfferRow key={offer.id} offer={offer} onOpen={() => onOffer(offer)} />}</GrowingList>
+          <LongList apart items={offers} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
           <Typography role="status" color="textSecondary" sx={{ px: 1 }}>
             {market.isLoading ? t('apps.add.searching') : !offers.length && !market.failed ? t('apps.add.nothing') : ''}
           </Typography>

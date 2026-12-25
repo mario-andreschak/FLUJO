@@ -2,7 +2,7 @@
 
 import { useMemo, useRef } from 'react';
 import { Box, Typography } from '@mui/material';
-import { GrowingList } from '@/frontend/components/ui';
+import { LongList } from '@/frontend/components/ui';
 import { useFocusRow } from '@/frontend/hooks/useFocusRow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
@@ -54,22 +54,19 @@ export default function ModelList({
 
   return (
     <Box ref={list}>
-      <GrowingList items={entries} atLeast={entries.findIndex(entry => 'model' in entry && entry.model.id === openId)}>
+      <LongList apart items={entries} itemKey={entry => ('heading' in entry ? `heading:${entry.heading}` : entry.model.id)} atLeast={entries.findIndex(entry => 'model' in entry && entry.model.id === openId)}>
         {entry => {
           if ('heading' in entry) {
             return (
-              <li key={`heading:${entry.heading}`}>
-                <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
-                  {entry.heading}
-                </Typography>
-              </li>
+              <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
+                {entry.heading}
+              </Typography>
             );
           }
           const { model } = entry;
           const state = stateOf(model);
           return (
             <ModelRow
-              key={model.id}
               model={model}
               name={names.get(model.id) ?? nameOfModel(model)}
               answersNewChats={model.id === answererId}
@@ -88,7 +85,7 @@ export default function ModelList({
             />
           );
         }}
-      </GrowingList>
+      </LongList>
     </Box>
   );
 }

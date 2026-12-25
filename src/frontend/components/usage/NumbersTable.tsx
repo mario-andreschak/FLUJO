@@ -100,12 +100,13 @@ function Rows({
         role="table"
         sx={{
           '& td, & th': { px: 1, py: 1.125, fontVariantNumeric: 'tabular-nums' },
+          '& td': { whiteSpace: 'nowrap' },
           '& tbody th': { fontWeight: 'fontWeightRegular', color: 'text.primary', overflowWrap: 'anywhere' },
           [narrowerThan(columns.length)]: {
             '&, & tbody': { display: 'block' },
             '& thead': { display: 'none' },
             '& tr': { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', columnGap: 2, rowGap: 0.75, py: 1.5, borderBottom: 1, borderColor: 'divider' },
-            '& td, & th': { p: 0, border: 0, textAlign: 'left', overflowWrap: 'anywhere' },
+            '& td, & th': { p: 0, border: 0, textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere' },
             '& tbody th': { gridColumn: '1 / -1', fontWeight: 570 },
             '& td::before': { content: 'attr(data-label)', display: 'block', typography: 'body2', color: 'text.secondary' },
           },

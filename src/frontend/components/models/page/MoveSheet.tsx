@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { GrowingList, ItemRow, SearchField, Sheet } from '@/frontend/components/ui';
+import { ItemRow, LongList, SearchField, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
@@ -25,9 +25,9 @@ export default function MoveSheet({ model, models, onMove, onClose }: {
       <Stack spacing={2}>
         <Typography color="textSecondary">{t('aiModels.move.help')}</Typography>
         <SearchField search={search} onSearch={setSearch} />
-        <GrowingList key={words} items={others.filter(other => nameOf(other).toLowerCase().includes(words))}>
-          {other => <li key={other.id}><ItemRow primary={nameOf(other)} secondary={folderOf(other)} onSelect={() => onMove(other)} /></li>}
-        </GrowingList>
+        <LongList apart key={words} items={others.filter(other => nameOf(other).toLowerCase().includes(words))} itemKey={({ id }) => id}>
+          {other => <ItemRow primary={nameOf(other)} secondary={folderOf(other)} onSelect={() => onMove(other)} />}
+        </LongList>
       </Stack>
     </Sheet>
   );

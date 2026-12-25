@@ -21,7 +21,7 @@ export default function PageHead({ title, description, action, leading, badge, c
       component="header"
       sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 3, rowGap: 1.5 }}
     >
-      <Box sx={{ minWidth: 0, flex: compact ? '1 1 160px' : '1 1 260px' }}>
+      <Box sx={{ minWidth: 0, flex: '1 1 160px' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minHeight: 36 }}>
           {leading}
           <Typography component="h1" variant={compact ? 'h3' : 'h1'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>

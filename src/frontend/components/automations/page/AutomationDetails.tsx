@@ -86,7 +86,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         />
       </Stack>
       <Box aria-live="polite">
-        <StateText shown={shown} align="left" />
+        <StateText shown={shown} />
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>

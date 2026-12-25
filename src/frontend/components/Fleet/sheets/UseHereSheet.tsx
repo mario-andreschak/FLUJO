@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { GrowingList, ItemRow, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
+import { ItemRow, LongList, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FleetDirectoryEntry, FleetMachineView, FleetProblem, FleetUseResult } from '@/shared/types/fleet';
@@ -76,25 +76,23 @@ function Offers({ machine, page }: { machine: FleetMachineView; page: PageParts 
             {!isAllowed && offers.length > 0 && <Typography color="textSecondary">{t(scope === 'tools' ? 'fleet.use.needTools' : 'fleet.use.needModels', { name })}</Typography>}
             {offers.length === 0 && <Typography color="textSecondary">{kind === 'models' ? t('fleet.use.noModels', { name }) : t('fleet.resources.empty')}</Typography>}
             <Box sx={{ mx: -1 }}>
-              <GrowingList items={offers}>
+              <LongList apart items={offers} itemKey={({ id }) => id}>
                 {(offer) => {
                   const result = added[keyOf(offer)];
                   return (
-                    <li key={offer.id}>
-                      <ItemRow
-                        primary={offer.name}
-                        secondary={offer.off ? t('fleet.use.toolOff') : offer.isDefault ? t('fleet.use.default') : undefined}
-                        state={result && <StatusLabel state="done" label={t(result.updated ? 'fleet.use.updatedAs' : 'fleet.use.addedAs', { name: result.name })} />}
-                        trailing={isAllowed && !result && (
-                          <QuietButton size="small" disabled={actions.isPending(keyOf(offer))} aria-label={t('fleet.resources.useHereNamed', { name: offer.name })} onClick={() => { void use(offer); }}>
-                            {t('fleet.resources.useHere')}
-                          </QuietButton>
-                        )}
-                      />
-                    </li>
+                    <ItemRow
+                      primary={offer.name}
+                      secondary={offer.off ? t('fleet.use.toolOff') : offer.isDefault ? t('fleet.use.default') : undefined}
+                      state={result && <StatusLabel state="done" label={t(result.updated ? 'fleet.use.updatedAs' : 'fleet.use.addedAs', { name: result.name })} />}
+                      trailing={isAllowed && !result && (
+                        <QuietButton size="small" disabled={actions.isPending(keyOf(offer))} aria-label={t('fleet.resources.useHereNamed', { name: offer.name })} onClick={() => { void use(offer); }}>
+                          {t('fleet.resources.useHere')}
+                        </QuietButton>
+                      )}
+                    />
                   );
                 }}
-              </GrowingList>
+              </LongList>
             </Box>
           </Section>
         );

@@ -85,7 +85,7 @@ export default function FindPackages({ search, onSearch, onInstall }: { search: 
           </Stack>
         )}
         {pages && !isBusy && pages.items.length === 0 && <Typography color="textSecondary">{t('ui.list.nothingFound')}</Typography>}
-        <LongList items={pages?.items ?? []} itemKey={({ id }) => id} label={t('agents.package.find')} step={pages?.items.length}>
+        <LongList items={pages?.items ?? []} itemKey={({ id }) => id} label={t('agents.package.find')}>
           {item => (
             <ItemRow
               onSelect={() => onInstall({ id: item.id, name: item.name, version: item.latestVersion })}

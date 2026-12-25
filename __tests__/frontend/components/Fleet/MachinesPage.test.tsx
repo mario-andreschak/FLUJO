@@ -270,7 +270,7 @@ describe('what this computer says', () => {
     showPage({ at });
     const happened = await within(await details('This computer')).findByRole('region', { name: t('machines.happened.title') });
     expect(within(happened).getAllByRole('listitem')).toHaveLength(5);
-    fireEvent.click(within(happened).getByRole('button', { name: t('machines.happened.more') }));
+    fireEvent.click(within(happened).getByRole('button', { name: startsWith('Show more') }));
     expect(within(happened).getAllByRole('listitem')).toHaveLength(7);
     fireEvent.click(within(happened).getAllByRole('button', { name: 'Home server' })[0]);
     expect(await details('Home server')).toBeInTheDocument();

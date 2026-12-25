@@ -4,6 +4,9 @@ import React from 'react';
 import Link from 'next/link';
 import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 
+/** Wide enough for the state to stand at the end of the row. Below the name it starts where the name does. */
+const STATE_AT_THE_END = '@container (min-width: 360px)';
+
 interface ItemRowContent {
   primary: React.ReactNode;
   secondary?: React.ReactNode;
@@ -31,12 +34,14 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
   const text = (
     <>
       {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
-      <Box sx={{ minWidth: 0, flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.5 }}>
-        <Box sx={{ minWidth: 0, flex: '1 1 180px', overflowWrap: 'anywhere' }}>
-          <Typography component="div">{primary}</Typography>
-          {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
+      <Box sx={{ containerType: 'inline-size', minWidth: 0, flex: 1 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.5, [STATE_AT_THE_END]: { '& > * + *': { maxWidth: '50%', textAlign: 'right' } } }}>
+          <Box sx={{ minWidth: 0, flex: '1 1 180px', overflowWrap: 'anywhere' }}>
+            <Typography component="div">{primary}</Typography>
+            {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
+          </Box>
+          {state}
         </Box>
-        {state}
       </Box>
     </>
   );

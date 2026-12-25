@@ -6,13 +6,14 @@ import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import {
+  ButtonRow,
   CutText,
   EmptyState,
   Field,
   Fold,
-  GrowingList,
   ItemRow,
   ListAndDetails,
+  LongList,
   MainButton,
   PageHead,
   Question,
@@ -79,6 +80,23 @@ describe('PageHeader', () => {
     rerender(<ThemeProvider theme={createAppTheme('light')}><PageHeader title="Models" description="Your AI" compact /></ThemeProvider>);
     expect(screen.getByRole('heading', { level: 1, name: 'Models' })).toBeInTheDocument();
     expect(screen.getByText('Your AI').parentElement).toContainElement(screen.getByRole('heading', { level: 1 }));
+  });
+});
+
+describe('ButtonRow', () => {
+  it('puts all buttons below each other as soon as one has no room beside the others', () => {
+    renderUi(<ButtonRow data-testid="row"><button>Allow</button><button>Not now</button></ButtonRow>);
+    const row = screen.getByTestId('row');
+    const [first, second] = screen.getAllByRole('button');
+    Object.defineProperty(first, 'offsetHeight', { value: 44 });
+    const secondStandsAt = (offsetTop: number) => {
+      Object.defineProperty(second, 'offsetTop', { configurable: true, value: offsetTop });
+      act(() => resizeCallbacks.forEach((notify) => notify()));
+    };
+    secondStandsAt(52);
+    expect(row).toHaveAttribute('data-below-each-other');
+    secondStandsAt(0);
+    expect(row).not.toHaveAttribute('data-below-each-other');
   });
 });
 
@@ -190,7 +208,7 @@ describe('Fold', () => {
   });
 });
 
-describe('GrowingList', () => {
+describe('LongList', () => {
   it('makes the first rows, the wanted one, and more when the end comes near', () => {
     let reachEnd: () => void = () => undefined;
     global.IntersectionObserver = class {
@@ -201,12 +219,12 @@ describe('GrowingList', () => {
       disconnect() {}
     } as unknown as typeof IntersectionObserver;
     const items = Array.from({ length: 2_000 }, (_, index) => index);
-    const view = renderUi(<GrowingList items={items}>{item => <li key={item}>{item}</li>}</GrowingList>);
+    const view = renderUi(<LongList items={items} itemKey={String}>{item => item}</LongList>);
     expect(screen.getAllByRole('listitem')).toHaveLength(100);
     act(() => reachEnd());
     expect(screen.getAllByRole('listitem')).toHaveLength(200);
     view.unmount();
-    renderUi(<GrowingList items={items} atLeast={1_500}>{item => <li key={item}>{item}</li>}</GrowingList>);
+    renderUi(<LongList items={items} itemKey={String} atLeast={1_500}>{item => item}</LongList>);
     expect(screen.getByText('1500')).toBeInTheDocument();
   });
 });
