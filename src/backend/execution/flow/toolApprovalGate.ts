@@ -10,6 +10,7 @@ import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import type { ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
 import { askedAbout } from '@/backend/services/approvals/askedCall';
+import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import type { ApprovalLevel, AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
@@ -116,6 +117,10 @@ export async function waitForLiveToolDecision(
   await savePendingInputAnswer(asking, toolCall.id, approvalResult(decision, { toolCall, toolCallId }));
   return decision;
 }
+
+/** Whether any call of a run can wait for a person: the chat, a step rule or this computer asks. */
+export const mayAskPerson = async (level: ApprovalLevel, toolNameMap: ToolNameMap = {}): Promise<boolean> =>
+  level !== 'never' || Object.values(toolNameMap).some(({ requiresApproval }) => requiresApproval) || await asksAtLeast() !== 'never';
 
 export interface LiveToolApprovalOptions extends LiveDecisionOptions {
   /** The conversation whose chat shows the card. Missing means nobody can answer. */

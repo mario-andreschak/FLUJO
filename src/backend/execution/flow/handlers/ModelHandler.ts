@@ -72,8 +72,7 @@ import {
   rethrowFlowExecutionAuthorityError,
   type FlowDurableMutationContext,
 } from '@/backend/execution/flow/executionAuthority';
-import { asksAtLeast } from '@/backend/services/approvals/permissions';
-import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
+import { createLiveToolApproval, mayAskPerson } from '@/backend/execution/flow/toolApprovalGate';
 import { keepMessage, upsertMessageById } from '@/backend/execution/flow/conversationMessages';
 import { normaliseOllamaRoot, withOllamaLock, getLoadedModel, setLoadedModel } from '@/backend/services/ollama/modelRegistry';
 import { unloadModel } from '@/backend/services/ollama';
@@ -294,8 +293,7 @@ export class ModelHandler {
     // through FLUJO's one gate and wait for the answer on the conversation's
     // approval card. A sub-flow asks in the conversation the person is viewing.
     // The program of a protected run only works without this gate, so it is left out where nothing can ask.
-    const mayAsk = approvalLevel !== 'never' || Object.values(toolNameMap ?? {}).some(({ requiresApproval }) => requiresApproval) || await asksAtLeast() !== 'never';
-    const requestToolApproval = input.executionExtensionContext && !mayAsk ? undefined : createLiveToolApproval({
+    const requestToolApproval = input.executionExtensionContext && !await mayAskPerson(approvalLevel, toolNameMap) ? undefined : createLiveToolApproval({
       conversationId: input.approvalConversationId ?? conversationId, level: approvalLevel, toolNameMap,
       followSetting: !(input.executionExtensionContext || input.nativeOriginalHost || input.personaAttribution || input.unattended),
       onApprovalRequired: input.onApprovalRequired,
