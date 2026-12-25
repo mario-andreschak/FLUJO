@@ -22,7 +22,7 @@ export class JoinedPersonas {
   private readonly heartbeats: MeetingPersonaHeartbeat[] = [];
   private readonly ended = new AbortController();
 
-  constructor(private readonly attemptId: string, private readonly run: AbortController) {}
+  constructor(private readonly attemptId: string, private readonly run: AbortSignal) {}
 
   reservationOf(participantId: string): MeetingPersonaReservation | undefined {
     return this.reservations.find((reservation) => reservation.participantId === participantId);
@@ -32,8 +32,8 @@ export class JoinedPersonas {
     return this.heartbeats.map((heartbeat) => heartbeat.authorityFor(participantId)).find(Boolean);
   }
 
-  lost(): boolean {
-    return this.heartbeats.some((heartbeat) => heartbeat.lost());
+  lost(participantId: string): boolean {
+    return this.heartbeats.some((heartbeat) => heartbeat.lost(participantId));
   }
 
   /** Asks this agent once. Comes back when it is reserved, or as soon as it has to be waited for. */
@@ -44,7 +44,7 @@ export class JoinedPersonas {
     return new Promise((goOn) => {
       reserveMeetingPersonas(onlyThis, {
         attemptId: this.attemptId,
-        signal: AbortSignal.any([this.ended.signal, this.run.signal]),
+        signal: AbortSignal.any([this.ended.signal, this.run]),
         onWaiting: goOn,
       }).then((reserved) => {
         this.reservations.push(...reserved);

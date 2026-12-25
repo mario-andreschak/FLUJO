@@ -65,8 +65,8 @@ const linesOf = async (chat: string) => (await roomOf(chat)).messages.map(({ con
   agentMessage ? `${agentMessage.senderName}: ${content}` : meetingEvent ? `(${meetingEvent.type})` : content);
 const isAtRest = async (chat: string) => chatRunOf(chat) === undefined && ['completed', 'cancelled', 'error'].includes((await getMeeting(chat))?.status ?? '')
   && (await roomOf(chat)).status !== 'running' && !meetingEngine.isRunning(chat);
-const isOver = (chat: string) => waitUntil(() => isAtRest(chat), { description: `meeting ${chat} is over` });
-const has = (chat: string, type: MeetingEvent['type']) => waitUntil(async () => (await readMeetingEvents(chat)).some((event) => event.type === type), { description: type });
+const isOver = (chat: string) => waitUntil(() => isAtRest(chat));
+const has = (chat: string, type: MeetingEvent['type']) => waitUntil(async () => (await readMeetingEvents(chat)).some((event) => event.type === type));
 
 beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-room-'));
@@ -113,9 +113,9 @@ describe('the chat of a meeting', () => {
       return { text: `${name} ${said + 1}` };
     };
     await send(chat, 'first', 'Plan the party', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 2 } })) });
-    await waitUntil(() => turns.length === 2, { description: 'both answer' });
+    await waitUntil(() => turns.length === 2);
     await send(chat, 'second', 'It is a surprise');
-    await waitUntil(() => outboxEntries(chat).length === 0, { description: 'the meeting has the message' });
+    await waitUntil(() => outboxEntries(chat).length === 0);
     expect(await linesOf(chat)).toContain('It is a surprise');
     goOn();
     await isOver(chat);
@@ -130,7 +130,7 @@ describe('the chat of a meeting', () => {
     await isOver(chat);
     turns = [];
     await send(chat, 'second', 'Ben, why?', { to: { id: 'ben', name: 'Ben' } });
-    await waitUntil(() => turns.length > 0, { description: 'Ben is asked' });
+    await waitUntil(() => turns.length > 0);
     await isOver(chat);
     expect(turns.map(({ name }) => name)).toEqual(['Ben']);
     const room = await roomOf(chat);
@@ -138,7 +138,7 @@ describe('the chat of a meeting', () => {
 
     turns = [];
     await send(chat, 'third', 'And everybody?');
-    await waitUntil(() => turns.length >= 2, { description: 'both are asked' });
+    await waitUntil(() => turns.length >= 2);
     await isOver(chat);
     expect(turns.find(({ name }) => name === 'Ada')!.heard).toContain('Ben, why?');
   });
@@ -162,14 +162,14 @@ describe('the chat of a meeting', () => {
       if (turns.length > 2) resolve({ text: `${name} is back` });
     });
     await send(chat, 'first', 'Think for a while', { setup: setupWith(plan(['Ada', 'Ben'])) });
-    await waitUntil(() => turns.length === 2, { description: 'both think' });
+    await waitUntil(() => turns.length === 2);
     await stopWork(chat, { run: chatRunOf(chat)!.id, messages: [] });
     await isOver(chat);
     expect((await getMeeting(chat))!.status).toBe('cancelled');
     expect((await linesOf(chat)).at(-1)).toBe('(meeting:cancelled)');
 
     await send(chat, 'second', 'Go on please');
-    await waitUntil(() => turns.length === 4, { description: 'both are asked again' });
+    await waitUntil(() => turns.length === 4);
     await isOver(chat);
     expect(await linesOf(chat)).toEqual(expect.arrayContaining(['Go on please', 'Ada: Ada is back', 'Ben: Ben is back']));
   });
@@ -178,7 +178,7 @@ describe('the chat of a meeting', () => {
     const chat = newChat();
     answer = (_turn, signal) => new Promise((_resolve, reject) => { signal!.addEventListener('abort', () => reject(new Error('stopped'))); });
     await send(chat, 'first', 'Think for a while', { setup: setupWith(plan(['Ada', 'Ben'])) });
-    await waitUntil(() => turns.length === 2, { description: 'both think' });
+    await waitUntil(() => turns.length === 2);
     expect([...(await deleteConversations([chat], 'with-owner-rules', 'helpers-too')).deleted]).toEqual([chat]);
     expect((await getMeeting(chat))!.status).toBe('cancelled');
     await bringToRoom(chat);
@@ -199,7 +199,7 @@ describe('the chat of a meeting', () => {
       return { text: `${name} ${said + 1}` };
     };
     await send(chat, 'first', 'Plan the party', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 2 } })) });
-    await waitUntil(() => turns.length === 2, { description: 'both answer' });
+    await waitUntil(() => turns.length === 2);
     await changeSetupOfChat(chat, (now) => ({ ...now, meeting: { ...now.meeting!, ...plan(['Ada', 'Cleo'], { policy: { maxRounds: 3 } }) } }));
     goOn();
     await isOver(chat);
@@ -237,7 +237,7 @@ describe('the chat of a meeting', () => {
     const chat = newChat();
     jest.mocked(flowService.getFlow).mockResolvedValue(null as never);
     await send(chat, 'first', 'Hello', { setup: setupWith(plan(['Ada', 'Ben'])) });
-    await waitUntil(() => outboxEntries(chat)[0]?.state === 'failed', { description: 'it says that it did not work' });
+    await waitUntil(() => outboxEntries(chat)[0]?.state === 'failed');
     expect((await roomOf(chat)).lastError?.message).toContain('was not found');
 
     jest.mocked(flowService.getFlow).mockImplementation(async (id: string) => ({

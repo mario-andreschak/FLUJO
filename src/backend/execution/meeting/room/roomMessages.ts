@@ -38,7 +38,7 @@ function wordsOf(meeting: MeetingRecord, event: MeetingEvent): string | undefine
     case 'breakout:completed':
       return event.childKind === 'ultrateam' ? undefined : `${namesIn(meeting, event.participantIds)} are back. ${event.summary}`;
     case 'meeting:resumed':
-      return event.only ? undefined : 'The meeting went on.';
+      return event.quiet ? undefined : 'The meeting went on.';
     case 'meeting:completed':
       return event.only ? undefined : sentences('The meeting is over.', event.reason);
     case 'meeting:cancelled':

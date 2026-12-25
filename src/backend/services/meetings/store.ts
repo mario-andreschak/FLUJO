@@ -569,6 +569,8 @@ export async function anonymizeMeetingPersonaAttribution(
         result.participants += 1;
       }
       assertMeetingRecord(archived);
+      const { writeRoomAnew } = await import('@/backend/execution/meeting/room/meetingRoom');
+      await writeRoomAnew(archived);
       await storeErasure(archived);
       result.meetings += 1;
     });
@@ -741,8 +743,15 @@ export async function listMeetings(): Promise<MeetingRecord[]> {
   return valid.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 }
 
+/** All meetings but those whose chat the person deleted. */
+export async function shownMeetings(): Promise<MeetingRecord[]> {
+  const { deletedConversations } = await import('@/backend/execution/flow/conversationTrash');
+  const deleted = await deletedConversations();
+  return (await listMeetings()).filter(({ id }) => !deleted.has(id));
+}
+
 export async function listMeetingSummaries(): Promise<MeetingSummary[]> {
-  return (await listMeetings()).map(summarizeMeeting);
+  return (await shownMeetings()).map(summarizeMeeting);
 }
 
 const COPIED_CHATS_COLLECTION = 'meeting-copied-chats';

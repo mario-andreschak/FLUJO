@@ -35,6 +35,10 @@ async function GET_handler(
     if (!await meetingEngine.reconcileInterrupted(meetingId)) {
       return NextResponse.json({ error: 'Meeting not found.' }, { status: 404 });
     }
+    if (new URL(request.url).searchParams.get('events') === 'none') {
+      const meeting = await getMeeting(meetingId);
+      return meeting ? NextResponse.json({ meeting: await meetingForApi(meeting) }) : NextResponse.json({ error: 'Meeting not found.' }, { status: 404 });
+    }
     const detail = await withMeetingControlLock(meetingId, async () => {
       // Re-read only after acquiring the same lock used by Persona retirement
       // and anonymization. A reconciliation result obtained before deletion is

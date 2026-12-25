@@ -69,6 +69,7 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { ARCHIVED_MEETING_PARTICIPANT_NAME } from '@/shared/types/meeting';
+import { waitUntil } from '../helpers/waitFor';
 import type { FlowRunInput } from '@/backend/execution/flow/runFlow';
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
 
@@ -244,7 +245,7 @@ beforeEach(() => {
   );
   heartbeatFactoryMock.mockReset().mockReturnValue({
     authorityFor: (participantId: string) => participantId === 'living' ? authority : undefined,
-    lost: () => leaseLost,
+    lost: (participantId: string) => leaseLost && participantId === 'living',
     stop: heartbeatStopMock,
   });
   completeReservationsMock.mockReset().mockResolvedValue(undefined);
@@ -405,7 +406,7 @@ describe('MeetingEngine Persona integration', () => {
     await expect(run).resolves.toMatchObject({ status: 'cancelled' });
   });
 
-  it('does not resurrect anonymized Persona evidence when an in-flight turn settles late', async () => {
+  it('goes on without an agent with memory that was erased in the middle of its answer, and never writes its name again', async () => {
     const meeting = await createMixedMeeting();
     const baseRun = runFlowMock.getMockImplementation()!;
     let signalPersonaTurn!: () => void;
@@ -436,10 +437,14 @@ describe('MeetingEngine Persona integration', () => {
       }));
 
     releasePersonaTurn();
-    await expect(run).rejects.toThrow(/start intent was lost/i);
+    await run;
+    await waitUntil(async () => (await getMeeting(meeting.id))?.status === 'completed');
     const afterSettlement = (await getMeeting(meeting.id))!;
     const events = await readMeetingEvents(meeting.id);
-    expect(afterSettlement).toEqual(afterArchive);
+    expect(afterSettlement.participants.find((participant) => participant.id === 'living'))
+      .toEqual(afterArchive.participants.find((participant) => participant.id === 'living'));
+    expect(events.filter((event) => event.type === 'participant:left')).toMatchObject([{ participantId: 'living' }]);
+    expect(events.find((event) => event.type === 'participant:spoke')).toMatchObject({ participantId: 'legacy' });
     expect(JSON.stringify({ afterSettlement, events })).not.toContain('persona_council');
     expect(JSON.stringify({ afterSettlement, events })).not.toContain('Living Persona');
     await expect(anonymizeMeetingPersonaAttribution('persona_council'))
@@ -735,31 +740,22 @@ describe('MeetingEngine Persona integration', () => {
     );
   });
 
-  it('fails the meeting when the Persona lease is lost during the closing turn', async () => {
-    const meeting = await createMixedMeeting({ moderated: true });
+  it('goes on without an agent with memory whose work was stopped in the middle of the meeting', async () => {
+    const meeting = await createMixedMeeting();
+    await meetingEngine.changePlan(meeting.id, { policy: { maxRounds: 2, allSilentBehavior: 'continue' } });
     const baseRun = runFlowMock.getMockImplementation()!;
-    let personaTurns = 0;
+    const asked: string[] = [];
     runFlowMock.mockImplementation(async (input: FlowRunInput) => {
-      const result = await baseRun(input);
-      if (input.meetingParticipant?.participantId === 'living') {
-        personaTurns += 1;
-        if (personaTurns === 2) leaseLost = true;
-      }
-      return result;
+      asked.push(input.meetingParticipant!.participantId);
+      if (input.meetingParticipant!.participantId === 'living') leaseLost = true;
+      return baseRun(input);
     });
 
-    const failed = await meetingEngine.runToCompletion(meeting.id);
+    const over = await meetingEngine.runToCompletion(meeting.id);
 
-    expect(personaTurns).toBe(2);
-    expect(failed).toMatchObject({
-      status: 'error',
-      error: expect.stringMatching(/lease was lost/i),
-    });
-    expect((await readMeetingEvents(meeting.id)).at(-1)?.type).toBe('meeting:error');
-    expect(completeReservationsMock).toHaveBeenCalledWith(
-      expect.any(Array),
-      'error',
-      expect.stringMatching(/lease was lost/i),
-    );
+    expect(asked).toEqual(['living', 'legacy', 'legacy']);
+    expect(over).toMatchObject({ status: 'completed' });
+    expect((await readMeetingEvents(meeting.id)).find((event) => event.type === 'participant:error'))
+      .toMatchObject({ participantId: 'living', errorCode: 'gone' });
   });
 });

@@ -12,6 +12,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
 import { userContentWithMedia } from '@/backend/execution/flow/buildNodeContext';
 import { talkMessageOf } from '@/backend/execution/flow/chatFiles';
+import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
 import { isHandoffToolCall } from '@/backend/execution/flow/stagedHandoff';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
@@ -330,8 +331,11 @@ function carryForwardDurableState(target: MeetingRecord, durable: MeetingRecord,
 }
 
 function runtimeOwnershipLost(handle: RuntimeHandle): boolean {
-  return Boolean(handle.startIntentHeartbeat?.lost() || handle.personaHeartbeat?.lost() || handle.joined?.lost());
+  return Boolean(handle.startIntentHeartbeat?.lost());
 }
+
+const isPersonaLost = (handle: RuntimeHandle, participantId: string): boolean =>
+  Boolean(handle.personaHeartbeat?.lost(participantId) || handle.joined?.lost(participantId));
 
 function throwIfRuntimeAborted(handle: RuntimeHandle): void {
   if (!handle.abortController.signal.aborted) return;
@@ -358,7 +362,7 @@ function meetingExecutionAuthority(
   };
 
   return {
-    signal: handle.abortController.signal,
+    signal: personaAuthority?.signal ?? handle.abortController.signal,
     assertCurrent: () => withControlLock(meetingId, async () => {
       await assertMeetingOwner();
       await personaAuthority?.assertCurrent();
@@ -436,7 +440,13 @@ function startMeetingIntentHeartbeat(
 const ANSWER_CUT_OFF = 'FLUJO was restarted before this answer came. Ask again.';
 const ROUND_CUT_OFF = 'FLUJO was restarted during this round, so not everybody could answer. Press "Continue meeting" to go on.';
 const WAITING_FOR_GUESTS = 'Waiting until everybody who was invited is free.';
+const AWAY = {
+  gone: 'This agent is not there any more.',
+  'switched-off': 'This agent is switched off.',
+} as const satisfies Partial<Record<MeetingErrorCode, string>>;
 const ERROR_CODES: Readonly<Record<string, MeetingErrorCode>> = {
+  [AWAY.gone]: 'gone',
+  [AWAY['switched-off']]: 'switched-off',
   [ANSWER_CUT_OFF]: 'answer-cut-off',
   [ROUND_CUT_OFF]: 'round-cut-off',
   [WAITING_FOR_GUESTS]: 'waiting-for-guests',
@@ -471,7 +481,7 @@ function contributionLine(event: MeetingEvent, meeting: MeetingRecord): string |
       if (event.fromTeamId) return `[Message from your Ultrateam]\n${event.content}`;
       return `[Private message from ${meeting.participants.find((item) => item.id === event.fromParticipantId)?.name ?? event.fromParticipantId}]\n${event.content}`;
     case 'meeting:resumed':
-      if (event.asked) return null;
+      if (event.quiet) return null;
       return event.direction
         ? `[The moderator continued this meeting]\n${event.direction}`
         : '[The moderator continued this meeting] Revisit unresolved points and converge on the next concrete decision.';
@@ -826,6 +836,10 @@ async function runParticipantTurn(
   onReachable: (reachable: boolean) => Promise<void>,
 ): Promise<ParticipantTurnOutcome> {
   const turnId = round.participantTurnIds[participant.id];
+  const throwIfNotPartOfIt = () => {
+    if (runtimeOwnershipLost(handle)) throw new Error('Meeting execution authority was lost.');
+    if (isPersonaLost(handle, participant.id)) throw new Error(AWAY.gone);
+  };
   return withConversationExecutionLock(participant.conversationId, async () => {
     if (handle.cancelRequested) {
       return { participantId: participant.id, turnId, content: '', actions: [] };
@@ -857,9 +871,7 @@ async function runParticipantTurn(
           abortSignal: handle.abortController.signal,
           onReachable,
         });
-        if (runtimeOwnershipLost(handle)) {
-          throw new Error('Meeting execution authority was lost.');
-        }
+        throwIfNotPartOfIt();
         return outcome;
       }
       const reservation = participant.personaId
@@ -923,7 +935,7 @@ async function runParticipantTurn(
         debug: false,
         userTurn: true,
         source: 'meeting',
-        abortSignal: handle.abortController.signal,
+        abortSignal: executionAuthority.signal,
         executionAuthority,
         ...(reservation
             ? {
@@ -950,9 +962,7 @@ async function runParticipantTurn(
         },
         meetingTurn: { turnId, roundId: round.id, actions: [] },
       });
-      if (runtimeOwnershipLost(handle)) {
-        throw new Error('Meeting execution authority was lost.');
-      }
+      throwIfNotPartOfIt();
       const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
       if (!existing) await copiedChatIsUsed(participant);
       return outcome;
@@ -962,7 +972,7 @@ async function runParticipantTurn(
         turnId,
         content: '',
         actions: [],
-        error: errorMessage(error),
+        error: isPersonaLost(handle, participant.id) ? AWAY.gone : errorMessage(error),
       };
     }
   });
@@ -1330,11 +1340,6 @@ function projectTerminalEvent(
   }
 }
 
-const AWAY = {
-  gone: 'This agent is not there any more.',
-  'switched-off': 'This agent is switched off.',
-} as const satisfies Partial<Record<MeetingErrorCode, string>>;
-
 async function isSwitchedOff(personaId: string): Promise<boolean> {
   const state = (await getPersona(personaId))?.lifecycleState;
   return state === 'disabled' || state === 'sleeping';
@@ -1389,10 +1394,10 @@ async function validateMeetingPersonaBehaviorPins(
   }));
   if (away.size === 0) return changed ? saveMeeting(meeting) : meeting;
   for (const [participant, why] of away) {
-    Object.assign(participant, { status: 'error', error: AWAY[why], errorCode: why });
+    Object.assign(participant, { status: 'error', ...savedError(AWAY[why]) });
     const event = await meetingEventBus.emit(meeting.id, {
       type: 'participant:error', audience: 'public', participantId: participant.id, participantName: participant.name,
-      error: AWAY[why], errorCode: why, eventId: `${meeting.id}:away:${participant.id}:${randomUUID()}`,
+      ...savedError(AWAY[why]), eventId: `${meeting.id}:away:${participant.id}:${randomUUID()}`,
     });
     meeting.lastEventSeq = Math.max(meeting.lastEventSeq, event.seq);
   }
@@ -1637,7 +1642,7 @@ export class MeetingEngine {
         }));
         handle.personaHeartbeat = startMeetingPersonaHeartbeat(
           handle.personaReservations,
-          handle.abortController,
+          handle.abortController.signal,
         );
         if (this.failpoints.afterPersonaClaimsBeforeRunningPersist) {
           try {
@@ -1726,7 +1731,11 @@ export class MeetingEngine {
       initializeRun(meeting);
 
       const loop = runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle))
-      .catch((error) => this.failMeeting(meetingId, error, handle))
+      .catch(async (error) => {
+        const withoutDeleted = await this.endRoundOfDeleted(meetingId, handle);
+        if (withoutDeleted) handle.startsAnew = true;
+        return withoutDeleted ?? this.failMeeting(meetingId, error, handle);
+      })
       .finally(async () => {
         try {
           await handle.startIntentHeartbeat?.stop();
@@ -1752,7 +1761,8 @@ export class MeetingEngine {
           await this.bringAnswersToChat(meetingId);
         }
       });
-      void loop.then(settleRun, rejectRun);
+      void loop.then(settleRun, rejectRun).then(() => handle.startsAnew && this.start(meetingId)).catch((error) =>
+        log.warn('A meeting did not go on without an agent that was deleted', { meetingId, error }));
     } catch (error) {
       const simulatedCrash = error instanceof SimulatedMeetingProcessCrashError;
       try {
@@ -2027,7 +2037,7 @@ export class MeetingEngine {
         type: 'meeting:resumed',
         audience: 'public',
         ...(normalizedDirection ? { direction: normalizedDirection } : {}),
-        ...(asked.length ? { asked: true as const } : {}),
+        ...(asked.length ? { quiet: true as const } : {}),
         ...(only ? { only } : {}),
         eventId: resumeId,
       }, ...asked]);
@@ -2090,6 +2100,13 @@ export class MeetingEngine {
       return (await getMeeting(created.id)) ?? created;
     }
     return this.start(created.id);
+  }
+
+  async rename(meetingId: string, title: string): Promise<void> {
+    await withControlLock(meetingId, async () => {
+      const meeting = await getMeeting(meetingId);
+      if (meeting && meeting.title !== title) await saveMeeting({ ...meeting, title });
+    });
   }
 
   async addParticipant(
@@ -2291,6 +2308,34 @@ export class MeetingEngine {
     return this.runtimeRegistry.has(runtimeKey(meetingId));
   }
 
+  /**
+   * An agent with memory was deleted while it took part. Erasing it ends the run at once, whatever the others do; the
+   * meeting goes on with them. Undefined when that was not the reason.
+   */
+  private async endRoundOfDeleted(meetingId: string, handle: RuntimeHandle): Promise<MeetingRecord | undefined> {
+    if (handle.cancelRequested) return undefined;
+    return withControlLock(meetingId, async () => {
+      const meeting = await getMeeting(meetingId);
+      if (meeting?.status !== 'running' || meeting.personaReservationIntent) return undefined;
+      const deleted = meeting.participants.filter(({ personaRetired, personaArchived }) => personaRetired || personaArchived);
+      if (!deleted.length || !meeting.participants.some(({ status }) => status !== 'left' && status !== 'error')) return undefined;
+      const told = new Set((await readMeetingEvents(meetingId)).map(({ eventId }) => eventId));
+      for (const { id, name } of deleted) {
+        const eventId = `${meetingId}:deleted:${id}`;
+        if (!told.has(eventId)) await this.emit(meeting, { type: 'participant:left', audience: 'public', participantId: id, participantName: name, eventId });
+      }
+      if (meeting.activeRound?.status === 'running') {
+        meeting.activeRound = { ...meeting.activeRound, status: 'error', error: ROUND_CUT_OFF, completedAt: Date.now() };
+      }
+      for (const participant of meeting.participants) {
+        if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
+      }
+      meeting.status = 'paused';
+      await this.emit(meeting, { type: 'meeting:resumed', audience: 'public', quiet: true, eventId: `${meetingId}:resumed:${randomUUID()}` });
+      return saveMeeting(meeting);
+    });
+  }
+
   /** Ends the round FLUJO was restarted in without asking anybody again. The answers that came stay in the meeting. */
   private async endCutOffRound(meeting: MeetingRecord): Promise<MeetingRecord> {
     const now = Date.now();
@@ -2384,7 +2429,8 @@ export class MeetingEngine {
   async healMeetings(): Promise<void> {
     if (await isEncryptionLocked()) return;
     bringOldRooms();
-    const meetingIds = await meetingsToHeal();
+    const deleted = await deletedConversations();
+    const meetingIds = (await meetingsToHeal()).filter((id) => !deleted.has(id));
     for (const meetingId of meetingIds) {
       if (this.isRunning(meetingId)) continue;
       await this.reconcileInterrupted(meetingId).catch((error) =>
@@ -2648,8 +2694,8 @@ export class MeetingEngine {
   }
 
   private hasReservation(handle: RuntimeHandle, participantId: string): boolean {
-    return Boolean(handle.joined?.reservationOf(participantId))
-      || (handle.personaReservations ?? []).some((reservation) => reservation.participantId === participantId);
+    return !isPersonaLost(handle, participantId) && Boolean(handle.joined?.reservationOf(participantId)
+      || handle.personaReservations?.some((reservation) => reservation.participantId === participantId));
   }
 
   /** Whoever with memory came since the last round takes part as soon as it is free. */
@@ -2657,7 +2703,7 @@ export class MeetingEngine {
     const came = meeting.participants.filter((participant) => isActivePersonaParticipant(participant)
       && participant.status !== 'error' && !this.hasReservation(handle, participant.id));
     if (!came.length || !handle.personaReservationAttemptId) return;
-    const joined = handle.joined ??= new JoinedPersonas(handle.personaReservationAttemptId, handle.abortController);
+    const joined = handle.joined ??= new JoinedPersonas(handle.personaReservationAttemptId, handle.abortController.signal);
     await runForLinkedMachine(handle.workOfMachine, () => Promise.all(came.map((participant) => joined.ask(meeting, participant))));
   }
 

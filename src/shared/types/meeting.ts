@@ -405,8 +405,8 @@ export interface MeetingResumedEvent extends MeetingEventBase {
   type: 'meeting:resumed';
   /** Optional human direction that starts the next continuation segment. */
   direction?: string;
-  /** It goes on because of what the person wrote or asked for, which stands behind this event. */
-  asked?: true;
+  /** The event beside this one says why the meeting goes on: what the person wrote or asked for, or who left. */
+  quiet?: true;
   /** Only this participant is asked, for one answer. */
   only?: string;
 }

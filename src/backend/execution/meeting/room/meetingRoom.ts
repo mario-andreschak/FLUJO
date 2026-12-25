@@ -9,7 +9,7 @@ import { isConversationDeleted } from '../../flow/cancellation';
 import { hasRegisteredRun, registerCancellableRun } from '../../flow/cancellationCoordinator';
 import { emptyChat } from '../../flow/chatSetup/createChat';
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '../../flow/conversationExecutionLock';
-import { appendAsOne, appendRawForState } from '../../flow/conversationLog';
+import { appendAsOne, appendRawForState, replaceConversationTranscript } from '../../flow/conversationLog';
 import { markTerminal } from '../../flow/conversationStateCache';
 import { openConversationIndex } from '../../flow/conversationIndex';
 import { getConversationStates } from '../../flow/conversationStateRegistry';
@@ -137,6 +137,19 @@ export function bringToRoom(meetingId: string): Promise<void> {
     if (!meeting || await hasNoRoom(meeting)) return;
     const room = roomOfWork(meetingId);
     await (room ? hear(room, meeting, () => saveRoom(room)) : hearAtRest(meeting));
+  });
+}
+
+/** The names in the events of a meeting changed: its room shows them as they are now. */
+export function writeRoomAnew(meeting: MeetingRecord): Promise<void> {
+  return inLane(meeting.id, async () => {
+    const write = async (room: SharedState | undefined) => {
+      if (!room?.meetingRoom || isConversationDeleted(meeting.id)) return;
+      const events = (await readMeetingEvents(meeting.id)).filter(({ seq }) => seq <= room.meetingRoom!.heardUpTo);
+      await replaceConversationTranscript(room, events.flatMap(event => roomMessageOf(meeting, event) ?? []));
+    };
+    const live = roomOfWork(meeting.id);
+    await (live ? write(live) : withConversationExecutionLock(meeting.id, async () => write(await savedRoom(meeting.id))));
   });
 }
 
