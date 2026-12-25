@@ -344,6 +344,15 @@ describe('the page of an agent', () => {
     await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Twenty minutes of work'), { timeout: 3_000 });
   });
 
+  it('says when a version is the same as the agent is now', async () => {
+    renderAgents({ agents: [report()], address: `${page}&tab=versions` });
+    const savedAt = Date.parse('2026-12-21T08:00:00.000Z');
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([{ versionId: 'same', savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 }]);
+    jest.spyOn(flowService, 'getFlowVersion').mockResolvedValue({ versionId: 'same', flowId: 'report', savedAt, flow: report(), values: [] });
+    click(await screen.findByRole('button', { name: 'Use this version' }));
+    expect(within(await screen.findByRole('dialog')).getByText('Nothing is different')).toBeInTheDocument();
+  });
+
   it('says that the versions could not be read, not that there are none', async () => {
     renderAgents({ agents: [report()], address: page });
     await screen.findByRole('button', { name: 'Weekly report' });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, ItemRow, LongList, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -36,12 +36,13 @@ export default function VersionsTab() {
     setReading(undefined);
     onRead(record);
   };
-  const bringIn = (version: FlowVersionSummary, { flow: { name, description, nodes, edges } }: FlowVersionRecord) => {
-    setCompared(undefined);
-    changeWithUndo(
+  const bringIn = (version: FlowVersionSummary, record: FlowVersionRecord) => {
+    const { flow: { name, description, nodes, edges } } = record;
+    const isDifferent = changeWithUndo(
       ({ description: _now, ...current }) => ({ ...current, name, ...(description ? { description } : {}), nodes, edges }),
       agent.name, t('agentEdit.versions.back', { time: timeOf(version) }),
     );
+    setCompared(isDifferent ? undefined : { version, record });
   };
   const words = ({ added, removed, changed, renamed, reconnected }: FlowDifference): string => [
     added.length > 0 && t('agentEdit.versions.added', { names: formatList(added) }),
@@ -67,11 +68,11 @@ export default function VersionsTab() {
             <ItemRow
               primary={who ? t('agentEdit.versions.by', { time: timeOf(version), name: who }) : timeOf(version)}
               secondary={version.difference ? words(version.difference) : t('agentEdit.versions.first')}
-              trailing={(
-                <>
+              state={(
+                <Box sx={{ ml: { xs: -1, sm: 0 } }}>
                   <QuietButton size="small" loading={reading === compare} onClick={() => void look(version, compare, record => setCompared({ version, record }))}>{t('agentEdit.versions.compare')}</QuietButton>
                   <QuietButton size="small" loading={reading === use} onClick={() => void look(version, use, record => record ? bringIn(version, record) : setCompared({ version, record }))}>{t('agentEdit.versions.use')}</QuietButton>
-                </>
+                </Box>
               )}
             />
           );

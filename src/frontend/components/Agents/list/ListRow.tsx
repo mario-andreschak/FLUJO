@@ -84,7 +84,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
         state={isUnfinished ? undefined : (
           <Stack
             direction={{ xs: 'row', sm: 'column' }}
-            sx={{ columnGap: 1.5, flexBasis: { xs: '100%', sm: 'auto' }, minWidth: 0, maxWidth: { sm: 220 }, alignItems: { sm: 'flex-end' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}
+            sx={{ columnGap: 1.5, flexWrap: { xs: 'wrap', sm: 'nowrap' }, flexBasis: { xs: '100%', sm: 'auto' }, minWidth: 0, maxWidth: { sm: 220 }, alignItems: { sm: 'flex-end' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}
           >
             <Ais {...item} />
             <Now item={item} at={at} />

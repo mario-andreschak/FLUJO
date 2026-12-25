@@ -105,14 +105,18 @@ export function addStep(agent: Flow, step: FlowNode, place: Place = {}): Flow {
   return withChoicesInInstructions(agent, { ...agent, nodes, edges });
 }
 
-/** What only this step used: its apps, files and helpers. */
-export function belongingsOf(agent: Flow, id: string): Set<string> {
+/** The apps, files and helpers of a step. */
+function besideOf(agent: Flow, id: string): Set<string> {
   const helpers = new Set(getGuidedSubagentLinks(agent.nodes, agent.edges).map(link => link.subflowNodeId));
-  const beside = agent.edges.flatMap(edge => {
+  return new Set(agent.edges.flatMap(edge => {
     const other = edge.source === id ? edge.target : edge.target === id ? edge.source : undefined;
     return other && (isAttachmentEdge(edge) || helpers.has(other)) ? [other] : [];
-  });
-  return new Set(beside.filter(other => agent.edges.every(edge => (edge.source !== other && edge.target !== other) || edge.source === id || edge.target === id)));
+  }));
+}
+
+/** Those of them only this step uses. */
+export function belongingsOf(agent: Flow, id: string): Set<string> {
+  return new Set([...besideOf(agent, id)].filter(other => agent.edges.every(edge => (edge.source !== other && edge.target !== other) || edge.source === id || edge.target === id)));
 }
 
 /** Takes steps out. What led to one of them leads to the step after it. Only an AI can take over several ways. */
@@ -193,7 +197,8 @@ export function copyStep(agent: Flow, id: string): { agent: Flow; copy?: FlowNod
     : { ...agent, nodes: [...agent.nodes, { ...copy, position: { x: step.position.x + 40, y: step.position.y + 40 } }] };
   const own = [...belongingsOf(agent, id)].map(other => ({ from: other, node: { ...structuredClone(agent.nodes.find(node => node.id === other)!), id: uuidv4() } }));
   const ids = new Map([[id, copy.id], ...own.map(({ from, node }) => [from, node.id] as const)]);
-  const edges = agent.edges.filter(edge => own.some(({ from }) => edge.source === from || edge.target === from)).map(edge => {
+  const beside = besideOf(agent, id);
+  const edges = agent.edges.filter(edge => (edge.source === id && beside.has(edge.target)) || (edge.target === id && beside.has(edge.source))).map(edge => {
     const source = ids.get(edge.source) ?? edge.source;
     const target = ids.get(edge.target) ?? edge.target;
     return { ...edge, source, target, id: `${source}:${edge.sourceHandle}->${target}:${edge.targetHandle}` };

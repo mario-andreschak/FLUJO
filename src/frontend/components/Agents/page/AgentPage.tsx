@@ -117,6 +117,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
     changeWithUndo: (edit, name, says) => {
       const undo = work.replace(edit);
       if (undo) offerUndo(<DeletedMessage name={name} message={says} />, undo);
+      return undo !== undefined;
     },
     tellFailure: onFailed,
     models: ais.models,

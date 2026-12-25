@@ -99,6 +99,14 @@ describe('Changing the steps of an agent', () => {
     expect(own.id).not.toBe(appsOf(next, 'look')[0].id);
   });
 
+  it('gives a second step also the app that another step uses with it', () => {
+    const agent = addApp(simpleAgent(step('look'), step('write')), 'look', web);
+    const [app] = appsOf(agent, 'look');
+    const shared = { ...agent, edges: [...agent.edges, { ...agent.edges.at(-1)!, id: 'second', source: 'write', target: app.id }] };
+    const { agent: next, copy } = copyStep(shared, 'look');
+    expect(appsOf(next, copy!.id)).toEqual([app]);
+  });
+
   it('writes into a copy only where the copy itself can go', () => {
     const sorting = agentOf([step('start', 'start'), step('sort', 'process', { promptTemplate: 'Sort.' }), step('a'), step('person', 'human'), step('end', 'finish')], ['start>sort', 'sort>a', 'sort>person', 'a>end', 'person>end']);
     const told = addHelper(withWordsOfWay(sorting, 'sort', 'a', 'If it is urgent'), 'sort', { id: 'other', name: 'Other', description: '' });

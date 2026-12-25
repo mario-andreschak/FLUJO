@@ -67,6 +67,20 @@ test('what a person writes is saved by itself, and another window shows it witho
   await expect(page.getByRole('textbox', { name: 'What should it do?' })).toHaveText(words);
 });
 
+test('an older version comes back in one click, and what was written until then with Undo', async ({ page }) => {
+  await open(page, '/flows?flow=report&mode=edit&step=report-ai');
+  const text = page.getByRole('textbox', { name: 'What should it do?' });
+  const words = `Twenty minutes of work, ${test.info().project.name}.`;
+  await text.fill(words);
+  await page.getByRole('tab', { name: 'Versions' }).click();
+  await page.getByRole('button', { name: 'Use this version' }).last().click();
+  await expect(page.getByText(/^Back to the version of/)).toBeVisible();
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await expect(text).not.toHaveText(words);
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await expect(text).toHaveText(words);
+});
+
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
   for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'Start from a template'], ['/packages', 'Install a ready-made agent']]) {
     await open(page, address);
