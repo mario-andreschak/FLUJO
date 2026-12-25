@@ -99,6 +99,12 @@ export async function dayFiles(directory: string, day: string): Promise<DayFiles
   };
 }
 
+/** Changes when the totals of a month are added up. */
+export async function monthStamps(directory: string): Promise<string[]> {
+  const months = await fs.readdir(path.join(directory, 'months')).catch(absentAs<string[]>([]));
+  return Promise.all(months.map(async month => `${month} ${await stampOf(monthFile(directory, month))}`));
+}
+
 /** Every day there is something about, oldest first. */
 export async function listDays(directory: string): Promise<DayFiles[]> {
   const names = async (folder: string) => (await fs.readdir(folder).catch(absentAs<string[]>([])))

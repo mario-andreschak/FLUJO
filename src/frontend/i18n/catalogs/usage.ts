@@ -9,10 +9,10 @@ export const usageMessageRows = {
     'FLUJO additionne des jours plus anciens. C’est plus long seulement la première fois.', 'FLUJO sta sommando i giorni più vecchi. Ci vuole più tempo solo la prima volta.', 'O FLUJO está somando dias mais antigos. Só demora mais na primeira vez.', 'FLUJO 正在汇总较早的日期。只有第一次会花更长时间。',
   ],
   'usage.preparing': [
-    'FLUJO is still adding up older days in the background. The numbers are right, and this page will open faster once that is done.', 'FLUJO todavía está sumando días anteriores en segundo plano. Los números son correctos y esta página se abrirá más rápido cuando termine.',
-    'FLUJO zählt im Hintergrund noch ältere Tage zusammen. Die Zahlen stimmen, und diese Seite öffnet sich schneller, sobald das fertig ist.', 'FLUJO additionne encore des jours plus anciens en arrière-plan. Les chiffres sont justes, et cette page s’ouvrira plus vite une fois que ce sera terminé.',
-    'FLUJO sta ancora sommando in background i giorni più vecchi. I numeri sono corretti e questa pagina si aprirà più velocemente quando avrà finito.', 'O FLUJO ainda está somando dias mais antigos em segundo plano. Os números estão corretos, e esta página abrirá mais rápido quando terminar.',
-    'FLUJO 仍在后台汇总较早的日期。数据是正确的，完成后此页面会打开得更快。',
+    'Some older days are not added up yet. FLUJO does that in the background. The numbers are right, and this page will open faster once that is done.', 'Algunos días anteriores todavía no están sumados. FLUJO lo hace en segundo plano. Los números son correctos y esta página se abrirá más rápido cuando termine.',
+    'Einige ältere Tage sind noch nicht zusammengezählt. FLUJO macht das im Hintergrund. Die Zahlen stimmen, und diese Seite öffnet sich schneller, sobald das fertig ist.', 'Certains jours plus anciens ne sont pas encore additionnés. FLUJO le fait en arrière-plan. Les chiffres sont justes, et cette page s’ouvrira plus vite une fois que ce sera terminé.',
+    'Alcuni giorni più vecchi non sono ancora sommati. FLUJO lo fa in background. I numeri sono corretti e questa pagina si aprirà più velocemente quando avrà finito.', 'Alguns dias mais antigos ainda não foram somados. O FLUJO faz isso em segundo plano. Os números estão corretos, e esta página abrirá mais rápido quando terminar.',
+    '部分较早的日期尚未汇总，FLUJO 会在后台完成。数据是正确的，完成后此页面会打开得更快。',
   ],
   'usage.failed': [
     'The numbers could not be read. FLUJO keeps trying.', 'No se pudieron leer los números. FLUJO sigue intentándolo.', 'Die Zahlen konnten nicht gelesen werden. FLUJO versucht es weiter.',

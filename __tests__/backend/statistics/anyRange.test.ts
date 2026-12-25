@@ -515,6 +515,79 @@ describe('usage numbers for any range of days', () => {
         expect(await packStatistics()).toEqual({ packed: 0 });
       });
 
+      it('are left to the days on a disk that does not say how full it is, without an error', async () => {
+        await write(...history());
+        jest.spyOn(fs, 'statfs').mockRejectedValue(new Error('not supported'));
+        expect(await packStatistics()).toEqual({ packed: 2 });
+        for (const filters of [{}, { modelIds: ['ai-1'] }]) {
+          const answer = await ask({ range: july, filters });
+          expect(answer.summary.runs).toBe(2);
+          expect(answer.isPreparing).toBeUndefined();
+        }
+      });
+
+      it('are left to the days while another program holds their file', async () => {
+        await write(...history());
+        await packStatistics();
+        const before = await numbers();
+        const open = fs.open;
+        jest.spyOn(fs, 'open').mockImplementation(async (file, ...more) => {
+          if (file === monthFile()) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+          return open(file, ...more);
+        });
+        expect(await numbers()).toEqual(before);
+      });
+
+      it('are finished also with a day of which only the totals are left, and count these', async () => {
+        await write(...history());
+        await packStatistics();
+        await fs.rm(path.join(folder, '2026-07-10.jsonl.gz'));
+        await fs.rm(path.join(folder, 'columns', '2026-07-10'));
+        await fs.writeFile(path.join(folder, 'runs', '2026-07-10.json.gz'), 'not what it was');
+        const questions: StatisticsFilters[] = [{}, { modelIds: ['ai-1'] }, { modelIds: ['ai-1'], flowIds: ['agent-1'] }];
+        const answers = () => Promise.all(questions.map(async (filters) => {
+          const { summary, isPreparing } = await ask({ range: july, filters });
+          return { runs: summary.runs, isPreparing };
+        }));
+        expect(await answers()).toEqual([{ runs: 2, isPreparing: true }, { runs: 1, isPreparing: true }, { runs: 1 }]);
+        await packStatistics();
+        expect(await answers()).toEqual([{ runs: 2 }, { runs: 1 }, { runs: 1 }]);
+      });
+
+      it('are not waited for by reading the finished days again with every question', async () => {
+        await write(...history());
+        const request = { range: july, filters: { modelIds: ['ai-1'], flowIds: ['agent-1'] } };
+        await packStatistics();
+        await fs.rm(path.join(folder, 'columns'), { recursive: true });
+        expect((await ask(request)).isPreparing).toBe(true);
+        const read = jest.spyOn(fs, 'readFile');
+        expect((await aggregateStatistics(request)).isPreparing).toBe(true);
+        expect(read.mock.calls.filter(([file]) => String(file).startsWith(folder))).toEqual([]);
+        await packStatistics();
+        expect((await aggregateStatistics(request)).isPreparing).toBeUndefined();
+      });
+
+      it('go when an agent with memory is deleted while they are written, and outdated ones also without room', async () => {
+        await write(...history().map(event => ({ ...event, personaAttribution: { personaId: 'persona-1' } })));
+        const rename = fs.rename;
+        const disturbed = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+          if (to === monthFile()) {
+            disturbed.mockRestore();
+            await anonymizeStatisticsPersonaAttribution('persona-1');
+          }
+          return rename(from, to);
+        });
+        await packStatistics();
+        expect(await files(path.join(folder, 'months'))).toEqual([]);
+
+        await packStatistics();
+        expect(await files(path.join(folder, 'months'))).toEqual(['2026-07']);
+        await write(...run('c', '2026-07-20'));
+        diskMissing(100_000);
+        await packStatistics();
+        expect(await files(path.join(folder, 'months'))).toEqual([]);
+      });
+
       it('no longer name a deleted agent with memory', async () => {
         const read = async () => {
           const file = await fs.readFile(monthFile());

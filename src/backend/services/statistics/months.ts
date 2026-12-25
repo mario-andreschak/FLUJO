@@ -3,10 +3,9 @@ import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { STATISTICS_DIMENSIONS, type StatisticsDimension, type StatisticsFilters } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
-import type { DayColumns } from './columns';
 import type { Names, RunPart } from './dayRecords';
-import { FORMAT, isRoomy, readColumns, readTallies } from './days';
-import { absentAs, listDays, monthFile, monthOf, START_BYTES, utcToday, writeFramed, type DayFiles } from './files';
+import { FORMAT, isLost, isRoomy, readColumns, readTallies, readWholeDay } from './days';
+import { listDays, monthFile, monthOf, START_BYTES, utcToday, writeFramed, type DayFiles } from './files';
 import { METRICS } from './numbers';
 import { inBackground } from './pace';
 import { RangeTotals, type TotalsHead } from './rangeTotals';
@@ -68,7 +67,8 @@ async function withMonth<Result>(
   directory: string, days: readonly DayFiles[], task: (head: MonthHead, read: (place: Place) => Promise<string>) => Promise<Result>,
 ): Promise<Result | undefined> {
   const month = monthOf(days[0].day);
-  const file = await fs.open(monthFile(directory, month)).catch(absentAs(undefined));
+  // The days answer too while it cannot be opened, as when another program holds it for a moment.
+  const file = await fs.open(monthFile(directory, month)).catch(() => undefined);
   if (!file) return undefined;
   const bytes = async ([at, length]: Place): Promise<Buffer> => (await file.read(Buffer.alloc(length), 0, length, at)).buffer;
   try {
@@ -111,8 +111,10 @@ export async function addUpFinishedMonths(directory: string): Promise<boolean> {
   const finished = (await listDays(directory)).filter(({ day }) => monthOf(day) < monthOf(utcToday()));
   for (const [month, days] of Map.groupBy(finished, ({ day }) => monthOf(day))) {
     try {
-      if (await withMonth(directory, days, async () => true) || !await isRoomy()) continue;
-      if (await addUpMonth(directory, month, days)) areNew = true;
+      if (await withMonth(directory, days, async () => true)) continue;
+      // Also when there is no room for a new one: an outdated one can name an agent with memory that was deleted.
+      await fs.rm(monthFile(directory, month), { force: true });
+      if (await isRoomy() && await addUpMonth(directory, month, days)) areNew = true;
     } catch (error) {
       log.warn('The totals of a month are made on the next hourly clean-up', { month, error });
     }
@@ -121,12 +123,23 @@ export async function addUpFinishedMonths(directory: string): Promise<boolean> {
 }
 
 async function addUpMonth(directory: string, month: string, days: readonly DayFiles[]): Promise<boolean> {
-  const columns = new Map<string, DayColumns>();
+  const open: Common['open'] = [];
+  const addEach: Array<(totals: RangeTotals, filters: StatisticsFilters) => void> = [];
   for (const files of days) {
-    const ofDay = await readColumns(directory, files);
-    // Waits for the clean-up that makes them again.
-    if (!ofDay) return false;
-    columns.set(files.day, ofDay);
+    const { day } = files;
+    const columns = await readColumns(directory, files);
+    if (columns) {
+      const { head, body } = columns;
+      open.push({ day, runs: head.open });
+      addEach.push((totals, filters) =>
+        totals.addColumns(day, { head: isFiltered(filters) ? { ...head, open: [] } : head, body }));
+    } else if (await isLost(directory, files)) {
+      const { add } = await readWholeDay(directory, files, {});
+      addEach.push((totals, filters) => { if (!isFiltered(filters)) add(totals); });
+    } else {
+      // Waits for the clean-up that makes them again.
+      return false;
+    }
   }
   const rest = inBackground();
   const body: Buffer[] = [];
@@ -139,8 +152,8 @@ async function addUpMonth(directory: string, month: string, days: readonly DayFi
   };
   const totalsOf = async (filters: StatisticsFilters): Promise<RangeTotals> => {
     const totals = new RangeTotals(SAVED_ROWS, String, filters);
-    for (const [day, { head, body: lists }] of columns) {
-      totals.addColumns(day, { head: isFiltered(filters) ? { ...head, open: [] } : head, body: lists });
+    for (const add of addEach) {
+      add(totals, filters);
       await rest();
     }
     return totals;
@@ -154,14 +167,11 @@ async function addUpMonth(directory: string, month: string, days: readonly DayFi
       totals[selectionOf(filters)!] = await save((await totalsOf(filters)).lines().join('\n'));
     }
   }
-  const common: Common = {
-    metrics: METRICS,
-    names: all.knownNames,
-    open: [...columns].map(([day, { head }]) => ({ day, runs: head.open })),
-  };
+  const common: Common = { metrics: METRICS, names: all.knownNames, open };
   const head: MonthHead = { days: madeFrom(days), common: await save(JSON.stringify(common)), totals };
-  // A day can have changed meanwhile, also because an agent with memory was deleted and must be gone from here too.
-  if (!isMadeFrom(head, (await listDays(directory)).filter(({ day }) => monthOf(day) === month))) return false;
   await writeFramed(monthFile(directory, month), { format: FORMAT }, body, head);
-  return true;
+  // A day can have changed until now, also because an agent with memory was deleted and must be gone from here too.
+  if (isMadeFrom(head, (await listDays(directory)).filter(({ day }) => monthOf(day) === month))) return true;
+  await fs.rm(monthFile(directory, month), { force: true });
+  return false;
 }

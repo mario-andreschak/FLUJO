@@ -21,7 +21,7 @@ import {
 } from '@/shared/types/statistics';
 import { clipRun, SLOT_MS, type DayRecords } from './dayRecords';
 import { dayRecords, isRoomy, readWholeDay, type ReadDays } from './days';
-import { dayName, dayNumber, listDays, monthOf, statisticsDir, utcToday, type DayFiles } from './files';
+import { dayName, dayNumber, listDays, monthOf, monthStamps, statisticsDir, utcToday, type DayFiles } from './files';
 import { isSaved, readMonth } from './months';
 import { describedRows, foundRows } from './names';
 import { emptyTotals, numbersOf, round, sortValue, summaryOf } from './numbers';
@@ -48,7 +48,7 @@ const BEFORE_FLUJO = '2025-01-01';
 export const STATISTICS_MIN_COMPARISON_SAMPLES = 10;
 
 /** Finished days added up for a question asked again a moment later; today is added to it live. */
-const finishedTotals = new Map<string, { createdAt: number; totals: RangeTotals }>();
+const finishedTotals = new Map<string, { createdAt: number; totals: RangeTotals; isPreparing: boolean }>();
 
 export function _clearStatisticsAggregateCacheForTests(): void {
   finishedTotals.clear();
@@ -159,19 +159,19 @@ export async function totalsOf(
   for (const [key, { createdAt }] of finishedTotals) if (now - createdAt > CACHE_TTL_MS) finishedTotals.delete(key);
   const key = JSON.stringify([directory, local.from, local.to, request.timeZone, filters, wanted, finished.map(({ files }) => [
     files.day, files.recordStamp, files.runsStamp,
-  ])]);
+  ]), await monthStamps(directory)]);
   let known = finishedTotals.get(key);
-  let isPreparing = false;
   if (!known) {
-    known = { createdAt: now, totals: sums() };
-    isPreparing = !await addDays(opened, finished, filters, known.totals) && await isRoomy();
+    const finishedSums = sums();
+    const isPreparing = !await addDays(opened, finished, filters, finishedSums) && await isRoomy();
+    known = { createdAt: now, totals: finishedSums, isPreparing };
     while (finishedTotals.size >= CACHE_MAX_ENTRIES) finishedTotals.delete(finishedTotals.keys().next().value!);
-    if (!isPreparing) finishedTotals.set(key, known);
+    finishedTotals.set(key, known);
   }
   const totals = sums();
   totals.addTotals(known.totals);
   await addDays(opened, days.slice(finished.length), filters, totals);
-  return { ...opened, totals: await totals.settle(), isPreparing };
+  return { ...opened, totals: await totals.settle(), isPreparing: known.isPreparing };
 }
 
 /** One entry per day of the range, also for days on which nothing happened. */

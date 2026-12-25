@@ -53,8 +53,10 @@ const workerRecoveryConfiguredMock = jest.fn();
 const connectServerMock = jest.fn();
 const warnLogMock = jest.fn();
 const packStatisticsMock = jest.fn(async () => ({ packed: 0 }));
+const tidyUpWhenDiskIsShortMock = jest.fn(async () => ({ removed: 0, freedBytes: 0 }));
 
 jest.mock('@/backend/services/statistics', () => ({ ...jest.requireActual('@/backend/services/statistics'), packStatistics: () => packStatisticsMock() }));
+jest.mock('@/backend/services/storageCare', () => ({ ...jest.requireActual('@/backend/services/storageCare'), tidyUpWhenDiskIsShort: () => tidyUpWhenDiskIsShortMock() }));
 jest.mock('@/utils/logger', () => {
   const actual = jest.requireActual('@/utils/logger');
   return { ...actual, createLogger: (file: string, level?: number) => {
@@ -228,6 +230,8 @@ describe('backend init startup gating (#78)', () => {
     );
     // FLUJO may never be open at a full hour, when the regular clean-up runs.
     await waitUntil(() => packStatisticsMock.mock.calls.length > 0, { waitingFor: 'the usage numbers to be added up' });
+    // Leftovers of deleted chats make room first; records of usage cannot be made again.
+    expect(tidyUpWhenDiskIsShortMock.mock.invocationCallOrder[0]).toBeLessThan(packStatisticsMock.mock.invocationCallOrder[0]);
   });
 
   it('starts in the background for a page that does not wait, once for all of them, and again after a failure', async () => {

@@ -195,6 +195,10 @@ async function readKept(directory: string, files: DayFiles, wanted?: Wanted): Pr
   }
 }
 
+/** Whether nothing is left of a finished day but its totals: its records made room, and the file of its runs is damaged. */
+export const isLost = async (directory: string, files: DayFiles): Promise<boolean> =>
+  !files.recordStamp && !files.packed && !await readKept(directory, files);
+
 /**
  * Adds a finished day up from its records, or its totals from its runs once
  * the records are gone. `makesRoom` says that they are about to go.
@@ -248,8 +252,8 @@ async function saveDay(
 
 interface ColumnsStart extends MadeFrom { headAt: number }
 
-/** What can be made again at any time never takes the last room on the disk. */
-export const isRoomy = async (): Promise<boolean> => await missingDiskSpace() <= 0;
+/** What can be made again at any time never takes the last room on the disk, nor any on a disk that does not say how full it is. */
+export const isRoomy = (): Promise<boolean> => missingDiskSpace().then(missing => missing <= 0, () => false);
 
 /**
  * Not packed: unpacking would take longer than everything else a question does
@@ -328,7 +332,8 @@ export async function readWholeDay(directory: string, files: DayFiles, filters: 
   if (columns) return { isReady: true, add: totals => totals.addColumns(day, columns) };
   const records = await dayRecords(directory, files, { filters });
   // A day without a file of its runs is added up by this very question.
-  return { isReady: isLive(files) || !files.runsStamp, add: totals => totals.addRuns(day, records) };
+  const isReady = isLive(files) || !files.runsStamp || (records.runs.length === 0 && await isLost(directory, files));
+  return { isReady, add: totals => totals.addRuns(day, records) };
 }
 
 function parseLine<T>(line: string): T | undefined {
@@ -415,7 +420,7 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
     }
     await rest();
   }
-  await makeRoom(directory);
+  await makeRoom(directory).catch(error => log.warn('Statistics make room on the next hourly clean-up', { error }));
   return { packed };
 }
 
@@ -423,17 +428,18 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
 export async function forgetPersonaInTotals(directory: string, day: string, personaId: string): Promise<void> {
   const files = await dayFiles(directory, day);
   const kept = await readKept(directory, files);
+  // Last, so a month that is written meanwhile either finds the day changed or is deleted here.
   const forgetMonth = () => fs.rm(monthFile(directory, monthOf(day)), { force: true });
   if (!kept) {
-    await forgetMonth();
     // Made from records that changed since; they are made again from the records without the persona.
     await Promise.all([runsFile, columnsFile, totalsFile].map(file => fs.rm(file(directory, day), { force: true })));
+    await forgetMonth();
     return;
   }
   const itsRuns = withEarlier(kept.records.runs)
     .filter(run => run.head.persona?.personaId === personaId);
   if (itsRuns.length === 0) return;
-  await forgetMonth();
   for (const run of itsRuns) delete run.head.persona;
   await saveDay(directory, day, kept.made, kept.records);
+  await forgetMonth();
 }
