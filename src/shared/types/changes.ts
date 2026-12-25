@@ -9,6 +9,8 @@ export const CHANGE_TOPICS = [
   'goals', 'meetings', 'models', 'personas', 'projects', 'saving', 'servers', 'teams',
   // Something was counted for the usage page.
   'usage',
+  // A newer FLUJO is there, or renewing it goes on.
+  'versions',
   // A chat made a step, so files of its project may be different.
   'work',
   'workflows',

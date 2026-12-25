@@ -424,6 +424,8 @@ export interface FleetMachineView {
   state: FleetMachineState;
   route: FleetRoute;
   flujoVersion?: string;
+  /** There is a newer FLUJO than the one this machine runs. */
+  newerVersion?: string;
   platform?: string;
   lastSeenAt?: string;
   /** The machine answers, but its description took too long: what is shown here is from this time. */

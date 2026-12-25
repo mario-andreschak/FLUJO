@@ -88,6 +88,11 @@ export async function initializeNodeRuntime(): Promise<void> {
       startLoginRoaming();
     });
 
+    void untilItWorks('new versions', async () => {
+      const { startNewVersions } = await import('@/backend/services/newVersions');
+      await startNewVersions();
+    });
+
     // While something works here, this computer does not fall asleep by itself.
     void untilItWorks('keeping this computer awake', async () => {
       const { startStayingAwake } = await import('@/backend/services/stayAwake');

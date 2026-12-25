@@ -9,6 +9,5 @@ import type { Settings } from '@/shared/types/storage/storage';
 export function createDefaultSettings(): Settings {
   return {
     speech: { enabled: true },
-    update: { checkOnStartup: false },
   };
 }

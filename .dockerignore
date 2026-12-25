@@ -12,6 +12,7 @@ node_modules
 # container user data is mounted separately below /app/data.
 db
 workspaces
+versions
 data
 userdata
 snapshots

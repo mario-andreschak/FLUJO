@@ -51,6 +51,7 @@ const ChatStoreProvider = lazyEssential(() => import('@/frontend/chat/store/reac
 const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
 const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
 const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
+const RenewedNotice = lazyOptional(() => import('./NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
 const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
@@ -180,6 +181,7 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
         above={(
           <>
             <StorageNotice />
+            <RenewedNotice />
             <WorkspaceElsewhereNotice />
           </>
         )}

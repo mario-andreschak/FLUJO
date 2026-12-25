@@ -12,7 +12,7 @@ jest.mock('@/utils/paths', () => ({
 jest.mock('@/utils/logger', () => {
   const log = { debug: jest.fn(), verbose: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   Object.assign(globalThis, { __fleetDescribeTestLog: log });
-  return { createLogger: () => log };
+  return { ...jest.requireActual('@/utils/logger'), createLogger: () => log };
 });
 const mockLog = (globalThis as typeof globalThis & { __fleetDescribeTestLog: Record<string, jest.Mock> }).__fleetDescribeTestLog;
 

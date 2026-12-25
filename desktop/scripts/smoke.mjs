@@ -100,8 +100,8 @@ try {
   if (seen.node || seen.require !== 'undefined') throw new Error('The page can reach Node.js.');
   if (/electron|flujo/i.test(seen.agent)) throw new Error(`The page names the app to websites: ${seen.agent}`);
   if (evidence) { await mkdir(evidence, { recursive: true }); await delay(3_000); await page.screenshot({ path: path.join(evidence, 'first-screen.png') }); }
-  const update = await (await fetch(new URL('/api/update', page.url()))).json();
-  if (update.updateMode !== 'desktop') throw new Error(`FLUJO does not know it runs in the desktop app: ${JSON.stringify(update)}`);
+  const versions = await (await fetch(new URL('/api/update', page.url()))).json();
+  if (versions.kind !== 'desktop') throw new Error(`FLUJO does not know it runs in the desktop app: ${JSON.stringify(versions)}`);
   if (errors.length) throw new Error(`The page reported errors: ${errors.join('; ')}`);
   step('the first screen works', { title: seen.title });
 

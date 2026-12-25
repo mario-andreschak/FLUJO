@@ -192,6 +192,7 @@ jobs:
       contents: write
       actions: read
       attestations: read
+      pull-requests: read
     env:
       INSTALLER_RELEASE_DIR: installer/Output
       EXPECTED_INSTALLER_SHA256: ${{ needs.installer-build.outputs.sha256 }}
@@ -228,9 +229,15 @@ jobs:
         id: latest
         run: node scripts/installer-release.mjs latest
 
+      - name: Collect what is new for the people who use FLUJO
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-notes.mjs new-for-people.md
+
       - name: Attach installer to version release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
+          body_path: new-for-people.md
           make_latest: ${{ steps.latest.outputs.make_latest }}
           files: |
             ${{ env.INSTALLER_RELEASE_DIR }}/flujo-setup.exe
