@@ -1323,12 +1323,13 @@ it('goes on when FLUJO is killed again right while it takes a chat over', async 
   expect((await finished(id)).lastResponse).toBe('Ask main. is done');
 });
 
+const HOUR = 60 * 60_000;
+const emptyPlan = { status: 429, message: 'You have reached your usage limit.', retryAfter: 3 * 60 * 60 };
+const now = Date.now;
+const later = (ms: number) => { Date.now = () => now() + ms; };
+afterEach(() => { Date.now = now; });
+
 describe('an AI that takes no more work', () => {
-  const HOUR = 60 * 60_000;
-  const emptyPlan = { status: 429, message: 'You have reached your usage limit.', retryAfter: 3 * 60 * 60 };
-  const now = Date.now;
-  const later = (ms: number) => { Date.now = () => now() + ms; };
-  afterEach(() => { Date.now = now; });
   const goOn = () => flujo.goOnAfterRestart({ full: false });
   const rowOf = async (id: string) => (await flujo.readChatSnapshot(id, { limit: 50 }, true)).row;
   const said = (state: SharedState) => state.messages.flatMap(({ role, content }) => role === 'assistant' && content ? [content] : []);
@@ -1632,6 +1633,20 @@ describe('a result that comes later', () => {
       await goOn();
       expect(heard((await savedChat(id))!, 'The review is over.')).toHaveLength(1);
       expect(await savedChat(open.chat)).not.toHaveProperty('resultFor');
+    });
+
+    it.each([['FLUJO\'s app', throughFlujosApp], ['agents as tools', throughAgentsAsTools]])('arrives once the plan of its AI is full again (%s)', async (_through, by) => {
+      const id = `later-paused-${by.name}`;
+      chatFlow('reviewer', 'Ask review.');
+      callsAgent('reviewer', by('reviewer'));
+      refusals = { 2: emptyPlan };
+      expect(await start(id, chatFlow(id, 'Ask main.'))).toMatchObject({ status: 'completed', outputText: 'Main waits.' });
+      expect(resultOf((await savedChat(id))!, 'Askmain_0_0')).toEqual([expect.stringMatching(/takes no more work until 20.*comes to this chat by itself/)]);
+      later(4 * HOUR);
+      await flujo.goOnAfterRestart({ full: false });
+      await waitUntil(async () => lastWords((await savedChat(id))!) === 'Main is done.', { waitingFor: 'the AI to go on with the result' });
+      expect(heard((await savedChat(id))!, 'The review is over.')).toHaveLength(1);
+      expect(requests.map(({ step }) => step)).toEqual(['Ask main.', 'Ask review.', 'Ask main.', 'Ask review.', 'Ask main.']);
     });
 
     it('arrives also when FLUJO was closed at the moment that agent ended', async () => {
