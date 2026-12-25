@@ -76,8 +76,8 @@
 
 .where {
   display: flex;
+  overflow: hidden;
   min-width: 0;
-  flex: 0 2 auto;
   gap: 5px;
   align-items: center;
   color: var(--text-2);
@@ -98,6 +98,10 @@
 
 .space {
   flex: 1;
+}
+
+.space ~ * {
+  flex: none;
 }
 
 .talk {
