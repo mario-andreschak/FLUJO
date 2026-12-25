@@ -735,11 +735,17 @@ describe('an approval', () => {
   });
 
   it('lets a tool of FLUJO itself run, which no app has', async () => {
-    script = { 'Ask main.': [[{ name: 'todo', args: { items: [{ content: 'Look', status: 'pending' }] } }]] };
-    void start('own-tool', chatFlow('own-tool', 'Ask main.', { step: { enableTodoTool: true } }), { requireApproval: true });
+    script = {
+      'Ask helper.': ['The helper is done.'],
+      'Ask main.': [[{ name: 'call_subflow_helper_step', args: { task: 'Look.' } }], 'Main is done.'],
+    };
+    chatFlow('own-helper', 'Ask helper.');
+    void start('own-tool', chatFlow('own-tool', 'Ask main.', {
+      nodes: [node('helper_step', 'subflow', { subflowId: 'own-helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
+    }), { requireApproval: true });
     const [open] = await matters();
     await answer(open.id, { action: 'approve' });
-    expect(resultOf(await finished('own-tool'), 'Askmain_0_0')).toEqual([expect.stringContaining('Look')]);
+    expect(resultOf(await finished('own-tool'), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);
   });
 
   it.each(['the list', 'the card in the chat'])('is there after the answer to a question, and its tool runs once from %s', async (from) => {

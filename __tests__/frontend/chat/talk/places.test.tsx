@@ -34,6 +34,23 @@ describe('a place in the talk', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-message="3"]'));
   });
 
+  it('leads to the first message of a long chat, with only the places around it in the list', async () => {
+    await openTalk(talkWith(2000));
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    await wait(300);
+    const panel = within(screen.getByRole('search'));
+    fireEvent.keyDown(fieldOf('Find in this chat'), { key: 'Enter', shiftKey: true });
+    await wait(300);
+    const [place, count] = panel.getByRole('status').textContent!.split(' of ');
+    expect(place).toBe(count);
+    expect(document.querySelector('[data-message="0"]')).toBeTruthy();
+    const listed = () => panel.getAllByRole('listitem');
+    expect(listed()).toHaveLength(51);
+    expect(listed().at(-1)!.querySelector('[aria-current]')).toBeTruthy();
+    fireEvent.scroll(panel.getByRole('list'));
+    expect(listed()).toHaveLength(101);
+  });
+
   it('leaves Ctrl+F to the browser when the whole talk is here, and the second time', async () => {
     await openTalk();
     expect(fireEvent.keyDown(document, { key: 'f', ctrlKey: true })).toBe(true);

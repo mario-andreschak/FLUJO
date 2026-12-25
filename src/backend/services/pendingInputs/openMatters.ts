@@ -11,7 +11,7 @@ import { isPersonaOwnedConversationState } from '@/backend/execution/flow/person
 import { chatAboveOf } from '@/backend/execution/flow/summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { shownAppNames } from '@/backend/services/fleet/shownServerName';
+import type { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -22,7 +22,7 @@ import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './ans
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
 type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
-type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
+export type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
@@ -162,8 +162,8 @@ export async function chatsThatAsk(): Promise<Set<string>> {
  * What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as
  * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
  */
-export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
-  const [chats, appNames] = await Promise.all([openConversationIndex(), shownAppNames()]);
+export async function openMattersOf(id: string, appNames: AppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
+  const chats = await openConversationIndex();
   const row = chats.get(id);
   const live = liveInputs(id);
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };

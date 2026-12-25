@@ -209,12 +209,23 @@ const passedMessages = (selector) => {
 
 const chatBeginsWith = ([selector, words]) => document.querySelector(selector)?.textContent.includes(words) ?? false;
 const showsWords = (words) => document.querySelector('main')?.innerText.includes(words) ?? false;
+/** Whether the person sees a message with these words. Runs in the page. */
+const seesWords = ([selector, words, isSeen]) => [...document.querySelectorAll(selector)].some((message) => {
+  const { top, bottom } = message.getBoundingClientRect();
+  return top < window.innerHeight && bottom > 0 && message.textContent.includes(words);
+}) === isSeen;
 
 /** What somebody does in a chat. Each step runs in a fresh session. */
 function chatSteps(seeded, baseUrl) {
   const longest = `/chat?conversation=${seeded.chats.longest}`;
   let opened;
-  const saysOnce = (page) => page.waitForFunction(showsWords, seeded.words.once, { timeout: PATIENCE_MS }).then(() => true, () => false);
+  const saysOnce = (page, isSeen = true) => page.waitForFunction(seesWords, [MESSAGES, seeded.words.once, isSeen], { timeout: PATIENCE_MS }).then(() => true, () => false);
+  /** How long the first message took. */
+  const untilTalk = async (page) => {
+    const shown = await page.waitForFunction((selector) => document.querySelector(selector) && performance.now(), MESSAGES, { timeout: PATIENCE_MS });
+    await untilQuiet(page);
+    return Math.round(await shown.jsonValue());
+  };
   const findOnce = async (page) => {
     await messageBox(page).press('Control+f');
     const field = page.getByRole('searchbox', { name: 'Find in this chat' });
@@ -228,15 +239,15 @@ function chatSteps(seeded, baseUrl) {
   };
   const atFirstMessage = (page) => page.evaluate(chatBeginsWith, [MESSAGES, seeded.words.first]);
   const atItsEnd = async (page) => {
-    await untilQuiet(page);
+    const waitMs = await untilTalk(page);
     const { fromEnd } = await page.evaluate(scrollMessages);
-    return { reached: fromEnd < 60, waitMs: await page.evaluate(() => Math.round(window.__watch.firstContentAt)), note: `${Math.round(fromEnd)} px from the end` };
+    return { reached: fromEnd < 60, waitMs, note: `${Math.round(fromEnd)} px from the end` };
   };
   return [
     { name: 'open the longest chat at its end', route: longest, work: atItsEnd },
     { name: 'open the longest meeting at its end', route: `/chat?conversation=${seeded.chats.longestMeeting}`, work: atItsEnd },
     { name: 'see who takes part in the longest meeting', route: `/chat?conversation=${seeded.chats.longestMeeting}`, async work(page) {
-      await untilQuiet(page);
+      await untilTalk(page);
       const asked = Date.now();
       await page.getByRole('button', { name: 'Details', exact: true }).click();
       const people = page.getByRole('heading', { name: /^Who takes part/ });
@@ -255,29 +266,29 @@ function chatSteps(seeded, baseUrl) {
       return { reached: true, waitMs: Date.now() - asked, note: await found.innerText() };
     } },
     { name: 'jump to its start', route: longest, async work(page) {
-      await untilQuiet(page);
+      await untilTalk(page);
       await messageBox(page).press('Control+f');
       const asked = Date.now();
-      await page.getByRole('searchbox', { name: 'Find in this chat' }).press('Enter');
+      await page.getByRole('searchbox', { name: 'Find in this chat' }).press('Shift+Enter');
       const reached = await page.waitForFunction(chatBeginsWith, [MESSAGES, seeded.words.first], { timeout: PATIENCE_MS }).then(() => true, () => false);
       return { reached, ...(reached ? { waitMs: Date.now() - asked } : { note: `not there after ${PATIENCE_MS / 1000} s` }) };
     } },
     { name: 'jump to its middle by a link', route: longest, async work(page) {
-      await untilQuiet(page);
+      await untilTalk(page);
       const { hits } = await (await fetch(new URL(`/v1/chat/conversations/${seeded.chats.longest}/search?q=${seeded.words.once}`, baseUrl))).json();
       const asked = Date.now();
       await page.evaluate((address) => window.history.pushState(null, '', address), `${longest}&message=${hits[0].messageId}`);
       return { reached: await saysOnce(page), waitMs: Date.now() - asked, mostMs: PLACE_MS };
     } },
     { name: 'find a word in its middle, the second time', route: longest, async work(page) {
-      await untilQuiet(page);
+      await untilTalk(page);
       const first = await findOnce(page);
       await page.getByRole('button', { name: 'Go to the end' }).click();
-      await page.waitForFunction((words) => !document.querySelector('main').innerText.includes(words), seeded.words.once, { timeout: PATIENCE_MS });
+      await saysOnce(page, false);
       return { ...await findOnce(page), mostMs: PLACE_MS, note: `the first time took ${first.waitMs} ms` };
     } },
     { name: `scroll back and forth ${ROUNDS} times`, route: longest, async work(page, { heldMb }) {
-      await untilQuiet(page);
+      await untilTalk(page);
       const { x, y } = await page.evaluate(scrollMessages);
       await page.mouse.move(x, y);
       const held = [];
@@ -297,7 +308,7 @@ function chatSteps(seeded, baseUrl) {
       };
     } },
     { name: `scroll up through ${MESSAGES_TO_PASS.toLocaleString('en')} messages`, route: longest, async work(page) {
-      await untilQuiet(page);
+      await untilTalk(page);
       const { x, y } = await page.evaluate(scrollMessages);
       await page.mouse.move(x, y);
       await page.evaluate(watchMessagesPass);
@@ -322,8 +333,10 @@ function chatSteps(seeded, baseUrl) {
     } },
     { name: 'find a word that occurs once', route: `/chat?conversation=${seeded.chats.pictures}`, async work(page) {
       await untilQuiet(page);
+      const search = visible(page.getByRole('button', { name: 'Search chats' }));
+      if (!(await search.isVisible())) await visible(page.getByRole('button', { name: /^Open the menu/ })).click({ timeout: 5_000 });
+      await search.click({ timeout: 5_000 });
       const field = visible(page.getByRole('searchbox', { name: 'Search chats' }));
-      if (!(await field.isVisible())) await visible(page.getByRole('button', { name: /^Open the menu/ })).click({ timeout: 5_000 });
       const listed = (wanted) => page.waitForFunction((expected) => /A chat with \d+ messages/.test(document.body.innerText) === expected, wanted, { timeout: PATIENCE_MS })
         .then(() => true, () => false);
       await field.fill('no chat says this');
