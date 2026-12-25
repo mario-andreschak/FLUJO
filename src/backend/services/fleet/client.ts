@@ -47,7 +47,7 @@ export interface FleetFetchInit {
 export const DEFAULT_FIRST_BYTE_MS = 60_000;
 const GET_RETRY_DELAYS_MS = [300, 1000];
 /** A machine that is there answers its check well within this time. */
-const RELAYS_LOOKED_FOR_AFTER_MS = 1000;
+const NEXT_LOOKED_FOR_AFTER_MS = 1000;
 const PERSIST_SEEN_MS = 60_000;
 const RPC_EVENT_MS = 2_000;
 /** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */
@@ -473,10 +473,19 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
   return null;
 }
 
-/** Looks for the relays already while the machine itself does not answer, so their turn does not begin with waiting. */
-async function lookForRelays(attempt: Attempt): Promise<void> {
+/** Checks the addresses of these machines, so their turn in the call does not begin with waiting. */
+async function lookAhead(attempt: Attempt, links: readonly FleetLinkRecord[]): Promise<void> {
   const look = { stage: 'last', tried: new Map(), since: attempt.relays.began } as const;
-  for await (const _found of usableAddresses(await relayCandidates(attempt), attempt.call, transport(), newRouteNotes(), look));
+  for await (const _found of usableAddresses(links, attempt.call, transport(), newRouteNotes(), look));
+}
+
+/** While `work` still waits after a moment, the machines that have their turn after it are looked for already. */
+async function lookingAhead<T>(attempt: Attempt, findNext: () => Promise<readonly FleetLinkRecord[]>, work: (found: () => void) => Promise<T>): Promise<T> {
+  const ahead = setTimeout(() => {
+    findNext().then(links => lookAhead(attempt, links)).catch(error => log.warn('Could not look for machines ahead of their turn', error));
+  }, NEXT_LOOKED_FOR_AFTER_MS);
+  const found = () => clearTimeout(ahead);
+  return work(found).finally(found);
 }
 
 /**
@@ -493,11 +502,11 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   const relayed = JSON.stringify({ ...rpc, relayTo: link.machineId });
   const attempt: Attempt = { link, rpc, call: { method: base.method, path: base.path }, timeoutMs, signal, idempotent, notes, relays: relayCall };
   const tried = new Set<string>();
-  const direct = async (stage: RouteStage): Promise<Delivered | null> => {
-    const ahead = setTimeout(() => lookForRelays(attempt).catch(error => log.warn('Could not look for machines that pass calls on', error)), RELAYS_LOOKED_FOR_AFTER_MS);
-    const delivered = await sendDirect(link, attempt.call, {
+  const relaysFirst = (shared().reach.get(link.machineId)?.route ?? link.lastRoute) === 'relay';
+  const direct = async (stage: RouteStage, since = relayCall.isAgain ? relayCall.began : undefined): Promise<Delivered | null> => {
+    const delivered = await lookingAhead(attempt, () => relayCandidates(attempt), found => sendDirect(link, attempt.call, {
       post: async (address, target) => {
-        clearTimeout(ahead);
+        found();
         return postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent);
       },
       notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
@@ -506,8 +515,8 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
       tried,
       stage,
       began: relayCall.began,
-      isAgain: relayCall.isAgain,
-    }).finally(() => clearTimeout(ahead));
+      since,
+    }));
     return delivered ? { response: delivered.response, route: 'direct', address: delivered.address } : null;
   };
   const first = await direct('first');
@@ -520,8 +529,14 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
       ?? await throughAddressRelays(attempt, relayed, 'checked', relays)
       ?? await throughAddressRelays(attempt, relayed, 'last', relays);
   };
-  const lastRoute = shared().reach.get(link.machineId)?.route ?? link.lastRoute;
-  const steps = lastRoute === 'relay' ? [throughRelays, () => direct('last')] : [() => direct('last'), throughRelays];
+  let lookedAt: number | undefined;
+  const itself = async () => {
+    lookedAt = performance.now();
+    return [link];
+  };
+  const steps = relaysFirst
+    ? [() => lookingAhead(attempt, itself, throughRelays), () => direct('last', lookedAt)]
+    : [() => direct('last'), throughRelays];
   for (const step of steps) {
     const delivered = await step();
     if (delivered) return delivered;
@@ -573,7 +588,6 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
       tried: new Set(),
       stage: 'checked',
       began: performance.now(),
-      isAgain: false,
     });
     if (delivered) return delivered.response;
     failures.push(...notes.failures);
