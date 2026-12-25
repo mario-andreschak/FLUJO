@@ -96,7 +96,7 @@ export function takeOver<Saved extends object>(before: Settings | undefined, now
   if (asOne && before && decide.some((name) => differs(name) && !isEqual(before[name], now[name]))) {
     kept.push(...decide.filter((name) => differs(name) && !has(here[name], before[name]) && !isKept(name)).map((name) => ({ path: [name] as SettingPath })));
   }
-  if (!decide.some(differs)) return { settings: settings as Partial<Saved>, kept, stays: [] };
+  if (!decide.some((name) => name in now && !has(settings[name], now[name]))) return { settings: settings as Partial<Saved>, kept, stays: [] };
   const isWholeKept = decide.some(isKept);
   return {
     settings: omit(settings, isWholeKept ? [...decide, ...follow] : follow) as Partial<Saved>,
