@@ -284,7 +284,7 @@ export async function flujoRequest<T>(
     });
   }
   if (operation === 'listSkills') {
-    const result = await requestJson<unknown>('/api/mcp/flujo/skills');
+    const result = await requestJson<unknown>(`/api/mcp/flujo/skills${payload.cursor ? `?cursor=${encodeURIComponent(payload.cursor)}` : ''}`);
     return McpListSkillsResultSchema.parse(result) as T;
   }
   if (operation === 'getSkill') {
