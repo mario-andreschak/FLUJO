@@ -118,8 +118,8 @@ memory is turned off, keeps the computer awake for two minutes more and then no 
 
 **The version before**, 3.51.4, reads all of this. It offers a call that was cut off for an
 ordinary approval, so its checkpoint says `tool:unknown` (`markCallsCutOff`), and 3.51.4 does not
-make such a call again. It shows a paused chat as waiting for an approval, with nothing to answer: a
-new message goes on with it.
+make such a call again. It shows a paused chat as waiting for an approval, with nothing to answer, and the
+pause goes on when the newer version runs again.
 
 ## An AI that takes no work
 

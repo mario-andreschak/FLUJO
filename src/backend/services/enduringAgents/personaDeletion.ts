@@ -45,7 +45,7 @@ import {
 import { listBehaviorProposals } from './behaviorLearning';
 import { canonicalJson } from './behaviorRevisions';
 import { BEHAVIOR_CALL_PINS_COLLECTION, listBehaviorCallPins } from './behaviorCallPins';
-import { ENDURING_AGENT_COLLECTIONS } from './collections';
+import { ENDURING_AGENT_COLLECTIONS, LEASE_HOLDERS_COLLECTION } from './collections';
 import {
   deleteIndexedCollectionItem,
   deleteIndexedPersonaCollectionShard,
@@ -475,7 +475,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
       item.id,
     )),
     deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, personaId),
-    deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHolders, personaId),
+    deleteCollectionItem(LEASE_HOLDERS_COLLECTION, personaId),
     deletePersonaRuntimeEvents(personaId),
     deleteWholeRecords(personaId),
     deletePersonaHome(personaId),

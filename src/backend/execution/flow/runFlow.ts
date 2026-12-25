@@ -289,8 +289,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   });
 
   // --- 2. Main Execution Logic ---
-  let currentAction: string | undefined = undefined;
-  let currentStepName: string | undefined;
+  let currentAction: string | undefined, currentStepName: string | undefined;
   // Set when the pre-run consistency check below fails. The execution loop is
   // skipped and the standard terminal/error path reports it.
   let preflightError = false;
@@ -790,8 +789,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         )?.id;
         const stepResult = await FlowExecutor.executeStep(sharedState, emit);
         if (sequenceFailure) throw sequenceFailure;
-        sharedState = stepResult.sharedState;
-        currentStepName = stepResult.stepName;
+        ({ sharedState, stepName: currentStepName } = stepResult);
         runPassGuard.recordAction(currentAction = stepResult.action);
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {

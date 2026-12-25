@@ -26,7 +26,7 @@ import { assertHeldPersonaActivityRead, readWithPersonaActivityLease, type HeldP
 import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import { flowService } from '@/backend/services/flow';
-import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { ENDURING_AGENT_COLLECTIONS, LEASE_HOLDERS_COLLECTION } from '@/backend/services/enduringAgents/collections';
 import {
   deleteIndexedCollectionItem,
   saveIndexedCollectionItem,
@@ -1083,7 +1083,7 @@ describe('enduring-agent Activity runtime', () => {
 
   describe('work whose FLUJO is gone', () => {
     const goneFlujo = async ({ lease }: PersonaActivityClaim) => {
-      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHolders, lease.personaId, { leaseId: lease.id, ownerId: 'gone', owner: goneProcess(1) });
+      await saveCollectionItem(LEASE_HOLDERS_COLLECTION, lease.personaId, { leaseId: lease.id, ownerId: 'gone', owner: goneProcess(1) });
     };
 
     it('gives its place to the next work at once, long before its lease runs out', async () => {

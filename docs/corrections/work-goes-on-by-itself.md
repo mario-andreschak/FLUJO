@@ -34,7 +34,9 @@ Enforced by:
 - `__tests__/chat/memoryAgentGoesOn.test.ts`
 - `__tests__/chat/memoryAgentGivesPlaceAfterRestart.test.ts`
 - `__tests__/chat/twoFlujoOneChat.test.ts`
-- `__tests__/enduringAgents/readByTheVersionBefore.test.ts`
 - `__tests__/flow/whatACutOffCallDid.test.ts`
 - `takeOverInterruptedRun` in `src/backend/execution/flow/interruptedRun.ts`
 - `nextTryOf` in `src/backend/execution/flow/whenToAskAgain.ts`
+
+Verified by:
+- `__tests__/enduringAgents/readByTheVersionBefore.test.ts`, in the full test run
