@@ -100,7 +100,7 @@ function MapOfMachines({ thisMachine, machines, teams, openKey, hrefOf, onOpen, 
         setHasMoved(true);
         void setCenter(place.x, place.y, { zoom: getZoom(), duration: MOVE_MS });
       }}
-      sx={{ height: 'max(360px, calc(100dvh - var(--app-bar-height) - var(--active-subnav-height, 0px) - 200px))', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', '--xy-background-color': 'transparent' }}
+      sx={{ height: 'max(360px, calc(var(--page-height) - 200px))', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', '--xy-background-color': 'transparent' }}
     >
       <Box id="fleet-map-help" sx={visuallyHidden}>{t('fleet.map.keyboardHelp')}</Box>
       <NamesOnMap nodes={placeNodes}>

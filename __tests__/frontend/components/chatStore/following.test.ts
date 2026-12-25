@@ -2,8 +2,12 @@ import { chatStateOf, type ChatPageWord } from '@/shared/types/chatPage';
 import { createChatStore, mattersOf } from '@/frontend/chat/store';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
 import { StandInServer } from '../../chat/standInServer';
+import { standInLocks } from '../../../helpers/windowLocks';
 
-beforeEach(() => jest.useFakeTimers());
+beforeEach(() => {
+  jest.useFakeTimers();
+  standInLocks();
+});
 afterEach(() => jest.useRealTimers());
 
 const without = (index: number) => (words: ChatPageWord[]) => words.filter((_word, at) => at !== index);
@@ -336,6 +340,49 @@ describe('a page nobody sees', () => {
     expect(page.texts()).toEqual(['one two']);
     expect([...page.state().matters.keys()]).toEqual(['question']);
     expect(page.state().list.needsYou).toBe(1);
+  });
+
+  it('leaves the few connections of the browser to the windows somebody looks at, and knows everything when it is seen again', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get');
+    const showWindows = (state: DocumentVisibilityState) => {
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+      return settle();
+    };
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const pages = [];
+    for (let opened = 0; opened < 8; opened += 1) pages.push(await openWindow(server, { chat: 'a' }));
+    expect(server.streams).toBe(8);
+    await showWindows('hidden');
+    expect(server.streams).toBe(1);
+    expect(pages.map(page => page.state().keepsWatch)).toEqual([true, ...Array(7).fill(false)]);
+    server.ask('a', 'question');
+    await settle();
+    expect(pages.map(page => page.state().list.needsYou)).toEqual([1, ...Array(7).fill(0)]);
+    await showWindows('visible');
+    expect(server.streams).toBe(8);
+    expect(pages.map(page => page.state().list.needsYou)).toEqual(Array(8).fill(1));
+  });
+
+  it('another window keeps watch when the one that did is closed, and it knows what happened until then', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get');
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const first = await openWindow(server);
+    const second = await openWindow(server);
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    server.ask('a', 'question');
+    await settle();
+    expect(second.state().list.needsYou).toBe(0);
+    const learned: number[] = [];
+    second.store.subscribe(() => { if (second.state().keepsWatch) learned.push(second.state().list.needsYou); });
+    first.stop();
+    await settle();
+    expect(second.state().keepsWatch).toBe(true);
+    expect(learned[0]).toBe(1);
+    expect(server.streams).toBe(1);
   });
 });
 

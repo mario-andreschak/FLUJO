@@ -2,7 +2,7 @@
 .living-watershed {
   position: fixed;
   z-index: 0;
-  inset: 0;
+  inset: 0 0 0 var(--page-left);
   contain: strict;
   overflow: hidden;
   pointer-events: none;
@@ -31,13 +31,12 @@
 }
 
 :root.living-world-active .app-main {
-  z-index: 1;
   background: var(--page);
 }
 
 :root.living-world-active[data-living-scene='home'] .app-main {
   min-height: 0;
-  margin-bottom: calc(var(--global-mcp-dock-bottom) + clamp(48px, 14vh, 140px));
+  margin-bottom: clamp(48px, 14vh, 140px);
   border-bottom: 1px solid var(--line);
   border-radius: 0 0 16px 16px;
 }

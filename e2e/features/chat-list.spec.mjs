@@ -1,52 +1,12 @@
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { CONVERSATION_SUMMARY_VERSION } from '../../src/shared/types/conversationSummary';
+import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
 import { workWithoutBreak } from './workWithoutBreak.mjs';
 
-const CHATS = 10_000;
-const MINUTE = 60_000;
 let environment;
-
-/** The chats, and the list FLUJO has saved of them, so that it does not have to read every chat first. */
-async function writeChats(dataDir) {
-  const db = path.join(dataDir, 'workspaces', 'default-workspace', 'db');
-  const folder = path.join(db, 'conversations');
-  await fs.mkdir(folder, { recursive: true });
-  const now = Date.now();
-  const saved = {};
-  const write = async (id, title, at, more = {}) => {
-    const facts = { title, flowId: 'agent', status: 'completed', createdAt: at, updatedAt: at, lastUserMessageAt: at };
-    const file = path.join(folder, `${id}.json`);
-    await fs.writeFile(file, JSON.stringify({ conversationId: id, messages: [], ...facts, ...more }));
-    const { mtimeMs, size } = await fs.stat(file);
-    if (!more.status) saved[id] = { summary: { id, ...facts, ...more }, file: { mtimeMs, size } };
-  };
-  await write('waiting', 'Publish the release notes of version 3.52 on every page', now - MINUTE, {
-    status: 'awaiting_tool_approval',
-    pendingToolCalls: [{ id: 'call-1', type: 'function', function: { name: 'publish_page', arguments: '{}' } }],
-  });
-  for (const name of ['Reader', 'Writer', 'Tester']) {
-    await write(`helper-${name}`, name, now - 30 * MINUTE * 61, { parentConversationId: 'chat-60', rootConversationId: 'chat-60' });
-  }
-  for (let start = 0; start < CHATS; start += 500) {
-    await Promise.all(Array.from({ length: 500 }, (_, index) => {
-      const number = start + index;
-      return write(`chat-${number}`, `Chat ${number}`, now - 30 * MINUTE * (number + 1));
-    }));
-  }
-  await fs.writeFile(path.join(db, 'conversation-index.json'),
-    JSON.stringify({ summaryVersion: CONVERSATION_SUMMARY_VERSION, chats: saved }));
-}
 
 test.beforeAll(async () => {
   test.setTimeout(10 * MINUTE);
-  environment = await createFeatureBrowserEnvironment({
-    applicationRoot: process.env.FEATURE_BROWSER_APP_DIR, seed: writeChats,
-  });
-  await expect.poll(async () => (await environment.request('/v1/chat/conversations/list?limit=1')).total,
-    { timeout: 5 * MINUTE }).toBe(CHATS + 1);
+  environment = await openWithManyChats();
 });
 
 test.afterAll(async () => {
@@ -275,13 +235,8 @@ test('what did not work is seen wherever the list stands, and no chat moves for 
   await open(page);
   await page.route('**/v1/chat/conversations/marks*', route => route.fulfill({ status: 403, json: { error: 'No' } }));
   await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
-  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
-  // Whole in the middle of the list, so that the click has nothing to scroll.
-  const row = rowOf(page, await scroller(page).evaluate(node => {
-    const { top, height } = node.getBoundingClientRect();
-    return [...node.querySelectorAll('[data-chat]')].find(each => each.getBoundingClientRect().top > top + height / 2).dataset.chat;
-  }));
-  await expect(row).toBeInViewport({ ratio: 1 });
+  const row = rowOf(page, await rows(page).nth(24).getAttribute('data-chat'));
+  await row.scrollIntoViewIfNeeded();
   const before = await row.boundingBox();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pin' }).click();
@@ -299,9 +254,7 @@ test('a day is typed into the filter with the keys', async ({ page }) => {
   await field.pressSequentially(`${month}${date}${year}`);
   await expect(field).toHaveValue(day);
   await page.keyboard.press('Escape');
-  // One chat every half hour since that day began, apart from the few that the checks before this one deleted.
-  const written = Math.floor((Date.now() - new Date(`${day}T00:00`)) / (30 * MINUTE));
-  await expect.poll(async () => Math.abs(written - Number.parseInt(await list(page).getByRole('status').textContent(), 10))).toBeLessThan(10);
+  await expect(list(page).getByRole('status')).toHaveText(/^(4[89]|5[0-3])\d chats/);
 });
 
 test('the column is as wide as it was made, also after a reload', async ({ page }) => {

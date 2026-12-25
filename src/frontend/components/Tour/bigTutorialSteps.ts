@@ -62,7 +62,7 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
     next: 'go-to-chat', action: 'start', actionLabel: 'tour.big.connectAi.action', back: 'intro',
   },
   {
-    id: 'go-to-chat', path: '/', target: '[data-tour="nav-chat"]', placement: 'bottom',
+    id: 'go-to-chat', path: '/', target: '[data-tour="nav-chat"]', placement: 'right',
     title: 'tour.big.goToChat.title',
     body: 'tour.big.goToChat.body',
     next: 'new-conversation', back: 'intro', advanceOnTargetClick: true,
@@ -141,7 +141,7 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   },
   {
     id: 'agents-navigation', path: '/chat', route: conversationRoute,
-    target: '[data-tour="nav-flows"]', placement: 'bottom',
+    target: '[data-tour="nav-flows"]', placement: 'right',
     title: 'tour.big.agentsNavigation.title', body: 'tour.big.agentsNavigation.body',
     next: 'agents-overview', back: 'builder-shortcut', advanceOnTargetClick: true,
   },

@@ -22,7 +22,7 @@ export default function Section({ title, description, action, anchor, children }
       id={anchor}
       tabIndex={anchor ? -1 : undefined}
       aria-labelledby={id}
-      sx={{ minWidth: 0, scrollMarginTop: 'calc(var(--app-bar-height, 0px) + 16px)', '&:focus': { outline: 'none' } }}
+      sx={{ minWidth: 0, scrollMarginTop: '16px', '&:focus': { outline: 'none' } }}
     >
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.5, minHeight: 36 }}>
         <Typography id={id} component="h2" variant="h2" sx={{ minWidth: 0, flex: '1 1 200px', overflowWrap: 'anywhere' }}>

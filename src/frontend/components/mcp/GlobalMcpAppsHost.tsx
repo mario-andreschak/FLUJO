@@ -198,16 +198,14 @@ export default function GlobalMcpAppsHost() {
         <Box
           data-testid="global-mcp-inline-launchers"
           sx={{
-            position: 'fixed',
-            right: { xs: 8, sm: 24 },
-            bottom: { xs: 8, sm: 24 },
-            zIndex: (theme) => theme.zIndex.drawer - 1,
             display: 'flex',
             flexDirection: 'column',
             gap: 1,
-            width: { xs: 'calc(100vw - 16px)', sm: 'min(640px, calc(100vw - 48px))' },
-            maxHeight: 'calc(100dvh - var(--app-bar-height) - var(--active-subnav-height) - 32px)',
+            p: 1,
+            maxHeight: '50dvh',
             overflowY: 'auto',
+            borderTop: 1,
+            borderColor: 'divider',
           }}
         >
           {inlineEntries.map((entry) => (
@@ -216,9 +214,9 @@ export default function GlobalMcpAppsHost() {
               sx={{
                 position: 'relative',
                 minWidth: 0,
-                bgcolor: 'background.paper',
+                border: 1,
+                borderColor: 'divider',
                 borderRadius: 1,
-                boxShadow: 8,
               }}
             >
               <Box

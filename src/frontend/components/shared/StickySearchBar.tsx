@@ -8,9 +8,8 @@ export interface StickySearchBarProps {
   /**
    * `'container'` — sticky against the nearest `overflow: auto` ancestor
    * (`top: 0`, for scroll containers such as dialogs and the flow/MCP dashboards).
-   * `'page'` — sticky against the window, offset below the app bar and any
-   * active sub-navigation (for document-scrolled pages such as Models and
-   * Automations).
+   * `'page'` — sticky against the window (for document-scrolled pages such as
+   * Models and Automations).
    */
   mode?: 'container' | 'page';
   /** Render children unchanged, with no sticky positioning. */
@@ -37,8 +36,7 @@ const StickySearchBar: React.FC<StickySearchBarProps> = ({
     return <Box sx={sx}>{children}</Box>;
   }
 
-  const baseTop =
-    mode === 'page' ? 'calc(var(--app-bar-height) + var(--active-subnav-height))' : '0px';
+  const baseTop = mode === 'page' ? 'var(--page-top)' : '0px';
   const offsetExpr =
     typeof offset === 'number' ? `${offset}px` : offset ? offset : '0px';
   const top = offset ? `calc(${baseTop} + ${offsetExpr})` : baseTop;

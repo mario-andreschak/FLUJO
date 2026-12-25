@@ -18,7 +18,6 @@ import { buildCallToolTool, buildSearchToolsTool } from '@/backend/execution/flo
 import { buildMeetingTools } from '@/backend/execution/flow/handlers/meetingTools';
 import { chatGoalTurnText } from '@/backend/services/chatGoals/chatGoalPolicy';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION, GRACEFUL_CAP_TOOL_RESULT } from '@/backend/execution/flow/handlers/gracefulCap';
-import { ASK_FLUJO_SYSTEM_PROMPT } from '@/frontend/components/AskFlujo/askFlujoPrompt';
 
 jest.mock('@/backend/services/flow/index', () => ({ flowService: {} }));
 
@@ -56,7 +55,6 @@ function measureHarnessText(): Record<string, number> {
     systemPromptLight: buildFlujoSystemPrompt({ ...EVERYTHING, guidance: 'light' }).length,
     chatGoalTurnsLight: (chatGoalTurnText({ text: 'Goal', quietRounds: 0 }, 1, true) + chatGoalTurnText({ text: 'Goal', quietRounds: 1 }, 2, true)).length,
     turnBudgetLanding: (GRACEFUL_CAP_SUMMARY_INSTRUCTION + GRACEFUL_CAP_TOOL_RESULT).length,
-    askFlujoSystemPrompt: ASK_FLUJO_SYSTEM_PROMPT.length,
   };
 }
 

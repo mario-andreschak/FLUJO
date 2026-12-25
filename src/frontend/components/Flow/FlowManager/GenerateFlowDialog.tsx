@@ -25,7 +25,6 @@ import {
 } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
-import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import { v4 as uuidv4 } from 'uuid';
 import type { Flow } from '@/frontend/types/flow/flow';
@@ -312,7 +311,6 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
           </Typography>
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-          <AskFlujoButton />
           <BugReportButton variant="icon" />
         </Box>
       </DialogTitle>

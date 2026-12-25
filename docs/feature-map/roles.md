@@ -2,7 +2,7 @@
 
 Routes: `/roles`, `/roles/new`, `/roles/[roleId]`, `/roles/[roleId]/edit`
 
-Roles are reusable job descriptions for Personas: a name, instructions saying what the Role should do, and a list of suggested Apps (tool servers). Every Persona starts from a Role. The user can browse and search Roles, create a new one, open a Role to see its required behaviors, suggested Apps and how many Personas use it, edit it (each save becomes a new version, and existing Personas stay on the version they already use), go back to an older version, duplicate it, archive or restore it, or delete it, also while Personas use it: they keep their own copy. Roles are an experimental feature and sit under Personas in the menu.
+Roles are reusable job descriptions for Personas: a name, instructions saying what the Role should do, and a list of suggested Apps (tool servers). Every Persona starts from a Role. The user can browse and search Roles, create a new one, open a Role to see its required behaviors, suggested Apps and how many Personas use it, edit it (each save becomes a new version, and existing Personas stay on the version they already use), go back to an older version, duplicate it, archive or restore it, or delete it, also while Personas use it: they keep their own copy. Roles stand under Agents in the left column.
 
 ## Sub-features
 
@@ -16,8 +16,7 @@ Roles are reusable job descriptions for Personas: a name, instructions saying wh
 
 ## How to get to it (user POV)
 
-- On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Roles" (`data-tour="nav-roles"`, indented under "Personas").
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Roles" under the "Experimental" heading.
+- Choose "Agents" in the left column, then "Roles", which stands under it while one of its pages is open.
 - From the "Create a Persona" wizard, step "Role": "Create a simple Role" opens `/roles/new` in a new tab.
 - Open `http://127.0.0.1:<port>/roles` or `/roles/new` directly.
 

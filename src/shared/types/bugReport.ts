@@ -83,7 +83,7 @@ export function formatContextBlock(ctx: SafeBugContext): string {
     `Install mode: ${ctx.installMode}`,
     `OS: ${ctx.os}`,
     `Browser: ${ctx.browser}`,
-    `Page: ${ctx.pageUrl}`,
+    ...(ctx.pageUrl === 'unknown' ? [] : [`Page: ${ctx.pageUrl}`]),
     `Reported: ${ctx.timestamp}`,
     '```',
   ].join('\n');

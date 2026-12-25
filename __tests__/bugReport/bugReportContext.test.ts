@@ -1,3 +1,4 @@
+/** @jest-environment ./jest.environment.jsdom.cjs */
 /**
  * Unit tests for the allowlist-based bug-report context builder (issue #127).
  *
@@ -13,7 +14,7 @@ import {
   sanitizePageUrl,
   collectBugReportContext,
 } from '@/frontend/utils/bugReportContext';
-import { SAFE_BUG_CONTEXT_KEYS } from '@/shared/types/bugReport';
+import { formatContextBlock, SAFE_BUG_CONTEXT_KEYS } from '@/shared/types/bugReport';
 
 describe('detectOs / detectBrowser', () => {
   it('classifies common user agents', () => {
@@ -124,6 +125,13 @@ describe('buildBugReportContext', () => {
 
 });
 
+
+describe('the page in a report', () => {
+  it('stands there when it is known and is left out when it is not', () => {
+    expect(formatContextBlock(buildBugReportContext({ pageUrl: '/mcp' }))).toContain('Page: /mcp');
+    expect(formatContextBlock(buildBugReportContext())).not.toContain('Page:');
+  });
+});
 
 describe('collectBugReportContext', () => {
   it('collects update metadata without requesting MCP servers', async () => {

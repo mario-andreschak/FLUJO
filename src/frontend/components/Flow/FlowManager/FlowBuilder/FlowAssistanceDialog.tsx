@@ -29,7 +29,6 @@ import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineR
 import FactCheckRoundedIcon from '@mui/icons-material/FactCheckRounded';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
-import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import type { Flow } from '@/shared/types/flow';
 import type {
@@ -494,7 +493,6 @@ export default function FlowAssistanceDialog({
                 : t('flows.assistance.toolsTitle')}
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-          <AskFlujoButton />
           <BugReportButton variant="icon" />
         </Box>
       </DialogTitle>

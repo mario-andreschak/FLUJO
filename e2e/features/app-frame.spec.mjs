@@ -1,0 +1,421 @@
+import { test, expect } from '@playwright/test';
+import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
+import { workWithoutBreak } from './workWithoutBreak.mjs';
+
+const PLACES = [
+  ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
+  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
+];
+const PAGES = [
+  '/', ...PLACES.map(([, path]) => path), '/personas', '/roles', '/harness', '/packages', '/automation/triggers?view=day', '/automation/triggers?view=map',
+  '/executions', '/meetings', '/chain-chat', '/chat', '/world', '/no-such-page',
+];
+const WORKING = 50;
+let environment;
+
+test.beforeAll(async () => {
+  test.setTimeout(10 * MINUTE);
+  environment = await openWithManyChats();
+});
+
+test.afterAll(async () => {
+  if (!environment) return;
+  try {
+    await environment.verifyServerSelection();
+  } finally {
+    await environment.close();
+  }
+});
+
+const isWide = page => page.viewportSize().width >= 1000;
+const rowOf = (page, id) => page.locator(`[data-chat="${id}"]`);
+const places = page => page.getByRole('navigation', { name: 'Pages', exact: true });
+const placeOf = (page, name) => page.getByRole('navigation').getByRole('link', { name, exact: true });
+const menuButton = page => page.getByRole('button', { name: /^Open the menu/ });
+const open = async (page, path) => {
+  await page.goto(environment.baseURL + path);
+  await expect(page.locator('main h1')).toBeVisible();
+};
+const openColumn = async page => {
+  if (!isWide(page)) await menuButton(page).click();
+  await expect(places(page)).toBeVisible();
+};
+const seen = page => page.evaluate(() => ({
+  title: document.title,
+  mains: document.querySelectorAll('main').length,
+  headings: document.querySelectorAll('h1').length,
+  tooWide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+}));
+
+test('every page stands in the one frame, with one title and one main part, and none is wider than its window', async ({ page }) => {
+  test.setTimeout(6 * MINUTE);
+  const { width, height } = page.viewportSize();
+  for (const zoom of [1, 2]) {
+    await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
+    for (const path of PAGES) {
+      await open(page, path);
+      await expect(isWide(page) ? places(page) : menuButton(page), path).toBeVisible();
+      await expect.poll(async () => ({ path, ...await seen(page) })).toEqual(
+        { path, title: expect.stringMatching(path === '/' ? /^\(1\) FLUJO$/ : /^\(1\) .*FLUJO$/), mains: 1, headings: 1, tooWide: 0 },
+      );
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(isWide(page) ? places(page) : menuButton(page), path).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
+
+test('signing in has no frame', async ({ page }) => {
+  await page.goto(`${environment.baseURL}/owner/login`);
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(menuButton(page)).toHaveCount(0);
+});
+
+test('the column stays while the pages change: its place, its one connection, and nothing is asked again', async ({ page }) => {
+  test.skip(!isWide(page), 'There the column goes away with each choice.');
+  const asked = [];
+  page.on('request', request => {
+    const { pathname, search } = new URL(request.url());
+    if (pathname.startsWith('/v1/chat/')) asked.push(pathname + search);
+  });
+  await open(page, '/docs');
+  await expect(rowOf(page, 'chat-0')).toBeVisible();
+  await page.evaluate(() => {
+    window.columnOfStart = document.querySelector('nav').parentElement;
+    window.box = document.querySelector('[data-chat]').closest('nav ~ div');
+    window.box.scrollTop = 1_500;
+  });
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  const streams = () => asked.filter(path => path.startsWith('/v1/chat/stream') && !path.includes('changes=only'));
+  await expect.poll(() => streams().length).toBe(1);
+  const before = new Set(asked);
+  for (const [name, path] of PLACES) {
+    await placeOf(page, name).click();
+    await expect(page).toHaveURL(environment.baseURL + path);
+    await expect(placeOf(page, name)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('main h1')).toBeVisible();
+  }
+  expect(asked.slice(before.size).filter(path => before.has(path))).toEqual([]);
+  expect(streams()).toHaveLength(1);
+  expect(await page.evaluate(() => [window.columnOfStart.isConnected, window.box.isConnected, window.box.scrollTop]))
+    .toEqual([true, true, 1_500]);
+  await page.goBack();
+  await expect(placeOf(page, 'Settings')).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(`${environment.baseURL}/settings`);
+});
+
+test('a page is there within 100 ms', async ({ page }) => {
+  test.skip(!isWide(page), 'The same work as in a wide window, behind one more click.');
+  const asked = [];
+  page.on('request', request => { if (request.url().includes('_rsc=')) asked.push(new URL(request.url()).pathname); });
+  await open(page, '/docs');
+  await expect.poll(() => new Set(asked).size).toBeGreaterThanOrEqual(PLACES.length);
+  await page.waitForLoadState('networkidle');
+  const work = {};
+  for (const [name, path] of [...PLACES, ...PLACES]) {
+    const tasks = await workWithoutBreak(page, `async () => {
+      const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === '${name}');
+      const before = document.querySelector('main').firstElementChild;
+      link.click();
+      while (before.isConnected || location.pathname !== '${path}') {
+        await new Promise(resolve => { requestAnimationFrame(resolve); });
+      }
+      await new Promise(resolve => { requestAnimationFrame(resolve); });
+    }`);
+    work[name] = tasks.reduce((sum, task) => sum + task, 0);
+    await page.waitForLoadState('networkidle');
+  }
+  test.info().annotations.push({ type: 'page change', description: `${JSON.stringify(work)} ms of work` });
+  for (const [name, ms] of Object.entries(work)) expect(ms, name).toBeLessThan(100);
+});
+
+test(`the column does nothing at rest with ${WORKING} chats that work, and typing in its search is quick`, async ({ page }) => {
+  test.skip(!isWide(page), 'The same list as in a wide window.');
+  await page.route('**/v1/chat/conversations/list*', async route => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    if (!route.request().url().includes('cursor=') && answer.groups.working.length === 0) {
+      answer.groups.working = answer.rows.splice(0, WORKING).map(row => ({ ...row, status: 'running' }));
+    }
+    await route.fulfill({ response, json: answer });
+  });
+  await open(page, '/docs');
+  await expect(page.getByRole('heading', { name: 'Working' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => {
+    window.changes = [];
+    new MutationObserver(records => window.changes.push(...records.map(({ type, target }) => `${type} ${target.textContent}`)))
+      .observe(document.querySelector('nav').parentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  const isOutOfSight = Array.from({ length: WORKING }, (_, index) => `chat-${5_000 + index}`);
+  let work;
+  try {
+    const rest = workWithoutBreak(page, async () => {
+      await new Promise(resolve => { setTimeout(resolve, 5_000); });
+    });
+    await Promise.all(isOutOfSight.map(id => environment.request(`/v1/chat/conversations/${id}`, { title: `${id}, at work` }, undefined, 'PATCH')));
+    work = await rest;
+    expect(await page.evaluate(() => window.changes)).toEqual([]);
+  } finally {
+    await Promise.all(isOutOfSight.map(id => environment.request(`/v1/chat/conversations/${id}`, { title: `Chat ${id.slice(5)}` }, undefined, 'PATCH')));
+  }
+  expect(work[0]).toBeLessThan(50);
+
+  await page.getByRole('button', { name: 'Search chats' }).click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  const typing = await workWithoutBreak(page, async () => {
+    const field = document.activeElement;
+    const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    for (const word of ['c', 'ch', 'cha', 'chat', 'chat ', 'chat 9', 'chat 98', 'chat 987']) {
+      set.call(field, word);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(resolve => { setTimeout(resolve, 80); });
+    }
+  });
+  await expect(rowOf(page, 'chat-987')).toBeVisible();
+  test.info().annotations.push({
+    type: 'column',
+    description: `5 s of rest with ${CHATS} chats and ${WORKING} changes out of sight: ${work.reduce((sum, task) => sum + task, 0)} ms of work; longest pause while typing: ${typing[0]} ms`,
+  });
+  expect(typing[0]).toBeLessThan(50);
+});
+
+test('the page stands where it belongs from its first picture on', async ({ page }) => {
+  test.skip(!isWide(page), 'Without a column beside the page nothing can move it.');
+  await page.addInitScript(() => {
+    window.edges = new Set();
+    window.colours = new Set();
+    const look = () => {
+      const loading = document.querySelector('.app-loading');
+      const main = document.querySelector('main');
+      if (loading || main) window.colours.add(getComputedStyle(document.body).backgroundColor);
+      if (loading) window.edges.add(parseFloat(getComputedStyle(loading).paddingLeft) - parseFloat(getComputedStyle(loading).paddingRight));
+      if (main) window.edges.add(Math.round(main.getBoundingClientRect().left));
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const edges = async path => {
+    await open(page, path);
+    await expect(places(page)).toBeVisible();
+    return page.evaluate(() => [...window.edges]);
+  };
+  expect(await edges('/docs')).toEqual([264]);
+  await page.evaluate(() => window.localStorage.setItem('flujo-ui:frame:width', '384'));
+  expect(await edges('/docs')).toEqual([384]);
+  await page.getByRole('button', { name: 'Make the column narrow' }).click();
+  expect(await edges('/flows')).toEqual([57]);
+  expect(await edges('/world')).toEqual([57]);
+  await page.getByRole('button', { name: 'Make the column wide' }).click();
+  expect(await edges('/world')).toEqual([384]);
+  expect(await edges('/flows')).toEqual([57]);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await open(page, '/docs');
+  expect(await page.evaluate(() => [...window.colours])).toHaveLength(1);
+});
+
+test('beside the widest column every page still has its room', async ({ page }) => {
+  test.skip(!isWide(page), 'There the column does not stand beside the page.');
+  test.setTimeout(3 * MINUTE);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.addInitScript(() => window.localStorage.setItem('flujo-ui:frame:width', '900'));
+  await open(page, '/');
+  await expect(page.getByRole('separator', { name: 'Width of the column' })).toHaveAttribute('aria-valuemax', '264');
+  for (const path of PAGES) {
+    await open(page, path);
+    await expect.poll(async () => ({ path, tooWide: (await seen(page)).tooWide })).toEqual({ path, tooWide: 0 });
+  }
+});
+
+test('with the keyboard alone: past the column to the page, and into the menu and out of it', async ({ page }) => {
+  await open(page, '/settings');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page).toHaveURL(/\/settings/);
+  if (isWide(page)) return;
+
+  const button = page.getByRole('button', { name: 'Open the menu, 1 chat needs you' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('dialog', { name: 'Left column' });
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await menu.getByRole('link', { name: 'Help' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/docs$/);
+  await expect(menu).toHaveCount(0);
+
+  const link = page.getByRole('main').getByRole('link').first();
+  const isSeen = () => link.evaluate(element => {
+    const { left, top, width } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(left + width / 2, top + 1));
+  });
+  await link.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 4));
+  await expect.poll(isSeen).toBe(false);
+  await link.focus();
+  await expect.poll(isSeen).toBe(true);
+});
+
+test('the tour can be followed with the keyboard, also where the column is behind the menu button', async ({ page }) => {
+  await open(page, '/docs');
+  await page.getByRole('button', { name: 'Start the tour' }).click();
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(page).toHaveURL(`${environment.baseURL}/`);
+  await next.press('Enter');
+  await expect(page.getByText('Your AI models are always here')).toBeVisible();
+  await next.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused();
+  await next.press('Enter');
+  await expect(page).toHaveURL(`${environment.baseURL}/models`);
+});
+
+const openApp = async within => {
+  await within.getByRole('button', { name: 'Look: Synthetic receipt App', exact: true }).click();
+  await within.getByRole('button', { name: 'Open it', exact: true }).click();
+  const app = within.getByTestId('global-mcp-app-host');
+  await expect(app.locator('iframe')).toBeInViewport();
+  return app;
+};
+const APPS_PAGE = `/mcp?server=${encodeURIComponent('Feature HTTP fixture')}`;
+
+/** The same app, as one that may stand beside a page. */
+const openDocked = async page => {
+  await page.route('**/resources/read?*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace("['inline',", "['inline','pip',") });
+  });
+  await open(page, APPS_PAGE);
+  await openApp(page);
+  const app = page.getByTestId('dev-canvas-dock');
+  await expect(app).toBeVisible();
+  return app;
+};
+const pullEdge = async (page, x, y) => {
+  const edge = await page.getByRole('separator', { name: 'Resize app canvas' }).boundingBox();
+  const from = [edge.x + edge.width / 2, edge.y + edge.height / 2];
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(from[0] + x, from[1] + y, { steps: 4 });
+  await page.mouse.up();
+};
+
+test('an app beside the page takes exactly the room the page leaves, and gets wider by its edge', async ({ page }) => {
+  test.skip(!isWide(page), 'There an app stands under the page.');
+  const room = () => page.evaluate(() => {
+    const app = document.querySelector('[data-testid="dev-canvas-dock"]').getBoundingClientRect();
+    const main = document.querySelector('main');
+    const { left, right } = main.getBoundingClientRect();
+    const { marginLeft, marginRight } = getComputedStyle(main);
+    const [start, end] = [left - parseFloat(marginLeft), right + parseFloat(marginRight)];
+    return { app: Math.round(app.width), between: Math.round(app.left - end), page: Math.round(end - start) };
+  });
+  await page.addInitScript(() => window.localStorage.setItem('flujo-mcp-canvas-placement:app-shell', 'right'));
+  await openDocked(page);
+  await expect.poll(room).toEqual({ app: 560, between: 0, page: 456 });
+  await pullEdge(page, -60, 0);
+  await expect.poll(room).toEqual({ app: 620, between: 0, page: 396 });
+  await pullEdge(page, -500, 0);
+  await expect.poll(room).toEqual({ app: 696, between: 0, page: 320 });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect.poll(room).toEqual({ app: 440, between: 0, page: 320 });
+});
+
+test('an app under the page gets higher by its edge, and leaves the menu button free in a low window', async ({ page }) => {
+  const app = await openDocked(page);
+  const { height } = await app.boundingBox();
+  await pullEdge(page, 0, -60);
+  await expect.poll(async () => (await app.boundingBox()).height).toBe(height + 60);
+  const usual = page.viewportSize();
+  const isMenuFree = async () => {
+    for (const [width, low] of [[720, 450], [844, 390], [640, 360]]) {
+      await page.setViewportSize({ width, height: low });
+      await menuButton(page).click();
+      await expect(places(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(places(page)).toHaveCount(0);
+    }
+    await page.setViewportSize(usual);
+  };
+  await isMenuFree();
+  await openColumn(page);
+  await rowOf(page, 'chat-0').getByRole('link').click();
+  await expect(page).toHaveURL(/conversation=chat-0/);
+  await isMenuFree();
+  await openColumn(page);
+  await placeOf(page, 'Settings').click();
+  await page.getByRole('main').getByRole('link', { name: 'Open the world' }).click();
+  await expect(page).toHaveURL(/\/world$/);
+  await expect(app).toBeVisible();
+  await isMenuFree();
+});
+
+test('an app and a map in full screen lie above everything else, and an app opens in the panel of the World too', async ({ page }) => {
+  const isOnTop = async () => {
+    const full = page.locator('[data-fullscreen="true"]');
+    await expect(full).toBeVisible();
+    return full.evaluate(element => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return [0.01, 0.5, 0.99].flatMap(x => [0.01, 0.5, 0.99].map(y => [left + x * width, top + y * height]))
+        .every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+    });
+  };
+  await open(page, '/chain-chat');
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  await expect.poll(isOnTop).toBe(true);
+
+  await open(page, APPS_PAGE);
+  const app = await openApp(page);
+  for (const view of [page.getByRole('main'), app]) {
+    await view.getByRole('button', { name: 'Full screen', exact: true }).click();
+    await expect.poll(isOnTop).toBe(true);
+    await view.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+  }
+
+  await page.evaluate(address => {
+    const panel = Object.assign(document.createElement('iframe'), { src: address, name: 'panel', width: 700, height: 600 });
+    panel.dataset.flujoAvatarPanel = 'true';
+    document.body.replaceChildren(panel);
+  }, environment.baseURL + APPS_PAGE);
+  await openApp(page.frameLocator('iframe[name="panel"]'));
+});
+
+test('a chat in the column opens on the page of the chats, and Back returns', async ({ page }) => {
+  await open(page, '/docs');
+  await openColumn(page);
+  await rowOf(page, 'chat-0').getByRole('link').click();
+  await expect(page).toHaveURL(/\/chat\?conversation=chat-0/);
+  await openColumn(page);
+  await expect(page.getByRole('button', { name: 'New chat' }).or(page.getByRole('link', { name: 'New chat' })).first()).toBeVisible();
+  await page.goto(`${environment.baseURL}/docs`);
+  await openColumn(page);
+  await placeOf(page, 'Agents').click();
+  await expect(page).toHaveURL(/\/flows$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/docs$/);
+});
+
+for (const [locale, colorScheme] of [['de', 'light'], ['fr', 'dark'], ['es', 'light'], ['it', 'dark'], ['pt', 'light'], ['zh', 'dark']]) {
+  test(`the names of the pages fit on every page (${locale}, ${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.addInitScript(value => window.localStorage.setItem('flujo.locale', value), locale);
+    const { width, height } = page.viewportSize();
+    for (const zoom of [1, 2]) {
+      await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
+      for (const path of ['/personas', '/automation/triggers', '/statistics']) {
+        await open(page, path);
+        if (!isWide(page)) await page.locator('[data-menu-button]:visible').click();
+        await expect(page.locator('nav [aria-current="page"]')).toBeVisible();
+        const cut = await page.locator('nav').locator('a, span').evaluateAll(parts => parts
+          .filter(part => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline')
+          .map(({ textContent }) => textContent));
+        expect(cut, path).toEqual([]);
+      }
+    }
+  });
+}

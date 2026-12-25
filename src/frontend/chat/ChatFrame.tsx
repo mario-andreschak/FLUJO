@@ -1,42 +1,65 @@
 'use client';
 
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppFrame, UndoToast } from '@/frontend/components/ui';
+import { WORLD } from '@/frontend/components/ui/columnWidth';
+import { rememberPage } from '@/frontend/utils/bugReportContext';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
-import { CHAT_PAGE, chatAddress } from './addresses';
+import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
+import { chatAddress, isChatPage, isTodaysChatPage } from './addresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, useUndo } from './list';
 import { ChatStoreProvider } from './store/react';
+import { useWindowTitle } from './useWindowTitle';
+
+export interface ChatFrameProps {
+  /** Lines at the top that concern every page. */
+  above?: ReactNode;
+  /** What stays at the bottom of every page. */
+  below?: ReactNode;
+  children: ReactNode;
+}
+
+const addressOf = (chatId?: string) => chatAddress(chatId);
 
 /** The frame inside of a `ChatStoreProvider`. */
-export function FrameWithChats({ children }: { children: ReactNode }) {
+export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const router = useRouter();
-  const isChatPage = usePathname() === CHAT_PAGE;
+  const pathname = usePathname();
   const conversation = useSearchParams().get('conversation') ?? undefined;
+  const openedChat = isChatPage(pathname) ? conversation : undefined;
   const view = useListView();
   const undo = useUndo();
+  const waiting = useChatsThatNeedYou();
+  useWindowTitle({ pathname, openedChat, waiting });
+  useEffect(() => rememberPage(pathname), [pathname]);
 
   const open = useCallback((chatId?: string) => {
-    const address = chatAddress(chatId);
     const go = () => {
-      if (window.location.pathname !== CHAT_PAGE) router.push(address);
-      else if (`${window.location.pathname}${window.location.search}` !== address) {
-        window.history.pushState(null, '', address);
-      }
+      const here = window.location;
+      const address = chatAddress(chatId, here.pathname);
+      const token = createQuickActionToken();
+      if (chatId === undefined && isTodaysChatPage(here.pathname)) emitNewChatRequest(token);
+      else if (chatId === undefined && isTodaysChatPage(address)) router.push(newChatPath(token));
+      else if (!isChatPage(here.pathname)) router.push(address);
+      else if (`${here.pathname}${here.search}` !== address) window.history.pushState(null, '', address);
     };
     if (!interceptNavigation(go)) go();
   }, [router]);
 
   return (
     <AppFrame
-      waiting={useChatsThatNeedYou()}
+      waiting={waiting}
+      isWorld={pathname === WORLD}
       notices={<UndoToast items={undo.items} onDismiss={undo.dismiss} />}
+      above={above}
+      below={below}
       column={(
         <ChatColumn
           view={view}
-          openedChat={isChatPage ? conversation : undefined}
-          newChat={chatAddress()}
-          addressOf={chatAddress}
+          withChats={!isTodaysChatPage(pathname)}
+          openedChat={openedChat}
+          addressOf={addressOf}
           onOpen={open}
           offerUndo={undo.offer}
         />
@@ -47,11 +70,11 @@ export function FrameWithChats({ children }: { children: ReactNode }) {
   );
 }
 
-/** The left column with the chats, around a page. The chats are the same ones the page shows. */
-export default function ChatFrame({ children }: { children: ReactNode }) {
+/** The one frame of the app. It stays when the page changes, and its chats are the same ones the page shows. */
+export default function ChatFrame(props: ChatFrameProps) {
   return (
     <ChatStoreProvider>
-      <FrameWithChats>{children}</FrameWithChats>
+      <FrameWithChats {...props} />
     </ChatStoreProvider>
   );
 }
