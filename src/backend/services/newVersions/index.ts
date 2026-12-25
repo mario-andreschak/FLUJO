@@ -130,17 +130,15 @@ async function startVersion(version: Version, patienceMs: number): Promise<void>
 const inUse = (...versions: Array<Version | undefined>) =>
   versions.flatMap(version => version?.place ? [version.place.split(path.sep)[0]] : []);
 
-/** Fetches the newest version beside the running one and starts it. Whatever fails, this FLUJO goes on and says why. */
-export async function renew(): Promise<void> {
-  const { newest, canRenew } = await versionNews();
-  if (!newest || !canRenew || runtime.renewal) return;
-  const { version } = newest;
+/** Fetches a version beside the running one and starts it. Whatever fails, this FLUJO goes on and says why. */
+function fetchAndStart(wanted: NewestVersion, later?: Saved['later']): void {
+  const { version } = wanted;
   runtime.renewal = { version, step: 'fetching' };
   const folder = `${version}-${randomBytes(3).toString('hex')}`;
   const since = Date.now();
   void (async () => {
-    await change(saved => ({ ...saved, saysNew: true, later: undefined, problem: undefined, renewal: { version, folder } }));
-    await startVersion({ version, place: await fetchBeside(newest, folder) }, Math.max(LEAST_PATIENCE_MS, Date.now() - since));
+    await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, later, problem: undefined, renewal: { version, folder } }));
+    await startVersion({ version, place: await fetchBeside(wanted, folder) }, Math.max(LEAST_PATIENCE_MS, Date.now() - since));
   })().catch(async error => {
     const { reason, message } = RenewalFailure.from(error);
     log.warn(`FLUJO ${version} could not be fetched (${reason}); ${runningVersion().version} goes on`, message);
@@ -151,12 +149,22 @@ export async function renew(): Promise<void> {
   });
 }
 
-/** Starts the version before again; the one left stays quiet, a newer one is said again. */
+export async function renew(): Promise<void> {
+  const { newest, canRenew } = await versionNews();
+  if (newest && canRenew && !runtime.renewal) fetchAndStart(newest);
+}
+
+/**
+ * Starts the version before again; the one left stays quiet, a newer one is said again. A version whose files were replaced
+ * since is fetched again, and so is the one npx holds: its next start would replace it.
+ */
 export async function goBack(): Promise<void> {
-  const choice = await readChoice(getDataDir());
-  if (!choice?.other || !isKeptByLauncher() || runtime.renewal) return;
-  await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, problem: undefined, later: { version: runningVersion().version } }));
-  await startVersion(choice.other, LEAST_PATIENCE_MS);
+  const { other, installed } = await readChoice(getDataDir()) ?? {};
+  if (!other || !isKeptByLauncher() || runtime.renewal) return;
+  const later = { version: runningVersion().version };
+  if (!other.place && (installationKind() === 'npx' || installed !== installedBuild())) return fetchAndStart({ version: other.version, notes: [] }, later);
+  await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, problem: undefined, later }));
+  await startVersion(other, LEAST_PATIENCE_MS);
 }
 
 export const sayLater = () => change(({ problem, ...saved }) => {

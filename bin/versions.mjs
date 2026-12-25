@@ -79,18 +79,22 @@ export function installedVersion(root) {
 /** @param {string} file */
 const exists = (file) => fs.access(file, constants.R_OK).then(() => true, () => false);
 
+/** @typedef {'npm' | 'npx' | 'setup' | 'git'} InstalledBy */
+
 /**
  * The chosen version, or the installed one when the person installed something else since: a newer package, or any other
- * build of their own Git copy.
- * @param {{ dataRoot: string, installed: { version: string, build: string, isGitCopy: boolean } }} from
+ * build of their own Git copy. npx fetches the newest package by itself, so what it holds says nothing about a version the
+ * person had already and left.
+ * @param {{ dataRoot: string, installed: { version: string, build: string, by: InstalledBy } }} from
  * @returns {Promise<{ choice?: Choice, version: Version }>}
  */
 export async function versionToStart({ dataRoot, installed }) {
   const choice = await readChoice(dataRoot);
   const own = { version: installed.version };
   if (!choice?.use.place) return { choice, version: own };
-  const isOtherBuild = choice.installed !== installed.build;
-  const isReplaced = isOtherBuild && (installed.isGitCopy || compareVersions(installed.version, choice.use.version) > 0);
+  const isNewerThan = (/** @type {Version | undefined} */ version) => !version || compareVersions(installed.version, version.version) > 0;
+  const isReplaced = choice.installed !== installed.build
+    && (installed.by === 'git' || (isNewerThan(choice.use) && (installed.by !== 'npx' || isNewerThan(choice.other))));
   if (isReplaced || !(await exists(launcherOf(dataRoot, choice.use.place)))) return { version: own };
   return { choice, version: choice.use };
 }

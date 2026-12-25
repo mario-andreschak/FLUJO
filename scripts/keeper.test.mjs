@@ -49,7 +49,7 @@ async function startKeeper(installed = {}) {
     import { keep } from ${JSON.stringify(KEEPER)};
     const { code } = await keep(${JSON.stringify({
       dataRoot: root, port: String(port), opensPage: false,
-      installed: { version: '1.0.0', build: 'one', isGitCopy: false, command: [path.join(root, 'installed.mjs'), '--port', String(port)], ...installed },
+      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs'), '--port', String(port)], ...installed },
     }).slice(0, -1)}, environment: process.env });
     process.exit(code);
   `);
@@ -131,7 +131,7 @@ test('a version that answered once is not replaced when it ends later', async ()
 
 test('what the person installs themselves wins over an older choice, and a version that is gone is never started', async () => {
   const choice = { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' } };
-  const starts = async (installed) => (await versionToStart({ dataRoot: root, installed: { isGitCopy: false, version: '1.0.0', build: 'one', ...installed } })).version;
+  const starts = async (installed) => (await versionToStart({ dataRoot: root, installed: { by: 'npm', version: '1.0.0', build: 'one', ...installed } })).version;
   assert.deepEqual(await starts({}), { version: '1.0.0' });
   await writeChoice(root, choice);
   assert.deepEqual(await starts({}), { version: '1.0.0' }, 'its files are gone');
@@ -139,7 +139,17 @@ test('what the person installs themselves wins over an older choice, and a versi
   assert.deepEqual(await starts({}), choice.use);
   assert.deepEqual(await starts({ version: '0.9.0', build: 'zero' }), choice.use, 'npx starts an older stored copy');
   assert.deepEqual(await starts({ version: '1.2.0', build: 'two' }), { version: '1.2.0' });
-  assert.deepEqual(await starts({ version: '1.0.0', build: 'two', isGitCopy: true }), { version: '1.0.0' }, 'the person built their copy again');
+  assert.deepEqual(await starts({ version: '1.0.0', build: 'two', by: 'git' }), { version: '1.0.0' }, 'the person built their copy again');
   await writeChoice(root, { ...choice, installed: 'two', use: { version: '1.0.0' }, other: choice.use });
   assert.deepEqual(await starts({ version: '1.2.0', build: 'two' }), { version: '1.2.0' });
+});
+
+test('npx fetches the newest package by itself, and the version the person went back to starts all the same', async () => {
+  const before = { version: '1.1.0', place: '1.1.0-a' };
+  await addVersion(before.place);
+  await writeChoice(root, { installed: 'one', use: before, other: { version: '1.2.0', place: '1.2.0-b' } });
+  const starts = async (version, by) => (await versionToStart({ dataRoot: root, installed: { by, version, build: 'two' } })).version;
+  assert.deepEqual(await starts('1.2.0', 'npx'), before);
+  assert.deepEqual(await starts('1.3.0', 'npx'), { version: '1.3.0' });
+  assert.deepEqual(await starts('1.2.0', 'setup'), { version: '1.2.0' }, 'the person installed it again');
 });

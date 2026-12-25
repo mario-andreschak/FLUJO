@@ -41,7 +41,7 @@ async function nodeFor(launcher) {
  *
  * @param {{
  *   dataRoot: string,
- *   installed: { version: string, build: string, isGitCopy: boolean, command: string[] },
+ *   installed: { version: string, build: string, by: import('./versions.mjs').InstalledBy, command: string[] },
  *   environment: NodeJS.ProcessEnv,
  *   port: string,
  *   opensPage: boolean,

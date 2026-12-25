@@ -32,7 +32,8 @@ together. It shows the command.
 ## Back to the version before
 
 The version before is kept until the next renewal: **Settings → General → Updates → Start … again**. Your data stays
-where it is, and FLUJO does not offer the version you left again.
+where it is, and FLUJO does not offer the version you left again. If something replaced the files of that version, as npx
+does when it starts, FLUJO fetches them again.
 
 Agents, chats and keys are read by the version before as well. What only the newer version knows can be missing there until
 you renew again; its [release notes](https://github.com/mario-andreschak/FLUJO/releases) say so. To be able to return to

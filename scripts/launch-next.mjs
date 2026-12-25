@@ -183,8 +183,8 @@ function keeperOf(args, givenEnvironment) {
   const port = portFromNextArgs(args);
   if (args[0] !== 'start' || process.env.FLUJO_CONTAINER || process.env.FLUJO_WORKER_MODE === '1') return undefined;
   if (args.slice(1).some((arg, index) => !/^(-p|--port|--port=\d+)$/.test(arg) && !/^(-p|--port)$/.test(args[index]))) return undefined;
-  const installed = { ...installedVersion(root), isGitCopy: true, command: [fileURLToPath(import.meta.url), 'start', '-p', port] };
-  const told = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: 'git', FLUJO_INSTALLED_BUILD: installed.build, FLUJO_GIT_COPY: root };
+  const installed = { ...installedVersion(root), by: 'git', command: [fileURLToPath(import.meta.url), 'start', '-p', port] };
+  const told = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installed.by, FLUJO_INSTALLED_BUILD: installed.build, FLUJO_GIT_COPY: root };
   const environment = { ...givenEnvironment, ...told, FLUJO_BOOTSTRAP_DIR: process.env.FLUJO_RUNTIME_ENV_DIR, FLUJO_DEFAULT_DATA_DIR: root };
   const dataRoot = path.resolve(process.env.FLUJO_DATA_DIR?.trim() || root);
   return {

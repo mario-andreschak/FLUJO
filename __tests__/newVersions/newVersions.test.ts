@@ -275,6 +275,32 @@ describe('going back', () => {
     expect(news.later).toEqual({ version: RUNNING });
   });
 
+  it('fetches the version before again when npx or the person replaced its files', async () => {
+    const newer = await chosen(RUNNING);
+    await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: { version: '1.0.0' } });
+    await startAnew();
+    await setRegistry({ newest: '1.0.0' });
+    await flujo.goBack();
+    expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching' });
+    await untilSettled();
+    const choice = await readChoice(root);
+    expect(choice).toMatchObject({ use: { version: '1.0.0', place: expect.stringMatching(/^1\.0\.0-/) }, other: { version: RUNNING } });
+
+    process.env.FLUJO_INSTALLED_BY = 'npm';
+    await writeChoice(root, { installed: 'one', use: newer, other: { version: '1.0.0' } });
+    mockStartAgain.mockClear();
+    await load();
+    await flujo.goBack();
+    expect(mockStartAgain).toHaveBeenCalledTimes(1);
+    expect((await readChoice(root))!.use).toEqual({ version: '1.0.0' });
+
+    await writeChoice(root, { installed: 'replaced since', use: newer, other: { version: '1.0.0' } });
+    await load();
+    await flujo.goBack();
+    expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching' });
+    await untilSettled();
+  });
+
   it('keeps the earlier choice to go back to when the person installed a newer version themselves', async () => {
     const older = await chosen('1.0.0');
     await writeChoice(root, { installed: 'zero', use: older, other: { version: '0.9.0' } });

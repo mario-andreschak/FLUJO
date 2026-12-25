@@ -151,9 +151,9 @@ function installedBy() {
 let startAgain;
 if (!desktop && !kept) {
   const installed = {
-    ...installedVersion(packageRoot), isGitCopy: false, command: [fileURLToPath(import.meta.url), '--port', port, '--no-open'],
+    ...installedVersion(packageRoot), by: installedBy(), command: [fileURLToPath(import.meta.url), '--port', port, '--no-open'],
   };
-  const toldByKeeper = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installedBy(), FLUJO_INSTALLED_BUILD: installed.build };
+  const toldByKeeper = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installed.by, FLUJO_INSTALLED_BUILD: installed.build };
   Object.assign(process.env, toldByKeeper);
   const dataRoot = process.env.FLUJO_DATA_DIR;
   startAgain = (opensPage) => keep({ dataRoot, installed, environment: { ...givenEnvironment, ...toldByKeeper }, port, opensPage });
