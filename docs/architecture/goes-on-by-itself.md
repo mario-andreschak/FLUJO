@@ -53,12 +53,21 @@ takes.
 3. A call that had begun and has no result is made again when it only reads or may be
    repeated: the AI is told that the call has no result and calls again if it still needs
    it. Every other one asks the person. An approval that was given before is used up.
+   FLUJO can be killed again before that question is saved, so the call counts as begun
+   until then (`foldRecoveryEvent` in `recoveryRecord.ts`).
 4. The helpers of a run are taken over with it. Each goes on where it stood, and what a
    helper has to ask stands in the chat that waits for it too. A helper its chat knows
    nothing of was lost with the last save of that chat. It ends as stopped, because the
    chat asks for a helper again.
 5. A Static step notes at which entry it stands (`staticHold`), so its calls follow the
    same rules.
+
+**Two FLUJO that use the same data** see what the other one saved. A copy in memory that
+is older than the work of another FLUJO is dropped (`forgetOlderThan` in
+`conversationStateCache.ts`): when the list looks at the files, and before a run, a
+delivery, a change or an answer. An answer to an agent with memory is given in the FLUJO
+where it was clicked. When the other one holds that work at this moment, the answer waits
+until it is free (`whenWorkIsFree` in `answerPendingInput.ts`).
 
 The AI of a program such as Codex, Claude or Antigravity ends with FLUJO. The chat goes on
 with the session that program kept, where it offers one, and otherwise with the talk as
@@ -123,8 +132,8 @@ AI its check that it still works.
 ## Tests
 
 - `__tests__/flow/goesOnByItselfProcess.test.ts` starts FLUJO as a real process and kills
-  it at random moments of runs with reading and writing tools, with one process and with two on the
-  same data. A server beside it counts what the writing tools did.
+  it at random moments of runs with reading and writing tools, half of the time right after a
+  tool did something, with one process and with two on the same data. A server beside it counts what the writing tools did.
   `GOES_ON_KILLS=200` sets how often.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.

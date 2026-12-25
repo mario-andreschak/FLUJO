@@ -1,6 +1,6 @@
 /**
- * FLUJO is killed at random moments of chats that read, send and let a step without an AI and a helper send, and starts again: nothing is sent
- * twice, no result and no answer is lost, and every chat comes to its end (docs/architecture/goes-on-by-itself.md).
+ * FLUJO is killed at random moments of chats that read, send and let a step without an AI and a helper send, half of the time right after a tool
+ * did something, and starts again: nothing is sent twice, no result and no answer is lost, and every chat comes to its end (docs/architecture/goes-on-by-itself.md).
  * GOES_ON_KILLS says how often, for a longer run.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -13,12 +13,14 @@ import { waitUntil } from '../helpers/waitFor';
 
 const KILLS = Number(process.env.GOES_ON_KILLS ?? 12);
 const CHATS = 3;
+/** After this many kills the chats of a round may come to their end, so that every kill meets chats that still work. */
+const KILLS_IN_A_ROUND = 3;
 jest.setTimeout(120_000 + KILLS * 15_000);
 
 type Call = { name: string; key?: string; task?: string };
 interface Wire { role: string; content?: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> }
 interface SeenChat {
-  status: string; listed: string; parent?: string; error?: string;
+  status: string; listed: string; root: string; error?: string;
   matters: Array<{ id: string; kind: string; actions: string[]; options: { arguments?: string } }>;
   messages: Array<{ id: string; role: string; content: unknown; calls?: Array<[string, string, string]>; call?: string; flujoNotice?: string; outOfContext?: true }>;
 }
@@ -179,8 +181,10 @@ class Round {
     }
   }
 
+  /** The upkeep of a memory is no chat of the person: it may end, and is begun again later. */
   private look(flujo: Flujo): void {
-    for (const [chat, { messages, status }] of Object.entries(flujo.seen)) {
+    for (const [chat, { messages, status, root }] of Object.entries(flujo.seen)) {
+      if (!this.chats.includes(root)) continue;
       if (status === 'error') this.fail(`${chat} ended with an error`, flujo);
       const now = new Map(messages.map((message) => [message.id, message]));
       const lost = [...this.known.get(chat)?.values() ?? []].filter(({ id }) => !now.has(id));
@@ -194,12 +198,18 @@ class Round {
   }
 
   /** One life of FLUJO, or of several with the same folder. True when the work came to its end in it. */
-  async live(lifeMs: number, atOnce = 1): Promise<boolean> {
+  async live(isKilled: boolean, atOnce: number): Promise<boolean> {
+    const done = async () => (await fs.stat(effects)).size;
+    const before = await done();
     const flujos = Array.from({ length: atOnce }, (_, index) => startFlujo(index === 0 ? this.chats : []));
-    await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 });
-    const [end, stuckAt] = [Date.now() + lifeMs, Date.now() + 60_000];
+    await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 })
+      .catch(() => this.fail('FLUJO does not start', flujos.find(({ started }) => !started)!));
+    const stuckAt = Date.now() + 60_000;
+    const isAfterATool = isKilled && Math.random() < 0.5;
+    let end = isKilled && !isAfterATool ? Date.now() + Math.random() * 1_200 : Infinity;
     await waitUntil(async () => {
       for (const flujo of flujos) if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
+      if (isAfterATool && end === Infinity && await done() > before) end = Date.now() + Math.random() * 120;
       if (Date.now() >= end || flujos.every((flujo) => this.isDone(flujo))) return true;
       if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
       if (atOnce === 1) this.look(flujos[0]);
@@ -235,19 +245,22 @@ class Round {
 
 const newChats = (round: number) => Array.from({ length: CHATS }, (_, index) => `chat-${index + 1}${round}`);
 
-it('does nothing twice and loses nothing, however often it is killed', async () => {
-  let told = false;
-  for (let kills = 0, number = 1; kills < KILLS; number += 1) {
-    const round = new Round(newChats(number));
-    while (!await round.live(kills < KILLS ? Math.random() * 1_200 : Infinity)) kills += 1;
-    told ||= round.tellsOfRestart;
+/** `atOnce`: how many FLUJO work with the same folder. */
+async function killAgainAndAgain(atOnce: number): Promise<Round[]> {
+  const rounds: Round[] = [];
+  for (let kills = 0; kills < KILLS;) {
+    const round = new Round(newChats(rounds.length + 1));
+    rounds.push(round);
+    for (let left = Math.min(KILLS_IN_A_ROUND, KILLS - kills); !await round.live(left > 0, atOnce); left -= 1) kills += 1;
   }
-  expect(told).toBe(true);
+  return rounds;
+}
+
+it('does nothing twice and loses nothing, however often it is killed', async () => {
+  const rounds = await killAgainAndAgain(1);
+  expect(rounds.some((round) => round.tellsOfRestart)).toBe(true);
 });
 
 it('goes on only once when two FLUJO start with the same folder', async () => {
-  for (let kills = 0, number = 1; kills < KILLS; number += 1) {
-    const round = new Round(newChats(number));
-    while (!await round.live(kills < KILLS ? Math.random() * 1_200 : Infinity, 2)) kills += 1;
-  }
+  await killAgainAndAgain(2);
 });
