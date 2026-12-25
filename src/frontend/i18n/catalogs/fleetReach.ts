@@ -30,6 +30,15 @@ export const fleetReachMessageRows = {
     "正在检查如何连接这台电脑…",
   ],
 
+  'fleet.reach.withoutKeys': [
+    "Not encrypted: keys, logins and screens only reach this computer once you turn on “In the home network” above.",
+    "Sin cifrar: las claves, los inicios de sesión y las pantallas solo llegan a este ordenador cuando actives «En la red de casa» arriba.",
+    "Nicht verschlüsselt: Schlüssel, Anmeldungen und Ansichten erreichen diesen Rechner erst, wenn du oben „Im Heimnetz“ einschaltest.",
+    "Non chiffré : les clés, les connexions et les écrans n’atteignent cet ordinateur que si vous activez « Sur le réseau domestique » ci-dessus.",
+    "Non cifrato: chiavi, accessi e schermate raggiungono questo computer solo se attivi “Nella rete di casa” qui sopra.",
+    "Sem criptografia: chaves, logins e telas só chegam a este computador quando você ligar “Na rede de casa” acima.",
+    "未加密：只有打开上方的“在家庭网络中”，密钥、登录信息和界面才能到达这台电脑。",
+  ],
   'fleet.reach.network.label': ["In the home network", "En la red de casa", "Im Heimnetz", "Sur le réseau domestique", "Nella rete di casa", "Na rede de casa", "在家庭网络中"],
   'fleet.reach.network.help': [
     "For computers at home or in the office. Windows may ask about the firewall once: allow FLUJO for private networks. What travels between your machines is encrypted. A machine with an older FLUJO still talks without encryption, and never gets keys, logins or its screens that way.",

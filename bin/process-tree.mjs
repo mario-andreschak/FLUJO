@@ -18,18 +18,29 @@ export const windowsTime = (milliseconds) => (milliseconds + MS_FROM_1601_TO_197
 const WINDOWS_LISTING = String.raw`$windows = @{}; foreach ($p in Get-Process) { if ($p.MainWindowHandle -ne 0) { $windows[$p.Id] = 1 } }
 Get-CimInstance Win32_Process FILTER -ErrorAction Stop | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) $($_.KernelModeTime + $_.UserModeTime) $(if ($windows[[int]$_.ProcessId]) { 1 } else { 0 }) $($_.Name)" }`;
 
+/** The programs that list for `windowsPrograms` just now. @type {Set<import('node:child_process').ChildProcess>} */
+const listers = new Set();
+
+/** Ends the listings that still run. For a program that is about to end, so that none of them is left behind. */
+export async function endWindowsListings() {
+  await Promise.all([...listers].map((lister) => new Promise((resolve) => { lister.once('close', resolve); lister.kill(); })));
+}
+
 /**
  * What runs on this Windows computer, or only what one program started. Windows says of every program which one
  * started it, also when that one is gone.
  * @param {{ parent?: number, timeoutMs?: number }} [which] @returns {Promise<WindowsProgram[]>}
  */
 export async function windowsPrograms({ parent, timeoutMs = 0 } = {}) {
-  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const system = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
   const listing = WINDOWS_LISTING.replace('FILTER', parent === undefined ? '' : `-Filter "ParentProcessId=${Math.trunc(parent)}"`);
   /** @type {string} */
   const listed = await new Promise((resolve, reject) => {
-    execFile(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', listing], { windowsHide: true, maxBuffer: Infinity, timeout: timeoutMs },
-      (error, stdout) => { if (error) reject(error); else resolve(stdout); });
+    // Windows lets nobody remove or replace the folder a program works in, so this one never works in FLUJO's.
+    const lister = execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', listing],
+      { cwd: system, windowsHide: true, maxBuffer: Infinity, timeout: timeoutMs },
+      (error, stdout) => { listers.delete(lister); if (error) reject(error); else resolve(stdout); });
+    listers.add(lister);
   });
   return listed.split(/\r?\n/).filter(Boolean).map((line) => {
     const [pid, from, started, used, hasWindow, ...name] = line.split(' ');

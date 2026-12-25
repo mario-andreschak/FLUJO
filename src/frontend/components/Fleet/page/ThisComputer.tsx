@@ -39,7 +39,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
   const there = useMachineResources(thisMachine);
   const memory = there.resources?.memory;
   const inGb = (bytes: number) => formatNumber(bytes / GB, { maximumFractionDigits: 0 });
-  const problem = actions.problem ?? thisMachine.problem;
+  const problem = actions.trouble?.problem ?? thisMachine.problem;
 
   return (
     <Stack component="section" aria-labelledby={id} data-machine={thisMachine.machineId} spacing={2.5}>

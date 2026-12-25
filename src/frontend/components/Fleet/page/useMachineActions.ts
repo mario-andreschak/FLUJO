@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
-  fleetActionLimitMs, type FleetMachineAction, type FleetMachineActionResult, type FleetMachineView, type FleetProblem,
+  fleetActionLimitMs, type FleetMachineAction, type FleetMachineActionResult, type FleetMachineView, type FleetProblem, type FleetToldAction,
 } from '@/shared/types/fleet';
 import { FLEET_API, fleetRequest } from '../api';
 import { isOlderVersion } from '../fleetText';
@@ -32,7 +32,7 @@ const DONE: Partial<Record<FleetMachineAction['action'], TranslationKey>> = {
   delete: 'machines.did.delete',
 };
 
-/** Told several machines at once, one is done before the others. The actions that are missing end with their own call. */
+/** What did not work when it was told may have come true since. */
 const IS_DONE: Partial<Record<FleetMachineAction['action'], (machine: FleetMachineView, thisVersion: string | undefined) => boolean>> = {
   wake: ({ state }) => state === 'online',
   sleep: ({ state }) => state === 'sleeping',
@@ -41,10 +41,16 @@ const IS_DONE: Partial<Record<FleetMachineAction['action'], (machine: FleetMachi
 
 export const actionKey = (machineId: string, action: string) => `${machineId}:${action}`;
 
-/** What a machine was told to do here and has not finished. */
-export function doingOf({ isPending }: FleetActionRunner, machine: FleetMachineView, thisVersion: string | undefined): TranslationKey | undefined {
-  const action = ACTIONS.find((name) => isPending(actionKey(machine.machineId, name)) && !IS_DONE[name]?.(machine, thisVersion));
+/** What a machine was told to do, here or in another window, and has not finished. */
+export function doingOf({ isPending }: FleetActionRunner, { machineId, told }: FleetMachineView): TranslationKey | undefined {
+  const action = ACTIONS.find((name) => isPending(actionKey(machineId, name))) ?? (told?.problem ? undefined : told?.action);
   return action && DOING[action];
+}
+
+/** What a machine was told last, when that did not work. */
+export function failedOf(machine: FleetMachineView, thisVersion: string | undefined): Required<FleetToldAction> | undefined {
+  const { action, problem } = machine.told ?? {};
+  return action && problem && !IS_DONE[action]?.(machine, thisVersion) ? { action, problem } : undefined;
 }
 
 /** Longer than FLUJO itself works on it. */
@@ -52,18 +58,20 @@ export const actionTimeoutMs = (action: FleetMachineAction['action']) => fleetAc
 
 export function useMachineActions(machine: FleetMachineView, page: PageParts) {
   const { t } = useI18n();
-  const [problem, setProblem] = useState<FleetProblem | null>(null);
+  const [ownTrouble, setOwnTrouble] = useState<{ problem: FleetProblem; action?: FleetMachineAction['action'] } | null>(null);
+  const setProblem = (problem: FleetProblem | null) => setOwnTrouble(problem && { problem });
   const { actions, unlessUndone, refresh, leave, say, openWindow } = page;
   const { machineId, name } = machine;
   const key = (what: string) => actionKey(machineId, what);
-  const doing = doingOf(actions, machine, page.thisMachine.flujoVersion);
+  const doing = doingOf(actions, machine);
+  const failed = failedOf(machine, page.thisMachine.flujoVersion);
 
   const act = async (action: FleetMachineAction): Promise<boolean> => {
     setProblem(null);
     const result = await actions.run<FleetMachineActionResult>(key(action.action), FLEET_API.machineAction(machineId), {
       method: 'POST', body: action, timeoutMs: actionTimeoutMs(action.action),
     });
-    if (!result.ok) setProblem(result.problem);
+    if (!result.ok) setOwnTrouble({ problem: result.problem, action: action.action });
     if (result.ok && action.action === 'delete') leave(machineId);
     await refresh();
     const done = DONE[action.action];
@@ -97,12 +105,22 @@ export function useMachineActions(machine: FleetMachineView, page: PageParts) {
     });
   };
 
+  const forgetTrouble = async () => {
+    setProblem(null);
+    if (failed) {
+      await fleetRequest(FLEET_API.machineAction(machineId), { method: 'DELETE' }, t);
+      await refresh();
+    }
+  };
+
   return {
     act,
     open,
     rename,
     unlink,
-    problem,
+    /** What did not work here, and what the machine was told then. */
+    trouble: ownTrouble ?? failed,
+    forgetTrouble,
     isOpening: (path?: string) => actions.isPending(key(path ?? 'open')),
     doing: doing && t(doing),
   };

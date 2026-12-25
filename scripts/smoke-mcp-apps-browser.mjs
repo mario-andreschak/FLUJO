@@ -196,9 +196,9 @@ try {
       await expect.poll(() => fixture.state.cancelledWaits).toBe(cancellations + 1);
       let readFailureMessage;
       if (failFirstRead) {
-        const error = page.getByRole('alert').last();
+        const error = page.getByRole('alert').filter({ hasText: /\S/ }).last();
         await expect(error).toBeVisible();
-        readFailureMessage = await error.innerText(); assert.ok(readFailureMessage.trim());
+        readFailureMessage = await error.innerText();
         await expect(reload).toBeEnabled();
         assert.equal(page.frames().filter(candidate => candidate !== page.mainFrame()).length, 0, 'Failed reload must retire the stale View');
         fixture.state.resourceUnavailable = false;
@@ -238,8 +238,11 @@ try {
     await page.screenshot({ path: path.join(evidence, `${generation}-apps.png`), fullPage: true, animations: 'disabled' });
     const beforeRevoke = fixture.state.calls.length, teardownStart = Date.now();
     await api(`/api/mcp/servers/${serverName}`, { enableMcpApps: false }, 'PUT');
-    await frame.locator('#allowed').click();
-    await expect.poll(() => frame.isDetached()).toBe(true);
+    // The page around the View moves when its app loses a feature, so a click can miss the button.
+    await expect(async () => {
+      if (!frame.isDetached()) await frame.locator('#allowed').click({ timeout: 1_000 }).catch(() => {});
+      expect(frame.isDetached()).toBe(true);
+    }).toPass({ timeout: 10_000 });
     assert.equal(fixture.state.calls.length, beforeRevoke, 'Revoked bridge calls must stop before server effects');
     await expect.poll(() => fixture.state.observations.some(item => item.mount === mounted.mount && item.event === 'teardown')).toBe(true);
     const teardownMs = Date.now() - teardownStart; assert.ok(teardownMs < 10_000);

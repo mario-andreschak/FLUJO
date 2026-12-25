@@ -80,7 +80,7 @@ test('an idle machine that says it is not busy is put to sleep', async () => {
   mockFleetJson.mockResolvedValue({ busy: false, resources: { runningChats: 0 }, swarms: [{ status: 'done' }] });
   await sweepFleetPower();
   expect(mockFleetJson).toHaveBeenCalledWith('idle', '/api/fleet/local/describe', expect.objectContaining({ timeoutMs: expect.any(Number), background: true }));
-  expect(mockMachineAction).toHaveBeenCalledWith('idle', { action: 'sleep' });
+  expect(mockMachineAction).toHaveBeenCalledWith('idle', { action: 'sleep' }, { byItself: true });
 });
 
 test('a busy machine stays awake, and being busy counts as use', async () => {
@@ -112,7 +112,7 @@ test('the sweep\'s own question is not use, but another call meanwhile is', asyn
   idleFor('probe', 45);
   mockFleetJson.mockReset().mockResolvedValue({ busy: false });
   await sweepFleetPower();
-  expect(mockMachineAction).toHaveBeenCalledWith('probe', { action: 'sleep' });
+  expect(mockMachineAction).toHaveBeenCalledWith('probe', { action: 'sleep' }, { byItself: true });
   expect(before).toBeLessThan(Date.now());
 });
 
@@ -135,7 +135,7 @@ test('a machine that does not answer for three sweeps while it is billed is put 
   expect(mockMachineAction).not.toHaveBeenCalled();
   powerEntry('silent').state = undefined;
   await sweepFleetPower();
-  expect(mockMachineAction).toHaveBeenCalledWith('silent', { action: 'sleep' });
+  expect(mockMachineAction).toHaveBeenCalledWith('silent', { action: 'sleep' }, { byItself: true });
 });
 
 async function sweeps(machineId: string, times: number): Promise<void> {
@@ -162,7 +162,7 @@ test('a machine that refuses the question is not kept awake because its card ans
   mockFleetJson.mockRejectedValue(FleetError.of('SCOPE_DENIED', 'That machine does not allow this.'));
   mockCardAnswers.mockResolvedValue(true);
   await sweeps('refuses', 3);
-  expect(mockMachineAction).toHaveBeenCalledWith('refuses', { action: 'sleep' });
+  expect(mockMachineAction).toHaveBeenCalledWith('refuses', { action: 'sleep' }, { byItself: true });
 });
 
 test('always-on machines are never put to sleep; always-on Modal sandboxes are renewed before 24 hours', async () => {
@@ -240,7 +240,7 @@ test('a sleep-when-idle Modal machine nobody uses is put to sleep rather than re
   idleFor('modal-idle', 45);
   mockFleetJson.mockResolvedValue({ busy: false });
   await sweepFleetPower();
-  expect(mockMachineAction.mock.calls).toEqual([['modal-idle', { action: 'sleep' }]]);
+  expect(mockMachineAction.mock.calls).toEqual([['modal-idle', { action: 'sleep' }, { byItself: true }]]);
 });
 
 test('a machine that says it is working is kept alive at the next sweep', async () => {
@@ -303,5 +303,5 @@ test('the machine\'s own describe answer is read the same way', async () => {
   idleFor('described', 45);
   mockFleetJson.mockResolvedValue(description);
   await sweepFleetPower();
-  expect(mockMachineAction).toHaveBeenCalledWith('described', { action: 'sleep' });
+  expect(mockMachineAction).toHaveBeenCalledWith('described', { action: 'sleep' }, { byItself: true });
 });

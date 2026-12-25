@@ -14,6 +14,7 @@ import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
+import { forgetLeftoverHistories } from '@/backend/services/sharedItems/forgetHistory';
 import { clearExpiredTrash } from '@/backend/services/trash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { packFinishedTasks, reconcileOrphanedTasks } from '@/backend/services/subflowTasks';
@@ -520,7 +521,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
     void openCollectionIndexes();
     startConversationTrash();
     if (!isWorkerMode()) startConversationSearch();
-    void clearExpiredTrash().catch(error => log.warn('Could not clear the trash yet', error));
+    void clearExpiredTrash().then(forgetLeftoverHistories).catch(error => log.warn('Could not clear the trash yet', error));
     await ensureBackendInitialized();
   });
 }

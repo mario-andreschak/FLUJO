@@ -18,7 +18,9 @@ The list itself survives a restart too (#1961). Only lines a person sees are
 saved: calls between machines and the steps of making one never take their
 place. A history that cannot be read never stops Fleet, and is never written
 over. A timeout is not "away": it is said once, and once more when the machine
-answers again, also across a restart.
+answers again, also across a restart. Only the kind of request that was too slow
+says so: a machine that is quick for everything else otherwise filled the list
+with "answers again" and "did not answer in time" by turns.
 
 Enforced by:
 - `__tests__/fleet/fleetQuietActivity.test.ts`

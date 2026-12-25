@@ -10,6 +10,7 @@ const mockAction = jest.fn();
 const mockStartPower = jest.fn();
 const mockUnlink = jest.fn();
 const mockForget = jest.fn();
+const mockForgetFailed = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
@@ -26,6 +27,8 @@ jest.mock('@/backend/services/fleet/machines', () => ({
   createCloudMachine: (...args: unknown[]) => mockCreate(...args),
   machinesInfo: () => mockInfo(),
   machineAction: (...args: unknown[]) => mockAction(...args),
+  startMachineAction: (...args: unknown[]) => mockAction(...args),
+  forgetFailedAction: (...args: unknown[]) => mockForgetFailed(...args),
 }));
 
 jest.mock('@/backend/services/fleet/links', () => ({ unlink: (...args: unknown[]) => mockUnlink(...args) }));
@@ -49,7 +52,7 @@ const params = <T>(value: T) => ({ params: Promise.resolve(value) });
 const saved = { ...process.env };
 beforeEach(() => {
   process.env.FLUJO_EXPOSURE_MODE = 'localhost';
-  for (const mock of [mockSaveAccount, mockListAccounts, mockDeleteAccount, mockCheckAccount, mockOffer, mockImport, mockCreate, mockInfo, mockAction, mockStartPower, mockUnlink, mockForget]) mock.mockReset();
+  for (const mock of [mockSaveAccount, mockListAccounts, mockDeleteAccount, mockCheckAccount, mockOffer, mockImport, mockCreate, mockInfo, mockAction, mockStartPower, mockUnlink, mockForget, mockForgetFailed]) mock.mockReset();
 });
 afterEach(() => { process.env = { ...saved }; });
 
@@ -72,6 +75,7 @@ test('another site or a request without the owner\'s marks changes nothing', asy
     expect((await machinesRoute.POST(send('/api/fleet/machines', 'POST', headers, {}))).status).toBe(403);
     expect((await accountRoute.DELETE(send('/api/fleet/accounts/acct_1', 'DELETE', headers), params({ accountId: 'acct_1' }))).status).toBe(403);
     expect((await actionsRoute.POST(send('/api/fleet/machines/m1/actions', 'POST', headers, { action: 'delete' }), params({ machineId: 'm1' }))).status).toBe(403);
+    expect((await actionsRoute.DELETE(send('/api/fleet/machines/m1/actions', 'DELETE', headers), params({ machineId: 'm1' }))).status).toBe(403);
     expect((await severalRoute.POST(send('/api/fleet/machines/actions', 'POST', headers, { action: 'disconnect', machineIds: [HOME] }))).status).toBe(403);
     expect((await modalRoute.POST(send('/api/fleet/accounts/modal-profile', 'POST', headers, {}))).status).toBe(403);
   }
@@ -79,6 +83,7 @@ test('another site or a request without the owner\'s marks changes nothing', asy
   expect(mockCreate).not.toHaveBeenCalled();
   expect(mockDeleteAccount).not.toHaveBeenCalled();
   expect(mockAction).not.toHaveBeenCalled();
+  expect(mockForgetFailed).not.toHaveBeenCalled();
   expect(mockUnlink).not.toHaveBeenCalled();
   expect(mockImport).not.toHaveBeenCalled();
 });
@@ -115,12 +120,14 @@ test('checking an account and acting on a machine pass the ids from the path', a
   const answer = await actionsRoute.POST(send('/api/fleet/machines/m1/actions', 'POST', own, { action: 'sleep' }), params({ machineId: 'm1' }));
   expect(await answer.json()).toEqual({ machineId: 'm1', state: 'sleeping' });
   expect(mockAction).toHaveBeenCalledWith('m1', { action: 'sleep' });
+  expect((await actionsRoute.DELETE(send('/api/fleet/machines/m1/actions', 'DELETE', own), params({ machineId: 'm1' }))).status).toBe(204);
+  expect(mockForgetFailed).toHaveBeenCalledWith('m1');
 });
 
 describe('one action for several machines', () => {
   const act = (body: unknown) => severalRoute.POST(send('/api/fleet/machines/actions', 'POST', own, body));
 
-  test('is done on each of them at the same time, and one that cannot does not stop the others', async () => {
+  test('is told to each of them at the same time, and one that cannot does not stop the others', async () => {
     const waiting: Array<() => void> = [];
     mockAction.mockImplementation(async (machineId: string) => {
       await new Promise<void>((resolve) => { waiting.push(resolve); if (waiting.length === 3) waiting.forEach((go) => go()); });

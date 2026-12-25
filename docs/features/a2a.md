@@ -4,8 +4,9 @@ An agent that runs in another program can answer in your chats like every AI you
 FLUJO, and other programs can ask your FLUJO agents. Between two FLUJOs, use
 [linked machines](./fleet.md) instead: they keep their tools and can open each other's work.
 
-For developers: both directions speak the A2A protocol (Agent-to-Agent, version 0.3).
-An agent of version 1.0 works when it also speaks 0.3; FLUJO says so when it does not.
+For developers: both directions speak the A2A protocol (Agent-to-Agent) in versions 1.0 and
+0.3. FLUJO takes the first address on the agent's card whose version it speaks, and reads the
+card again when the agent was updated to the other version.
 
 ## Connect an agent of another program
 
@@ -27,9 +28,14 @@ The agent is then one of your AI models. You can
 - **use it in an agent's step** or an automation.
 
 It keeps one conversation per chat and step: each turn sends only what is new, and everything
-again when you changed an earlier message or the agent forgot the conversation. It gets text
-and no tools from FLUJO. Pictures and files are not sent, and the agent is told that they were
-left out. When it asks something back, you see the question and your next message answers it.
+again when you changed an earlier message or the agent forgot the conversation. It gets no
+tools from FLUJO. When it asks something back, you see the question and your next message
+answers it.
+
+Pictures and other files go along when the agent's card says that it takes files of that kind.
+An agent that takes no PDF files gets their text, and one that takes no sound gets what a
+recording says, when FLUJO can write that down. What stays out is named under the answer, and
+the agent is told too. Pictures and files that the agent sends back appear in the chat.
 
 An outside agent may work for as long as it needs. FLUJO follows its task until it is done or
 you press **Stop**; Stop also tells the agent to cancel it. When the agent cannot be reached,
@@ -53,8 +59,11 @@ cannot use outside agents.
 
 The card names the address the caller used, so it also works from another machine and behind
 a proxy. The endpoint supports `message/send`, `message/stream`, `tasks/get`,
-`tasks/resubscribe` and `tasks/cancel`. The same network, sign-in and workspace-lock settings
-as for the rest of `/v1` decide who reaches it.
+`tasks/resubscribe` and `tasks/cancel`, which version 1.0 calls `SendMessage`,
+`SendStreamingMessage`, `GetTask`, `SubscribeToTask` and `CancelTask`. The name of the method
+decides in which version FLUJO answers; another version in the `A2A-Version` header is refused
+with error -32009. The same network, sign-in and workspace-lock settings as for the rest of
+`/v1` decide who reaches it.
 
 - Without a choice, the built-in FLUJO agent answers. A caller picks another one with its id
   from the card, in `metadata.skillId`, or by asking `/v1/a2a?agent=<id>`.
@@ -62,9 +71,9 @@ as for the rest of `/v1` decide who reaches it.
 - The same `contextId` continues the same conversation. Each new message is a new task: leave
   `taskId` out. The same message sent again (same `taskId` and `messageId`) gets the task it
   started.
-- `message/send` answers when the task is done, or at once with `blocking: false`. A task goes
-  on when the caller's connection ends; `tasks/get` and `tasks/resubscribe` find it again, and
-  only `tasks/cancel` ends it.
+- `message/send` answers when the task is done, or at once with `blocking: false`
+  (`returnImmediately: true` in version 1.0). A task goes on when the caller's connection ends;
+  `tasks/get` and `tasks/resubscribe` find it again, and only `tasks/cancel` ends it.
 - A caller cannot approve a tool or answer a question of the agent. The task then fails and
   says that it needs a person in FLUJO.
 - A task that ends without an answer is reported as failed, never as an empty answer.
@@ -73,7 +82,10 @@ as for the rest of `/v1` decide who reaches it.
   finds nothing.
 - A finished task never changes again and is kept for 7 days. A task that was running when
   FLUJO restarted is reported as failed, with that reason, so nobody waits for it forever.
-- Only text and data parts are read. A message with a file is refused, and there are no push
+- A message may contain text, data and files: pictures (PNG, JPEG, WebP, GIF), PDF, sound (MP3,
+  WAV) and text files. The file itself has to be in the message; FLUJO does not fetch it from an
+  address. Another kind is refused with error -32005, which names the kinds FLUJO takes.
+- An answer is text. Pictures that a FLUJO agent makes are not sent back, and there are no push
   notifications.
 - An AI model of another machine is never offered: only the person at this FLUJO uses those.
 
@@ -87,6 +99,7 @@ as for the rest of `/v1` decide who reaches it.
   another site needs the key again.
 - A saved agent is a model with provider and adapter `a2a`
   (`src/backend/services/model/adapters/a2aAdapter.ts`).
-- Code: `src/backend/services/a2a/` (`client.ts` asks and follows a task, `agentCard.ts` reads
-  a card, `peers.ts` keeps the saved agents, `chatMemory.ts` what an agent already knows,
+- Code: `src/backend/services/a2a/` (`client.ts` asks and follows a task, `versions.ts` turns
+  0.3 into 1.0 and back, `agentCard.ts` reads a card, `chatFiles.ts` decides which files go
+  along, `peers.ts` keeps the saved agents, `chatMemory.ts` what an agent already knows,
   `server.ts` answers, `taskStore.ts` keeps the tasks).

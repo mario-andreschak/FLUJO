@@ -1,6 +1,7 @@
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest, assertOwnerWriteRequest } from '@/utils/http/localRequest';
-import { fleetStatus, problemFrom } from './errors';
+import { FleetError, fleetStatus, problemFrom } from './errors';
+import { linkedWorkRouteRefusal } from './fleetCaller';
 import { startFleetPower } from './power';
 
 /** Shared answers of the accounts and machines routes (`/api/fleet/accounts/**`, `/api/fleet/machines/**`). */
@@ -25,10 +26,12 @@ export function guardRead(request: Request): Response | null {
   return null;
 }
 
-/** Changing: the owner's own page (same origin, JSON, `X-Flujo-Owner-Action: 1`). Returns a refusal or null; the route checks the lock next. */
+/** Changing: the owner's own page (same origin, JSON, `X-Flujo-Owner-Action: 1`), never work a linked machine started. Returns a refusal or null; the route checks the lock next. */
 export function guardWrite(request: Request): Response | null {
   const denied = assertOwnerWriteRequest(request);
   if (denied) return denied;
+  const refusal = linkedWorkRouteRefusal();
+  if (refusal) return fleetFailure(FleetError.of('SCOPE_DENIED', refusal));
   startFleetPower();
   return null;
 }

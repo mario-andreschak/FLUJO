@@ -6,7 +6,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 
 /**
  * POST `FleetMachinesActionRequest` { machineIds, action: update | wake | sleep | disconnect } -> 200
- * `FleetMachinesActionResult` when every one of them is done or has failed.
+ * `FleetMachinesActionResult` as soon as they are told; `disconnect` is done then, the others go on.
  */
 async function POST_handler(request: Request): Promise<Response> {
   const refused = guardWrite(request);

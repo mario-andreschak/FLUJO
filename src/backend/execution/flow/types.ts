@@ -1203,6 +1203,8 @@ export interface SharedState extends DebuggerStateView {
      * behaves like any flow-backed one.
      */
     flowSnapshot?: Flow;
+    /** When this chat was saved: the names of the apps in its copy of the agent are those of that time. */
+    appNamesAt?: number;
     /** Per-conversation generation overrides (Quick Chat composer controls). */
     modelOverrides?: ConversationModelOverrides;
     /** What a person chose for this chat and the fields above and `requireApproval` cannot say. */

@@ -5,6 +5,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { PromptResponse, RequestPermissionResponse } from '@agentclientprotocol/sdk/unstable';
 import { createLogger } from '@/utils/logger';
 import { CapacityWaitQueue } from '@/utils/capacityWaitQueue';
+import { freeMemoryBytes, measuredFreeMemoryBytes } from '@/utils/freeMemory';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { antigravityEffortVariant, isAntigravityEffort, type AntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { startCodexToolBridge, type BridgeTool, type CodexToolBridge } from './codexToolBridge';
@@ -144,8 +145,7 @@ function usableMemory(): number {
 }
 
 function availableMemory(): number {
-  if (state.memory) return state.memory.available();
-  return typeof process.availableMemory === 'function' ? process.availableMemory() : os.freemem();
+  return state.memory ? state.memory.available() : freeMemoryBytes();
 }
 
 /** Parked sessions of all profiles together: one per 2 GiB the process may use, at least one. */
@@ -172,6 +172,7 @@ async function admitWorker(signal: AbortSignal | undefined, deadlineAt: number):
     }
     throw new MemoryRefusal();
   };
+  if (!state.memory) await measuredFreeMemoryBytes();
   try {
     await state.admission.acquire(tryAdmit, { waitable: refusal => refusal instanceof MemoryRefusal }, { deadline: deadlineAt, signal });
   } catch (error) {

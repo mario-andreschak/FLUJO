@@ -9,7 +9,7 @@ import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { belongsToItsMachine, fingerprintOf, isKeptKind, itemKey, listItems, type KeptItem } from './inStepItems';
-import { changeKept, type ItemRecord, type KeptMachine } from './inStepStore';
+import { changeInStep, changeKept, findKept, receivedFrom, type ItemRecord, type KeptMachine } from './inStepStore';
 import { ENGLISH_KIND } from './machineChanges';
 import { receivePath } from './routes';
 
@@ -94,7 +94,7 @@ export async function send({ kept, salt, link, name, due }: Pass): Promise<Fleet
       ...(kept.workspace === DEFAULT_WORKSPACE ? { mine: now } : {}),
       ...(entry ? {} : { onlyIfMissing: true }),
       ...(entry?.record?.there ? { theirs: entry.record.there } : {}),
-      ...(entry?.record?.replace ? { replace: true } : {}),
+      ...(entry?.record?.replace ? { replace: entry.record.replace } : {}),
     });
   }
   const results: FleetInStepResultItem[] = gathered.failures.filter(failure => wanted.has(itemKey(failure.item)));
@@ -145,12 +145,18 @@ async function writeDown(
   /** An item that was not taken is still as it was before the call. */
   const answered = (current: KeptMachine, key: string): ItemRecord => ({ here: wanted.get(key)?.record?.here, ...current.items[key] });
   const problems = results.filter(result => result.problem && !(result.now && result.ok));
-  await changeKept(kept.workspace, kept.machineId, current => {
+  await changeInStep(file => {
+    const current = findKept(file, kept.workspace, kept.machineId);
+    if (!current) return;
+    const receipts = kept.workspace === DEFAULT_WORKSPACE ? receivedFrom(file, kept.machineId, DEFAULT_WORKSPACE) : {};
     for (const result of results) {
       const key = itemKey(result.item);
       const sent = mine.get(key) ?? wanted.get(key)?.mine;
       if (!sent) continue;
-      if (result.now) current.items[key] = { here: sent, there: result.now };
+      if (result.now) {
+        current.items[key] = { here: sent, there: result.now };
+        if (receipts[key]) receipts[key] = { left: sent };
+      }
       else if (result.leftAlone) current.items[key] = { ...withoutRequest(answered(current, key)), open: { mine: sent, at: now, leftAlone: result.leftAlone } };
       else if (result.ok) current.items[key] = {};
     }

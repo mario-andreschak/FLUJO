@@ -67,9 +67,9 @@ People → Teams**; the admin and the team's owners then add people.
   save yours over theirs.
 - **Change history.** Every change to a flow, model or MCP server in a team
   workspace is recorded with who made it and when, and any older version can be
-  restored. Keys and passwords are never kept in the history; a restore keeps
-  today's keys. Each item keeps its newest 200 changes; older ones go by
-  themselves.
+  restored. The history of a deleted one stays as long as the trash can bring
+  it back. Keys and passwords are never kept in the history; a restore keeps
+  today's keys.
 - **Copy into a team.** "Copy to a team workspace" on a flow, model or MCP
   server copies it without keys, tokens, passwords or private folders. The copy
   lists what the team still has to enter (for example its own API key) and the

@@ -38,6 +38,12 @@ jest.mock('@/backend/services/mcp/isolation', () => ({
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModelsFor: jest.fn(async () => []) } }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: jest.fn(async () => []) } }));
 jest.mock('@/backend/services/workspace/modelAccess', () => ({ isDirectModelCallsEnabled: jest.fn(async () => true) }));
+const mockCopy = jest.fn();
+jest.mock('@/backend/services/fleet/copy', () => ({
+  ...jest.requireActual('@/backend/services/fleet/copy'),
+  copyToMachine: (...args: unknown[]) => mockCopy(...args),
+  copyToMachines: (...args: unknown[]) => mockCopy(...args),
+}));
 const mockFleetPrincipal = jest.fn();
 jest.mock('@/backend/services/fleet/internalAuth', () => ({
   ...jest.requireActual('@/backend/services/fleet/internalAuth'),
@@ -53,9 +59,13 @@ import { NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { POST as flujoServersRoute } from '@/app/api/mcp/flujo/servers/route';
 import { fleetWriteDenied } from '@/app/api/fleet/_access';
+import { POST as actOnSeveral } from '@/app/api/fleet/machines/actions/route';
+import { POST as copyToOne } from '@/app/api/fleet/machines/[machineId]/copy/route';
+import { POST as copyToSeveral } from '@/app/api/fleet/machines/copy/route';
 import { mcpService } from '@/backend/services/mcp';
 import { callTool as dispatchToClient } from '@/backend/services/mcp/tools';
 import { actingAsPerson, FLEET_CALLER_HEADER, linkedMachineAtWork, linkedMachineCaller, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { stopFleetPower } from '@/backend/services/fleet/power';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { FLEET_CALLER_HEADER as SERVER_FLEET_CALLER_HEADER } from '../../mcp-servers/flujo/src/client';
 import { answerToolCall } from '../../mcp-servers/flujo/src/toolCall';
@@ -199,5 +209,27 @@ describe('the Fleet owner routes', () => {
     expect(refused?.status).toBe(403);
     expect(await refused!.json()).toMatchObject({ problem: { code: 'SCOPE_DENIED', message: expect.stringContaining(`The connected machine ${PEER} started this work`) } });
     expect(await fleetWriteDenied(ownerWrite())).toBeNull();
+  });
+
+  const copy = { items: [{ kind: 'model', id: 'm1' }], withSecrets: true, agent: { run: 'r1' } };
+  it.each([
+    ['copy to one machine', copyToOne, copy],
+    ['copy to several machines', copyToSeveral, { ...copy, machineIds: [OTHER] }],
+    ['act on several machines', actOnSeveral, { action: 'sleep', machineIds: [OTHER] }],
+  ])('%s only for the person here, never for work a linked machine started', async (_name, post, body) => {
+    const request = (headers: Record<string, string> = {}) => new Request(`http://${HOST}/api/fleet/machines`, {
+      method: 'POST', headers: { host: HOST, 'content-type': 'application/json', 'x-flujo-owner-action': '1', ...headers }, body: JSON.stringify(body),
+    });
+    const send = (sent: Request) => post(sent, { params: Promise.resolve({ machineId: OTHER }) });
+    mockCopy.mockReset().mockResolvedValue({ results: [] });
+    const refused = await send(request({ [FLEET_CALLER_HEADER]: PEER }));
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('SCOPE_DENIED');
+    expect(mockCopy).not.toHaveBeenCalled();
+    const allowed = await send(request());
+    expect(allowed.status).toBe(200);
+    await allowed.text();
+    stopFleetPower();
+    if (post !== actOnSeveral) expect(mockCopy).toHaveBeenCalledWith(expect.anything(), copy, expect.anything(), ...(post === copyToSeveral ? [expect.anything()] : []));
   });
 });

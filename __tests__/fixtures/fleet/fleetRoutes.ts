@@ -20,6 +20,8 @@ export interface FleetMockCall {
 export interface FleetMockAnswer {
   status: number;
   body: unknown;
+  /** For a route that answers in lines, each as soon as it is known. */
+  lines?: ReadableStream<Uint8Array>;
 }
 
 export interface FleetMockOptions {
@@ -296,7 +298,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       const done = new Set(results.filter(({ problem }) => !problem).map(({ machineId }) => machineId));
       const changed = (entry: FleetMachineView): FleetMachineView[] => {
         if (!done.has(entry.machineId)) return [entry];
-        return record.action === 'disconnect' ? [] : [{ ...entry, state: record.action === 'sleep' ? 'sleeping' : 'online' }];
+        return record.action === 'disconnect' ? [] : [{ ...entry, told: { action: record.action as 'update' | 'wake' | 'sleep' } }];
       };
       overview = { ...overview, machines: overview.machines.flatMap(changed) };
       return { status: 200, body: { results } };

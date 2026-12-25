@@ -81,6 +81,12 @@ export async function forgetPermissionsOf(chat: string): Promise<void> {
   if ((await read()).permissions.some(isOfChat)) await change((now) => ({ ...now, permissions: now.permissions.filter((given) => !isOfChat(given)) }));
 }
 
+/** What was allowed for an app counts for that app when it is called something else, and not for the next one by the old name. */
+export async function renameAppInPermissions(from: string, to: string): Promise<void> {
+  if (!(await read()).permissions.some(({ app }) => app === from)) return;
+  await change((now) => ({ ...now, permissions: now.permissions.map((given) => given.app === from ? { ...given, app: to } : given) }));
+}
+
 /** How often this computer asks at least, whatever a chat says. */
 export const asksAtLeast = async (): Promise<ApprovalLevel> => (await read()).atLeast;
 

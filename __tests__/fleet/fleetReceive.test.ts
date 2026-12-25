@@ -59,7 +59,6 @@ jest.mock('@/backend/services/fleet/links', () => ({ getLink: jest.fn(async () =
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: jest.fn(), fleetFetch: jest.fn() }));
 
 import type { FleetScope, FleetTransferItem } from '@/shared/types/fleet';
-import { MASKED_API_KEY } from '@/shared/types/constants';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { receiveCopiedLogin } from '@/backend/services/fleet/loginRoaming';
@@ -126,13 +125,16 @@ describe('receiveItems', () => {
   it('keeps the key already stored here when a copy without secrets updates a model', async () => {
     store.models = [{ id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'encrypted:mine' }];
     await receiveItems(principal('manage'), { items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku-2', displayName: 'Haiku', ApiKey: '' })] });
-    expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: MASKED_API_KEY }), { withDeletedMembers: true });
+    expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: 'encrypted:mine' }), { withDeletedMembers: true });
   });
 
-  it('says that the key stored here is needed again when the copy has another address', async () => {
+  it('says that the key stored here is needed again when the person replaces the model by one with another address', async () => {
     store.models = [{ id: 'gpt', name: 'gpt', displayName: 'GPT', ApiKey: 'encrypted:mine' }];
     jest.mocked(modelService.updateModel).mockResolvedValueOnce({ success: true, keyNeeded: 'api.openai.com' });
-    const result = await receiveItems(principal('manage'), { items: [transfer('model', 'gpt', { id: 'gpt', name: 'gpt', displayName: 'GPT', baseUrl: 'https://other.example/v1', ApiKey: '' })] });
+    const sent = transfer('model', 'gpt', { id: 'gpt', name: 'gpt', displayName: 'GPT', baseUrl: 'https://other.example/v1', ApiKey: '' });
+    expect((await receiveItems(principal('manage'), { items: [sent] })).results[0]).toMatchObject({ ok: false, problem: { code: 'KEY_STAYS' } });
+    expect(modelService.updateModel).not.toHaveBeenCalled();
+    const result = await receiveItems(principal('manage'), { items: [{ ...sent, replace: true }] });
     expect(result.results[0]).toMatchObject({ ok: true, notice: 'The saved key belongs to api.openai.com. Enter the key to use here.' });
   });
 
@@ -171,7 +173,7 @@ describe('receiveItems', () => {
       items: [transfer('mcp-server', 'gh', { name: 'gh', transport: 'stdio', command: 'npx', env: { TOKEN: { value: '', metadata: { isSecret: true } }, MODE: 'fast' } })],
     });
     expect(mcpService.updateServerConfig).toHaveBeenCalledWith('gh', expect.objectContaining({
-      env: { TOKEN: { value: MASKED_API_KEY, metadata: { isSecret: true } }, MODE: 'fast' },
+      env: { TOKEN: { value: 'encrypted:x', metadata: { isSecret: true } }, MODE: 'fast' },
     }));
   });
 
