@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { attemptFailures, attemptJobs, GitHubLoginError, onlyLackedMachine, readGitHub, reasonOf, rerunFailedJobs } from '../github-run-watch.mjs';
+import { attemptFailures, attemptJobs, failedTests, GitHubLoginError, onlyLackedMachine, readGitHub, reasonOf, rerunFailedJobs } from '../github-run-watch.mjs';
 import { isMainFullCheck, WORKFLOW } from './catch-up.mjs';
 
 export const LABEL = 'nightly-full-check';
@@ -25,6 +25,10 @@ export const TITLE = 'Nightly full check fails on main';
 export const GATE_JOB = 'verification';
 /** The job in verify-full.yml that fails while an open security alert is neither fixed nor has a written reason. */
 export const ALERTS_JOB = 'Open security alerts (npm run check:security-response)';
+/** What the names of the jobs in verify-full.yml start with that run the tests about programs and files on Windows. */
+export const WINDOWS_JOB = 'Tests about programs and files on Windows';
+/** Jobs the night reports but the gate does not ask: red, they say nothing about whether main can be released. */
+export const besideTheGate = (name) => name === ALERTS_JOB || name.startsWith(WINDOWS_JOB);
 /** How long the report waits for the run it was handed to finish: its last job hands it over a few seconds before the end. */
 export const FINISH_WAIT_MS = 20 * 60_000;
 /**
@@ -36,16 +40,17 @@ export const NO_MACHINE_ATTEMPTS = 5;
 const FAILED = ['failure', 'timed_out', 'startup_failure'];
 const bullets = (names) => names.map((name) => `- ${name}`).join('\n');
 
-function failedBody({ failed, noMachine, unread, runUrl, commit }) {
+function failedBody({ failed, tests, noMachine, unread, runUrl, commit }) {
   const alerts = failed.includes(ALERTS_JOB);
-  const jobs = unread ? `- (GitHub did not say which: ${unread})` : failed.length ? bullets(failed) : '- (the run failed before any job finished)';
+  const holdsRelease = failed.filter((name) => !besideTheGate(name));
+  const jobs = unread ? `- (GitHub did not say which: ${unread})` : failed.length ? failed.map((name) => [`- ${name}`, ...(tests[name] ?? []).map((test) => `  - ${test}`)].join('\n')).join('\n') : '- (the run failed before any job finished)';
   return [
     `The nightly full check (\`verify-full.yml\`) failed on main at ${commit}.`, '',
     'Failed jobs:', jobs, '',
     ...(noMachine.length ? ['GitHub also had no machine free for these jobs, so they never started and no FLUJO code ran in them:', bullets(noMachine), ''] : []),
     `Run, logs and evidence: ${runUrl}`,
     ...(alerts ? ['', `The log of the security alerts job says which alerts need a fix or a written reason. What to do: ${runUrl.split('/actions/')[0]}/blob/main/docs/security/vulnerability-response.md`] : []),
-    ...(alerts && failed.length === 1 ? [] : ['', `Fix ${alerts ? 'the other failed jobs' : 'it'} before the next release: the release runs the same check on its tag.`]),
+    ...(failed.length > 0 && holdsRelease.length === 0 ? [] : ['', `Fix ${holdsRelease.length < failed.length ? 'the other failed jobs' : 'it'} before the next release: the release runs the same check on its tag.`]),
   ].join('\n');
 }
 
@@ -67,12 +72,12 @@ function noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) {
  * What to do with the one tracking issue. A cancelled run (a newer run on main replaced it) changes nothing. A passing run
  * closes the issue only when its verification job passed, so a run whose checks were skipped never counts as passed. A
  * run whose only trouble is that GitHub found no machine for some jobs runs those again, until it has used its attempts
- * or a rerun did not work; then the issue says that no FLUJO code failed. Open security alerts do not hold that rerun back:
- * they stay open until somebody handles them, and the last attempt reports them.
+ * or a rerun did not work; then the issue says that no FLUJO code failed. What the gate does not ask (open security
+ * alerts, a red Windows test) does not hold that rerun back; the last attempt reports it.
  * @param {{ conclusion: string, attempt?: number, verified?: boolean, failed: string[], noMachine?: string[], unread?: string,
- *   rerunFailed?: string, runUrl: string, sha: string, open?: { number: number } }} input
+ *   tests?: Record<string, string[]>, rerunFailed?: string, runUrl: string, sha: string, open?: { number: number } }} input
  */
-export function planReport({ conclusion, attempt = 1, verified = false, failed, noMachine = [], unread, rerunFailed, runUrl, sha, open }) {
+export function planReport({ conclusion, attempt = 1, verified = false, failed, tests = {}, noMachine = [], unread, rerunFailed, runUrl, sha, open }) {
   const commit = sha.slice(0, 8);
   if (conclusion === 'success') {
     if (!verified) return { type: 'none', why: `its ${GATE_JOB} job did not pass, so it is no proof that the full check passed` };
@@ -80,9 +85,9 @@ export function planReport({ conclusion, attempt = 1, verified = false, failed, 
   }
   if (!FAILED.includes(conclusion)) return { type: 'none' };
   const onlyNoMachine = !unread && onlyLackedMachine({ failed, noMachine });
-  const rerunHelps = !unread && onlyLackedMachine({ failed: failed.filter((name) => name !== ALERTS_JOB), noMachine });
+  const rerunHelps = !unread && onlyLackedMachine({ failed: failed.filter((name) => !besideTheGate(name)), noMachine });
   if (rerunHelps && !rerunFailed && attempt < NO_MACHINE_ATTEMPTS) return { type: 'rerun', attempt };
-  const body = onlyNoMachine ? noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) : failedBody({ failed, noMachine, unread, runUrl, commit });
+  const body = onlyNoMachine ? noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) : failedBody({ failed, tests, noMachine, unread, runUrl, commit });
   return open ? { type: 'comment', number: open.number, body } : { type: 'create', title: TITLE, body };
 }
 
@@ -125,7 +130,11 @@ export async function main({ env = process.env, run = runCommand, wait, now, log
     }
   } else if (FAILED.includes(conclusion)) {
     try {
-      found = await attemptFailures({ run, repository: repo, runId, attempt, workflow: WORKFLOW, wait });
+      const jobs = await attemptJobs({ run, repository: repo, runId, attempt, wait });
+      found = await attemptFailures({ run, repository: repo, runId, attempt, workflow: WORKFLOW, jobs, wait });
+      const tests = {};
+      for (const job of jobs.filter(({ name }) => name.startsWith(WINDOWS_JOB) && found.failed.includes(name))) tests[job.name] = await failedTests({ run, repository: repo, job, wait });
+      found = { ...found, tests };
     } catch (error) {
       if (error instanceof GitHubLoginError) throw error;
       found = { failed: [], noMachine: [], unread: reasonOf(error) };

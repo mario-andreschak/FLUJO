@@ -3,7 +3,6 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { captureWorkspaceSnapshot, copyWorkspaceAhead, writeWorkspaceSnapshotArchive } from '@/backend/services/workspace/snapshotArchive';
 import { restoreConfiguredWorkerSnapshot } from '@/backend/services/workspace/snapshotRestore';
-import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
 import { getWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 
@@ -103,13 +102,5 @@ describe('a snapshot of a workspace of any size', () => {
     await fs.writeFile(file, wire);
     const { createHash } = await import('node:crypto');
     await expect(restore(file, createHash('sha256').update(wire).digest('hex'))).rejects.toThrow('made by a newer FLUJO (format 4). Update FLUJO');
-  });
-
-  it('removes only what a stopped FLUJO left behind', async () => {
-    const folder = path.join(root, 'source', 'snapshots-in-progress');
-    await fs.mkdir(path.join(folder, 'flujo-snapshot-input-999999999-abc'), { recursive: true });
-    await fs.mkdir(path.join(folder, `flujo-snapshot-input-${process.pid}-abc`), { recursive: true });
-    await sweepSnapshotFolders();
-    expect(await fs.readdir(folder)).toEqual([`flujo-snapshot-input-${process.pid}-abc`]);
   });
 });

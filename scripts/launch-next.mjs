@@ -29,9 +29,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { loadBootstrapEnvironment } from './bootstrap-directory.mjs';
+import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs';
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
+import { HAS_LAUNCHER, stopServerWithLauncher } from '../bin/server-stop.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
@@ -147,33 +149,16 @@ function endAs({ code, signal }, parent = process) {
  * Forward native launcher shutdown and remove only this launch's registration.
  * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
  */
-export function forwardNextShutdown(child, instance, registered, { parent = process, graceMs = 10_000, startAgain } = {}) {
-  let requestedSignal;
-  let forceKillTimer;
-  const forwardShutdown = (signal) => {
-    requestedSignal ??= signal;
-    instance.cleanup();
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    // Windows ends a process at once when it is sent a signal, so its server is asked with a message.
-    if (parent.platform === 'win32' && child.connected) child.send({ type: 'flujo:stop' }, () => {});
-    else child.kill(signal);
-    forceKillTimer ??= setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    }, graceMs);
-    forceKillTimer.unref();
-  };
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) parent.on(signal, () => forwardShutdown(signal));
-  if (isKept()) {
-    parent.on('message', (message) => { if (message?.type === 'flujo:stop') forwardShutdown('SIGTERM'); });
-    parent.once('disconnect', () => forwardShutdown('SIGTERM'));
-  }
+export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), parent = process, graceMs, startAgain } = {}) {
+  const stopping = stopServerWithLauncher(child, { startedAt, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
     await registered;
     instance.cleanup();
-    if (forceKillTimer) clearTimeout(forceKillTimer);
-    if (startAgain && code === START_AGAIN && !requestedSignal) endAs(await startAgain(), parent);
-    else endAs({ code, signal: requestedSignal ?? signal }, parent);
+    await stopping.ended();
+    const askedBy = stopping.askedBy();
+    if (startAgain && code === START_AGAIN && !askedBy) endAs(await startAgain(), parent);
+    else endAs({ code, signal: askedBy ?? signal }, parent);
   });
 }
 
@@ -194,11 +179,19 @@ function keeperOf(args, givenEnvironment) {
   };
 }
 
+/** Without a folder of its own FLUJO keeps the data beside the program, which can be reached through a link too. */
+function followLinksToData() {
+  const wanted = process.env.FLUJO_DATA_DIR?.trim() || process.cwd();
+  const real = prepareRealFolder(wanted);
+  if (real !== process.cwd()) process.env.FLUJO_DATA_DIR = real;
+}
+
 /** Spawn `next <passthroughArgs>` with the TLS-configured env and forward its exit. */
 async function launchNext(passthroughArgs) {
   const runtimeEnvDirectory = process.env.FLUJO_CONTAINER ? '/app/data' : process.cwd();
   const givenEnvironment = { ...process.env };
   loadLaunchEnvironment(runtimeEnvDirectory, passthroughArgs[0] === 'dev');
+  followLinksToData();
   const keeper = isKept() ? undefined : keeperOf(passthroughArgs, givenEnvironment);
   if (await keeper?.isAnotherChosen()) {
     endAs(await keeper.keep());
@@ -241,14 +234,16 @@ async function launchNext(passthroughArgs) {
     process.exit(1);
   }
 
+  const startedAt = Date.now();
+  const isServer = passthroughArgs[0] === 'start';
   const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
-    stdio: keeper || isKept() ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
-    env: instance.env,
+    stdio: ['inherit', 'inherit', 'inherit', ...(isServer ? ['ipc'] : [])],
+    env: { ...instance.env, ...(isServer && HAS_LAUNCHER) },
   });
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
-  forwardNextShutdown(child, instance, registered, { startAgain: keeper?.keep });
+  forwardNextShutdown(child, instance, registered, { startedAt, startAgain: keeper?.keep });
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);
@@ -264,7 +259,8 @@ const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
 if (isMain) {
   launchNext(process.argv.slice(2)).catch((error) => {
     const stage = privateStorageFailureStage(error);
-    console.error(`[FLUJO] Could not prepare a private local instance.${stage ? ` Storage stage: ${stage}.` : ''}`);
+    if (error instanceof LinkToNowhereError) console.error(`[FLUJO] ${error.message}`);
+    else console.error(`[FLUJO] Could not prepare a private local instance.${stage ? ` Storage stage: ${stage}.` : ''}`);
     process.exitCode = 1;
   });
 }

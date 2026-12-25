@@ -5,6 +5,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import packageJson from '../../package.json';
+import { processAlive } from '@/utils/process/processAlive';
+import { tryWaitingSavesNow, saveUntilStored } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
 import { readChoice, writeChoice } from '../../bin/versions.mjs';
 
@@ -21,7 +23,7 @@ const originalFetch = global.fetch;
 let root: string;
 
 let flujo: typeof import('@/backend/services/newVersions');
-const setRegistry = (answer: { newest?: string; fails?: string; hangs?: boolean }) =>
+const setRegistry = (answer: { newest?: string; fails?: string; hangs?: boolean; hangsAtBrowser?: boolean }) =>
   fs.writeFile(path.join(root, 'registry.json'), JSON.stringify({ newest: NEWEST, ...answer }));
 const askedNpm = async () => (await fs.readFile(path.join(root, 'npm.log'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
   .map(line => JSON.parse(line) as { args: string[]; env: Record<string, string> });
@@ -245,6 +247,73 @@ describe('renewing', () => {
     await setRegistry({});
     await flujo.lookForNewest();
     expect(mockStartAgain).not.toHaveBeenCalled();
+  });
+
+  it('stops while the new version fetches its browser, the last thing it needs', async () => {
+    await startAnew();
+    await setRegistry({ hangsAtBrowser: true });
+    await flujo.renew();
+    const readPrograms = async () => JSON.parse(await fs.readFile(path.join(root, 'browser.json'), 'utf8').catch(() => '') || '[]') as number[];
+    await waitUntil(async () => (await readPrograms()).length === 2);
+    const programs = await readPrograms();
+    expect(programs.map(processAlive)).toEqual([true, true]);
+    await flujo.stopFetching();
+    await untilSettled();
+    await waitUntil(() => !programs.some(processAlive), { waitingFor: 'the programs that fetch the browser to end' });
+    expect(await versions()).toEqual([]);
+    expect(await readChoice(root)).toBeUndefined();
+    expect(mockStartAgain).not.toHaveBeenCalled();
+    expect(await flujo.versionNews()).toMatchObject({ newest: { version: NEWEST }, canRenew: true, problem: undefined });
+  });
+
+  describe('while the disk is full', () => {
+    let isFull: boolean;
+    let saved: Promise<unknown>;
+    const step = async () => (await flujo.versionNews()).renewal;
+
+    beforeEach(async () => {
+      await startAnew();
+      isFull = true;
+      saved = saveUntilStored(() => { if (isFull) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); }, { kind: 'chat', id: 'a' });
+    });
+    const makeRoom = async () => {
+      isFull = false;
+      await tryWaitingSavesNow();
+      await saved;
+    };
+    afterEach(makeRoom);
+
+    it('starts the new version only once everything is saved, and says why it waits', async () => {
+      await flujo.renew();
+      await waitUntil(async () => (await step())?.step === 'saving');
+      expect(await step()).toEqual({ version: NEWEST, isBack: false, step: 'saving', problem: 'full' });
+      expect(await readChoice(root)).toBeUndefined();
+      expect(mockStartAgain).not.toHaveBeenCalled();
+      await makeRoom();
+      await waitUntil(() => mockStartAgain.mock.calls.length === 1);
+      expect((await readChoice(root))?.use.version).toBe(NEWEST);
+    });
+
+    it('goes on with the running version when the person does not want to wait', async () => {
+      await flujo.renew();
+      await waitUntil(async () => (await step())?.step === 'saving');
+      await flujo.stopFetching();
+      await waitUntil(async () => !await step());
+      expect((await flujo.versionNews()).problem).toBeUndefined();
+      expect(await versions()).toEqual([]);
+      await makeRoom();
+      expect(mockStartAgain).not.toHaveBeenCalled();
+    });
+
+    it('answers at once when it goes back a version, and waits the same way', async () => {
+      const older = { version: '1.0.0', place: path.join('1.0.0-aaaaaa', 'node_modules', 'flujo-ai') };
+      await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: older });
+      await flujo.goBack(() => { throw new Error('This page has its answer already.'); });
+      expect(await step()).toMatchObject({ version: '1.0.0', isBack: true, step: 'saving' });
+      await makeRoom();
+      await waitUntil(() => mockStartAgain.mock.calls.length === 1);
+      expect((await readChoice(root))?.use.version).toBe('1.0.0');
+    });
   });
 
   it('tells the open pages about each step', async () => {

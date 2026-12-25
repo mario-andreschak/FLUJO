@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { STOP_GRACE_MS } from '../bin/server-stop.mjs';
 import { RESULT_PREFIX, VOICE_LIMITS } from './container-smoke/inside.mjs';
 import { checkContainerBase, fleetCardAnswers, fleetSealEnv, parseOptions, plainFleetProblem, readPhaseResult, summarize } from './smoke-container-image.mjs';
 import { containerBaseRecord } from './verify-ci-node.mjs';
@@ -11,6 +13,11 @@ test('options need an image and an absolute report path', () => {
   assert.throws(() => parseOptions(['--image', 'img', '--report', 'relative.json']), /absolute path/);
   assert.throws(() => parseOptions(['--image', 'img; rm -rf /']), /--image needs/);
   assert.throws(() => parseOptions(['--image', 'img', '--unknown']), /Unknown option/);
+});
+
+test('Docker Compose waits longer than the launcher before it ends FLUJO by force', async () => {
+  const compose = await readFile(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+  assert.ok(Number(/stop_grace_period: (\d+)s/.exec(compose)?.[1]) * 1000 > STOP_GRACE_MS);
 });
 
 test('the last result line of a phase is read; other output is ignored', () => {

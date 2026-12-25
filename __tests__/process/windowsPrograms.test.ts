@@ -13,21 +13,21 @@ const fileTime = (milliseconds: number) => String(BigInt(milliseconds + 11_644_4
 
 beforeEach(() => {
   ended = []; listings = 0; failures = 0;
-  jest.mocked(execFile).mockImplementation(((file: string, args: string[], _options: unknown, done: (error: unknown, result?: unknown) => void) => {
+  jest.mocked(execFile).mockImplementation(((file: string, args: string[], _options: unknown, done: (error: unknown, stdout?: string) => void) => {
     if (file === 'taskkill') {
       const pid = Number(args[args.indexOf('/PID') + 1]);
       ended.push(pid);
       const program = programs.find(entry => entry.pid === pid);
       if (program && !program.survives) programs = programs.filter(entry => entry !== program);
       else if (program) program.survives!--;
-      done(null, { stdout: '', stderr: '' });
+      done(null, '');
       return;
     }
     listings++;
     if (failures) { failures--; done(new Error('The query service is starting')); return; }
     const parent = Number(/ParentProcessId=(\d+)/.exec(args.at(-1)!)![1]);
-    done(null, { stdout: programs.filter(entry => entry.parent === parent)
-      .map(entry => `${entry.pid} ${entry.parent} ${fileTime(entry.startedAt)} 0 ${entry.name ?? 'git.exe'}\r\n`).join(''), stderr: '' });
+    done(null, programs.filter(entry => entry.parent === parent)
+      .map(entry => `${entry.pid} ${entry.parent} ${fileTime(entry.startedAt)} 0 0 ${entry.name ?? 'git.exe'}\r\n`).join(''));
   }) as never);
 });
 

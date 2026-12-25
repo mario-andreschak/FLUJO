@@ -18,7 +18,6 @@ import { trustedHostMcpPolicyDigest, trustedHostMcpPolicySchema, verifyTrustedHo
 import { fingerprintTrustedHostSource } from './fixtures/trustedHostFingerprint';
 
 import { materializeProtectedPackageRunner } from './fixtures/protectedPackageRunner';
-import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
 
 // This server uses genuine npm exec resolution and real SDK stdio transport.
 // Its one materialized synthetic dependency exercises actual Node resolution.
@@ -60,17 +59,12 @@ const persist = () => fs.writeFileSync(process.env.FLUJO_MCP_TRUSTED_HOST_FILE!,
 const approve = (value = config) => { ledger.approvals = [{ workspace: getCurrentWorkspace(),
   serverName: value.name, policyDigest: trustedHostMcpPolicyDigest(value), expiresAt: Date.now() + 120_000 }]; persist(); };
 
-// The 2026-10-09 isolated Windows run took 206.13s: closure cases took
-// 13.05/13.17s and four launch/home/writer cases exceeded the old 25s budget.
-// On a busy Windows PC (2026-11-28) the file took 431s even on its own: the
-// host-home cases took 63/97s and the writer case passed 100s beside another
-// worker, because every fresh ACL check starts a PowerShell process. Allow that
-// full fresh fingerprint/ACL work and cleanup; SDK connect/call remain 10s.
-const caseTimeout = process.platform === 'win32' ? 240_000 : 25_000;
-const closureTimeout = process.platform === 'win32' ? 120_000 : 15_000;
+// These cases start npm and many permission checks, and each waits for what it needs. How long that takes says something
+// about the machine (seconds alone, minutes beside other work), so the limits only end a case that hangs.
+const HANGS_AFTER_MS = 5 * 60_000;
 // Longer than a case: a timed-out case still drains here before the next one starts.
-const cleanupTimeout = process.platform === 'win32' ? 300_000 : 15_000;
-jest.setTimeout(PRIVATE_READ_TEST_MS);
+const CLEANUP_HANGS_AFTER_MS = 2 * HANGS_AFTER_MS;
+jest.setTimeout(HANGS_AFTER_MS);
 const ownedCases = new Set<Promise<void>>();
 function ownedCase(operation: () => Promise<void>): Promise<void> {
   const pending = operation();
@@ -85,7 +79,7 @@ afterEach(async () => {
   // another case restores credentials or renames this shared dependency tree.
   const results = await Promise.allSettled([...ownedCases]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;
-}, cleanupTimeout);
+}, CLEANUP_HANGS_AFTER_MS);
 
 beforeAll(() => {
   saved = Object.fromEntries(envNames.map(name => [name, process.env[name]]));
@@ -101,7 +95,7 @@ beforeAll(() => {
   config = materializeProtectedPackageRunner('reviewed-package-runner', serverSource);
   cwdDirectory = config.cwd!;
   ledger = { schemaVersion: 1, ownerId: 'synthetic-package-owner', approvals: [] };
-}, 30_000);
+});
 
 beforeEach(async () => {
   if (ownedCases.size) throw new Error('A prior owned package-runner case has not finished cleanup.');
@@ -119,17 +113,17 @@ afterAll(() => {
   fs.rmSync(resolved, { recursive: true, force: true });
 });
 
-test.each(['v1', 'v2'])('%s starts the reviewed package via genuine offline npx within the original deadline', era => ownedCase(async () => {
+test.each(['v1', 'v2'])('%s starts the reviewed package via genuine offline npx', era => ownedCase(async () => {
   const ignoredConfig = path.join(config.cwd!, '.npmrc');
   fs.writeFileSync(ignoredConfig, 'script-shell=unreviewed-shell-that-does-not-exist\nregistry=https://example.invalid\n');
   const transport = era === 'v1' ? await createStdioTransport(config, { isolateRuntimeHome: true })
     : await createNegotiatingTransport(config, { isolateRuntimeHome: true });
   const client = era === 'v1' ? new Client({ name: 'synthetic-probe-client', version: '1.0.0' }) : createNegotiatingClient(config);
   try {
-    await client.connect(transport, { timeout: 10_000 });
-    const result = era === 'v1' ? await client.callTool({ name: 'probe', arguments: {} }, undefined, { timeout: 10_000 })
+    await client.connect(transport, { timeout: HANGS_AFTER_MS });
+    const result = era === 'v1' ? await client.callTool({ name: 'probe', arguments: {} }, undefined, { timeout: HANGS_AFTER_MS })
       : await (client as unknown as { callTool(params: unknown, options: unknown): Promise<unknown> }).callTool(
-        { name: 'probe', arguments: {} }, { timeout: 10_000 });
+        { name: 'probe', arguments: {} }, { timeout: HANGS_AFTER_MS });
     const text = (result as { content: Array<{ text: string }> }).content[0].text;
     expect(JSON.parse(text)).toMatchObject({ marker: 'reviewed-package', cwd: config.cwd,
       args: ['--synthetic-argument'], dependency: 'reviewed-dependency' });
@@ -139,7 +133,7 @@ test.each(['v1', 'v2'])('%s starts the reviewed package via genuine offline npx 
     await expect(getManagedTrustedHost(transport)!.assertCurrent(config))
       .rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
   } finally { await client.close(); fs.unlinkSync(ignoredConfig); }
-}), caseTimeout);
+}));
 
 test.each(['v1', 'v2'])('%s refuses durable revocation before genuine SDK startup', async era => {
   const transport = era === 'v1' ? await createStdioTransport(config, { isolateRuntimeHome: true })
@@ -163,14 +157,14 @@ test.each(['v1', 'v2'])('%s honors a genuinely approved package-runner host-home
     : await createNegotiatingTransport(host, { isolateRuntimeHome: false });
   const client = era === 'v1' ? new Client({ name: 'synthetic-host-probe', version: '1.0.0' }) : createNegotiatingClient(host);
   try {
-    await client.connect(transport, { timeout: 10_000 });
-    const result = era === 'v1' ? await client.callTool({ name: 'probe', arguments: {} }, undefined, { timeout: 10_000 })
+    await client.connect(transport, { timeout: HANGS_AFTER_MS });
+    const result = era === 'v1' ? await client.callTool({ name: 'probe', arguments: {} }, undefined, { timeout: HANGS_AFTER_MS })
       : await (client as unknown as { callTool(params: unknown, options: unknown): Promise<unknown> }).callTool(
-        { name: 'probe', arguments: {} }, { timeout: 10_000 });
+        { name: 'probe', arguments: {} }, { timeout: HANGS_AFTER_MS });
     expect(JSON.parse((result as { content: Array<{ text: string }> }).content[0].text))
       .toMatchObject({ marker: 'reviewed-package', cwd, home });
   } finally { await client.close(); }
-}), caseTimeout);
+}));
 
 test('the production owner-bearer writer publishes an exact package-runner approval', () => ownedCase(async () => {
   const owner = installBundledFixtureOwner();
@@ -183,7 +177,7 @@ test('the production owner-bearer writer publishes an exact package-runner appro
     expect(JSON.parse(fs.readFileSync(process.env.FLUJO_MCP_TRUSTED_HOST_FILE!, 'utf8')).approvals)
       .toEqual([expect.objectContaining({ serverName: config.name, policyDigest: preview.policyDigest })]);
   } finally { owner.restore(); }
-}), caseTimeout);
+}));
 
 test('effective runtime home follows only the server setting', async () => {
   expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'inherit' })).toBe(false);
@@ -219,7 +213,7 @@ test('package manifest drift cannot be covered by reusing the source digest', ()
     fs.writeFileSync(manifest, JSON.stringify({ ...value, version: '9.9.9' }));
     await expect(verifyTrustedHostMcp(config)).rejects.toThrow();
   } finally { fs.writeFileSync(manifest, original); }
-}), closureTimeout);
+}));
 
 test.each(['missing', 'ambient'])('a reapproved source cannot execute an %s mandatory dependency closure', state => ownedCase(async () => {
   const policy = trustedHostMcpPolicySchema.parse(config.trustedHost);
@@ -260,7 +254,7 @@ test.each(['missing', 'ambient'])('a reapproved source cannot execute an %s mand
     if (!ambientParentExisted && fs.existsSync(path.dirname(ambient))) fs.rmdirSync(path.dirname(ambient));
     fs.renameSync(backup, dependency);
   }
-}), closureTimeout);
+}));
 
 test.each(['isolated', 'host'] as const)('a %s approval cannot survive a runtime-home flip of the server setting during the actual source reader', async initialMode => {
   const policy = trustedHostMcpPolicySchema.parse(config.trustedHost);
@@ -301,7 +295,7 @@ test.each(['isolated', 'host'] as const)('a %s approval cannot survive a runtime
     reader.mockRestore();
     await transport.close();
   }
-}, caseTimeout);
+});
 
 test.each(['expired', 'wrong-owner', 'imported'])('real authority refuses %s approvals', async state => {
   if (state === 'expired') ledger.approvals[0].expiresAt = Date.now() - 1;

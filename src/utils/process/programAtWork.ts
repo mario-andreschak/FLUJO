@@ -1,6 +1,6 @@
-import { ProcessTree } from '../../../bin/process-tree.mjs';
+import { endWindowsTree, ProcessTree, windowsPrograms } from '../../../bin/process-tree.mjs';
 import { endProcessGroup } from './killProcessTree';
-import { endWindowsTree, leftOf, windowsPrograms, type RunningProgram } from './windowsPrograms';
+import { leftOf } from './windowsPrograms';
 
 /** A program FLUJO started. The computer may give its number to another one later; that one started at another time. */
 export interface StartedProgram {
@@ -8,20 +8,13 @@ export interface StartedProgram {
   started: string;
 }
 
-function withDescendants(root: number, running: readonly RunningProgram[]): RunningProgram[] {
-  const tree = running.filter(({ pid }) => pid === root);
-  for (const { pid } of tree) tree.push(...running.filter(program => program.parent === pid && !tree.includes(program)));
-  return tree;
-}
-
 /**
  * Looks at a program and everything it started. `used` is another one each time as long as any of them works.
- * On Mac and Linux what was seen once stays part of it.
  */
 export function programAtWork(root: number): () => Promise<{ program?: StartedProgram; used: string }> {
   const tree = new ProcessTree(root);
   return async () => {
-    const programs = process.platform === 'win32' ? withDescendants(root, await windowsPrograms()) : await tree.look();
+    const programs = await tree.look();
     const started = programs.find(({ pid }) => pid === root)?.started;
     return {
       program: started === undefined ? undefined : { pid: root, started: String(started) },

@@ -13,7 +13,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { getWorkspaceDataDir } from '@/utils/workspace';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { removeWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/mcp/mcpb/files');
@@ -36,7 +36,7 @@ export function isMcpbServerDir(target: string): boolean {
 }
 
 export async function removeTree(target: string): Promise<void> {
-  await retryTransientFileOperation(() => fs.rm(target, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 }), { label: 'mcp-bundle-remove' });
+  await removeWithRetry(target);
 }
 
 export async function moveDir(from: string, to: string): Promise<void> {

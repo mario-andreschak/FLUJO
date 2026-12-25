@@ -39,6 +39,7 @@ function useNewsWords({ news, isAway }: { news: VersionNews; isAway: boolean }):
   const { currentVersion: current, newest, problem, renewal } = news;
   if (renewal) {
     if (isAway || renewal.step === 'restarting') return t('newVersion.restarting', { version: renewal.version });
+    if (renewal.step === 'saving') return `${t('newVersion.saving', { version: renewal.version })} ${t(`storage.notSaved.${renewal.problem}`)}`;
     return [t('newVersion.fetching', { version: renewal.version }), whatHappensToWork(news, { t, tp })].filter(Boolean).join(' ');
   }
   if (problem) return t(`newVersion.problem.${problem.reason}`, { version: problem.version, current });
@@ -77,7 +78,7 @@ export function NewVersionLine({ news, isAway, act, doing, notDone, isNotice = f
             {t(problem ? 'newVersion.renewAgain' : 'newVersion.renew')}
           </QuietButton>
         )}
-        {renewal?.step === 'fetching' && !isAway && (
+        {renewal && renewal.step !== 'restarting' && !isAway && (
           <QuietButton disabled={!mayAct} loading={doing === 'stop'} onClick={() => void act('stop')}>{t('newVersion.stop')}</QuietButton>
         )}
         {(isNotice || problem) && !renewal && <QuietButton disabled={!mayAct} onClick={() => void act('later')}>{t('newVersion.later')}</QuietButton>}
