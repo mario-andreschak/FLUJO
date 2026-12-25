@@ -7,15 +7,18 @@
  */
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: jest.fn() } }));
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: jest.fn() } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn() } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn(), listServerTools: jest.fn() } }));
 
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { letAppsRest } from '@/backend/services/mcp/restingApps';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import { validateFlowForRun } from '@/backend/execution/flow/validateFlowForRun';
 
 const getFlow = flowService.getFlow as jest.Mock;
 const loadModels = modelService.loadModels as jest.Mock;
+const listServerTools = mcpService.listServerTools as jest.Mock;
 const loadServerConfigs = mcpService.loadServerConfigs as jest.Mock;
 
 const flowFixture = (boundModel = 'm1') => ({
@@ -88,15 +91,33 @@ describe('validateFlowForRun', () => {
     expect(result.isRunnable).toBe(true);
   });
 
+  const flowWithApp = () => ({
+    ...flowFixture('m1'),
+    nodes: [
+      ...flowFixture('m1').nodes,
+      { id: 'mcp1', type: 'mcp', data: { label: 'MCP', type: 'mcp', properties: { boundServer: 'srv' } } },
+    ],
+    edges: [...flowFixture('m1').edges, { id: 'p-mcp1', source: 'p', target: 'mcp1', data: { edgeType: 'mcp' } }],
+  });
+
+  it('does not ask an app that is being updated: the step that needs it waits, where the chat can say so and be stopped', async () => {
+    getFlow.mockResolvedValue(flowWithApp());
+    loadModels.mockResolvedValue([{ id: 'm1', name: 'gpt' }]);
+    loadServerConfigs.mockResolvedValue([{ name: 'srv', transport: 'stdio', command: 'node', args: [], rootPath: 'mcp-servers/srv' }]);
+    listServerTools.mockResolvedValue({ tools: [] });
+    const letGo = letAppsRest(getWorkspaceDataDir());
+    try {
+      expect((await validateFlowForRun('f1')).isRunnable).toBe(true);
+      expect(listServerTools).not.toHaveBeenCalled();
+    } finally {
+      letGo();
+    }
+    await validateFlowForRun('f1');
+    expect(listServerTools).toHaveBeenCalledWith('srv');
+  });
+
   it('treats a server config load error ({error}) as "skip server checks"', async () => {
-    getFlow.mockResolvedValue({
-      ...flowFixture('m1'),
-      nodes: [
-        ...flowFixture('m1').nodes,
-        { id: 'mcp1', type: 'mcp', data: { label: 'MCP', type: 'mcp', properties: { boundServer: 'srv' } } },
-      ],
-      edges: [...flowFixture('m1').edges, { id: 'p-mcp1', source: 'p', target: 'mcp1', data: { edgeType: 'mcp' } }],
-    });
+    getFlow.mockResolvedValue(flowWithApp());
     loadModels.mockResolvedValue([{ id: 'm1', name: 'gpt' }]);
     loadServerConfigs.mockResolvedValue({ error: 'boom' });
 

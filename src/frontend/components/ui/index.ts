@@ -39,6 +39,7 @@ export { default as GrowingList } from './GrowingList';
 export type { GrowingListProps } from './GrowingList';
 export { default as MoreMenu } from './MoreMenu';
 export type { MoreMenuItem, MoreMenuProps } from './MoreMenu';
+export { default as SearchField } from './SearchField';
 export { default as Section } from './Section';
 export type { SectionProps } from './Section';
 export { default as TabbedContent } from './TabbedContent';

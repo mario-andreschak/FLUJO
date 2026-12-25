@@ -175,6 +175,7 @@ function loadFlujo() {
     ...require('@/backend/services/pendingInputs/openMatters') as typeof import('@/backend/services/pendingInputs/openMatters'),
     ...require('@/backend/services/workspace/layoutReadiness') as typeof import('@/backend/services/workspace/layoutReadiness'),
     ...require('@/utils/storage/backend') as typeof import('@/utils/storage/backend'),
+    ...require('@/utils/workspace') as typeof import('@/utils/workspace'),
     cancel: require('@/app/v1/chat/conversations/[conversationId]/cancel/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/cancel/route'),
     inject: require('@/app/v1/chat/conversations/[conversationId]/inject/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/inject/route'),
     respond: require('@/app/v1/chat/conversations/[conversationId]/respond/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/respond/route'),
@@ -429,6 +430,32 @@ describe('a question of a chat', () => {
     expect(await openMatters()).toEqual([]);
     expect(await answer(open.id, pick('Red'))).toMatchObject({ input: { answer: { action: 'cancel' } } });
     expect(requests).toHaveLength(1);
+  });
+
+  it('ends at once when a chat is stopped that waits for an app which is updated, and the chat says what it waits for', async () => {
+    const { ToolHandler } = require('@/backend/execution/flow/handlers/ToolHandler') as typeof import('@/backend/execution/flow/handlers/ToolHandler');
+    const { letAppsRest } = require('@/backend/services/mcp/restingApps') as typeof import('@/backend/services/mcp/restingApps');
+    const { executionEventBus } = require('@/backend/execution/flow/engine/ExecutionEventBus') as typeof import('@/backend/execution/flow/engine/ExecutionEventBus');
+    const standIn = jest.mocked(ToolHandler.processMCPNodes).getMockImplementation()!;
+    jest.mocked(ToolHandler.processMCPNodes).mockRestore();
+    mockServerConfigs = [{ name: 'srv', shownName: 'Notes', transport: 'stdio', command: 'node', args: [], rootPath: 'mcp-servers/srv' }];
+    const letGo = letAppsRest(flujo.getWorkspaceDataDir());
+    const told = jest.spyOn(executionEventBus, 'emit');
+    const states = () => told.mock.calls.flatMap(([, event]) => event.type === 'model:status' && event.kind === 'app_update_wait' ? [`${event.app} ${event.state}`] : []);
+    try {
+      void start('app-updated', chatFlow('app-updated', 'Ask main.'));
+      await waitUntil(() => states().length > 0);
+      expect(states()).toEqual(['Notes waiting']);
+      await flujo.cancel.POST(requestFor('app-updated', 'POST', '/cancel'), { params: Promise.resolve({ conversationId: 'app-updated' }) });
+      await finished('app-updated', 'error');
+      expect(states()).toEqual(['Notes waiting', 'Notes over']);
+      expect(requests).toEqual([]);
+    } finally {
+      letGo();
+      told.mockRestore();
+      mockServerConfigs = [];
+      jest.spyOn(ToolHandler, 'processMCPNodes').mockImplementation(standIn);
+    }
   });
 
   it.each(['running', 'restarted'])('ends when a %s chat is deleted', async (kind) => {

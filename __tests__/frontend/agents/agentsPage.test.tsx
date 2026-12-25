@@ -26,7 +26,8 @@ jest.mock('next/navigation', () => {
   };
 });
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
-jest.mock('@/frontend/services/personas/summary', () => ({ listPersonaSummaries: async () => ({ items: [], nextCursor: null, hasMore: false }) }));
+let mockWithMemory: object[] = [];
+jest.mock('@/frontend/services/personas/summary', () => ({ listPersonaSummaries: async () => ({ items: mockWithMemory, nextCursor: null, hasMore: false }) }));
 
 // jsdom knows no container widths, so it shows one pane at a time. A person at a computer sees both.
 configure({ defaultHidden: true });
@@ -48,6 +49,7 @@ beforeAll(() => {
 });
 let stream: ReturnType<typeof installChangeStream>;
 beforeEach(() => {
+  mockWithMemory = [];
   startAfresh();
   stream = installChangeStream();
 });
@@ -104,6 +106,21 @@ describe('the list', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     click(await screen.findByRole('button', { name: /^Undo/ }));
     await waitFor(() => expect(flujo.agents.map(({ name }) => name)).toContain('Read my mail'));
+  });
+
+  it('says which automations rest while an agent with memory is deleted', async () => {
+    mockWithMemory = [{ id: 'mina', name: 'Mina', mission: 'Remembers', status: 'up-next', updatedAt: 1 }];
+    const remove = jest.spyOn(personasService, 'delete').mockImplementation(async () => {
+      mockWithMemory = [];
+      return { id: 'gone', kind: 'persona', itemId: 'mina', label: 'Mina', deletedAt: 1, expiresAt: 2, counts: { automations: 2 } };
+    });
+    renderAgents({ agents: [report()] });
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    click(screen.getByRole('menuitem', { name: 'Choose several' }));
+    click(screen.getByRole('checkbox', { name: /^Mina/ }));
+    click(button('Delete'));
+    expect(await screen.findByText(/2 automations are paused until it is back\./)).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledWith('mina');
   });
 
   it('changes the AI of the agents among all that were chosen', async () => {

@@ -5,14 +5,20 @@ import { StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppState } from './appFacts';
 
-const TROUBLE = { signIn: 'needs-you', needsValues: 'needs-you', broken: 'failed' } as const;
+const TROUBLE = { signIn: 'needs-you', needsValues: 'needs-you', notInstalled: 'needs-you', startUnknown: 'needs-you', broken: 'failed' } as const;
 
 /** Whether the app works, and what is missing when it does not. */
 export default function AppStateText({ state }: { state: AppState }) {
   const { t, formatList } = useI18n();
+  if (state.kind === 'installing') {
+    return state.step
+      ? <StatusLabel state="working" label={t(`apps.update.step.${state.step}`)} />
+      : <StatusLabel state="paused" label={t('apps.state.waits')} />;
+  }
   const label = state.kind === 'needsValues'
     ? t('apps.state.needsValues', { names: formatList(state.names) })
-    : t(state.kind === 'signIn' && state.isAgain ? 'apps.state.signInAgain' : `apps.state.${state.kind}`);
+    : t(state.kind === 'signIn' && state.isAgain ? 'apps.state.signInAgain'
+      : state.kind === 'notInstalled' && state.isUpdate ? 'apps.state.newNotInstalled' : `apps.state.${state.kind}`);
   if (state.kind === 'starting') return <StatusLabel state="working" label={label} />;
   return state.kind in TROUBLE
     ? <StatusLabel state={TROUBLE[state.kind as keyof typeof TROUBLE]} label={label} />

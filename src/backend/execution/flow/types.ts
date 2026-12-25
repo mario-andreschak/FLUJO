@@ -1915,6 +1915,8 @@ export interface MCPNodePrepResult extends BasePrepResult {
     enabledTools?: string[];
     /** Node-level workspace folders (MCP roots) to overlay on the bound server (issue 46). */
     nodeRoots?: string[];
+    conversationId?: string;
+    signal?: AbortSignal;
 }
 
 // SubflowNode prep result

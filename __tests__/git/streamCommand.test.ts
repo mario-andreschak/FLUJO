@@ -13,7 +13,8 @@ afterEach(async () => { await privateFixture?.restore(); });
  */
 
 import os from 'os';
-import { EventEmitter } from 'events';
+import { EventEmitter, once } from 'events';
+import { PassThrough } from 'stream';
 import path from 'path';
 import fs from 'fs/promises';
 import type { CommandStreamEvent } from '@/shared/types/streaming';
@@ -47,12 +48,12 @@ const HOST_NODE_ENV = 'test';
 
 function makeChild() {
   const child = new EventEmitter() as EventEmitter & {
-    stdout: EventEmitter;
-    stderr: EventEmitter;
+    stdout: PassThrough;
+    stderr: PassThrough;
     kill: jest.Mock;
   };
-  child.stdout = new EventEmitter();
-  child.stderr = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
   child.kill = jest.fn();
   return child;
 }
@@ -61,11 +62,9 @@ function makeChild() {
 function armSpawn(code: number) {
   spawnMock.mockImplementation(() => {
     const child = makeChild();
-    setImmediate(() => {
-      child.stdout.emit('data', Buffer.from('added 5 packages\n'));
-      child.stderr.emit('data', Buffer.from('npm warn deprecated foo@1\n'));
-      child.emit('close', code);
-    });
+    child.stdout.end('added 5 packages\n');
+    child.stderr.end('npm warn deprecated foo@1\n');
+    void Promise.all([once(child.stdout, 'end'), once(child.stderr, 'end')]).then(() => child.emit('close', code));
     return child;
   });
 }

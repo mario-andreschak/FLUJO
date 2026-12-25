@@ -5,16 +5,18 @@ import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppConfig } from './appFacts';
 import type { AppChanges } from './appsStore';
-import { UpdateProgress, type Updating } from './AppUpdate';
+import type { Updating } from './AppUpdate';
 
 /** The commands that make a downloaded app ready, and the way to a newer version. */
-export default function AppInstallation({ app, updating, onChange }: {
+export default function AppInstallation({ app, updating, isInstalling, onInstall, onChange }: {
   app: AppConfig;
   updating: Updating;
+  isInstalling: boolean;
+  onInstall: () => void;
   onChange: (changes: AppChanges) => void;
 }) {
   const { t } = useI18n();
-  const { found, job } = updating;
+  const { found } = updating;
   const hasCommand = Boolean(app._installCommand?.trim() || app._buildCommand?.trim());
   return (
     <>
@@ -33,9 +35,8 @@ export default function AppInstallation({ app, updating, onChange }: {
         onChange={event => onChange({ _buildCommand: event.target.value })}
       />
       {hasCommand && (
-        <QuietButton loading={job?.step !== undefined} onClick={updating.installAndBuild} sx={{ alignSelf: 'flex-start' }}>{t('apps.install.now')}</QuietButton>
+        <QuietButton loading={isInstalling} onClick={onInstall} sx={{ alignSelf: 'flex-start' }}>{t('apps.install.now')}</QuietButton>
       )}
-      {job?.kind === 'install' && <UpdateProgress updating={updating} />}
       {found.value?.isGitRepo && !found.value.updateAvailable && (
         <Typography variant="body2" color="textSecondary">{t('apps.update.newest')}</Typography>
       )}

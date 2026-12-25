@@ -10,6 +10,9 @@ export interface MCPExecutionInput {
   /** Node-level workspace folders (MCP roots) to overlay on the bound server. Passing
    *  an empty list clears a previous registration for this node. */
   nodeRoots?: string[];
+  /** The chat this step belongs to, and what ends its run. */
+  conversationId?: string;
+  signal?: AbortSignal;
 }
 
 // Result of MCP execution

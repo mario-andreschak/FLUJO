@@ -7,10 +7,14 @@
  * never comes still fails the test, with the test's own name. Once that test
  * has ended the wait stops, so it cannot run on into later tests.
  *
- * Under jest fake timers, setImmediate and setTimeout are faked too: advance
- * them with jest.advanceTimersByTimeAsync instead (these helpers refuse to run).
+ * Under jest fake timers that fake setImmediate too, advance them with
+ * jest.advanceTimersByTimeAsync instead (these helpers refuse to run). A test
+ * that stops only the clock may wait here for work in other processes.
  * Not for `test.concurrent`.
  */
+
+/** The pause between two checks passes also in a test that stopped the clock. */
+const { setTimeout: startPause } = jest.requireActual<typeof import('node:timers')>('node:timers');
 
 let finishedTests = 0;
 try {
@@ -61,9 +65,7 @@ export async function waitUntil(
     }
     if (turn < QUICK_TURNS && checkMs < POLL_MS) await nextTurn();
     else await new Promise<void>(resolve => {
-      // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between checks of a condition, not a guessed duration
-      const pause = setTimeout(resolve, Math.max(POLL_MS, checkMs));
-      (pause as { unref?: () => void }).unref?.();
+      startPause(resolve, Math.max(POLL_MS, checkMs)).unref();
     });
   }
 }

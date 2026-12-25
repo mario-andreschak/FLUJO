@@ -44,7 +44,7 @@ const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
   }
   try {
     const entry = await (isAgent ? personasService.delete(id) : personasService.deleteDraft(id));
-    return { deleted: entry && { trashId: entry.id } };
+    return { deleted: entry && { trashId: entry.id, restingAutomations: entry.counts?.automations } };
   } catch (error) {
     return { error: messageFrom(error) };
   }

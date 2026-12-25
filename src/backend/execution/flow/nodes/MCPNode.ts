@@ -36,7 +36,9 @@ export class MCPNode extends BaseNode<MCPNodeParams, SharedState, MCPNodePrepRes
       nodeType: 'mcp',
       mcpServer,
       enabledTools,
-      nodeRoots
+      nodeRoots,
+      conversationId: sharedState.conversationId,
+      signal: sharedState.abortSignal,
     };
     
     log.info('prep() completed', { 
@@ -62,7 +64,9 @@ export class MCPNode extends BaseNode<MCPNodeParams, SharedState, MCPNodePrepRes
         mcpServer: prepResult.mcpServer,
         enabledTools: prepResult.enabledTools,
         nodeId: prepResult.nodeId,
-        nodeRoots: prepResult.nodeRoots
+        nodeRoots: prepResult.nodeRoots,
+        conversationId: prepResult.conversationId,
+        signal: prepResult.signal,
       });
       
       if (!result.success) {

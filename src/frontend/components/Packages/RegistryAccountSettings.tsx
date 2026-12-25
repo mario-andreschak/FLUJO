@@ -18,6 +18,7 @@ import { registryService } from '@/frontend/services/registry';
 import type { RegistryAccountStatus, RegistryOAuthProvider } from '@/shared/types/registry';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import Trans from '@/frontend/components/shared/Trans';
 
 const log = createLogger('frontend/components/Packages/RegistryAccountSettings');
@@ -85,7 +86,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
     void refresh();
     params.delete('registry_oauth');
     const qs = params.toString();
-    window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : ''));
+    writeAddress('replaceState', window.location.pathname + (qs ? `?${qs}` : ''));
   }, [onSignInResult, refresh, t]);
 
   const handleAuth = async () => {

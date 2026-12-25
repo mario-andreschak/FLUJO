@@ -5,6 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { useMcpAppsDiscovery, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { Field, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { personasService, type PersonaAppChange, type PersonaAppChoice } from '@/frontend/services/personas';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 import { wordSearch } from '@/frontend/utils/wordSearch';
@@ -55,7 +56,7 @@ export default function Apps({ opened }: { opened?: string }) {
   const { servers, loading, refreshing, refresh } = useMcpAppsDiscovery({ active: true, includeAllServers: true });
   /** 'new', or the id of the app another one takes the place of. */
   const [choosing, setChoosing] = useState<string | null>(null);
-  const openTools = (grantId: string) => window.history.pushState(null, '', hrefTo({ tab: 'setup', section: grantId }));
+  const openTools = (grantId: string) => writeAddress('pushState', hrefTo({ tab: 'setup', section: grantId }));
   const grants = detail.appGrants;
   const checking = loading || refreshing;
   const free = servers.filter(({ name }) => !grants.some(({ mcpServerName }) => mcpServerName === name));
@@ -135,7 +136,7 @@ export default function Apps({ opened }: { opened?: string }) {
         grant={configured}
         server={servers.find(({ name }) => name === configured?.mcpServerName)}
         save={setApp}
-        onClose={() => window.history.replaceState(null, '', hrefTo({ tab: 'setup' }))}
+        onClose={() => writeAddress('replaceState', hrefTo({ tab: 'setup' }))}
       />
     </Section>
   );

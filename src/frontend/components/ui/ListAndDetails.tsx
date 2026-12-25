@@ -46,7 +46,8 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
     }
     const focused = document.activeElement;
     if (focused !== document.body && !detailsPane.current?.contains(focused)) return;
-    (lastRow.current?.isConnected ? lastRow.current : listPane.current)?.focus();
+    const row = lastRow.current?.isConnected ? lastRow.current : listPane.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    (row ?? listPane.current)?.focus();
   }, [detailsOpen]);
 
   useLayoutEffect(() => {

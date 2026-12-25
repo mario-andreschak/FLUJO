@@ -149,6 +149,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/flujo/skills` | GET, POST | [source](../../src/app/api/mcp/flujo/skills/route.ts) |
 | `/api/mcp/flujo/state` | POST | [source](../../src/app/api/mcp/flujo/state/route.ts) |
 | `/api/mcp/flujo/tools` | GET | [source](../../src/app/api/mcp/flujo/tools/route.ts) |
+| `/api/mcp/installations` | POST | [source](../../src/app/api/mcp/installations/route.ts) |
 | `/api/mcp/model-risk-assessment` | POST | [source](../../src/app/api/mcp/model-risk-assessment/route.ts) |
 | `/api/mcp/oauth-capability` | POST | [source](../../src/app/api/mcp/oauth-capability/route.ts) |
 | `/api/mcp/resolve` | POST | [source](../../src/app/api/mcp/resolve/route.ts) |
@@ -158,6 +159,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/servers/{name}` | DELETE, GET, PUT | [source](../../src/app/api/mcp/servers/[name]/route.ts) |
 | `/api/mcp/servers/{name}/events` | GET | [source](../../src/app/api/mcp/servers/[name]/events/route.ts) |
 | `/api/mcp/servers/{name}/host-consent` | DELETE, GET, POST | [source](../../src/app/api/mcp/servers/[name]/host-consent/route.ts) |
+| `/api/mcp/servers/{name}/installation` | DELETE, GET, POST | [source](../../src/app/api/mcp/servers/[name]/installation/route.ts) |
 | `/api/mcp/servers/{name}/prompts` | GET | [source](../../src/app/api/mcp/servers/[name]/prompts/route.ts) |
 | `/api/mcp/servers/{name}/prompts/get` | POST | [source](../../src/app/api/mcp/servers/[name]/prompts/get/route.ts) |
 | `/api/mcp/servers/{name}/resources` | GET | [source](../../src/app/api/mcp/servers/[name]/resources/route.ts) |

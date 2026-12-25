@@ -165,6 +165,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/flujo/skills': 'workspace',
   '/api/mcp/flujo/state': 'workspace',
   '/api/mcp/flujo/tools': 'workspace',
+  '/api/mcp/installations': 'host', // downloads an app and runs what installs it on the server
   '/api/mcp/model-risk-assessment': 'workspace',
   '/api/mcp/oauth-capability': 'workspace',
   '/api/mcp/resolve': 'workspace',
@@ -174,6 +175,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]': 'workspace',
   '/api/mcp/servers/[name]/events': 'workspace',
   '/api/mcp/servers/[name]/host-consent': 'host', // lets an MCP server run on the server outside a container
+  '/api/mcp/servers/[name]/installation': 'workspace',
   '/api/mcp/servers/[name]/prompts': 'workspace',
   '/api/mcp/servers/[name]/prompts/get': 'workspace',
   '/api/mcp/servers/[name]/resources': 'workspace',

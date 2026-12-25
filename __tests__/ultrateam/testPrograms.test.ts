@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
-import { leftOf } from '@/backend/services/ultrateam/testPrograms';
+import { leftOf } from '@/utils/process/windowsPrograms';
 
-const program = (pid: number, parent: number, started: number) => ({ pid, parent, started, name: 'node.exe' });
+const program = (pid: number, parent: number, started: number) => ({ pid, parent, started, used: 0, name: 'node.exe' });
 
 describe('what a test left behind on Windows (#1965)', () => {
   it('is the program itself while it runs, and what it started once it is gone', () => {

@@ -1,4 +1,6 @@
-import { useSearchParams } from 'next/navigation';
+import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
+
+const PAGE = '/flows';
 
 export const AGENT_TABS = ['build', 'improve', 'versions', 'share'] as const;
 export type AgentTab = typeof AGENT_TABS[number];
@@ -45,7 +47,7 @@ export function readAddress(params: { get: (name: string) => string | null }): A
   };
 }
 
-export function writeAddress({ agent, isPage, tab, view, step, isTrying, creating, template, unfinished, isOnlyMemory }: AgentsAddress): string {
+export function addressOf({ agent, isPage, tab, view, step, isTrying, creating, template, unfinished, isOnlyMemory }: AgentsAddress): string {
   const params = new URLSearchParams();
   if (isOnlyMemory) params.set('show', 'memory');
   if (agent) params.set('flow', agent);
@@ -60,12 +62,12 @@ export function writeAddress({ agent, isPage, tab, view, step, isTrying, creatin
   if (creating && template) params.set('template', template);
   if (creating && unfinished) params.set('unfinished', unfinished);
   const query = params.toString();
-  return `/flows${query ? `?${query}` : ''}`;
+  return `${PAGE}${query ? `?${query}` : ''}`;
 }
 
 export const THE_LIST: AgentsAddress = { isPage: false, tab: 'build', isTrying: false, isOnlyMemory: false };
 
-export const agentPageAddress = (agent: string, more: Partial<AgentsAddress> = {}): string => writeAddress({ ...THE_LIST, agent, isPage: true, ...more });
+export const agentPageAddress = (agent: string, more: Partial<AgentsAddress> = {}): string => addressOf({ ...THE_LIST, agent, isPage: true, ...more });
 
 interface Steps {
   /** How many steps back stay on this page. */
@@ -83,23 +85,23 @@ interface Steps {
 const NO_STEPS: Steps = { all: 0, sheet: 0, inside: 0 };
 
 /** An answer that comes late never changes the address of another page. */
-const isHere = () => window.location.pathname === '/flows';
+const isHere = () => window.location.pathname === PAGE;
 const stepsBack = (): Steps => ({ ...NO_STEPS, ...(window.history.state as { agents?: Partial<Steps> } | null)?.agents });
 
 /** What is open stands in the address, so Back closes it and a link opens it again. */
 export function useAgentsAddress() {
-  const params = useSearchParams();
+  const params = useSearchOf(PAGE);
   const address = readAddress(params);
   const workspace = params.get('workspace');
   const hrefOf = (next: Partial<AgentsAddress>) => {
-    const href = writeAddress({ ...THE_LIST, isOnlyMemory: address.isOnlyMemory, ...next });
+    const href = addressOf({ ...THE_LIST, isOnlyMemory: address.isOnlyMemory, ...next });
     return workspace ? `${href}${href.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(workspace)}` : href;
   };
   const replace = (next: Partial<AgentsAddress>, agents = stepsBack()) => {
-    if (isHere()) window.history.replaceState({ agents }, '', hrefOf(next));
+    if (isHere()) writeAddress('replaceState', hrefOf(next), { agents });
   };
   const push = (next: Partial<AgentsAddress>, more: Partial<Steps>) => {
-    if (isHere()) window.history.pushState({ agents: { ...NO_STEPS, all: stepsBack().all + 1, ...more } }, '', hrefOf(next));
+    if (isHere()) writeAddress('pushState', hrefOf(next), { agents: { ...NO_STEPS, all: stepsBack().all + 1, ...more } });
   };
   const open = (next: Partial<AgentsAddress>, from?: string) => push(next, { sheet: next.creating ? stepsBack().sheet + 1 : 0, from });
   return {

@@ -15,15 +15,16 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 
 it('says on every page what is not saved yet and why, until it is saved', async () => {
-  status.mockReturnValue({ traceNotWritten: true, waiting: [
+  status.mockReturnValue({ traceNotWritten: true, workWaitsForMemory: true, waiting: [
     { kind: 'goal', id: 'a', problem: 'full' }, { kind: 'goal', id: 'b', problem: 'full' }, { kind: 'team', id: 'c', problem: 'full' },
   ] });
   render(<StorageNotice />);
   await passTime(0);
-  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  expect(screen.getAllByRole('alert')).toHaveLength(3);
+  expect(screen.getByText(/^New work waits: FLUJO has too little free memory/)).toBeInTheDocument();
   expect(screen.getByText(/Waiting: the goal of a chat, an AI team\./)).toBeInTheDocument();
 
-  status.mockReturnValue({ traceNotWritten: false, waiting: [] });
+  status.mockReturnValue({ traceNotWritten: false, workWaitsForMemory: false, waiting: [] });
   await act(async () => { stream.open()[0].hello(); stream.open()[0].changed('saving'); });
   await passTime(5_000);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();

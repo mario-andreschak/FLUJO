@@ -76,7 +76,8 @@ export function tellChange(topic: ChangeTopic, workspace = getCurrentWorkspace()
 
 /** For what all workspaces share. */
 export function tellChangeEverywhere(topic: ChangeTopic): void {
-  for (const workspace of changes().changedAt.keys()) tellChange(topic, workspace);
+  const { changedAt, followers } = changes();
+  for (const workspace of new Set([...changedAt.keys(), ...followers.keys()])) tellChange(topic, workspace);
 }
 
 /** A map in memory that a page shows: it tells each change of its entries. */
