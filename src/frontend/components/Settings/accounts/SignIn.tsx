@@ -5,7 +5,9 @@ import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import { PASSWORD_MIN_LENGTH } from '@/shared/types/accounts';
+import type { ExposureMode } from '@/shared/types/storage';
 import { type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
@@ -85,6 +87,8 @@ export function SignedInPanel({ user }: { user: Person }) {
 
 export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
   const { t } = useI18n();
+  const { value: reach } = useReading<{ active: ExposureMode }>('/api/network-exposure');
+  const isOpenToOthers = reach !== undefined && reach.active !== 'localhost';
   const { busy, notice, send } = useAccountRequest();
   const [confirming, setConfirming] = useState(false);
   const turnOff = async () => {
@@ -100,7 +104,7 @@ export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
       <Question
         open={confirming}
         title={t('settings.users.turnOff.title')}
-        description={t('settings.users.turnOff.confirm')}
+        description={[t('settings.users.turnOff.confirm'), ...(isOpenToOthers ? [t('people.reach.turnOff')] : [])].join(' ')}
         actionLabel={t('settings.users.turnOff.yes')}
         safeLabel={t('settings.users.cancel')}
         onAction={() => { setConfirming(false); void turnOff(); }}

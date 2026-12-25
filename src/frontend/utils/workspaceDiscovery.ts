@@ -18,8 +18,12 @@ export type DiscoveryOutcome =
   | { kind: 'owner-auth' }
   /** Multi-user mode is on and this browser is not signed in. */
   | { kind: 'account-sign-in' }
-  /** Multi-user mode is on but the accounts file on the server is damaged; `message` is the server's plain answer. */
-  | { kind: 'accounts-damaged'; message?: string }
+  /** Multi-user mode is on but the accounts file on the server is damaged. */
+  | { kind: 'accounts-damaged' }
+  /** Others can reach FLUJO, but nobody has set up a sign-in, so it answers nobody. */
+  | { kind: 'no-sign-in' }
+  /** FLUJO cannot use the file with the owner's sign-in, or nothing in it is valid any more. */
+  | { kind: 'owner-file-unusable' }
   /** `storage`: FLUJO answered, but it could not prepare its workspace folders yet. */
   | { kind: 'unavailable'; storage?: true }
   | { kind: 'cancelled' };
@@ -87,12 +91,9 @@ export async function discoverWorkspaces({
         return denial?.code === 'ACCOUNT_SIGN_IN_REQUIRED' ? { kind: 'account-sign-in' } : { kind: 'owner-auth' };
       }
       const payload = await readPayload(response);
-      if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') {
-        return {
-          kind: 'accounts-damaged',
-          ...(typeof payload.error === 'string' && payload.error ? { message: payload.error } : {}),
-        };
-      }
+      if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') return { kind: 'accounts-damaged' };
+      if (response.status === 503 && payload?.code === 'SIGN_IN_NOT_SET_UP') return { kind: 'no-sign-in' };
+      if (response.status === 503 && payload?.code === 'OWNER_AUTH_UNAVAILABLE') return { kind: 'owner-file-unusable' };
       if (response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_PREPARING') {
         failures = 0;
         failingSince = undefined;

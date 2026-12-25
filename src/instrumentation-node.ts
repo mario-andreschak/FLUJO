@@ -10,7 +10,7 @@
 import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { ensureWorkspaceLayoutReady } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
-import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
+import { assertWorkerStartup } from '@/backend/services/security/ownerStartup';
 
 const log = createLogger('instrumentation');
 const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
@@ -47,7 +47,7 @@ async function learnStoragePermissions(): Promise<void> {
 
 export async function initializeNodeRuntime(): Promise<void> {
   await learnStoragePermissions();
-  await assertOwnerStartup();
+  assertWorkerStartup();
   // Refuse startup when a configured integration was not included in this build.
   const { executionExtensionAdapter } = await import('@/backend/execution/extensions');
   executionExtensionAdapter();

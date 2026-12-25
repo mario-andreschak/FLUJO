@@ -51,6 +51,7 @@ const ChatStoreProvider = lazyEssential(() => import('@/frontend/chat/store/reac
 const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
 const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
 const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
+const HeldBackNotice = lazyOptional(() => import('./HeldBackNotice'), { name: 'HeldBackNotice' });
 const RenewedNotice = lazyOptional(() => import('./NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
@@ -116,9 +117,11 @@ export function AppErrorFallback({ healing }: { healing: boolean }) {
 interface AppWrapperProps {
   children: React.ReactNode;
   phoneHost?: boolean;
+  /** Other computers were meant to open FLUJO, but nobody could sign in when it started. */
+  isHeldBack?: boolean;
 }
 
-export default function AppWrapper({ children, phoneHost = false }: AppWrapperProps) {
+export default function AppWrapper({ children, phoneHost = false, isHeldBack = false }: AppWrapperProps) {
   const pathname = usePathname();
   useMovedPresses();
   // Sign-in must render before workspace/storage providers make protected requests.
@@ -129,13 +132,13 @@ export default function AppWrapper({ children, phoneHost = false }: AppWrapperPr
       <ErrorBoundary>
         <Suspense fallback={<AppLoading />}>
           <PhoneHostBoundary enabled={phoneHost} fallback={<AppLoading />}>
-          <WorkspaceBootstrap fallback={<AppLoading />}>
+          <WorkspaceBootstrap fallback={<AppLoading />} isHeldBack={isHeldBack}>
             <ThemeProvider>
               <StorageProvider>
                 <AllowanceProvider>
                 <AskFlujoProvider>
                   <TourProvider>
-                    <LocalizedAppShell>
+                    <LocalizedAppShell isHeldBack={isHeldBack}>
                       {children}
                     </LocalizedAppShell>
                   </TourProvider>
@@ -153,7 +156,7 @@ export default function AppWrapper({ children, phoneHost = false }: AppWrapperPr
 
 const isAvatarPanelFrame = () => window.frameElement?.getAttribute('data-flujo-avatar-panel') === 'true';
 
-function LocalizedAppShell({ children }: { children: React.ReactNode }) {
+function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode; isHeldBack: boolean }) {
   const { t } = useI18n();
   const isAlone = useBrowserValue(isAvatarPanelFrame, false);
   const pathname = usePathname();
@@ -183,6 +186,7 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
       <ChatFrame
         above={(
           <>
+            {isHeldBack && <HeldBackNotice />}
             <StorageNotice />
             <RenewedNotice />
             <WorkspaceElsewhereNotice />

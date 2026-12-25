@@ -190,7 +190,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) |
 | `/api/needs-you` | GET | [source](../../src/app/api/needs-you/route.ts) |
 | `/api/needs-you/{id}` | POST | [source](../../src/app/api/needs-you/[id]/route.ts) |
-| `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
+| `/api/network-exposure` | GET, PATCH | [source](../../src/app/api/network-exposure/route.ts) |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) |
 | `/api/oauth/reset` | POST | [source](../../src/app/api/oauth/reset/route.ts) |

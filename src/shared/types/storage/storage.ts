@@ -275,6 +275,19 @@ export interface NetworkSettings {
   allowAllMcpAppContent?: boolean;
 }
 
+/** Who can open FLUJO now, what was chosen for its next start, and what stands in the way. */
+export interface NetworkExposure {
+  active: ExposureMode;
+  chosen: ExposureMode;
+  acceptsAllPages: boolean;
+  /** FLUJO opened on this computer only, because nobody could sign in when it started. */
+  isHeldBack: boolean;
+  isSignInSetUp: boolean;
+  installMode: 'git' | 'container' | 'npm' | 'desktop';
+  appViewPort: number;
+  appViewAddressSet: boolean;
+}
+
 /**
  * How much of a chat and of its tools reaches the AI. FLUJO works all of this
  * out from the AI's context window; a value is here only when somebody saved

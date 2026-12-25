@@ -19,7 +19,13 @@ import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspac
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import AppLoading from './AppLoading';
 
-type BootstrapError = { key: TranslationKey } | { text: string };
+interface BootstrapError {
+  key: TranslationKey;
+  /** What helps, typed on the computer FLUJO runs on. */
+  command?: string;
+}
+
+const SET_UP_SIGN_IN = 'node bin/flujo.mjs users init <name>';
 
 /** A link named a workspace this person cannot open; `open` is where to go instead. */
 interface LinkNotFound {
@@ -41,6 +47,8 @@ function linkWorkspaceName(request: WorkspacePageRequest): string | null {
 interface WorkspaceBootstrapProps {
   children: React.ReactNode;
   fallback?: React.ReactNode;
+  /** FLUJO opens on this computer only, because nobody could sign in when it started. */
+  isHeldBack?: boolean;
 }
 
 /**
@@ -51,7 +59,7 @@ interface WorkspaceBootstrapProps {
  * validated and persisted before providers mount, so linked content cannot open
  * in a stale tab selection even when browser storage is unavailable.
  */
-export default function WorkspaceBootstrap({ children, fallback = null }: WorkspaceBootstrapProps) {
+export default function WorkspaceBootstrap({ children, fallback = null, isHeldBack = false }: WorkspaceBootstrapProps) {
   initializeWorkspaceSelection();
   migrateLegacyBrowserWorkspaceContent();
   const { t } = useI18n();
@@ -77,7 +85,12 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
         return;
       }
       if (outcome.kind === 'accounts-damaged') {
-        setError(outcome.message ? { text: outcome.message } : { key: 'signIn.owner.account.damaged' });
+        setError({ key: 'signIn.owner.account.damaged' });
+        setStatus('error');
+        return;
+      }
+      if (outcome.kind === 'no-sign-in' || outcome.kind === 'owner-file-unusable') {
+        setError({ key: outcome.kind === 'no-sign-in' ? 'people.start.noSignIn' : 'people.start.ownerFile', command: SET_UP_SIGN_IN });
         setStatus('error');
         return;
       }
@@ -174,7 +187,9 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     return (
       <div className="app-loading" role="alert">
         <div className="app-loading__content">
-          <span>{'text' in error ? error.text : t(error.key)}</span>
+          <span>{t(error.key)}</span>
+          {error.command && <code>{error.command}</code>}
+          {isHeldBack && <span>{t('people.start.onlyHere')}</span>}
           <button type="button" onClick={() => window.location.reload()}>{t('shell.bootstrap.retry')}</button>
         </div>
       </div>

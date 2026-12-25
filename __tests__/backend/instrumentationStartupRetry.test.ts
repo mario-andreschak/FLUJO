@@ -7,7 +7,7 @@ function chunkRace(): never {
   throw new TypeError("Cannot read properties of undefined (reading 'length')");
 }
 
-jest.mock('@/backend/services/security/ownerStartup', () => ({ assertOwnerStartup: async () => undefined }));
+jest.mock('@/backend/services/security/ownerStartup', () => ({ assertWorkerStartup: () => undefined }));
 jest.mock('@/backend/execution/extensions', () => ({ executionExtensionAdapter: () => undefined }));
 jest.mock('@/backend/services/workspace/migration', () => ({ ensureWorkspaceLayoutReady: async () => undefined }));
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({ waitForWorkspaceLayoutReady: async () => undefined }));

@@ -43,6 +43,7 @@ import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
 import { projectsMessageRows } from './catalogs/projects';
+import { peopleMessageRows } from './catalogs/people';
 import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
 import { worldMessageRows } from './catalogs/world';
@@ -232,6 +233,7 @@ export const messageRows = {
   ...rolesMessageRows,
   ...harnessMessageRows,
   ...projectsMessageRows,
+  ...peopleMessageRows,
   ...userAccountsMessageRows,
   ...tourMessageRows,
   ...worldMessageRows,

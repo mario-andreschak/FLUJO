@@ -221,7 +221,7 @@ function isLoopbackAddress(value: string): boolean {
  *   - `x-forwarded-proto` is `http` for FLUJO's local listener => `https`
  *     indicates a TLS-terminating proxy.
  */
-function hasUntrustedForwarding(request: Request): boolean {
+export function hasUntrustedForwarding(request: Request): boolean {
   if (request.headers.get('forwarded') !== null) return true;
   if (request.headers.get('x-real-ip') !== null) return true;
 
