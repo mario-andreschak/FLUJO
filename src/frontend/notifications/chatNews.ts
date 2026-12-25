@@ -4,7 +4,7 @@ export interface ChatNews {
   chat: string;
   title: string;
   state: Extract<ChatState, 'needs-you' | 'done' | 'failed'>;
-  text?: string;
+  asks?: Pick<ConversationListItem, 'waitingFor' | 'waitingText'>;
 }
 
 const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat', 'meeting']);
@@ -13,7 +13,7 @@ function newsOf(row: ConversationListItem): ChatNews | undefined {
   const state = chatStateOf(row);
   if (row.parentConversationId || state === 'working' || state === 'paused') return undefined;
   if (state === 'done' && !PERSONAL.has(row.source)) return undefined;
-  return { chat: row.id, title: row.title, state, text: state === 'needs-you' ? row.waitingText : undefined };
+  return { chat: row.id, title: row.title, state, asks: state === 'needs-you' ? row : undefined };
 }
 
 /**

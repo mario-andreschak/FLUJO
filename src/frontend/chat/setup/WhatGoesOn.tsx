@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Typography } from '@mui/material';
 import { ItemRow, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { askedBy, waitingWords } from '@/frontend/utils/waitingWords';
 import { chatNameOf, chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import type { ChatPageState } from '../store';
@@ -44,7 +45,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
         <ItemRow
           key={matter.id}
           primary={chatNameOf(matter)}
-          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={[matter.text, matter.machine && sayMachine(matter.machine, today, i18n)].filter(Boolean).join(' · ')} />}
+          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={[waitingWords(askedBy(matter), t), matter.machine && sayMachine(matter.machine, today, i18n)].filter(Boolean).join(' · ')} />}
           onSelect={() => onOpenChat(matter.chat)}
         />
       ))}
