@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import JSZip from 'jszip';
+import { assertNewReport, readOwnFile } from '../acceptance-folder.mjs';
 import { verifyBuildEvidence } from './build-evidence.mjs';
 import { createSmokeOperator } from '../smoke-bundled-operator.mjs';
 import { boundedJson } from '../worker-recovery-acceptance.mjs';
@@ -20,8 +21,7 @@ assert.ok((args.length === 4 || args.length === 6 && args[4] === '--fail-at' && 
   && args[0] === '--report' && args[2] === '--build-evidence' && path.isAbsolute(args[1]) && path.isAbsolute(args[3]),
 'Usage: installation-restore.mjs --report <new-absolute-report> --build-evidence <absolute-receipt> [--fail-at captured]');
 const report = path.resolve(args[1]);
-await assert.rejects(fs.access(report), { code: 'ENOENT' });
-await assert.rejects(fs.access(report + '.log'), { code: 'ENOENT' });
+await assertNewReport(report, report + '.log');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const application = fileURLToPath(new URL('../../', import.meta.url));
 const build = await verifyBuildEvidence(application, args[3]);
@@ -118,8 +118,7 @@ async function inventory(directory, prefix = '') {
     assert.ok(!entry.isSymbolicLink(), 'This regular-file source fixture does not qualify linked backup.');
     const file = path.join(directory, entry.name), name = prefix + entry.name;
     if (entry.isDirectory()) files.push(...await inventory(file, name + '/'));
-    else { const stat = await fs.lstat(file); assert.ok(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024);
-      const bytes = await fs.readFile(file); files.push({ name, bytes, size: bytes.length, sha256: hash(bytes) }); }
+    else { const bytes = await readOwnFile(file, 4 * 1024 * 1024); files.push({ name, bytes, size: bytes.length, sha256: hash(bytes) }); }
   }
   return files;
 }

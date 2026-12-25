@@ -5,13 +5,14 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertNewReport } from './acceptance-folder.mjs';
 
 // Replay a genuine HTTP-200 failure through the built SDK/adapter. All HTTP
 // destinations are loopback; controlled success/opaque items are fixtures.
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [report, failedReport, qualifiedReport, buildReport] = process.argv.slice(2);
 assert(report && failedReport && qualifiedReport && buildReport && path.isAbsolute(report));
-await assert.rejects(fs.access(report), { code: 'ENOENT' });
+await assertNewReport(report);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const profile = path.join(path.dirname(report), 'semantic-profile-' + randomUUID());
 process.env.FLUJO_DATA_DIR = profile;
@@ -138,6 +139,6 @@ try {
 finally {
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   evidence.finishedUtc = new Date().toISOString();
-  await fs.writeFile(report, JSON.stringify(evidence, null, 2));
+  await fs.writeFile(report, JSON.stringify(evidence, null, 2), { flag: 'wx' });
   console.log(JSON.stringify({ status: evidence.status, realCompletedResponsesReplayed: replayed, upstreamRequests: 0, error: evidence.error }));
 }

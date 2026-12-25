@@ -172,7 +172,7 @@ describe('a rented machine', () => {
 
   it('says for each place what it is and whether its account works', async () => {
     const sheet = await showAdd('cloud', {});
-    expect(await within(sheet).findByRole('radio', { name: /^Fly\.io/ })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountReady')));
+    expect(await within(sheet).findByRole('radio', { name: startsWith('Fly.io') })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountReady')));
     expect(within(sheet).getByRole('radio', { name: /^RunPod/ })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountBroken')));
   });
 

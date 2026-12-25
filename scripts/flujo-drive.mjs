@@ -13,7 +13,7 @@ import {
   MODES, buildFreshness, buildInProgress, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
 import {
-  SEED_SIZES, assertFillable, claimDataDir, fillDataDir, readNote, seedRequest, startChat, startStandIns,
+  SEED_SIZES, assertFillable, claimDataDir, fillDataDir, readLog, readNote, seedRequest, startChat, startStandIns,
 } from './flujo-drive-seed.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
@@ -259,14 +259,6 @@ export function startupStillFailing(logText) {
 
 export const STARTUP_FAILURE = 'FLUJO answers, but starting its workspaces failed and had not worked when time ran out, '
   + 'so MCP servers and automations never started. Look for "workspace initialization failed" in the log.';
-
-export function readLog(file) {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-}
 
 export function tail(file, lines = 25) {
   try {

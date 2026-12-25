@@ -83,6 +83,8 @@ async function whatFailed(github, item, workflow) {
 }
 /** The gate decides, not the run: jobs outside it (the security alerts, the reports) may still go or be red. */
 const passed = async (github, item) => (await github.jobs(item)).some((job) => job.name === GATE_JOB && job.conclusion === 'success');
+/** How the look at the security alerts ended in this check: `null` while it goes on, `skipped` in the check of a release tag. */
+const alertsLook = async (github, item) => (await github.jobs(item)).find((job) => job.name === ALERTS_JOB)?.conclusion;
 const counts = (item, { head, at }) => item.head_sha === head || at - Date.parse(item.created_at) <= PROOF_LASTS_MS;
 
 /**
@@ -124,14 +126,14 @@ export async function fullCheckVerdict(github, sha) {
       if (isMainFullCheck(item)) break;
       continue;
     }
-    if (await passed(github, item)) return { state: 'green', run: item, going, ended };
+    if (await passed(github, item)) return { state: 'green', run: item, going, ended, alerts: await alertsLook(github, item) };
     if (item.conclusion === 'success') continue;
     const { real, missing } = await whatFailed(github, item, 'verify-full.yml');
     if (real) return { state: 'red', run: item, why: real, going, ended };
     if (isActive(item)) {
       if (isMainFullCheck(item)) going ??= item;
     } else if (missing?.every((name) => name.includes('macos'))) {
-      return { state: 'green', run: item, going, ended, missing };
+      return { state: 'green', run: item, going, ended, missing, alerts: await alertsLook(github, item) };
     }
   }
   return { state: 'open', going, ended };
@@ -160,8 +162,12 @@ async function startFullCheck(github) {
 export const failedText = (what, { run, why }) => `${what} at ${short(run.head_sha)} failed for a real reason: ${why}. See ${run.html_url}.`;
 const redText = (what, verdict) => `Main is red, so nothing is released. ${failedText(what, verdict)} Fix it on main.`;
 const waitText = (item) => `No full check has passed on main in the last day, so nothing is released yet. The full check ${item ? `${item.html_url} is` : 'was started and is'} on its way.`;
-/** The full check that proves a commit, in words, with the Macs it had to do without. */
-export const provenText = ({ run, missing }) => `the full check at ${short(run.head_sha)}${missing ? ` (GitHub had no Mac for ${missing.join(', ')}, so those did not run)` : ''} (${run.html_url})`;
+const alertsText = (look) => {
+  if ([undefined, 'success', 'skipped'].includes(look)) return '';
+  return `. Its look at the security alerts ${look === null ? 'has not finished yet' : 'did not pass'}: run npm run check:security-response before this release goes out`;
+};
+/** The full check that proves a commit, in words, with the Macs it had to do without and what it says about the security alerts. */
+export const provenText = ({ run, missing, alerts }) => `the full check at ${short(run.head_sha)}${missing ? ` (GitHub had no Mac for ${missing.join(', ')}, so those did not run)` : ''} (${run.html_url})${alertsText(alerts)}`;
 
 /**
  * What a full check that did not prove the commit means for its release: red, or waiting. The missing one is started,

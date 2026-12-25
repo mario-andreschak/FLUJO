@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createSmokeOperator, approveSmokeServer } from './smoke-bundled-operator.mjs';
 import { checkHealth } from './healthcheck.mjs';
 import { boundedJson } from './worker-recovery-acceptance.mjs';
+import { assertNewReport } from './acceptance-folder.mjs';
 import { verifyBuildEvidence } from './operations-acceptance/build-evidence.mjs';
 
 const args = process.argv.slice(2);
@@ -26,7 +27,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: application, encoding: 'utf8' }).trim();
 assert.equal(execFileSync('git', ['diff', 'HEAD', '--', 'src', 'package.json', 'package-lock.json', 'next.config.mjs'],
   { cwd: application, encoding: 'utf8' }), '', 'Application inputs must match the recorded source revision.');
-await assert.rejects(fs.access(reportPath), { code: 'ENOENT' });
+await assertNewReport(reportPath);
 const operator = await createSmokeOperator();
 const root = path.dirname(operator.env.FLUJO_OWNER_AUTH_FILE);
 const workspace = 'default-workspace';

@@ -14,6 +14,7 @@ import { createSmokeOperator } from '../smoke-bundled-operator.mjs';
 import { withTimeout } from '../mcp-smoke-cleanup.mjs';
 import { boundedJson } from '../worker-recovery-acceptance.mjs';
 import { inspectRecoveryApplication, observeRecoveryWorker, recoveryBudget } from '../worker-recovery-runtime.mjs';
+import { assertNewReport, readOwnFile } from '../acceptance-folder.mjs';
 import { verifyBuildEvidence } from './build-evidence.mjs';
 import { UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
@@ -115,8 +116,7 @@ try {
 export async function runOperatorUpgrade(values) {
   assert.equal(process.platform, 'win32', 'This focused source-launch qualification is for Windows.');
   const report = values.report;
-  await assert.rejects(fs.access(report), { code: 'ENOENT' });
-  await assert.rejects(fs.access(report + '.log'), { code: 'ENOENT' });
+  await assertNewReport(report, report + '.log');
   const applications = { baseline: values['baseline-application'], candidate: values['candidate-application'] };
   assert.equal(await fs.realpath(applications.candidate), await fs.realpath(fileURLToPath(new URL('../../', import.meta.url))));
   const builds = {};
@@ -279,8 +279,7 @@ export async function runOperatorUpgrade(values) {
         assert.ok(!entry.isSymbolicLink(), 'This stopped regular-file fixture does not qualify linked backup.');
         const filename = path.join(folder, entry.name), name = relative + entry.name;
         if (entry.isDirectory()) await visit(filename, name + '/');
-        else { const stat = await fs.lstat(filename); assert.ok(stat.isFile() && stat.nlink === 1 && stat.size <= 4 * 1024 * 1024);
-          const bytes = await fs.readFile(filename); files.push({ name, size: bytes.length, sha256: hash(bytes), bytes }); }
+        else { const bytes = await readOwnFile(filename, 4 * 1024 * 1024); files.push({ name, size: bytes.length, sha256: hash(bytes), bytes }); }
         assert.ok(files.length <= 2000 && files.reduce((sum, row) => sum + row.size, 0) <= 32 * 1024 * 1024, 'Offline fixture backup exceeded its budget.');
       }
     }

@@ -15,7 +15,7 @@ test('a failed nightly run opens the issue, names the failed jobs and links the 
   assert.equal(action.title, TITLE);
   assert.match(action.body, /- First-use journey\n- Scripted pilot \(windows-latest\)/);
   assert.match(action.body, /abcdef01/);
-  assert.ok(action.body.includes(runUrl));
+  assert.ok(action.body.split('\n').includes(`Run, logs and evidence: ${runUrl}`));
 });
 
 test('failing again comments on the open issue; passing closes it; a cancelled run changes nothing', () => {
@@ -45,7 +45,7 @@ test('after its last attempt the issue says GitHub had no machine free and that 
   assert.match(action.body, new RegExp(`tried ${NO_MACHINE_ATTEMPTS} times\\. Nothing in FLUJO needs fixing`));
   assert.match(action.body, /closes by itself once a nightly run passes/);
   assert.doesNotMatch(action.body, /Failed jobs|Fix it before the next release/);
-  assert.ok(action.body.includes(runUrl));
+  assert.ok(action.body.split('\n').includes(`Run: ${runUrl}`));
   assert.equal(planReport({ conclusion: 'failure', attempt: NO_MACHINE_ATTEMPTS, failed: [], noMachine: macs, runUrl, sha, open: { number: 12 } }).type, 'comment');
 });
 

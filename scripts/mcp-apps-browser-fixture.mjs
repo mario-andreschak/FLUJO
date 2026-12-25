@@ -182,7 +182,7 @@ export async function createAppsFixture() {
       }
       assert.ok(session); await session.transport.handleRequest(request, response, body);
       if (session.transport.sessionId) sessions.set(session.transport.sessionId, session);
-    } catch (error) { if (!response.headersSent) response.writeHead(500); response.end(String(error)); }
+    } catch (error) { console.error(error); if (!response.headersSent) response.writeHead(500); response.end('The app server of this check failed; its output says why.'); }
   });
   origin = `http://127.0.0.1:${await listen(server)}`;
   return { origin, deniedOrigin, state, activeWaits, get runtimeOrigin() { return runtimeOrigin; },
