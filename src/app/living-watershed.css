@@ -34,9 +34,12 @@
   background: var(--page);
 }
 
+:root.living-world-active[data-living-scene='home'] {
+  --landscape-below: clamp(48px, 14vh, 140px);
+}
+
 :root.living-world-active[data-living-scene='home'] .app-main {
-  min-height: 0;
-  margin-bottom: clamp(48px, 14vh, 140px);
+  margin-bottom: var(--landscape-below);
   border-bottom: 1px solid var(--line);
   border-radius: 0 0 16px 16px;
 }

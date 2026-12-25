@@ -1,12 +1,15 @@
 [
   {"do": "wait-for", "role": "textbox", "name": "Message", "timeout": 120000},
+  { "do": "click", "role": "button", "name": "How much it may do on its own" },
+  { "do": "click", "role": "radio", "name": "Don’t ask" },
+  { "do": "press", "key": "Escape" },
   {"do": "fill", "label": "Message", "value": "run_tool_script: const done = await tools.bash.run({ shell: \"bash\", timeout: 120, command: \"for i in 1 2 3 4 5 6 7 8; do echo live-line-$i; sleep 2; done\" }); return \"The script finished: \" + JSON.stringify(done).includes(\"live-line-8\");", "exact": true},
-  {"do": "click", "role": "button", "name": "Send message", "exact": true, "settle": false},
-  {"do": "expect-text", "text": "Live output from run_tool_script › bash.run", "timeout": 60000},
+  {"do": "click", "role": "button", "name": "Send", "exact": true, "settle": false},
+  {"do": "expect-text", "text": "Running a script", "timeout": 60000},
   {"do": "expect-text", "text": "live-line-2", "timeout": 30000},
   {"do": "shot", "out": "agents/code-mode-live-output-running.png"},
   {"do": "aria", "out": "agents/code-mode-live-output-running.yml"},
   {"do": "expect-text", "text": "The script finished: true", "timeout": 120000},
-  {"do": "expect-no-text", "text": "Live output from run_tool_script", "timeout": 10000},
+  {"do": "expect-no-text", "text": "Running a script", "timeout": 10000},
   {"do": "shot", "out": "agents/code-mode-live-output-done.png"}
 ]

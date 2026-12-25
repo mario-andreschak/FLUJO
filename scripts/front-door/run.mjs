@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
+import { chooseHowMuchItMayDo, sendMessage } from '../chat-page.mjs';
 import { STUB_FINAL_PREFIX, STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
 import { appUri, createAppsFixture } from '../mcp-apps-browser-fixture.mjs';
 import { selfSignedCertificate } from './certificate.mjs';
@@ -141,8 +142,8 @@ export const CHECKS = [
     id: 'chat-app-view',
     title: 'A chat through the front door shows the app view from the front door sandbox address',
     async run({ page, frontDoor, log, notes }) {
-      await runStep(page, { do: 'fill', label: 'Message', value: NAMES.question, exact: true }, frontDoor.dashboardOrigin, log);
-      await runStep(page, { do: 'click', role: 'button', name: 'Send', exact: true }, frontDoor.dashboardOrigin, log);
+      await chooseHowMuchItMayDo(page, 'Don’t ask');
+      await sendMessage(page, NAMES.question);
       await runStep(page, { do: 'expect-text', text: STUB_FINAL_PREFIX, timeout: WAIT }, frontDoor.dashboardOrigin, log);
       const view = await waitForView(page);
       const sandbox = view.parentFrame();

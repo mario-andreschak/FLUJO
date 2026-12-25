@@ -64,6 +64,18 @@ test('every page stands in the one frame, with one title and one main part, and 
   }
 });
 
+test('Start and a chat are as high as their window, above the landscape too', async ({ page }) => {
+  await open(page, '/');
+  await expect(page.locator('html[data-living-scene="home"]')).toBeAttached();
+  const heights = () => page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
+  const [ofStart, ofWindow] = await heights();
+  expect(ofStart).toBe(ofWindow);
+  await openColumn(page);
+  await rowOf(page, 'chat-0').getByRole('link').click();
+  await expect(page.getByTestId('talk-scroller')).toBeVisible();
+  expect(await heights()).toEqual([ofWindow, ofWindow]);
+});
+
 test('signing in has no frame', async ({ page }) => {
   await page.goto(`${environment.baseURL}/owner/login`);
   await expect(page.locator('h1')).toBeVisible();

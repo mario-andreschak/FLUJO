@@ -38,7 +38,6 @@ ${path.join(EVIDENCE_DIR, 'first-journey')}. Exit code 0 means every stage passe
 the page and, on the production build, within ${TARGET_SECONDS / 60} minutes.`;
 
 const button = (page, name, exact = false) => visible(page.getByRole('button', { name, exact }));
-const link = (page, name) => visible(page.getByRole('link', { name }));
 
 async function seeText(page, text, timeout = WAIT) {
   await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
@@ -232,7 +231,7 @@ export async function runJourney({ baseUrl, viewport, out, log = console.log, se
     const page = await context.newPage();
     page.on('pageerror', (error) => report.problems.push(`page error: ${error.message}`));
     page.on('console', (message) => {
-      if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)}`);
+      if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)} ${message.location().url}`);
     });
     for (const stage of STAGES) {
       const started = Date.now();

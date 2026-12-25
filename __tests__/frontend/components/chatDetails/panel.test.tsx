@@ -250,6 +250,17 @@ describe('the edge of the panel', () => {
 });
 
 describe('on a phone', () => {
+  it('waits until somebody asks for it, whatever was open last or stands in the address', async () => {
+    phone = true;
+    const { show } = openedChat();
+    const first = await show({ startsAt: 'steps' });
+    expect(panel()).toBeNull();
+    await click(button());
+    expect(shownTab()).toBe('Steps');
+    await first.change({ chatId: 'one' });
+    expect(panel()).toBeNull();
+  });
+
   it('takes the keyboard with it and leaves nothing to reach behind it', async () => {
     phone = true;
     const { show } = openedChat();

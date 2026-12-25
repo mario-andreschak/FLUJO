@@ -483,7 +483,7 @@ export async function runJourney({ baseUrl, folder, stub, claude, out, log = con
     const page = await context.newPage();
     page.on('pageerror', (error) => report.problems.push(`page error: ${error.message}`));
     page.on('console', (message) => {
-      if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)}`);
+      if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)} ${message.location().url}`);
     });
     for (const stage of STAGES) {
       const started = Date.now();

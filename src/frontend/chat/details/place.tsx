@@ -57,6 +57,10 @@ interface Call {
   count: number;
 }
 
+/** Here the panel hides the talk, so it opens only when somebody asks for it. */
+export const COVERS_TALK = '(max-width: 599.95px)';
+const isClosedAtFirst = () => typeof window === 'undefined' || window.matchMedia(COVERS_TALK).matches;
+
 const DEVICE_KEY = 'flujo-chat-details';
 const WINDOW_KEY = 'flujo-chat-details-place';
 const closed: OnThisDevice = { isOpen: false, width: 380, part: 'progress' };
@@ -81,14 +85,17 @@ function writeWindow(chatId: string, place: InThisWindow): void {
 
 function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
   const hydrated = useHydrated();
-  const first = useMemo(() => ({
-    device: {
+  const first = useMemo(() => {
+    const device = {
       ...closed,
       ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}),
       ...(startsAt ? { isOpen: true, part: startsAt } : {}),
-    },
-    saved: readWindow()[chatId] ?? nothingOpened,
-  }), [chatId, startsAt]);
+    };
+    return {
+      device: { ...device, isOpen: device.isOpen && !isClosedAtFirst() },
+      saved: readWindow()[chatId] ?? nothingOpened,
+    };
+  }, [chatId, startsAt]);
   const [device, setDevice] = useKeyedState<OnThisDevice>(chatId, first.device);
   const [saved, setSaved] = useKeyedState<InThisWindow>(chatId, first.saved);
   /** Somebody asked for a place, so the keyboard goes there. */
@@ -163,6 +170,7 @@ const DetailsContext = createContext<DetailsControls | undefined>(undefined);
 /**
  * Remembers where the panel is: whether it is open, how wide and with which part on this device, and what is opened
  * in it in this window. `startsAt` opens it for this chat without changing what the device remembers.
+ * On a phone every chat starts with its talk.
  */
 export function DetailsProvider({ chatId, startsAt, children }: {
   chatId: string;

@@ -7,13 +7,12 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyOptional } from '@/frontend/lazy';
 import { DetailsHead, PANE_ID, tabId } from './DetailsHead';
-import { useDetails, type DetailsItem, type DetailsPart } from './place';
+import { COVERS_TALK, useDetails, type DetailsItem, type DetailsPart } from './place';
 import { Resizer } from './Resizer';
 import type { ItemProps, PartProps, TalkForDetails } from './types';
 import styles from './Details.module.css';
 
 const PANEL_ID = 'chat-details';
-const PHONE = '(max-width: 599.95px)';
 
 function Loading() {
   const { t } = useI18n();
@@ -163,7 +162,7 @@ export function WithDetails({ chatId, talk, children }: {
 }) {
   const { isOpen, width } = useDetails();
   const page = useRef<HTMLDivElement>(null);
-  const coversTalk = useMediaQuery(PHONE);
+  const coversTalk = useMediaQuery(COVERS_TALK);
   useLayoutEffect(() => page.current?.style.setProperty('--details-width', `${width}px`), [width]);
   return (
     <div ref={page} className={styles.page}>
