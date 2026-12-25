@@ -1158,7 +1158,7 @@ describe('an app that was deleted after its chat began, once FLUJO was restarted
   it('is there from the trash until the chat is done', async () => {
     let settings: unknown;
     mockCallTool.mockImplementation(async (server: string) => {
-      settings = flujo.retiringServerConfig(server);
+      if (server === 'srv') settings = flujo.retiringServerConfig(server);
       return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
     });
     await beginAndDelete('deleted-meanwhile', () => flujo.putInTrash({ kind: 'mcp-server', itemId: 'srv', label: 'srv', payload: mockSavedApp }));
