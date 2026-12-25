@@ -8,8 +8,10 @@ import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
+import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
+import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { AskCard, LineCard, Mark } from './Card';
 import { useMatter } from './matterCards';
 import { useOtherAi } from './OtherAi';
@@ -41,6 +43,8 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const wasClosed = recovery?.classification === 'interrupted';
   const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
   const machine = fleetErrorWords(error?.fleet, t, locale);
+  const lacksApp = error?.app;
+  const agentToOpen = lacksApp?.kind === 'app-missing' && lacksApp.agentId && !isQuickChatFlowId(lacksApp.agentId) ? lacksApp.agentId : undefined;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
   const details = error && [
@@ -48,7 +52,12 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const canSignIn = !lacksApp && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const solution = !isHere ? undefined
+    : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
+      : lacksApp && lacksApp.kind !== 'app-missing' ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
+        : agentToOpen ? { label: t('automations.fix.otherApp'), href: magicLinkPath({ kind: 'flow', id: agentToOpen }) }
+          : undefined;
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
@@ -57,16 +66,14 @@ export function DecisionCard({ matter }: { matter: Matter }) {
       tone={error || wasClosed ? 'failed' : 'needs-you'}
       title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? matter.text}
       why={[
-        machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`) : matter.why,
+        machine ? machine.said : lacksApp ? t(`chat.card.errorHelp.${lacksApp.kind}`) : kind ? t(`chat.card.errorHelp.${kind}`) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}
       problem={problem}
       buttons={!choice && (
         <>
-          {canSignIn && (
-            <MainButton href={ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models'}>{t('chat.card.openAi')}</MainButton>
-          )}
-          {first && (canSignIn
+          {solution && <MainButton href={solution.href}>{solution.label}</MainButton>}
+          {first && (solution
             ? <QuietButton onClick={() => answer({ action: first })}>{words(first)}</QuietButton>
             : <MainButton onClick={() => answer({ action: first })}>{words(first)}</MainButton>)}
           {others.map(action => (

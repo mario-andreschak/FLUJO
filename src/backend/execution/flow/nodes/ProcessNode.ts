@@ -10,6 +10,7 @@ import {
   fillFlujoSystemSections,
   normalizeExcludedSystemPromptSections,
 } from '@/shared/utils/flujoSystemPrompt';
+import { appUnavailable } from '../appUnavailable';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { ModelHandler } from '../handlers/ModelHandler';
 import { createProcessNativeOriginalHost } from '../handlers/nativeOriginalHost';
@@ -725,7 +726,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         if (!mcpResult.success) {
           log.error('Failed to process MCP nodes', { error: mcpResult.error });
-          throw new Error(`Failed to process MCP nodes: ${mcpResult.error.message}`);
+          throw appUnavailable(mcpResult.error, { name: node_params?.label ?? '', agentId: flowId });
         }
 
         availableTools = mcpResult.value.availableTools;

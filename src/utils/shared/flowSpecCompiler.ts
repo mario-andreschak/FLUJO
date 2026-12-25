@@ -46,6 +46,7 @@ import { findBindings } from './mcpBinding';
 import { decisionRuleIssues, type DecisionRule } from './decisionRules';
 import { modelDecisionIssues, type DecisionQuestion } from './modelDecision';
 import { isValidRunVarName } from './resolveRunVars';
+import { toolMeant, toolNames } from './toolMeant';
 import { HUMAN_ROUTE_HANDLES, HUMAN_ROUTES, humanRouteOfEdge, humanStepIssues, type HumanRoute, type HumanStepProperties } from './humanStep';
 import { CONDITION_SOURCE_NODE_TYPES, defaultConditionTarget, EDGE_CONDITION_TARGETS, EdgeCondition, EdgeConditionTarget, isValidConditionKind, isRegexCompilable } from './edgeConditions';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
@@ -720,8 +721,13 @@ export function compileFlowSpec(
     issues.push({ severity: 'warning', code, message, nodeKey });
 
   const models = context.models ?? [];
-  const knownServers = new Set((context.servers ?? []).map((s) => s.name));
+  const knownServers = context.servers?.map((s) => s.name);
   const serverTools = context.serverTools ?? {};
+  const checkServer = (key: string, server: string, tool?: string) => {
+    if (!knownServers || knownServers.includes(server)) return;
+    const wanted = tool ? `${server}/${tool}` : server;
+    error('server-unknown', `Node "${key}": there is no app (MCP server) named "${server}" in FLUJO.${closestNamesHint(wanted, toolNames(knownServers, serverTools))}`, key);
+  };
 
   const maxDepth = clamp(options.maxDepth, 0, Infinity, Infinity);
 
@@ -736,6 +742,25 @@ export function compileFlowSpec(
 
   const rootFlow = compileLevel(spec, 0, []);
   return finalize(rootFlow, bundle, issues);
+
+  /** The apps of a step by their real names, each once, however the author wrote them and their tools. */
+  function appsMeant(refs: readonly FlowSpecServerRef[]): FlowSpecServerRef[] {
+    const apps: FlowSpecServerRef[] = [];
+    for (const { name, tools } of refs.filter(Boolean)) {
+      const meant = typeof name === 'string' ? toolMeant(name, knownServers ?? [], serverTools) : undefined;
+      const server = meant?.server ?? name;
+      const named = Array.isArray(tools) ? tools.map((tool) => {
+        const other = typeof tool === 'string' && !serverTools[server]?.includes(tool) ? toolMeant(tool, [server], serverTools) : undefined;
+        return other?.tool ?? tool;
+      }) : undefined;
+      const wanted = meant?.tool ? [meant.tool, ...named ?? []] : named;
+      const same = apps.find((app) => app.name === server);
+      if (!same) apps.push({ name: server, ...(wanted ? { tools: [...new Set(wanted)] } : {}) });
+      else if (same.tools && wanted) same.tools = [...new Set([...same.tools, ...wanted])];
+      else delete same.tools;
+    }
+    return apps;
+  }
 
   // -------------------------------------------------------------------------
   // Per-level compile (recurses for inline subflowSpec children)
@@ -1020,8 +1045,8 @@ export function compileFlowSpec(
           if (uri) properties.uri = uri;
           if (!server || !uri) {
             warn('resource-missing-binding', `Node "${key}": a static resource node needs both "server" and "uri" (or a "runName" for a run artifact).`, key);
-          } else if (!knownServers.has(server)) {
-            warn('server-unknown', `Node "${key}": MCP server "${server}" is not configured in FLUJO.`, key);
+          } else {
+            checkServer(key, server);
           }
         }
       }
@@ -1268,9 +1293,7 @@ export function compileFlowSpec(
       flowNodes.push(node);
 
       // --- MCP attachments (Process tool access or Static real tool calls) ---
-      const attachmentRefs: FlowSpecServerRef[] = Array.isArray(specNode.servers)
-        ? specNode.servers.map((ref) => ({ ...ref, ...(Array.isArray(ref.tools) ? { tools: [...ref.tools] } : {}) }))
-        : [];
+      const attachmentRefs: FlowSpecServerRef[] = Array.isArray(specNode.servers) ? appsMeant(specNode.servers) : [];
       if (type === 'static') {
         for (const staticEntry of (properties.entries ?? []) as FlowSpecStaticEntry[]) {
           if (staticEntry.kind !== 'toolCall' || staticEntry.executionMode !== 'real' || !staticEntry.serverName) continue;
@@ -1296,17 +1319,14 @@ export function compileFlowSpec(
           }
           if (seenServers.has(serverName)) continue;
           seenServers.add(serverName);
-          if (!knownServers.has(serverName)) {
-            warn('server-unknown', `Node "${key}": MCP server "${serverName}" is not configured in FLUJO.`, key);
-          }
+          checkServer(key, serverName, ref.tools?.[0]);
           const known = serverTools[serverName];
           let enabledTools: string[] | undefined;
           if (Array.isArray(ref.tools)) {
             enabledTools = ref.tools.filter((t) => typeof t === 'string' && t);
             if (known) {
-              const unknown = enabledTools.filter((t) => !known.includes(t));
-              if (unknown.length > 0) {
-                warn('tool-unknown', `Node "${key}": server "${serverName}" does not report tool(s): ${unknown.join(', ')}.`, key);
+              for (const unknown of enabledTools.filter((t) => !known.includes(t))) {
+                error('tool-unknown', `Node "${key}": the app "${serverName}" has no tool "${unknown}".${closestNamesHint(unknown, known)}`, key);
               }
             }
           } else {

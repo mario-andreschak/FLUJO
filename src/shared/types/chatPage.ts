@@ -50,7 +50,7 @@ export interface ConversationListItem {
   activity?: ChatActivity;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
-  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass'>;
+  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass' | 'app'>;
   helpers?: {
     total: number;
     working: number;

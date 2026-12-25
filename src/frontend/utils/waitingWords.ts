@@ -21,6 +21,7 @@ export function askedBy({ kind, text, options }: Matter): Asked {
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
 export function endedWords({ lastError, recovery }: Ended, t: Translator): string | undefined {
   if (recovery?.classification === 'interrupted') return t('chat.card.wasClosed');
+  if (lastError?.app) return t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app });
   return lastError && t(`chat.card.error.${lastError.errorClass ?? 'unknown'}`);
 }
 

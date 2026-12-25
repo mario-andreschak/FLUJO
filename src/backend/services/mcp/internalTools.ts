@@ -59,6 +59,7 @@ import { randomUUID } from 'node:crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { waitingHandoffText } from './flowToolContinuations';
+import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { deleteFlowAndMoveUses, findFlowUsage, flowInUseBody } from '@/backend/services/flow/flowDeletion';
 import { explainCompiledFlow } from '@/backend/services/flow/explainFlow';
@@ -1526,6 +1527,9 @@ function assertCadenceAllowed(trigger: TriggerConfig): string | null {
   return null;
 }
 
+const staysOff = (agent: Flow, problem: string) =>
+  `It is switched off, because the flow "${agent.name}" cannot do its work: ${problem} Repair the flow with update_flow (list_flow_building_blocks shows every app and tool), then call update_planned_execution with enabled: true.`;
+
 async function updatePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
   if (!ref) {
@@ -1548,6 +1552,10 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
     const flow = await requireFlow(flowRef);
     patch.flowId = flow.id;
   }
+  const switchesOn = patch.enabled ?? (patch.flowId !== undefined && target.enabled);
+  const agent = switchesOn ? await flowService.getFlow(patch.flowId ?? target.flowId) : null;
+  const problem = agent ? await whyAgentCannotRun(agent) : undefined;
+  if (problem) patch.enabled = false;
 
   // Trigger changes: a full trigger object (escape hatch) and/or a bare cron
   // convenience layered on top of the effective trigger.
@@ -1583,7 +1591,7 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (result.error || !result.execution) {
     return textResult({ error: result.error ?? 'Update failed.' }, true);
   }
-  return textResult({ updated: true, ...redactExecution(result.execution) });
+  return textResult({ updated: true, ...redactExecution(result.execution), ...(agent && problem ? { note: staysOff(agent, problem) } : {}) });
 }
 
 async function createPlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -1612,9 +1620,11 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
     return textResult({ error: cadenceError }, true);
   }
 
+  const wantsOn = typeof args?.enabled === 'boolean' ? args.enabled : true;
+  const problem = wantsOn ? await whyAgentCannotRun(flow) : undefined;
   const input = {
     name,
-    enabled: typeof args?.enabled === 'boolean' ? args.enabled : true,
+    enabled: wantsOn && !problem,
     flowId: flow.id,
     prompt: typeof args?.prompt === 'string' ? args.prompt : '',
     trigger,
@@ -1624,7 +1634,7 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (result.error || !result.execution) {
     return textResult({ error: result.error ?? 'Create failed.' }, true);
   }
-  return textResult({ created: true, ...redactExecution(result.execution) });
+  return textResult({ created: true, ...redactExecution(result.execution), ...(problem ? { note: staysOff(flow, problem) } : {}) });
 }
 
 async function deletePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {

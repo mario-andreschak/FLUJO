@@ -109,6 +109,7 @@ describe('ToolHandler.processMCPNodes', () => {
   });
 
   it('propagates a connection failure instead of silently returning no tools', async () => {
+    mockService.loadServerConfigs.mockResolvedValue([{ name: 'demo-mcp-server' }]);
     mockService.connectServer.mockResolvedValue({ success: false, error: 'server down' });
 
     const result = await ToolHandler.processMCPNodes({
@@ -120,6 +121,15 @@ describe('ToolHandler.processMCPNodes', () => {
     expect(result.error.code).toBe('server_connection_failed');
     // We must NOT have proceeded to list tools after a failed connect.
     expect(mockService.listServerTools).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['app-missing', []],
+    ['app-off', [{ name: 'demo-mcp-server', disabled: true }]],
+  ])('says %s when that is why the connection failed', async (code, configs) => {
+    mockService.loadServerConfigs.mockResolvedValue(configs);
+    mockService.connectServer.mockResolvedValue({ success: false, error: 'no' });
+    expect(await ToolHandler.processMCPNodes({ mcpNodes: [mcpNode('demo-mcp-server', ['demo_read'])] as any })).toMatchObject({ error: { code } });
   });
 
   it('hides merged fixed parameters from the model schema and carries their effective values', async () => {
