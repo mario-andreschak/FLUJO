@@ -395,6 +395,17 @@ test('an app in full screen lies above everything else, and an app opens in the 
   await openApp(page.frameLocator('iframe[name="panel"]'));
 });
 
+test('"New chat" in the World opens a new chat in its panel', async ({ page }) => {
+  await open(page, '/world');
+  await page.getByRole('button', { name: 'Explore my world' }).first().click();
+  await page.getByRole('button', { name: /^Connector Harbor/ }).click();
+  await page.getByRole('button', { name: 'Quick actions' }).click();
+  await page.getByRole('menuitem', { name: 'New chat' }).click();
+  const panel = page.frameLocator('iframe[data-flujo-avatar-panel]');
+  await expect(panel.getByRole('heading', { name: 'What should we do?' })).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
+});
+
 test('a chat in the column opens on the page of the chats, and Back returns', async ({ page }) => {
   await open(page, '/docs');
   await openColumn(page);

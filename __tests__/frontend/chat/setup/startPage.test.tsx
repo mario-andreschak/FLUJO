@@ -627,6 +627,7 @@ test.each([[false, 'search'], [true, 'body']])('who chooses who answers can type
 test('beside the steps of an agent it is only about this chat, and the next new chat starts as before', async () => {
   const around = document.createElement('iframe');
   around.setAttribute('data-flujo-avatar-panel', 'true');
+  around.setAttribute('data-tried-agent', 'invoices');
   const inside = jest.spyOn(window, 'frameElement', 'get').mockReturnValue(around);
   const server = new StandInServer();
   server.addChat({ id: 'One', title: 'One' });

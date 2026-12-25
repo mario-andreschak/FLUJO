@@ -56,7 +56,10 @@ export function createSaid({ api, asking, core, onRow }: Options) {
     const { q, ...filter } = query;
     if (!q) return Promise.resolve();
     const limit = from === undefined ? Math.max(PAGE_SIZE, said?.places.size ?? 0) : PAGE_SIZE;
-    const done = asking.ask(() => api.searchChats({ ...filter, q, limit, cursor: from }), { signal })
+    const onTrouble = (error?: unknown) => {
+      if (error) show({ query, places: said?.places ?? new Map(), more: said?.more ?? false, isReading: false, isRefused: true });
+    };
+    const done = asking.ask(() => api.searchChats({ ...filter, q, limit, cursor: from }), { signal, onTrouble })
       .then(answer => ({ ...answer, isRefused: false }), () => ({ hits: [], nextCursor: undefined, indexed: 1, isRefused: true }))
       .then(({ hits, nextCursor, indexed = 1, isRefused }) => {
         if (signal.aborted) return;

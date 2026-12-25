@@ -1,11 +1,11 @@
 "use client";
 
-import React, { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { v4 as uuidv4 } from 'uuid';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { TOUR_STEPS } from '@/frontend/components/Tour/tourSteps';
-import { atKnownStep, BIG_TUTORIAL_STEP_BY_ID } from '@/frontend/components/Tour/bigTutorialSteps';
+import { BIG_TUTORIAL_STEP_BY_ID, whereItGoesOn } from '@/frontend/components/Tour/bigTutorialSteps';
 import {
   BIG_TUTORIAL_EVENT,
   emitBigTutorialEvent,
@@ -36,10 +36,10 @@ const DEFAULT_BIG_PROGRESS: TutorialProgress = {
   stepId: 'intro',
 };
 
-/** The place somebody reached in the tutorial, unless the step is no longer part of it. */
+/** The place somebody reached in the tutorial. */
 function savedTutorialOf({ onboarding }: Settings): TutorialProgress | undefined {
   const saved = onboarding?.tutorials?.bigTutorialStage1;
-  return saved && BIG_TUTORIAL_STEP_BY_ID.has(saved.stepId) ? saved : undefined;
+  return saved && whereItGoesOn(saved);
 }
 
 class TutorialModelRequiredError extends BigTutorialError {}
@@ -245,7 +245,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const resumeBigTutorial = useCallback(async () => {
     const stored = savedTutorialOf(settingsRef.current);
     const progress = stored && stored.status === 'paused'
-      ? { ...atKnownStep(stored), status: 'active' as const }
+      ? { ...stored, status: 'active' as const }
       : { ...DEFAULT_BIG_PROGRESS };
     setIsActive(false);
     setBigTutorialError(null);
@@ -431,10 +431,9 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSettingsChecked(true);
     const stored = savedTutorialOf(settings);
     if (stored?.status === 'active') {
-      const progress = atKnownStep(stored);
-      setBigTutorialProgress(progress);
+      setBigTutorialProgress(stored);
       setIsBigTutorialActive(true);
-      setRestoredTutorial(progress);
+      setRestoredTutorial(stored);
     }
   }
 
@@ -447,7 +446,8 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [restoredTutorial]);
 
   // While no big tutorial runs, its progress follows the saved settings.
-  const followedBigProgress = settingsHydrated && !isBigTutorialActive ? savedTutorialOf(settings) ?? null : null;
+  const savedTutorial = useMemo(() => savedTutorialOf(settings), [settings]);
+  const followedBigProgress = settingsHydrated && !isBigTutorialActive ? savedTutorial : undefined;
   useResetOnChange(followedBigProgress, (stored) => {
     if (stored) setBigTutorialProgress(stored);
   });

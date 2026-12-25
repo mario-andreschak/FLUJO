@@ -1,8 +1,11 @@
 import { signedInPerson } from '@/frontend/services/sharedItems';
+import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import {
+  boxIn,
   isEmptyDraft,
+  NEW_CHAT,
   type ChatDraft,
   type ChatProblem,
   type DraftFile,
@@ -255,4 +258,31 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = na
       };
     },
   };
+}
+
+/** The same device, but the box of the new chat is one of its own, kept there as `box`. */
+function withNewChatIn(box: string, device: DeviceStorage): DeviceStorage {
+  const keptAs = (chat: string) => chat === NEW_CHAT ? box : chat;
+  const shown = (draft: ChatDraft): ChatDraft[] =>
+    draft.chat === NEW_CHAT ? [] : [draft.chat === box ? { ...draft, chat: NEW_CHAT } : draft];
+  return {
+    ...device,
+    async readAll() {
+      const { drafts, ...rest } = await device.readAll();
+      return { ...rest, drafts: drafts.flatMap(shown) };
+    },
+    putDraft: (draft, files) => device.putDraft({ ...draft, chat: keptAs(draft.chat) }, files),
+    putUnsent: (message, draftOf, files) => device.putUnsent(message, draftOf && keptAs(draftOf), files),
+    listen: onNews => device.listen(news => {
+      if ('draft' in news) for (const draft of shown(news.draft)) onNews({ draft });
+      else onNews(news);
+    }),
+  };
+}
+
+/** Trying an agent beside its steps leaves what stands in the box on Start as it is. */
+export function deviceOfThisPage(named?: string): DeviceStorage {
+  const agent = triedAgent();
+  const device = createDeviceStorage(named);
+  return agent === undefined ? device : withNewChatIn(boxIn(NEW_CHAT, `try:${agent}`), device);
 }
