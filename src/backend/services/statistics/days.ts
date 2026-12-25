@@ -3,7 +3,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { missingDiskSpace } from '@/backend/services/storageCare/diskSpace';
-import { sanitizeStatisticsEvent, type StatisticsEvent, type StatisticsFilters } from '@/shared/types/statistics';
+import {
+  sanitizeStatisticsEvent,
+  STATISTICS_DIMENSIONS,
+  type StatisticsEvent,
+  type StatisticsFilters,
+} from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { columnsOf, type ColumnsHead, type DayColumns } from './columns';
 import { DayFolder, isWhole, type DayRecords, type RunPart } from './dayRecords';
@@ -17,18 +22,23 @@ import {
   lateLines,
   linesOf,
   listDays,
+  monthFile,
+  monthOf,
   packedFile,
   recordLines,
   recordsFile,
   replacePackedLines,
   replaceStatisticsFile,
   runsFile,
+  START_BYTES,
   totalsFile,
   utcToday,
+  writeFramed,
   type DayFiles,
 } from './files';
 import { METRICS, tallyReader } from './numbers';
-import { totalsOfDay, type RangeTotals, type TotalsHead, type TotalsRows } from './rangeTotals';
+import { inBackground } from './pace';
+import { RangeTotals, type TotalsHead } from './rangeTotals';
 import { isFiltered } from './selection';
 
 const log = createLogger('backend/services/statistics/days');
@@ -42,7 +52,7 @@ const unpack = promisify(gunzip);
  * `RUN_FILTERS`, `CALL_FILTERS` or `Cell` needs it too: columns made before
  * know nothing of it.
  */
-const FORMAT = 1;
+export const FORMAT = 2;
 
 interface MadeFrom {
   format: number;
@@ -147,7 +157,7 @@ interface RunsHead extends MadeFrom, Omit<DayRecords, 'runs'> { metrics: readonl
 const withEarlier = (runs: readonly RunPart[]): RunPart[] => runs.flatMap(run => (run.before ? [run, run.before] : [run]));
 
 /** Puts the numbers a file listed as `metrics` where they stand now. */
-function readTallies(metrics: readonly string[], { runs, skips }: Pick<DayRecords, 'runs' | 'skips'>): void {
+export function readTallies(metrics: readonly string[], { runs, skips }: Pick<DayRecords, 'runs' | 'skips'>): void {
   const read = tallyReader(metrics);
   for (const run of withEarlier(runs)) for (const cell of run.cells) Object.assign(cell, read(cell));
   for (const skip of skips) Object.assign(skip, read(skip));
@@ -224,12 +234,9 @@ async function saveDay(
 ): Promise<void> {
   const made: MadeFrom = { format: FORMAT, recordStamp };
   const columns = columnsOf(records);
-  const { head, dimensions } = totalsOfDay(day, columns);
-  await replaceStatisticsFile(
-    totalsFile(directory, day),
-    [{ ...made, ...head }, ...dimensions.filter(({ names, rows }) => names || Object.keys(rows).length > 0)]
-      .map(line => JSON.stringify(line)).join('\n'),
-  );
+  const totals = new RangeTotals(STATISTICS_DIMENSIONS, String);
+  totals.addColumns(day, columns);
+  await replaceStatisticsFile(totalsFile(directory, day), totals.lines(made).join('\n'));
   await saveColumns(directory, day, made, columns);
   // Last, because everything can be made again from it: whoever stops in between finds here what is left to do.
   const { runs, skips, names } = records;
@@ -239,26 +246,20 @@ async function saveDay(
   );
 }
 
-/** The first line of a file of columns, filled up to a fixed length; the body and the head follow. */
 interface ColumnsStart extends MadeFrom { headAt: number }
-/** A multiple of eight, so every list in the body stands where any type of number can be read. */
-const START_BYTES = 512;
 
-const isRoomy = async (): Promise<boolean> => await missingDiskSpace() <= 0;
+/** What can be made again at any time never takes the last room on the disk. */
+export const isRoomy = async (): Promise<boolean> => await missingDiskSpace() <= 0;
 
 /**
  * Not packed: unpacking would take longer than everything else a question does
- * with the file. It can be made again at any time, so it never takes the last
- * room on the disk and never keeps the numbers of the day from being saved.
+ * with the file. A failure never keeps the numbers of the day from being saved.
  */
 async function saveColumns(directory: string, day: string, made: MadeFrom, { head, body }: DayColumns): Promise<void> {
   const file = columnsFile(directory, day);
-  const start: ColumnsStart = { ...made, headAt: START_BYTES + body.length };
   try {
     if (await isRoomy()) {
-      await replaceStatisticsFile(file, Buffer.concat([
-        Buffer.from(`${JSON.stringify(start).padEnd(START_BYTES - 1)}\n`), body, Buffer.from(JSON.stringify(head)),
-      ]));
+      await writeFramed(file, made, [body], head);
       return;
     }
   } catch (error) {
@@ -271,7 +272,7 @@ const isUsable = (made: MadeFrom | undefined, files: DayFiles): made is MadeFrom
   made?.format === FORMAT && isCurrent(made, files);
 
 /** The columns of a finished day, or undefined until the hourly clean-up has made them. */
-async function readColumns(directory: string, files: DayFiles): Promise<DayColumns | undefined> {
+export async function readColumns(directory: string, files: DayFiles): Promise<DayColumns | undefined> {
   const file = columnsFile(directory, files.day);
   const content = await fs.readFile(file).catch(absentAs(undefined));
   if (!content) return undefined;
@@ -310,31 +311,24 @@ export async function dayRecords(directory: string, files: DayFiles, wanted?: Wa
 const addUp = (directory: string, day: string): Promise<DayRecords> =>
   inTurn(directory, day, async () => (await buildDay(directory, day, { mustSave: false })).records);
 
+/** Some days that were read; `isReady` unless they are still waiting for files that would have answered faster. */
+export interface ReadDays { add: (totals: RangeTotals) => void; isReady: boolean }
+
 /** Reads what a whole day adds to a range, without looking at its single runs when they are added up already. */
-export async function readWholeDay(
-  directory: string, files: DayFiles, filters: StatisticsFilters,
-): Promise<(totals: RangeTotals) => void> {
-  const columns = !isLive(files) && isFiltered(filters) && await readColumns(directory, files);
-  if (columns) return totals => totals.addColumns(files.day, columns);
-  if (isLive(files) || isFiltered(filters)) {
-    const records = await dayRecords(directory, files, { filters });
-    return totals => totals.addRuns(files.day, records);
+export async function readWholeDay(directory: string, files: DayFiles, filters: StatisticsFilters): Promise<ReadDays> {
+  const { day } = files;
+  if (!isLive(files) && !isFiltered(filters)) {
+    const text = await fs.readFile(totalsFile(directory, day), 'utf8').catch(absentAs(''));
+    const [first, ...rows] = text.split('\n');
+    const head = parseLine<TotalsHead & MadeFrom>(first);
+    const records = isUsable(head, files) ? undefined : await addUp(directory, day);
+    return { isReady: true, add: totals => (records ? totals.addRuns(day, records) : totals.addLines(head!, rows)) };
   }
-  const text = await fs.readFile(totalsFile(directory, files.day), 'utf8').catch(absentAs(''));
-  const lines = text.split('\n');
-  const head = parseLine<TotalsHead & MadeFrom>(lines[0]);
-  if (isUsable(head, files)) {
-    return (totals) => {
-      totals.addHead(files.day, head);
-      for (const line of lines.slice(1)) {
-        // The name stands first, so rows nobody asked for are never read.
-        const dimension = /^\{"dimension":"(\w+)"/.exec(line)?.[1] as TotalsRows['dimension'] | undefined;
-        if (dimension && totals.wants(dimension)) totals.addDimension(head.metrics, JSON.parse(line) as TotalsRows);
-      }
-    };
-  }
-  const records = await addUp(directory, files.day);
-  return totals => totals.addRuns(files.day, records);
+  const columns = isLive(files) ? undefined : await readColumns(directory, files);
+  if (columns) return { isReady: true, add: totals => totals.addColumns(day, columns) };
+  const records = await dayRecords(directory, files, { filters });
+  // A day without a file of its runs is added up by this very question.
+  return { isReady: isLive(files) || !files.runsStamp, add: totals => totals.addRuns(day, records) };
 }
 
 function parseLine<T>(line: string): T | undefined {
@@ -372,9 +366,10 @@ async function dropRecords(directory: string, day: string): Promise<void> {
 }
 
 /**
- * While the disk is nearly full the oldest columns go, which can be made again,
- * and then the oldest packed records; the numbers of those days stay. Nothing
- * goes when all of them together would not be enough.
+ * While the disk is nearly full the oldest columns and then the oldest months
+ * go, which can be made again, and at last the oldest packed records; the
+ * numbers of those days stay. Nothing goes when all of them together would not
+ * be enough.
  */
 async function makeRoom(directory: string): Promise<void> {
   let missing = await missingDiskSpace();
@@ -382,6 +377,7 @@ async function makeRoom(directory: string): Promise<void> {
   const days = await listDays(directory);
   const going = [
     ...days.map(({ day }) => ({ day, file: columnsFile(directory, day), remove: fs.rm })),
+    ...[...new Set(days.map(({ day }) => monthOf(day)))].map(month => ({ day: month, file: monthFile(directory, month), remove: fs.rm })),
     ...days.filter(files => files.packed && !files.recordStamp)
       .map(({ day }) => ({ day, file: packedFile(directory, day), remove: () => dropRecords(directory, day) })),
   ];
@@ -402,6 +398,7 @@ async function makeRoom(directory: string): Promise<void> {
 /** Part of the hourly clean-up: finished days are added up and packed, one after another. */
 export async function packFinishedDays(directory: string): Promise<{ packed: number }> {
   const today = utcToday();
+  const rest = inBackground();
   let packed = 0;
   for (const files of await listDays(directory)) {
     const { day, recordStamp } = files;
@@ -416,6 +413,7 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
     } catch (error) {
       log.warn('A day of statistics is finished on the next hourly clean-up', { day, error });
     }
+    await rest();
   }
   await makeRoom(directory);
   return { packed };
@@ -425,7 +423,9 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
 export async function forgetPersonaInTotals(directory: string, day: string, personaId: string): Promise<void> {
   const files = await dayFiles(directory, day);
   const kept = await readKept(directory, files);
+  const forgetMonth = () => fs.rm(monthFile(directory, monthOf(day)), { force: true });
   if (!kept) {
+    await forgetMonth();
     // Made from records that changed since; they are made again from the records without the persona.
     await Promise.all([runsFile, columnsFile, totalsFile].map(file => fs.rm(file(directory, day), { force: true })));
     return;
@@ -433,6 +433,7 @@ export async function forgetPersonaInTotals(directory: string, day: string, pers
   const itsRuns = withEarlier(kept.records.runs)
     .filter(run => run.head.persona?.personaId === personaId);
   if (itsRuns.length === 0) return;
+  await forgetMonth();
   for (const run of itsRuns) delete run.head.persona;
   await saveDay(directory, day, kept.made, kept.records);
 }

@@ -48,6 +48,19 @@ describe('GET /api/statistics', () => {
     expect(await response.json()).toEqual(expect.objectContaining({ daily: [], rankings: {} }));
   });
 
+  it('passes on which rankings are needed, also when none is', async () => {
+    const ask = (query: string) => GET(new NextRequest(`http://localhost/api/statistics?from=2026-07-30&to=2026-07-30&${query}`));
+    const asked = () => aggregateStatisticsMock.mock.lastCall[0].rankings;
+    await ask('rankings=models&rankings=apps');
+    expect(asked()).toEqual(['models', 'apps']);
+    await ask('rankings=');
+    expect(asked()).toEqual([]);
+    await ask('');
+    expect(asked()).toBeUndefined();
+    expect((await ask('rankings=chats')).status).toBe(400);
+    expect((await ask('rankings=secrets')).status).toBe(400);
+  });
+
   it('returns safe 400 responses for malformed or unknown query values', async () => {
     const response = await GET(new NextRequest(
       'http://localhost/api/statistics?from=2026-07-31&to=2026-07-30&prompt=secret',

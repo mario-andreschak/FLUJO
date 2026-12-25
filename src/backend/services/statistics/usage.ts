@@ -17,6 +17,7 @@ export async function statisticsUsage(request: StatisticsRankingRequest): Promis
     timeZone: request.timeZone ?? 'UTC',
     filters: canonicalFilters(request.filters),
     firstDay: range.firstDay,
+    ...(range.isPreparing ? { isPreparing: true } : {}),
     total: summaryOf(range.totals.total),
     daily: dailyOf(range).filter(({ date }) => range.totals.buckets.has(date)),
     costs: services.flatMap(({ id, name, cost }) => (cost ? [{ id, ...(name ? { name } : {}), ...cost }] : []))
