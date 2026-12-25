@@ -2,7 +2,7 @@ import { FLEET_MACHINES_ACTIONS, type FleetMachinesAction, type FleetMachinesAct
 import { FleetError, problemFrom } from './errors';
 import { isMachineId } from './identity';
 import { unlink } from './links';
-import { machineAction } from './machines';
+import { startMachineAction } from './machines';
 import { forgetFleetDescriptions } from './overview';
 
 async function disconnect(machineId: string): Promise<void> {
@@ -12,7 +12,7 @@ async function disconnect(machineId: string): Promise<void> {
 
 const isAction = (value: unknown): value is FleetMachinesAction => (FLEET_MACHINES_ACTIONS as readonly unknown[]).includes(value);
 
-/** Does one thing with several machines at the same time. One that cannot does not stop the others. */
+/** Tells several machines the same. One that cannot does not stop the others, and each goes on at its own pace after the answer. */
 export async function actOnMachines(request: Partial<FleetMachinesActionRequest> | null): Promise<FleetMachinesActionResult> {
   const { machineIds, action } = request ?? {};
   if (!Array.isArray(machineIds) || machineIds.length === 0 || !machineIds.every(isMachineId)) {
@@ -21,7 +21,7 @@ export async function actOnMachines(request: Partial<FleetMachinesActionRequest>
   if (!isAction(action)) throw FleetError.of('INVALID_REQUEST', `Pick one of: ${FLEET_MACHINES_ACTIONS.join(', ')}.`);
   const results = await Promise.all([...new Set(machineIds)].map(async (machineId) => {
     try {
-      await (action === 'disconnect' ? disconnect(machineId) : machineAction(machineId, { action }));
+      await (action === 'disconnect' ? disconnect(machineId) : startMachineAction(machineId, { action }));
       return { machineId };
     } catch (error) {
       return { machineId, problem: problemFrom(error) };

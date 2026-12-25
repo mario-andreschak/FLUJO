@@ -24,7 +24,7 @@ import { hasOpenInbox } from './inbox';
 import { introductionsSoon, introductionsView } from './introductions';
 import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
-import { describeManaged, recentState } from './machines';
+import { describeManaged, recentState, toldOf } from './machines';
 import { routeViews, type RouteView } from './routes';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
@@ -545,6 +545,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
   const problem = answer.problem ?? (slow ? undefined : peer?.problem);
   const reach = fleetReachability(link);
   const notEncrypted = homeNetworkNotEncrypted(link);
+  const told = toldOf(link.machineId);
   return {
     machineId: link.machineId,
     name: link.localName || link.card.name,
@@ -565,6 +566,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     swarms: description?.swarms ?? [],
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
+    ...(told ? { told } : {}),
     fingerprint: fingerprint(myPublicKey, link.card.publicKey),
     ...(notEncrypted ? { homeNetworkNotEncrypted: notEncrypted } : {}),
     routes: routesOf(link),

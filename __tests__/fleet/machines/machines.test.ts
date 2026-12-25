@@ -69,8 +69,8 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  copyToNewMachine, createCloudMachine, describeManaged, dismissCreation, ensureAwake, linkNewMachine, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
-  answersWithoutFleet, withoutFleetProblem,
+  copyToNewMachine, createCloudMachine, describeManaged, dismissCreation, ensureAwake, forgetFailedAction, linkNewMachine, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
+  answersWithoutFleet, startMachineAction, toldOf, withoutFleetProblem,
 } from '@/backend/services/fleet/machines';
 import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { FleetError } from '@/backend/services/fleet/errors';
@@ -571,8 +571,9 @@ describe('a machine Fleet made', () => {
       scopesGranted: [], scopesHeld: [], pairedAt: 'x', managed: ref,
     });
     await fs.mkdir(path.join(dataDir, 'fleet'), { recursive: true });
+    const sealedSeal = await sealFleetSecret('seal-'.repeat(9));
     await fs.writeFile(path.join(dataDir, 'fleet', 'machines-journal.json'), JSON.stringify({
-      version: 1, creations: [], machines: [{ machineId, machineKey: 'k', sealedSeal: await sealFleetSecret('seal-'.repeat(9)), createdAt: 'x' }],
+      version: 1, creations: [], machines: [...mockLinks.keys()].map((id) => ({ machineId: id, machineKey: 'k', sealedSeal, createdAt: 'x' })),
     }), 'utf8');
   }
 
@@ -601,10 +602,10 @@ describe('a machine Fleet made', () => {
   test('the pages hear when a machine begins to fall asleep and when it sleeps', async () => {
     await linked('m-heard', refFor('k'));
     const heard = new Set<string | undefined>();
-    const stop = followWorkspaceChanges((topic) => { if (topic === 'fleet') heard.add(powerEntry('m-heard').state); });
+    const stop = followWorkspaceChanges((topic) => { if (topic === 'fleet') heard.add(powerEntry('m-heard').state ?? toldOf('m-heard')?.action); });
     await machineAction('m-heard', { action: 'sleep' });
     stop();
-    expect([...heard]).toEqual(['stopping', 'sleeping']);
+    expect([...heard]).toEqual(['sleep', 'stopping', 'sleeping']);
   });
 
   test('sleep, power mode and delete go through the provider', async () => {
@@ -801,6 +802,33 @@ describe('a machine Fleet made', () => {
     expect(mockLinks.get(cloudId)?.managed).toMatchObject({ image: 'ghcr.io/mario-andreschak/flujo:3.50.4@sha256:def', providerMachineId: 'pod-2', resources: { volume: 'vol-1' } });
     expect(mockAdapter.restart).not.toHaveBeenCalled();
     expect(recentFleetEvents(500).some((event) => event.machineId === cloudId && event.text.includes('now runs FLUJO 3.50.4'))).toBe(true);
+  });
+
+  test('of several that are told to update, one that fails says so while another still works on it', async () => {
+    for (const machineId of ['m-fails', 'm-slow']) await linked(machineId, { ...refFor('k'), providerMachineId: machineId });
+    const slow = Promise.withResolvers<void>();
+    mockAdapter.update?.mockImplementation(async (_account: unknown, ref: FleetProviderMachineRef) => {
+      if (ref.providerMachineId === 'm-fails') throw FleetError.of('PROVIDER_UNAVAILABLE', 'Docker did not answer.');
+      await slow.promise;
+      throw FleetError.of('PROVIDER_REFUSED', 'Not this one either.');
+    });
+    const changes: string[] = [];
+    const stop = followWorkspaceChanges((topic) => { changes.push(topic); });
+    await startMachineAction('m-fails', { action: 'update' });
+    await startMachineAction('m-slow', { action: 'update' });
+    await waitUntil(() => toldOf('m-fails')?.problem !== undefined);
+    expect(toldOf('m-fails')).toMatchObject({ action: 'update', problem: { code: 'PROVIDER_UNAVAILABLE' } });
+    expect(toldOf('m-slow')).toEqual({ action: 'update' });
+    expect(changes).toContain('fleet');
+
+    forgetFailedAction('m-fails');
+    forgetFailedAction('m-slow');
+    expect([toldOf('m-fails'), toldOf('m-slow')]).toEqual([undefined, { action: 'update' }]);
+    slow.resolve();
+    await waitUntil(() => toldOf('m-slow')?.problem !== undefined);
+    await machineAction('m-slow', { action: 'sleep' });
+    expect(toldOf('m-slow')).toBeUndefined();
+    stop();
   });
 
   test('update is refused before the machine is touched when this version has no published image', async () => {

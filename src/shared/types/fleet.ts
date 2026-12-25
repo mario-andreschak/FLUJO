@@ -443,6 +443,8 @@ export interface FleetMachineView {
   swarms: FleetSwarmSummary[];
   controls: Record<FleetMachineControl, FleetControlState>;
   problem?: FleetProblem;
+  /** What the machine was told from here: on its way, or, with `problem`, why it did not work the last time. */
+  told?: FleetToldAction;
   /** Four words both sides show while pairing and afterwards, to compare. */
   fingerprint: string;
   /**
@@ -1039,6 +1041,11 @@ export type FleetMachineAction =
   /** Restart the machine on this FLUJO's own version (the official image of the version running here). */
   | { action: 'update' };
 
+export interface FleetToldAction {
+  action: FleetMachineAction['action'];
+  problem?: FleetProblem;
+}
+
 /** The longest any provider takes to start FLUJO; every adapter's `bootTimeoutMs` stays within it. */
 export const FLEET_SLOWEST_START_MS = 8 * 60_000;
 
@@ -1059,7 +1066,10 @@ export interface FleetMachinesActionRequest {
   action: FleetMachinesAction;
 }
 
-/** One line for each machine; `problem` says why it did not work on that one. */
+/**
+ * One line for each machine; `problem` says why it was not told. All but `disconnect` go on after this answer:
+ * `FleetMachineView.told` says how far each machine is and what came of it.
+ */
 export interface FleetMachinesActionResult {
   results: Array<{ machineId: string; problem?: FleetProblem }>;
 }

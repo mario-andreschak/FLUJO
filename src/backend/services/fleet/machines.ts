@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createLogger } from '@/utils/logger';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import {
   buildFleetInviteLink, FLEET_MACHINE_STORAGES, FLEET_PROVIDERS, fleetActionLimitMs, type FleetCopyRequest, type FleetCopyResultItem,
@@ -6,7 +7,7 @@ import {
   type FleetCreateMachineRequest, type FleetCreateMachineResult, type FleetCreationState, type FleetCreationStep, type FleetErrorCode,
   type FleetLinkRecord, type FleetMachineAction, type FleetMachineActionResult, type FleetMachineCard, type FleetMachineCreationView,
   type FleetMachineSize, type FleetMachineState, type FleetMachinesInfo, type FleetMachineStorage, type FleetPowerMode, type FleetProblem,
-  type FleetProvider, type FleetProviderMachineRef,
+  type FleetProvider, type FleetProviderMachineRef, type FleetToldAction,
 } from '@/shared/types/fleet';
 import { compareVersions } from '../../../../bin/versions.mjs';
 import { openAccount, readAccountSoon } from './accounts';
@@ -37,6 +38,8 @@ import { openFleetSecret, sealFleetSecret } from './sealing';
  * cannot be checked or removed yet, because the provider cannot be reached, is tried again on every power sweep until
  * it can.
  */
+
+const log = createLogger('backend/services/fleet/machines');
 
 const JOURNAL = 'machines-journal.json';
 const RESUME_MARGIN_MS = 2 * 60_000;
@@ -767,6 +770,7 @@ export interface PowerEntry {
   lastProblem?: string;
   /** When the provider last could not say whether the machine runs; calls go ahead meanwhile. */
   statusFailedAt?: number;
+  told?: FleetToldAction;
 }
 
 const powerEntries = (runState.__flujoFleetPower ??= new Map());
@@ -1081,13 +1085,47 @@ export function restoreMachine(machineId: string): Promise<boolean> {
 }
 
 /** Wake, sleep, restart, update, resize, change the power mode, or delete a machine Fleet made. */
+/** What the machine was told last, as long as it is on its way or after it did not work. */
+export const toldOf = (machineId: string): FleetToldAction | undefined => powerEntries.get(machineId)?.told;
+
+function setTold(machineId: string, told?: FleetToldAction): void {
+  powerEntry(machineId).told = told;
+  tellChangeEverywhere('fleet');
+}
+
+/** The person has seen that it did not work. */
+export function forgetFailedAction(machineId: string): void {
+  if (toldOf(machineId)?.problem) setTold(machineId);
+}
+
+/** Every page shows on the machine that it works on this, and then that it did not work; something told later counts instead. */
+async function shownAsTold<T>(machineId: string, action: FleetToldAction['action'], work: () => Promise<T>): Promise<T> {
+  const told: FleetToldAction = { action };
+  const isLast = () => toldOf(machineId) === told;
+  setTold(machineId, told);
+  try {
+    const result = await work();
+    if (isLast()) setTold(machineId);
+    return result;
+  } catch (error) {
+    if (isLast()) setTold(machineId, { action, problem: problemFrom(error) });
+    throw error;
+  }
+}
+
+/** Tells a machine to do something and does not wait until that is done. */
+export async function startMachineAction(machineId: string, action: FleetMachineAction): Promise<void> {
+  await managedLink(machineId);
+  machineAction(machineId, action).catch(error => log.info(`"${action.action}" did not work on ${machineId}`, error));
+}
+
 export async function machineAction(machineId: string, action: FleetMachineAction): Promise<FleetMachineActionResult> {
   const kind = action && typeof action === 'object' ? action.action : undefined;
   if (!['wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'delete'].includes(String(kind))) {
     throw FleetError.of('INVALID_REQUEST', 'Pick wake, sleep, restart, update, resize, set-power or delete.');
   }
   await managedLink(machineId);
-  return lockedAction(machineId, async () => {
+  return shownAsTold(machineId, action.action, () => lockedAction(machineId, async () => {
     const link = await managedLink(machineId);
     const adapter = adapterFor(link.managed.provider);
     const account = await openAccount(link.managed.accountId);
@@ -1162,5 +1200,5 @@ export async function machineAction(machineId: string, action: FleetMachineActio
         return { machineId, state: 'offline' };
       }
     }
-  });
+  }));
 }

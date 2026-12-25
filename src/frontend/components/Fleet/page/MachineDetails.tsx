@@ -39,13 +39,14 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
   const [opened, setOpened] = useState<Opened | null>(null);
   const actions = useMachineActions(machine, page);
   const there = useMachineResources(machine);
-  const { act, problem, doing } = actions;
+  const { act, doing } = actions;
   const { name, controls, managed, routes = [], homeNetworkNotEncrypted } = machine;
   const close = () => setOpened(null);
   const thisVersion = page.thisMachine.flujoVersion;
   const shown = page.stateOf(machine);
-  const trouble = problem ?? machine.problem;
-  const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && trouble === machine.problem;
+  const failed = actions.trouble?.action;
+  const trouble = actions.trouble?.problem ?? machine.problem;
+  const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && (failed !== undefined || trouble === machine.problem);
   const isUpdatable = MACHINE_CAN.update(machine, thisVersion);
 
   const choice = (key: string, control: FleetControlState, label: string, onSelect: () => void): MoreMenuItem[] => {
@@ -91,8 +92,8 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
       <Stack spacing={0.5}>
         <Box aria-live="polite">
           {!isStateInTrouble && <StateWords shown={shown} />}
-          {shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
-          {trouble && <FleetProblemAlert dense problem={trouble} />}
+          {shown.detail && !failed && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
+          {trouble && <FleetProblemAlert dense problem={trouble} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t('machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}

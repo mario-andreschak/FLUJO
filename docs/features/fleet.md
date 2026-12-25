@@ -789,7 +789,11 @@ $0.10). The key is read from the file and never printed.
   the provider's start time plus 10 minutes, and an update 20 minutes more
   for downloading the new image (`fleetActionLimitMs`, shared); the page
   waits a minute longer than that, so a slow update is not shown as timed out
-  while it still runs.
+  while it still runs. Meanwhile, `told` of the machine in `GET /api/fleet`
+  names the action, and why it did not work after it failed, so every page
+  shows the same, also after a reload. Another action or
+  `DELETE /api/fleet/machines/[machineId]/actions` (closing the message)
+  takes that away.
 - `update` (the "Update to <version>" button on a machine Fleet made that runs an older FLUJO) starts the machine
   again on the image of this FLUJO's version
   (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; chats that
@@ -2215,7 +2219,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `DELETE /api/fleet/machines` | `{creationId}` | `{ok: true}`; takes a creation that stopped off the list for good; `MACHINE_BUSY` while it is still being made | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
-| `POST /api/fleet/machines/actions` | `FleetMachinesActionRequest` `{ machineIds, action }` with `update`, `wake`, `sleep` or `disconnect`, from "Choose several" | `FleetMachinesActionResult`: one line for each machine, with `problem` where it did not work. They are asked at the same time, and one that cannot does not stop the others | #1972 |
+| `POST /api/fleet/machines/actions` | `FleetMachinesActionRequest` `{ machineIds, action }` with `update`, `wake`, `sleep` or `disconnect`, from "Choose several" | `FleetMachinesActionResult`: one line for each machine, with `problem` where it could not be told. The answer comes as soon as they are told and each goes on at its own pace; `told` of a machine in `GET /api/fleet` says how far it is. `disconnect` is done when it answers | #1972 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
 | `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
 | `GET /api/fleet/machines/[machineId]/in-step` | | `FleetKeepInStepView`: what of this workspace is kept in step there, what waits, what was left alone and what failed | #1892 |

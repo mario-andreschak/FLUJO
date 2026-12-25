@@ -22,12 +22,12 @@ import { isBuilding } from '../creations';
 import { useFleetAction } from '../useFleetAction';
 import MachineList from './MachineList';
 import { keyOf, openedOf, sectionsOf, type Entry, type ShownPart } from './machineOrder';
-import { machineState, type Shown } from './machineWords';
+import { didNotWork, machineState, type Shown } from './machineWords';
 import Notices from './Notices';
 import OpenedDetails, { removedAgent } from './OpenedDetails';
 import type { PageParts } from './pageParts';
 import SeveralBar, { SeveralFailed } from './SeveralBar';
-import { doingOf } from './useMachineActions';
+import { doingOf, failedOf } from './useMachineActions';
 import { useMachinesAddress } from './useMachinesAddress';
 import { madeFrom, useMachines } from './useMachines';
 import { useOlderTeams } from './useOlderTeams';
@@ -74,7 +74,7 @@ export default function MachinesPage() {
     readBuilding();
     return refresh(options);
   }, [refresh, readBuilding]);
-  const several = useSeveralMachines({ actions, refresh: refreshAll, unlessUndone, leave: address.leave, say: setSaid });
+  const several = useSeveralMachines({ actions, refresh: refreshAll, unlessUndone, leave: address.leave });
 
   const title = t('machines.page.title');
   if (!thisMachine) {
@@ -90,10 +90,12 @@ export default function MachinesPage() {
     );
   }
 
-  const doing = (machine: FleetMachineView) => doingOf(actions, machine, thisMachine.flujoVersion);
+  const doing = (machine: FleetMachineView) => doingOf(actions, machine);
   const stateOf = (machine: FleetMachineView): Shown => {
     const told = doing(machine);
-    return told ? { state: 'working', text: t(told) } : machineState(machine, words);
+    if (told) return { state: 'working', text: t(told) };
+    const failed = failedOf(machine, thisMachine.flujoVersion);
+    return failed ? didNotWork(failed, words) : machineState(machine, words);
   };
   const everything = {
     thisMachine,
