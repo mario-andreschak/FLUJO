@@ -15,6 +15,8 @@ import { persistConversationState } from './persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import { isConversationDeleted } from './cancellation';
 import { resultOfLostCall } from './pendingInputs';
+import { foldRecoveryEvent } from './recoveryRecord';
+import { afterClosing, isClosing } from '@/backend/closing';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { tellLogLine } from './chatNews';
@@ -69,7 +71,8 @@ const log = createLogger('backend/execution/flow/conversationLog');
 //  - model:start/delta/end — streaming noise; the final content arrives as a
 //    'message' event anyway.
 //  - tool:progress — same: live liveness ticks during a long tool call; the
-//    outcome arrives as tool:result.
+//    outcome arrives as tool:result. Of a call that is not safe to repeat, the
+//    end of its output is logged now and then as tool:output (callOutput.ts).
 //  - run:paused / run:awaiting_approval / breakpoint:hit — transient control
 //    signals for live subscribers; they describe the run's momentary state,
 //    not the conversation.
@@ -401,7 +404,7 @@ function loggedChatOf(state: SharedState): string | undefined {
  * failures fence the conversation and are surfaced by the durability flush.
  */
 export function appendFromBus(event: ExecutionEvent): void {
-  if (!PERSISTED_EVENT_TYPES.has(event.type)) return;
+  if (!PERSISTED_EVENT_TYPES.has(event.type) || isClosing()) return;
   if (!SAFE_ID.test(event.conversationId)) {
     log.warn(`Refusing to log event for unsafe conversation id`, { conversationId: event.conversationId });
     return;
@@ -436,6 +439,7 @@ export function appendFromBus(event: ExecutionEvent): void {
  * required publication errors propagate to the caller.
  */
 export async function appendRawForState(state: SharedState, raws: RawExecutionEvent[]): Promise<void> {
+  if (isClosing()) return afterClosing();
   const conversationId = loggedChatOf(state);
   if (!conversationId || raws.length === 0) return;
   try {
@@ -456,6 +460,12 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
     // append succeeds; callers retain their canonical owner on failure.
     throw err;
   }
+}
+
+/** What the chat holds and its log does not. A helper tells its steps to the chat that called it, and only this puts them into its own log. */
+export function messagesNotLogged(state: SharedState): RawExecutionEvent[] {
+  const { logged } = chatHistory(state);
+  return (state.messages ?? []).flatMap((message) => message.role === 'system' || !message.id || logged.has(message.id) ? [] : [{ type: 'message', message }]);
 }
 
 /**
@@ -958,9 +968,16 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const before = state.messages ?? [];
   const logged = covered ? known : new LoggedMessages('shown', [], true);
   const context = covered ? await new LoggedMessages('context', before).learnPlaces() : new LoggedMessages('context', [], true);
+  const notStarted = new Set<string>();
+  let isAtRest = state.status !== 'running';
   const end = await foldConversationLog(conversationId, covered, event => {
     logged.accept(event);
     context.accept(event);
+    foldRecoveryEvent(state, event, covered?.sequence);
+    if (event.type === 'recovery:transition' && event.recovery.terminalAt) isAtRest = true;
+    if (event.type !== 'message' || event.depth) return;
+    if (event.message.role === 'assistant') notStarted.clear();
+    else if (isAtRest && event.messageOrigin === 'input') notStarted.add(event.message.id);
   });
   if (!end && covered && await hasConversationLog(conversationId)) return false;
   const reached = end ?? { offset: 0, sequence: covered?.sequence ?? -1 };
@@ -968,7 +985,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const recovered = context.list().filter(message => !isNestedStep(message));
 
   if (covered) {
-    chatHistory(state).covered = reached;
+    Object.assign(chatHistory(state), { covered: reached, notStarted });
     if (recovered.length === before.length && recovered.every((message, index) => message === before[index])) return false;
     state.messages = recovered;
     log.info(`Recovered what ${conversationId} logged after it was last saved.`);
@@ -982,6 +999,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const shown = mergeShownMessages(logged.list(), known.list()).map(message =>
     isInModelContext(message) && !inContext.has(message.id) ? { ...message, outOfContext: true as const } : message);
   setChatHistory(state, shown, reached);
+  chatHistory(state).notStarted = notStarted;
   if (adopted) log.info(`Recovered ${recovered.length - given.length} message(s) from the conversation log for ${conversationId}.`);
   return adopted;
 }

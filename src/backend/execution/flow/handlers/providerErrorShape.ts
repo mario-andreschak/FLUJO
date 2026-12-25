@@ -13,6 +13,7 @@ import { isAntigravitySignInError } from '@/backend/services/model/adapters/anti
 import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
 import { A2AModelError } from '@/backend/services/model/adapters/a2aAdapter';
 import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
+import { endsByItself } from '@/backend/services/fleet/errors';
 import { HostedCustomerRefusal } from '@/backend/services/security/hostedCustomer';
 import {
   rethrowFlowExecutionAuthorityError,
@@ -191,14 +192,15 @@ export function shapeCompletionError(
   }
   if (isAntigravityProblem(error)) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
-      undefined, { status: error.status, type: ANTIGRAVITY_ERROR_TYPES[error.status] ?? 'provider_error', param: 'model' }) };
+      undefined, { status: error.status, type: ANTIGRAVITY_ERROR_TYPES[error.status] ?? 'provider_error', param: 'model', transient: error.transient }) };
   }
   if (error instanceof FleetModelError) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
-      undefined, { status: error.status, fleet: error.text }) };
+      undefined, { status: error.status, fleet: error.text, transient: endsByItself(error.code) }) };
   }
   if (error instanceof A2AModelError) {
-    return { success: false, error: createModelError(error.code, error.message, modelId, undefined, { status: error.status }) };
+    return { success: false, error: createModelError(error.code, error.message, modelId,
+      undefined, { status: error.status, transient: false }) };
   }
   if (error instanceof HostedCustomerRefusal) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
@@ -274,6 +276,7 @@ export function shapeCompletionError(
       {
         status: propertyOf(error, 'status'),
         code: propertyOf(error, 'code') ?? connectionFailureCode(error),
+        transient: propertyOf(error, 'transient'),
         retryAfter: responseHeader(propertyOf(error, 'headers'), 'retry-after'),
         // Include stack trace if available
         stack: error instanceof Error ? error.stack : undefined

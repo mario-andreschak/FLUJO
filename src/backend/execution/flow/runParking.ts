@@ -37,14 +37,27 @@ function helpersOf(conversationId: string): SharedState[] {
   return [...getConversationStates().values()].filter((state) => ancestorsOf(state).some((parent) => parent.conversationId === conversationId));
 }
 
+/** The run of this chat can end while it waits and go on later. */
+export function mayLetGo(chat: SharedState): boolean {
+  const { conversationId, ephemeral, source, meetingParticipant } = topOf(chat);
+  return Boolean(conversationId) && !ephemeral && source !== 'subflow' && !meetingParticipant;
+}
+
+/** Ends the runs of a chat in which nothing goes on any more. True when it did. */
+export function parkWhenOnlyWaits(conversationId: string | undefined): boolean {
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
+  if (!state || !onlyWaits(topOf(state))) return false;
+  parkRun(conversationId);
+  return true;
+}
+
 /**
  * Nobody watches an automation or a flow that an app started. Its run ends while it waits, so that
  * neither its next start nor the app has to wait for the person.
  */
 export function parkUnwatchedRun(conversationId: string | undefined): void {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  const top = state && topOf(state);
-  if (top?.unattended && onlyWaits(top)) parkRun(conversationId);
+  if (state && topOf(state).unattended) parkWhenOnlyWaits(conversationId);
 }
 
 /** The chat was stopped or deleted: its run and its helpers stop waiting for a person, or for an app that is updated. */
@@ -65,8 +78,8 @@ export function everyCallWaits(state: SharedState): boolean {
 
 /** Whether nothing goes on in this run any more: each of its open calls waits for a person, and so does each helper of it. */
 function onlyWaits(state: SharedState): boolean {
-  if (state.status !== 'running' || !state.conversationId || state.ephemeral || state.source === 'subflow' || state.meetingParticipant || !everyCallWaits(state)) return false;
-  return helpersOf(state.conversationId).every((helper) => helper.status !== 'running' || isWaitingForPerson(helper));
+  if (state.status !== 'running' || !mayLetGo(state) || !everyCallWaits(state)) return false;
+  return helpersOf(state.conversationId!).every((helper) => helper.status !== 'running' || isWaitingForPerson(helper));
 }
 
 function parkLongestWaitingRun(): boolean {
