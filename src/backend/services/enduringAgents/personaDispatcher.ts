@@ -3875,6 +3875,12 @@ export function listPersonaFlowDispatches(
   return currentDispatcher().list(...which);
 }
 
+export function findPersonaFlowDispatchByAttribution(
+  identity: PersonaFlowDispatchIdentity,
+): Promise<PersonaFlowDispatchRecord> {
+  return currentDispatcher().findByAttribution(identity);
+}
+
 export function resumePersonaFlowDispatch(
   input: ResumePersonaFlowDispatchInput,
   options?: ResumePersonaFlowDispatchOptions,
