@@ -3,6 +3,7 @@
 // behind) or a Docker image. Every form exposes the same small interface, so
 // the checks in checks.mjs run unchanged against each of them.
 import { execFileSync, spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, open, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
@@ -35,12 +36,31 @@ export async function withTimeout(promise, milliseconds, message) {
   } finally { clearTimeout(timer); }
 }
 
-export async function unusedPort() {
+/** Every system hands out ports above these by itself: Linux from 32768, Windows and macOS from 49152. */
+const QUIET_PORTS = { first: 20_000, count: 12_000 };
+
+async function canListen(port) {
   const server = createServer();
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  const { port } = server.address();
+  try {
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
+  } catch (error) {
+    if (error.code === 'EADDRINUSE' || error.code === 'EACCES') return false;
+    throw error;
+  }
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return port;
+  return true;
+}
+
+/**
+ * A port the app under test can open later, and again after each restart. Asking the system for "any free port" gives
+ * one that it may hand to another program in the meantime.
+ */
+export async function unusedPort({ start = randomInt(QUIET_PORTS.count) } = {}) {
+  for (let step = 0; step < QUIET_PORTS.count; step += 1) {
+    const port = QUIET_PORTS.first + ((start + step) % QUIET_PORTS.count);
+    if (await canListen(port)) return port;
+  }
+  throw new Error(`Every port from ${QUIET_PORTS.first} to ${QUIET_PORTS.first + QUIET_PORTS.count - 1} is in use.`);
 }
 
 /** True while something accepts connections on the loopback port. */

@@ -41,7 +41,12 @@ These helpers already take away what many tests paid for:
 - `__tests__/helpers/diskWaits.ts` is on for every test: a write does not wait
   until the disk itself has it, which only a power cut could show.
 
+Tests run with the Node arguments of the FLUJO server (`serverNodeArgs` in `scripts/run-local-jest.cjs`). Without them
+Node 22 visits every `AsyncLocalStorage` for every promise, and a test that starts FLUJO several times gets slower with
+every start.
+
 Enforced by:
+- `scripts/run-local-jest.test.mjs` (the Node arguments of the server)
 - `scripts/slowest-tests.test.mjs`
 - `tooSlow` in `scripts/slowest-tests.cjs`
 - `findRaisedTimeLimits` in `scripts/check-lint-ratchet.mjs`

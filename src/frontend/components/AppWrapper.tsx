@@ -15,6 +15,7 @@ import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import { isChatPage } from '@/frontend/chat/addresses';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { useMovedPresses } from '@/frontend/hooks/useMovedPresses';
 import AppLoading from './AppLoading';
 import { WORLD } from './ui/columnWidth';
 import MainButton from './ui/MainButton';
@@ -119,6 +120,7 @@ interface AppWrapperProps {
 
 export default function AppWrapper({ children, phoneHost = false }: AppWrapperProps) {
   const pathname = usePathname();
+  useMovedPresses();
   // Sign-in must render before workspace/storage providers make protected requests.
   if (pathname === '/owner/login') return <>{children}</>;
   log.debug('Rendering AppWrapper');

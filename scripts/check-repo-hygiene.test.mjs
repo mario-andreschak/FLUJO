@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findKeptTestFolders, findMissingScriptFiles, findProblems } from './check-repo-hygiene.mjs';
+import { findKeptTestFolders, findMissingScriptFiles, findNamesThatDifferInCase, findProblems } from './check-repo-hygiene.mjs';
 
 const files = (...paths) => paths.map((file, index) => ({ path: file, blob: `blob${index}` }));
 const everywhere = () => true;
@@ -52,6 +52,12 @@ test('package.json scripts may only run files the repository has', () => {
   }, (file) => tracked.has(file));
   assert.deepEqual(found.map(({ problem }) => problem.match(/runs (\S+),/)[1]), ['scripts/check-gone.mjs', 'scripts/also-gone.cjs']);
   assert.match(found[0].problem, /"gone" script/);
+});
+
+test('two code files whose names differ only in capital letters are flagged', () => {
+  const found = findNamesThatDifferInCase(['src/Docs/ApiReference.tsx', 'src/Docs/apiReference.ts', 'src/docs/openApi.ts', 'src/a/use.ts', 'src/a/use.json', 'src/b/Use.ts', 'README.md', 'readme.png']);
+  assert.deepEqual(found.map(({ file }) => file), ['src/Docs/apiReference.ts']);
+  assert.match(found[0].problem, /src\/Docs\/ApiReference\.tsx/);
 });
 
 test('a script test that keeps its temp folder is flagged', () => {

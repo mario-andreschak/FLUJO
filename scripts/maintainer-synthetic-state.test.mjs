@@ -239,10 +239,9 @@ function protocol(seedMetadata = {}) {
       const zip = archive(state, body.selections); return response(200, await zip.generateAsync({ type: 'nodebuffer' }));
     }
     if (route === '/api/restore') {
-      const bytes = Buffer.from(await options.body.get('file').arrayBuffer()); const zip = await JSZip.loadAsync(bytes);
-      if (!zip.file('backup-info.json')) return response(400, {});
+      const bytes = Buffer.from(await options.body.get('file').arrayBuffer()); const zip = await JSZip.loadAsync(bytes).catch(() => undefined);
+      if (!zip?.file('backup-info.json')) return response(400, {});
       const record = await readStateZipJson(zip, conversationPath);
-      if (record.personaOwned) return response(400, {});
       const selections = JSON.parse(options.body.get('selections'));
       if (selections.includes('settings')) state.theme = await readStateZipJson(zip, 'storage/theme.json');
       if (selections.includes('globalEnvVars')) state.environment = (await readStateZipJson(zip, 'storage/global_env_vars.json'))[variable];
@@ -264,7 +263,9 @@ test('seed/read/mutate/restore protocol preserves both inert messages and uses n
   const mutated = await mutateSyntheticState(fixture.request, JSZip, originalState);
   assert.deepEqual(mutated, mutatedSyntheticState(originalState));
   assertSyntheticState(await readSyntheticState(fixture.request, JSZip), mutated);
-  for (const invalid of await invalidSyntheticStateArchives(original.bytes, JSZip)) {
+  const invalids = await invalidSyntheticStateArchives(original.bytes, JSZip);
+  assert.deepEqual(invalids.map(({ name }) => name), ['missing-metadata.zip', 'broken-off.zip']);
+  for (const invalid of invalids) {
     assert.equal((await restoreSyntheticState(fixture.request, invalid.bytes)).status, 400);
     assertSyntheticState(await readSyntheticState(fixture.request, JSZip), mutated);
   }

@@ -79,6 +79,15 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 
 import { POST as backupPost } from '@/app/api/backup/route';
 import { POST as restorePost } from '@/app/api/restore/route';
+import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { invalidSyntheticStateArchives } from '../../scripts/maintainer-synthetic-state.mjs';
+const loadRestoredChatMock = jest.fn();
+jest.mock('@/backend/services/backups/chatFile', () => {
+  const actual = jest.requireActual('@/backend/services/backups/chatFile');
+  return { ...actual, readChatFile: (...args: unknown[]) => { loadRestoredChatMock(); return actual.readChatFile(...args); } };
+});
 const mayStartHostProgramMock = jest.fn();
 jest.mock('@/backend/services/accounts/hostAccess', () => ({
   ...jest.requireActual('@/backend/services/accounts/hostAccess'),
@@ -130,6 +139,7 @@ const callRestore = (zipBuffer: ArrayBuffer, selections: string[]) => {
 
 beforeEach(() => {
   restoreFolderMock.mockReset();
+  loadRestoredChatMock.mockReset();
   mayStartHostProgramMock.mockReset().mockResolvedValue(true);
   saveItemMock.mockReset().mockResolvedValue(undefined);
   saveCollectionItemMock.mockReset().mockImplementation(async (collection: string, id: string, val: unknown) => {
@@ -647,6 +657,19 @@ describe('backup → restore round-trip', () => {
     expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsData);
   });
 
+  it('refuses the damaged backups the checks of the installed app send, and changes nothing', async () => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models'] }));
+    zip.file('storage/models.json', JSON.stringify([{ id: 'imported-model' }]));
+    const damaged = await invalidSyntheticStateArchives(await zip.generateAsync({ type: 'nodebuffer' }), JSZip);
+
+    for (const { bytes } of damaged) {
+      expect((await callRestore(Uint8Array.from(bytes).buffer, ['models'])).status).toBe(400);
+    }
+    expect(damaged).toHaveLength(2);
+    expect(saveItemMock).not.toHaveBeenCalled();
+  });
+
   it('restores the whole backup, and a chat with an agent that is gone only to read', async () => {
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models', 'chatHistory'] }));
@@ -710,6 +733,59 @@ describe('backup → restore round-trip', () => {
     expect((await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['chatHistory'])).status).toBe(200);
     expect(conversationFiles.get('live')).toEqual(live);
     expect(conversationFiles.size).toBe(before);
+  });
+
+  const zipWithChat = async (chat: { conversationId: string; title: string; messages: [] }) => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['chatHistory'] }));
+    zip.file(`storage/conversations/${chat.conversationId}.json`, JSON.stringify(chat));
+    return zip.generateAsync({ type: 'arraybuffer' });
+  };
+
+  it('replaces a chat that is open in memory too, so nobody sees or saves its newer text again', async () => {
+    getConversationStates().set('open-chat', { conversationId: 'open-chat', title: 'Renamed after the backup', messages: [] } as unknown as SharedState);
+
+    expect((await callRestore(await zipWithChat({ conversationId: 'open-chat', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
+    expect(getConversationStates().has('open-chat')).toBe(false);
+    expect(conversationFiles.get('open-chat')).toMatchObject({ title: 'As it was' });
+  });
+
+  it('answers a message sent during the restore in the restored chat, and never saves the older one over it', async () => {
+    const order: string[] = [];
+    let answering: Promise<void> | undefined;
+    saveCollectionItemMock.mockImplementation(async (_collection: string, id: string, value: unknown) => {
+      conversationFiles.set(id, value);
+      if (id === 'asked-meanwhile') order.push((value as { title: string }).title);
+    });
+    loadRestoredChatMock.mockImplementationOnce(() => {
+      answering = outsideConversationExecutionLock(() => withConversationExecutionLock('asked-meanwhile', async () => {
+        order.push(`answer sees ${(conversationFiles.get('asked-meanwhile') as { title: string } | undefined)?.title}`);
+      }));
+    });
+
+    expect((await callRestore(await zipWithChat({ conversationId: 'asked-meanwhile', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
+    await answering;
+    expect(order).toEqual(['As it was', 'answer sees As it was']);
+  });
+
+  it('restores a chat beside one that is being answered', async () => {
+    const working = { conversationId: 'working-chat', title: 'Working', messages: [], status: 'running' };
+    conversationFiles.set('working-chat', working);
+    getConversationStates().set('working-chat', working as unknown as SharedState);
+    try {
+      let answered!: () => void;
+      const answering = withConversationExecutionLock('working-chat', () => new Promise<void>(resolve => { answered = resolve; }));
+      const before = new Set(conversationFiles.keys());
+      expect((await callRestore(await zipWithChat({ conversationId: 'working-chat', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
+      expect(getConversationStates().get('working-chat')).toBe(working);
+      expect(conversationFiles.get('working-chat')).toBe(working);
+      const added = [...conversationFiles.entries()].filter(([id]) => !before.has(id));
+      expect(added).toEqual([[expect.any(String), expect.objectContaining({ title: 'As it was' })]]);
+      answered();
+      await answering;
+    } finally {
+      getConversationStates().delete('working-chat');
+    }
   });
 
   it('restores a chat beside a Persona conversation that has the same id', async () => {

@@ -107,6 +107,7 @@ test('prose the grammar does not cover is manual, and the reason names the words
 
 test('helpers: sentences, tokens, lists and outcomes', () => {
   assert.equal(firstSentence('click "A. B" and `x.y`. Then more.'), 'click "A. B" and `x.y`');
+  assert.deepEqual(tokenize("open '/chat/new?demo=start here' --viewport 360x800"), ['open', '/chat/new?demo=start here', '--viewport', '360x800']);
   assert.deepEqual(tokenize('click /flows --role button --name "Start simple"'), ['click', '/flows', '--role', 'button', '--name', 'Start simple']);
   assert.deepEqual(tokenize("steps '/settings?section=updates&all=1' --file a.json"), ['steps', '/settings?section=updates&all=1', '--file', 'a.json']);
   assert.match(parseStepList('').reason, /grammar|empty/);

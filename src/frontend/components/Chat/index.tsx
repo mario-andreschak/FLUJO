@@ -389,6 +389,7 @@ const CHAT_REFRESH_RETRY_MS = 5_000;
 // Once the server reports the shown run finished, how long the page waits for
 // that run's own "done" event before it reloads the chat to check.
 const MISSED_RUN_END_QUIET_MS = 10_000;
+const MISSING_CARD_CHECK_MS = 3_000;
 const isFinishedRunStatus = (status: Conversation['status']): boolean =>
   status === 'completed' || status === 'error' || status === 'capped';
 
@@ -2909,6 +2910,20 @@ const Chat: React.FC = () => {
     if (!waited || !isFinishedRunStatus(status) || loadingConversationIdRef.current === currentConversationId) return;
     void fetchDetailedConversation(currentConversationId);
   }, [currentConversationId, currentConversationSummary?.status, fetchDetailedConversation]);
+
+  // The chat on screen waits for the person, but nothing here says for what: a message
+  // sent while the last run ended starts one this page never followed. Ask until the
+  // card is there, because without it the person can only stop the run.
+  const waitsWithoutCard = currentConversationId !== null && currentConversationSummary?.status === 'awaiting_tool_approval'
+    && !pendingToolCalls && !pendingQuestion && !pendingElicitation && loadingConversationId !== currentConversationId && !stoppedConversationIds.has(currentConversationId);
+  const askingForCardOfRef = useRef<string | null>(null);
+  useInterval(() => {
+    if (!currentConversationId || askingForCardOfRef.current === currentConversationId) return;
+    askingForCardOfRef.current = currentConversationId;
+    void fetchDetailedConversation(currentConversationId).finally(() => {
+      if (askingForCardOfRef.current === currentConversationId) askingForCardOfRef.current = null;
+    });
+  }, waitsWithoutCard ? MISSING_CARD_CHECK_MS : null);
 
   // The sidebar reports the run on screen finished, yet its "done" never came
   // over this page's stream (lost in a reset, or the stream went quiet). After a

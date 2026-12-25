@@ -12,17 +12,22 @@ follow-ups. So the supervisor does not depend on either:
 
 - **Every release workflow starts it when it ends**, however it ended: the npm release, the image, the
   installer, Scorecard and the release evidence each end with a "Wake the release supervisor" job. That
-  job never fails, so it never turns a release run red. A full check on main (`verify-full.yml`) starts it
-  too, because a version on main may wait for that check; one on a release tag does not, and the next point
-  covers it.
+  job never fails, so it never turns a release run red. A full check (`verify-full.yml`) on main starts it
+  too, because a version on main may wait for that check, and so does one on a release tag, for example after
+  a person ran its failed jobs again.
 - **While a release is in flight, each run starts the next one itself** (its "Start the next supervisor
   run" job): when the next step is due, for example 10 minutes after the
   release run passed, and otherwise 15 minutes after each check ends. It steps aside as soon as a newer supervisor run
   shows up, so there is only ever one chain. A release counts as in flight while a run is going, a rerun or
   start is due, or a release that passed less than 6 hours ago is still missing a piece. A release only a
-  person can move on (its issue says why) does not count, and neither does a dry run or a step that is more than
-  an hour away (see "Waiting for a machine at GitHub"). To stop the chain,
-  open a `release-hold` issue: the supervisor then only looks every 15 minutes whether it is closed.
+  person can move on (its issue says why) does not count. Neither does one whose only open point is a full check
+  that stays red: a tag runs the same code for ever, so only a newer version helps, and that one starts the
+  supervisor itself. After 3.51.4 this kept one of GitHub's machines asleep for more than 6 hours. A dry run or a
+  step that is more than an hour away (see "Waiting for a machine at GitHub") does not count either. To stop the
+  chain, open a `release-hold` issue.
+- **Lifting a hold starts it.** While a `release-hold` issue is open, no run starts the next one, because a hold can
+  last for days. Closing or deleting that issue, or taking its label off, starts the supervisor
+  (`release-hold-lifted.yml`).
 - **While a release run is going, the supervisor does nothing** (#1823). A release run waiting in GitHub's
   queue, or one with any job left besides its wake-up job, starts the supervisor itself when it ends. So a
   tick that finds one ends at once without starting the next run, the next-run job stops waiting as soon as

@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const ts = require('typescript');
 const source = path.resolve(__dirname, '../../../src/backend/services/security/isolatedMcp.ts');
 const allowedSources = new Set(['isolatedMcp.ts', 'isolatedMcpInspection.ts', 'windowsPrivateAuthority.ts']
-  .map(name => path.join(path.dirname(source), name)).concat(['realpath.ts', 'privateFileMode.ts'].map(name => path.resolve(path.dirname(source), '../../../utils', name))));
+  .map(name => path.join(path.dirname(source), name)).concat(['realpath.ts', 'privateFileMode.ts', 'waitingLine.ts', 'capacityWaitQueue.ts'].map(name => path.resolve(path.dirname(source), '../../../utils', name))));
 require.extensions['.ts'] = (module, filename) => {
   if (!allowedSources.has(filename)) throw new Error('Unexpected source module');
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {

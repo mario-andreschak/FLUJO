@@ -79,6 +79,31 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(rowOf(page, 'Weather')).toBeVisible();
 });
 
+test('a press lands on its button, also when what the app can do arrives at that moment', async ({ page }) => {
+  let arrive;
+  const pressed = new Promise((resolve) => { arrive = resolve; });
+  await page.route(/\/api\/mcp\/servers\/filesystem\/resources/, async (route) => {
+    const answer = await route.fetch();
+    await pressed;
+    await route.fulfill({ response: answer });
+  });
+  await environment.request('/api/mcp/servers/filesystem', { disabled: false }, 15_000, 'PUT');
+  await open(page, '/mcp?server=filesystem');
+  const app = page.getByRole('region', { name: 'filesystem', exact: true });
+  const others = app.getByRole('button', { name: 'Others may use it' });
+  await expect(app.getByText('Loading…', { exact: true })).toBeVisible();
+  await others.hover();
+  await page.mouse.down();
+  const arrived = page.waitForResponse(/\/api\/mcp\/servers\/filesystem\/resources/);
+  arrive();
+  await (await arrived).finished();
+  await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+  await page.mouse.up();
+  await expect(app.getByRole('switch', { name: 'Let programs outside FLUJO use it' })).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'Tools' })).toBeVisible();
+  await environment.request('/api/mcp/servers/filesystem', { disabled: true }, 15_000, 'PUT');
+});
+
 test('an app far down the list opens where the person is', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
   await open(page);

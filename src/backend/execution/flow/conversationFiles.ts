@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
 import {
@@ -30,6 +31,7 @@ import type { MessagePage, TurnPart } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import { belongsToTalk, startsTurn, turnPartOf, turnsCutBy, withFiles } from '@/shared/utils/talkTurns';
 import { publishConversation } from './conversationPublication';
+import { getConversationStates } from './conversationStateRegistry';
 import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
@@ -621,9 +623,15 @@ export async function portableConversation(
   return withoutSavedForm(withMessages(saved as SavedChat, shown));
 }
 
-/** Saves a chat that came from elsewhere. What it says about files and logs is about another place. */
+/**
+ * Saves a chat that came from elsewhere. What it says about files and logs is about another place. What FLUJO still had
+ * in memory of this chat is older, so it goes; otherwise it would be shown, and saved over the restored one.
+ */
 export function restoreConversationFile(conversationId: string, conversation: Record<string, unknown>): Promise<void> {
-  return saveConversationFile(conversationId, withoutSavedForm(conversation));
+  return withConversationExecutionLock(conversationId, async () => {
+    await saveConversationFile(conversationId, withoutSavedForm(conversation));
+    getConversationStates().delete(conversationId);
+  });
 }
 
 export function withConversationFile<T, R>(

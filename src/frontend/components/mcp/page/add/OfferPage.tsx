@@ -6,7 +6,7 @@ import { useDoing } from '@/frontend/chat/setup/useDoing';
 import McpModelRiskAssessmentPanel from '@/frontend/components/mcp/McpModelRiskAssessmentPanel';
 import McpSecurityReviewPanel from '@/frontend/components/mcp/McpSecurityReviewPanel';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
-import { rowsOf, valuesOf, type ValuePlace, type ValueRow, type Values } from '@/frontend/components/shared/values/valueRows';
+import { rowsOf, valuesOf, type ValuePlace, type ValueRow, type Values } from '@/frontend/components/shared/values/valuesInRows';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPServerConfig } from '@/shared/types/mcp';
