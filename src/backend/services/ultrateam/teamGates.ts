@@ -19,8 +19,8 @@ import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServer
 import type { AskedCall } from '@/shared/types/approval';
 import type { UltrateamViewTask } from '@/shared/types/ultrateam';
 import { loadUltrateam, mutateUltrateam, type TestAnswer, type UltrateamRecord } from './teamStore';
-import { endRunner, endTestPrograms, programsOfRunner } from './testPrograms';
-import { recordTestResult, runnerOf } from './testRuns';
+import { endLeftPrograms, endRunner, programsOfRunner } from './testPrograms';
+import { recordFailedTest, runnerOf } from './testRuns';
 
 /**
  * Runs the tests a team's lead declared for a task (FACTORY calls them gates), once the reviewer accepted the hand-in
@@ -254,8 +254,8 @@ export class TeamGates {
     const { task, gate, key } = due;
     const times = (this.lost.get(key)?.times ?? 0) + 1;
     if (task.candidate!.source && task.candidate!.source.kind !== 'workspace') {
-      await this.tellBuilder(task, gate, recordTestResult(this.team.database, task.candidate!.id, gate, {
-        runId: `${key}-0`, outcome: 'failed', reason: 'FLUJO runs tests on handed-in files, and this hand-in is a Git commit. Hand in the files with factory_submit_workspace.',
+      await this.tellBuilder(task, gate, recordFailedTest(this.team.database, task.candidate!.id, gate, {
+        runId: `${key}-0`, reason: 'FLUJO runs tests on handed-in files, and this hand-in is a Git commit. Hand in the files with factory_submit_workspace.',
       }));
       return;
     }
@@ -329,40 +329,30 @@ export class TeamGates {
     if (team) await this.tell(team.lead, task.taskId, `${answer === 'no' ? `The person did not allow the test "${gate.id}" (${commandLine(gate)})` : `The test "${gate.id}" (${commandLine(gate)}) needs the person's OK, and nobody can be asked in this chat`}, so ${task.taskId} cannot be accepted yet. FLUJO asks again when the team is paused and resumed. ${said ? `The person said: ${said}` : 'Tell the person (recipient root) what the test is for.'}`);
   }
 
+  /** Follows a test to its end. FACTORY ends it at its time limit, together with what it started. */
   private async run(task: GatedTask, gate: Gate, runId: string, outdated: AbortSignal): Promise<RunState> {
-    const { database } = this.team;
     const over = AbortSignal.any([this.ended.signal, outdated]);
-    const reconcile = () => this.root.call('factory_verification', { action: 'reconcile', runId }) as Promise<RunState>;
-    const lookUntil = async (state: RunState, end: number, eachTime = async () => {}): Promise<RunState> => {
-      let now = state;
-      while (now.status === 'running' && Date.now() < end && !over.aborted) {
+    const verify = (args: Record<string, unknown>) => this.root.call('factory_verification', { ...args, runId }) as Promise<RunState>;
+    let state = await verify({ action: 'start', candidateId: task.candidate!.id, gateId: gate.id });
+    const runner = runnerOf(this.team.database, runId);
+    /** Of a run from before a restart only the process number is known, and another program may have that by now. */
+    const believedUntil = runner || !gate.timeoutMs ? Infinity : Date.now() + gate.timeoutMs + RETRY_BASE_MS;
+    let programs: RunningProgram[] = [];
+    try {
+      while (state.status === 'running' && Date.now() < believedUntil && !over.aborted) {
         await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
-        now = await reconcile();
-        if (now.status === 'running') await eachTime();
+        state = await verify({ action: 'reconcile' });
+        if (runner && programs.length === 0) programs = await programsOfRunner(runner).catch((error) => { log.debug('Could not list the programs of a test yet', { runId, error }); return []; });
       }
       // The program may have written its result and ended between the two checks FACTORY makes.
-      return now.status === 'unknown' ? reconcile() : now;
-    };
-    const started = await this.root.call('factory_verification', { action: 'start', candidateId: task.candidate!.id, gateId: gate.id, runId }) as RunState;
-    const runner = runnerOf(database, runId);
-    let programs: RunningProgram[] | null = [];
-    let state: RunState | undefined;
-    try {
-      state = await lookUntil(started, gate.timeoutMs ? Date.now() + 2 * gate.timeoutMs + RETRY_BASE_MS : Infinity, async () => {
-        if (runner && programs?.length === 0) programs = await programsOfRunner(runner).catch((error) => { log.warn('Could not list the programs of a test', { runId, error }); return null; });
-      });
+      if (state.status === 'unknown') state = await verify({ action: 'reconcile' });
     } finally {
-      if (runner && !this.ended.signal.aborted && state?.status !== 'unknown') {
-        await (outdated.aborted ? endRunner(runner) : Promise.resolve()).then(() => endTestPrograms(runner, programs))
+      if (runner && !this.ended.signal.aborted && state.status !== 'unknown') {
+        await (state.status === 'running' ? endRunner(runner) : Promise.resolve()).then(() => endLeftPrograms(programs))
           .catch((error) => log.warn('Could not end the programs a test left behind', { runId, error }));
       }
     }
-    if (!runner || over.aborted || state.status !== 'running') return state;
-    const late = await lookUntil(await reconcile(), Date.now() + RETRY_BASE_MS);
-    if (late.result || over.aborted) return late;
-    await endRunner(runner);
-    const reason = `The test, or a program it started, still ran after its time limit of ${gate.timeoutMs} ms, so FLUJO ended it. A test has to end what it starts, for example a server.`;
-    return { status: 'completed', result: recordTestResult(database, task.candidate!.id, gate, { runId, outcome: 'timed_out', reason }) };
+    return state;
   }
 
   /** Whoever has the task by now hears of the failure, or the lead when nobody has it. */

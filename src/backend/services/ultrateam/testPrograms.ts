@@ -1,25 +1,18 @@
 import { endProcessTree } from '../../../../bin/process-tree.mjs';
-import { endProcessGroup } from '@/utils/process/killProcessTree';
 import { endWindowsTree, leftOf, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
 
 /**
- * Ends what a test started and left behind, such as a server. FACTORY's runner ends a test with everything it started at
- * its time limit; on Windows it leaves alone what a test that ended by itself left running.
+ * What a test left running although it ended by itself, such as a server. FACTORY ends that with the test, except on
+ * Windows, where helpers name just their parent: when that is gone nothing else says whose they were.
  */
 
-/**
- * The programs the runner started, once there are any. Windows only: its helpers name just their parent, so when that
- * is gone nothing else says whose they were. Elsewhere they stay in the runner's process group (null).
- */
-export async function programsOfRunner(runner: number): Promise<RunningProgram[] | null> {
-  if (process.platform !== 'win32') return null;
-  return windowsProgramsOf(runner);
+/** The programs the runner started, once there are any. Windows only. */
+export async function programsOfRunner(runner: number): Promise<RunningProgram[]> {
+  return process.platform === 'win32' ? windowsProgramsOf(runner) : [];
 }
 
-/** Ends everything of a run that still goes on. Elsewhere than on Windows that includes the runner itself. */
-export async function endTestPrograms(runner: number, programs: readonly RunningProgram[] | null): Promise<void> {
-  if (process.platform !== 'win32') { await endProcessGroup(runner); return; }
-  if (!programs?.length) return;
+export async function endLeftPrograms(programs: readonly RunningProgram[]): Promise<void> {
+  if (programs.length === 0) return;
   await Promise.all(leftOf(programs, await windowsPrograms()).map(({ pid }) => endWindowsTree(pid)));
 }
 
