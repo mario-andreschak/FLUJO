@@ -1,12 +1,13 @@
 'use client';
 
 import { Box, Checkbox, Typography } from '@mui/material';
-import { ItemRow } from '@/frontend/components/ui';
+import { ItemRow, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
 import MachineIcon from './MachineIcon';
 import { machineName, machineWhat, type Shown } from './machineWords';
 import type { Entry } from './machineOrder';
+import type { PageParts } from './pageParts';
 import RowState, { ProgressBar, StateWords } from './RowState';
 import { progressOf, teamState, teamWho } from './teamWords';
 
@@ -16,6 +17,7 @@ export interface EntryRowProps {
   /** What this computer says besides its chats, such as changes to look at. */
   thisNote?: string;
   nameOf: (machineId: string) => string | null;
+  mattersOf: PageParts['mattersOf'];
   stateOf: (machine: FleetMachineView) => Shown;
   href: string;
   isOpen: boolean;
@@ -28,10 +30,12 @@ function Name({ children }: { children: string }) {
   return <Typography component="span" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{children}</Typography>;
 }
 
-function MachineStateIn({ shown, note }: { shown: Shown; note?: string }) {
+function MachineStateIn({ shown, note, waiting }: { shown: Shown; note?: string; waiting: number }) {
+  const words = useI18n();
   const detail = note ?? shown.detail;
   return (
     <RowState>
+      {waiting > 0 && <div><StatusLabel state="needs-you" label={words.t('machines.state.needsYou', { count: waiting })} /></div>}
       <StateWords shown={shown} />
       {detail && <Typography component="div" variant="body2" color="textSecondary">{detail}</Typography>}
     </RowState>
@@ -56,7 +60,7 @@ function TeamStateIn({ team }: { team: FleetSwarmSummary }) {
   );
 }
 
-export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf, href, isOpen, isChosen, onSelect }: EntryRowProps) {
+export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf, mattersOf, href, isOpen, isChosen, onSelect }: EntryRowProps) {
   const words = useI18n();
   const row = (() => {
     switch (entry.kind) {
@@ -66,7 +70,7 @@ export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf
           icon: machine.kind,
           name: machineName(machine, words),
           about: machineWhat(machine, words, thisMachine.flujoVersion),
-          state: <MachineStateIn shown={stateOf(machine)} note={machine.isThis ? thisNote : undefined} />,
+          state: <MachineStateIn shown={stateOf(machine)} note={machine.isThis ? thisNote : undefined} waiting={mattersOf(machine.machineId).length} />,
         };
       }
       case 'team': return {

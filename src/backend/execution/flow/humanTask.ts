@@ -68,16 +68,21 @@ export interface HumanTaskReceipt {
   decisionId: string;
   outcome: HumanOutcome;
   decidedAt: string;
+  answeredOn?: string;
 }
 
 export type HumanDecisionResult =
   | { kind: 'recorded'; receipt: HumanTaskReceipt }
   /** The same answer arrived again. Nothing changed; here is the first receipt. */
   | { kind: 'repeat'; receipt: HumanTaskReceipt }
-  | { kind: 'refused'; status: 404 | 409 | 410 | 422; error: string; fieldErrors?: Record<string, string> };
+  /** `earlier`: the other answer this step has already. */
+  | { kind: 'refused'; status: 404 | 409 | 410 | 422; error: string; fieldErrors?: Record<string, string>; earlier?: HumanTaskReceipt };
 
-function receiptOf(task: HumanTaskState, decision: HumanTaskDecision): HumanTaskReceipt {
-  return { requestId: task.requestId, decisionId: decision.decisionId, outcome: decision.outcome, decidedAt: decision.decidedAt };
+export function receiptOf(
+  { requestId }: Pick<HumanTaskState, 'requestId'>,
+  { decisionId, outcome, decidedAt, answeredOn }: Pick<HumanTaskDecision, 'decisionId' | 'outcome' | 'decidedAt' | 'answeredOn'>,
+): HumanTaskReceipt {
+  return { requestId, decisionId, outcome, decidedAt, ...(answeredOn ? { answeredOn } : {}) };
 }
 
 export interface HumanDecisionInput {
@@ -87,6 +92,7 @@ export interface HumanDecisionInput {
   accept: boolean;
   answer?: HumanAnswer;
   channel: HumanTaskDecision['channel'];
+  answeredOn?: string;
   now?: Date;
 }
 
@@ -147,7 +153,7 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
       : task.decision.outcome === outcome && task.decision.valueDigest === valueDigest;
     return same
       ? { kind: 'repeat', receipt: receiptOf(task, task.decision) }
-      : { kind: 'refused', status: 409, error: 'This step already has a different answer.' };
+      : { kind: 'refused', status: 409, error: 'This step already has a different answer.', earlier: receiptOf(task, task.decision) };
   }
   if (isPastDeadline(task, now)) {
     return { kind: 'refused', status: 410, error: 'This step timed out before the answer arrived.' };
@@ -158,6 +164,7 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
     ...(value !== undefined ? { value, valueDigest } : {}),
     decidedAt: now.toISOString(),
     channel: input.channel,
+    ...(input.answeredOn ? { answeredOn: input.answeredOn } : {}),
     ...(idempotencyKey ? { idempotencyKey } : {}),
   };
   return { kind: 'recorded', receipt: receiptOf(task, task.decision) };

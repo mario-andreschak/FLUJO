@@ -67,6 +67,9 @@ Fleet windows, only while one is open, and with pauses that grow from 30 seconds
 same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. What a
 person changes here, such as an account or a name, says `fleet` where it is saved.
 
+What waits for the person on linked machines is asked for by `services/fleet/askForMatters.ts` in the same way, only
+while a window shows the open matters.
+
 ## Checking it
 
 `npm run journey:at-rest` fills a throwaway FLUJO with 10,000 chats, 200 personas with 1,000 records each, 500 finished

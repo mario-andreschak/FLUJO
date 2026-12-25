@@ -24,6 +24,7 @@ import {
   type FileReference,
   type Matter,
   type MatterAnswer,
+  type MatterMachine,
   type MessagePage,
   type OutboxEntry,
   type Positions,
@@ -114,6 +115,7 @@ export class StandInServer {
   private matters = new Map<string, Matter>();
   /** What the server says about an answer. Like the real one it does not repeat what the person typed into a form. */
   private answers = new Map<string, MatterAnswer>();
+  private answeredOn = new Map<string, string>();
   /** The answers that count, as they came. */
   readonly given = new Map<string, MatterAnswer>();
   private files = new Map<string, FileReference>();
@@ -355,6 +357,25 @@ export class StandInServer {
     this.matters.set(id, matter);
     this.sayMatters([matter], []);
     this.changeRow(chatId, { waitingFor: 'question', waitingSince: matter.askedAt, waitingText: matter.text });
+  }
+
+  /** Something waits on a linked machine. The list of chats has none of its chats. */
+  askElsewhere(machine: MatterMachine, chat: string, id: string, facts: Partial<Matter> = {}): void {
+    const matter: Matter = {
+      id: `${machine.id}~${id}`,
+      kind: 'question',
+      source: 'chat',
+      chat: `${machine.id}~${chat}`,
+      title: chat,
+      text: 'Which one?',
+      options: [{ prompt: 'Which one?', options: [] }],
+      actions: ['answer', 'decline'],
+      askedAt: this.now(),
+      machine,
+      ...facts,
+    };
+    this.matters.set(matter.id, matter);
+    this.sayMatters([matter], []);
   }
 
   /** What was not saved is lost and all numbers begin anew. The work that ran is over. */
@@ -604,22 +625,30 @@ export class StandInServer {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
 
-  answer(matterId: string, given: MatterAnswer) {
+  /** `on`: the linked machine on which the person answers, when it is not this one. */
+  answer(matterId: string, given: MatterAnswer, on?: string) {
     const matter = this.matters.get(matterId);
+    const by = this.answeredOn.get(matterId);
     if (matter) {
       const { reason, content, value, ...heard } = copy(given);
       this.given.set(matterId, copy(given));
       this.answers.set(matterId, { ...heard, ...(matter.takesReason && reason ? { reason } : {}) });
-      this.matters.delete(matterId);
-      this.sayMatters([], [matterId]);
+      if (matter.machine?.knownAt === undefined) {
+        this.matters.delete(matterId);
+        this.sayMatters([], [matterId]);
+      } else {
+        this.matters.set(matterId, { ...matter, answeredAt: this.now() });
+        this.sayMatters([this.matters.get(matterId)!], []);
+      }
       const open = [...this.matters.values()].some(other => other.chat === matter.chat);
-      if (!open) {
+      if (on) this.answeredOn.set(matterId, on);
+      if (!open && !matter.machine) {
         this.changeRow(matter.chat, { waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
       }
     }
     const answer = this.answers.get(matterId);
     if (!answer) throw new StandInApiError('Nothing waits for this answer any more.', 404);
-    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer };
+    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer, ...(by && { by }) };
   }
 
   listen(request: Parameters<ChatPageApi['stream']>[0], say: Listener['deliver'], end: () => void): () => void {

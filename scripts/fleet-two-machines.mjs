@@ -4,13 +4,15 @@
 // the fleet link and opens it through the view server. Then the work across machines: A copies a model to B
 // without and with its key, uses B's model here in a streamed Quick Chat (an app's direct call to it is refused,
 // #1954), lists B's tool servers and uses one, starts a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
-// and its tasks (add, another text, another owner, take back, bring back; #1918), and resumes and stops it, and runs a team on A with one member on B until it finishes. Last, on A alone, the
+// and its tasks (add, another text, another owner, take back, bring back; #1918), and resumes and stops it, and runs
+// a team on A with one member on B until it finishes. A step that waits on B is answered on A, and whoever answers it
+// on B afterwards reads that (#1914). Last, on A alone, the
 // stand-in AI fails one member's agent three times: the seat gets a fresh agent, which claims and finishes the
 // seat's task on the real FACTORY board (#1880). A also keeps an agent and an AI model up to date on B: a change arrives by itself, and
 // one that was changed on both stays until it is replaced (#1892). Prints one line per check and exits 1 when any check fails. Both instances and
 // the stand-in are stopped and their temporary folders removed at the end, whatever happened. With --keep the
-// work across machines and the last step (unlinking) are skipped and both stay running, linked, until this script
-// is stopped (Ctrl+C), so the pair can be looked at in a browser.
+// work across machines and the last step (unlinking) are skipped and both stay running, linked and with a step that
+// waits on B, until this script is stopped (Ctrl+C), so the pair can be looked at in a browser.
 //
 //   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15] [--team-minutes 15] [--keep]
 //
@@ -109,10 +111,10 @@ function routesOf(a, b, idA, idB) {
     [a, ['/api/fleet/protocol/card', '/api/fleet/protocol/rpc', '/api/fleet/links', `/api/fleet/links/${idB}`, '/api/fleet',
       `/api/fleet/machines/${idB}/resources`, `/api/fleet/machines/${idB}/open`, '/api/model', `/api/fleet/machines/${idB}/copy`,
       `/api/fleet/machines/${idB}/use`, `/api/fleet/machines/${idB}/v1/models`, '/v1/models', '/api/mcp/servers',
-      `/api/fleet/machines/${idB}/teams`, '/api/ultrateam', '/api/fleet/directory', `/api/fleet/machines/${idB}/in-step`, '/api/flow']],
+      `/api/fleet/machines/${idB}/teams`, '/api/ultrateam', '/api/fleet/directory', `/api/fleet/machines/${idB}/in-step`, '/api/flow', '/api/needs-you']],
     [b, ['/api/fleet/protocol/card', '/api/fleet/invites', '/api/fleet/protocol/pair', '/api/fleet/protocol/rpc', '/api/fleet/links',
       `/api/fleet/links/${idA}`, '/v1/models', '/api/fleet/local/describe', '/', '/api/fleet/receive', '/api/fleet/receive/in-step', '/api/flow', '/api/fleet/changes', '/api/fleet/offers',
-      '/api/model', '/api/mcp/servers', '/api/ultrateam', '/api/ultrateam/remote/turn']],
+      '/api/model', '/api/mcp/servers', '/api/ultrateam', '/api/ultrateam/remote/turn', '/api/needs-you']],
   ];
 }
 
@@ -183,8 +185,12 @@ async function steps(a, b, cardA, cardB, helpers) {
     check('B\'s page scripts load through the view', script.status === 200 && script.text.length > 0, `${asset} ${script.status}`);
   }
 
-  if (keep) return;
+  if (keep) {
+    await letAStepWaitOn(b);
+    return;
+  }
   await keepsInStep(a, b, cardA, cardB);
+  await answersFromA(a, b, cardA, cardB);
   await workAcrossMachines(a, b, cardA, cardB, helpers);
 
   const unlinked = await call(a.port, `/api/fleet/links/${cardB.machineId}`, { method: 'DELETE', headers: OWNER_WRITE });
@@ -387,6 +393,44 @@ async function keepsInStep(a, b, cardA, cardB) {
   const settled = await waitFor('the replaced key', () => call(a.port, inStep), (answer) => answer.json?.working === false && answer.json.leftAlone.length === 0, 120_000);
   check('"Replace there" settles the key', settled?.json?.waiting === 0 && settled.json.failed.length === 0, settled?.text?.slice(0, 200));
   await patch({ kinds: [] });
+}
+
+/** Starts a flow on B that stops at a Human step, and answers its chat. */
+async function letAStepWaitOn(b) {
+  const step = (id, type, properties, y) => ({ id, type, position: { x: 0, y }, data: { label: id, type, properties } });
+  const flow = {
+    id: 'fleet-human-step', name: 'Fleet human step',
+    nodes: [step('s', 'start', {}, 0), step('review', 'human', { title: 'Review', mode: 'approval', prompt: 'May it be sent?' }, 200)],
+    edges: [{ id: 'e1', source: 's', target: 'review' }],
+  };
+  await postJson(b, '/api/flow', flow, { owner: true });
+  const conversationId = randomUUID();
+  const now = Date.now();
+  await postJson(b, '/v1/chat/conversations', { id: conversationId, title: 'Letter', flowId: flow.id, createdAt: now, updatedAt: now });
+  void postJson(b, '/v1/chat/completions', {
+    model: `flow-${flow.name}`, messages: [{ role: 'user', content: 'Go', id: randomUUID(), timestamp: now }],
+    metadata: { flujo: 'true', conversationId, appendMessages: 'true' },
+  }).catch(() => undefined);
+  return conversationId;
+}
+
+/** What waits for the person on B stands in A's list and is answered there; an answer on B comes second (#1914). */
+async function answersFromA(a, b, cardA, cardB) {
+  const conversationId = await letAStepWaitOn(b);
+  const matters = async (instance) => (await call(instance.port, '/api/needs-you')).json?.matters ?? [];
+  const waiting = (found) => Array.isArray(found) && found.some((matter) => matter.chat.endsWith(conversationId));
+  const onB = (await waitFor('the step on B', () => matters(b), waiting, 60_000)).find?.((matter) => matter.chat === conversationId);
+  if (!check('a step on B waits for the person', onB?.kind === 'task', json(onB))) return;
+  const onA = (await waitFor('the step of B on A', () => matters(a), waiting, 90_000)).find?.((matter) => matter.chat.endsWith(conversationId));
+  if (!check('A lists it with the name of B and of the chat', onA?.id === `${cardB.machineId}~${onB.id}` && onA.machine?.name === 'machine B' && onA.chatTitle === 'Letter', json(onA))) return;
+
+  const answer = { action: 'approve', digest: onB.options?.digest };
+  const first = await patiently('answering on A', () => postJson(a, `/api/needs-you/${encodeURIComponent(onA.id)}`, answer, { owner: true }));
+  check('A answers it, and nobody was faster', first.status === 200 && !first.json?.by, `${first.status} ${first.text.slice(0, 200)}`);
+  check('it is gone from A at once', !waiting(await matters(a)));
+  const second = await postJson(b, `/api/needs-you/${encodeURIComponent(onB.id)}`, { ...answer, action: 'reject' }, { owner: true });
+  check('the second answer, on B, is told that A answered and what counts', second.status === 200 && second.json?.answer?.action === 'approve' && second.json.by === cardA.name,
+    `${second.status} ${second.text.slice(0, 200)}`);
 }
 
 async function workAcrossMachines(a, b, cardA, cardB, helpers) {

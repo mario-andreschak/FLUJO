@@ -22,6 +22,10 @@ export interface FleetModelOrigin {
 
 export const FLEET_MODEL_PROVIDER = 'fleet' as const;
 
+export function isMachineId(value: unknown): value is string {
+  return typeof value === 'string' && /^m_[a-z2-7]{26}$/.test(value);
+}
+
 /** `fleet:<machineId>:<hash of callAs>`: the id "Use here" gives a Fleet model. */
 const FLEET_MODEL_ID = /^fleet:(m_[a-z2-7]{26}):[0-9a-f]{12}$/;
 const RELAY_PATH = /^\/api\/fleet\/machines\/(m_[a-z2-7]{26})\/v1\/?$/;

@@ -12,7 +12,7 @@ export function Trouble({ problem, onAgain }: { problem: ChatProblem | undefined
   if (!problem) return null;
   return (
     <div className={styles.trouble} role="alert">
-      <p>{t(problem.key as TranslationKey)}</p>
+      <p>{t(problem.key as TranslationKey, problem.values)}</p>
       {problem.detail && (
         <details>
           <summary>{t('chat.page.errorDetails')}</summary>

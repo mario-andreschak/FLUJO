@@ -98,6 +98,9 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
     case 'change': return event.changed
       ? t(event.toMachineId ? 'fleet.activity.deletedThere' : `fleet.activity.change.${event.changed.what}`, { name: who, item: changedItem(event.changed, t) })
       : event.text;
+    case 'answer': return event.answer
+      ? t(event.answer.by ? 'fleet.activity.answeredOn' : 'fleet.activity.nobodyWaits', { chat: event.answer.chat, machine: event.answer.by ?? '' })
+      : event.text;
     case 'in-step': return event.inStep ? inStepLine(event.inStep, who, t) : event.text;
     case 'rpc': return t('fleet.activity.rpc', { name: who });
     case 'problem': return event.problem ? problemWords(event.problem, t, locale).title : t('fleet.problemCode.INTERNAL');
