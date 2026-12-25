@@ -13,7 +13,6 @@ import { Field, MainButton, Sheet } from '@/frontend/components/ui';
 import styles from '@/frontend/chat/setup/Setup.module.css';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
@@ -45,7 +44,7 @@ export default function MakeAgentDialog({ model, onClose }: { model: NamedModel;
       () => saveAsAgent(creationId, name.trim(), { answerer, apps, instructions: instructions.trim() }),
       ({ id }) => {
         onClose();
-        navigateWorkspaceRoute(router, withWorkspaceUrl(magicLinkPath({ kind: 'flow-editor', id, extra: { authoringMode: 'advanced' } })));
+        router.push(withWorkspaceUrl(magicLinkPath({ kind: 'flow-editor', id, extra: { authoringMode: 'advanced' } })));
       },
     );
   };

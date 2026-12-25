@@ -284,7 +284,8 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/frontend/{chat,components}/**/*.{ts,tsx}'],
+    files: ['src/{app,frontend}/**/*.{ts,tsx}'],
+    ignores: ['src/frontend/hooks/useSearchOf.ts'],
     rules: {
       'flujo/address-through-helper': 'error',
     },
