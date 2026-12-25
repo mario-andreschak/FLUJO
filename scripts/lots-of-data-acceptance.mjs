@@ -48,11 +48,13 @@ export function problemsOf(result) {
   ];
 }
 
+const soFar = (ms, goesOn) => (goesOn && ms !== undefined ? `${ms}+` : ms);
+
 const COLUMNS = [
-  ['Page', ({ name }) => name], ['Width', ({ width }) => width], ['First content', ({ firstContentMs }) => firstContentMs], ['Quiet after', ({ quietMs, moving }) => (moving ? `${quietMs}+` : quietMs)],
+  ['Page', ({ name }) => name], ['Width', ({ width }) => width], ['First content', ({ firstContentMs }) => firstContentMs], ['Quiet after', ({ quietMs, moving }) => soFar(quietMs, moving)],
   ['Shift', ({ shift }) => shift], ['Browser blocked', ({ browserBlockedMs }) => browserBlockedMs], ['Server blocked', ({ serverBlockedMs }) => serverBlockedMs],
   ['Server MB', ({ serverMemoryMb }) => serverMemoryMb], ['Page MB', ({ pageMemoryMb }) => pageMemoryMb], ['Cut', ({ cut }) => cut?.length], ['Shortened', ({ shortened }) => shortened],
-  ['Sticks out', ({ sticksOut }) => sticksOut?.length], ['Requests', ({ requests }) => requests], ['KB', ({ kilobytes }) => kilobytes], ['Slowest request', ({ slowest }) => (slowest?.[0] ? `${slowest[0].address} ${slowest[0].tookMs}` : undefined)], ['Problems', (result) => problemsOf(result).join('; ')],
+  ['Sticks out', ({ sticksOut }) => sticksOut?.length], ['Requests', ({ requests }) => requests], ['KB', ({ kilobytes }) => kilobytes], ['Slowest request', ({ slowest }) => (slowest?.[0] ? `${slowest[0].address} ${soFar(slowest[0].tookMs, slowest[0].unfinished)}` : undefined)], ['Problems', (result) => problemsOf(result).join('; ')],
 ];
 
 export function tableOf(results) {
@@ -61,10 +63,10 @@ export function tableOf(results) {
 }
 
 function reportOf({ size, seed, today, pages, chat }) {
-  const steps = chat.map((step) => `| ${[step.name, step.width, step.reached, step.waitMs, step.tookMs, step.browserBlockedMs, step.serverBlockedMs, step.shift, step.longestGapMs, [step.reached && step.note, ...problemsOf(step)].filter(Boolean).join('; ')]
+  const steps = chat.map((step) => `| ${[step.name, step.width, step.reached, step.waitMs, soFar(step.tookMs, !step.reached), step.browserBlockedMs, step.serverBlockedMs, step.shift, step.longestGapMs, [step.reached && step.note, ...problemsOf(step)].filter(Boolean).join('; ')]
     .map((cell) => String(cell ?? '–').replaceAll('|', '\\|').replace(/\s+/g, ' ')).join(' | ')} |`);
   return `# FLUJO with ${size} data\n\nNumber ${seed}, data up to ${today}. All times in milliseconds.\n\n## Pages\n\n${tableOf(pages)}\n\n`
-    + '"Quiet after": nothing in the page changed for a second; "+" means it was still changing. "Shift" is the sum of all jumps. '
+    + '"+" after a time means that it was not over then: the page was still changing, the request had no answer yet, or a step in the chat was given up. "Quiet after": nothing in the page changed for a second. "Shift" is the sum of all jumps. '
     + `"Cut" texts end without a sign, "Shortened" ones with "…" or with their full wording in a tooltip.\n\n## The chat page\n\n"Waited" is the longest the person waited for what they did, "With loading" the whole step from opening the page.\n\n`
     + `| What | Width | Got there | Waited | With loading | Browser blocked | Server blocked | Shift | Longest pause | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${steps.join('\n')}\n`;
 }

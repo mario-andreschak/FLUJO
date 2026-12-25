@@ -20,7 +20,7 @@ import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
 import {
-  carriesSecrets, CHECK_TIMEOUT_MS, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, tryBegins, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
+  carriesSecrets, CHECK_TIMEOUT_MS, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
 } from './routes';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
@@ -408,6 +408,8 @@ async function throughOpenLine(attempt: Attempt, body: string): Promise<Response
 
 /** Where the relays stand during one try of a call: which addresses of each were tried, and which said no. */
 interface RelayState {
+  /** When their turn began, in the time of `performance.now()`. */
+  since: number;
   tried: Map<string, Set<string>>;
   refused: Set<string>;
 }
@@ -444,7 +446,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
     if (state.refused.has(relay.machineId)) continue;
     const tried = state.tried.get(relay.machineId) ?? new Set<string>();
     state.tried.set(relay.machineId, tried);
-    for (const address of await usableAddresses(relay, attempt.call, transport(), notes, { stage, tried })) {
+    for (const address of await usableAddresses(relay, attempt.call, transport(), notes, { stage, tried, since: state.since })) {
       try {
         const response = await postRpc(relay, address, await signedFor(link.machineId, relayed), attempt.timeoutMs, attempt.signal, attempt.idempotent);
         return { response, route: 'relay', relayVia: relay.machineId };
@@ -482,13 +484,11 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
  */
 async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>, timeoutMs: number, signal: AbortSignal | undefined,
   idempotent: boolean, notes: RouteNotes, relayCall: RelayCall): Promise<Delivered> {
-  notes.since = tryBegins();
   const rpc: FleetRpcRequest = { id: randomUUID(), ...base };
   const body = JSON.stringify(rpc);
   const relayed = JSON.stringify({ ...rpc, relayTo: link.machineId });
   const attempt: Attempt = { link, rpc, call: { method: base.method, path: base.path }, timeoutMs, signal, idempotent, notes, relays: relayCall };
   const tried = new Set<string>();
-  const relays: RelayState = { tried: new Map(), refused: new Set() };
   const direct = async (stage: RouteStage): Promise<Delivered | null> => {
     const delivered = await sendDirect(link, attempt.call, {
       post: async (address, target) => postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent),
@@ -504,9 +504,12 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   if (first) return first;
   const reverse = await throughOpenLine(attempt, body);
   if (reverse) return { response: reverse, route: 'reverse' };
-  const throughRelays = async (): Promise<Delivered | null> => await throughLineRelays(attempt, relayed, relays)
-    ?? await throughAddressRelays(attempt, relayed, 'first', relays)
-    ?? await throughAddressRelays(attempt, relayed, 'last', relays);
+  const throughRelays = async (): Promise<Delivered | null> => {
+    const relays: RelayState = { since: performance.now(), tried: new Map(), refused: new Set() };
+    return await throughLineRelays(attempt, relayed, relays)
+      ?? await throughAddressRelays(attempt, relayed, 'first', relays)
+      ?? await throughAddressRelays(attempt, relayed, 'last', relays);
+  };
   const lastRoute = shared().reach.get(link.machineId)?.route ?? link.lastRoute;
   const steps = lastRoute === 'relay' ? [throughRelays, () => direct('last')] : [() => direct('last'), throughRelays];
   for (const step of steps) {
