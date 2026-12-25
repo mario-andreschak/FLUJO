@@ -19,7 +19,6 @@ export const automationPageMessageRows = {
   'automations.page.tab.list': ['List', 'Lista', 'Liste', 'Liste', 'Elenco', 'Lista', '列表'],
   'automations.page.tab.day': ['Day', 'Día', 'Tag', 'Jour', 'Giorno', 'Dia', '日'],
   'automations.page.tab.map': ['Map', 'Mapa', 'Karte', 'Carte', 'Mappa', 'Mapa', '地图'],
-  'automations.page.tab.teams': ['Teams at work', 'Equipos trabajando', 'Teams bei der Arbeit', 'Équipes au travail', 'Team al lavoro', 'Equipes em ação', '工作中的团队'],
   'automations.page.view.all': ['All', 'Todas', 'Alle', 'Toutes', 'Tutte', 'Todas', '全部'],
   'automations.page.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],
   'automations.page.view.recent': ['Last run first', 'Última ejecución primero', 'Zuletzt gelaufene zuerst', 'Dernière exécution d’abord', 'Prima le ultime eseguite', 'Última execução primeiro', '最近运行的在前'],

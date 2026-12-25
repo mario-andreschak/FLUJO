@@ -15,7 +15,6 @@ import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { QuietButton, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useOnScreen } from '@/frontend/hooks/useFreshRead';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
@@ -60,7 +59,6 @@ export default function AgentsPage() {
   const apps = useApps();
   const found = useLoaded(useSetupServices().subscriptions, 'found');
   const { messageOf } = useDeletedNotices();
-  const isShown = useOnScreen();
   const [isConnecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<string[]>();
   const [sharing, setSharing] = useState<string[]>();
@@ -105,7 +103,7 @@ export default function AgentsPage() {
     const copy = { ...agent, id: uuidv4(), name: t('agents.copyName', { name: agent.name }) };
     const saved = await flowService.addFlow(copy);
     if (!saved.success) throw new Error(saved.error);
-    if (isShown.current) navigation.open({ agent: copy.id, isPage: true });
+    navigation.open({ agent: copy.id, isPage: true });
   }, t('agents.notCopied'));
   const label = (ids: string[], change: FlowLabelsChange) => attempt(async () => {
     const answers = await Promise.all(ids.map(id => flowService.setFlowLabels(id, change)));

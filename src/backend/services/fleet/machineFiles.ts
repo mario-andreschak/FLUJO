@@ -63,7 +63,7 @@ export async function readFleetFile<T>(name: string, check: (value: unknown) => 
   const backup = await readText(`${file}.bak`);
   const fromBackup = backup === null ? null : parseWith(backup, check);
   if (fromBackup) return fromBackup;
-  throw FleetError.of('INTERNAL', `The fleet file ${name} is damaged and has no good copy.`, {
+  throw FleetError.of('INTERNAL', `The file ${name} about your machines is damaged and has no good copy.`, {
     detail: file,
     action: `Restore ${name} from a backup of the FLUJO data folder, or move it away to start over (the machines and accounts in it are then forgotten here).`,
   });

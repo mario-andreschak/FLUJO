@@ -618,7 +618,7 @@ describe('older machines', () => {
     machineAnswers(refusal(400, 'tools_not_supported_for_this_model', 'Tool definitions are not supported for this model via the direct completion endpoint.'));
     await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } })).rejects.toMatchObject({
       code: 'fleet_machine_needs_update_for_tools',
-      message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
+      message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.`,
       text: { code: 'needs-update', machineName: 'Fly.io 1', version: FLEET_CALLER_TOOLS_SINCE },
     });
   });

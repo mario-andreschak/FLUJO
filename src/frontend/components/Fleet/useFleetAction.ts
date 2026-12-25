@@ -8,6 +8,8 @@ import { fleetRequest, type FleetRequestInit, type FleetResult } from './api';
 export interface FleetActionRunner {
   /** Runs one call; `key` names it so its button can show that it is busy. Never throws. */
   run: <T>(key: string, url: string, init?: FleetRequestInit) => Promise<FleetResult<T>>;
+  /** The same for work of several steps: all its keys are busy until it is over. */
+  during: <T>(keys: readonly string[], work: () => Promise<T>) => Promise<T>;
   isPending: (key: string) => boolean;
   anyPending: boolean;
 }
@@ -18,19 +20,20 @@ export function useFleetAction(): FleetActionRunner {
   const translate = useLatest(t);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
 
-  const run = useCallback(async <T,>(key: string, url: string, init: FleetRequestInit = {}): Promise<FleetResult<T>> => {
-    setPending((current) => new Set(current).add(key));
+  const during = useCallback(async <T,>(keys: readonly string[], work: () => Promise<T>): Promise<T> => {
+    setPending((current) => new Set([...current, ...keys]));
     try {
-      return await fleetRequest<T>(url, init, translate.current);
+      return await work();
     } finally {
-      setPending((current) => {
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
+      const over = new Set(keys);
+      setPending((current) => new Set([...current].filter((key) => !over.has(key))));
     }
-  }, [translate]);
+  }, []);
+  const run = useCallback(
+    <T,>(key: string, url: string, init: FleetRequestInit = {}) => during([key], () => fleetRequest<T>(url, init, translate.current)),
+    [during, translate],
+  );
 
   const isPending = useCallback((key: string) => pending.has(key), [pending]);
-  return { run, isPending, anyPending: pending.size > 0 };
+  return { run, during, isPending, anyPending: pending.size > 0 };
 }

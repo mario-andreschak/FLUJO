@@ -107,14 +107,7 @@ export async function readModelChoices(source: ModelSource = {}, workspace?: str
   return (await answer<{ models: UltrateamModelChoice[] }>(response)).models;
 }
 
-/** A chat as a path on the machine that holds it. */
-export function chatPath(conversationId: string, workspace?: string): string {
-  const query = new URLSearchParams({ conversation: conversationId });
-  if (workspace) query.set('workspace', workspace);
-  return `/chat?${query.toString()}`;
-}
-
-/** The address of a page on a linked machine's FLUJO, with a one-time ticket (`POST /api/fleet/machines/[id]/open`). */
+/** The address of a page on another machine's FLUJO, with a one-time ticket (`POST /api/fleet/machines/[id]/open`). */
 export async function openOnMachine(machineId: string, path: string): Promise<string> {
   const response = await fetch(`/api/fleet/machines/${encodeURIComponent(machineId)}/open`, {
     method: 'POST', headers: OWNER_ACTION_HEADERS, body: JSON.stringify({ path }),

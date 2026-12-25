@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import FleetConnectionForm from '@/frontend/components/Waves/FleetConnectionForm';
+import FactoryConnection from '@/frontend/components/Fleet/teams/FactoryConnection';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamSettings as Saved } from '@/shared/types/ultrateam';
@@ -44,7 +44,7 @@ export default function UltrateamSettings({ open }: { open: boolean }) {
         )}
       </WhenRead>
       <Fold title={t('ultrateam.fleet.connection')} defaultOpen={open}>
-        <FleetConnectionForm fleetIds={[]} onSaved={() => undefined} />
+        <FactoryConnection />
       </Fold>
     </>
   );

@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
-import CopyDialog from '@/frontend/components/Fleet/CopyDialog';
+import { defaultOpenWindow } from '@/frontend/components/Fleet/openMachine';
+import CopySheet from '@/frontend/components/Fleet/sheets/CopySheet';
 import { useFleetAction } from '@/frontend/components/Fleet/useFleetAction';
 import { useFleetOverview } from '@/frontend/components/Fleet/useFleetOverview';
 import PackageWizard from '@/frontend/components/Packages/PackageWizard';
@@ -46,16 +47,14 @@ function Machines({ agentId }: { agentId: string }) {
   const { overview } = useFleetOverview();
   const actions = useFleetAction();
   const [machine, setMachine] = useState<FleetMachineView>();
-  const [note, setNote] = useState('');
   const others = overview?.machines.filter(({ isThis }) => !isThis) ?? [];
   return (
     <Section title={t('agentEdit.share.machines')} description={t(others.length ? 'agentEdit.share.machines.about' : 'agentEdit.share.machines.none')} action={<CopyToTeamButton kind="flow" itemId={agentId} itemName={agent.name} />}>
       {others.map(item => (
         <ItemRow key={item.machineId} primary={item.name} trailing={<QuietButton size="small" onClick={() => setMachine(item)}>{t('agentEdit.share.machines.copy')}</QuietButton>} />
       ))}
-      {others.length === 0 && <QuietButton href="/fleet" sx={{ ml: -1.5 }}>{t('agentEdit.share.machines.add')}</QuietButton>}
-      <Typography role="status" variant="body2" color="textSecondary">{note}</Typography>
-      {machine && <CopyDialog machine={machine} actions={actions} initial={[{ kind: 'flow', id: agentId }]} onClose={() => setMachine(undefined)} onCopied={setNote} />}
+      {others.length === 0 && <QuietButton href="/fleet?add=choose" sx={{ ml: -1.5 }}>{t('agentEdit.share.machines.add')}</QuietButton>}
+      {machine && <CopySheet isOpen machine={machine} page={{ actions, openWindow: defaultOpenWindow }} initial={[{ kind: 'flow', id: agentId }]} onClose={() => setMachine(undefined)} />}
     </Section>
   );
 }

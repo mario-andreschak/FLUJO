@@ -73,6 +73,8 @@ interface Steps {
   sheet: number;
 }
 
+/** An answer that comes late never changes the address of another page. */
+const isHere = () => window.location.pathname === '/flows';
 const stepsBack = (): Steps => (window.history.state as { agents?: Steps } | null)?.agents ?? { all: 0, sheet: 0 };
 
 /** What is open stands in the address, so Back closes it and a link opens it again. */
@@ -84,8 +86,11 @@ export function useAgentsAddress() {
     const href = writeAddress({ ...THE_LIST, isOnlyMemory: address.isOnlyMemory, ...next });
     return workspace ? `${href}${href.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(workspace)}` : href;
   };
-  const replace = (next: Partial<AgentsAddress>, agents = stepsBack()) => window.history.replaceState({ agents }, '', hrefOf(next));
+  const replace = (next: Partial<AgentsAddress>, agents = stepsBack()) => {
+    if (isHere()) window.history.replaceState({ agents }, '', hrefOf(next));
+  };
   const open = (next: Partial<AgentsAddress>) => {
+    if (!isHere()) return;
     const { all, sheet } = stepsBack();
     window.history.pushState({ agents: { all: all + 1, sheet: next.creating ? sheet + 1 : 0 } }, '', hrefOf(next));
   };
