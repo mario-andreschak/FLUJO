@@ -6,7 +6,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
-| `/.well-known/agent-card.json` | GET, OPTIONS | [source](../../src/app/.well-known/agent-card.json/route.ts) |
+| `/.well-known/agent-card.json` | GET | [source](../../src/app/.well-known/agent-card.json/route.ts) |
 | `/api/a2a/peers` | GET, POST | [source](../../src/app/api/a2a/peers/route.ts) |
 | `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) |
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) |
@@ -266,14 +266,15 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/waves` | GET | [source](../../src/app/api/waves/route.ts) |
 | `/api/webhooks/mcp/{id}` | POST | [source](../../src/app/api/webhooks/mcp/[id]/route.ts) |
 | `/api/webhooks/{id}` | POST | [source](../../src/app/api/webhooks/[id]/route.ts) |
+| `/api/websites` | DELETE, GET, POST | [source](../../src/app/api/websites/route.ts) |
 | `/api/worker/status` | GET | [source](../../src/app/api/worker/status/route.ts) |
 | `/api/workflow-commands` | DELETE, GET | [source](../../src/app/api/workflow-commands/route.ts) |
 | `/api/workspaces` | DELETE, GET, PATCH, POST | [source](../../src/app/api/workspaces/route.ts) |
 | `/mcp-flows` | DELETE, GET, POST | [source](../../src/app/mcp-flows/route.ts) |
 | `/mcp-proxy/{server}` | DELETE, GET, POST | [source](../../src/app/mcp-proxy/[server]/route.ts) |
-| `/v1/a2a` | GET, OPTIONS, POST | [source](../../src/app/v1/a2a/route.ts) |
-| `/v1/a2a/card` | GET, OPTIONS | [source](../../src/app/v1/a2a/card/route.ts) |
-| `/v1/chat/completions` | GET, OPTIONS, POST | [source](../../src/app/v1/chat/completions/route.ts) |
+| `/v1/a2a` | GET, POST | [source](../../src/app/v1/a2a/route.ts) |
+| `/v1/a2a/card` | GET | [source](../../src/app/v1/a2a/card/route.ts) |
+| `/v1/chat/completions` | GET, POST | [source](../../src/app/v1/chat/completions/route.ts) |
 | `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) |
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) |
 | `/v1/chat/conversations/delete` | POST | [source](../../src/app/v1/chat/conversations/delete/route.ts) |
@@ -332,8 +333,8 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/meetings/{meetingId}/resume` | POST | [source](../../src/app/v1/meetings/[meetingId]/resume/route.ts) |
 | `/v1/meetings/{meetingId}/start` | POST | [source](../../src/app/v1/meetings/[meetingId]/start/route.ts) |
 | `/v1/meetings/{meetingId}/teams` | GET, POST | [source](../../src/app/v1/meetings/[meetingId]/teams/route.ts) |
-| `/v1/messages` | OPTIONS, POST | [source](../../src/app/v1/messages/route.ts) |
-| `/v1/messages/count_tokens` | OPTIONS, POST | [source](../../src/app/v1/messages/count_tokens/route.ts) |
+| `/v1/messages` | POST | [source](../../src/app/v1/messages/route.ts) |
+| `/v1/messages/count_tokens` | POST | [source](../../src/app/v1/messages/count_tokens/route.ts) |
 | `/v1/models` | GET | [source](../../src/app/v1/models/route.ts) |
 | `/v1/persona-drafts` | GET, POST | [source](../../src/app/v1/persona-drafts/route.ts) |
 | `/v1/persona-drafts/{draftId}` | DELETE, GET, PATCH | [source](../../src/app/v1/persona-drafts/[draftId]/route.ts) |
@@ -379,7 +380,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/work-items/{workItemId}/control` | POST | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/control/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}/runtime` | GET | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/runtime/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}/source` | GET | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/source/route.ts) |
-| `/v1/responses` | OPTIONS, POST | [source](../../src/app/v1/responses/route.ts) |
+| `/v1/responses` | POST | [source](../../src/app/v1/responses/route.ts) |
 | `/v1/responses/{responseId}/cancel` | POST | [source](../../src/app/v1/responses/[responseId]/cancel/route.ts) |
 | `/v1/roles` | GET, POST | [source](../../src/app/v1/roles/route.ts) |
 | `/v1/roles/{roleId}` | DELETE, GET, PATCH, PUT | [source](../../src/app/v1/roles/[roleId]/route.ts) |
