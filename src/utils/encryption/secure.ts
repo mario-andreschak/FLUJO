@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { loadItem, saveItem, writeFileAtomic } from '@/utils/storage/backend';
+import { keepTwice, loadItem, saveItem, writeFileAtomic } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { getCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
@@ -116,6 +116,7 @@ async function commitMetadata(metadata: EncryptionMetadata, ring: Keyring, fresh
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
       const committed = await readMetadata();
       if (!committed) throw new Error('Private encryption initialization did not commit');
+      await keepTwice(StorageKey.ENCRYPTION_KEY);
       return committed;
     } finally {
       try { await fs.unlink(staged); }

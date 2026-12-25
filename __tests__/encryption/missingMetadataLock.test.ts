@@ -44,6 +44,7 @@ afterEach(async () => {
 });
 
 const metadataFile = () => path.join(getWorkspaceDbDir(), `${StorageKey.ENCRYPTION_KEY}.json`);
+const loseMetadata = () => Promise.all([metadataFile(), `${metadataFile()}.bak`].map(file => fs.rm(file, { force: true })));
 const exists = (file: string) => fs.lstat(file).then(() => true, () => false);
 
 async function writeDbFile(name: string, content: string) {
@@ -95,7 +96,7 @@ test.each([
     const { ciphertext, metadata } = await sourceWithSecret();
     await fs.rm(path.join(getWorkspaceDbDir(), 'models.json'));
     await writeDbFile(file, content(ciphertext));
-    await fs.rm(metadataFile());
+    await loseMetadata();
     process.env.FLUJO_WORKER_MODE = '1';
 
     expect(await isEncryptionLocked()).toBe(true);
@@ -116,7 +117,7 @@ test.each([
 test('a worker heals by itself once the unreadable secrets are removed', async () => {
   await runWithWorkspace(workspace, async () => {
     await sourceWithSecret();
-    await fs.rm(metadataFile());
+    await loseMetadata();
     process.env.FLUJO_WORKER_MODE = '1';
     expect(await isEncryptionLocked()).toBe(true);
 
@@ -144,7 +145,7 @@ test('finds a legacy encrypted value whose marker is split between two reads', a
 test('a desktop workspace without key metadata keeps its unlocked default behaviour', async () => {
   await runWithWorkspace(workspace, async () => {
     await sourceWithSecret();
-    await fs.rm(metadataFile());
+    await loseMetadata();
     expect(await isEncryptionLocked()).toBe(false);
   });
 });

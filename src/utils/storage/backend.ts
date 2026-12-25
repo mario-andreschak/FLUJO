@@ -41,6 +41,12 @@ const storageDir = () => path.join(getWorkspaceDataDir(), 'db');
 const oldStorageDir = () => path.join(getDataDir(), '.next', 'storage');
 const getFilePath = (key: StorageKey) => path.join(storageDir(), `${key}.json`);
 
+/** These say what is allowed here. Losing one of the files never quietly allows more: a copy of it lies beside it. */
+const KEPT_TWICE: ReadonlySet<StorageKey> = new Set([
+  StorageKey.SPEECH_SETTINGS, StorageKey.AGENT_PERMISSIONS, StorageKey.TOOL_PERMISSIONS, StorageKey.ENCRYPTION_KEY,
+]);
+const copyOf = (filePath: string) => `${filePath}.bak`;
+
 // Ensure storage directory exists
 async function ensureStorageDir() {
   const STORAGE_DIR = storageDir();
@@ -99,6 +105,7 @@ export async function verifyStorage(): Promise<void> {
       } catch {
         // File doesn't exist in old location, which is expected
       }
+      if (KEPT_TWICE.has(key)) await keepTwice(key);
     } catch (error) {
       log.error(`Storage verification failed for ${key}:`, error);
     }
@@ -338,6 +345,43 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
   });
 }
 
+function isJson(text: string | undefined): boolean {
+  if (!text?.trim()) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What is saved; where a file that is kept twice is gone, empty or damaged, what its copy says. */
+async function readItemText(key: StorageKey, filePath: string): Promise<string | undefined> {
+  const saved = await readStoredTextIfThere(filePath);
+  if (!KEPT_TWICE.has(key) || isJson(saved)) return saved;
+  const copy = await readStoredTextIfThere(copyOf(filePath));
+  if (copy === undefined) return saved;
+  if (isJson(copy)) log.warn(`${filePath} is missing or damaged; its copy counts until it is saved again or FLUJO restarts.`);
+  return isJson(copy) || !saved?.trim() ? copy : saved;
+}
+
+/** Brings a file and its copy in line, whichever of the two is missing, damaged or older. */
+export async function keepTwice(key: StorageKey): Promise<void> {
+  const filePath = getFilePath(key);
+  try {
+    await assertCredentialStoreReady(filePath);
+    await withWorkspaceMutation(() => oneAfterTheOther(writeChains, workspaceCacheKey('item', key), async () => {
+      const text = await readItemText(key, filePath);
+      if (text === undefined || !isJson(text)) return;
+      for (const file of [filePath, copyOf(filePath)]) {
+        if (await readStoredTextIfThere(file) !== text) await writeFileAtomic(file, text);
+      }
+    }));
+  } catch (error) {
+    log.warn(`Could not keep a second copy of ${filePath}. The next save or start tries again.`, error);
+  }
+}
+
 export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () => Promise<void>): Promise<void> {
   const filePath = getFilePath(key);
   if (key.startsWith('conversations/')) {
@@ -364,6 +408,7 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
         await writeFileAtomic(filePath, JSON.stringify(value, null, 2), assertCurrent);
         tellStoredChange(key, undefined, value);
       });
+      if (KEPT_TWICE.has(key)) await keepTwice(key);
       log.verbose(`Successfully saved item to: ${filePath}`); // Changed to verbose
     } catch (error) {
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
@@ -376,7 +421,7 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
 export async function loadItemForBackup<T>(key: StorageKey, defaultValue: T): Promise<T> {
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  const content = await readStoredTextIfThere(filePath);
+  const content = await readItemText(key, filePath);
   if (content === undefined) return defaultValue;
   if (!content.trim()) throw new Error('Backup storage item is empty');
   return JSON.parse(content) as T;
@@ -418,7 +463,7 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   await assertCredentialStoreReady(getFilePath(key));
   try {
     const filePath = getFilePath(key);
-    const content = await readStoredTextIfThere(filePath);
+    const content = await readItemText(key, filePath);
     if (content === undefined) {
       log.verbose(`Item with key "${key}" not found at ${filePath}, returning default.`);
       return defaultValue;
@@ -489,6 +534,7 @@ export async function clearItem(key: StorageKey): Promise<void> {
   await withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
     try {
+      if (KEPT_TWICE.has(key)) await fs.rm(copyOf(filePath), { force: true });
       await fs.unlink(filePath);
       tellStoredChange(key);
       log.verbose(`Successfully cleared item: ${filePath}`); // Added verbose log

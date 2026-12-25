@@ -4,6 +4,7 @@ import { createHash, createHmac, pbkdf2, randomBytes, randomUUID, timingSafeEqua
 import { promisify } from 'node:util';
 import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { keepTwice } from '@/utils/storage/backend';
 import { getDataDir } from '@/utils/paths';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { credentialMigrationPath, isCredentialMigrationPending } from '@/utils/encryption/credentialMigrationState';
@@ -358,7 +359,7 @@ async function applyJournal(journal: Journal, rollback: boolean, options: Creden
 }
 export async function migrateCredentials(options: CredentialMigrationOptions, expectedPlanToken: string) {
   const capturedOptions = { ...options };
-  return withWorkspaceRecoveryMutation(async operation => {
+  const applied = await withWorkspaceRecoveryMutation(async operation => {
     options = capturedOptions;
     if (typeof expectedPlanToken !== 'string' || !/^[a-f0-9]{64}$/.test(expectedPlanToken)) throw new CredentialMigrationError('SOURCE_CHANGED');
     const { journal, inventory } = await prepare(options, Buffer.from(expectedPlanToken.slice(0, 32), 'hex'));
@@ -386,13 +387,17 @@ export async function migrateCredentials(options: CredentialMigrationOptions, ex
     await operation.assertOwned();
     return applyJournal(journal, false, options, operation);
   }, { signal: options.signal });
+  await keepTwice(StorageKey.ENCRYPTION_KEY);
+  return applied;
 }
 export async function recoverCredentialMigration(options: CredentialMigrationOptions, rollback = false) {
   validateOptions(options);
   const capturedOptions = { ...options };
-  return withWorkspaceRecoveryMutation(async operation => {
+  const applied = await withWorkspaceRecoveryMutation(async operation => {
     const journal = await readJournal(capturedOptions.recoveryPassphrase);
     await operation.assertOwned();
     return applyJournal(journal, rollback, capturedOptions, operation);
   }, { signal: capturedOptions.signal });
+  await keepTwice(StorageKey.ENCRYPTION_KEY);
+  return applied;
 }
