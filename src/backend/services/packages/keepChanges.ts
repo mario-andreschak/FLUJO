@@ -50,7 +50,7 @@ const keysOf = (...all: unknown[]): string[] => [...new Set(all.flatMap((value) 
 export interface Together {
   /** When one of them stays as the person had it, all of them do. */
   decide: readonly string[];
-  /** They describe what the others decide, and stay with them. */
+  /** They describe what the others decide. Those of the package say nothing about what the person chose instead. */
   follow?: readonly string[];
   /** They also stay when the person changed one of them and the package another. */
   asOne?: true;
@@ -96,12 +96,12 @@ export function takeOver<Saved extends object>(before: Settings | undefined, now
   if (asOne && before && decide.some((name) => differs(name) && !isEqual(before[name], now[name]))) {
     kept.push(...decide.filter((name) => differs(name) && !has(here[name], before[name]) && !isKept(name)).map((name) => ({ path: [name] as SettingPath })));
   }
-  if (!decide.some(isKept)) return { settings: settings as Partial<Saved>, kept, stays: [] };
-  const all = [...decide, ...follow];
+  if (!decide.some(differs)) return { settings: settings as Partial<Saved>, kept, stays: [] };
+  const isWholeKept = decide.some(isKept);
   return {
-    settings: omit(settings, all) as Partial<Saved>,
+    settings: omit(settings, isWholeKept ? [...decide, ...follow] : follow) as Partial<Saved>,
     kept: kept.filter(({ path: [name] }) => !follow.includes(name)),
-    stays: all.filter(differs),
+    stays: isWholeKept ? [...decide, ...follow].filter(differs) : [],
   };
 }
 
