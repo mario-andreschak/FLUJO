@@ -56,7 +56,7 @@ it('opens a chat with the click, so what is written then belongs to it', async (
   const server = new StandInServer();
   server.addChat({ id: 'garden', title: 'Garden' });
   const { store } = await showPart(<FrameWithChats><ChatPage /></FrameWithChats>, { server });
-  fireEvent.click(screen.getByRole('link', { name: /Garden/ }));
+  fireEvent.click(await screen.findByRole('link', { name: /Garden/ }));
   expect(screen.getByRole('heading', { level: 1, name: 'Garden' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Water it' } });
   expect(store.getState().drafts.get('garden')?.text).toBe('Water it');
