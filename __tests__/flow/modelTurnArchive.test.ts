@@ -82,19 +82,19 @@ describe('modelTurnArchive', () => {
 
   it('writes only what is new while a chat grows to 100,000 messages in 1,000 answers', async () => {
     const answers = 1_000, messagesAnAnswer = 100, window = 200;
-    const messages: FlujoChatMessage[] = [], sizes: number[] = [];
+    const messages: FlujoChatMessage[] = [], sizes = new Map<number, number>();
     let first = '', last = '';
-    for (let answer = 0; answer < answers; answer++) {
+    for (let answer = 1; answer <= answers; answer++) {
       for (let count = 0; count < messagesAnAnswer; count++) messages.push(message(messages.length));
       const { id } = await archiveModelDispatch(requestOf(messages, 'chat', wireOf(messages.slice(-window))));
       first ||= id;
       last = id;
-      sizes.push(await bytesOf());
+      if (answer % 100 === 0) sizes.set(answer, await bytesOf());
     }
-    const grownIn = (from: number, to: number) => sizes[to - 1] - sizes[from];
+    const grownIn = (from: number, to: number) => sizes.get(to)! - sizes.get(from)!;
     expect(grownIn(900, 1_000) / grownIn(100, 200)).toBeLessThan(1.5);
     // Every message is kept as it is in the chat and as it was sent, and both together fit into what the messages are.
-    expect(sizes.at(-1)!).toBeLessThan(JSON.stringify(messages).length);
+    expect(sizes.get(answers)!).toBeLessThan(JSON.stringify(messages).length);
     expect((await readModelTurnSnapshot('chat', last))!.canonicalMessages).toEqual(messages);
     expect((await readModelTurnSnapshot('chat', first))!.canonicalMessages).toEqual(messages.slice(0, messagesAnAnswer));
   }, 300_000);

@@ -24,11 +24,22 @@ expensive work again for every case (deriving keys, compiling the sources,
 hashing Node, loading modules nobody uses), a stand-in copies everything at
 every call although the app does not, it waits for the disk thousands of
 times, or the app itself is slow. A longer
-limit, a retry or a smaller check is not a fix. A test that writes gigabytes,
-or waits for the disk a thousand times, works in `__tests__/helpers/placeForLargeFiles.ts`: in memory where there is
-room. Two helpers already share expensive work: `__tests__/helpers/runSources.cjs` compiles FLUJO's sources once
-per run for the processes tests start, and `__tests__/helpers/derivedKeys.ts`
-derives each key once per test file.
+limit, a retry or a smaller check is not a fix. A test that writes gigabytes
+works in `__tests__/helpers/placeForLargeFiles.ts`: in memory where there is
+room.
+
+A test that takes the same time in every run, on a busy machine and on a quiet
+one, does not work: it waits for a clock. When it is about what happens after a
+pause, `pausesAreOverAtOnce` in `__tests__/helpers/shortPauses.ts` ends the
+pause at once, or the test moves a clock of its own (`jest.useFakeTimers`). When
+it is about the length of the wait, it stays real.
+
+These helpers already take away what many tests paid for:
+- `__tests__/helpers/runSources.cjs` compiles FLUJO's sources once per run, with
+  the compiler of Next, for the processes tests start.
+- `__tests__/helpers/derivedKeys.ts` derives each key once per test file.
+- `__tests__/helpers/diskWaits.ts` is on for every test: a write does not wait
+  until the disk itself has it, which only a power cut could show.
 
 Tests run with the Node arguments of the FLUJO server (`serverNodeArgs` in `scripts/run-local-jest.cjs`). Without them
 Node 22 visits every `AsyncLocalStorage` for every promise, and a test that starts FLUJO several times gets slower with

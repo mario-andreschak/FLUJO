@@ -9,9 +9,11 @@ Admission now occurs synchronously before the first asynchronous setup operation
 It reserves capacity while setup, lock waiting, execution and final persistence
 remain pending. A helper's run waits for a place of its own; when none becomes
 free within 30 seconds it shares the place of its parent, so parents that hold
-every place can never block their own helpers. A place is shared with one helper
-at a time; the parent's other helpers stay in the line, within the limits of runs
-and memory. A private authority-delegation hop shares its existing reservation.
+every place can never block their own helpers. When every run has helpers that
+wait or work, hardly any of them ends before, and the place is shared at once. A
+run that goes on by itself beside its helper counts too: that lets one more run
+work in its place, never more. A place is shared with one helper at a time;
+the parent's other helpers stay in the line, within the limits of runs and memory. A private authority-delegation hop shares its existing reservation.
 
 ## Operational limits
 

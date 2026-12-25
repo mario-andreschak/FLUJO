@@ -36,6 +36,16 @@ function replaceFs(t, name, replacement) {
 
 const onLinux = { skip: process.platform !== 'linux' && 'only Linux has /proc' };
 
+test('a look reads what runs at once, also while an earlier one still reads', async () => {
+  const reads = [];
+  const tree = new ProcessTree(10, () => new Promise((resolve) => { reads.push(resolve); }));
+  const looks = [tree.look(), tree.look()];
+  assert.equal(reads.length, 2);
+  reads[1]([{ pid: 10, group: 1, started: 'then' }, { pid: 11, parent: 10, group: 1, started: 'then' }]);
+  reads[0]([{ pid: 10, group: 1, started: 'then' }]);
+  assert.deepEqual((await Promise.all(looks)).map((found) => found.map(({ pid }) => pid)), [[10], [10, 11]]);
+});
+
 test('a program that cannot be looked at just now stays in the tree', onLinux, async (t) => {
   const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   t.after(() => program.kill('SIGKILL'));

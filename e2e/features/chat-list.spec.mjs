@@ -29,6 +29,11 @@ const change = (id, title) => environment.request(`/v1/chat/conversations/${id}`
 async function openList(page) {
   if (!isWide(page)) await page.getByRole('button', { name: /^Open the menu/ }).click();
   await expect(rows(page).first()).toBeVisible();
+  // The menu slides in, and a place measured on the way is none a chat keeps.
+  await list(page).evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(({ effect }) => effect?.target?.contains(node))
+      .map(({ finished }) => finished.catch(() => undefined)));
+  });
 }
 
 async function open(page) {
