@@ -279,53 +279,39 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
   }, [loadSettings]);
 
-  // Load initial models and global env vars after hydration
+  const prepareEncryption = useCallback(async () => {
+    if (await isEncryptionInitialized()) return;
+    await fetch('/api/encryption/secure', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'initialize_default'
+      }),
+    });
+  }, [isEncryptionInitialized]);
+
   useEffect(() => {
-    const loadData = async () => {
-      log.debug('loadData: Entering method');
+    const loadGlobalEnvVars = async () => {
       try {
-        void makeSureFlujoStarts();
-        
-        // First ensure encryption is initialized
-        const isEncryptionInit = await isEncryptionInitialized();
-        if (!isEncryptionInit) {
-          // Initialize default encryption
-          await fetch('/api/encryption/secure', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              action: 'initialize_default'
-            }),
-          });
-        }
-        
-        // Load environment variables from the server-side API
-        // We don't include secrets in the UI for security
+        await prepareEncryption();
         const response = await fetch('/api/env?includeSecrets=false');
-        if (response.ok) {
-          const data = await response.json();
-          log.debug('Loaded environment variables', { count: Object.keys(data.variables || {}).length });
-          setGlobalEnvVarsState(data.variables || {});
-        } else {
-          log.error('loadData: Failed to load environment variables');
-          setGlobalEnvVarsState({});
-        }
-        
-        // Load application settings (speech + update). Uses a dedicated helper
-        // that distinguishes a real read from the locked 423 fallback.
-        await loadSettings();
-        
-        setIsHydrated(true);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { variables = {} } = await response.json();
+        setGlobalEnvVarsState(variables);
       } catch (error) {
-        log.error('loadData: Error loading data:', error);
-        setIsHydrated(true); // Still set hydrated to true to avoid blocking the UI
+        log.error('Failed to load environment variables:', error);
       }
     };
-    
-    loadData();
-  }, [isEncryptionInitialized, loadSettings]);
+    const loadData = async () => {
+      await Promise.all([loadGlobalEnvVars(), loadSettings()]);
+      setIsHydrated(true);
+    };
+
+    void makeSureFlujoStarts();
+    void loadData();
+  }, [prepareEncryption, loadSettings]);
 
   const encryptValue = useCallback(async (value: string, password?: string): Promise<string | null> => {
     log.debug('encryptValue: Entering method');
@@ -421,21 +407,8 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
-      // First ensure encryption is initialized
-      const isEncryptionInit = await isEncryptionInitialized();
-      if (!isEncryptionInit) {
-        // Initialize default encryption
-        await fetch('/api/encryption/secure', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            action: 'initialize_default'
-          }),
-        });
-      }
-      
+      await prepareEncryption();
+
       // Use the server-side API to securely store environment variables
       await changeSharedValues({ action: 'setAll', variables: vars, remove: removed, renames });
 
@@ -470,7 +443,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;
     }
-  }, [isEncryptionInitialized]);
+  }, [prepareEncryption]);
 
   const deleteGlobalEnvVar = useCallback(async (key: string) => {
     log.debug(`deleteGlobalEnvVar: Deleting environment variable: ${key}`);

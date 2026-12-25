@@ -1,4 +1,4 @@
-"use client";
+import { earlyAnswerOr } from './earlyAnswers';
 
 /**
  * Client-side workspace selection (#406).
@@ -307,14 +307,14 @@ export function installWorkspaceInterceptor(): void {
       });
     }
 
-    if (url.searchParams.has(WORKSPACE_QUERY_PARAM)) return originalFetch(input, init);
-
-    url.searchParams.set(WORKSPACE_QUERY_PARAM, workspace);
+    const isNamed = url.searchParams.has(WORKSPACE_QUERY_PARAM);
+    if (!isNamed) url.searchParams.set(WORKSPACE_QUERY_PARAM, workspace);
     if (typeof Request !== 'undefined' && input instanceof Request) {
       // Rebuild the Request so body/method/headers/signal survive the rewrite.
-      return originalFetch(new Request(url.toString(), input), init);
+      return originalFetch(isNamed ? input : new Request(url.toString(), input), init);
     }
-    return originalFetch(url.toString(), init);
+    const ask = () => originalFetch(isNamed ? input : url.toString(), init);
+    return (init?.method ?? 'GET') === 'GET' && !init?.signal ? earlyAnswerOr(url.pathname + url.search, ask) : ask();
   };
   window.fetch = workspaceFetchInterceptor;
 }

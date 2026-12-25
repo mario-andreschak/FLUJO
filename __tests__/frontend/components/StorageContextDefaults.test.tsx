@@ -71,6 +71,17 @@ describe('StorageProvider fresh-install defaults', () => {
     });
   });
 
+  it('has the settings while the values are still on their way', async () => {
+    global.fetch = jest.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url === '/api/encryption/secure') return new Promise<Response>(() => {});
+      if (url.startsWith('/api/storage?')) return response({ value: { speech: { enabled: false } } });
+      return response({ success: true });
+    }) as typeof fetch;
+    render(<StorageProvider><SettingsProbe /></StorageProvider>);
+    await waitFor(() => expect(screen.getByTestId('settings')).toHaveTextContent('"settingsHydrated":true'));
+  });
+
   it('fails with the reason when a change was not saved, and keeps showing the saved settings', async () => {
     const saved = { speech: { enabled: true }, mcp: { folderAccess: 'always' } };
     let answer = response({ code: 'WORKSPACE_ADMIN_REQUIRED' }, false);
