@@ -29,10 +29,10 @@ interface RunResourcesPanelProps {
 
 function kindIcon(kind: RunResourceEntry['kind']) {
   switch (kind) {
-    case 'image': return <ImageIcon fontSize="small" sx={{ color: '#009688' }} />;
-    case 'audio': return <AudiotrackIcon fontSize="small" sx={{ color: '#009688' }} />;
-    case 'link': return <LinkIcon fontSize="small" sx={{ color: '#009688' }} />;
-    default: return <DescriptionIcon fontSize="small" sx={{ color: '#009688' }} />;
+    case 'image': return <ImageIcon fontSize="small" color="action" />;
+    case 'audio': return <AudiotrackIcon fontSize="small" color="action" />;
+    case 'link': return <LinkIcon fontSize="small" color="action" />;
+    default: return <DescriptionIcon fontSize="small" color="action" />;
   }
 }
 
@@ -109,20 +109,22 @@ const RunResourcesPanel: React.FC<RunResourcesPanelProps> = ({ conversationId, r
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
                   {entry.name ?? `${entry.kind}-${entry.id.slice(0, 8)}`}
                 </Typography>
-                {entry.mimeType && <Chip label={entry.mimeType} size="small" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />}
+                {entry.mimeType && <Chip label={entry.mimeType} size="small" variant="outlined" />}
                 {entry.archive && <Chip label={entry.archive.role === 'page'
                   ? t('chat.resources.archivePage', { page: (entry.archive.pageIndex ?? 0) + 1, total: entry.archive.pageCount ?? '?' })
-                  : t('chat.resources.archiveSource')} size="small" color="info" variant="outlined" sx={{ height: 18, fontSize: '0.65rem' }} />}
+                  : t('chat.resources.archiveSource')} size="small" color="info" variant="outlined" />}
                 <Typography variant="caption" color="text.secondary">{localizedSize(entry.size)}</Typography>
               </Box>
             }
             secondary={
               <Typography variant="caption" color="text.secondary" component="span" sx={{ wordBreak: 'break-all' }}>
-                {t('chat.resources.by', { producer: localizedProducer(entry) })}
-                {entry.readBy.length > 0 ? ` · ${t('chat.resources.read', { count: entry.readBy.length })}` : ''}
-                {(entry.verifications?.length ?? 0) > 0 ? ` · ${t('chat.resources.verified', { ok: entry.verifications!.filter((item) => item.ok).length, total: entry.verifications!.length })}` : ''}
-                {entry.sha256 ? ` · sha256 ${entry.sha256.slice(0, 12)}…` : ''}
-                {' · '}{entry.uri}
+                {[
+                  t('chat.resources.by', { producer: localizedProducer(entry) }),
+                  entry.readBy.length > 0 && t('chat.resources.read', { count: entry.readBy.length }),
+                  entry.verifications?.length && t('chat.resources.verified', { ok: entry.verifications.filter((item) => item.ok).length, total: entry.verifications.length }),
+                  entry.sha256 && `SHA-256: ${entry.sha256.slice(0, 12)}…`,
+                  entry.uri,
+                ].filter(Boolean).join(' · ')}
               </Typography>
             }
           />

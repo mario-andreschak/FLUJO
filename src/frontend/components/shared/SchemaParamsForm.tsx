@@ -205,7 +205,7 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
               size={size}
               multiline
               minRows={2}
-              label={`${label} (JSON ${prop.type})`}
+              label={t(prop.type === 'array' ? 'schemaParams.list' : 'schemaParams.object', { name: label })}
               value={draft}
               error={!!parseError}
               helperText={parseError ?? description}
@@ -225,7 +225,7 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
                   /* keep the previous typed value until the draft is valid */
                 }
               }}
-              slotProps={{ input: { sx: { fontFamily: 'monospace', fontSize: 13 } } }}
+              slotProps={{ input: { sx: { typography: 'body2', fontFamily: 'monospace' } } }}
             />
           );
         }

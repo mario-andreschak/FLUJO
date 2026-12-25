@@ -10,3 +10,7 @@
 .face.face[data-picture] {
   background-color: transparent;
 }
+
+.face.face[data-thing] {
+  border-radius: 29%;
+}

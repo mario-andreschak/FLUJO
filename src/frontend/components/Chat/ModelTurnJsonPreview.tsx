@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { Box, Button, Typography } from '@mui/material';
+import { Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelTurnJsonPage } from './modelTurnJsonPage';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
@@ -12,11 +13,7 @@ export default function ModelTurnJsonPreview({ value, testId }: { value: unknown
   const current = useMemo(() => modelTurnJsonPage(value, page), [value, page]);
   return (
     <>
-      <Box component="pre" data-testid={testId} sx={{
-        m: 0, p: 1.5, maxHeight: '55vh', overflow: 'auto', whiteSpace: 'pre-wrap',
-        overflowWrap: 'anywhere', fontFamily: 'var(--font-mono, ui-monospace, monospace)',
-        fontSize: 12, lineHeight: 1.55, bgcolor: 'action.hover',
-      }}>{current.text}</Box>
+      <Box data-testid={testId} sx={{ maxHeight: '55vh', overflow: 'auto' }}><Raw text={current.text} /></Box>
       {(page > 0 || current.hasNext) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.5 }}>
           <Button disabled={page === 0} onClick={() => setPage(value => value - 1)}>{t('chat.details.ai.textBefore')}</Button>

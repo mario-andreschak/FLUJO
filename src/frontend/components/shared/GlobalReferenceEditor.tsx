@@ -1028,7 +1028,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
                     '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
-                  <Typography component="div" sx={{ fontFamily: 'monospace', fontSize: 14 }}>
+                  <Typography component="div" variant="body2" sx={{ fontFamily: 'monospace' }}>
                     {item.label}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
