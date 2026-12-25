@@ -63,11 +63,6 @@
       "count": 3
     }
   },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PromptTemplateEditor.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -107,14 +102,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/models/list/ModelCard.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 6
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/models/list/ModelTestDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -127,11 +114,6 @@
     }
   },
   "src/frontend/components/shared/AllowanceBar.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/CollapsibleCardSection.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1
     }
