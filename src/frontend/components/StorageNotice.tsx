@@ -15,7 +15,7 @@ async function readStatus(): Promise<StorageStatus | null> {
   }
 }
 
-/** Says on every page what FLUJO could not save yet, why, and that it keeps trying. */
+/** Says on every page what FLUJO could not save yet, why, and that it keeps trying. Also that new work waits for memory. */
 export default function StorageNotice() {
   const { t } = useI18n();
   const [status, setStatus] = useState<StorageStatus | null>(null);
@@ -37,6 +37,7 @@ export default function StorageNotice() {
           })}
         </Alert>
       ))}
+      {status?.workWaitsForMemory && <Alert severity="warning" sx={{ borderRadius: 0 }}>{t('storage.workWaitsForMemory')}</Alert>}
       {status?.traceNotWritten && <Alert severity="warning" sx={{ borderRadius: 0 }}>{t('storage.traceNotWritten')}</Alert>}
     </Box>
   );

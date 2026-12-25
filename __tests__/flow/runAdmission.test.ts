@@ -8,6 +8,7 @@ import {
   acquireFlowRunAdmission,
   acquireFlowRunAdmissionWhenAvailable,
   claimFlowRunAdmission,
+  doesWorkWaitForMemory,
   FlowRunPressureError,
   getFlowRunAdmissionDiagnostics,
   isFlowRunPressureError,
@@ -17,7 +18,9 @@ import {
   type FlowRunAdmissionInput,
   type FlowRunAdmissionPermit,
 } from '@/backend/execution/flow/runAdmission';
+import type { ChangeTopic } from '@/shared/types/changes';
 import { runWithWorkspace } from '@/utils/workspace';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 const MiB = 1024 * 1024;
 const ENV = ['MAX_PROCESS_RUNS', 'MAX_WORKSPACE_RUNS', 'MAX_CONVERSATION_RUNS',
@@ -118,6 +121,27 @@ it('asks a waiting run owner to park when memory is needed', async () => {
   } finally {
     unsubscribe?.();
   }
+});
+
+it('tells every page when work without a time limit waits long for memory, until it starts', async () => {
+  jest.useFakeTimers();
+  const told: ChangeTopic[] = [];
+  const stopFollowing = followWorkspaceChanges(topic => { told.push(topic); });
+  heap(4000 * MiB);
+  const place = claim({ conversationId: 'task' });
+  await jest.advanceTimersByTimeAsync(5_000);
+  expect(doesWorkWaitForMemory()).toBe(false);
+  await jest.advanceTimersByTimeAsync(10_000);
+  expect(doesWorkWaitForMemory()).toBe(true);
+  expect(told).toEqual(['saving']);
+
+  heap();
+  await jest.advanceTimersByTimeAsync(1_000);
+  await place;
+  expect(doesWorkWaitForMemory()).toBe(false);
+  expect(told).toEqual(['saving', 'saving']);
+  stopFollowing();
+  jest.useRealTimers();
 });
 
 it('accounts for base64 media, tool arguments and definitions without serializing or copying them', () => {
