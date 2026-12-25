@@ -748,7 +748,7 @@
       "decision": "false-positive",
       "reviewed": "2026-12-25",
       "revisitBy": "2027-06-23",
-      "reason": "The flagged fs.readFile(file, 'utf8') looks into a downloaded repository to find out how its app is started. The look before it only tells files from folders; it decides nothing about safety. If the file changes in between, the newer text is read; if it is gone, reading fails and the file counts as missing. Nothing is written or run here, and the person sees the start command before it is saved."
+      "reason": "The flagged fs.readFile(file, 'utf8') looks into a downloaded repository to find out how its app is started. The look before it only tells files from folders; it decides nothing about safety. If the file changes in between, the newer text is read; if it is gone, reading fails and the file counts as missing. Nothing is written or run here. The person chose this repository as an app, so whoever can change its files can already change the app itself."
     },
     {
       "source": "code-scanning",
