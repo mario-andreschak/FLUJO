@@ -66,8 +66,9 @@ depend on this file.
   moment it is pressed, also for a message whose work has not begun yet.
 - The messages behind one that failed wait until the person sends that one again
   or takes it back.
-- After a restart the messages that waited go out by themselves, unless the chat
-  was stopped or its work had failed.
+- After a restart every chat with a message that waits is looked at once, and the
+  same rules hold: what waited behind Stop or an error stays, and what the person
+  sent after it goes out.
 - A message goes to whoever is chosen for the chat when its turn comes
   (`chat-setup.md`). When the agent with memory of the chat was deleted,
   everything waits until somebody else is chosen, and then goes out by itself.
@@ -77,7 +78,13 @@ message the agent could not take is `failed`; what went wrong stands in the log.
 Files are read before the turn of their message comes, so nobody waits for them.
 When something cannot be read or saved for a moment, the messages of the chat
 are looked at again by themselves, with growing pauses of at most a minute
-(`keepAt`).
+(`keepAt`). A damaged file of the chat is not such a moment: it is copied once,
+and the messages wait until the person does something or FLUJO starts again.
+
+Stop waits only for an agent that has the message already, never for a file that
+is still read or for work somewhere else. Where an agent with memory asked
+something and nobody works any more, after a restart or because the chat was put
+aside to save memory, Stop closes the chat itself (`endStandingPersonaRun`).
 
 An agent with memory has an inbox of its own, for everything that is asked of it
 anywhere (`personaChatDelivery.ts`). A message goes there when its turn in the
@@ -98,6 +105,8 @@ result of a workflow, a message to a helper that has ended, and the answer of
 that helper, also when it could not finish. It counts as `now`, with three
 differences: it does not take the place of an answer the agent waits for, it
 does not end a Stop, and a result does not wake an agent whose work had failed.
+The page hears of it when it stands in the talk. Until then it is not among the
+messages that wait, because the person did not write it and cannot change it.
 
 An agent with memory works under its own protection. The helpers of its workflow
 belong to a chat beside its own (`createChatBeside`), with its AI and its apps

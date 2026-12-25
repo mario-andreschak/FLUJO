@@ -5,7 +5,9 @@ import { limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fl
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
+import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
+import { DamagedFileError } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from './cancellation';
@@ -75,11 +77,13 @@ export function isStartingWith(chat: string, messageId: string): boolean {
   return starts.get(keyOf(chat))?.message === messageId;
 }
 
-/** Ends work that is about to begin or has just begun. */
+/** Ends work that is about to begin or has just begun. Only an agent that has the message already is waited for. */
 export async function stopStart(chat: string): Promise<void> {
   const start = starts.get(keyOf(chat));
-  start?.stop.abort(new Error('The person stopped this work.'));
-  await start?.ended;
+  if (!start) return;
+  const isTaken = outboxOf(chat)?.given.has(start.message);
+  start.stop.abort(new Error('The person stopped this work.'));
+  if (isTaken) await start.ended;
 }
 
 export function isWaitingChat(state: SharedState): boolean {
@@ -298,7 +302,7 @@ async function askPersona(
 }
 
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
-  const message = await talkMessageOf(chat, waiting);
+  const message = await abortable(talkMessageOf(chat, waiting), stop);
   const next = await chatForNextMessage(chat, state);
   const personaId = next && memoryAgentOf(next);
   starts.get(keyOf(chat))!.personaId = personaId;
@@ -317,7 +321,7 @@ async function deliver(chat: string): Promise<void> {
     try {
       hadItsTurn = await work;
     } catch (error) {
-      if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') continue;
+      if (stop.signal.aborted || (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID')) continue;
       log.warn(`The work on a message of chat ${chat} ended with an error.`, error);
     } finally {
       starts.delete(keyOf(chat));
@@ -328,7 +332,10 @@ async function deliver(chat: string): Promise<void> {
 
 const pauseAfter = (failures: number): number => Math.min(250 * 2 ** failures, 60_000);
 
-/** Does this for a chat now or, when it is under way, once more. After a failure it tries again, with growing pauses. */
+/**
+ * Does this for a chat now or, when it is under way, once more. After a failure it tries again, with growing pauses. A
+ * damaged file stays damaged until somebody does something: then it is asked for anew.
+ */
 function keepAt(what: string, chat: string, work: (chat: string) => Promise<void>): void {
   const key = workspaceCacheKey(what, chat);
   const underWay = deliveries.get(key);
@@ -347,6 +354,10 @@ function keepAt(what: string, chat: string, work: (chat: string) => Promise<void
         await work(chat);
         failures = 0;
       } catch (error) {
+        if (error instanceof DamagedFileError) {
+          log.error(`The messages of chat ${chat} wait because a file of it is damaged.`, error);
+          continue;
+        }
         failures += 1;
         round.again = true;
         const pause = pauseAfter(failures);
@@ -372,7 +383,7 @@ readChatNews('delivery', (event: FollowedEvent) => {
   if (mayMatter && outboxOf(event.conversationId)?.messages.length) deliverSoon(event.conversationId);
 });
 
-/** After a start of the server the messages that waited go out, unless their chat was stopped or failed. */
+/** After a start of the server the messages that waited go out when it is their turn. */
 export async function startChatDelivery(): Promise<void> {
   const chats = await retryTransientFileOperation(chatsWithOutbox, {
     label: 'chat-outbox-list',
@@ -382,6 +393,6 @@ export async function startChatDelivery(): Promise<void> {
   });
   for (const chat of chats) {
     const outbox = await inOutboxLane(chat, () => openOutbox(chat)).catch(() => undefined);
-    if (!outbox || (outbox.messages.length && !outbox.held)) deliverSoon(chat);
+    if (!outbox || outbox.messages.length) deliverSoon(chat);
   }
 }
