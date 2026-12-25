@@ -5,6 +5,7 @@ import {
 import { otherInstances } from '../../../../scripts/local-instance.mjs';
 import { runningChatsWith, workspacesWithConversations } from '@/backend/execution/flow/conversationStateRegistry';
 import type { NewestVersion, VersionNews } from '@/shared/types/newVersions';
+import { allWaitingSaves, everythingSaved } from '@/utils/durableSave';
 import { isUserEncryptionEnabled } from '@/utils/encryption/secure';
 import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
@@ -16,7 +17,7 @@ import {
   installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, RENEW_BY_HAND, runningBuild, runningVersion,
 } from './installation';
 import { findNewest } from './newest';
-import { allowPrograms, endPrograms, RenewalFailure } from './programs';
+import { allowPrograms, endPrograms, RenewalFailure, untilEnded } from './programs';
 
 const log = createLogger('backend/services/newVersions');
 const announce = createLogger('versions', LOG_LEVEL.INFO);
@@ -134,10 +135,15 @@ async function lookOnceADay(): Promise<void> {
   await lookForNewest().catch(error => log.debug('Could not look for a newer version; trying again later', error));
 }
 
-/** Ends the work of this FLUJO the ordinary way, when `once` says so. Its launcher then starts the version chosen here. */
+/**
+ * Ends the work of this FLUJO the ordinary way, when `once` says so. Its launcher then starts the version chosen here. What is
+ * not saved yet would be lost with it, so it waits for that first.
+ */
 async function startVersion(version: Version, isNew: { patienceMs: number; isBack: boolean }, once: (start: () => void) => void = start => start()): Promise<void> {
+  const shown = { version: version.version, isBack: isNew.isBack };
+  await everythingSaved({ stillWaiting: ([{ problem }]) => show({ ...shown, step: 'saving', problem }), signal: untilEnded() });
   await writeChoice(getDataDir(), { installed: installedBuild(), use: version, other: runningVersion(), isNew });
-  show({ version: version.version, step: 'restarting', isBack: isNew.isBack });
+  show({ ...shown, step: 'restarting' });
   const { startAgain } = await import('@/backend/init');
   once(startAgain);
 }
@@ -174,9 +180,9 @@ export async function renew(): Promise<void> {
   if (newest && canRenew && !runtime.renewal) fetchAndStart(newest, false);
 }
 
-/** The person changed their mind while a version is fetched. */
+/** The person changed their mind while a version is fetched or waits. */
 export async function stopFetching(): Promise<void> {
-  if (runtime.renewal?.step === 'fetching') endPrograms(new RenewalFailure('stopped', ''));
+  if (runtime.renewal && runtime.renewal.step !== 'restarting') endPrograms(new RenewalFailure('stopped', ''));
 }
 
 /**
@@ -190,8 +196,13 @@ export async function goBack(onceAnswered: (start: () => void) => void): Promise
   const later = { version: runningVersion().version };
   if (!other.place && (installationKind() === 'npx' || installed !== installedBuild())) return fetchAndStart({ version: other.version, notes: [] }, true, later);
   await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, problem: undefined, later }));
-  await startVersion(other, { patienceMs: LEAST_PATIENCE_MS, isBack: true }, onceAnswered)
-    .catch(error => goOn({ version: other.version, isBack: true }, error));
+  const hasToWait = allWaitingSaves().length > 0;
+  const starting = startVersion(other, { patienceMs: LEAST_PATIENCE_MS, isBack: true }, hasToWait ? undefined : onceAnswered)
+    .catch(error => {
+      allowPrograms();
+      return goOn({ version: other.version, isBack: true }, error);
+    });
+  if (!hasToWait) await starting;
 }
 
 export const sayLater = () => change(({ problem, ...saved }) => {

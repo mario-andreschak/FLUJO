@@ -49,7 +49,6 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/utils/process/runToEnd.ts': 'runs the command its caller gives it; /api/git checks it as a host route, /api/update runs fixed npm and git commands',
   'src/utils/process/settleChildProcess.ts': 'ends FLUJO\'s own stuck child processes',
   'src/utils/process/untilProgramEnds.ts': 'starts nothing: waits for a program its caller started, and ends it',
-  'src/utils/process/windowsPrograms.ts': 'lists running programs and ends what a program FLUJO started left behind, with fixed Windows tools',
   'src/utils/encryption/systemKeyStore.ts': 'keeps FLUJO\'s own encryption key in the system key store with the system\'s fixed tools '
     + '(PowerShell data protection, macOS `security`, `secret-tool`); nobody chooses what runs, and every person needs that key to open FLUJO',
   'src/backend/services/stayAwake/index.ts': 'keeps the computer awake while something works, with the system\'s own programs from computer.ts',

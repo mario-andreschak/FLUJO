@@ -76,7 +76,7 @@ export const STAGES = [
       await settle(page, log);
       // The saved agent's name (FLUJO may have tidied it) stands under the message box.
       await visible(page.getByRole('button', { name: `Who answers: ${agent.name}` })).waitFor({ timeout: WAIT });
-      await chooseHowMuchItMayDo(page, 'Don’t ask');
+      await chooseHowMuchItMayDo(page, 'Ask when it matters');
     },
   },
   {
@@ -134,7 +134,7 @@ export const STAGES = [
   },
   {
     id: 'team-tests',
-    title: 'Part one\'s test asks in the chat (this agent has no shell), fails once, and passes on the second hand-in',
+    title: 'Part one\'s test asks in the chat, fails once, and passes on the second hand-in',
     async run({ page, baseUrl, log, notes }) {
       const conversationId = new URL(page.url()).searchParams.get('conversation');
       if (!conversationId) throw new Error(`The chat has no conversation id in its address: ${page.url()}`);

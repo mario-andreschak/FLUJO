@@ -18,6 +18,7 @@ import { isChatGptAuthCache } from '@/backend/services/model/adapters/codexAuth'
 import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from './backupRestoreFs';
 import { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
 import { WORKER_SNAPSHOT_FORMAT_VERSION } from './workerCompatibility';
+import { createUnfinishedFolder, RESTORE_PREFIX } from './unfinishedFolders';
 import { isWorkerMode, setWorkerBootstrapStatus } from './workerMode';
 import { grantsOthers } from '@/utils/privateFileMode';
 
@@ -262,10 +263,9 @@ async function restoreArchive(archivePath: string, digest: string): Promise<Work
         return result;
       }
     }
-    const staging = await fs.mkdtemp(path.join(getWorkspacesDir(), '.worker-restore-'));
+    const staging = await createUnfinishedFolder(getWorkspacesDir(), RESTORE_PREFIX);
     let published = false;
     try {
-      await fs.chmod(staging, 0o700);
       for (const subtree of WORKSPACE_SUBTREES) await fs.mkdir(path.join(staging, subtree), { mode: 0o700 });
       for (const member of members.filter(entry => entry.directory)) {
         // Paths and entry types were validated above, and this private staging

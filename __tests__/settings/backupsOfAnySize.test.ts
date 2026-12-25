@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import JSZip from 'jszip';
@@ -174,6 +174,79 @@ describe('backups of any size', () => {
     full = false;
     expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
   }, 60_000);
+
+  describe('on a small disk', () => {
+    /** What is free is this much, less what the backups take. */
+    let room: number;
+    let looks: number;
+    beforeEach(() => {
+      looks = 0;
+      const statfs = fs.statfs.bind(fs);
+      jest.spyOn(fs, 'statfs').mockImplementation((async (...args: Parameters<typeof fs.statfs>) => {
+        looks += 1;
+        const [made] = await list();
+        const taken = made ? await fs.stat(archiveOf(made.id)).then(({ size }) => size, () => 0) : 0;
+        return { ...await statfs(...args), bsize: 1, bavail: Math.max(0, room - taken) };
+      }) as never);
+    });
+    const talk = (id: string) => addAndSave(newChat(id), Array.from({ length: 200 }, (_, index) =>
+      says(`${id}-${index}`, Array.from({ length: 2_000 }, (_word, word) => `word ${(index * 31 + word * 7) % 9_000}`).join(' '))));
+    const picture = (id: string, bytes: number) => writeRunResource({
+      conversationId: id, name: `${id}.png`, mimeType: 'image/png', kind: 'blob', data: { base64: randomBytes(bytes).toString('base64') }, producedBy: { source: 'user-input' },
+    });
+    const statesOf = async (id: string) => {
+      const seen = new Set<string>();
+      await waitUntil(async () => {
+        const job = (await list()).find(entry => entry.id === id)!;
+        seen.add(job.state);
+        return job.state === 'finished' || job.state === 'disk-full';
+      });
+      return [...seen];
+    };
+
+    it.each([
+      ['chats alone', async () => { await talk('b-talk'); }, 0],
+      ['a picture first and chats after it', async () => { await picture('a-picture', 2 * MB); await talk('b-talk'); }, 2 * MB],
+    ])('backs up %s when the packed file fits, not only when the chats would fit unpacked', async (_what, prepare, pictures) => {
+      await prepare();
+      await addAndSave(newChat('a-picture'), [says('look')]);
+      room = pictures + 1.5 * MB;
+      const { id } = await start({ selections: ['chatHistory'] });
+      expect(await statesOf(id)).not.toContain('disk-full');
+      const made = await finished(id);
+      expect(made).toMatchObject({ state: 'finished', leftOut: [] });
+      expect(made.bytesTotal - pictures).toBeGreaterThan(2.5 * MB);
+      expect(made).not.toHaveProperty('roomToCome');
+    });
+
+    it('stops copying a large file when the disk fills up meanwhile, says how much is missing and goes on when there is room', async () => {
+      await chatWithFile('large', 2200 * MB);
+      room = 2300 * MB;
+      const { id } = await start({ selections: ['chatHistory'] });
+      await waitUntil(() => looks > 0);
+      room = 100;
+      expect((await reached(id, 'disk-full', 'finished')).state).toBe('disk-full');
+      expect((await list())[0].missingBytes).toBeGreaterThan(0);
+      room = 2300 * MB;
+      expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
+    }, 120_000);
+
+    it('waits for more room than there is when the disk was full although the rest seemed to fit', async () => {
+      await addAndSave(newChat('talk'), [says('m-1')]);
+      room = 10 * MB;
+      const open = fs.open.bind(fs);
+      let isFull = true;
+      jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+        if (isFull && String(args[0]).endsWith('archive.zip')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        return open(...args);
+      });
+      const { id } = await start({ selections: ['chatHistory'] });
+      expect((await reached(id, 'disk-full')).missingBytes).toBeGreaterThan(MB / 2);
+      isFull = false;
+      room = 12 * MB;
+      expect(await finished(id)).toMatchObject({ state: 'finished' });
+    }, 60_000);
+  });
 
   it('names a file that is gone and keeps the rest', async () => {
     await chatWithFile('incomplete', 10);

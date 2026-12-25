@@ -10,13 +10,16 @@ import { issueOwnerCredential } from '@/backend/services/security/ownerCredentia
 import os from 'node:os';
 import path from 'node:path';
 import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { exportCredentialTransfer, restoreCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
+import { sweepUnfinishedFolders } from '@/backend/services/workspace/unfinishedFolders';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyring, wrapKeyring } from '@/utils/encryption/format';
 import { unlockServer } from '@/utils/encryption/session';
 import { getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
 const recipientPassword = 'recipient-envelope-test-passphrase';
@@ -154,6 +157,38 @@ test('a fresh recipient OS process restores and a third process unlocks after re
     expect(result.stdout).toContain('RECIPIENT_SOURCE_PASS');
     expect(result.stdout).not.toContain('canary');
   }
+});
+
+async function restoreElsewhere(workspace: string) {
+  const file = path.join(root, 'transfer.flujo-transfer');
+  await fs.writeFile(file, await exported(), { mode: 0o600 });
+  const flujo = spawn(process.execPath, [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs')], { env: process.env, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit', 'ipc'] });
+  const ended = once(flujo, 'exit');
+  flujo.stdin!.end(JSON.stringify({ operation: 'restore', file, transferPassphrase: recipientPassword, workspace, localPassphrase: localPassword, holdAt: 'file_written' }));
+  let said = '';
+  flujo.stdout!.on('data', chunk => { said += chunk; });
+  await waitUntil(() => said.includes('RECIPIENT_HOLDS'));
+  return { flujo, ended, goOn: () => flujo.send('go on') };
+}
+const halfFinished = async () => (await fs.readdir(path.join(root, 'workspaces'))).filter(name => name.startsWith('.credential-transfer-'));
+
+test('the encrypted keys of a FLUJO killed in the middle are gone after the next look', async () => {
+  const { flujo, ended } = await restoreElsewhere('killed');
+  flujo.kill('SIGKILL');
+  await ended;
+  expect(await halfFinished()).toHaveLength(1);
+  await sweepUnfinishedFolders();
+  expect(await halfFinished()).toEqual([]);
+  expect(await fs.readdir(path.join(root, 'workspaces'))).toEqual(['default-workspace']);
+});
+
+test('a look leaves the folder alone that a second FLUJO is filling', async () => {
+  const { ended, goOn } = await restoreElsewhere('second');
+  await sweepUnfinishedFolders();
+  expect(await halfFinished()).toHaveLength(1);
+  goOn();
+  expect(await ended).toEqual([0, null]);
+  await expect(fs.stat(path.join(getWorkspaceDir('second'), 'db/models.json'))).resolves.toBeDefined();
 });
 
 async function operatorHeaders(scopes: ('control:admin' | 'secrets:read')[] = ['control:admin', 'secrets:read']) {
