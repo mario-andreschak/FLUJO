@@ -263,7 +263,7 @@ function askServerToStop() {
 }
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.once(signal, () => forwardShutdown(signal));
+  process.on(signal, () => forwardShutdown(signal));
 }
 
 function stopWhenAsked() {
