@@ -13,7 +13,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) | |
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) | |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) | |
-| `/api/accounts/session` | DELETE, GET, POST | [source](../../src/app/api/accounts/session/route.ts) | |
+| `/api/accounts/session` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/session/route.ts) | |
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) | |
 | `/api/accounts/tokens` | DELETE, GET, POST | [source](../../src/app/api/accounts/tokens/route.ts) | |
 | `/api/accounts/users` | GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) | |
@@ -45,7 +45,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/cwd` | GET | [source](../../src/app/api/cwd/route.ts) | |
 | `/api/diagnostics/report` | GET | [source](../../src/app/api/diagnostics/report/route.ts) | |
 | `/api/edit-locks` | DELETE, GET, POST | [source](../../src/app/api/edit-locks/route.ts) | |
-| `/api/encryption/secure` | POST | [source](../../src/app/api/encryption/secure/route.ts) | |
+| `/api/encryption/secure` | GET, POST | [source](../../src/app/api/encryption/secure/route.ts) | |
 | `/api/encryption/system-key` | POST | [source](../../src/app/api/encryption/system-key/route.ts) | |
 | `/api/env` | GET, POST | [source](../../src/app/api/env/route.ts) | |
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) | |
@@ -193,7 +193,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) | |
 | `/api/needs-you` | GET | [source](../../src/app/api/needs-you/route.ts) | |
 | `/api/needs-you/{id}` | POST | [source](../../src/app/api/needs-you/[id]/route.ts) | |
-| `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) | |
+| `/api/network-exposure` | GET, PATCH | [source](../../src/app/api/network-exposure/route.ts) | |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) | |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) | |
 | `/api/oauth/reset` | POST | [source](../../src/app/api/oauth/reset/route.ts) | |

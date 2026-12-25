@@ -46,7 +46,7 @@ it('a report about a problem names the version for everybody, and how FLUJO was 
 });
 
 it('asks a provider for its models only for a person who may choose one', async () => {
-  const connection = { id: 'm1', name: 'local', baseUrl: 'http://localhost:1234/v1' };
+  const connection = { id: 'm1', name: 'local', baseUrl: 'http://localhost:1234/v1', ApiKey: '' };
   knownWorkspaces.set([{ ...here, may: ['read'] }]);
   const { result } = renderHook(() => useListedModels(connection, { wanted: true, keyIsMissing: false }));
   expect(result.current.listed.kind).toBe('none');
