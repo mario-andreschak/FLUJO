@@ -30,7 +30,6 @@ import {
   resolveAvailablePersonaAppRefs,
 } from '@/backend/services/enduringAgents/personaCoreApps';
 import { hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
-import { forgetRetiringServer, keepRetiringServer } from '@/backend/services/mcp/retiringServers';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 
@@ -225,19 +224,19 @@ describe('Persona Core App flow projection', () => {
     ])).resolves.toEqual(['tools-only']);
   });
 
-  it('goes on without an app that was deleted, and keeps one that work begun before still uses', async () => {
+  it('keeps an app that cannot be used right now, so that the step can say why and has it when it is back', async () => {
     loadServerConfigsMock.mockResolvedValue([appConfig(BROWSER)]);
     const servers = async () => projectedBindings(
       await projectPersonaCoreAppsIntoFlow(PERSONA_ID, [COMPUTER, BROWSER], sourceFlow()), 'process-projected',
     ).map(({ id }) => id);
 
-    expect(await servers()).toEqual(['legacy-stale-computer', personaCoreAppNodeId(BROWSER)]);
-    keepRetiringServer(appConfig(COMPUTER, false) as MCPServerConfig);
-    try {
-      expect(await servers()).toEqual(['legacy-stale-computer', personaCoreAppNodeId(COMPUTER), personaCoreAppNodeId(BROWSER)]);
-    } finally {
-      forgetRetiringServer(COMPUTER);
-    }
+    const all = ['legacy-stale-computer', personaCoreAppNodeId(COMPUTER), personaCoreAppNodeId(BROWSER)];
+    expect(await servers()).toEqual(all);
+    loadServerConfigsMock.mockResolvedValue([appConfig(BROWSER), { ...appConfig(COMPUTER), disabled: true }]);
+    expect(await servers()).toEqual(all);
+    loadServerConfigsMock.mockResolvedValue([appConfig(BROWSER), appConfig(COMPUTER)]);
+    connectServerMock.mockResolvedValue({ success: false, error: 'It does not start.' });
+    expect(await servers()).toEqual(all);
   });
 
   it('projects the grant tool allow-list and fixed parameters into the Core binding', async () => {

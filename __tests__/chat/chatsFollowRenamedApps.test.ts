@@ -15,13 +15,12 @@ let chat = '';
 let setup: ChatSetup;
 
 const names = () => flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace');
-const apps = () => flujo.part<typeof import('@/backend/services/mcp')>('backend/services/mcp').mcpService;
 const callOf = (name: string) => [{ name: names().encodeToolName(name, 'echo'), args: {} }];
 
-const add = async (name: string, says: string) => expect(await apps().updateServerConfig(name, {
+const add = async (name: string, says: string) => expect(await flujo.withApps((apps) => apps.updateServerConfig(name, {
   name, transport: 'stdio', command: process.execPath, args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')], env: { ECHO: says }, disabled: false,
-} as never)).toMatchObject({ name });
-const rename = async (from: string, to: string) => expect(await apps().updateServerConfig(from, { name: to })).toMatchObject({ name: to });
+} as never))).toMatchObject({ name });
+const rename = async (from: string, to: string) => expect(await flujo.withApps((apps) => apps.updateServerConfig(from, { name: to }))).toMatchObject({ name: to });
 
 const node = (id: string, type: string, properties: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
 const send = (text: string) => flujo.api().sendMessage(chat, { clientId: text.replaceAll(' ', '-'), text, when: 'after', setup });

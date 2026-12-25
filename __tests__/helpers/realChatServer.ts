@@ -440,6 +440,11 @@ export class RealChatServer {
   /** Something in the memory of the FLUJO that runs now. */
   part<Module>(name: string): Module { return require(`@/${name}`) as Module; }
 
+  /** This FLUJO does something with its apps. What it starts for that ends with it. */
+  withApps<Result>(work: (apps: typeof import('@/backend/services/mcp').mcpService) => Result): Result {
+    return this.life.serve(() => work(this.part<typeof import('@/backend/services/mcp')>('backend/services/mcp').mcpService));
+  }
+
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
     this.way.breakAll();
