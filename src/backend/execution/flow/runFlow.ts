@@ -40,6 +40,7 @@ import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { noteOwnChat } from './conversationMarks';
 import { ensureMessageId, latestAnswer } from './conversationMessages';
 import { levelForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
@@ -228,6 +229,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const { ensureRunStarted, finalizeRun } = createRunStatistics({
     state: () => sharedState, input, logicalRunId, effectiveConvId, startTime, runFlow,
   });
+
+  if (!ephemeral && !sharedState.parentConversationId) void noteOwnChat(effectiveConvId);
 
   if (startsInACircle(sharedState, input.flowId ?? input.flowDefinition?.id)) {
     log.error('runFlow stopped flows that start each other in a circle', { callers: sharedState.callerFlowIds, runDepth: sharedState.runDepth });

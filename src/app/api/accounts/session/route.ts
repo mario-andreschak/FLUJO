@@ -2,6 +2,8 @@ import { publicUser } from '@/backend/services/accounts/admin';
 import { ensurePersonalWorkspace } from '@/backend/services/accounts/personalWorkspace';
 import { accountRequestUser } from '@/backend/services/accounts/requestAccess';
 import { clearSessionCookieHeader, endAccountSession, sessionCookieHeader } from '@/backend/services/accounts/sessions';
+import { forgetPhonesOf } from '@/backend/services/phones';
+import { isSessionOf } from '@/backend/services/phones/whoHears';
 import { SignInError, signIn } from '@/backend/services/accounts/signIn';
 import { loadAccountsState } from '@/backend/services/accounts/store';
 import { accountErrorResponse, json, readJsonObject, sameOriginChange } from '../_shared';
@@ -48,6 +50,7 @@ export async function DELETE(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
   try {
     await endAccountSession(request);
+    await forgetPhonesOf(isSessionOf(request));
     return json({ signedIn: false }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) });
   } catch (error) {
     return accountErrorResponse(error);

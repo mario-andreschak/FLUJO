@@ -1,5 +1,20 @@
-import { askedBy } from '@/frontend/utils/waitingWords';
-import { chatNameOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { chatNameOf, type ConversationListItem, type Matter, type MatterOptions } from '@/shared/types/chatPage';
+import { lineOf } from '@/shared/utils/lineOf';
+
+type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'lastError' | 'recovery'>;
+
+/** What a matter asks, as the row of its chat has it. */
+export function askedBy({ kind, text, options }: Matter): Asked {
+  const [question] = kind === 'question' ? options as MatterOptions['question'] | undefined ?? [] : [];
+  const { permission, skill } = question ?? {};
+  const { error, recovery } = kind === 'decision' ? options as MatterOptions['decision'] | undefined ?? {} : {};
+  return {
+    waitingFor: kind === 'task' || kind === 'ticket' ? 'question' : kind,
+    waitingText: lineOf(text),
+    ...(permission || skill ? { waitingAbout: { permission, skill } } : {}),
+    ...(error ? { status: 'error' as const, lastError: error, recovery } : {}),
+  };
+}
 
 /**
  * The chats on linked machines that wait for the person, as rows of the list. More than that is not known of them here.

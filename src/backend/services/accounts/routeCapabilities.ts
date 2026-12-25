@@ -227,6 +227,11 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/uninstall': 'workspace',
   '/api/permissions': 'workspace', // what the signed-in person allowed for good; how often the computer asks is checked in the route
   '/api/persona-recovery': 'workspace',
+  '/api/phones': 'account', // the signed-in person's own phones
+  '/api/phones/[id]': 'account',
+  '/api/phones/[id]/try': 'account',
+  '/api/phones/here': 'account', // that the signed-in person uses FLUJO at this moment
+  '/api/phones/way-in': 'account', // the addresses a phone opens FLUJO at
   '/api/planned-executions': 'workspace',
   '/api/planned-executions/[id]': 'workspace',
   '/api/planned-executions/[id]/run': 'workspace',

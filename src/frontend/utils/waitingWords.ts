@@ -1,22 +1,8 @@
 import type { Translator } from '@/frontend/i18n/core';
-import type { ConversationListItem, Matter, MatterOptions } from '@/shared/types/chatPage';
-import { lineOf } from '@/shared/utils/lineOf';
+import type { ConversationListItem } from '@/shared/types/chatPage';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
 type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status'> & Ended;
-
-/** What a matter asks, as the row of its chat has it. */
-export function askedBy({ kind, text, options }: Matter): Asked {
-  const [question] = kind === 'question' ? options as MatterOptions['question'] | undefined ?? [] : [];
-  const { permission, skill } = question ?? {};
-  const { error, recovery } = kind === 'decision' ? options as MatterOptions['decision'] | undefined ?? {} : {};
-  return {
-    waitingFor: kind === 'task' || kind === 'ticket' ? 'question' : kind,
-    waitingText: lineOf(text),
-    ...(permission || skill ? { waitingAbout: { permission, skill } } : {}),
-    ...(error ? { status: 'error' as const, lastError: error, recovery } : {}),
-  };
-}
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
 export function endedWords({ lastError, recovery }: Ended, t: Translator): string | undefined {

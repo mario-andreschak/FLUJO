@@ -9,7 +9,7 @@ import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/util
 import { FolderIndex, inParallel, idsIn, markOf } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { bindToCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import type { ChatActivity } from '@/shared/types/chatPage';
@@ -28,6 +28,7 @@ const log = createLogger('backend/execution/flow/conversationIndex');
 const FINISHED = new Set<ConversationSummary['status']>(['completed', 'error', 'capped']);
 
 interface ConversationIndex {
+  workspace: string;
   chatsDir: string;
   summariesDir: string;
   /** The summary of each chat. One without its file is only a first, older answer. */
@@ -52,10 +53,13 @@ interface ConversationIndex {
 const host = globalThis as typeof globalThis & {
   __flujoConversationIndexes?: Map<string, ConversationIndex>;
   __flujoServerLife?: string;
+  __flujoEveryChatListeners?: Set<(workspace: string, id: string) => void>;
 };
 
 /** Another one after every start of the server. */
 export const serverLife = host.__flujoServerLife ??= randomUUID();
+
+const everyChatListeners = host.__flujoEveryChatListeners ??= new Set();
 
 function currentIndex(): ConversationIndex {
   const indexes = host.__flujoConversationIndexes ??= new Map();
@@ -65,6 +69,7 @@ function currentIndex(): ConversationIndex {
     // The clock keeps numbers from being given twice when the last ones were not saved before a stop.
     const version = Date.now();
     const created: ConversationIndex = {
+      workspace: getCurrentWorkspace(),
       chatsDir: conversationStateFiles(),
       summariesDir: conversationSummaryFiles(),
       summaries: new FolderIndex<ConversationSummary>({
@@ -103,6 +108,7 @@ function changed(index: ConversationIndex, id: string): void {
   index.version += 1;
   index.changedAt.set(id, index.version);
   index.listeners.forEach(listener => listener(id));
+  everyChatListeners.forEach(listener => listener(index.workspace, id));
 }
 
 function store(index: ConversationIndex, id: string, summary: ConversationSummary, file: FileMark): void {
@@ -363,6 +369,12 @@ export function watchConversationIndex(listener: (id: string) => void): () => vo
   const { listeners } = currentIndex();
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/** The same for the chats of every workspace, also of those that are made later. */
+export function watchEveryConversationIndex(listener: (workspace: string, id: string) => void): () => void {
+  everyChatListeners.add(listener);
+  return () => { everyChatListeners.delete(listener); };
 }
 
 function take(index: ConversationIndex, news: ConversationNews): void {
