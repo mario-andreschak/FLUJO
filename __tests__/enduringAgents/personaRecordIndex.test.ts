@@ -26,6 +26,7 @@ import {
   getWorkspaceDataDir,
   runWithWorkspace,
 } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 
 let workspaceSequence = 0;
 
@@ -60,9 +61,7 @@ const memoryIndexPath = () => inIndexes('persona-memories', 'persona_a.json');
 const leaseIndexPath = () => inIndexes('persona-lease-history', 'persona_a.json');
 const leaseGenerationPath = () => inIndexes('persona-lease-history', 'persona_a.generation.json');
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
-async function untilExists(file: string): Promise<void> {
-  while (!await exists(file)) await new Promise((resolve) => setImmediate(resolve));
-}
+const untilExists = (file: string) => waitUntil(() => exists(file));
 
 function lease(id: string, personaId: string, renewedAt: number): PersonaLease {
   return PersonaLeaseSchema.parse({
