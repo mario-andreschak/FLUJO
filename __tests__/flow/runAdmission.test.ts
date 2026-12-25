@@ -361,7 +361,7 @@ it('lets a helper of a helper share its place without a wait when every run wait
   const work = start('parent', () => start('child', async () => {
     const [first, second] = ['first', 'second'].map(name => start(name, async () => {
       deepest = Math.max(deepest, getFlowRunAdmissionDiagnostics().activeRuns);
-      await new Promise(resolve => setTimeout(resolve, 1_000));
+      await jest.advanceTimersByTimeAsync(1_000);
     }));
     await first;
     await second;
