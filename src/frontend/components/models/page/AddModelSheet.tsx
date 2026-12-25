@@ -123,7 +123,7 @@ function SignInAgain({ at, model, onDone }: { at: Connection; model: Model; onDo
   const [again] = useState(() => ({ ...services, ...signingInAgain(model) }));
   return (
     <SetupServicesContext.Provider value={again}>
-      <ConnectPage connection={at} onConnected={onDone} />
+      <ConnectPage connection={at} isAgain onConnected={onDone} />
     </SetupServicesContext.Provider>
   );
 }

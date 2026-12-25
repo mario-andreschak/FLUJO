@@ -3,6 +3,8 @@ import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
+import type { ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
+import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 
 const model = (id: string, displayName: string, more: Partial<Model> = {}): Model =>
@@ -43,6 +45,14 @@ const projectOn = (branch: string, branches: string[], copies: Copy[]): ProjectI
 const tools = ['search_files', 'read_file', 'write_file', 'send_message'];
 
 const options: ModelConfigurationCapabilities = { maxOutputTokens: true, effortLevels: ['low', 'medium', 'high'] };
+
+/** What Codex answers when somebody begins to sign in. */
+export const waitingFor = (way: ChatGptSignInWay): ChatGptSignInNow => way === 'browser'
+  ? { state: 'waiting', way, address: 'https://auth.openai.com/oauth/authorize?state=made-up' }
+  : { state: 'waiting', way, address: 'https://auth.openai.com/codex/device', code: 'ABCD-12345' };
+
+/** The computer of somebody who uses FLUJO alone. */
+export const thisComputer: SetupComputer = { canInstall: true, hasClaude: true, isContainer: false, mayUsePrograms: true, maySignIn: true };
 
 /** An installation that is made up. `isNew` has no AI yet, only sign-ins on the computer. */
 export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
@@ -99,8 +109,12 @@ export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
     async connectSubscription(provider) {
       return provider === 'codex' ? undefined : connected(bySubscription[provider]);
     },
+    signInToChatGpt: (way, onNow, signal) => new Promise(resolve => {
+      onNow(waitingFor(way));
+      signal.addEventListener('abort', () => resolve(false));
+    }),
     connectWithKey: async kind => connected(model(kind, kind)),
-    computer: async () => ({ canInstall: true }),
+    computer: async () => thisComputer,
     installClaude: async () => undefined,
     checkGoogleSignIn: async () => undefined,
     localAis: async () => ({ isRunning: true, names: ['qwen3-coder:30b', 'a-model-with-a-rather-long-name-that-runs-here:120b-instruct'] }),
