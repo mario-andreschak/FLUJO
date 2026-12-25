@@ -16,6 +16,7 @@ import { resolveOpenRouterMediaRoute } from './openrouterMediaRouting';
 import { FallbackAdapter } from './fallbackAdapter';
 import { FleetAdapter } from './fleetAdapter';
 import { A2AAdapter } from './a2aAdapter';
+import { countCalls } from './countedCalls';
 import { guardCutOffToolCalls } from './cutOffReply';
 import { resolveCompletionAdapterRoute, type CompletionAdapterRoute } from './completionRoute';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -64,7 +65,8 @@ export type {
  * Gateway profiles also resolve older Chat Completions records to Responses.
  */
 export function getCompletionAdapter(model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter {
-  return guardHarnessAdapter(guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute))));
+  const adapter = guardHarnessAdapter(guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute))));
+  return resolveCompletionAdapterRoute(model) === 'fallback-policy' ? adapter : countCalls(adapter);
 }
 
 /**

@@ -1800,6 +1800,7 @@ export async function runSubflowLanes(
           inputMode: prepResult.sessionInputMode,
           sessionTurnCap: prepResult.sessionTurnCap,
           nodeId: prepResult.nodeId,
+          runId: parentState?.logicalRunId,
           executionAuthority: prepResult.executionAuthority,
         });
         if (preparation.kind === 'recovery') {

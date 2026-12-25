@@ -54,7 +54,7 @@ function chatOf(share: number, from: readonly FlujoChatMessage[] = []): FlujoCha
 }
 
 const step = (conversationId: string, extra: Partial<WireContextStep> = {}): WireContextStep => ({
-  conversationId, nodeId: 'agent', view: 'full-history', model: { id: 'model-1', contextWindow: WINDOW }, maxTokens: 8_000, ...extra,
+  conversationId, runId: 'run-1', nodeId: 'agent', view: 'full-history', model: { id: 'model-1', contextWindow: WINDOW }, maxTokens: 8_000, ...extra,
 });
 function open(conversationId: string, extra: Partial<SharedState> = {}): SharedState {
   const state = { conversationId, status: 'completed', messages: [], ...extra } as unknown as SharedState;
@@ -105,6 +105,7 @@ it('folds without a summary request of its own when the reply before left one re
   const result = await buildWireContext(deps, step('ready'), chatOf(0.8, near), onCompacting);
   expect(result!.checkpoint!.summary).toBe('Written ahead.');
   expect(generate).toHaveBeenCalledTimes(1);
+  expect(generate.mock.calls[0][4]).toMatchObject({ runId: 'run-1' });
   expect(onCompacting).not.toHaveBeenCalled();
   expect(result!.event.measurement).toMatchObject({ summarizerCalls: 1, usage: { inputTokens: 1_000, outputTokens: 50 } });
   expect(state.preparedFolds).toBeUndefined();

@@ -144,6 +144,7 @@ export class ModelHandler {
     modelId: string,
     messages: FlujoChatMessage[],
     prompt: { system: string; user: string },
+    runId: string | undefined,
     executionAuthority?: import('../types').FlowExecutionAuthority,
   ): Promise<string> {
     const callMessages: FlujoChatMessage[] = [
@@ -153,6 +154,7 @@ export class ModelHandler {
     ];
     const response = await ModelHandler.generateCompletion(modelId, '', callMessages, undefined, {
       answerTokens: 4000,
+      runId,
       beforeModelDispatch: executionAuthority?.assertCurrent,
       durableContext: { executionAuthority },
     });
@@ -342,7 +344,7 @@ export class ModelHandler {
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
     const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
     const wireStep: WireContextStep | undefined = input.executionExtensionContext ? undefined : {
-      conversationId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
+      conversationId, runId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
       model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
@@ -482,8 +484,8 @@ export class ModelHandler {
     modelId: string,
     prompt: string,
     messages: FlujoChatMessage[], // Expect FlujoChatMessage
-    tools?: OpenAI.ChatCompletionFunctionTool[],
-    opts?: GenerateCompletionOptions,
+    tools: OpenAI.ChatCompletionFunctionTool[] | undefined,
+    opts: GenerateCompletionOptions,
   ): Promise<Result<ModelCallResult>> {
     log.debug('Preparing provider completion', {
       modelId,
