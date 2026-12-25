@@ -600,7 +600,6 @@ export const ANTIGRAVITY_CLI_DEFAULT_MODEL = 'default';
 
 /** Only the stable CLI default is suggested offline. Model names come from agy's ACP model list. */
 export const ANTIGRAVITY_CLI_MODELS = [ANTIGRAVITY_CLI_DEFAULT_MODEL] as const;
-export const ANTIGRAVITY_CLI_API_KEY_MODELS = ANTIGRAVITY_CLI_MODELS;
 export const ANTIGRAVITY_CLI_GUIDED_MODELS = ANTIGRAVITY_CLI_MODELS;
 
 export function getAntigravityCliModelLabel(name: string): string {

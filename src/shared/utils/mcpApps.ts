@@ -307,25 +307,6 @@ export function buildAppCsp(
   return directives.join('; ');
 }
 
-/**
- * Wrap a UI resource's HTML in a self-contained document that carries the CSP
- * as a `<meta http-equiv>` so the policy applies even inside a `srcdoc` iframe.
- * If the HTML already declares `<head>`, the meta is injected right after it;
- * otherwise a minimal document scaffold is added.
- */
-export function buildAppSrcDoc(html: string, meta?: UIResourceCsp | null): string {
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${buildAppCsp(meta)}">`;
-  if (/<head[\s>]/i.test(html)) {
-    // Use a FUNCTION replacer so the (server-derived) `cspMeta` is inserted
-    // verbatim: a plain string replacement would let `$`-sequences ($$, $&,
-    // $1, etc.) in `cspMeta` be interpreted by String.prototype.replace and
-    // fail to round-trip. The replacer also re-emits the captured <head>
-    // attributes (`attrs`) intact.
-    return html.replace(/<head([^>]*)>/i, (_m, attrs) => `<head${attrs}>${cspMeta}`);
-  }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">${cspMeta}</head><body>${html}</body></html>`;
-}
-
 /** Minimal shape of an MCP ReadResourceResult content entry we care about. */
 interface ResourceContentEntry {
   uri?: string;

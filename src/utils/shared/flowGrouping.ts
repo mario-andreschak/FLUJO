@@ -18,15 +18,6 @@ export type FlowSortOption =
   | 'most-nodes'
   | 'least-nodes';
 
-export const FLOW_SORT_LABELS: Record<FlowSortOption, string> = {
-  'name-asc': 'Name (A-Z)',
-  'name-desc': 'Name (Z-A)',
-  'newest': 'Newest first',
-  'oldest': 'Oldest first',
-  'most-nodes': 'Most nodes',
-  'least-nodes': 'Least nodes',
-};
-
 /**
  * The minimal shape the sort/grouping logic reads off a flow. The frontend
  * `Flow` type is structurally assignable to this, so callers pass their own

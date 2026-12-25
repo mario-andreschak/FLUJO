@@ -4,7 +4,7 @@ import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import type { UltrateamChangeMaker, UltrateamSink } from '@/shared/types/ultrateam';
-import type { UltrateamMember, UltrateamProposal } from './teamSpec';
+import type { UltrateamMember } from './teamSpec';
 
 export type { UltrateamSink } from '@/shared/types/ultrateam';
 
@@ -212,15 +212,7 @@ export async function createUltrateamRecord(record: UltrateamRecord): Promise<vo
   announceTeamChange(record);
 }
 
-export async function deleteUltrateamRecord(teamId: string): Promise<void> {
-  await teams.delete(teamId);
-}
-
 /** The chat of the team shows it anew. */
 function announceTeamChange({ teamId, conversationId }: Pick<UltrateamRecord, 'teamId' | 'conversationId'>): void {
   void executionEventBus.announce(conversationId, { type: 'team:update', teamId });
-}
-
-export function proposalOf(record: UltrateamRecord): UltrateamProposal {
-  return { goal: record.goal, members: record.members, ...(record.checklist ? { checklist: record.checklist } : {}) };
 }

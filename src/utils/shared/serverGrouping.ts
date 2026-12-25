@@ -17,14 +17,6 @@ export type ServerSortOption =
   | 'status-disconnected'
   | 'transport';
 
-export const SERVER_SORT_LABELS: Record<ServerSortOption, string> = {
-  'name-asc': 'Name (A-Z)',
-  'name-desc': 'Name (Z-A)',
-  'status-connected': 'Connected first',
-  'status-disconnected': 'Disconnected first',
-  'transport': 'Transport type',
-};
-
 /**
  * The minimal shape the sort/grouping logic reads off a server. Full server
  * config/status objects are structurally assignable to this, so callers pass

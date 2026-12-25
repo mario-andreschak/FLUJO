@@ -5,7 +5,6 @@
  */
 import {
   pruneLiveActivity,
-  matchResourceNode,
   resourceActivityKey,
   LIVE_HIGHLIGHT_TTL_MS,
   EMPTY_LIVE_ACTIVITY,
@@ -33,38 +32,5 @@ describe('pruneLiveActivity', () => {
   it('empty stays empty', () => {
     const pruned = pruneLiveActivity(EMPTY_LIVE_ACTIVITY, Date.now());
     expect(pruned.byNode).toEqual({});
-  });
-});
-
-describe('matchResourceNode', () => {
-  const nodes = [
-    { id: 'proc', type: 'process', data: { type: 'process', properties: {} } },
-    {
-      id: 'static-res',
-      type: 'resource',
-      data: { type: 'resource', properties: { scope: 'mcp', boundServer: 'files', uri: 'file:///spec.md' } },
-    },
-    {
-      id: 'run-res',
-      type: 'resource',
-      data: { type: 'resource', properties: { scope: 'run', runName: 'report' } },
-    },
-  ];
-
-  it('matches static resources by exact server + uri', () => {
-    expect(matchResourceNode(nodes, { server: 'files', uri: 'file:///spec.md' })).toBe('static-res');
-    expect(matchResourceNode(nodes, { server: 'files', uri: 'file:///other.md' })).toBeNull();
-    expect(matchResourceNode(nodes, { server: 'ghost', uri: 'file:///spec.md' })).toBeNull();
-  });
-
-  it('matches run artifacts by name (run URIs are id-based)', () => {
-    expect(matchResourceNode(nodes, {
-      server: 'flujo', uri: 'flujo://run/conv-1/abc', name: 'report',
-    })).toBe('run-res');
-    expect(matchResourceNode(nodes, { server: 'flujo', uri: 'flujo://run/conv-1/abc' })).toBeNull();
-  });
-
-  it('never matches non-resource nodes', () => {
-    expect(matchResourceNode(nodes, { name: 'proc' })).toBeNull();
   });
 });

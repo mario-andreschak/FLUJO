@@ -12,14 +12,6 @@ import { alphaBucket } from '@/utils/shared/cardGrouping';
 /** Sort keys for the Models surface. No date sort: the Model type has no timestamp. */
 export type ModelSortOption = 'name-asc' | 'name-desc' | 'provider' | 'context-desc' | 'context-asc';
 
-export const MODEL_SORT_LABELS: Record<ModelSortOption, string> = {
-  'name-asc': 'Name (A-Z)',
-  'name-desc': 'Name (Z-A)',
-  'provider': 'Provider',
-  'context-desc': 'Context (largest)',
-  'context-asc': 'Context (smallest)',
-};
-
 /** Display name shown/sorted on a model card (falls back to the technical name). */
 export const modelDisplayName = (m: Model): string => m.displayName || m.name || '';
 /** Human-readable provider label (resolves adapter/provider fallbacks). */

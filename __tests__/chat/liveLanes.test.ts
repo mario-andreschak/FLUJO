@@ -10,7 +10,7 @@
  * and reference-stability (no spurious re-renders).
  */
 
-import { applyLaneEvent, EMPTY_LIVE_LANES, laneKey, laneList, hasLanes, LiveLanes } from '@/utils/shared/liveLanes';
+import { applyLaneEvent, EMPTY_LIVE_LANES, laneKey, laneList, LiveLanes } from '@/utils/shared/liveLanes';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 
 const NOW = 1_000;
@@ -178,12 +178,6 @@ describe('applyLaneEvent (issue #157)', () => {
       NOW + 2,
     );
     expect(b).toBe(a);
-  });
-
-  it('hasLanes distinguishes empty from populated state', () => {
-    expect(hasLanes(EMPTY_LIVE_LANES)).toBe(false);
-    const lanes: LiveLanes = applyLaneEvent(EMPTY_LIVE_LANES, laneStart(0, 1), NOW);
-    expect(hasLanes(lanes)).toBe(true);
   });
 
   it('falls back to subflow name for the label when no laneTitle is present', () => {

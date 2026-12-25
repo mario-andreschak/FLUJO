@@ -48,17 +48,6 @@ export async function consentDiagnosticStage<T>(stage: Stage, operation: () => T
   finally { traceElapsed(stage, started); }
 }
 
-/** Preserve adjacent synchronous evidence captures without introducing a yield. */
-export function consentDiagnosticStageSync<T>(stage: Stage, operation: () => T): T {
-  const started = traceStart(stage);
-  try { return operation(); }
-  catch (cause) {
-    if (cause instanceof BundledConsentDiagnostic) throw cause;
-    throw new BundledConsentDiagnostic(stage, cause);
-  }
-  finally { traceElapsed(stage, started); }
-}
-
 export function consentDiagnosticCode(error: unknown): Stage {
   return error instanceof BundledConsentDiagnostic && stages.includes(error.stage) ? error.stage : 'CONFIG';
 }

@@ -310,18 +310,6 @@ export type MCPServerConfig = MCPStdioConfig | MCPWebSocketConfig | MCPSSEConfig
 // poll loop (tasks/get), and maps tasks/cancel onto its cancellation ancestry.
 // ---------------------------------------------------------------------------
 
-/** SEP-2663 task handle returned by tools/call instead of a CallToolResult */
-export interface MCPTaskHandle {
-  taskId: string;
-  status: 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
-  /** Server-suggested poll interval in ms */
-  pollInterval?: number;
-  /** Present when status === 'completed' */
-  result?: unknown;
-  /** Present when status === 'failed' */
-  error?: string;
-}
-
 /** `errorCode` when a protected server was asked with `${global:NAME}`, which it never gets. */
 export const GLOBAL_VARIABLE_NOT_SENT = 'GLOBAL_VARIABLE_NOT_SENT';
 

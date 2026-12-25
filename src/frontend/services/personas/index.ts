@@ -28,7 +28,6 @@ import type {
   PersonaHistoryDetails,
   PersonaVersionPage,
   PersonaWorkItem,
-  RoleDefinition,
   RoleVersion,
   UpdatePersonaCompositionInput,
   UpdatePersonaCreationDraftInput,
@@ -165,11 +164,6 @@ export interface ResolvePersonaMemoryConflictResult {
 export interface PersonaMemoryAvailabilityInput {
   validFrom?: number;
   validUntil?: number;
-}
-
-export interface RolesResponse {
-  roleDefinitions: RoleDefinition[];
-  roleVersions: RoleVersion[];
 }
 
 export interface StartPersonaConversationInput {

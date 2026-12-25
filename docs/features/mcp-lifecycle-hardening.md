@@ -25,9 +25,6 @@ Two chokepoints:
   disable/delete and shutdown. Overlapping "close it" requests fold onto the same
   promise instead of racing into a double close.
 
-`isStaleGeneration(server, generation)` lets a captured callback or lease detect
-that it belongs to a superseded runtime.
-
 ## 2. Descendant-aware, verified teardown
 
 `killProcessTreeAndWait()` (`src/utils/process/killProcessTree.ts`) is the awaitable

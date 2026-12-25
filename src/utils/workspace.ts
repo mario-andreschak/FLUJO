@@ -163,14 +163,6 @@ export function getWorkspaceDbDir(workspace?: string): string {
   return path.join(getWorkspaceDataDir(workspace), 'db');
 }
 
-export function getWorkspaceMcpServersDir(workspace?: string): string {
-  return path.join(getWorkspaceDataDir(workspace), 'mcp-servers');
-}
-
-export function getWorkspaceUserdataDir(workspace?: string): string {
-  return path.join(getWorkspaceDataDir(workspace), 'userdata');
-}
-
 /**
  * Remap an absolute path persisted before workspaces when the migration state
  * proves that its legacy owner moved into the default workspace. Ambiguous or

@@ -52,11 +52,6 @@ export interface LiveLanes {
 
 export const EMPTY_LIVE_LANES: LiveLanes = { byKey: {} };
 
-export function hasLanes(lanes: LiveLanes): boolean {
-  for (const _ in lanes.byKey) return true;
-  return false;
-}
-
 /** Rows grouped by queue in the order the queues started, each queue's jobs in order. */
 export function laneList(lanes: LiveLanes): LiveLane[] {
   const runs = [...new Set(Object.values(lanes.byKey).map(lane => lane.laneRun ?? ''))];

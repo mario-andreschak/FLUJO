@@ -29,8 +29,7 @@ function subflowOutgoingEdges(
  * Why a connection between nodes is not allowed, or null when it is. Pure and
  * SILENT — cheap and side-effect free, so it is safe to call on every pointer
  * move from ReactFlow's `isValidConnection` during a live drag.
- * `validateConnection` wraps this with logging for the commit path
- * (`onConnect`); `isConnectionAllowed` wraps it as a boolean for the live gate.
+ * `isConnectionAllowed` wraps it as a boolean.
  * @param params Connection parameters
  * @param nodes Array of flow nodes
  * @param edges Current edges, for rules that depend on existing connections
@@ -87,28 +86,6 @@ export function isConnectionAllowed(
   edges: Edge[] = []
 ): boolean {
   return connectionErrorReason(params, nodes, edges) === null;
-}
-
-/**
- * Validates if a connection between nodes is valid, logging the specific
- * reason on failure. Used by the commit path (onConnect); the live-drag gate
- * uses the silent isConnectionAllowed instead.
- * @param params Connection parameters
- * @param nodes Array of flow nodes
- * @param edges Current edges, for rules that depend on existing connections
- * @returns Boolean indicating if the connection is valid
- */
-export function validateConnection(
-  params: Connection,
-  nodes: FlowNode[],
-  edges: Edge[] = []
-): boolean {
-  const reason = connectionErrorReason(params, nodes, edges);
-  if (reason) {
-    console.error(`Invalid connection: ${reason}`, params);
-    return false;
-  }
-  return true;
 }
 
 /**
@@ -197,7 +174,7 @@ export function createEdgeFromConnection(
  * direction must be a legal connection in its own right — e.g. an edge into
  * a Finish node or out of a Start node must stay one-way. And since the
  * upgrade gives the TARGET an outgoing back-path, a subflow target must not
- * end up with a second outgoing edge (see validateConnection).
+ * end up with a second outgoing edge (see connectionErrorReason).
  */
 export function canConvertToBidirectional(
   edge: Edge,

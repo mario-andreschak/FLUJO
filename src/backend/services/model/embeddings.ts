@@ -104,10 +104,3 @@ export function getEmbeddingProvider(): EmbeddingProvider {
   }
   return embeddingProvider;
 }
-
-/**
- * Reset the singleton (used in testing).
- */
-export function resetEmbeddingProvider(): void {
-  embeddingProvider = null;
-}

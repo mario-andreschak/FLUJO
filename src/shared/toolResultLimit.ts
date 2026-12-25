@@ -370,11 +370,6 @@ export function toolResultLimitChoices(saved: ToolResultLimitChoice): ToolResult
   ];
 }
 
-export function sameToolResultLimitChoice(a: ToolResultLimitChoice, b: ToolResultLimitChoice): boolean {
-  if (a.kind === 'size' && b.kind === 'size') return a.bytes === b.bytes;
-  return a.kind === b.kind;
-}
-
 /** The change the Settings page sends when a stop is chosen. */
 export function toolResultLimitChoicePatch(choice: ToolResultLimitChoice): ToolResultLimitPatch {
   if (choice.kind === 'off') return { toolResultTruncationEnabled: false };

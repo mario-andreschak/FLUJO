@@ -34,8 +34,6 @@ import {
   proxyListResources,
   proxyListResourceTemplates,
   proxyReadResource,
-  getProxySkillsCapability,
-  getProxyAppsCapability,
   proxyGetSkill,
   proxyListSkills,
 } from '@/backend/services/mcp/proxyForward';
@@ -282,11 +280,6 @@ describe('proxyReadResource', () => {
 
 
 describe('proxy Skills forwarding', () => {
-  it('advertises capability only after connection and downstream negotiation', async () => {
-    svc.connectServer.mockResolvedValue({ success: true });
-    svc.getServerSkillsCapability.mockResolvedValue({ directoryRead: true });
-    await expect(getProxySkillsCapability('srv')).resolves.toEqual({ directoryRead: true });
-  });
 
   it('forwards list/get without host approval state', async () => {
     svc.connectServer.mockResolvedValue({ success: true });
@@ -313,31 +306,6 @@ describe('proxy Skills forwarding', () => {
     };
     svc.getServerSkill.mockResolvedValue({ success: true, data: skill });
     await expect(proxyGetSkill('srv', skill.skill.uri)).resolves.toEqual(skill);
-  });
-});
-
-describe('proxy MCP Apps capability forwarding', () => {
-  it('preserves the negotiated downstream UI extension', async () => {
-    svc.connectServer.mockResolvedValue({ success: true });
-    svc.getClient.mockReturnValue({
-      getServerCapabilities: () => ({
-        extensions: {
-          'io.modelcontextprotocol/ui': {
-            mimeTypes: ['text/html;profile=mcp-app'],
-          },
-        },
-      }),
-    });
-
-    await expect(getProxyAppsCapability('srv')).resolves.toEqual({
-      mimeTypes: ['text/html;profile=mcp-app'],
-    });
-  });
-
-  it('does not invent the extension when downstream omitted it', async () => {
-    svc.connectServer.mockResolvedValue({ success: true });
-    svc.getClient.mockReturnValue({ getServerCapabilities: () => ({}) });
-    await expect(getProxyAppsCapability('srv')).resolves.toBeUndefined();
   });
 });
 

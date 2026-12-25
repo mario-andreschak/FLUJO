@@ -329,11 +329,6 @@ export async function initializeEncryption(password: string): Promise<boolean> {
   }
 }
 
-export async function migrateToUserEncryption(password: string): Promise<boolean> {
-  if (await isUserEncryptionEnabled()) return true;
-  return initializeEncryption(password);
-}
-
 export async function changeEncryptionPassword(oldPassword: string, newPassword: string): Promise<boolean> {
   if (!newPassword || newPassword === DEFAULT_PASSWORD) return false;
   try {
