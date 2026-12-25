@@ -7,7 +7,7 @@ import test from 'node:test';
 import { readPinnedFile } from './pinned-file-read.mjs';
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-pinned-read-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'flujo-pinned-read-'));
   const realRoot = await fs.realpath(root);
   const file = path.join(root, 'payload');
   await fs.writeFile(file, 'trusted');
