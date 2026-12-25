@@ -26,6 +26,7 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
     const asked = (input.messages ?? []) as FlujoChatMessage[];
     const turn = { name, heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length };
     turns.push(turn);
+    input.abortSignal?.throwIfAborted();
     const { text = '', actions = [] } = await answer(turn, input.abortSignal);
     const messages = [...asked, { id: `answer-${turns.length}-${name}`, role: 'assistant', content: text, timestamp: Date.now() }] as FlujoChatMessage[];
     const sharedState = { messages, meetingTurn: { ...input.meetingTurn, actions } } as unknown as SharedState;
