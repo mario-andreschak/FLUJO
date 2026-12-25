@@ -341,6 +341,18 @@ async function readInstanceRecords(directory) {
     && tokenPattern.test(record.token ?? '') && typeof record.dataRoot === 'string' && Number.isSafeInteger(record.pid));
 }
 
+const recordsFor = async (dataRoot, env) => (await readInstanceRecords(localInstanceDirectory(env)))
+  .filter((record) => samePath(path.resolve(record.dataRoot), path.resolve(dataRoot)));
+
+/**
+ * The other FLUJOs that work with this data folder, as far as their records say. After a kill, a record can name a process
+ * that is another program by now.
+ * @param {{ dataRoot: string, env?: Record<string, string | undefined>, runs?: (pid: number) => boolean }} options
+ * @returns {Promise<Array<{ appRoot: string }>>}
+ */
+export const otherInstances = async ({ dataRoot, env = process.env, runs = processRuns }) => (await recordsFor(dataRoot, env))
+  .filter((record) => record.instanceId !== env.FLUJO_LOCAL_INSTANCE_ID && typeof record.appRoot === 'string' && runs(record.pid));
+
 /**
  * The JSON a program on this computer answers with, or null. AbortSignal.timeout does not keep the process alive, so a
  * launcher asking a program that hangs up at once would end in the middle of the question.
@@ -379,7 +391,7 @@ async function servesDataRoot(port, dataRoot, request) {
  */
 export async function findLocalInstance({ dataRoot, port, env = process.env, request = fetch, waitMs = 15_000, runs = processRuns }) {
   const wanted = path.resolve(dataRoot);
-  const records = (await readInstanceRecords(localInstanceDirectory(env))).filter((record) => samePath(path.resolve(record.dataRoot), wanted));
+  const records = await recordsFor(wanted, env);
   for (const until = Date.now() + waitMs; ;) {
     const running = records.filter((record) => runs(record.pid));
     const proven = await Promise.all(running.map((record) => provesInstance(record, request)));

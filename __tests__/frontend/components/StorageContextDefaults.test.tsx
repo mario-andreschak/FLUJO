@@ -58,7 +58,7 @@ describe('StorageProvider fresh-install defaults', () => {
     await waitFor(() => {
       const value = JSON.parse(screen.getByTestId('settings').textContent ?? '{}');
       expect(value.settingsHydrated).toBe(true);
-      expect(value.settings).toEqual({ speech: { enabled: true }, update: { checkOnStartup: false } });
+      expect(value.settings).toEqual({ speech: { enabled: true } });
     });
 
     const settingsWrite = fetchMock.mock.calls.find(([input, init]) => (
@@ -67,7 +67,7 @@ describe('StorageProvider fresh-install defaults', () => {
     expect(settingsWrite).toBeDefined();
     expect(JSON.parse(String(settingsWrite?.[1]?.body))).toEqual({
       key: StorageKey.SPEECH_SETTINGS,
-      value: { speech: { enabled: true }, update: { checkOnStartup: false } },
+      value: { speech: { enabled: true } },
     });
   });
 
@@ -131,10 +131,10 @@ describe('StorageProvider fresh-install defaults', () => {
     await act(async () => {
       await Promise.all([
         save((now) => ({ ...now, speech: { enabled: true } })),
-        save((now) => ({ ...now, update: { checkOnStartup: true } })),
+        save((now) => ({ ...now, telemetry: { enabled: false } })),
       ]);
     });
-    expect(saved).toMatchObject({ speech: { enabled: true }, update: { checkOnStartup: true } });
+    expect(saved).toMatchObject({ speech: { enabled: true }, telemetry: { enabled: false } });
     expect(shown().settings).toEqual(saved);
   });
 
@@ -157,8 +157,8 @@ describe('StorageProvider fresh-install defaults', () => {
       return (
         <>
           <SwitchRow
-            name="late" label="Look for updates" stored={settings.update?.checkOnStartup === true}
-            save={(checkOnStartup) => updateSettings((now) => ({ ...now, update: { checkOnStartup } }))}
+            name="late" label="Be counted" stored={settings.telemetry?.enabled === true}
+            save={(enabled) => updateSettings((now) => ({ ...now, telemetry: { enabled } }))}
           />
           <SwitchRow
             name="other" label="Speech" stored={settings.speech.enabled}
@@ -170,13 +170,13 @@ describe('StorageProvider fresh-install defaults', () => {
     render(<StorageProvider><Both /></StorageProvider>);
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Speech' })).toBeChecked());
     jest.useFakeTimers();
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Look for updates' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Be counted' })); });
     expect(saved).toEqual({ speech: { enabled: true } });
     isReachable = true;
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Speech' })); });
     expect(saved).toEqual({ speech: { enabled: false } });
     await act(async () => { await jest.advanceTimersByTimeAsync(6_000); });
-    expect(saved).toEqual({ speech: { enabled: false }, update: { checkOnStartup: true } });
+    expect(saved).toEqual({ speech: { enabled: false }, telemetry: { enabled: true } });
     jest.useRealTimers();
   });
 

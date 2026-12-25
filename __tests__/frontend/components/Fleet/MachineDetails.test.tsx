@@ -42,6 +42,11 @@ describe('what a machine can be told', () => {
     await waitFor(() => expect(actionsOn(IDS.runpod)).toEqual([expect.objectContaining({ body: { action: 'wake' }, ownerHeader: true })]));
   });
 
+  it('says beside the version of a machine that a newer one is there', async () => {
+    const laptop = await showMachine(IDS.laptop, {}, { flujoVersion: '3.51.0', newerVersion: '3.52.0' });
+    expect(within(laptop).getByText(/ · FLUJO 3\.51\.0 · 3\.52\.0 is there$/)).toBeInTheDocument();
+  });
+
   it('offers only what is possible: no size or delete for a machine that was not rented here', async () => {
     await showMachine(IDS.laptop);
     const offered = await offeredFor('Travel laptop');

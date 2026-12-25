@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { NextRequest } from 'next/server';
+import packageJson from '../../package.json';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChangeAnswer, ChatPageWord, ConversationListItem } from '@/shared/types/chatPage';
@@ -389,7 +390,7 @@ describe('the stream of a window', () => {
     const window = open();
     await said(window);
     expect(window.words[0]).toEqual({
-      type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
+      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
     });
     jest.useFakeTimers({ doNotFake: [
       'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',

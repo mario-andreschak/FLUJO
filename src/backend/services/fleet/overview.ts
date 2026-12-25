@@ -4,8 +4,10 @@ import {
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
+import { compareVersions } from '../../../../bin/versions.mjs';
 import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import { newestKnownVersion } from '@/backend/services/newVersions';
 import { createLogger } from '@/utils/logger';
 import { inTurn } from '@/utils/shortTurn';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -635,5 +637,8 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
     }
   }
   introductionsSoon();
-  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events: fleetActivity(), ...(introductions ? { introductions } : {}), secrets };
+  const newest = await newestKnownVersion();
+  const withNewer = (machine: FleetMachineView): FleetMachineView =>
+    machine.flujoVersion && compareVersions(machine.flujoVersion, newest) < 0 ? { ...machine, newerVersion: newest } : machine;
+  return { thisMachine: withNewer(thisMachineView(local)), machines: machines.map(withNewer), accounts, swarms, events: fleetActivity(), ...(introductions ? { introductions } : {}), secrets };
 }

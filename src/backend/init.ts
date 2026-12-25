@@ -47,7 +47,9 @@ import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduring
 import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
+import { endPrograms } from '@/backend/services/newVersions/programs';
 import { isWorkerMode, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { START_AGAIN } from '../../bin/versions.mjs';
 import {
   DEFAULT_WORKSPACE,
   ensureWorkspaceDirs,
@@ -131,6 +133,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    endPrograms();
     global.__flujo_app_installation_cron?.stop();
     const activitySaved = import('@/backend/services/fleet/events')
       .then(fleet => fleet.flushFleetEvents())
@@ -170,6 +173,23 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   return promise;
 }
 
+function stopFlujo(reason: string, code = 0): void {
+  log.info(`Received ${reason}; tearing down MCP servers before exit`);
+  const timeout = new Promise<void>(resolve => {
+    const timer = setTimeout(() => {
+      log.warn(`Shutdown exceeded ${SHUTDOWN_TIMEOUT_MS}ms; exiting anyway`);
+      resolve();
+    }, SHUTDOWN_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  void Promise.race([shutdownBackendServices(reason), timeout]).then(endStdioServersNow).finally(() => {
+    process.exit(code);
+  });
+}
+
+/** Ends this FLUJO the ordinary way; its launcher starts it again, as the version chosen by then (bin/keeper.mjs). */
+export const startAgain = () => stopFlujo('a change of version', START_AGAIN);
+
 /**
  * Arm SIGINT/SIGTERM/SIGHUP handlers that tear down MCP servers before exit.
  *
@@ -189,35 +209,20 @@ function registerProcessShutdownHooks(): void {
   // SIGHUP is not deliverable on every platform; arming it is best-effort.
   if (process.platform !== 'win32') signals.push('SIGHUP');
 
-  const stop = (reason: string) => {
-    log.info(`Received ${reason}; tearing down MCP servers before exit`);
-    const timeout = new Promise<void>(resolve => {
-      const timer = setTimeout(() => {
-        log.warn(`Shutdown exceeded ${SHUTDOWN_TIMEOUT_MS}ms; exiting anyway`);
-        resolve();
-      }, SHUTDOWN_TIMEOUT_MS);
-      timer.unref?.();
-    });
-    void Promise.race([shutdownBackendServices(reason), timeout]).then(endStdioServersNow).finally(() => {
-      process.exit(0);
-    });
-  };
-
   for (const signal of signals) {
     try {
-      process.on(signal, () => stop(signal));
+      process.on(signal, () => stopFlujo(signal));
     } catch (error) {
       log.debug(`Could not arm ${signal} shutdown hook:`, error);
     }
   }
-  // The desktop app asks through the launcher's message channel, because Windows
-  // ends a process at once when it is sent SIGTERM. A channel that closes means
-  // the app itself is gone.
-  if (process.env.FLUJO_DESKTOP) {
+  // The launcher asks through its message channel, because Windows ends a process
+  // at once when it is sent SIGTERM. A channel that closes means the launcher is gone.
+  if (process.env.FLUJO_DESKTOP || process.env.FLUJO_KEPT) {
     process.on('message', (message: { type?: unknown } | null) => {
-      if (message?.type === 'flujo:stop') stop('a stop request from the desktop app');
+      if (message?.type === 'flujo:stop') stopFlujo('a stop request');
     });
-    process.once('disconnect', () => stop('the end of the desktop app'));
+    process.once('disconnect', () => stopFlujo('the end of its launcher'));
   }
   log.info(`Armed process shutdown hooks (${signals.join(', ')})`);
 }
@@ -347,11 +352,14 @@ function armRetentionSweep(): void {
       .then(({ removeAbandonedPersonaRecoveries }) => lookWhenSaved('Persona recovery', removeAbandonedPersonaRecoveries))
       .catch(error => log.warn('Unfinished Persona recoveries are removed on the next hourly sweep:', error));
     void sweepRecoveries();
+    // Usage records make room only when removing leftovers was not enough.
+    const makeRoomAndAddUpUsage = () => sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
+      .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+    // Now too: FLUJO may never be open at a full hour, and after an update there can be a year of old days to add up.
+    void makeRoomAndAddUpUsage();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
-      // Usage records make room only when removing leftovers was not enough.
-      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
-        .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+      void makeRoomAndAddUpUsage();
       void sweepSnapshotFolders();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());

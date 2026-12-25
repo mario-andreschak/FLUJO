@@ -14,6 +14,7 @@ import {
   StatisticsDimension,
   StatisticsFilters,
   StatisticsRankingResponse,
+  StatisticsRankings,
   StatisticsRunSource,
   StatisticsSort,
   StatisticsStatusFilter,
@@ -127,8 +128,11 @@ function sortedQuery(filters: StatisticsDashboardFilters): URLSearchParams {
 }
 
 /** Serializes the shared contract's repeated, singular query-string keys. */
-export function buildStatisticsUrl(filters: StatisticsDashboardFilters): string {
-  return `/api/statistics?${sortedQuery(filters).toString()}`;
+export function buildStatisticsUrl(filters: StatisticsDashboardFilters, rankings: ReadonlyArray<keyof StatisticsRankings>): string {
+  const query = sortedQuery(filters);
+  // One without a name says that none is needed.
+  (rankings.length > 0 ? rankings : ['']).forEach(name => query.append('rankings', name));
+  return `/api/statistics?${query.toString()}`;
 }
 
 /** Everything the page Usage shows. */
@@ -280,9 +284,10 @@ async function request<T>(
 class StatisticsService {
   async get(
     filters: StatisticsDashboardFilters,
+    rankings: ReadonlyArray<keyof StatisticsRankings>,
     signal?: AbortSignal,
   ): Promise<StatisticsAggregateResponse> {
-    return request(buildStatisticsUrl(filters), isStatisticsAggregateResponse, signal);
+    return request(buildStatisticsUrl(filters, rankings), isStatisticsAggregateResponse, signal);
   }
 
   async getUsage(

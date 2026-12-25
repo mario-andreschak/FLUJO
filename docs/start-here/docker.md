@@ -24,9 +24,9 @@ Then open http://localhost:4200.
   two established volume names makes an upgrade retain existing flows, models,
   encrypted keys, chats, MCP configs, and installed server clones while every
   newly created workspace also survives `docker compose down` / `up`.
-- **Updating**: use `git pull --ff-only` followed by `docker compose up --build` instead of the
-  in-app updater. FLUJO detects it is running in a container and shows this in
-  the update settings. (`docker compose pull` only helps if you switched the
+- **Updating**: use `git pull --ff-only` followed by `docker compose up --build`. FLUJO says
+  when there is [a newer version](new-versions.md) and shows this command to copy; a container
+  cannot renew itself. (`docker compose pull` only helps if you switched the
   service to a published `image:` — the default builds locally.)
 - **Private/corporate CA** for HTTPS MCP servers: mount your CA file and set
   `FLUJO_EXTRA_CA_CERTS` to its path (see the commented `environment:` block in

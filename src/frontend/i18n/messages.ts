@@ -25,6 +25,7 @@ import { appsMessageRows } from './catalogs/apps';
 import { valuesMessageRows } from './catalogs/values';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { helpMessageRows } from './catalogs/help';
+import { newVersionMessageRows } from './catalogs/newVersion';
 import { settingsPageMessageRows } from './catalogs/settingsPage';
 import { settingsStartMessageRows } from './catalogs/settingsStart';
 import { settingsWordsMessageRows } from './catalogs/settingsWords';
@@ -124,12 +125,6 @@ export const messageRows = {
   'settings.section.updates': ['Updates', 'Actualizaciones', 'Aktualisierungen', 'Mises à jour', 'Aggiornamenti', 'Atualizações', '更新'],
   'settings.section.privacy': ['Counting how many use FLUJO', 'Contar cuántos usan FLUJO', 'Zählen, wie viele FLUJO nutzen', 'Compter qui utilise FLUJO', 'Contare quanti usano FLUJO', 'Contar quantos usam o FLUJO', '统计有多少人使用 FLUJO'],
   'settings.section.limits': ['What the AI gets to read', 'Lo que recibe la IA para leer', 'Was die KI zu lesen bekommt', 'Ce que l’IA reçoit à lire', 'Cosa riceve da leggere l’IA', 'O que a IA recebe para ler', 'AI 会读到什么'],
-  'home.updateNow': ['Update now', 'Actualizar ahora', 'Jetzt aktualisieren', 'Mettre à jour', 'Aggiorna ora', 'Atualizar agora', '立即更新'],
-  'home.updating': ['Updating…', 'Actualizando…', 'Aktualisierung…', 'Mise à jour…', 'Aggiornamento…', 'Atualizando…', '正在更新…'],
-  'home.updateProgress': ['Updating FLUJO and restarting — this page will reconnect automatically.', 'Actualizando y reiniciando FLUJO; esta página se reconectará automáticamente.', 'FLUJO wird aktualisiert und neu gestartet – diese Seite verbindet sich automatisch neu.', 'Mise à jour et redémarrage de FLUJO — cette page se reconnectera automatiquement.', 'Aggiornamento e riavvio di FLUJO: la pagina si riconnetterà automaticamente.', 'Atualizando e reiniciando o FLUJO — esta página se reconectará automaticamente.', '正在更新并重启 FLUJO，此页面将自动重新连接。'],
-  'home.updateReady.one': ['A FLUJO update is ready (1 change).', 'Hay una actualización de FLUJO disponible (1 cambio).', 'Ein FLUJO-Update ist verfügbar (1 Änderung).', 'Une mise à jour de FLUJO est prête (1 modification).', 'È disponibile un aggiornamento di FLUJO (1 modifica).', 'Uma atualização do FLUJO está pronta (1 alteração).', 'FLUJO 更新已就绪（1 项更改）。'],
-  'home.updateReady.other': ['A FLUJO update is ready ({count} changes).', 'Hay una actualización de FLUJO disponible ({count} cambios).', 'Ein FLUJO-Update ist verfügbar ({count} Änderungen).', 'Une mise à jour de FLUJO est prête ({count} modifications).', 'È disponibile un aggiornamento di FLUJO ({count} modifiche).', 'Uma atualização do FLUJO está pronta ({count} alterações).', 'FLUJO 更新已就绪（{count} 项更改）。'],
-  'home.updateFailed': ['Update failed.', 'La actualización falló.', 'Aktualisierung fehlgeschlagen.', 'Échec de la mise à jour.', 'Aggiornamento non riuscito.', 'Falha na atualização.', '更新失败。'],
   'home.passwordRequired': ['Add a private password to protect your connected accounts in', 'Añade una contraseña privada para proteger tus cuentas conectadas en', 'Füge unter folgendem Punkt ein privates Passwort hinzu, um verbundene Konten zu schützen:', 'Ajoutez un mot de passe privé pour protéger vos comptes connectés dans', 'Aggiungi una password privata per proteggere gli account collegati in', 'Adicione uma senha privada para proteger suas contas conectadas em', '请在以下位置添加私有密码，以保护已连接的账户：'],
   "home.passwordOptional": ["Workspace files are stored on this device. Cloud AI and apps receive the requests you send. Protect stored credentials with a private password in","Los archivos del espacio se guardan en este dispositivo. La IA en la nube y las apps reciben las solicitudes que envías. Protege las credenciales guardadas con una contraseña privada en","Arbeitsbereichsdateien werden auf diesem Gerät gespeichert. Cloud-KI und Apps erhalten deine Anfragen. Schütze gespeicherte Zugangsdaten mit einem privaten Passwort unter","Les fichiers sont stockés sur cet appareil. L’IA cloud et les applications reçoivent vos requêtes. Protégez les identifiants stockés avec un mot de passe privé dans","I file vengono salvati su questo dispositivo. IA cloud e app ricevono le richieste inviate. Proteggi le credenziali salvate con una password privata in","Os arquivos ficam neste dispositivo. A IA na nuvem e os apps recebem suas solicitações. Proteja as credenciais salvas com uma senha privada em","工作区文件存储在此设备上。云端 AI 和应用会接收你发送的请求。请在以下位置设置私有密码以保护已存储的凭据："],
   'home.heading': ['Set up once. Then just use it.', 'Configúralo una vez. Después, solo úsalo.', 'Einmal einrichten. Danach einfach nutzen.', 'Configurez une fois. Puis utilisez-le.', 'Configuralo una volta. Poi usalo.', 'Configure uma vez. Depois, é só usar.', '设置一次，之后即可使用。'],
@@ -217,6 +212,7 @@ export const messageRows = {
   ...valuesMessageRows,
   ...chatSlashMessageRows,
   ...helpMessageRows,
+  ...newVersionMessageRows,
   ...settingsPageMessageRows,
   ...settingsStartMessageRows,
   ...settingsWordsMessageRows,
@@ -264,6 +260,4 @@ export const messageContexts: Partial<Record<TranslationKey, string>> = {
   'nav.quickActions.openTool': 'Starts or focuses the linked MCP App; it does not invoke the selected tool.',
   'home.openToCheck': 'Status/action inviting the user to open AI settings so FLUJO can check them.',
   'home.afterAi': 'A disabled step becomes available after AI setup is complete.',
-  'home.updateReady.one': 'Exactly one change since the installed version.',
-  'home.updateReady.other': 'count is the number of changes since the installed version.',
 };
