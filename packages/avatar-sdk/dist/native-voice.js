@@ -126,10 +126,11 @@ function voiceError(locale, error, fallback = "providerUnavailable") {
 function voiceRequestError(_status, _code) {
   return new VoiceLocaleError("providerUnavailable");
 }
-var NEEDS_A_PERSON = ["voice_unconfigured", "voice_configuration_error", "voice_quota_exhausted"];
+var LASTING = ["voice_unconfigured", "voice_configuration_error", "voice_quota_exhausted", "invalid_native_audio_stream", "native_audio_incomplete"];
 async function voiceResponseError(response) {
   const code = await response.json().then((body) => body?.code, () => void 0);
-  return new VoiceLocaleError("providerUnavailable", (response.status >= 500 || [408, 429].includes(response.status)) && !NEEDS_A_PERSON.includes(String(code)));
+  if (code === "speech_refused") return new VoiceLocaleError("speechUnrecognized");
+  return new VoiceLocaleError("providerUnavailable", (response.status >= 500 || [408, 429].includes(response.status)) && !LASTING.includes(String(code)));
 }
 
 // src/client/utteranceCollector.ts
@@ -814,6 +815,10 @@ async function recognizedText(response) {
   if (!body || typeof body !== "object" || !("text" in body) || typeof body.text !== "string") throw new VoiceLocaleError("speechUnrecognized");
   return body.text.trim();
 }
+var withoutUnrecognized = (words) => words.catch((error) => {
+  if (error instanceof VoiceLocaleError && error.key === "speechUnrecognized") return "";
+  throw error;
+});
 var cancelled = () => new DOMException("The native voice turn was cancelled.", "AbortError");
 function useNativeRouterVoice(options) {
   const opts = useRef(options);
@@ -948,11 +953,12 @@ function useNativeRouterVoice(options) {
   }, [current, request]);
   const recognize = useCallback((s, audio) => {
     const words = insist(s, "native-input", { audio, format: "wav", avatar: nextAvatar.current.id }, s.hearing.signal, recognizedText);
-    void words.catch(() => {
+    void words.catch((error2) => {
+      if (current(s) && error2 instanceof VoiceLocaleError) setError(voiceError(s.locale, error2));
     });
     s.said.push(words);
     return words;
-  }, [insist]);
+  }, [current, insist]);
   const played = useCallback((s, receipt) => {
     if (!current(s)) return;
     const accountEpoch = s.accountEpoch;
@@ -1001,10 +1007,10 @@ function useNativeRouterVoice(options) {
       await nativeAbortable(s.ackBarrier, turn.abort.signal);
       if (!liveTurn(s, turn)) throw cancelled();
       const spoken = input.message === void 0 && !input.taskId;
-      const said = spoken ? (await nativeAbortable(Promise.all(s.said), turn.abort.signal)).filter(Boolean).join(" ") : "";
+      const said = spoken ? (await nativeAbortable(Promise.all(s.said.map(withoutUnrecognized)), turn.abort.signal)).filter(Boolean).join(" ") : "";
       if (spoken && !input.audio) {
         if (!liveTurn(s, turn)) throw cancelled();
-        forgetSpeech(s);
+        if (!said || input.workInput) forgetSpeech(s);
         if (!said) return;
         if (input.workInput) {
           if (input.serial !== s.serial || s.muted || opts.current.observerPaused) return;
@@ -1026,10 +1032,8 @@ function useNativeRouterVoice(options) {
         if (event.type === "start") {
           turn.turnId = event.turnId;
           if (!s.playback?.begin(event.turnId)) throw new VoiceLocaleError("unsupportedAudio");
-          if (input.audio) {
-            forgetSpeech(s);
-            observe.current(s, { turnId: event.turnId, audio: input.audio, said, serial: input.serial });
-          }
+          if (spoken) forgetSpeech(s);
+          if (input.audio) observe.current(s, { turnId: event.turnId, audio: input.audio, said, serial: input.serial });
         } else if (event.type === "audio") {
           await s.playback.enqueue(event.turnId, nativeAudioBytes(event.data), turn.abort.signal);
           if (liveTurn(s, turn)) refresh(s);
@@ -1398,7 +1402,7 @@ function usePocketSpeech(request) {
     const release = (url) => {
       if (urls.delete(url)) URL.revokeObjectURL(url);
     };
-    const load = async (piece) => {
+    const ask = async (piece) => {
       const response = await currentRequest.current(piece ? { ...result, piece } : result, AbortSignal.any([owned.signal, AbortSignal.timeout(STANDSTILL_MS2)]));
       const audio = await readAudio(response);
       owned.signal.throwIfAborted();
@@ -1406,6 +1410,10 @@ function usePocketSpeech(request) {
       urls.add(url);
       return { url, last: !(piece + 1 < Number(response.headers.get(POCKET_PIECES_HEADER))) };
     };
+    const load = (piece) => ask(piece).catch(() => {
+      owned.signal.throwIfAborted();
+      return ask(piece);
+    });
     const speakAll = async () => {
       let next = load(0);
       for (let piece = 1; next; piece++) {

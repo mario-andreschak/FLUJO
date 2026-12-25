@@ -46,13 +46,17 @@ export function createNativeTurns({ now = Date.now } = {}) {
       bind(scopeToken);
       if (locale !== null && locale !== value.locale) reset();
       locale = value.locale;
+      const words = value.message || value.said || '';
+      const last = [...turns.values()].at(-1);
+      // Words nobody heard an answer to come again, alone or with more behind them.
+      if (last?.userText && !last.heard && !last.playedSamples && words.startsWith(last.userText)) { last.responseAbort?.abort(); turns.delete(last.id); }
       const prior = history();
       // Cancelling a reply preserves the independent observer for its captured input.
       for (const turn of turns.values()) if (turn.responseAbort) {
         turn.cancelled = true; turn.responseAbort.abort();
       }
       const turn = { id: randomUUID(), sequence: ++sequence, locale, created: now(),
-        audioHash: value.audio ? hashAudio(value.audio) : null, userText: value.message || value.said || '', spokenText: '', spoken: [{ length: 0, from: 0, until: 0 }], playedSamples: 0,
+        audioHash: value.audio ? hashAudio(value.audio) : null, userText: words, spokenText: '', spoken: [{ length: 0, from: 0, until: 0 }], playedSamples: 0,
         observed: Boolean(value.message), observing: false, cancelled: false, heard: false, result: null, responseAbort };
       turns.set(turn.id, turn); return { turn, history: prior };
     },

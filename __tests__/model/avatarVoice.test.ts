@@ -12,6 +12,7 @@ jest.mock('@/backend/execution/extensions', () => ({ assertExecutionConversation
 import { canonicalVoiceResult, handleAvatarVoice, handleAuthenticatedAvatarVoice, type TrustedAvatarVoiceContext } from '@/backend/services/avatar/voice';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
 import { PublicError } from '@/vendor/avatar/server/support.mjs';
+import { voiceResponseError } from '@/vendor/avatar/client/voiceLocale';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -64,6 +65,46 @@ describe('avatar native voice uses canonical Flujo results', () => {
       expect(spoken.join(' ').replace(/\s+/g, ' ')).toBe(`Result ${sentences.map(sentence => sentence.replaceAll('**', ' ')).join(' ')} See the page.`.replace(/\s+/g, ' '));
       expect((await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en', piece: pieces }), 'local-speech')).status).toBe(400);
     } finally { global.fetch = original; delete process.env.FLUJO_AVATAR_POCKET_ORIGIN; }
+  });
+  it.each([
+    ['a one-line command', 'Run this:\n```npm install```\nThen open the page.', 'Run this: npm install Then open the page.'],
+    ['a block fenced with more signs', 'Before.\n````md\n```js\nsecret()\n```\n````\nAfter.', 'Before. After.'],
+    ['a table and a link with brackets', '| Name | Size |\n|:---|---:|\n| [Foo](https://example.com/Foo_(bar)) | 3 |', 'Name Size Foo 3'],
+  ])('speaks the words around %s', async (_name, content, words) => {
+    process.env.FLUJO_AVATAR_POCKET_ORIGIN = 'http://127.0.0.1:43947';
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    jest.mocked(recoverConversationTranscript).mockResolvedValue({ messages: [{ id: 'reply', role: 'assistant', content }], source: 'snapshot' } as never);
+    const original = global.fetch, spoken: string[] = [];
+    global.fetch = jest.fn(async (_url, options) => { spoken.push(JSON.parse(String(options?.body)).text); return new Response(new Uint8Array(Buffer.from(recordingPayload().audio, 'base64'))); }) as typeof fetch;
+    try {
+      expect((await handleAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en' }), 'local-speech')).status).toBe(200);
+      expect(spoken.join(' ').replace(/\s+/g, ' ').trim()).toBe(words);
+    } finally { global.fetch = original; delete process.env.FLUJO_AVATAR_POCKET_ORIGIN; }
+  });
+  it('tells the browser of a silent recognition service that asking again may help', async () => {
+    const original = global.fetch, timers = jest.spyOn(global, 'setTimeout');
+    global.fetch = jest.fn(() => new Promise<Response>(() => {})) as typeof fetch;
+    try {
+      const pending = handleAvatarVoice(request(recordingPayload()), 'native-input');
+      await waitUntil(() => jest.mocked(global.fetch).mock.calls.length === 1);
+      (timers.mock.calls.find(([, ms]) => ms === 45_000)![0] as () => void)();
+      const answer = await pending;
+      expect(answer.status).toBe(504);
+      expect(await voiceResponseError(answer)).toMatchObject({ temporary: true });
+    } finally { global.fetch = original; timers.mockRestore(); }
+  });
+  it('asks the voice for the same question once, however often the service failed before', async () => {
+    const original = global.fetch, client = crypto.randomUUID(), asked: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    global.fetch = jest.fn(async (_url, options) => {
+      asked.push(JSON.parse(String(options?.body)));
+      return asked.length < 5 ? new Response('down', { status: 502 }) : new Response(nativeWire(), { headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+    try {
+      const ask = () => handleAvatarVoice(request({ message: 'Tell me a story.', avatar: 'moss', locale: 'en' }, client), 'native-turn');
+      for (let failed = 0; failed < 4; failed++) expect((await ask()).status).toBe(502);
+      await (await ask()).text();
+      expect(asked.at(-1)!.messages.filter(({ content }) => content === 'Tell me a story.')).toHaveLength(1);
+    } finally { global.fetch = original; }
   });
   it('uses Pocket without an online key, reading and rechecking the saved reply', async () => {
     delete process.env.FLUJO_AVATAR_OPENROUTER_KEY;

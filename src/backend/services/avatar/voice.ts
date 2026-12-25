@@ -42,11 +42,14 @@ const FINISHED = ['completed', 'awaiting_tool_approval', 'paused_debug', 'capped
 const LOOK_AGAIN_MS = 250;
 const UNSPEAKABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g;
 /** What a listener hears of Markdown: the words, not the signs, addresses and code around them. */
-const spokenWords = (markdown: string) => markdown.replace(/^ *(```|~~~)[\s\S]*?(^ *\1|$(?![\s\S]))/gm, '')
-  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^ *(?:#{1,6}|>|[-+*]) +/gm, '').replace(/[*`|]|__|~~/g, ' ').replace(/[ \t]+/g, ' ');
+const spokenWords = (markdown: string) => markdown.replace(/^ *(`{3,}(?!.*`)|~{3,})[\s\S]*?(^ *\1[`~]* *$|$(?![\s\S]))/gm, '')
+  .replace(/^[ |:-]*-{3}[ |:-]*$/gm, '').replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^ *(?:#{1,6}|>|[-+*]) +/gm, '').replace(/[*`|]|__|~~/g, ' ').replace(/[ \t]+/g, ' ');
 const FORGOTTEN_AFTER_MS = 24 * 60 * 60_000;
 
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
+const RECOGNITION_STANDSTILL_MS = 45_000;
+/** A silent service is worth another try, so the browser must not take it for a request somebody stopped. */
+const endOnStandstill = (call: AbortController) => setTimeout(() => call.abort(new PublicError(504, 'voice_timeout', 'Recognition took too long.')), RECOGNITION_STANDSTILL_MS);
 const revoked = () => new PublicError(403, 'voice_access_revoked', 'Voice session ended.');
 const resultDigest = (result: unknown) => createHash('sha256').update(JSON.stringify(result)).digest('hex');
 function resetSession(session: Session, except?: AbortController, reason: unknown = interrupted()) {
@@ -292,7 +295,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
     }
     await takeTurn(listening, owner); await check();
     if (action === 'native-input') {
-      const timer = setTimeout(abort, 45_000);
+      const timer = endOnStandstill(owned);
       try {
         const value = validateNativeTurn(body);
         if (!('audio' in value)) throw new PublicError(400, 'invalid_voice_request', 'Send a WAV recording.');
@@ -302,7 +305,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
     }
     if (action === 'native-observe') {
       let turn;
-      const timer = setTimeout(abort, 45_000);
+      const timer = endOnStandstill(owned);
       try {
         const value = validateTranscription({ audio: body.audio, format: body.format });
         turn = session.ledger.claimObserver(body, owned);

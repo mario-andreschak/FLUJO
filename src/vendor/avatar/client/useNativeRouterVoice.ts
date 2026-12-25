@@ -48,6 +48,11 @@ async function recognizedText(response: Response): Promise<string> {
   if (!body || typeof body !== 'object' || !('text' in body) || typeof body.text !== 'string') throw new VoiceLocaleError('speechUnrecognized');
   return body.text.trim();
 }
+/** One part nobody can recognize does not take the others with it. */
+const withoutUnrecognized = (words: Promise<string>) => words.catch((error: unknown) => {
+  if (error instanceof VoiceLocaleError && error.key === 'speechUnrecognized') return '';
+  throw error;
+});
 const cancelled = () => new DOMException('The native voice turn was cancelled.', 'AbortError');
 
 /** Native complete-utterance audio in / PCM out. This HTTP transport is not a Live duplex socket. */
@@ -131,9 +136,9 @@ export function useNativeRouterVoice(options: Options) {
   }, [current, request]);
   const recognize = useCallback((s: Session, audio: string) => {
     const words = insist(s, 'native-input', { audio, format: 'wav', avatar: nextAvatar.current.id }, s.hearing.signal, recognizedText);
-    void words.catch(() => {});
+    void words.catch(error => { if (current(s) && error instanceof VoiceLocaleError) setError(voiceError(s.locale, error)); });
     s.said.push(words); return words;
-  }, [insist]);
+  }, [current, insist]);
   const played = useCallback((s: Session, receipt: NativePlayed) => {
     if (!current(s)) return;
     const accountEpoch = s.accountEpoch;
@@ -174,10 +179,10 @@ export function useNativeRouterVoice(options: Options) {
       await nativeAbortable(s.ackBarrier, turn.abort.signal);
       if (!liveTurn(s, turn)) throw cancelled();
       const spoken = input.message === undefined && !input.taskId;
-      const said = spoken ? (await nativeAbortable(Promise.all(s.said), turn.abort.signal)).filter(Boolean).join(' ') : '';
+      const said = spoken ? (await nativeAbortable(Promise.all(s.said.map(withoutUnrecognized)), turn.abort.signal)).filter(Boolean).join(' ') : '';
       if (spoken && !input.audio) {
         if (!liveTurn(s, turn)) throw cancelled();
-        forgetSpeech(s);
+        if (!said || input.workInput) forgetSpeech(s);
         if (!said) return;
         if (input.workInput) {
           if (input.serial !== s.serial || s.muted || opts.current.observerPaused) return;
@@ -198,7 +203,8 @@ export function useNativeRouterVoice(options: Options) {
         if (event.type === 'start') {
           turn.turnId = event.turnId;
           if (!s.playback?.begin(event.turnId)) throw new VoiceLocaleError('unsupportedAudio');
-          if (input.audio) { forgetSpeech(s); observe.current(s, { turnId: event.turnId, audio: input.audio, said, serial: input.serial }); }
+          if (spoken) forgetSpeech(s);
+          if (input.audio) observe.current(s, { turnId: event.turnId, audio: input.audio, said, serial: input.serial });
         } else if (event.type === 'audio') {
           await s.playback!.enqueue(event.turnId, nativeAudioBytes(event.data), turn.abort.signal);
           if (liveTurn(s, turn)) refresh(s);

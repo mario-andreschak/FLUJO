@@ -39,7 +39,8 @@ Storage selection uses the trusted grant, never an identity claimed by the calle
 The JSON request body is bounded to 12 MiB before and during reading. WAV
 validation retains the existing mono 16-bit PCM, 8–48 kHz and 30.1-second limits for one recording. Longer speech arrives as several
 recordings, and `native-turn` takes the words recognized before the last one as `said`.
-An answer streams as long as the provider sends sound.
+An answer streams as long as the provider sends sound. It starts with its first sound: a failure until then is an error status,
+and the browser, which still holds the words, asks again.
 Audio output uses `application/x-ndjson`, with start/audio/caption/complete or
 terminal error events, cumulative captions and exact playback sample counts.
 The existing 24 kHz output assumption is unchanged and is not a measured provider

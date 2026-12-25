@@ -37,10 +37,16 @@ describe('local speech lifetime',()=>{
     expect(request).toHaveBeenCalledTimes(3);expect(result.current.speaking).toBe(false);expect(result.current.error).toBe('');
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3);
   });
-  it('reports local failure with no paid provider retry',async()=>{
+  it('asks again for a piece that failed once and speaks on',async()=>{
+    const request=jest.fn(async()=>waveResponse()).mockRejectedValueOnce(new TypeError('network'));
+    const {result}=renderHook(()=>usePocketSpeech(request));
+    await act(async()=>result.current.speak({conversationId:'saved',messageId:'reply',locale:'en'}));
+    expect(request).toHaveBeenCalledTimes(2);expect(result.current.speaking).toBe(true);expect(result.current.error).toBe('');
+  });
+  it('reports local failure after a second try',async()=>{
     const request=jest.fn(async()=>({ok:false} as Response));
     const {result}=renderHook(()=>usePocketSpeech(request));
     await act(async()=>result.current.speak({conversationId:'saved',messageId:'reply',locale:'es'}));
-    expect(request).toHaveBeenCalledTimes(1);expect(result.current.error).toContain('saved');expect(global.Audio).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(2);expect(result.current.error).toContain('saved');expect(global.Audio).not.toHaveBeenCalled();
   });
 });

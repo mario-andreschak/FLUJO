@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/flujo-app/flujo-avatar",
-  "revision": "7a427525e03fe8f586037bc0d8bd67f405bbca5b",
+  "revision": "4bb046a7c66a3634d01f5327b5dba09632fc58fa",
   "sourceDirty": false,
   "canonicalWorld": {
     "sourceRepository": "https://github.com/mario-andreschak/FLUJO",
@@ -62,11 +62,11 @@
     "dist/index.css": "ffb3bd64a07622cc3d874f3678785715a3fa464ce481c9434e7830b5bd3aaae6",
     "dist/index.d.ts": "6a899f62cf1706410191ca3bf7d82aae742d6353756db4a1b7d36f47228affee",
     "dist/index.js": "f61324f8c07936eb2573ca896c2389078285e897c1fbca8663ebaa0b2dbb3a5c",
-    "dist/native-voice.js": "9c973a1a568689fde4781babf3985ed8cef57d813018e8086ee38da3b764cf43",
+    "dist/native-voice.js": "6939d86e8da67900bd5ef40113ceb8f0c9298a7f3a189d30077a83994ae6ff43",
     "dist/sdk/index.d.ts": "c66e8a5737e8df88d699ce898cdac7314f45f86d0d5cf71a1788b78a87ad2b0d",
     "dist/sdk/native-voice.d.ts": "22a874bed919e948f8f6c3162019d6eaf23be2b4dd144356f035715f39b0f662",
     "dist/sdk.css": "745b91f3fb15d8a3db9fefcf3006e0fd7fd0ea7ffe1ca2fcb50df99d023d6bbb",
-    "dist/sdk.js": "5f496d00700b03fbe12d01667227019d532818be1ec65df5f75124c1ac5ae44b",
+    "dist/sdk.js": "d8f8fd30c6cb0778e1059d1c23751a7262c6f175ff3b7a0e6044ca2577292abd",
     "dist/styles.css.d.ts": "8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881",
     "dist/world/canonical/src/frontend/components/AvatarWorld/copy.d.ts": "bc5215d89a5f5a7b4d9caf8c62fe44a3657feea1656aedbb37e8bab57cec1838",
     "dist/world/canonical/src/frontend/components/AvatarWorld/Eyes.d.ts": "cedc209debad103b740233259e8166eb82f63ab105acbdf3c689581364482a41",
@@ -82,6 +82,6 @@
     "public/avatar-audio-capture.js": "00d53b3152f780b2b9f51d6d9738ef67196bf32b70e9a1220c9d47c194f2432c",
     "server/pocket-speech.d.mts": "3431877a69f58cf4ddbca156db740df17b656e7042db0fd65a32bd3a9e52a7e4",
     "server/pocket-speech.mjs": "1e1c8201885fc37e0bc662f74b5b66b6b92f40187bd2b2484ef6698d0e97e6b6",
-    "server/support.mjs": "62ad379a8d4f581e930bef1114c403cf434d1b268b9a3496f60af146a832ab14"
+    "server/support.mjs": "56285a0ec7319bbf855d792a4dd31eb8470c9204ac8d821c04289600eda02b6a"
   }
 }

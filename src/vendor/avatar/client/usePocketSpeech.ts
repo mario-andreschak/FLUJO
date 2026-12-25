@@ -40,12 +40,13 @@ export function usePocketSpeech(request: (result: PocketResult, signal: AbortSig
     stop(); setError('');
     const owned = new AbortController(), urls = new Set<string>(); active.current = owned;
     const release = (url: string) => { if (urls.delete(url)) URL.revokeObjectURL(url); };
-    const load = async (piece: number): Promise<{ url: string; last: boolean }> => {
+    const ask = async (piece: number): Promise<{ url: string; last: boolean }> => {
       const response = await currentRequest.current(piece ? { ...result, piece } : result, AbortSignal.any([owned.signal, AbortSignal.timeout(STANDSTILL_MS)]));
       const audio = await readAudio(response); owned.signal.throwIfAborted();
       const url = URL.createObjectURL(audio); urls.add(url);
       return { url, last: !(piece + 1 < Number(response.headers.get(POCKET_PIECES_HEADER))) };
     };
+    const load = (piece: number) => ask(piece).catch(() => { owned.signal.throwIfAborted(); return ask(piece); });
     const speakAll = async () => {
       let next: ReturnType<typeof load> | undefined = load(0);
       for (let piece = 1; next; piece++) {

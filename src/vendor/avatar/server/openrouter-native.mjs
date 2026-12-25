@@ -1,5 +1,4 @@
-import { PublicError, readResponse } from './support.mjs';
-import { AVATARS } from './support.mjs';
+import { AVATARS, PublicError, readResponse, worthAnotherTry } from './support.mjs';
 import { isLocale, nativeLanguageInstruction } from './locale.mjs';
 import { validateTranscription } from './transcription.mjs';
 
@@ -244,10 +243,10 @@ async function write(emit, event, signal) {
   await abortable(Promise.resolve(emit(event)), signal);
 }
 function providerFailure(status) {
-  if (status === 401 || status === 403) return new PublicError(503, 'voice_configuration_error', 'Voice configuration needs attention.');
+  if ([401, 403, 404].includes(status)) return new PublicError(503, 'voice_configuration_error', 'Voice configuration needs attention.');
   if (status === 402) return new PublicError(503, 'voice_quota_exhausted', 'Voice allowance is unavailable.');
   if (status === 429) return new PublicError(429, 'rate_limited', 'The voice service is busy. Try again shortly.');
-  return streamError('voice_unavailable');
+  return worthAnotherTry(status) ? streamError('voice_unavailable') : new PublicError(422, 'voice_request_refused', 'The voice service did not accept this message.');
 }
 const publicMessage = (locale, code) => locale === 'pt'
   ? code === 'voice_timeout' ? 'A resposta de voz demorou demais. Você pode tentar novamente.' : 'A resposta de voz não pôde ser concluída. Você pode continuar falando.'
@@ -255,7 +254,6 @@ const publicMessage = (locale, code) => locale === 'pt'
     ? code === 'voice_timeout' ? 'La respuesta de voz tardó demasiado. Puedes intentarlo de nuevo.' : 'La respuesta de voz no se pudo completar. Puedes seguir hablando.'
     : code === 'voice_timeout' ? 'The voice response took too long. You can try again.' : 'The voice response could not be completed. You can continue speaking.';
 
-const worthAnotherTry = status => status === 408 || status === 429 || status >= 500;
 /** OpenRouter refuses an answer without a length when the balance does not cover the longest possible one. */
 async function affordableTokens(response) {
   if (response.status !== 402) return undefined;
@@ -265,8 +263,9 @@ async function affordableTokens(response) {
 
 /**
  * Returns completed text only after terminal + DONE + EOF. A failed stream never qualifies history.
- * An answer that reaches the limit of the AI, or loses its connection once it can be heard, goes on in a further
- * stream of the same turn. Only a provider that sends no sound for `standstillMs` ends it.
+ * The turn starts with its first sound: until then a failure is thrown, and the caller still holds the question and
+ * can ask again. A result can be claimed only once, so its turn asks again by itself. An answer that reaches the limit of the AI, or loses its connection once it can be heard, goes on in
+ * a further stream of the same turn. Only a provider that sends no sound for `standstillMs` ends it.
  */
 export async function streamNativeTurn(payload, config, fetchImpl, signal, emit, { turnId, history = /** @type {Array<{role: string, content: string}>} */ ([]), backendResult, setupFacts, onQualifiedResult } = {}) {
   const value = validateNativeTurn(payload), context = trustedContext(history, backendResult, setupFacts);
@@ -278,6 +277,7 @@ export async function streamNativeTurn(payload, config, fetchImpl, signal, emit,
   let timedOut = false, started = false, silentMs = 0;
   let maxTokens = /** @type {number | undefined} */ (undefined);
   const answer = { text: '', samples: 0, usage: null };
+  const goesOn = () => started || context.backendResult !== undefined;
   const stop = () => controller.abort();
   signal.addEventListener('abort', stop, { once: true });
   if (signal.aborted) stop();
@@ -308,21 +308,23 @@ export async function streamNativeTurn(payload, config, fetchImpl, signal, emit,
     try {
       const affordable = await fromProvider(affordableTokens(response));
       if (affordable && !(maxTokens <= affordable)) { maxTokens = affordable; response = await open(); }
-      if (!response.ok) throw answer.samples && worthAnotherTry(response.status) ? new BrokenConnection() : providerFailure(response.status);
+      if (!response.ok) throw goesOn() && worthAnotherTry(response.status) ? new BrokenConnection() : providerFailure(response.status);
       if (!/^text\/event-stream\b/i.test(response.headers.get('content-type') ?? '') || !response.body?.getReader) throw streamError();
       reader = response.body.getReader();
-      if (!started) {
-        started = true;
-        await write(emit, { type: 'start', turnId, sampleRate: NATIVE_AUDIO.sampleRate, sampleRateQualification: NATIVE_AUDIO.sampleRateQualification }, controller.signal);
-      }
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      let pending = '';
+      let pending = '', firstWords;
       const event = async block => {
         if (Buffer.byteLength(block, 'utf8') > NATIVE_AUDIO.brokenStreamEventBytes) throw streamError();
         const content = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
         if (!content) return;
         for (const item of part.event(content)) {
           if (item.type === 'audio') silentMs = 0;
+          else if (!started) { firstWords = item; continue; }
+          if (!started) {
+            started = true;
+            await write(emit, { type: 'start', turnId, sampleRate: NATIVE_AUDIO.sampleRate, sampleRateQualification: NATIVE_AUDIO.sampleRateQualification }, controller.signal);
+            if (firstWords) await write(emit, firstWords, controller.signal);
+          }
           await write(emit, item, controller.signal);
         }
       };
@@ -352,10 +354,11 @@ export async function streamNativeTurn(payload, config, fetchImpl, signal, emit,
       let broken = false;
       try { await listen(part); }
       catch (error) {
-        if (!(error instanceof BrokenConnection) || !answer.samples && !part.samples) throw error;
+        if (!(error instanceof BrokenConnection) || !goesOn()) throw error;
         broken = true;
       }
-      answer.text = part.wholeText; answer.samples += part.samples; answer.usage = addUsage(answer.usage, part.usage);
+      if (started) answer.text = part.wholeText;
+      answer.samples += part.samples; answer.usage = addUsage(answer.usage, part.usage);
       if (part.samples) retryMs = 250;
       else if (broken) {
         await fromProvider(new Promise(resolve => { setTimeout(resolve, retryMs); }));

@@ -155,6 +155,39 @@ describe('spoken work handoff', () => {
     await waitFor(() => expect(sent('native-turn')).toHaveLength(times));
     unmount();
   });
+  const refusing = (code: string, status: number) => ({ ok: false, status, json: async () => ({ code }), body: { cancel: jest.fn() } });
+  it('says a missing key while the person is still speaking', async () => {
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('native-input') ? refusing('voice_unconfigured', 503) : response(''));
+    const { result, unmount } = renderHook(() => useNativeRouterVoice({ avatar: 'moss', locale: 'en', workInput: true, onTranscript: jest.fn() }));
+    await act(() => result.current.connect(true));
+    await act(async () => speak(30));
+    expect(result.current.phase).toBe('listening');
+    expect(result.current.error).toBe('Voice is unavailable. You can type.');
+    unmount();
+  });
+  it('keeps the rest of the speech when the service cannot recognize one part', async () => {
+    let part = 0;
+    fetchMock.mockImplementation(async (url: string) => !url.endsWith('native-input') ? response('') : ++part === 2 ? refusing('speech_refused', 422) : response(`Part ${part}.`));
+    const observed = jest.fn();
+    const { result, unmount } = renderHook(() => useNativeRouterVoice({ avatar: 'moss', locale: 'en', workInput: true, onTranscript: jest.fn(), onObservedTranscript: observed }));
+    await act(() => result.current.connect(true));
+    act(() => { speak(60); silence(); });
+    await waitFor(() => expect(observed).toHaveBeenCalledTimes(1));
+    expect(observed.mock.calls[0][1]).toBe(Array.from({ length: part }, (_, index) => `Part ${index + 1}.`).filter(words => words !== 'Part 2.').join(' '));
+    expect(result.current.error).toBe('I couldn’t recognize that. Try again.');
+    unmount();
+  });
+  it('holds what was said until the answer starts, and sends it again with what is said next', async () => {
+    let part = 0;
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('native-turn') ? refusing('voice_unavailable', 502) : response(url.endsWith('native-input') ? `Part ${++part}.` : ''));
+    const { result, unmount } = renderHook(() => useNativeRouterVoice({ avatar: 'moss', locale: 'en', onTranscript: jest.fn() }));
+    await act(() => result.current.connect(true));
+    act(recording);
+    await waitFor(() => expect(sent('native-turn')).toHaveLength(1));
+    act(recording);
+    await waitFor(() => expect(sent('native-turn').at(-1).said).toBe('Part 1.'));
+    unmount();
+  });
   it('takes typed messages and results in any number and length', async () => {
     const { result, unmount } = renderHook(() => useNativeRouterVoice({ avatar: 'moss', locale: 'en', onTranscript: jest.fn() }));
     await act(() => result.current.connect(false));
