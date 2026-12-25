@@ -26,6 +26,7 @@ jest.mock('@/frontend/components/Settings/ApprovalSettings', () => mockPart('app
 jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
   ...jest.requireActual('@/frontend/components/Settings/AppsKeptReadySettings'), ...mockPart('mcpStartup'),
 }));
+jest.mock('@/frontend/components/Settings/BringInSettings', () => mockPart('bringIn'));
 jest.mock('@/frontend/components/Settings/CreateBackupSettings', () => mockPart('backup'));
 jest.mock('@/frontend/components/Settings/EncryptionSettings', () => mockPart('encryption'));
 jest.mock('@/frontend/components/Settings/FileStatesSettings', () => mockPart('fileStates'));

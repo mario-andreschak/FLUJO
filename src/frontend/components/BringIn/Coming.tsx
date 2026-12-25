@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Box, LinearProgress, Typography } from '@mui/material';
-import { Fold, LongList, QuietButton, StatusLabel } from '@/frontend/components/ui';
+import { CutText, Fold, LongList, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -72,7 +72,7 @@ export function Coming({ job, onOpenChat }: { job: BringingIn; onOpenChat?: () =
       {atWork && (
         <>
           <LinearProgress aria-label={t('bringIn.title')} variant="determinate" value={percent(job.progress)} sx={{ my: 1 }} />
-          {title && <Typography variant="body2" color="textSecondary" noWrap>{title}</Typography>}
+          {title && <CutText variant="body2" color="textSecondary" component="p">{title}</CutText>}
           <Typography variant="body2" color="textSecondary">{t('bringIn.goesOn')}</Typography>
         </>
       )}

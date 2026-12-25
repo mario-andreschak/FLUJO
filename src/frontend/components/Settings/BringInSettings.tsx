@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { BringInSheet } from '@/frontend/chat/bringIn/BringInSheet';
+import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 

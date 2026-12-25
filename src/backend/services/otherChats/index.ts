@@ -188,15 +188,17 @@ const shown = ({ from: _from, mayRestore: _mayRestore, done: _done, roomToCome: 
 
 const isOwn = ({ startedBy }: StoredJob) => startedBy === currentAccountPrincipal()?.userId;
 
-/** Chats of the other apps on this computer, by the ids FLUJO gave them, or a file with chats. */
+/** Chats of the other apps on this computer, by the ids FLUJO gave them, or a file with chats. What came before is forgotten, its chats stay. */
 export async function startBringingIn(from: ChatsFrom): Promise<BringingIn> {
   const job: StoredJob = {
     id: randomUUID(), createdAt: Date.now(), state: 'waiting', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [],
     from, mayRestore: !await workspaceAdminStepRefused(), done: 0, roomToCome: 0, startedBy: currentAccountPrincipal()?.userId,
     ...('uploadId' in from ? { fileName: from.fileName } : {}),
   };
+  const before = await jobs.loadAll();
   await jobs.save(job);
   await jobs.start(job);
+  for (const old of before) if (isOwn(old) && !isAtWork(old)) await jobs.remove(old.id);
   return shown(job);
 }
 

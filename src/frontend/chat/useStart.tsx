@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Typography } from '@mui/material';
+import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -17,7 +18,6 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { WhoShouldAnswer } from './setup/WhoShouldAnswer';
-import { BringInLine } from './bringIn/BringInLine';
 import { StartNews } from './StartNews';
 import { NEW_CHAT } from './store';
 import { useChatActions, useChatStore } from './store/react';

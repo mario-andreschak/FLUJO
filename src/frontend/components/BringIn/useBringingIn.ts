@@ -4,7 +4,7 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
 import { uploadIdOf } from '@/frontend/utils/uploadIdOf';
 import { discardUpload, UploadDiskFullError, uploadInParts } from '@/frontend/utils/uploadInParts';
-import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { isAtWork, type BringingIn, type OtherChat } from '@/shared/types/broughtChats';
 
 const ADDRESS = '/api/chat-imports';
@@ -46,6 +46,7 @@ export function useBringingIn() {
   const { value, readAgain } = useReading<{ imports: BringingIn[] }>(ADDRESS);
   const imports = value?.imports ?? [];
   useEffect(() => { if (changes) void readAgain(); }, [changes, readAgain]);
+  useEffect(() => onWorkspaceChanged(() => void readAgain()), [readAgain]);
   useInterval(() => void readAgain(), imports.some(isAtWork) ? LOOK_EVERY_MS : null);
   return { imports, sending: sending?.workspace === getSelectedWorkspace() ? sending : undefined };
 }

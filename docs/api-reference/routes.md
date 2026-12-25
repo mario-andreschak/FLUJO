@@ -36,6 +36,9 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/backups/{backupId}/file` | GET | [source](../../src/app/api/backups/[backupId]/file/route.ts) | |
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) | |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) | |
+| `/api/chat-imports` | GET, POST | [source](../../src/app/api/chat-imports/route.ts) | |
+| `/api/chat-imports/here` | GET, POST | [source](../../src/app/api/chat-imports/here/route.ts) | |
+| `/api/chat-imports/{importId}` | DELETE | [source](../../src/app/api/chat-imports/[importId]/route.ts) | |
 | `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) | |
 | `/api/chat/attachments/{id}` | GET, PUT | [source](../../src/app/api/chat/attachments/[id]/route.ts) | |
 | `/api/cloud/instance` | GET | [source](../../src/app/api/cloud/instance/route.ts) | |
