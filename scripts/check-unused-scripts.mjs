@@ -4,22 +4,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TEXT = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|md|sh|ps1|py|html|toml)$|(?:^|\/)Dockerfile/;
-const TEST = /\.test\.[cm]?[jt]s$/;
-const stemOf = file => path.posix.basename(file).replace(/(?:\.test|\.d)?\.[^.]+$/, '');
+const TEST = /\.test\.[cm]?[jt]sx?$/;
+const SCRIPT = /^scripts\/(?!(?:.*\/)?fixtures\/).*(?<!\.md|\.d\.[cm]?ts)$/;
+const stemOf = file => path.posix.basename(file).replace(/\.[^.]+$/, '');
 
 /** Names of files in a source: with their ending, or without it at the end of an import. */
 const namedIn = source => new Set([...source.matchAll(/[\w-][\w.-]*\.[a-z]\w*|(?<=\/)[\w-]+(?=['"`])/g)].map(([name]) => name));
 
-/** Scripts that no command, workflow, document or other script leads to. Their own test does not count. `files` maps paths to sources. */
+/** Scripts that no command, workflow, guide or other script leads to. A test is no reason to keep one. `files` maps paths to sources. */
 export function unusedScripts(files) {
-  const scripts = [...files.keys()].filter(file => file.startsWith('scripts/') && !TEST.test(file) && !/\.d\.[cm]?ts$/.test(file));
+  const scripts = [...files.keys()].filter(file => SCRIPT.test(file) && !TEST.test(file));
   const byName = Map.groupBy(scripts.flatMap(file => [[path.posix.basename(file), file], [stemOf(file), file]]), ([name]) => name);
   const reached = new Set();
-  const open = [...files.keys()].filter(file => !scripts.includes(file));
+  const open = [...files.keys()].filter(file => !scripts.includes(file) && !TEST.test(file));
   for (let file = open.pop(); file; file = open.pop()) {
     for (const name of namedIn(files.get(file))) {
       for (const [, script] of byName.get(name) ?? []) {
-        if (reached.has(script) || (TEST.test(file) && stemOf(file) === stemOf(script))) continue;
+        if (reached.has(script)) continue;
         reached.add(script);
         open.push(script);
       }
