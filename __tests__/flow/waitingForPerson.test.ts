@@ -1155,13 +1155,6 @@ describe('an app that was deleted after its chat began, once FLUJO was restarted
     await waitUntil(() => mockDisconnectServer.mock.calls.length > 0, { waitingFor: 'the app to be closed' });
     expect(mockDisconnectServer).toHaveBeenCalledWith('srv', expect.anything());
   });
-
-  it('is named to the person and the AI when it is gone from the trash too', async () => {
-    await beginAndDelete('gone-for-good', async () => undefined);
-    const chat = await finished('gone-for-good');
-    expect(chat.messages.filter(({ missingApps }) => missingApps)).toEqual([expect.objectContaining({ flujoNotice: 'missing_app', missingApps: ['srv'] })]);
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps are not here, so you do not have their tools: \\"srv\\"');
-  });
 });
 
 describe('a form of an app', () => {

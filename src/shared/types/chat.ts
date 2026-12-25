@@ -239,8 +239,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    */
   flujoNotice?: import('./flujoNotice').FlujoNoticeKind;
 
-  /** With the notice `missing_app`: the names of the apps that are gone. */
-  missingApps?: string[];
+  /** With the notice `missing_app`: the apps the agent goes on without. */
+  missingApps?: import('./mcp/missingApp').MissingApp[];
 
   /**
    * What the person wrote, on a message sent with files: `content` then also holds what the AI gets of them. Pages and

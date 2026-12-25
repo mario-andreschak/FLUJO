@@ -96,7 +96,9 @@ export async function snapshotPersonaCoreAppRefs(
     throw new PersonaDomainNotFoundError('Persona', personaId);
   }
   const selected = await selectedAppRefs(persona);
-  return resolveAvailablePersonaAppRefs(selected);
+  if (selected.length === 0) return [];
+  const saved = new Set((await loadConfigs()).map(({ name }) => name));
+  return selected.filter((name) => saved.has(name));
 }
 
 /**
@@ -158,7 +160,9 @@ function authoredMcpServersByProcess(source: Flow): Map<string, Set<string>> {
 
 /**
  * Project selected Apps into a cloned Persona Core Flow. The persisted Behavior
- * revision is never changed. Existing authored MCP nodes win for the same exact
+ * revision is never changed. An app that cannot be used right now is there too:
+ * the step goes on without it, says so, and uses it as soon as it is back.
+ * Existing authored MCP nodes win for the same exact
  * server so their enabledTools/resource policy remains authoritative.
  */
 export async function projectPersonaCoreAppsIntoFlow(
@@ -176,32 +180,21 @@ export async function projectPersonaCoreAppsIntoFlow(
   const configs = await loadConfigs();
   const projectedNodes: MCPNodeReference[] = [];
   for (const mcpServerName of unique(frozenAppRefs)) {
-    if (!serverConfigInUse(configs, mcpServerName)) continue;
-    await authorizePersonaCoreAppAccess(personaId, frozenAppRefs, mcpServerName);
-
-    const connected = await mcpService.connectServer(mcpServerName);
-    if (!connected.success) {
-      throw new PersonaDomainConflictError(
-        `Failed to connect to Persona App ${JSON.stringify(mcpServerName)}: ${connected.error ?? 'unknown MCP error'}`,
-      );
-    }
-    const listed = await mcpService.listServerTools(mcpServerName);
-    if (listed.error) {
-      throw new PersonaDomainConflictError(
-        `Failed to list tools for Persona App ${JSON.stringify(mcpServerName)}: ${listed.error}`,
-      );
-    }
-
-    const liveToolNames = unique((listed.tools ?? []).map((tool) => tool.name));
+    const config = serverConfigInUse(configs, mcpServerName);
+    const isThere = config !== undefined && config.disabled !== true;
+    if (isThere) await authorizePersonaCoreAppAccess(personaId, frozenAppRefs, mcpServerName);
+    const isRunning = isThere && (await mcpService.connectServer(mcpServerName)).success;
+    const listed = isRunning ? await mcpService.listServerTools(mcpServerName) : undefined;
+    const liveToolNames = listed && !listed.error ? unique(listed.tools.map((tool) => tool.name)) : undefined;
     const grant = grantsByServer.get(mcpServerName);
-    const enabledTools = grant?.enabledTools === undefined
-      ? liveToolNames
-      : grant.enabledTools.filter((toolName) => liveToolNames.includes(toolName));
+    const enabledTools = grant?.enabledTools && liveToolNames
+      ? grant.enabledTools.filter((toolName) => liveToolNames.includes(toolName))
+      : grant?.enabledTools ?? liveToolNames;
     projectedNodes.push({
       id: personaCoreAppNodeId(mcpServerName),
       properties: {
         boundServer: mcpServerName,
-        enabledTools,
+        ...(enabledTools ? { enabledTools } : {}),
         ...(grant?.toolParameterPresets !== undefined
           ? { toolParameterPresets: grant.toolParameterPresets }
           : {}),

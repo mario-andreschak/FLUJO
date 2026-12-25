@@ -10,6 +10,7 @@ import {
   fillFlujoSystemSections,
   normalizeExcludedSystemPromptSections,
 } from '@/shared/utils/flujoSystemPrompt';
+import { tellAboutMissingApps } from '../appsOfRun';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { ModelHandler } from '../handlers/ModelHandler';
 import { createProcessNativeOriginalHost } from '../handlers/nativeOriginalHost';
@@ -719,6 +720,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
           mcpNodes,
           conversationId: sharedState.conversationId,
           contextWindow: admission.model.contextWindow,
+          triedApps: sharedState.missingApps?.filter(({ runId }) => runId === sharedState.logicalRunId),
           signal: sharedState.abortSignal,
           executionExtensionContext,
         }));
@@ -729,6 +731,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         }
 
         availableTools = mcpResult.value.availableTools;
+        tellAboutMissingApps(sharedState, mcpNodes.flatMap(({ properties }) => properties?.boundServer ?? []), mcpResult.value.missingApps ?? []);
       }
     }
 
