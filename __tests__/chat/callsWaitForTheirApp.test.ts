@@ -17,7 +17,6 @@ let folder = '';
 let setup: ChatSetup;
 
 const program = () => path.join(folder, 'server.mjs');
-const apps = () => flujo.part<typeof import('@/backend/services/mcp')>('backend/services/mcp').mcpService;
 const isWaiting = () => flujo.part<typeof import('@/backend/services/mcp/untilAppIsReady')>('backend/services/mcp/untilAppIsReady').isWaitingForApp(chat);
 const callOfApp = () => [{
   name: flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace').encodeToolName(app, 'echo'),
@@ -28,7 +27,7 @@ const heard = (text: string) => waitUntil(() => flujo.ai.isThinkingAbout(text), 
 const beginUpdate = async () => {
   const { letAppsRest } = flujo.part<typeof import('@/backend/services/mcp/restingApps')>('backend/services/mcp/restingApps');
   const end = letAppsRest(folder);
-  await apps().disconnectServer(app);
+  await flujo.withApps((apps) => apps.disconnectServer(app));
   return async (change: (text: string) => string = (text) => text) => {
     await fs.writeFile(program(), change(await fs.readFile(program(), 'utf8')));
     end();
@@ -47,9 +46,9 @@ beforeEach(async () => {
   folder = flujo.inDb('..', 'mcp-servers', app);
   await fs.mkdir(folder, { recursive: true });
   await fs.copyFile(path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs'), program());
-  expect(await apps().updateServerConfig(app, {
+  expect(await flujo.withApps((apps) => apps.updateServerConfig(app, {
     name: app, transport: 'stdio', command: process.execPath, args: [program()], rootPath: folder, env: { ECHO: 'first answer' }, disabled: false,
-  } as never)).toMatchObject({ name: app });
+  } as never))).toMatchObject({ name: app });
   const node = (name: string, type: string, properties: object = {}) => ({ id: name, type, position: { x: 0, y: 0 }, data: { label: name, type, properties } });
   const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
   expect(await flowService.saveFlow({
@@ -91,14 +90,14 @@ it('refuses only a tool that takes other fields now, and tells the AI which', as
 });
 
 it('runs a call after the app was started again', async () => {
-  await apps().disconnectServer(app);
-  await apps().connectServer(app);
+  await flujo.withApps((apps) => apps.disconnectServer(app));
+  await flujo.withApps((apps) => apps.connectServer(app));
   await flujo.ai.goOn('begin', callOfApp());
   await heard('first answer');
 });
 
 it.each(['done', 'under way'])('runs a call with the new key of the app (%s)', async (kind) => {
-  const saved = apps().updateServerConfig(app, { env: { ECHO: 'second answer' } });
+  const saved = flujo.withApps((apps) => apps.updateServerConfig(app, { env: { ECHO: 'second answer' } }));
   if (kind === 'done') await saved;
   await flujo.ai.goOn('begin', callOfApp());
   await saved;

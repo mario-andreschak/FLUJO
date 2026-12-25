@@ -1,23 +1,13 @@
 /**
- * Regression test for ToolHandler.processMCPNodes.
- *
- * Background: a ProcessNode wired to an MCP server gets that server's tools from
- * processMCPNodes(). The original implementation silently `continue`d whenever tool
- * listing returned zero tools - including the failure case where the underlying MCP
- * connection had gone stale. The node then ran with ONLY its handoff tool and the model
- * (truthfully) reported it had no tools. This made tools appear to "randomly" come and go.
- *
- * These tests pin the corrected contract:
- *   - a connection failure is propagated, not swallowed
- *   - a tool-listing failure is propagated, not swallowed
- *   - a genuinely empty (but successful) tool list is still treated as success
- *   - enabled tools are namespaced and returned on the happy path
+ * What a step gets of its apps (ToolHandler.processMCPNodes): the tools of those that can be used, and for each of the
+ * others why it cannot. A missing app never ends the step, and is never left out without a word.
  */
 
 // processMCPNodes talks to the singleton MCP service; stub it so we control connect/list.
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     connectServer: jest.fn(),
+    getClient: jest.fn(),
     listServerTools: jest.fn(),
     listServerResources: jest.fn(),
     listServerResourceTemplates: jest.fn(),
@@ -44,6 +34,7 @@ import { LIST_MCP_RESOURCES_TOOL_NAME } from '@/backend/execution/flow/handlers/
 
 const mockService = mcpService as unknown as {
   connectServer: jest.Mock;
+  getClient: jest.Mock;
   listServerTools: jest.Mock;
   listServerResources: jest.Mock;
   listServerResourceTemplates: jest.Mock;
@@ -108,32 +99,40 @@ describe('ToolHandler.processMCPNodes', () => {
     }
   });
 
-  it('propagates a connection failure instead of silently returning no tools', async () => {
-    mockService.connectServer.mockResolvedValue({ success: false, error: 'server down' });
-
-    const result = await ToolHandler.processMCPNodes({
-      mcpNodes: [mcpNode('demo-mcp-server', ['demo_read'])] as any,
+  it('goes on without the apps that cannot be used, and says why', async () => {
+    mockService.loadServerConfigs.mockResolvedValue([
+      { name: 'off', disabled: true }, { name: 'waits', requiredValues: ['API_KEY'], env: { API_KEY: '' } },
+      { name: 'asks' }, { name: 'updates' }, { name: 'broken' }, { name: 'silent' }, { name: 'demo-mcp-server' },
+    ]);
+    mockService.connectServer.mockImplementation(async (name: string) => {
+      if (name === 'asks') return { success: false, requiresAuthentication: true };
+      if (name === 'updates') return { success: false, errorType: 'app-updating' };
+      return { success: !['waits', 'broken'].includes(name) };
     });
+    mockService.listServerTools.mockImplementation(async (name: string) => name === 'silent'
+      ? { tools: [], error: 'fetch failed' } : { tools: [{ name: 'demo_read', inputSchema: { type: 'object' } }] });
+    const names = ['gone', 'off', 'waits', 'asks', 'updates', 'broken', 'silent', 'demo-mcp-server'];
 
-    expect(result.success).toBe(false);
-    if (result.success) throw new Error('expected failure');
-    expect(result.error.code).toBe('server_connection_failed');
-    // We must NOT have proceeded to list tools after a failed connect.
-    expect(mockService.listServerTools).not.toHaveBeenCalled();
+    const result = await ToolHandler.processMCPNodes({ mcpNodes: names.map((name) => mcpNode(name, ['demo_read'])) as any });
+
+    expect(result).toMatchObject({ success: true, value: { availableTools: [{ server: 'demo-mcp-server' }] } });
+    if (!result.success) throw new Error('expected success');
+    expect(result.value.missingApps).toEqual([
+      { name: 'gone', why: 'deleted' }, { name: 'off', why: 'off' }, { name: 'waits', why: 'values', values: ['API_KEY'] },
+      { name: 'asks', why: 'sign_in' }, { name: 'updates', why: 'updating' }, { name: 'broken', why: 'broken' }, { name: 'silent', why: 'broken' },
+    ]);
+    expect(mockService.connectServer.mock.calls.map(([name]) => name)).not.toEqual(expect.arrayContaining(['gone', 'off']));
   });
 
-  it('goes on without an app that was deleted, and says so when the list of apps could not be read', async () => {
+  it('does not wait again in the same run for an app that did not start, and has it when it runs', async () => {
+    mockService.connectServer.mockReturnValue(new Promise(() => undefined) as never);
+    const again = { mcpNodes: [mcpNode('demo-mcp-server', ['demo_read'])] as any, triedApps: [{ name: 'demo-mcp-server', why: 'broken' as const }] };
+    await expect(ToolHandler.processMCPNodes(again)).resolves.toMatchObject({ value: { availableTools: [], missingApps: again.triedApps } });
+
+    mockService.getClient.mockReturnValue({} as never);
     mockService.connectServer.mockResolvedValue({ success: true });
     mockService.listServerTools.mockResolvedValue({ tools: [{ name: 'demo_read', inputSchema: { type: 'object' } }] });
-    const both = { mcpNodes: [mcpNode('deleted-app', ['demo_read']), mcpNode('demo-mcp-server', ['demo_read'])] as any };
-
-    const result = await ToolHandler.processMCPNodes(both);
-    expect(result).toMatchObject({ success: true, value: { availableTools: [{ server: 'demo-mcp-server' }] } });
-    expect(mockService.connectServer.mock.calls.map(([server]) => server)).toEqual(['demo-mcp-server']);
-
-    mockService.connectServer.mockImplementation(async (server: string) => ({ success: server !== 'deleted-app' }));
-    mockService.loadServerConfigs.mockResolvedValue({ success: false, error: 'busy' });
-    await expect(ToolHandler.processMCPNodes(both)).resolves.toMatchObject({ success: false, error: { code: 'server_connection_failed' } });
+    await expect(ToolHandler.processMCPNodes(again)).resolves.toMatchObject({ value: { availableTools: [{ server: 'demo-mcp-server' }], missingApps: [] } });
   });
 
   it('hides merged fixed parameters from the model schema and carries their effective values', async () => {
@@ -178,20 +177,6 @@ describe('ToolHandler.processMCPNodes', () => {
         required: ['query'],
       },
     });
-  });
-
-  it('propagates a tool-listing failure instead of silently returning no tools', async () => {
-    mockService.connectServer.mockResolvedValue({ success: true });
-    // Mirrors a dead streamable-HTTP session that even the reconnect/retry could not recover.
-    mockService.listServerTools.mockResolvedValue({ tools: [], error: 'fetch failed' });
-
-    const result = await ToolHandler.processMCPNodes({
-      mcpNodes: [mcpNode('demo-mcp-server', ['demo_read'])] as any,
-    });
-
-    expect(result.success).toBe(false);
-    if (result.success) throw new Error('expected failure');
-    expect(result.error.code).toBe('list_tools_failed');
   });
 
   it('treats a successful-but-empty tool list as success (no enabled tools available)', async () => {

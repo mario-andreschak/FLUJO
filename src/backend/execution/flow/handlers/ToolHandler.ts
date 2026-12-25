@@ -17,10 +17,12 @@ import { buildMcpSkillTools } from './mcpSkillTools';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import OpenAI from 'openai';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
+import type { MissingApp } from '@/shared/types/mcp/missingApp';
+import { missingRequiredValues } from '@/utils/mcp/values';
 import { offerBrowser } from '@/backend/services/agentPermissions';
 import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
-import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExtensionProtectedServer } from '@/backend/execution/extensions';
+import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExtensionProtectedServer, isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { mayUseTool } from '@/shared/utils/enabledTools';
 
 const log = createLogger('backend/flow/execution/handlers/ToolHandler');
@@ -49,6 +51,23 @@ export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
   oneOf?: SanitizedToolSchema[];
   anyOf?: SanitizedToolSchema[];
   allOf?: SanitizedToolSchema[];
+}
+
+/** Why an app cannot be used, as far as that is known without starting it. */
+function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): MissingApp | undefined {
+  if (!config) return isListKnown ? { name, why: 'deleted' } : undefined;
+  if (config.disabled) return { name, why: 'off' };
+  const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in'].includes(app.why));
+  if (!before || mcpService.getClient(name)) return undefined;
+  void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
+  return before;
+}
+
+function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType }: MCPServiceResponse): MissingApp {
+  const values = config ? missingRequiredValues(config) : [];
+  if (values.length > 0) return { name, why: 'values', values };
+  if (requiresAuthentication) return { name, why: 'sign_in' };
+  return { name, why: errorType === 'app-updating' ? 'updating' : 'broken' };
 }
 
 export class ToolHandler {
@@ -235,7 +254,7 @@ export class ToolHandler {
     if (!mcpNodes || mcpNodes.length === 0) {
       const emptyResult: Result<MCPNodeProcessingResult> = {
         success: true,
-        value: { availableTools: [] }
+        value: { availableTools: [], missingApps: [] }
       };
       
       // Add verbose logging of the empty result
@@ -247,14 +266,11 @@ export class ToolHandler {
     try {
       await assertCurrent();
       const allTools: ToolDefinition[] = [];
-      let serverConfigs: MCPServerConfig[] = [];
+      const missingApps: MissingApp[] = [];
+      let serverConfigs: MCPServerConfig[] | undefined;
       try {
         const loadedConfigs = await mcpService.loadServerConfigs?.();
-        serverConfigs = Array.isArray(loadedConfigs) ? loadedConfigs : [];
-        // The talk already says which app is gone (appsOfRun.ts). The step goes on with the others.
-        if (Array.isArray(loadedConfigs) && !input.executionExtensionContext) {
-          mcpNodes = mcpNodes.filter(({ properties }) => !properties?.boundServer || serverConfigInUse(loadedConfigs, properties.boundServer));
-        }
+        if (Array.isArray(loadedConfigs)) serverConfigs = loadedConfigs;
       } catch (error) {
         // Listing/using tools remains available if config storage has a
         // transient read failure; only server-wide presets are unavailable.
@@ -273,7 +289,14 @@ export class ToolHandler {
             throw new ExecutionExtensionError('execution_mcp_server_forbidden');
           }
           const toolTimeout = properties.toolTimeout;
-          const serverConfig = serverConfigInUse(serverConfigs, boundServer);
+          const serverConfig = serverConfigInUse(serverConfigs ?? [], boundServer);
+
+          const goesOnWithout = !input.executionExtensionContext && !isProtectedExecutionServer(boundServer);
+          const missing = goesOnWithout && missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input.triedApps);
+          if (missing) {
+            missingApps.push(missing);
+            continue;
+          }
 
           const browser = input.executionExtensionContext ? 'unavailable' : await offerBrowser(serverConfig, input.conversationId, input.signal);
           if (browser === 'declined') continue;
@@ -297,10 +320,11 @@ export class ToolHandler {
           await assertCurrent();
 
           if (!connectResult.success) {
-            // A node is explicitly wired to this MCP server, so its tools are not optional.
-            // Failing loudly here is critical: otherwise the ProcessNode would proceed with
-            // only its handoff tool and the model would (truthfully) report it has no tools -
-            // the exact "tools randomly missing" symptom this guards against.
+            if (goesOnWithout) {
+              log.warn(`The step goes on without ${boundServer}: ${connectResult.error}`);
+              missingApps.push(missingAfterStart(boundServer, serverConfig, connectResult));
+              continue;
+            }
             return {
               success: false,
               error: createMCPError(
@@ -316,10 +340,12 @@ export class ToolHandler {
           const toolsResult = await mcpService.listServerTools(boundServer, 'model', input.executionExtensionContext);
           await assertCurrent();
 
-          // Distinguish a genuine failure from a legitimately empty tool list. An error means
-          // we could not retrieve the tools (even after the reconnect/retry inside
-          // listServerTools) - propagate it rather than silently dropping the node's tools.
           if (toolsResult.error) {
+            if (goesOnWithout) {
+              log.warn(`The step goes on without ${boundServer}, which does not answer: ${toolsResult.error}`);
+              missingApps.push({ name: boundServer, why: 'broken' });
+              continue;
+            }
             return {
               success: false,
               error: createMCPError(
@@ -380,6 +406,7 @@ export class ToolHandler {
       // NOT abort the step — tool availability must not be blocked by resources.
       await assertCurrent();
       if (!input.executionExtensionContext) {
+        mcpNodes = mcpNodes.filter(({ properties }) => !missingApps.some(({ name }) => name === properties?.boundServer));
         try {
           const resourceTools = await buildMCPResourceTools(mcpNodes);
           for (const rt of resourceTools) {
@@ -402,7 +429,7 @@ export class ToolHandler {
 
       const result: Result<MCPNodeProcessingResult> = {
         success: true,
-        value: { availableTools: allTools }
+        value: { availableTools: allTools, missingApps }
       };
       
       // Add verbose logging of the successful result

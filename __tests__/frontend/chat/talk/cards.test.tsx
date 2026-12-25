@@ -511,8 +511,10 @@ describe('a plan that is used up', () => {
   });
 });
 
-it('names the apps that are gone, in the words of the person instead of those for the AI', async () => {
-  await openTalk([asks('1'), asks('2', 'These apps were deleted.', { flujoNotice: 'missing_app', missingApps: ['Notes', 'Mail'] })]);
-  expect(screen.getByText('An app was deleted, so this chat goes on without it: Notes and Mail.')).toBeTruthy();
-  expect(screen.queryByText('These apps were deleted.')).toBeNull();
+it('names each app it works without and why, in the words of the person, with a way to the app', async () => {
+  await openTalk([asks('1'), asks('2', 'The app does not start.', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'off' }, { name: 'Mail', why: 'values', values: ['MAIL_KEY'] }] })]);
+  expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
+  expect(screen.getByText('Works without Mail: it needs MAIL_KEY.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Show the app Mail' }).getAttribute('href')).toContain('/mcp?server=Mail');
+  expect(screen.queryByText('The app does not start.')).toBeNull();
 });
