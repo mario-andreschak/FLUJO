@@ -31,7 +31,6 @@ import { getFleetOverview } from '@/backend/services/fleet/overview';
 import { FleetKeysWaitingError, fleetSecretsView, lookAfterFleetKey, openFleetSecret, protectFleetKey, sealFleetSecret } from '@/backend/services/fleet/sealing';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
-import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
 jest.setTimeout(60_000);
 
@@ -137,7 +136,6 @@ describe('a computer without a key store', () => {
   });
 
   it('opens Fleet while the saved activity cannot be read, and brings the saved lines back once it can', async () => {
-    pausesAreOverAtOnce();
     restart();
     const machine = await makeMachine('activity-unreadable');
     const file = path.join(machine.dir, 'fleet', 'events.json');

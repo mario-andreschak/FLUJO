@@ -67,7 +67,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { listCollectionItemIds, saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
-import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
 jest.setTimeout(120_000);
 
@@ -250,7 +249,6 @@ describe('steps that reach the outside world', () => {
 
 describe('waits, stops and restarts', () => {
   it('waits for a used-up plan until the time the provider names and then goes on', async () => {
-    pausesAreOverAtOnce();
     let empty = true;
     reply = question => empty ? { status: 429, say: 'Usage limit reached', headers: { 'retry-after': '1' } } : kinder(question);
     const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
@@ -338,7 +336,6 @@ describe('waits, stops and restarts', () => {
   });
 
   it('never repeats a try of the agent because the judging AI was not there', async () => {
-    pausesAreOverAtOnce();
     let judged = 0;
     reply = question => question.system.startsWith('You are a fixed') && judged++ === 0 ? { status: 503, say: 'Busy', headers: { 'retry-after': '0' } } : kinder(question);
     const run = await finished(input({ rubric: 'Be friendly.', cases: [example('a', 'train')] }));
