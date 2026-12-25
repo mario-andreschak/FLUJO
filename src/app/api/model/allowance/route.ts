@@ -15,6 +15,7 @@ async function response(request: NextRequest, refresh: boolean) {
   if (hasExecutionExtensionContext()) return NextResponse.json({ error: 'allowance_unavailable' }, { status: 403, headers });
   try {
     let modelIds: string[] | undefined;
+    let onlyOutdated = false;
     if (refresh && request.headers.get('content-type')?.includes('application/json')) {
       const body = await readJsonBodyOr(request, null);
       if (!body || !Array.isArray(body.modelIds) || body.modelIds.length > 512
@@ -22,8 +23,9 @@ async function response(request: NextRequest, refresh: boolean) {
         return NextResponse.json({ error: 'invalid_allowance_selection' }, { status: 400, headers });
       }
       modelIds = body.modelIds;
+      onlyOutdated = body.onlyOutdated === true;
     }
-    const snapshot = refresh ? await refreshWorkspaceAllowance(request.signal, modelIds) : await workspaceAllowance();
+    const snapshot = refresh ? await refreshWorkspaceAllowance(request.signal, modelIds, { onlyOutdated }) : await workspaceAllowance();
     return NextResponse.json(snapshot, { headers });
   } catch {
     // Native stderr and account details must never become HTTP error payloads.

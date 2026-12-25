@@ -65,6 +65,15 @@ beforeEach(() => {
 });
 
 describe('specific MCP source resolution', () => {
+  it.each([
+    ['python3 /home/me/tides.py', 'tides'],
+    ['node C:\\tools\\weather\\dist\\index.js', 'weather'],
+    ['docker run -i notes', 'notes'],
+    ['uvx mcp-server-time', 'mcp-server-time'],
+  ])('names what %s starts', async (source, name) => {
+    expect((await resolveDirectMcpInstall({ source })).config?.name).toBe(name);
+  });
+
   it('uses the published PyPI package from a GitHub server.json before frontend package.json', async () => {
     const fallbackFetch = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string) => {

@@ -53,9 +53,9 @@ export default function GlobalEnvSettings() {
       )}
 
       <EnvEditor 
-        serverName="global"
-        title={t('settings.globalEnv.names')}
+        serverName={t('settings.globalEnv.names')}
         initialEnv={globalEnvVars} 
+        canRename
         onSave={handleSave}
       />
     </Box>

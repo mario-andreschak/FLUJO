@@ -182,6 +182,9 @@ function shownSource(source: ConversationSummary['source']): ConversationListIte
   }
 }
 
+/** The rows of chats at rest. There is nothing in them but the summary and the person's marks, and both are replaced when they change. */
+const restingRows = new WeakMap<ConversationSummary, { mark: PersonMarks['marks'][string] | undefined; since: number; row: ConversationListItem }>();
+
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
 export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => ConversationListItem {
   const marks = newestMarks(loaded);
@@ -192,7 +195,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ?? (chat.waitingFor && { waitingFor: chat.waitingFor, waitingSince: chat.waitingSince, waitingText: chat.waitingText });
     return { chat, waiting };
   };
-  return id => {
+  const rowOf = (id: string): ConversationListItem => {
     const { chat, waiting } = now(id);
     const helpers = helpersBelow(chats, [id]).map(now);
     const asking = helpers.flatMap(helper => helper.waiting ? [helper.waiting] : [])
@@ -236,6 +239,19 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
       seenAt: mark?.seenAt ?? marks.since,
     };
+  };
+  const isAtRest = (id: string, { status, parentConversationId }: ConversationSummary) => !parentConversationId && status !== 'running'
+    && !questions.has(id) && !getConversationStates().has(id) && helpersBelow(chats, [id]).length === 0;
+  return id => {
+    const summary = chats.get(id)!;
+    if (!isAtRest(id, summary)) return rowOf(id);
+    const mark = marks.marks[id];
+    let known = restingRows.get(summary);
+    if (!known || known.mark !== mark || known.since !== marks.since) {
+      known = { mark, since: marks.since, row: rowOf(id) };
+      restingRows.set(summary, known);
+    }
+    return known.row;
   };
 }
 

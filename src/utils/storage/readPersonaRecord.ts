@@ -2,10 +2,14 @@ import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { PlainFileReadError, readPlainFile } from '../readPlainFile';
 import { canonicalRealpath } from '../realpath';
+import { SharedFreshChecks } from '../sharedFreshCheck';
 
 type Parent = { filename: string; stats: BigIntStats; canonical: string };
 export type PersonaRecordText = { content: string; mtimeMs: number; sizeBytes: number };
 const MAX_ATTEMPTS = 3;
+/** Records of one folder that are read at once share each look at the folders above them. */
+const admissions = new SharedFreshChecks<Parent[] | null>();
+const looks = new SharedFreshChecks<PromiseSettledResult<BigIntStats | string>[]>();
 
 function contained(root: string, filename: string) {
   const relative = path.relative(root, filename);
@@ -29,7 +33,10 @@ async function statOrNull(filename: string) {
     throw error;
   }
 }
-async function parentsFor(root: string, filename: string): Promise<Parent[] | null> {
+function parentsFor(root: string, filename: string): Promise<Parent[] | null> {
+  return admissions.run(JSON.stringify([root, path.dirname(filename)]), () => admitParents(root, filename));
+}
+async function admitParents(root: string, filename: string): Promise<Parent[] | null> {
   const directories = [root];
   const relative = contained(root, filename);
   const segments = relative.split(path.sep).slice(0, -1);
@@ -55,10 +62,11 @@ async function parentsFor(root: string, filename: string): Promise<Parent[] | nu
 async function verifyParents(parents: Parent[]) {
   // All paths belong to the already-admitted chain. Sample its independent
   // metadata together, then retain root-first refusal and every identity check.
-  const observations = await Promise.allSettled(parents.flatMap(parent => [
-    fs.lstat(parent.filename, { bigint: true }),
-    canonicalRealpath(parent.filename),
-  ]));
+  const observations = await looks.run(JSON.stringify([parents[0].filename, parents[parents.length - 1].filename]),
+    () => Promise.allSettled(parents.flatMap(parent => [
+      fs.lstat(parent.filename, { bigint: true }),
+      canonicalRealpath(parent.filename),
+    ])));
   for (const [index, parent] of parents.entries()) {
     const currentResult = observations[index * 2] as PromiseSettledResult<BigIntStats>;
     const canonicalResult = observations[index * 2 + 1] as PromiseSettledResult<string>;

@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { Box, Typography } from '@mui/material';
 import { GrowingList } from '@/frontend/components/ui';
+import { useFocusRow } from '@/frontend/hooks/useFocusRow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
@@ -45,14 +46,7 @@ export default function ModelList({
     ...items.map(model => ({ model })),
   ]), [sections]);
 
-  useEffect(() => {
-    if (focusId === undefined) return;
-    const row = [...list.current?.querySelectorAll('[data-model-id]') ?? []].find(item => item.getAttribute('data-model-id') === focusId);
-    const target = row?.querySelector('a, input');
-    if (!(target instanceof HTMLElement)) return;
-    target.focus();
-    onFocused();
-  }, [focusId, onFocused, sections]);
+  useFocusRow(list, { attribute: 'data-model-id', focusId, onFocused, shown: sections });
 
   const put = (moved: Model | undefined, target: Model | undefined, side: Side) => {
     if (moved && target && moved.id !== target.id) onMove(moved, placedNextTo(models, moved, target, side));

@@ -134,7 +134,7 @@ describe('POST /api/git action=clone URL validation', () => {
   });
 
   it('still clones a valid https URL (happy path)', async () => {
-    mockGit.clone.mockResolvedValue(undefined);
+    mockGit.clone.mockImplementation((_url: string, folder: string) => fs.mkdir(folder));
     const target = nodePath.join(saveDir, 'fresh-clone');
 
     const res = await POST(
@@ -145,8 +145,9 @@ describe('POST /api/git action=clone URL validation', () => {
     expect(body.success).toBe(true);
     expect(mockGit.clone).toHaveBeenCalledWith(
       'https://github.com/foo/bar.git',
-      target,
+      `${target}.unfinished`,
       expect.objectContaining({ '--depth': 1 })
     );
+    expect(await fs.readdir(saveDir)).toEqual(['fresh-clone']);
   });
 });

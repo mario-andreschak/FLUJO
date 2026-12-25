@@ -45,6 +45,7 @@ import {
   armSchedule,
   catchUpOccurrence,
   validateSchedule,
+  plannedNextRun,
 } from './triggers/schedule';
 import { armFileWatch } from './triggers/fileWatch';
 import { armMcpPoll } from './triggers/mcpPoll';
@@ -352,6 +353,8 @@ export class SchedulerService {
   /** Config captured by each callback; unchanged timers survive reconciliation. */
   private armedConfigurations = new Map<string, string>();
   private scheduleStateChains = new Map<string, Promise<unknown>>();
+  private runningRead: Promise<void> = Promise.resolve();
+  private nextRead?: Promise<PlannedExecutionsFile>;
   /**
    * In-flight runs per execution id, mapped runId → ISO start time. A nested
    * map (rather than a single start time) lets the 'parallel' overlap strategy
@@ -394,6 +397,8 @@ export class SchedulerService {
   /** Pause state as of the last reconcile (for synchronous status reads). */
   private pausedCache = false;
   private started = false;
+  /** False until the triggers were armed for the first time. */
+  private hasArmed = false;
   /** Process-local joins for durable projection reconciliation; disk is source of truth. */
   private personaProjectionCompletions = new Map<string, Promise<RunRecord>>();
   /** Joins duplicate live/startup drains of the same durable file batch. */
@@ -466,7 +471,11 @@ export class SchedulerService {
       .then(async () => {
         await assertBundledFlujoWorkloadEffectCurrent();
         // Only service-owned code enters this resource; no caller task is accepted.
-        return this.serviceResource.runInAsyncScope(() => this.inWorkspace(() => this.doReconcile(committed)));
+        return this.serviceResource.runInAsyncScope(() => this.inWorkspace(async () => {
+          await this.doReconcile(committed);
+          this.hasArmed = true;
+          tellChange('automations');
+        }));
       });
     this.reconcileChain = run;
     return run;
@@ -588,7 +597,7 @@ export class SchedulerService {
   }
 
   private async isCurrentSchedule(execution: PlannedExecution): Promise<boolean> {
-    const file = await this.loadFile();
+    const file = await this.fileAfterNow();
     const current = file.executions.find(candidate => candidate.id === execution.id);
     const recovery = current ? await inspectWorkerRecovery(current, file.paused, this.workerLocalClaims) : undefined;
     return (!isWorkerMode() || recovery?.eligible === true)
@@ -1104,6 +1113,19 @@ export class SchedulerService {
     };
   }
 
+  /**
+   * The file as it is after this call, for callers that only look at it. Hundreds of automations
+   * ask at the same time when FLUJO starts: those who ask while it is being read share the read after it.
+   */
+  private fileAfterNow(): Promise<PlannedExecutionsFile> {
+    return this.nextRead ??= this.runningRead.then(() => {
+      this.nextRead = undefined;
+      const read = this.loadFile();
+      this.runningRead = read.then(() => undefined, () => undefined);
+      return read;
+    });
+  }
+
   private async saveFile(file: PlannedExecutionsFile): Promise<void> {
     await saveItem(StorageKey.PLANNED_EXECUTIONS, file);
   }
@@ -1140,7 +1162,7 @@ export class SchedulerService {
       file.executions.map(async execution => {
         const recovery = await this.refreshWorkerRecoveryStatus(execution, file.paused);
         if (recovery) this.workerRecoveryStatuses.set(execution.id, recovery);
-        return { execution, status: this.getStatus(execution, waiting), lastRun: await loadLastRunRecord(execution.id) };
+        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id) };
       })
     );
   }
@@ -2126,7 +2148,7 @@ export class SchedulerService {
     return waiting;
   }
 
-  getStatus(execution: PlannedExecution, waitingStarts = this.waitingStarts()): PlannedExecutionStatus {
+  getStatus(execution: PlannedExecution, waitingStarts = this.waitingStarts(), paused = this.pausedCache): PlannedExecutionStatus {
     const trigger = this.armed.get(execution.id);
     const personaRuntimeBlocked = Boolean(
       execution.personaRetired
@@ -2145,7 +2167,7 @@ export class SchedulerService {
         || (execution.enabled
           && execution.trigger.type === 'webhook'
           && this.started
-          && !this.pausedCache)
+          && !paused)
       );
     const runningSince = this.earliestRunningSince(execution.id);
     // When NOT armed, tell the UI *why* so it can render a truthful hint
@@ -2156,9 +2178,11 @@ export class SchedulerService {
       ? undefined
       : !execution.enabled
         ? 'disabled'
-        : this.pausedCache
+        : paused
           ? 'paused'
-          : undefined;
+          : !this.hasArmed && !personaRuntimeBlocked && !isWorkerMode()
+            ? 'starting'
+            : undefined;
     // Exclusive-mode live state (issue #171): surface who holds the global lock
     // and whether this (non-exclusive) execution is currently gated by it, so
     // the UI can show an "Exclusive" badge and a "blocked by exclusive" hint.
@@ -2172,7 +2196,7 @@ export class SchedulerService {
       armed,
       ...(workerRecovery ? { workerRecovery: { ...workerRecovery, state: armed ? 'armed' as const : workerRecovery.state } } : {}),
       notArmedReason,
-      nextRun: trigger?.nextRun ? trigger.nextRun() : undefined,
+      nextRun: trigger?.nextRun ? trigger.nextRun() : notArmedReason === 'starting' ? plannedNextRun(execution.trigger) : undefined,
       lastTriggerError: startProblem?.message,
       ...(startProblem?.reason ? { startProblem: startProblem.reason } : {}),
       running: runningSince !== undefined,

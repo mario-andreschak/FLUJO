@@ -1,22 +1,18 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { ensureBackendInitialized } from '@/backend/init';
+import { startBackendInBackground } from '@/backend/init';
 import { flowService } from '@/backend/services/flow';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
-import { scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
+import { plannedNextRun } from '@/backend/services/scheduler/triggers/schedule';
 import { loadAutomationMapPackages } from '@/backend/services/waves/automationMapPackageProvenance';
 import {
   resolveAutomationMap,
   type AutomationMapExecutionEntry,
 } from '@/backend/services/waves/automationMapResolver';
-import {
-  isPersonaControlledPlannedExecution,
-  type TriggerConfig,
-} from '@/shared/types/plannedExecution';
+import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
-import { intervalMsToCron } from '@/utils/shared/cron';
 
 const log = createLogger('app/api/automation-map/route');
 
@@ -35,20 +31,12 @@ async function GET_handler(request: Request) {
 
   try {
     const scheduler = getSchedulerService();
-    const preflightEntries = await scheduler.list();
-    const containsPersonaWork = preflightEntries.some((entry) => (
-      isPersonaControlledPlannedExecution(entry.execution)
-    ));
+    const entries = await scheduler.list();
     const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) === null;
-
-    let listEntries = preflightEntries;
-    if (personaControlAllowed || !containsPersonaWork) {
-      await ensureBackendInitialized().catch(() => { /* surfaced during startup */ });
-      listEntries = await scheduler.list();
-    }
-    if (!personaControlAllowed) {
-      listEntries = listEntries.filter((entry) => !isPersonaControlledPlannedExecution(entry.execution));
-    }
+    const listEntries = personaControlAllowed
+      ? entries
+      : entries.filter((entry) => !isPersonaControlledPlannedExecution(entry.execution));
+    if (listEntries.length === entries.length) startBackendInBackground();
 
     const [paused, flows, packages] = await Promise.all([
       scheduler.isPaused(),
@@ -57,7 +45,7 @@ async function GET_handler(request: Request) {
     ]);
 
     const executions: AutomationMapExecutionEntry[] = listEntries.map((entry) => {
-      const nextRun = entry.status?.nextRun ?? computeNextRun(entry.execution.trigger);
+      const nextRun = entry.status?.nextRun ?? plannedNextRun(entry.execution.trigger);
       return {
         execution: entry.execution,
         status: { ...entry.status, nextRun },
@@ -70,21 +58,6 @@ async function GET_handler(request: Request) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);
   }
-}
-
-function computeNextRun(trigger: TriggerConfig): string | null {
-  try {
-    if (trigger.type === 'schedule' || trigger.type === 'url-watch') {
-      return scheduleNextRuns(trigger.cron, trigger.timezone, 1)[0] ?? null;
-    }
-    if (trigger.type === 'mcp-poll') {
-      const cron = trigger.cron ?? intervalMsToCron(trigger.intervalMs);
-      return scheduleNextRuns(cron, trigger.timezone, 1)[0] ?? null;
-    }
-  } catch {
-    /* Invalid cron: keep the schedule summary truthful with a null nextRun. */
-  }
-  return null;
 }
 
 function json(body: unknown, status = 200): Response {

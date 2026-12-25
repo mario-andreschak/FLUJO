@@ -1,5 +1,5 @@
 import type { SharedState } from '@/backend/execution/flow/types';
-import { listConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
+import { knownConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
 import { isTurnStart } from '@/backend/execution/flow/context/turns';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { getBehaviorBinding } from '@/backend/services/enduringAgents/store';
@@ -95,7 +95,7 @@ export async function listHarnessExamples(owner: HarnessOwner, cursor?: string):
   const slotKey = owner.kind === 'persona' ? (await getBehaviorBinding(owner.behaviorId))?.slotKey : undefined;
   const place = (chat: { id: string; updatedAt?: number }) => `${String(chat.updatedAt ?? 0).padStart(15, '0')}-${chat.id}`;
   const [, before, reached] = /^(\d+)~(.*)$/.exec(cursor ?? '') ?? [];
-  const chats = (await listConversationSummaries())
+  const chats = (await knownConversationSummaries())
     .filter(chat => owner.kind === 'flow' ? chat.flowId === owner.flowId && !chat.personaId
       : chat.personaId === owner.personaId && (chat.personaBehaviorSlotKey ?? 'primary') === slotKey)
     .map(chat => ({ chat, at: place(chat) }))

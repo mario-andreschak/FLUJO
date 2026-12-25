@@ -165,13 +165,8 @@ const ServerLogo: React.FC<ServerLogoProps> = ({ name, config, size = 48 }) => {
         color: logo ? 'primary.main' : '#fff',
         bgcolor: logo
           ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.1)
-          : undefined,
-        background: logo
-          ? undefined
-          : `linear-gradient(145deg, hsl(${hue} 66% 59%), hsl(${(hue + 34) % 360} 65% 43%))`,
-        border: `1px solid ${alpha(theme.palette.primary.main, 0.16)}`,
-        boxShadow: `0 10px 28px ${alpha(theme.palette.primary.main, 0.16)}`,
-        fontWeight: 760,
+          : `hsl(${hue} 40% 38%)`,
+        fontWeight: 600,
         letterSpacing: '-0.04em',
         '& img': { objectFit: 'cover' },
       }}

@@ -156,10 +156,13 @@ client and transport registries.
 
 | Module | Owns | Contract |
 | --- | --- | --- |
-| `serviceRegistries.ts` | The process-global client, transport, generation and schema-hash maps; `scopedRegistry`; `liveClient`, the live client of a server | Imported first by the service; the default workspace keeps the original maps. `liveClient` removes a closed client and reports it as missing. |
+| `serviceRegistries.ts` | The process-global client, transport, generation and schema-hash maps; whether the servers are being started; `scopedRegistry`; `liveClient`, the live client of a server | Imported first by the service; the default workspace keeps the original maps. `liveClient` removes a closed client and reports it as missing. |
 | `connectionScheduling.ts` | Startup sweep and backoff retries after an unexpected close | A retry pings a live client before tearing anything down; needs-user-action failures stop retrying. A disabled or deleted server is checked again when the retry fires. Any successful connection resets the backoff. After five failed retries it stops; the next use of the server connects it again through a lease (`mcpLeasePool.ts`), and the startup sweep does at the next start. |
 | `connectionTest.ts` | The "Test Run" probe on a throwaway client | Never registers the client; one classic-handshake retry. |
-| `serverStatus.ts` | The status the MCP page shows | A live client is authoritative over stale OAuth hints. |
+| `serverStatus.ts` | The status the MCP page shows for one server | A live client is authoritative over stale OAuth hints. |
+| `appStatuses.ts` | The status of all servers in one answer (`GET /api/mcp/status`) | Reads the settings once and waits for no server. |
+| `appUsage.ts` | Which agents and automations use each app (`GET /api/mcp/usage`) | Leaves out the names a person may not see, and still counts them. |
+| `toolCounts.ts` | How many tools each server has | Counted in the background once per connection; the pages are told when a number is known. |
 | `serverConfigSave.ts` | What a config save writes: encrypted secrets, the managed root folder | Masked values keep the stored secret; bindings stay references. |
 | `serverConfigUpdate.ts` | Saving, renaming and deleting a config; aligning the live connection | A rename migrates flow references and tears down everything under the old name before connecting the new one. Only the service imports it: a Connected App someone picked is deleted through `deleteMcpServerAndMoveUses` (`__tests__/architecture/flowDeleteSingleEntry.test.ts`). |
 | `resourceLists.ts` | Reuse of a server's resource and template lists | The reuse key contains the asking chat's folders, so one project's list is never handed to another. |
