@@ -40,6 +40,15 @@ jest.mock('@/backend/services/fleet/providers/image', () => ({
   officialImage: () => mockOfficialImage(),
   flujoVersion: async () => '3.50.4',
 }));
+/** How far the clock is ahead: a pause of Fleet moves it on, and takes no time of the test. */
+let mockAheadMs = 0;
+jest.mock('@/backend/services/fleet/providers/request', () => ({
+  ...jest.requireActual('@/backend/services/fleet/providers/request'),
+  waitFor: async (ms: number, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
+    mockAheadMs += ms;
+  },
+}));
 jest.mock('@/backend/services/fleet/accounts', () => ({
   openAccount: (accountId: string) => mockOpenAccount(accountId),
   readAccountSoon: (accountId: string) => mockReadAccountSoon(accountId),
@@ -80,6 +89,8 @@ let cloudDir: string;
 const saved = { ...process.env };
 
 beforeAll(async () => {
+  const now = Date.now.bind(Date);
+  jest.spyOn(Date, 'now').mockImplementation(() => now() + mockAheadMs);
   cloudDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-machines-cloud-'));
   process.env.FLUJO_DATA_DIR = cloudDir;
   process.env.FLUJO_FLEET_SEAL_SECRET = 'test-seal-secret-with-more-than-32-characters';
@@ -201,7 +212,7 @@ test('a link that comes before the new machine opened its join code is tried aga
   expect((await listCreations())[0].problem).toBeUndefined();
   expect(mockLinkWithInvite).toHaveBeenCalledTimes(2);
   expect(mockAdapter.cleanup).not.toHaveBeenCalled();
-}, 30_000);
+});
 
 test('a link that finds nobody at the new machine\'s address for a moment is tried again', async () => {
   mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
@@ -212,7 +223,7 @@ test('a link that finds nobody at the new machine\'s address for a moment is tri
   await settled(creationId);
   expect((await listCreations())[0]).toMatchObject({ state: 'done', machineId: cloudId });
   expect(mockLinkWithInvite).toHaveBeenCalledTimes(2);
-}, 30_000);
+});
 
 test('a link refused for good says what the new machine last wrote', async () => {
   mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
@@ -362,7 +373,7 @@ test('a new machine that stops answering right after its link gets the items tha
   expect(mockCopyToMachine).toHaveBeenCalledTimes(3);
   expect(mockCopyToMachine).toHaveBeenLastCalledWith(cloudId, { items: [{ kind: 'model', id: 'gpt' }], withSecrets: false });
   expect(problem).toMatchObject({ code: 'COPY_PARTIAL', message: '1 of 2 items were not copied.', detail: 'mcp-server github: Install npx there.' });
-}, 30_000);
+});
 
 test('a new machine that stays unreachable is reported once the copy wait is over', async () => {
   mockCopyToMachine.mockRejectedValue(FleetError.of('PEER_UNREACHABLE', 'Night shift cannot be reached right now.'));
@@ -389,7 +400,7 @@ test('a machine whose card is not signed by its own key is not taken for the new
   } finally {
     await new Promise<void>((resolve) => { fake.close(() => resolve()); });
   }
-}, 30_000);
+});
 
 test('requests are checked before anything is made', async () => {
   await expect(createCloudMachine({ ...request, name: '' })).rejects.toMatchObject({ problem: { code: 'INVALID_REQUEST' } });
@@ -585,7 +596,7 @@ describe('a machine Fleet made', () => {
     await expect(ensureAwake('m_aaaaaaaaaaaaaaaaaaaaaaaaaa')).rejects.toMatchObject({
       problem: { code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('answers as another machine') },
     });
-  }, 30_000);
+  });
 
   test('the pages hear when a machine begins to fall asleep and when it sleeps', async () => {
     await linked('m-heard', refFor('k'));
