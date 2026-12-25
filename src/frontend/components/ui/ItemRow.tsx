@@ -7,6 +7,8 @@ import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 /** Wide enough for the state to stand at the end of the row. Below the name it starts where the name does. */
 const STATE_AT_THE_END = '@container (min-width: 360px)';
 
+const TOO_NARROW_FOR_A_REPAIR = '@container (max-width: 420px)';
+
 interface ItemRowContent {
   primary: React.ReactNode;
   secondary?: React.ReactNode;
@@ -17,6 +19,8 @@ interface ItemRowContent {
   state?: React.ReactNode;
   /** Stands beside the clickable part, so it may hold buttons, a menu or a switch of its own. */
   trailing?: React.ReactNode;
+  /** What is wrong, with the button that repairs it. It goes below the name when there is no room beside it. */
+  repair?: React.ReactNode;
   selected?: boolean;
   /** Set while several can be chosen: the row itself is the checkbox. */
   checked?: boolean;
@@ -28,7 +32,7 @@ interface ItemRowContent {
  */
 export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
 
-export default function ItemRow({ primary, secondary, leading, state, trailing, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
+export default function ItemRow({ primary, secondary, leading, state, trailing, repair, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
   const opens = Boolean(href || onSelect);
   const gap = roomy ? 1.5 : 1;
   const text = (
@@ -45,10 +49,11 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
       </Box>
     </>
   );
-  return (
+  const row = (
     <Stack
       direction="row"
       sx={{
+        ...(repair ? { [TOO_NARROW_FOR_A_REPAIR]: { flexWrap: 'wrap' } } : {}),
         alignItems: 'center',
         minWidth: 0,
         borderRadius: 1,
@@ -72,6 +77,8 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
         <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, gap, minHeight: 32, py: roomy ? 1.5 : 0.5, px: gap }}>{text}</Box>
       )}
       {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: gap }}>{trailing}</Box> : null}
+      {repair ? <Stack sx={{ flexShrink: 0, pr: gap, alignItems: 'flex-end', textAlign: 'right', [TOO_NARROW_FOR_A_REPAIR]: { width: '100%', pl: 7.5, pb: 1.5, mt: -1, alignItems: 'flex-start', textAlign: 'left' } }}>{repair}</Stack> : null}
     </Stack>
   );
+  return repair ? <Box sx={{ containerType: 'inline-size' }}>{row}</Box> : row;
 }

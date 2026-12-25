@@ -7,7 +7,6 @@ import {
   Typography,
   Button,
   IconButton,
-  TextField,
   MenuItem,
   Alert,
   CircularProgress,
@@ -28,7 +27,7 @@ import {
 import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
 import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
 import { bugReportService } from '@/frontend/services/bugReport';
-import { ButtonRow, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, Field, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
@@ -152,13 +151,12 @@ export default function BugReportButton() {
 
           {notice && <Alert severity={notice.severity}>{t(notice.message)}</Alert>}
 
-          <TextField
+          <Field
             autoFocus
             label={t('common.title')}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={handleFieldKeyDown}
-            fullWidth
             placeholder={t('bugReport.titlePlaceholder')}
             inputRef={titleInputRef}
             slotProps={{ input: {
@@ -180,12 +178,11 @@ export default function BugReportButton() {
             } }}
           />
 
-          <TextField
+          <Field
             label={t('common.description')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             onKeyDown={handleFieldKeyDown}
-            fullWidth
             multiline
             minRows={6}
             placeholder={t('bugReport.descriptionPlaceholder')}
@@ -223,13 +220,12 @@ export default function BugReportButton() {
                 {t('bugReport.noModels')}
               </Typography>
             ) : (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: "center" }}>
-                <TextField
+              <Stack spacing={1} sx={{ alignItems: 'stretch' }}>
+                <Field
                   select
                   label={t('common.model')}
                   value={selectedModelId}
                   onChange={(e) => setSelectedModelId(e.target.value)}
-                  sx={{ minWidth: 220 }}
                   size="small"
                 >
                   {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
@@ -237,6 +233,7 @@ export default function BugReportButton() {
                 <Button
                   variant="outlined"
                   startIcon={enhancing ? <CircularProgress size={16} /> : <AutoFixHighIcon />}
+                  sx={{ alignSelf: 'flex-start' }}
                   onClick={handleEnhance}
                   disabled={enhancing || !selectedModelId || !description.trim() || !context}
                 >
