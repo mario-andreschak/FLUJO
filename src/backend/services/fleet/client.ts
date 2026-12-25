@@ -494,8 +494,12 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   const attempt: Attempt = { link, rpc, call: { method: base.method, path: base.path }, timeoutMs, signal, idempotent, notes, relays: relayCall };
   const tried = new Set<string>();
   const direct = async (stage: RouteStage): Promise<Delivered | null> => {
+    const ahead = setTimeout(() => lookForRelays(attempt).catch(error => log.warn('Could not look for machines that pass calls on', error)), RELAYS_LOOKED_FOR_AFTER_MS);
     const delivered = await sendDirect(link, attempt.call, {
-      post: async (address, target) => postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent),
+      post: async (address, target) => {
+        clearTimeout(ahead);
+        return postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent);
+      },
       notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
       fetcher: transport(),
       notes,
@@ -503,7 +507,7 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
       stage,
       began: relayCall.began,
       isAgain: relayCall.isAgain,
-    });
+    }).finally(() => clearTimeout(ahead));
     return delivered ? { response: delivered.response, route: 'direct', address: delivered.address } : null;
   };
   const first = await direct('first');
@@ -517,11 +521,7 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
       ?? await throughAddressRelays(attempt, relayed, 'last', relays);
   };
   const lastRoute = shared().reach.get(link.machineId)?.route ?? link.lastRoute;
-  const directAtLast = async (): Promise<Delivered | null> => {
-    const ahead = setTimeout(() => lookForRelays(attempt).catch(error => log.warn('Could not look for machines that pass calls on', error)), RELAYS_LOOKED_FOR_AFTER_MS);
-    return direct('last').finally(() => clearTimeout(ahead));
-  };
-  const steps = lastRoute === 'relay' ? [throughRelays, directAtLast] : [directAtLast, throughRelays];
+  const steps = lastRoute === 'relay' ? [throughRelays, () => direct('last')] : [() => direct('last'), throughRelays];
   for (const step of steps) {
     const delivered = await step();
     if (delivered) return delivered;

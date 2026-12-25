@@ -1397,7 +1397,8 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   out an address where nobody was found since the read began.
 - Relays are looked for side by side, already while the machine itself has not
   answered its check for one second. So a call that finds nobody ends after
-  one or two checks of 8 s, however many machines are linked.
+  about 9 s, however many machines are linked. A machine last reached through a
+  relay is asked itself only after the relays, so there it can be twice as long.
 - Relays are tried in this order: up to three machines that keep an open line
   here, then up to three machines with an address (in both, the one that passed
   the call on last time first),

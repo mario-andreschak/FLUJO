@@ -65,8 +65,10 @@ const shared = (): RouteState => installState<RouteState>('routes', () => ({
 /** When a signed call last went through on each address. */
 const answered = (): Map<string, number> => installState<Map<string, number>>('route-answers', () => new Map());
 const keyOf = (machineId: string, address: string) => `${machineId} ${address}`;
-/** Set while this machine asks its other links where a machine went, so those calls never ask again in turn. */
-/** When the call began that asks other machines where one is now, in the time of `performance.now()`. */
+/**
+ * Set while this machine asks its other links where a machine went, so those calls never ask again in turn: when the
+ * call began that asks, in the time of `performance.now()`.
+ */
 const rereading = new AsyncLocalStorage<number>();
 export const lookBegan = () => rereading.getStore() ?? performance.now();
 
