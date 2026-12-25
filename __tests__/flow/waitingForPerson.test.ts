@@ -1174,7 +1174,7 @@ describe('an app that was deleted after its chat began, once FLUJO was restarted
     await beginAndDelete('gone-for-good', async () => undefined);
     const chat = await finished('gone-for-good');
     expect(chat.messages.filter(({ missingApps }) => missingApps)).toEqual([expect.objectContaining({ flujoNotice: 'missing_app', missingApps: ['srv'] })]);
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps were deleted, so their tools are not there any more: \\"srv\\"');
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps are not here, so you do not have their tools: \\"srv\\"');
   });
 });
 

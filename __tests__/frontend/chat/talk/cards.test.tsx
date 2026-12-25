@@ -722,6 +722,6 @@ describe('a plan that is used up', () => {
 
 it('names the apps that are gone, in the words of the person instead of those for the AI', async () => {
   await openTalk([asks('1'), asks('2', 'These apps were deleted.', { flujoNotice: 'missing_app', missingApps: ['Notes', 'Mail'] })]);
-  expect(screen.getByText('An app was deleted, so this chat goes on without it: Notes and Mail.')).toBeTruthy();
+  expect(screen.getByText('An app is missing here, so this chat goes on without it: Notes and Mail.')).toBeTruthy();
   expect(screen.queryByText('These apps were deleted.')).toBeNull();
 });
