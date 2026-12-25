@@ -44,6 +44,8 @@ export enum StorageKey {
   SUBFLOW_TASK_SETTINGS = 'subflow_task_settings',
   /** How many runs, live views and helpers FLUJO handles at once (#1706); empty = grows with the machine. */
   AGENT_CAPACITY_SETTINGS = 'agent_capacity_settings',
+  /** When this computer is kept from falling asleep; it belongs to the computer, so it is never copied to another one. */
+  KEEP_AWAKE = 'keep_awake',
   // Bounds for the remote MCP Tasks lifecycle (issue #404): poll interval
   // clamps, requested TTL, retention and poll-concurrency limits. No secrets.
   MCP_REMOTE_TASK_SETTINGS = 'mcp_remote_task_settings',
@@ -138,6 +140,7 @@ export const StorageKeys = {
   MEMORY_SETTINGS: StorageKey.MEMORY_SETTINGS,
   SUBFLOW_TASK_SETTINGS: StorageKey.SUBFLOW_TASK_SETTINGS,
   AGENT_CAPACITY_SETTINGS: StorageKey.AGENT_CAPACITY_SETTINGS,
+  KEEP_AWAKE: StorageKey.KEEP_AWAKE,
   MCP_REMOTE_TASK_SETTINGS: StorageKey.MCP_REMOTE_TASK_SETTINGS,
   KV_STORE_SETTINGS: StorageKey.KV_STORE_SETTINGS,
   PENDING_APPROVALS: StorageKey.PENDING_APPROVALS,

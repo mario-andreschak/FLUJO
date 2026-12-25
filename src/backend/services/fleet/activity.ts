@@ -6,6 +6,9 @@ import { installState } from './store';
  * when a linked machine last used this one (`lastIncomingFleetCallAt`). Status reads (`background`) do not count.
  */
 
+/** A machine nobody used for this long may sleep, unless its owner chose another time. */
+export const DEFAULT_IDLE_MINUTES = 30;
+
 type ActivityListener = (machineId: string) => void;
 
 interface ActivityGlobals {

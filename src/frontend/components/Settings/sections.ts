@@ -9,6 +9,7 @@ import CreateBackupSettings from './CreateBackupSettings';
 import EncryptionSettings from './EncryptionSettings';
 import FileStatesSettings from './FileStatesSettings';
 import GlobalEnvSettings from './GlobalEnvSettings';
+import KeepAwakeSettings from './KeepAwakeSettings';
 import LimitSettings from './LimitSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import NotificationSettings from './NotificationSettings';
@@ -155,6 +156,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.users',
     words: ['settings.users.people.title', 'settings.users.teams.title', 'settings.users.tokens.title', 'settings.users.password', 'settings.words.users'],
     Component: UserAccountsSettings,
+  },
+  {
+    id: 'keepAwake',
+    group: 'running',
+    title: 'settings.section.keepAwake',
+    words: ['settings.keepAwake.label', 'settings.words.keepAwake'],
+    Component: KeepAwakeSettings,
   },
   {
     id: 'agentCapacity',

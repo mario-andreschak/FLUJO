@@ -34,7 +34,7 @@ import {
   type RemoteTurnRequest,
 } from '@/backend/services/ultrateam/remoteMembers';
 import { answerMemberBoard } from '@/backend/services/ultrateam/memberBoard';
-import { ensureUltrateamRunning, runningTurnMachine, stopUltrateam } from '@/backend/services/ultrateam/teamRunner';
+import { ensureUltrateamRunning, isTeamWorkingElsewhere, runningTurnMachine, stopUltrateam } from '@/backend/services/ultrateam/teamRunner';
 
 async function until(done: () => boolean): Promise<void> {
   for (let step = 0; step < 2000 && !done(); step += 1) await new Promise((resolve) => setImmediate(resolve));
@@ -270,8 +270,10 @@ describe('members on other machines (#1889)', () => {
       const ask = (peerId: string, id: number) => answerMemberBoard({ peerId, scopes: ['chat'] }, TEAM, 'ana', { id, method: 'tools/list' });
       expect((await ask('laptop-2', 1)).status).toBe(200);
       expect((await ask('tablet', 2)).status).toBe(200);
+      expect(isTeamWorkingElsewhere()).toBe(true);
       finish();
       await until(() => runningTurnMachine(TEAM, 'ana') === undefined);
+      expect(isTeamWorkingElsewhere()).toBe(false);
       expect(await ask('laptop-2', 3)).toMatchObject({ status: 403, body: { problem: { code: 'SCOPE_DENIED' } } });
       await stopUltrateam(TEAM);
     });

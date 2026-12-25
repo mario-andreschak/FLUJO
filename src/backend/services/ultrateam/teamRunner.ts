@@ -898,6 +898,11 @@ export async function withUltrateamBoard<T>(teamId: string, read: (team: Factory
   try { return await read(team); } finally { team.close(); }
 }
 
+/** Whether a member of any team of this FLUJO works on another machine right now. */
+export function isTeamWorkingElsewhere(): boolean {
+  return [...liveTeams().values()].some(({ busy }) => [...busy.values()].some(({ machineId }) => machineId !== undefined));
+}
+
 export function isUltrateamLive(teamId: string): boolean {
   return liveTeams().has(liveKey(teamId));
 }

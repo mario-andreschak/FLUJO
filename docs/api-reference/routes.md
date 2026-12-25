@@ -126,6 +126,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |
 | `/api/init` | GET | [source](../../src/app/api/init/route.ts) |
+| `/api/keep-awake` | GET, PUT | [source](../../src/app/api/keep-awake/route.ts) |
 | `/api/local-models/capability` | GET | [source](../../src/app/api/local-models/capability/route.ts) |
 | `/api/local-models/pull` | POST | [source](../../src/app/api/local-models/pull/route.ts) |
 | `/api/local-models/suggest` | GET | [source](../../src/app/api/local-models/suggest/route.ts) |
