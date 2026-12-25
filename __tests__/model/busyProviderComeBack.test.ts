@@ -42,6 +42,12 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
 
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
+import { A2AModelError } from '@/backend/services/model/adapters/a2aAdapter';
+import { antigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
+import { codexTurnFailure } from '@/backend/services/model/adapters/codexProtocol';
+import { FallbackRoutingError } from '@/backend/services/model/adapters/fallbackAdapter';
+import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
+import type { ModelRouteReceipt } from '@/shared/types/model/fallbackPolicy';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 
@@ -158,6 +164,63 @@ it('shows the real error at once when no wait can make the connection work', asy
   const expired = Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' });
   createCompletionMock.mockRejectedValue(new OpenAI.APIConnectionError({ message: 'Connection error.', cause: new TypeError('fetch failed', { cause: expired }) }));
   expect((await callModel('expired-certificate')).success).toBe(false);
+  expect(waits).toEqual([]);
+});
+
+const codexFailure = (kind: string) => {
+  const { message, ...facts } = codexTurnFailure({ codexErrorInfo: kind });
+  return Object.assign(new Error(message), facts);
+};
+const fleetFailure = (status: number, code: string) => new FleetModelError('It did not answer.', { code: 'run-failed', machineName: 'office' }, status, code);
+const listFailure = (outcome: ModelRouteReceipt['attempts'][number]['outcome']) =>
+  new FallbackRoutingError({ policyId: 'model-1', attempts: [{ modelId: 'a', outcome: 'incompatible' }, { modelId: 'b', outcome }] });
+const openAi = { provider: 'openai' };
+const codex = { provider: 'openai', adapter: 'codex-cli' };
+const antigravity = { provider: 'gemini', adapter: 'antigravity-cli' };
+const fleet = { provider: 'fleet', adapter: 'fleet' };
+const list = { provider: 'openai', fallbackPolicy: { modelIds: ['a', 'b'] } };
+
+it.each([
+  ['a plain error 500', openAi, failure(500, { message: 'Internal error' })],
+  ['an error 502 inside an answer that was delivered', openAi, { completion: { error: { code: 502, message: 'Provider returned error' } } }],
+  ['Codex that is overloaded', codex, codexFailure('serverOverloaded')],
+  ['Codex with a problem on its side', codex, codexFailure('internalServerError')],
+  ['Codex without a connection', codex, codexFailure('responseStreamDisconnected')],
+  ['Antigravity without a network', antigravity, antigravityProblem('network')],
+  ['Antigravity that Google keeps waiting', antigravity, antigravityProblem('rate_limited')],
+  ['a linked machine that is off', fleet, fleetFailure(502, 'PEER_UNREACHABLE')],
+  ['a linked machine whose clock is wrong for a moment', fleet, fleetFailure(401, 'CLOCK_SKEW')],
+  ['a linked machine whose AI is busy', fleet, fleetFailure(503, 'model_failed')],
+  ['a list of AIs that are all busy', list, listFailure('failed')],
+  ['a list of AIs that are all resting', list, listFailure('cooldown')],
+  ['a list that does not go on to its next AI when one is busy', list, failure(429, { message: 'Too many requests' })],
+])('waits for %s and tries again', async (_what, model, problem) => {
+  getModelMock.mockResolvedValue({ id: 'model-1', name: 'test-model', ...model });
+  const answers = [problem, problem, answer];
+  createCompletionMock.mockImplementation(async () => {
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  expect((await callModel('passing')).success).toBe(true);
+  expect(createCompletionMock).toHaveBeenCalledTimes(3);
+  expect(retryEvents()).toHaveLength(2);
+});
+
+it.each([
+  ['Codex that is not signed in', codex, codexFailure('unauthorized')],
+  ['a Codex plan that is used up', codex, codexFailure('usageLimitExceeded')],
+  ['a missing Antigravity program', antigravity, antigravityProblem('agy_missing')],
+  ['an account Google refuses', antigravity, antigravityProblem('google_refused')],
+  ['a machine that is no longer linked', fleet, fleetFailure(403, 'NOT_LINKED')],
+  ['a machine whose keys are locked', fleet, fleetFailure(503, 'KEY_STORE_LOCKED')],
+  ['a list of AIs of which none may answer', list, listFailure('needs_api_key')],
+  ['an outside agent, which may have begun', { provider: 'a2a', adapter: 'a2a', a2a: { peerId: 'p' } }, new A2AModelError('It did not answer.', 503, 'a2a_agent_unreachable')],
+])('says at once what is wrong with %s', async (_what, model, problem) => {
+  getModelMock.mockResolvedValue({ id: 'model-1', name: 'test-model', ...model });
+  createCompletionMock.mockRejectedValue(problem);
+  expect((await callModel('for-good')).success).toBe(false);
+  expect(createCompletionMock).toHaveBeenCalledTimes(1);
   expect(waits).toEqual([]);
 });
 

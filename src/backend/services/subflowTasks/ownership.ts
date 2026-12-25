@@ -4,7 +4,7 @@ import path from 'node:path';
 import { getDataDir } from '@/utils/paths';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
-import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive } from '../enduringAgents/runtimeLock';
+import { isRuntimeProcessIdentityAlive } from '../enduringAgents/runtimeLock';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const runtime = globalThis as typeof globalThis & {
@@ -82,12 +82,9 @@ export function getDetachedInstallationId(): Promise<string> {
 }
 
 export async function getDetachedTaskLaunchOwner(): Promise<NonNullable<SubflowTaskRecord['launchOwner']>> {
-  const [{ recoveryOwnerId }, installationId, processIdentity] = await Promise.all([
-    import('@/backend/execution/flow/recoveryCheckpoint'),
-    getDetachedInstallationId(),
-    getRuntimeProcessIdentity(),
-  ]);
-  return { installationId, workspace: getCurrentWorkspace(), recoveryOwnerId: recoveryOwnerId(), ...processIdentity };
+  const { learnRunOwner, recoveryOwnerId } = await import('@/backend/execution/flow/runOwner');
+  const [installationId, owner] = await Promise.all([getDetachedInstallationId(), learnRunOwner()]);
+  return { installationId, workspace: getCurrentWorkspace(), recoveryOwnerId: recoveryOwnerId(), ...owner };
 }
 
 export async function isPriorLocalTaskOwner(owner: SubflowTaskRecord['launchOwner']): Promise<boolean> {
@@ -95,7 +92,7 @@ export async function isPriorLocalTaskOwner(owner: SubflowTaskRecord['launchOwne
     || !UUID.test(owner.installationId) || !UUID.test(owner.recoveryOwnerId)
     || !UUID.test(owner.processInstanceId) || !Number.isSafeInteger(owner.pid) || owner.pid <= 0
     || (owner.processBirthMarkerV2 !== undefined && typeof owner.processBirthMarkerV2 !== 'string')) return false;
-  const { recoveryOwnerId } = await import('@/backend/execution/flow/recoveryCheckpoint');
+  const { recoveryOwnerId } = await import('@/backend/execution/flow/runOwner');
   if (owner.recoveryOwnerId === recoveryOwnerId() || owner.installationId !== await getDetachedInstallationId()) return false;
   return !await isRuntimeProcessIdentityAlive(owner);
 }

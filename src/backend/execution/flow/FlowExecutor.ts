@@ -11,7 +11,7 @@ import {
   recordStatisticsEvent,
 } from '@/backend/services/statistics';
 import { emitErrorOnce } from './normalizeError';
-import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
+import { goesOnAfterError } from './whenToAskAgain';
 import { endsWithoutError } from './cancellation';
 import { traceSpan } from './turnTrace';
 import { getConversationStates } from './conversationStateRegistry';
@@ -71,6 +71,12 @@ function slimResultSnapshot<T>(result: T | undefined): T | undefined {
  * (PocketflowEngine today) so the framework can be swapped without touching
  * the API routes or UI that depend on this class.
  */
+export interface ExecutedStep {
+  sharedState: SharedState;
+  action: string;
+  stepName?: string;
+}
+
 export class FlowExecutor {
   // Store conversation states globally - accessible for step-by-step execution.
   //
@@ -138,11 +144,11 @@ export class FlowExecutor {
    * @param emit Optional callback for fine-grained execution events. When
    *   omitted (e.g. legacy callers), execution behaves exactly as before.
    */
-  static async executeStep(sharedState: SharedState, emit?: EmitFn): Promise<{ sharedState: SharedState, action: string }> {
+  static async executeStep(sharedState: SharedState, emit?: EmitFn): Promise<ExecutedStep> {
     return traceSpan('flow.step', () => this.executeStepUntraced(sharedState, emit));
   }
 
-  private static async executeStepUntraced(sharedState: SharedState, emit?: EmitFn): Promise<{ sharedState: SharedState, action: string }> {
+  private static async executeStepUntraced(sharedState: SharedState, emit?: EmitFn): Promise<ExecutedStep> {
     const { conversationId, flowId, currentNodeId } = sharedState;
 
     // Ensure conversationId is valid before proceeding
@@ -211,7 +217,7 @@ export class FlowExecutor {
       // `post()` already set sharedState.lastResponse before returning here.
       // Skip when the run was intentionally cancelled — a user/workflow stop
       // must not record or emit a provider error.
-      if (action === ERROR_ACTION && !endsWithoutError(sharedState) && !landsAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+      if (action === ERROR_ACTION && !endsWithoutError(sharedState) && !goesOnAfterError(sharedState)) {
         const priorResponse = sharedState.lastResponse as { error?: string; errorDetails?: Record<string, unknown> } | string | undefined;
         const priorMessage = typeof priorResponse === 'string' ? priorResponse : priorResponse?.error;
         const priorDetails = typeof priorResponse === 'object' ? priorResponse?.errorDetails : undefined;
@@ -270,7 +276,7 @@ export class FlowExecutor {
       }
 
       log.debug(`[FlowExecutor] Returning from executeStep for node ${node.id} with action: "${action}"`);
-      return { sharedState, action };
+      return { sharedState, action, stepName: node.name };
 
     } catch (error) {
       const nodeIdentifier = attemptedNodeId || 'unknown node';
@@ -299,7 +305,7 @@ export class FlowExecutor {
       // Keep track of where the error occurred
       sharedState.currentNodeId = attemptedNodeId;
 
-      if (!endsWithoutError(sharedState) && !landsAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+      if (!endsWithoutError(sharedState) && !goesOnAfterError(sharedState)) {
         emitErrorOnce(sharedState, emit, error, {
           nodeId: attemptedNodeId,
           nodeName: attemptedNodeName,

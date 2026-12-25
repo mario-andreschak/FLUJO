@@ -38,6 +38,8 @@ function listedTurn(value: unknown): ListedTurn[] {
 /** One input Codex works on in order: each prompt of the person, one after the other. */
 const joinedInput = (prompts: (string | UserInput[])[]) => prompts.flatMap((prompt): UserInput[] =>
   typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt);
+/** Whether Codex has the input is not known, but nothing speaks against asking again in a new conversation. */
+const unconfirmed = (message: string) => Object.assign(new Error(message), { status: 502 });
 const transportUnavailable = (error: unknown) => error instanceof Error && error.message === 'Owned Codex app-server transport is unavailable.';
 
 /** Ordinary owned stdio. Native Originals retain their separate admission host.
@@ -413,7 +415,7 @@ export function createCodexAppServerThread(input: {
            * recorded, and the turn that holds the first one. */
           const confirm = async (clientIds: string[]) => {
             if (++reconnects > MAX_RECONNECTS || !threadId) {
-              throw new Error('Codex lost its connection again, so FLUJO could not confirm what Codex received. FLUJO did not send the input again.');
+              throw unconfirmed('Codex lost its connection again, so FLUJO could not confirm what Codex received.');
             }
             await Promise.race([reconnect(), stopped]);
             const wanted = new Set([...clientIds, ...openSteers.keys()]);
@@ -529,7 +531,7 @@ export function createCodexAppServerThread(input: {
                   break turns;
                 }
                 if (!['completed', 'interrupted', 'failed'].includes(turn.status)) {
-                  throw new Error('Codex still reports this turn as running elsewhere, so FLUJO could not confirm it. FLUJO did not send the input again.');
+                  throw unconfirmed('Codex still reports this turn as running elsewhere, so FLUJO could not confirm it.');
                 }
                 if (turnCount >= maxTurns) throw new Error('Codex reached the flow turn limit before the interrupted answer could continue.');
                 nextInput = joinedInput([...(turn.status === 'completed' || answered ? [] : [CODEX_CONTINUE_AFTER_DROP]), ...undelivered]);

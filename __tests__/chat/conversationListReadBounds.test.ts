@@ -44,8 +44,8 @@ jest.mock('@/utils/shared/quickChat', () => ({ quickChatFlowId: 'quickchat-test'
 jest.mock('@/utils/shared/conversationTitle', () => ({ DEFAULT_CONVERSATION_TITLE: 'New Conversation' }));
 jest.mock('@/utils/shared/conversationPins', () => ({}));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({}));
-jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({
-  reconcileInterruptedRecovery: mockRecovery, isInterruptedRun: () => false,
+jest.mock('@/backend/execution/flow/interruptedRun', () => ({
+  takeOverInterruptedRun: mockRecovery, isInterruptedRun: () => false,
 }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
   withSummaryMessages: async (_id: string, saved: unknown) => saved,
