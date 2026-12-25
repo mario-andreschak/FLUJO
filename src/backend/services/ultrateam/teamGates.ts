@@ -142,6 +142,7 @@ export class TeamGates {
   private readonly busy = new Map<string, TestWork>();
   /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. Kept in the team's record. */
   private answers: NonNullable<UltrateamRecord['testAnswers']> | undefined;
+  private asksAgain = false;
   private readonly lost = new Map<string, { times: number; notBefore: number }>();
 
   constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
@@ -159,8 +160,7 @@ export class TeamGates {
 
   /** The person set the team going again: tests they did not allow are asked about once more. */
   lookAgain(): void {
-    for (const given of Object.values(this.answers ?? {})) if (given.answer !== 'yes') given.answer = undefined;
-    void this.keepAnswers();
+    this.asksAgain = true;
     this.look();
   }
 
@@ -223,6 +223,11 @@ export class TeamGates {
   private async next(): Promise<DueGate[]> {
     const busy = new Map(this.busy);
     const team = await this.working();
+    if (team && this.asksAgain) {
+      this.asksAgain = false;
+      for (const given of Object.values(this.answers ?? {})) if (given.answer !== 'yes') given.answer = undefined;
+      await this.keepAnswers();
+    }
     if (!team && busy.size === 0) return [];
     const tasks = await this.tasks();
     for (const [candidateId, { outdated }] of busy) if (!tasks.some((task) => countsFor(task, candidateId))) outdated.abort();

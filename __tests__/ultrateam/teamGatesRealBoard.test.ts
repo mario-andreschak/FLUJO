@@ -8,9 +8,10 @@ import type { GatedTask } from '@/backend/services/ultrateam/teamGates';
 import { waitUntil } from '../helpers/waitFor';
 
 let requireApproval = false;
+const mockSaved: { testAnswers?: object } = {};
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
-  loadUltrateam: async () => ({ status: 'working', conversationId: 'chat-1', members: [{ name: 'boss', role: 'lead' }] }),
-  mutateUltrateam: async () => undefined,
+  loadUltrateam: async () => ({ status: 'working', conversationId: 'chat-1', members: [{ name: 'boss', role: 'lead' }], ...mockSaved }),
+  mutateUltrateam: async (_id: string, change: (record: object) => object) => { Object.assign(mockSaved, change(mockSaved)); },
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval, flowSnapshot: {} }) }));
 jest.mock('@/backend/execution/flow/helperAgents/helperFlow', () => ({ findParentStep: () => ({ nodeId: 'chat', servers: [{ name: 'shell' }] }) }));
@@ -50,6 +51,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
   };
 
   beforeEach(async () => {
+    mockSaved.testAnswers = undefined;
     folder = await mkdtemp(path.join(tmpdir(), 'team-gates-'));
     team = new FactoryTeam(path.join(folder, 'board.sqlite'));
     team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
@@ -137,6 +139,27 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await writeFile(finish, '');
     await statusBecomes('accepted');
     expect(await readFile(started, 'utf8')).toBe('x');
+  }, 60_000);
+
+  it('that the person did not allow are asked about again when the team goes on right after a restart of FLUJO', async () => {
+    const asked = () => listPendingToolCalls('chat-1');
+    requireApproval = true;
+    try {
+      await handIn('process.exit(0)');
+      gates.look();
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question about the test' });
+      resolvePendingApproval('chat-1', asked()[0].id, { approved: false });
+      await hears('boss', 'did not allow');
+      gates.stop();
+      gates = new TeamGates('team-1', team, async () => undefined);
+      gates.lookAgain();
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question to come back' });
+      resolvePendingApproval('chat-1', asked()[0].id, { approved: true });
+      await statusBecomes('accepted');
+    } finally {
+      requireApproval = false;
+      clearPendingApprovals('chat-1');
+    }
   }, 60_000);
 
   describe('when the task changes meanwhile (#1918)', () => {

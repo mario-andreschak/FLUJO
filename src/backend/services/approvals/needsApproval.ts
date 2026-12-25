@@ -2,7 +2,7 @@
 // and automation (docs/architecture/approval-levels.md).
 import path from 'node:path';
 import { APPROVAL_LEVELS, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
-import { changesWhatRuns, lastingPattern, lineEffects, type Effect } from './commandRules';
+import { changesWhatRuns, HOLDS_VARIABLES, lastingPattern, lineEffects, type Effect } from './commandRules';
 import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
 
 /** What is about to happen, whichever AI or program asks for it. */
@@ -78,17 +78,27 @@ const NAMED: Array<[AskedKind, RegExp]> = [
 ];
 const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/);
 
-const SECRET_FILE = /(^|[\\/:])(\.ssh([\\/](?!.*\.pub$)|$)|\.gnupg|\.aws|\.azure|\.kube|\.docker[\\/]config\.json|[._]netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.htpasswd|id_(rsa|dsa|ecdsa|ed25519)|[^\\/]+\.env|\.envrc|\.env(\.(?!example|sample|template|dist|defaults|schema)[\w.-]+)?|(credentials|secrets?|passwords?)(\.(json|ya?ml|toml|ini|env|txt|csv|xml))?|[^\\/]+\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn|ppk)|shadow|login data|logins\.json|key[34]\.db|system-key\.json)$|(^|[\\/])\.(ssh|gnupg|aws|azure|kube)[\\/](?!.*\.pub$)|^env:|^\/proc\/[^/]+\/environ$/i;
+const SECRET_FILE = /(^|[\\/:])(\.ssh([\\/](?!.*\.pub$)|$)|\.gnupg|\.aws|\.azure|\.kube|\.docker[\\/]config\.json|[._]netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.htpasswd|id_(rsa|dsa|ecdsa|ed25519)|[^\\/:]+\.env|\.envrc|\.env(\.(?!example|sample|template|dist|defaults|schema)[\w.-]+)?|(credentials|secrets?|passwords?)(\.(json|ya?ml|toml|ini|env|txt|csv|xml))?|[^\\/:]+\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn|ppk)|shadow|login data|logins\.json|key[34]\.db|system-key\.json)$|(^|[\\/])\.(ssh|gnupg|aws|azure|kube)[\\/](?!.*\.pub$)|^\/proc\/[^/]+\/environ$/i;
 const SECRET_FOLDERS = ['.ssh', '.aws', '.gnupg', '.kube', '.azure'];
 const SECRET_NAMES = [...SECRET_FOLDERS, '.env', '.env.local', 'prod.env', '.npmrc', '.netrc', '.git-credentials', 'id_rsa', 'id_ed25519', 'credentials.json'];
+
+/** Like `.e*`. One that nobody can read, like `[z-a]`, fits everything. */
+function patternOf(step: string): RegExp {
+  const readable = `^${step.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`.replace(/\[(?![^\]]*\])/g, '\\[');
+  try {
+    return new RegExp(readable, 'i');
+  } catch {
+    return /^/;
+  }
+}
 
 /** Whether a path, or a pattern such as `.e*`, reaches a file that holds passwords or keys. */
 function isSecret(word: string): boolean {
   const file = word.replaceAll(SOME_FOLDER, '');
-  if (SECRET_FILE.test(file) || /(^|[\\/])\*\*$/.test(file)) return true;
+  if (SECRET_FILE.test(file) || HOLDS_VARIABLES.test(file) || /(^|[\\/])\*\*$/.test(file)) return true;
   return file.split(/[\\/]/).some((step, index, steps) => {
     if (!/[*?[]/.test(step) || /^\*+(\.\w+)?$/.test(step)) return false;
-    const pattern = new RegExp(`^${step.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`.replace(/\[(?![^\]]*\])/g, '\\['), 'i');
+    const pattern = patternOf(step);
     return (index < steps.length - 1 ? SECRET_FOLDERS : SECRET_NAMES).some((name) => pattern.test(name));
   });
 }
@@ -106,6 +116,11 @@ const holds = (paths: path.PlatformPath, folder: string, file: string): boolean 
 /** Signing in, paying and handing out secrets is asked every time. */
 const EVERY_TIME = new Set<AskedKind>(['secret', 'signIn', 'appPay']);
 
+type Folder = string | undefined;
+/** The folders a line may be in now, and the ones it may have been in since the running chain of commands began. */
+interface Whereabouts { folders: Folder[]; before: Folder[] }
+const together = (...folders: Folder[][]): Folder[] => [...new Set(folders.flat())];
+
 class EffectReader {
   private readonly path: path.PlatformPath;
   readonly questions: Question[] = [];
@@ -114,25 +129,45 @@ class EffectReader {
     this.path = place.isWindows ? path.win32 : path.posix;
   }
 
-  async read(effects: Effect[], start: Array<string | undefined>): Promise<void> {
-    /** The folders the line may be in now, and the ones it may have been in when the running chain of commands began. */
-    let now = { folders: start, before: start };
-    const outer: Array<typeof now> = [];
-    for (const effect of effects) {
+  async read(effects: Effect[], start: Folder[]): Promise<void> {
+    /** The loops whose next turn begins in another folder than the first one, by where they stand. */
+    const wandering = new Set<number>();
+    for (let known = -1; known < wandering.size;) {
+      known = wandering.size;
+      await this.follow(effects, start, wandering);
+    }
+  }
+
+  private async follow(effects: Effect[], start: Folder[], wandering: Set<number>): Promise<void> {
+    let now: Whereabouts = { folders: start, before: start };
+    const outer: Array<Whereabouts & { at: number }> = [];
+    for (const [at, effect] of effects.entries()) {
       switch (effect.kind) {
-        case 'open': outer.push(now); break;
-        case 'close': now = outer.pop()!; break;
-        case 'goesOn': {
-          const folders = [...new Set([...now.before, ...now.folders])];
+        case 'open': case 'block': case 'loop': {
+          outer.push({ ...now, at });
+          const folders = wandering.has(at) ? [undefined] : now.folders;
           now = { folders, before: folders };
           break;
         }
-        case 'goTo': now = { ...now, folders: await this.enter(effect.path, now.folders) }; break;
+        case 'close': now = outer.pop()!; break;
+        case 'end': {
+          const begun = outer.pop()!;
+          const folders = together(begun.folders, now.before, now.folders);
+          if (effects[begun.at].kind === 'loop' && folders.length > begun.folders.length) wandering.add(begun.at);
+          now = { folders, before: together(begun.before, folders) };
+          break;
+        }
+        case 'goesOn': {
+          const folders = together(now.before, now.folders);
+          now = { folders, before: folders };
+          break;
+        }
+        case 'goTo': now = { folders: await this.enter(effect.paths, now.folders), before: together(now.before, now.folders) }; break;
         case 'asks': this.ask(effect.reason, effect.about, effect.reason === 'unclear' && !effect.canLast ? undefined : this.lasting); break;
         case 'tellsLocal': if (effect.port === this.place.ownPort) this.ask('flujo', `localhost:${effect.port}`, undefined); break;
         case 'downloads': break;
         case 'runsPackage': for (const folder of now.folders) await this.runsPackage(effect.name, folder); break;
-        case 'read': for (const folder of now.folders) await this.reads(effect.path, folder); break;
+        case 'read': case 'names': for (const folder of now.folders) await this.reads(effect.path, folder, effect.kind === 'names'); break;
         default: for (const folder of now.folders) await this.touches(effect.kind, effect.path, folder);
       }
     }
@@ -143,13 +178,14 @@ class EffectReader {
   }
 
   /** Several changes of folder that may each have failed leave more places than anybody can follow. */
-  async enter(word: Word, folders: Array<string | undefined>): Promise<Array<string | undefined>> {
+  private async enter(words: Word[], folders: Folder[]): Promise<Folder[]> {
     if (folders.length > 16) return [undefined];
-    return Promise.all(folders.map((folder) => this.really(word, folder)));
+    // What `packages/*` finds may be a link that leads anywhere.
+    return together(await Promise.all(folders.flatMap((folder) => words.map((word) => this.really(/[*?[]/.test(word ?? '') ? undefined : word, folder)))));
   }
 
   /** Where the path a word names really lies, or `undefined` when only the running program knows. */
-  async really(word: Word, folder: string | undefined): Promise<string | undefined> {
+  async really(word: Word, folder: Folder): Promise<Folder> {
     if (word === undefined || word.includes(SOME_FOLDER) || /^~[^\\/]/.test(word)) return undefined;
     const { isWindows, home } = this.place;
     let file = isWindows ? word : word.replaceAll('\\', '/');
@@ -190,8 +226,8 @@ class EffectReader {
     return only === undefined ? undefined : { only };
   }
 
-  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: string | undefined): Promise<void> {
-    if (kind !== 'runs' && word !== undefined && NO_FILE.test(word)) return;
+  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: Folder): Promise<void> {
+    if (kind === 'change' && word !== undefined && NO_FILE.test(word)) return;
     // Some shells find the folder above with `.*`.
     const real = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!) ? undefined : await this.really(word, folder);
     if (!real) return this.ask('unclear', word, undefined);
@@ -203,17 +239,21 @@ class EffectReader {
     else this.ask(kind, real, this.lasting && !this.lasting.only ? this.allowable(kind, real) : undefined);
   }
 
-  async reads(word: Word, folder: string | undefined): Promise<void> {
-    if (word === undefined) return this.ask('unclear', undefined, undefined);
+  /** `isNameOnly`: it is only shown that something is there. */
+  async reads(word: Word, folder: Folder, isNameOnly = false): Promise<void> {
+    if (word === undefined) return isNameOnly ? undefined : this.ask('unclear', undefined, undefined);
     // Windows opens `.env. ` and `.env::$DATA` as `.env`.
     const named = this.place.isWindows ? word.replace(/(::\$data|[. ])+$/i, '') : word;
-    const real = isSecret(named) ? undefined : await this.really(word, folder);
-    if (isSecret(named) || (real && isSecret(real))) return this.ask('secret', word, undefined);
+    const shows = (file: string) => isNameOnly ? HOLDS_VARIABLES.test(file) : isSecret(file);
+    const real = shows(named) ? undefined : await this.really(word, folder);
+    if (shows(named) || (real && shows(real))) return this.ask('secret', word, undefined);
+    // `*` finds the keys of a folder nobody knows here.
+    if (!real && !folder && !isNameOnly && /[*?[]/.test(word)) return this.ask('unclear', word, undefined);
     const otherComputer = this.place.isWindows && /^[\\/]{2}(?![?.][\\/])([^\\/]+)/.exec(real ?? '')?.[1];
     if (otherComputer && !this.isInside(real!)) this.ask('send', otherComputer, this.lasting);
   }
 
-  private async runsPackage(name: string, folder: string | undefined): Promise<void> {
+  private async runsPackage(name: string, folder: Folder): Promise<void> {
     for (let at = folder; at && this.isInside(at); at = this.path.dirname(at)) {
       if (await this.place.exists(this.path.join(at, 'node_modules', '.bin', name))) return;
     }
@@ -221,21 +261,23 @@ class EffectReader {
   }
 }
 
-/** The grammars a command may be read with. Left to itself, the Bash app takes PowerShell on Windows, or Git Bash for `&&`. */
+/** The grammars a command may be read with. Left to itself, the Bash app takes `/bin/sh`; on Windows PowerShell, or Git Bash for `&&`. */
 function grammarsOf(shell: unknown, command: string, isWindows: boolean): ShellGrammar[] {
-  if (shell === 'bash') return ['posix'];
+  if (shell === 'bash') return ['bash'];
   if (shell === 'powershell' || shell === 'pwsh') return ['powershell'];
   if (shell === 'cmd') return ['cmd'];
   if (!isWindows) return ['posix'];
-  return /&&|\|\|/.test(command) ? ['powershell', 'posix'] : ['powershell'];
+  return /&&|\|\|/.test(command) ? ['powershell', 'bash'] : ['powershell'];
 }
 
 const textOf = (value: unknown): Word => (typeof value === 'string' ? value : undefined);
+/** A path as FLUJO's own apps read it: they cut off the spaces around it. */
+const pathOf = (value: unknown): Word => textOf(value)?.trim();
 
 /** A command is allowed for good only where the chat's commands begin. */
 function lastingCommand({ args }: ToolAction, { isWindows, start }: ChatPlace): Question['lasting'] {
   const paths = isWindows ? path.win32 : path.posix;
-  if (args.cwd !== undefined && paths.relative(start, paths.resolve(start, textOf(args.cwd) ?? '..')) !== '') return undefined;
+  if (args.cwd !== undefined && paths.relative(start, paths.resolve(start, pathOf(args.cwd) ?? '..')) !== '') return undefined;
   const command = textOf(args.command) ?? '';
   const only = lastingPattern(command, grammarsOf(args.shell, command, isWindows)[0]);
   return only ? { only } : undefined;
@@ -250,18 +292,18 @@ async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Que
   const command = textOf(args.command) ?? '';
   const grammars = grammarsOf(args.shell, command, place.isWindows);
   const reader = new EffectReader(place, lastingCommand(action, place));
-  const start = [args.cwd === undefined ? place.start : await reader.really(textOf(args.cwd), place.start)];
+  const start = [args.cwd === undefined ? place.start : await reader.really(pathOf(args.cwd), place.start)];
   for (const name of args.env && typeof args.env === 'object' ? Object.keys(args.env) : []) {
     if (changesWhatRuns(name)) reader.questions.push({ reason: 'unclear', about: name });
   }
-  if (args.outputFile !== undefined) await reader.touches('change', textOf(args.outputFile), start[0]);
+  if (args.outputFile !== undefined) await reader.touches('change', pathOf(args.outputFile), start[0]);
   for (const grammar of grammars) await reader.read(lineEffects(command, grammar), start);
   return reader.questions.map((question) => question.reason === 'unclear' && !question.about ? { reason: 'unclear', about: command.trim().split(/\s/, 1)[0] } : question);
 }
 
 async function fileQuestions({ tool, args, readOnly }: ToolAction, place: ChatPlace): Promise<Question[]> {
   const reader = new EffectReader(place, {});
-  const named = (names: string[]) => names.flatMap((name) => args[name] === undefined ? [] : [args[name]].flat().map(textOf));
+  const named = (names: string[]) => names.flatMap((name) => args[name] === undefined ? [] : [args[name]].flat().map(pathOf));
   const changed = named(['path', 'paths', 'source', 'from', 'destination', 'to', 'target']);
   if (['read_file', 'get_file_info', 'search', 'list_dir', 'dir_tree', 'file_browser_ui', 'get_allowed_directories'].includes(tool)) {
     for (const file of named(['path', 'paths'])) await reader.reads(file, place.start);
@@ -269,6 +311,17 @@ async function fileQuestions({ tool, args, readOnly }: ToolAction, place: ChatPl
     for (const file of changed.length > 0 ? changed : [undefined]) await reader.touches(tool === 'delete' ? 'delete' : 'change', file, place.start);
   } else if (!readOnly) reader.questions.push({ reason: 'appUnknown' });
   return reader.questions;
+}
+
+/** The browser app shows the files of this computer too. */
+async function browserQuestions({ tool, args, readOnly }: ToolAction, place: ChatPlace): Promise<Question[]> {
+  const reader = new EffectReader(place, {});
+  for (const target of [args.url, args.source, args.filePath].map(pathOf)) {
+    if (!target || !/^(file:|[a-z]:[\\/]|[\\/.])/i.test(target)) continue;
+    const file = /^file:/i.test(target) && URL.canParse(target) ? decodeURIComponent(new URL(target).pathname) : target;
+    await reader.reads(place.isWindows ? file.replace(/^\/(?=[a-z]:)/i, '') : file, place.start);
+  }
+  return BROWSER_LOOKS.test(tool) || readOnly ? reader.questions : [...reader.questions, { reason: 'page', lasting: {} }];
 }
 
 function appQuestion({ tool, readOnly, destructive }: ToolAction): Question[] {
@@ -285,7 +338,7 @@ async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Questi
     case 'own': return [];
     case 'shell': return shellQuestions(action, place);
     case 'files': return fileQuestions(action, place);
-    case 'browser': return BROWSER_LOOKS.test(tool) || readOnly ? [] : [{ reason: 'page', lasting: {} }];
+    case 'browser': return browserQuestions(action, place);
     case 'flujo':
       if (readOnly || FLUJO_LOOKS.test(tool)) return [];
       if (FLUJO_STARTS.has(tool)) return [{ reason: 'agent', about: textOf(action.args.flow) ?? textOf(action.args.execution) }];

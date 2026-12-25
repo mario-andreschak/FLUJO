@@ -32,7 +32,9 @@ this chat, and waiting for a tool that still works.
   folder with everything in it, for changing the folder the file lies in, for an
   app that tool. "Here" is the folder of the chat, or this chat when it has none.
   The card says which. It is not offered for passwords, signing in, paying, a push
-  that overwrites or deletes, and where this computer asks in every chat.
+  that overwrites or deletes, a command whose options say where it acts
+  (`fly deploy --app other`) or that runs another one (`docker run`), and where
+  this computer asks in every chat.
 - What you allowed for good stands in the settings and in the details of the chat,
   each with **Take back**. If the app changes the tool later, FLUJO asks again.
 - **Several calls at once:** each call is decided on its own. The AI continues

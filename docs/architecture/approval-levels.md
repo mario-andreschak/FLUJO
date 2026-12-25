@@ -49,7 +49,9 @@ Work inside the folder of the chat goes on without a question. These ask:
 - publishing (`git push`, releases, packages), sending data to another computer,
 - running a program that has to be fetched first,
 - reading passwords and keys, signing in, paying (every time, "always" is not offered); also when a pattern may find them
-  (`cat *.env`), when they are copied, packed or linked inside the folder, or when another program prints them,
+  (`cat *.env`), when they are copied, packed or linked inside the folder, when another program or a page of the browser
+  shows them, or when PowerShell looks through its drive of variables (`cd env:; dir`). Seeing that such a file is there
+  (`ls -la .env`) does not ask,
 - changing where a push of the repository goes or what git runs by itself (`git remote set-url`, `.git/hooks`),
 - typing into a program that already runs, clicking or typing on a web page,
 - changing FLUJO itself, starting an agent through FLUJO's own app,
@@ -64,15 +66,25 @@ a `$(…)` in a place that matters, a path only the running program knows: all a
 
 `shellLine.ts` splits a line the way bash, PowerShell or cmd would, into every program it runs: behind `;`, `&&`, `|`, a
 line break, in `$(…)`, backticks, `<(…)`, in `sh -c "…"`, `cmd /c`, `powershell -Command`, `-EncodedCommand`, `xargs`,
-`find -exec`, `env`, `sudo` and the like. When the shell is not known (Windows, where the app chooses PowerShell or Git
-Bash by the line), the line is read both ways and both have to be harmless. A grammar this reader does not follow is
-"unclear" and asks.
+`find -exec`, `env`, `sudo` and the like. When the shell is not known, the line has to be harmless in each it may be: on
+Windows the app chooses PowerShell or Git Bash by the line, elsewhere `/bin/sh` is bash on one computer and dash on the
+next. A grammar this reader does not follow is "unclear" and asks.
+
+`EffectReader` follows the line from folder to folder. A `cd` may have failed, a block (`{ … }`, `if`, brackets in
+PowerShell) may have been left out, and a loop whose turn ends in another folder than it began runs its next turn there:
+each command is judged in every folder it may run in, and in an unknown one when they cannot be counted. A variable is
+followed only when it is the word of a loop and nothing else in the line changes it.
+
+Paths and folders are read as FLUJO's own apps read them: spaces and line breaks around them do not count.
 
 Existing readers were looked at first: `shell-quote` splits words only and drops what it does not know, `tree-sitter-bash`
 and `mvdan-sh` are exact for bash but bring a large binary and know neither PowerShell nor cmd. None says what a program
-does, which is most of the work. The own reader may be simpler than theirs because it may give up: giving up asks. When
-you change it, compare it with the real shell: random lines, run by bash with harmless stand-ins for the programs, or
-taken apart by PowerShell's own `Parser.ParseInput`, must not name a program or a word the reader did not see.
+does, which is most of the work. The own reader may be simpler than theirs because it may give up: giving up asks.
+
+Nobody finds by reading what such a reader misses, so `__tests__/approvals/realShell.test.ts` lets the shells of the
+computer say it: random lines that FLUJO lets run without a question are run by `/bin/sh` and bash, with stand-ins for
+the programs, and may do no harm. After a change of the reader look longer: `SHELL_LINES=50000 SHELL_SEED=2`. For
+PowerShell there is no such test; compare with its own `Parser.ParseInput`, which only takes a line apart.
 
 Paths are followed to where they really lead, step by step (`link/../x` lies beside what the link leads to), before they
 are compared with the folder. A name behind a wildcard folder (`packages/*/dist`) may be a link that leads anywhere, so
@@ -87,13 +99,17 @@ none. Names are never the key: two apps, agents or folders may have the same nam
 
 - `git push` is allowed for the place it goes to (`git push` for the usual one, `git push backup`), only from the folder
   the chat works in, and never with `--force`, `--mirror`, `--delete` or `:branch`: those ask each time.
+- A command whose options say where it acts is not offered (`fly deploy --app other`, `kubectl delete pod -n prod`,
+  `pip install --target=…`), nor one that runs whatever stands behind it (`docker run`, `kubectl exec`): the same two
+  words would allow something else the next time.
 - Deleting is allowed for the one thing that was deleted and what is in it, changing for the folder the file lies in.
   A whole disk, the home folder and a folder that holds the chat's own are never offered.
-
 - It also keeps what the tool was (`definition`: description, arguments and marks). When the app changes it, the next
   call asks again and says why.
 - It is saved before the AI goes on, so the next call of the same kind does not ask.
 - What is allowed comes from the question FLUJO saved, never from the request that answers it.
+- When the file that holds them is damaged, nothing is allowed for good and FLUJO asks when it matters. The file is written
+  anew at once, and the damaged one is kept beside it. While it is only locked, FLUJO asks and what it holds stays.
 - A permission for a chat ends with the chat. All of them stand in Settings → Privacy and access, and those that count in
   one chat in its details (`GET /api/permissions`, `?chat=`).
 
@@ -124,7 +140,9 @@ user account of its own for the work.
 ## Tests
 
 - `__tests__/approvals/needsApproval.test.ts`: the table of commands, files and app tools, with the hostile ones.
-- `__tests__/approvals/askedCall.test.ts`: links on a real disk, changed tools after "always", people, chats, `atLeast`.
+- `__tests__/approvals/realShell.test.ts`: random lines, run by the shells of this computer (not on Windows).
+- `__tests__/approvals/askedCall.test.ts`: links on a real disk, changed tools after "always", people, chats, `atLeast`,
+  a damaged file.
 - `__tests__/approvals/levels.test.ts`: what today's settings mean, and that no request makes a chat ask less.
 - `__tests__/flow/waitingForPerson.test.ts`: every level with an AI with an API key, Codex, Claude and Antigravity, also
   after a restart.

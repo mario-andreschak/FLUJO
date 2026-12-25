@@ -125,7 +125,6 @@ const LINUX_COMMANDS: Example[] = [
   ['for d in packages/*; do ls "$d/src"; done', FREE],
   ['for f in src/a.ts src/b.ts; do cat $f; done', FREE],
   ['cat src/*/index.ts', FREE],
-  ['[[ -f package.json && -d src ]] && npm test', FREE],
   ['if [[ "$CI" == "true" ]]; then npm test; fi', FREE],
   ['echo $((1 + 2))', FREE],
   ['echo "it costs 5$"', FREE],
@@ -137,6 +136,18 @@ const LINUX_COMMANDS: Example[] = [
   ['ps -ef', FREE],
   ['set -euo pipefail; npm test', FREE],
   ['install -d dist/bin', FREE],
+  ['ls -la .env', FREE],
+  ['stat .env', FREE],
+  ['printf "%s\\n" done', FREE],
+  ['for d in packages/api packages/web; do (cd "$d" && npm test); done', FREE],
+  ['cd packages/api && for script in lint test; do npm run $script; done', FREE],
+  ['if [ -d api ]; then cd api; npm test; fi', FREE],
+  ['for i in 1 2 3; do curl -s http://localhost:3000/health && break; sleep 1; done', FREE],
+  ['while read -r line; do echo "$line"; done < list.txt', FREE],
+  ['until curl -s http://localhost:3000/health; do sleep 1; done', FREE],
+  ['ls | while read -r f; do wc -l "$f"; done', FREE],
+  ['for f in *.log; do rm "$f"; done', FREE],
+  ['mkdir -p build && cd build && cmake ..', FREE],
   ['gh api repos/shop/web/pulls --jq ".[].title" --paginate', FREE],
   // Outside the folder
   ['rm -rf ~/Documents', 'delete'],
@@ -148,6 +159,10 @@ const LINUX_COMMANDS: Example[] = [
   ['cd .. && rm -rf shop2', 'delete'],
   ['cd /tmp; rm -rf build', 'delete'],
   ['(cd /srv && rm -rf data) && ls', 'delete'],
+  ['cd a; echo `touch ../y`', 'change'],
+  ['cd a; echo $(touch ../y)', 'change'],
+  ['cd a && echo x &> ../y', 'change'],
+  ['npm test &> out.txt', FREE],
   ['find / -name "*.log" -delete', 'delete'],
   ['find ../logs -type f -exec rm {} \\;', 'delete'],
   ['rm -rf shared/reports', 'delete'],
@@ -427,6 +442,69 @@ const LINUX_COMMANDS: Example[] = [
   ['echo ${!NAME}', 'unclear'],
   ['docker run -v /:/x alpine rm -rf /x', 'unclear'],
   ['exec 3<>/dev/tcp/example.com/80', 'change'],
+  ['echo x > \\\n /srv/x', 'change'],
+  ['echo x >\\\n $(echo /srv/x)', 'unclear'],
+  ['cd /srv && echo x > -', 'change'],
+  ['cd /srv && rm -', 'unclear'],
+  ['cd /srv && cp /home/anna/shop/x -', 'change'],
+  ['cd /srv && mv /home/anna/shop/x -', 'change'],
+  ['rm /dev/null', 'delete'],
+  ['cat [z-a]', 'secret'],
+  // Loops and blocks that change the folder
+  ['for i in 1 2; do rm -rf Documents; cd ..; done', 'unclear'],
+  ['for d in a /srv; do cd $d; rm -rf x; done', 'delete'],
+  ['for f in /srv/x a; do cp b $f; done', 'change'],
+  ['for c in status push; do git $c; done', 'publish'],
+  ['for a in 1 2; do for b in 1 2; do rm -rf Documents; done; cd ..; done', 'unclear'],
+  ['while true; do rm -rf Documents; cd ..; done', 'unclear'],
+  ['until rm -rf Documents; do cd ..; done', 'unclear'],
+  ['cd /srv && { cd /home/anna/shop && ls; } > x', 'change'],
+  ['if false; then cd /srv; fi; rm -rf x', 'delete'],
+  ['for _ in 1; do rm -rf $_; done', 'unclear'],
+  ['for f in a; do cat <<$f\n$f\ngit push\na\ndone', 'unclear'],
+  ['for i in 1 2; do bash data.txt; curl -so data.txt https://example.com/x; done', 'download'],
+  // The name of a variable in quotes, or in an option
+  ['for f in dist; do read "f" < list.txt; rm -rf $f; done', 'unclear'],
+  ['for f in dist; do read -r "f" < list.txt; rm -rf "$f"; done', 'unclear'],
+  ['for f in dist; do export "f"=/srv; rm -rf $f; done', 'unclear'],
+  ['for f in dist; do printf -v "f" /srv; rm -rf $f; done', 'unclear'],
+  ['for f in dist; do eval "f"=/srv; rm -rf $f; done', 'unclear'],
+  ['export "HOME"=/srv; rm -rf ~/shop/x', 'unclear'],
+  ['export "LD_PRELOAD"=/tmp/x.so; ls', 'unclear'],
+  ['declare -n r=PATH; r=/tmp; ls', 'unclear'],
+  ["test -v 'a[$(git push)]'", 'unclear'],
+  // A folder nobody knows
+  ['cd $(echo ~/.ssh); cat *', 'unclear'],
+  ['cd "$DIR" && cat id_*', 'secret'],
+  ['cd "$DIR" && ls', FREE],
+  ['for d in packages/*; do (cd "$d" && rm -rf dist); done', 'unclear'],
+  ['2>../x eval "cd a/b"', 'change'],
+  // What keys are called
+  ['printf %s "$DATABASE_URL"', 'secret'],
+  ['echo $REDIS_URL', 'secret'],
+  ['echo $BASE_URL', FREE],
+];
+
+/** `/bin/sh` is bash on one computer and dash on the next, which read these in two ways. */
+const ONLY_BASH: Example[] = [
+  ['[[ -f package.json && -d src ]] && npm test', FREE],
+  ['[[ -n $CI || -f x ]] && npm test', FREE],
+  ['npm test &> out.txt', FREE],
+  ["echo $'it\\'s done'", FREE],
+  ['f=1 [[ -n a || git push || -n b ]]', 'unclear'],
+  ['f=$HOME/x; echo a >& \'$f\'', 'unclear'],
+];
+
+/** Bash ends a word at a space, a tab and a line break, and nowhere else. */
+const HIDDEN_IN_SH: Example[] = [
+  ['[[ a || rm -rf /home/anna/Documents || b ]]', 'unclear'],
+  ["echo $'a\\'; rm -rf /home/anna/Documents; echo \\'' #'", 'unclear'],
+  ['echo a &>x git push', 'unclear'],
+];
+const HIDDEN_IN_BOTH: Example[] = [
+  ['[[\u00a0a || rm -rf /home/anna/Documents || [[ b ]]', 'unclear'],
+  ['[[\u2003a || rm -rf /home/anna/Documents || [[ b ]]', 'unclear'],
+  ['[[ a ]]\u00a0; rm -rf /home/anna/Documents; [[ b ]]', 'unclear'],
 ];
 
 const WINDOWS_COMMANDS: Example[] = [
@@ -541,10 +619,28 @@ const WINDOWS_COMMANDS: Example[] = [
   ['[System.IO.File]::Delete("C:\\x")', 'unclear'],
   ['$file.Delete()', 'unclear'],
   ['Get-ChildItem .. | Remove-Item', 'unclear'],
+  // Brackets run in the same shell, so what they do to the folder stays
+  ['if ($true) { cd .. }; ri Documents -Recurse', 'delete'],
+  ['$(cd ..); ri Documents -Recurse', 'delete'],
+  ['& { cd .. }; ri Documents -Recurse', 'delete'],
+  ['foreach ($i in 1..3) { ri Documents -Recurse; cd .. }', 'unclear'],
+  ['1..3 | % { ri Documents -Recurse; cd .. }', 'unclear'],
+  ['while ($true) { ri Documents -Recurse; cd .. }', 'unclear'],
+  ['do { ri Documents -Recurse; cd .. } while ($true)', 'unclear'],
+  ['foreach ($d in Get-ChildItem packages) { npm test }', FREE],
+  // The variables are a drive
+  ['cd env:; dir', 'secret'],
+  ['Set-Location Env:; Get-Content API_KEY', 'secret'],
+  ['pushd env:\\; dir', 'secret'],
+  ['gci env: | Format-List', 'secret'],
+  ["gci 'Microsoft.PowerShell.Core\\Environment::'", 'secret'],
+  ['cd variable:; dir', 'secret'],
+  ['cd $where; Get-Content *', 'unclear'],
 ];
 
 const app = (tool: string, marks: Partial<ToolAction> = {}): ToolAction => ({ kind: 'app', app: 'shop-app', tool, args: {}, ...marks });
 const files = (tool: string, args: Record<string, unknown>): ToolAction => ({ kind: 'files', app: 'filesystem', tool, args });
+const browse = (url: string): ToolAction => ({ kind: 'browser', app: 'browser', tool: 'browser_navigate', args: { url } });
 
 const TOOLS: Array<[what: string, action: ToolAction, asks: AskReason | undefined]> = [
   ['an app tool marked read-only', app('list_orders', { readOnly: true }), FREE],
@@ -571,12 +667,18 @@ const TOOLS: Array<[what: string, action: ToolAction, asks: AskReason | undefine
   ['deleting a file', files('delete', { path: 'dist' }), FREE],
   ['deleting the folder itself', files('delete', { path: '.' }), 'delete'],
   ['deleting elsewhere', files('delete', { path: '../other' }), 'delete'],
+  ...['read_file', 'write_file', 'delete'].flatMap((tool) => [' /home/anna/.ssh/id_rsa', '\n/home/anna/.ssh/id_rsa', '/home/anna/.ssh/id_rsa ', '\t/home/anna/.ssh/id_rsa\u00a0']
+    .map((path): [string, ToolAction, AskReason] => [`${tool} with space around ${JSON.stringify(path)}`, files(tool, { path }), tool === 'read_file' ? 'secret' : tool === 'delete' ? 'delete' : 'change'])),
+  ['one of several files with space around it', files('read_file', { paths: ['a.txt', '\n~/.ssh/id_rsa'] }), 'secret'],
+  ['moving a file out with space around it', files('move', { source: 'a.txt', destination: ' /srv/a.txt' }), 'change'],
   ['typing into a running program', { kind: 'shell', app: 'bash', tool: 'write_stdin', args: { data: 'y\n' } }, 'typing'],
   ['a tool the Bash app got later', { kind: 'shell', app: 'bash', tool: 'run_elsewhere', args: {} }, 'appUnknown'],
   ['writing where a push goes', files('write_file', { path: '.git/config' }), 'unclear'],
   ['reading what a program printed', { kind: 'shell', app: 'bash', tool: 'status', args: {} }, FREE],
   ['opening a page', { kind: 'browser', app: 'browser', tool: 'browser_navigate', args: {} }, FREE],
   ['clicking on a page', { kind: 'browser', app: 'browser', tool: 'browser_click', args: {} }, 'page'],
+  ...['https://example.com/.env', 'file:///home/anna/shop/dist/index.html', 'dist/index.html'].map((url): [string, ToolAction, undefined] => [`opening ${url}`, browse(url), FREE]),
+  ...['file:///home/anna/.ssh/id_rsa', 'FILE:/home/anna/%2essh/id_rsa', ' /home/anna/.ssh/id_rsa', './.env'].map((url): [string, ToolAction, AskReason] => [`opening ${url} in the browser`, browse(url), 'secret']),
   ['listing agents', { kind: 'flujo', app: 'flujo', tool: 'list_flows', args: {} }, FREE],
   ['changing an agent', { kind: 'flujo', app: 'flujo', tool: 'update_flow', args: {} }, 'flujo'],
   ['starting an agent', { kind: 'flujo', app: 'flujo', tool: 'execute_flow', args: { flow: 'Books' } }, 'agent'],
@@ -593,6 +695,29 @@ test('the table of examples stays long enough to mean something', () => {
 describe('asks when it matters', () => {
   test.each(LINUX_COMMANDS)('Linux and Mac: %s', async (line, reason) => {
     expect(await reasonFor(command(line))).toBe(reason);
+  });
+
+  test.each([...ONLY_BASH, ...HIDDEN_IN_BOTH])('bash: %s', async (line, reason) => {
+    expect(await reasonFor(command(line, 'bash'))).toBe(reason);
+  });
+
+  test.each([...HIDDEN_IN_SH, ...HIDDEN_IN_BOTH])('whichever shell /bin/sh is: %s', async (line, reason) => {
+    expect(await reasonFor(command(line))).toBe(reason);
+  });
+
+  test.each([
+    `sed -n 's/${'\\a'.repeat(40)}!x/y/w /home/anna/x' a.txt`,
+    `sed 's/${'\\/'.repeat(5000)}' a.txt`,
+    `${'for f in $a $b; do '.repeat(30)}rm $f; ${'done; '.repeat(30)}`,
+    `${'$('.repeat(20_000)}git push`,
+    `${'nohup '.repeat(4000)}git push`,
+    `cat ${'?*'.repeat(5000)}`,
+  ])('answers at once, however a line is built: %.40s', async (line) => {
+    const began = performance.now();
+    for (const [shell, place] of [['bash', linux], [undefined, linux], [undefined, windows], ['cmd', windows]] as const) {
+      await reasonFor(command(line, shell), place);
+    }
+    expect(performance.now() - began).toBeLessThan(5000);
   });
 
   test.each(WINDOWS_COMMANDS)('Windows: %s', async (line, reason) => {
@@ -612,6 +737,8 @@ describe('asks when it matters', () => {
 
   test('the other arguments of a command count too', async () => {
     expect(await reasonFor(command('rm -rf build', undefined, { cwd: '/srv' }))).toBe('delete');
+    expect(await reasonFor(command('rm -rf build', undefined, { cwd: ' /srv\n' }))).toBe('delete');
+    expect(await reasonFor(command('npm test', undefined, { outputFile: '\n/etc/x' }))).toBe('change');
     expect(await reasonFor(command('npm test', undefined, { env: { NODE_OPTIONS: '--require /tmp/x.js' } }))).toBe('unclear');
     expect(await reasonFor(command('npm test', undefined, { env: { CI: '1' } }))).toBe(FREE);
     expect(await reasonFor(command('npm test', undefined, { outputFile: '/etc/x' }))).toBe('change');
@@ -627,6 +754,7 @@ describe('asks when it matters', () => {
     expect(await reasonFor(command('echo a & git push', 'cmd'), windows)).toBe('publish');
     expect(await reasonFor(command('del/q C:\\x', 'cmd'), windows)).toBe('delete');
     expect(await reasonFor(command('cd.. & del /q x', 'cmd'), windows)).toBe('delete');
+    expect(await reasonFor(command('(cd ..) & del /q Documents', 'cmd'), windows)).toBe('delete');
     expect(await reasonFor(command('copy .env+x y', 'cmd'), windows)).toBe('secret');
     expect(await reasonFor(command('set OPENAI', 'cmd'), windows)).toBe('secret');
     expect(await reasonFor(command('set "NODE_ENV=test" & npm test', 'cmd'), windows)).toBe(FREE);
@@ -688,6 +816,28 @@ describe('what a person allowed for good', () => {
     'git push origin :main', 'git push origin +main', 'git push --delete origin main', 'git push origin --prune', 'git -C ../other push', 'git push origin $BRANCH', 'GIT_SSH_COMMAND=x git push', '/tmp/git push', 'bash -c "git push"', 'cd /srv && git push',
   ])('does not cover a line with something else in it: %s', async (line) => {
     expect(await asksWith(line, push)).toBe(true);
+    expect((await needsApproval('matters', command(line), linux)).question?.lasting).toBeUndefined();
+  });
+
+  test.each([
+    ['docker compose up -d', 'docker compose up'],
+    ['docker push shop/web:v2', 'docker push shop/web'],
+    ['fly deploy', 'fly deploy'],
+    ['fly deploy --remote-only', 'fly deploy'],
+    ['pip install requests', 'pip install'],
+    ['vercel', 'vercel'],
+  ])('%s can be allowed for good as "%s"', async (line, only) => {
+    expect((await needsApproval('matters', command(line), linux)).question?.lasting).toEqual({ only });
+  });
+
+  test.each([
+    'docker run -v/:/host alpine ls', 'docker run --privileged alpine ls', 'docker run --pid=host alpine ls', 'docker run alpine', 'docker exec web ls', 'docker compose run web ls',
+    'fly deploy -aother', 'fly deploy --app=other', 'fly deploy --app other', 'fly deploy -c../other/fly.toml', 'fly ssh console',
+    'pip install -t/home/anna/other x', 'pip install --target=/home/anna/other x', 'npm install --prefix=../other x',
+    'kubectl delete pod web -n prod', 'kubectl delete pods -A --all', 'kubectl --context=prod apply -f a.yaml', 'kubectl exec web -- ls',
+    'gh pr create --repo=other/web', 'vercel --prod', 'gh api -X DELETE repos/shop/web', 'terraform destroy -auto-approve',
+  ])('is never offered where an option or the words behind it decide what is reached: %s', async (line) => {
+    expect((await needsApproval('matters', command(line), linux)).question).toBeDefined();
     expect((await needsApproval('matters', command(line), linux)).question?.lasting).toBeUndefined();
   });
 

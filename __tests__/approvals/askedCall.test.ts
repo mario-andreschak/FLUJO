@@ -34,6 +34,7 @@ import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/serv
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { getDataDir } from '@/utils/paths';
 import { canonicalRealpath } from '@/utils/realpath';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 
 const shipped = (name: string) => createShippedServerConfig(SHIPPED_MCP_SERVERS.find((app) => app.defaultName === name)!, { FLUJO_APP_ROOT: process.cwd() });
 const shop = (change: object = {}) => ({ name: 'shop', transport: 'stdio', command: 'node', args: ['shop.mjs'], env: { SHOP_KEY: 'a' }, disabled: false, ...change }) as unknown as MCPServerConfig;
@@ -238,6 +239,31 @@ describe('"always allow this here"', () => {
     const [here, there] = [await permissionsView('chat'), await permissionsView('other-chat')];
     expect(here.permissions).toEqual([expect.objectContaining({ only: 'git push' })]);
     expect(there.permissions).toEqual([]);
+  });
+
+  it('is gone with a damaged file: FLUJO asks again, and the next yes is kept', async () => {
+    const file = path.join(getWorkspaceDataDir(), 'db', 'tool_permissions.json');
+    await allow(await shell('git push'));
+    await fs.writeFile(file, '{"permissions": [');
+    expect(await asks('mcp_files_read_file', { path: 'a.txt' })).toBeUndefined();
+    expect(await shell('git push', { toolNameMap: tools })).toMatchObject({ reason: 'publish' });
+    expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ permissions: [], atLeast: 'matters' });
+    await setAtLeast('never');
+    await allow(await shell('git push'));
+    expect(await shell('git push')).toBeUndefined();
+  });
+
+  it('is kept while the file cannot be read for a moment', async () => {
+    await allow(await shell('git push'));
+    const file = path.join(getWorkspaceDataDir(), 'db', 'tool_permissions.json');
+    const kept = await fs.readFile(file, 'utf8');
+    await fs.rm(file);
+    await fs.mkdir(file);
+    expect(await shell('git push')).toMatchObject({ reason: 'publish' });
+    await expect(setAtLeast('ask')).rejects.toThrow();
+    await fs.rmdir(file);
+    await fs.writeFile(file, kept);
+    expect(await shell('git push')).toBeUndefined();
   });
 
   it('can be read and taken back', async () => {

@@ -7,9 +7,13 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { APPROVAL_LEVELS, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
 import { StorageKey } from '@/shared/types/storage';
+import { createLogger } from '@/utils/logger';
 import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
+import { fileErrorCode } from '@/utils/transientFileRetry';
 import { realFolderOf } from './chatPlace';
+
+const log = createLogger('backend/services/approvals/permissions');
 
 interface Stored {
   permissions: Permission[];
@@ -19,7 +23,10 @@ interface Stored {
 /** Whose work goes on right now. An automation works for the person who set it up. */
 const person = () => currentAccountPrincipal()?.userId ?? currentAutomationStarter() ?? 'workspace-owner';
 
-async function read(): Promise<Stored> {
+/** What a file nobody can read stands for: nothing is allowed for good, and this computer asks when it matters. */
+const UNREADABLE: Stored = { permissions: [], atLeast: 'matters' };
+
+async function load(): Promise<Stored> {
   const stored = await loadItem<Partial<Stored> | null>(StorageKey.TOOL_PERMISSIONS, null);
   return {
     permissions: Array.isArray(stored?.permissions) ? stored.permissions : [],
@@ -28,7 +35,17 @@ async function read(): Promise<Stored> {
 }
 
 const change = (next: (now: Stored) => Stored) =>
-  runInWriteChain('tool-permissions', async () => saveItem(StorageKey.TOOL_PERMISSIONS, next(await read())));
+  runInWriteChain('tool-permissions', async () => saveItem(StorageKey.TOOL_PERMISSIONS, next(await load().catch((error) => {
+    // A file that is only locked still holds what was allowed; a damaged one is written anew.
+    if (fileErrorCode(error)) throw error;
+    return UNREADABLE;
+  }))));
+
+const read = () => load().catch(async (error) => {
+  log.error('What was allowed for good cannot be read; FLUJO asks again', error);
+  await change((now) => now).catch((failed) => log.error('Could not write the permissions anew', failed));
+  return UNREADABLE;
+});
 
 /** What counts for one tool in one place: the permissions of the person, and what this computer demands. */
 export async function permissionsFor({ app, tool, place }: Pick<PermissionScope, 'app' | 'tool' | 'place'>): Promise<Stored> {

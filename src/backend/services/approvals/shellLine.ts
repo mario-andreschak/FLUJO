@@ -3,13 +3,19 @@
  * whole line unclear: one question too many is safe, a hidden command is not.
  */
 
-export type ShellGrammar = 'posix' | 'powershell' | 'cmd';
+/** `posix` is `/bin/sh`, which may be bash or a smaller shell: what the two read in different ways is unclear there. */
+export type ShellGrammar = 'posix' | 'bash' | 'powershell' | 'cmd';
+
+export const isPosix = (grammar: ShellGrammar): boolean => grammar === 'posix' || grammar === 'bash';
 
 /** A word as the program gets it. `undefined`: only the running shell knows it (a variable, the output of a command). */
 export type Word = string | undefined;
 
 /** Stands in a word behind the pattern of a folder: nobody knows here which folders it finds, or where they lead. */
 export const SOME_FOLDER = '\0';
+
+/** Stands in a word for the one the loop around it is at. */
+const LOOP_WORD = '\u0001';
 
 export interface PlainCommand {
   words: Word[];
@@ -19,21 +25,26 @@ export interface PlainCommand {
   /** Names of the variables the line sets for it, and of those it uses. */
   sets: string[];
   uses: string[];
+  /** Names of the variables it changes by itself, like `read`; `undefined` stands for any. */
+  changes: Word[];
+  /** The words of the loop it stands in, when it uses them: it runs once for each. */
+  loop?: string[];
   /** Its input: the output of the command before it, or text that stands in the line. */
   fed?: 'pipe' | 'text';
   /** It only runs when the one before it went well. */
   isAfterSuccess?: boolean;
 }
 
-/** `open` and `close` hold what runs in a shell of its own: a change of folder in it ends with it. */
-export type LinePart = PlainCommand | 'open' | 'close';
+/**
+ * `open` and `close` hold what runs in a shell of its own: a change of folder in it ends with it. `block` and `loop` run
+ * in the same shell up to their `end`: a block at most once, a loop any number of times.
+ */
+export type LinePart = PlainCommand | 'open' | 'close' | 'block' | 'loop' | 'end';
 
 /** A word while it is read. */
 interface OpenWord {
   text: string;
   isKnown: boolean;
-  /** The words a loop puts in its middle, one for each turn, and what stands before them. */
-  turns?: { before: string; words: string[] };
 }
 
 class Unclear extends Error {}
@@ -42,8 +53,11 @@ function unclear(): never {
   throw new Unclear();
 }
 
-const emptyCommand = (): PlainCommand => ({ words: [], writes: [], reads: [], sets: [], uses: [] });
+const emptyCommand = (): PlainCommand => ({ words: [], writes: [], reads: [], sets: [], uses: [], changes: [] });
 const openWord = (): OpenWord => ({ text: '', isKnown: true });
+
+/** Behind an option like `-o` a `-` is what a program prints. Here it is a file of that name. */
+export const asFile = (word: Word): Word => (word === '-' ? './-' : word);
 
 abstract class LineReader {
   readonly parts: LinePart[] = [];
@@ -98,22 +112,27 @@ abstract class LineReader {
     this.now = { ...emptyCommand(), ...next };
   }
 
-  /** Reads commands that run first and leave their output in a word of this one. */
-  protected nested(end: string): void {
+  /** The commands inside this one begin where it would. */
+  protected begins(): PlainCommand { return { ...emptyCommand(), isAfterSuccess: this.now.isAfterSuccess }; }
+
+  /** Reads commands that run first and leave their output in a word of this one, or a group of them. */
+  protected nested(end: string, kind: 'open' | 'block' | 'loop' = 'open'): void {
     const outer = this.now;
+    this.parts.push(this.begins(), kind);
     this.now = emptyCommand();
-    this.parts.push('open');
     this.list(end);
-    this.parts.push('close');
+    this.parts.push(kind === 'open' ? 'close' : 'end');
     this.now = outer;
   }
+
+  protected skipSpace(): void { this.take(/[ \t]+/y); }
 
   protected redirect(): boolean {
     const found = this.take(/(?:\d+|[*&])?(>>|>\||>&|>|<<<|<<-?|<&|<>|<)/y);
     if (!found) return false;
     const operator = found[1];
     if ((operator === '>&' || operator === '<&') && this.take(/(?:\d+-?|-)(?=[\s;&|)]|$)/y)) return true;
-    this.take(/[ \t]+/y);
+    this.skipSpace();
     if (operator.startsWith('<<') && operator !== '<<<') {
       this.hereText(operator === '<<-');
       this.now.fed = 'text';
@@ -121,15 +140,24 @@ abstract class LineReader {
       this.word();
       this.now.fed = 'text';
     } else if (operator === '<') this.now.reads.push(this.word());
-    else this.now.writes.push(this.word());
+    else this.now.writes.push(asFile(this.word()));
     return true;
   }
 
   protected hereText(_isIndented: boolean): void { unclear(); }
 }
 
-const POSIX_SKIPPED = new Set(['if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', 'time', '!', '{', '}']);
+const POSIX_SKIPPED = new Set(['then', 'elif', 'else', 'do', 'time', '!']);
+/** What a block or a loop begins with, and the word that ends it. */
+const POSIX_BLOCKS = new Map([['{', '}'], ['if', 'fi'], ['while', 'done'], ['until', 'done']]);
+const POSIX_BLOCK_ENDS = new Set(['}', 'fi', 'done']);
 const POSIX_DECLARES = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
+/** Commands of the shell itself that take the name of a variable. */
+const POSIX_TAKES_NAMES = new Set([...POSIX_DECLARES, 'read', 'readarray', 'mapfile', 'printf', 'getopts', 'unset', 'wait', 'test', '[']);
+/** The shell writes these by itself. */
+const POSIX_SET_BY_SHELL = /^(_|REPLY|OPT\w+|MAPFILE|DIRSTACK|BASH\w*)$/;
+/** Looking up `a[$(x)]` runs `x`, also when quotes hid it until then. */
+const SUBSCRIPT_RUNS = /\[[^\]]*(\$\(|`)/;
 /** `src/{a,b}.ts` is two words. */
 const POSIX_BRACES = /((?:~(?=\/))?[\w./@%+:-]*)\{([\w./@%+-]*(?:,[\w./@%+-]*)+)\}([\w./@%+-]*(?:\*[\w.]*)?)(?=[\s;&|)]|$)/y;
 const POSIX_UNCLEAR = new Set(['case', 'esac', 'function', 'select', 'coproc', 'alias', 'trap', 'enable', 'hash', 'bind', 'complete']);
@@ -143,16 +171,43 @@ const POSIX_FOLDER_ENDS = /"?(?=[/\s;&|()<>]|$)/y;
 const POSIX_SPLIT_SIGN = /[$<(]\\\n|[>&|;]\\\n[>&|;(]/;
 const ARITHMETIC = /^[\w\s+*/%<>=!&|?:,.$-]*$/;
 
+/** The variables a command of the shell changes because it is given their names; `undefined` stands for any. */
+function changedBy(words: Word[]): Word[] {
+  if (words.length === 0) return [];
+  const from = words.findIndex((word, index) => word !== 'command' && word !== 'builtin' && (index === 0 || !word?.startsWith('-')));
+  const [program, ...args] = words.slice(from);
+  if (program === undefined || ['eval', 'source', '.'].includes(program)) return [undefined];
+  if (!POSIX_TAKES_NAMES.has(program)) return [];
+  if (args.some((word) => SUBSCRIPT_RUNS.test(word ?? ''))) unclear();
+  const nameIn = (word: string) => /^\w*/.exec(word)![0];
+  if (program === 'printf') return args[0]?.startsWith('-v') ? [args[0] === '-v' ? args[1] && nameIn(args[1]) : nameIn(args[0].slice(2))] : [];
+  if (program === 'test' || program === '[') return [];
+  return args.flatMap((word): Word[] => {
+    // `-a` is followed by a name, `-n` gives a variable a second one.
+    if (word === undefined || /^-\w*[an]/.test(word)) return [undefined];
+    return word.startsWith('-') || (POSIX_DECLARES.has(program) && !word.includes('=')) ? [] : [nameIn(word)];
+  });
+}
+
 class PosixReader extends LineReader {
   private hereTexts: Array<{ end: string; literal: boolean; indented: boolean }> = [];
   /** What the loops of the line put into their variables. */
   private readonly loops = new Map<string, string[]>();
+  /** The blocks that are open here: the word each ends with, and the command that holds the files of the whole block. */
+  private blocks: Array<{ closer: string; opening: PlainCommand }> = [];
+
+  /** `isSteady`: nothing in the line changes the variable but its loop. */
+  constructor(text: string, private readonly grammar: ShellGrammar, private readonly isSteady: (name: string) => boolean = () => false) {
+    super(text);
+  }
+
+  protected override skipSpace(): void { this.take(/(?:[ \t]|\\\n)+/y); }
 
   protected list(end?: string): void {
     if (this.hereTexts.length) unclear();
     this.finish();
     for (;;) {
-      this.take(/(?:[ \t]|\\\n)+/y);
+      this.skipSpace();
       const char = this.next;
       if (!char) {
         if (end || this.hereTexts.length) unclear();
@@ -169,7 +224,7 @@ class PosixReader extends LineReader {
         this.at += 1;
         this.finish();
         this.skipHereTexts();
-      } else if (this.starts('&>') || /[<>]/.test(char) || this.see(/\d+[<>]/y)) {
+      } else if (this.isAtRedirect()) {
         if (this.starts('<(') || this.starts('>(')) this.now.words.push(this.word());
         else this.redirect();
       } else if (this.starts('||') || this.starts('&&')) {
@@ -190,7 +245,38 @@ class PosixReader extends LineReader {
       else if (this.now.words.length === 0) this.commandStart();
       else if (!POSIX_DECLARES.has(this.now.words[0] ?? '') || !this.setsVariable()) this.now.words.push(...this.words());
     }
+    if (this.blocks.length) unclear();
     this.finish();
+  }
+
+  protected override nested(end: string): void {
+    const outer = this.blocks;
+    this.blocks = [];
+    super.nested(end);
+    this.blocks = outer;
+  }
+
+  protected override finish(next?: Pick<PlainCommand, 'fed' | 'isAfterSuccess'>): void {
+    this.now.changes.push(...changedBy(this.now.words));
+    super.finish(next);
+  }
+
+  private isAtRedirect(): boolean { return this.starts('&>') || this.see(/\d*[<>]/y) !== undefined; }
+
+  protected override redirect(): boolean {
+    const isBoth = this.starts('&>');
+    const isCopy = this.see(/\d*[<>]&/y);
+    const found = super.redirect();
+    // Behind `>&` bash looks for variables and commands twice, the second time also in what quotes held.
+    if (isCopy && /[$`]/.test(this.now.writes.at(-1) ?? '')) unclear();
+    if (isBoth && this.grammar !== 'bash') {
+      // To a smaller shell this `&` ends the command, and the file belongs to the next one.
+      if (!this.see(/[ \t]*(?:[;&|\n)]|$)/y)) unclear();
+      const { writes } = this.now;
+      this.finish();
+      this.now.writes.push(...writes.slice(-1));
+    }
+    return found;
   }
 
   private setsVariable(): boolean {
@@ -203,21 +289,45 @@ class PosixReader extends LineReader {
   }
 
   private commandStart(): void {
-    if (this.take(/\[\[(?=\s)/y)) return this.test();
+    // Behind `x=1` or `>file` the shell knows no words of its own any more.
+    const { sets, reads, writes } = this.now;
+    const mayBeKeyword = sets.length + reads.length + writes.length === 0;
+    if (mayBeKeyword && this.take(/\[\[(?=[ \t\n])/y)) return this.test();
     if (this.setsVariable()) return;
-    const keyword = this.take(/[A-Za-z!{}]+(?=[\s;&|)]|$)/y)?.[0];
+    const keyword = mayBeKeyword && this.take(/[A-Za-z!{}]+(?=[\s;&|)]|$)/y)?.[0];
     if (!keyword) this.now.words.push(this.word());
     else if (POSIX_UNCLEAR.has(keyword)) unclear();
     else if (keyword === 'for') this.loop();
+    else if (POSIX_BLOCKS.has(keyword)) this.opens(POSIX_BLOCKS.get(keyword)!);
+    else if (POSIX_BLOCK_ENDS.has(keyword)) this.closes(keyword);
     else if (!POSIX_SKIPPED.has(keyword)) this.now.words.push(keyword);
   }
 
-  /** `[[ … ]]` only compares; what stands in brackets in it runs. */
+  private opens(closer: string): void {
+    this.parts.push(this.now, closer === 'done' ? 'loop' : 'block');
+    this.blocks.push({ closer, opening: this.now });
+    this.now = emptyCommand();
+  }
+
+  private closes(keyword: string): void {
+    const block = this.blocks.pop();
+    if (block?.closer !== keyword) unclear();
+    this.parts.push('end');
+    // The files behind a block are opened before it runs.
+    for (this.skipSpace(); this.isAtRedirect(); this.skipSpace()) this.redirect();
+    const { reads, writes, loop } = this.now;
+    Object.assign(block.opening, { reads, writes, loop });
+    this.now = emptyCommand();
+  }
+
+  /** `[[ … ]]` only compares; what stands in brackets in it runs. To a smaller shell `&&` and `||` end it. */
   private test(): void {
-    while (!this.take(/\s+\]\](?=[\s;&|)]|$)/y)) {
-      if (!this.take(/\s+|&&|\|\|/y) && this.words().some((word) => CALCULATED.test(word ?? ''))) unclear();
+    const between = this.grammar === 'bash' ? /[ \t\n]+|&&|\|\|/y : /[ \t]+/y;
+    while (!this.take(/[ \t\n]+\]\](?=[\s;&|)]|$)/y)) {
+      if (!this.take(between) && this.words().some((word) => CALCULATED.test(word ?? ''))) unclear();
     }
     this.now.uses = [];
+    this.now.loop = undefined;
   }
 
   private loop(): void {
@@ -227,8 +337,10 @@ class PosixReader extends LineReader {
     while (!/^[;\n]?$/.test(this.next)) {
       if (!this.take(/(?:[ \t]|\\\n)+/y)) words.push(...this.words());
     }
-    const places = this.text.match(new RegExp(`(?<![$\\w.{/-])${name}(?=\\+?=|[\\s;)]|$)`, 'g'));
-    if (places?.length === 1 && words.length > 0 && words.every((word) => word && !/\s/.test(word))) this.loops.set(name, words as string[]);
+    if (words.some((word) => CALCULATED.test(word ?? ''))) unclear();
+    if (this.isSteady(name) && !POSIX_SET_BY_SHELL.test(name) && words.length > 0 && words.every((word) => word && !/\s|\u0001/.test(word))) this.loops.set(name, words as string[]);
+    this.now.loop = undefined;
+    this.opens('done');
   }
 
   protected words(): Word[] {
@@ -264,10 +376,8 @@ class PosixReader extends LineReader {
       }
     }
     if (this.at === start || this.next === '(') unclear();
-    const { text, isKnown, turns } = word;
-    if (!isKnown) return [undefined];
-    const all = turns ? turns.words.map((turn) => `${turns.before}${turn}${/[*?[]/.test(turn) && text.includes('/') ? SOME_FOLDER : ''}${text}`) : [text];
-    return /["']~/y.test(this.text.slice(start)) ? all.map((one) => `./${one}`) : all;
+    if (!word.isKnown) return [undefined];
+    return [/["']~/y.test(this.text.slice(start, start + 2)) ? `./${word.text}` : word.text];
   }
 
   private quoted(word: OpenWord): void {
@@ -291,7 +401,7 @@ class PosixReader extends LineReader {
     if (this.take(/`/y)) {
       const inside = this.upTo('`');
       if (inside.includes('\\')) unclear();
-      this.parts.push('open', ...new PosixReader(inside).read(), 'close');
+      this.parts.push(this.begins(), 'open', ...new PosixReader(inside, this.grammar, this.isSteady).read(), 'close');
     } else if (this.take(/\$\(\(/y)) {
       if (!ARITHMETIC.test(this.upTo('))'))) unclear();
     } else if (this.take(/\$\(/y)) this.nested(')');
@@ -300,7 +410,9 @@ class PosixReader extends LineReader {
       this.now.uses.push(name);
       if (assigns) this.now.sets.push(name);
     } else if (!isQuoted && this.take(/\$'/y)) {
-      if (!this.take(/(?:[^'\\]|\\[\s\S])*'/y)) unclear();
+      const [text] = this.take(/(?:[^'\\]|\\[\s\S])*'/y) ?? unclear();
+      // To a smaller shell the first quote ends it.
+      if (this.grammar !== 'bash' && text.indexOf("'") < text.length - 1) unclear();
     } else if (!this.take(/\$[?$!#@*\-0-9]/y)) {
       this.at += 1;
       if (this.next === '[') unclear();
@@ -313,8 +425,10 @@ class PosixReader extends LineReader {
   private variable(word: OpenWord, name: string): void {
     this.now.uses.push(name);
     const words = this.loops.get(name);
-    if (words && !word.turns) Object.assign(word, { text: '', turns: { before: word.text, words } });
-    else if (!word.text && !word.turns && /^(HOME|PWD)$/.test(name) && this.see(POSIX_FOLDER_ENDS)) word.text = name === 'HOME' ? '~' : '.';
+    if (words && (this.now.loop ?? words) === words) {
+      this.now.loop = words;
+      word.text += LOOP_WORD;
+    } else if (!word.text && /^(HOME|PWD)$/.test(name) && this.see(POSIX_FOLDER_ENDS)) word.text = name === 'HOME' ? '~' : '.';
     else word.isKnown = false;
   }
 
@@ -338,7 +452,8 @@ class PosixReader extends LineReader {
   }
 }
 
-const POWERSHELL_SKIPPED = new Set(['if', 'elseif', 'else', 'while', 'foreach', 'for', 'do', 'until', 'try', 'catch', 'finally', 'begin', 'process', 'end', 'return', 'throw', 'exit', 'break', 'continue']);
+const POWERSHELL_SKIPPED = new Set(['if', 'elseif', 'else', 'try', 'catch', 'finally', 'begin', 'end', 'return', 'throw', 'exit', 'break', 'continue']);
+const POWERSHELL_LOOPS = new Set(['while', 'foreach', 'for', 'do', 'until', 'process']);
 const POWERSHELL_UNCLEAR = new Set(['switch', 'param', 'function', 'filter', 'class', 'enum', 'trap', 'data', 'workflow', 'configuration', 'dynamicparam', 'using', 'parallel', 'sequence']);
 const POWERSHELL_VARIABLE = /\$(?:(\w+):)?(\w+|[?$^])|\$\{([^}`]+)\}/y;
 /** PowerShell takes the curly quotes of a text program for the straight ones. */
@@ -354,6 +469,8 @@ const POWERSHELL_VALUE_PIECE = new RegExp(String.raw`${POWERSHELL_NUMBER}|\[(?:s
 class PowerShellReader extends LineReader {
   /** What is read is a value, and where it began: only brackets in it, or an assignment, run something. */
   private valueFrom: number | undefined;
+  /** What stands behind a loop counts as a part of it. */
+  private isLooping = false;
 
   protected list(end?: string): void {
     this.begin();
@@ -391,7 +508,7 @@ class PowerShellReader extends LineReader {
       } else if (char === ')' || char === '}') unclear();
       else if (char === '{' && (starts || isValue)) {
         this.at += 1;
-        this.nested('}');
+        this.nested('}', 'block');
         this.begin();
       } else if (this.redirect()) continue;
       else if (isValue) this.valuePiece();
@@ -399,6 +516,7 @@ class PowerShellReader extends LineReader {
       else this.now.words.push(...this.words());
     }
     this.begin();
+    if (this.isLooping) this.parts.push('end');
   }
 
   private begin(next?: Pick<PlainCommand, 'fed' | 'isAfterSuccess'>): void {
@@ -406,10 +524,13 @@ class PowerShellReader extends LineReader {
     this.valueFrom = undefined;
   }
 
-  protected override nested(end: string): void {
-    const { valueFrom } = this;
-    super.nested(end);
+  /** Brackets of every kind run in the same shell here. */
+  protected override nested(end: string, kind: 'block' | 'loop' = 'block'): void {
+    const { valueFrom, isLooping } = this;
+    this.isLooping = false;
+    super.nested(end, kind);
     this.valueFrom = valueFrom;
+    this.isLooping = isLooping;
   }
 
   private commandStart(): void {
@@ -425,7 +546,10 @@ class PowerShellReader extends LineReader {
     const keyword = this.take(/[A-Za-z]+(?=[\s({;]|$)/y)?.[0];
     if (!keyword) this.now.words.push(...this.words());
     else if (POWERSHELL_UNCLEAR.has(keyword.toLowerCase())) unclear();
-    else if (!POWERSHELL_SKIPPED.has(keyword.toLowerCase())) this.now.words.push(keyword);
+    else if (POWERSHELL_LOOPS.has(keyword.toLowerCase())) {
+      if (!this.isLooping) this.parts.push(this.begins(), 'loop');
+      this.isLooping = true;
+    } else if (!POWERSHELL_SKIPPED.has(keyword.toLowerCase())) this.now.words.push(keyword);
   }
 
   private valuePiece(): void {
@@ -470,7 +594,7 @@ class PowerShellReader extends LineReader {
       } else if (this.starts('@{')) unclear();
       else if (isFirst && this.take(/@\w+(?=[\s;|&)},]|$)/y)) word.isKnown = false;
       else if (this.take(/\{/y)) {
-        this.nested('}');
+        this.nested('}', 'loop');
         word.isKnown = false;
       } else if (char === '$') {
         this.variable(word);
@@ -490,7 +614,8 @@ class PowerShellReader extends LineReader {
 
   /** Here a pattern is one in quotes too. */
   private known({ text, isKnown }: OpenWord): Word {
-    return isKnown ? text.replace(/[*?[][^\\/]*(?=[\\/])/g, `$&${SOME_FOLDER}`) : undefined;
+    if (!isKnown) return undefined;
+    return text.replace(/[^\\/]+/g, (step, at: number) => (/[*?[]/.test(step) && at + step.length < text.length ? step + SOME_FOLDER : step));
   }
 
   /** A property of a value. Calling one can do anything. */
@@ -593,7 +718,7 @@ class CmdReader extends LineReader {
       } else if (char === '(') {
         if (!starts) unclear();
         this.at += 1;
-        this.nested(')');
+        this.nested(')', 'block');
       } else if (char === ')') unclear();
       else if (this.redirect()) continue;
       else if (starts && this.take(/@/y)) continue;
@@ -642,17 +767,36 @@ class CmdReader extends LineReader {
   }
 }
 
-const READERS = { posix: PosixReader, powershell: PowerShellReader, cmd: CmdReader };
+/** Reads the line once more when it has loops: only now is it known which variables nothing but their loop changes. */
+function readPosix(text: string, grammar: ShellGrammar): LinePart[] {
+  const parts = new PosixReader(text, grammar).read();
+  if (!parts.includes('loop')) return parts;
+  const times = new Map<Word, number>();
+  for (const part of parts) {
+    if (typeof part !== 'string') for (const name of [...part.sets, ...part.changes]) times.set(name, (times.get(name) ?? 0) + 1);
+  }
+  return new PosixReader(text, grammar, (name) => !times.has(undefined) && times.get(name) === 1).read();
+}
 
 /** The commands of a line in the order they run, or `undefined` when nobody can tell before it runs. */
 export function readShellLine(line: string, grammar: ShellGrammar): LinePart[] | undefined {
   // To bash a carriage return is a letter like any other; to the other two it ends a line.
-  const text = grammar === 'posix' ? line : line.replace(/\r\n?/g, '\n');
-  if (/[^\P{Cc}\t\n]/u.test(text) || (grammar === 'posix' && POSIX_SPLIT_SIGN.test(text))) return undefined;
+  const text = isPosix(grammar) ? line : line.replace(/\r\n?/g, '\n');
+  if (/[^\P{Cc}\t\n]/u.test(text) || (isPosix(grammar) && POSIX_SPLIT_SIGN.test(text))) return undefined;
   try {
-    return new READERS[grammar](text).read();
+    return isPosix(grammar) ? readPosix(text, grammar) : new (grammar === 'cmd' ? CmdReader : PowerShellReader)(text).read();
   } catch (error) {
-    if (error instanceof Unclear) return undefined;
+    // Brackets in brackets in brackets: too deep to follow.
+    if (error instanceof Unclear || error instanceof RangeError) return undefined;
     throw error;
   }
+}
+
+/** A command as it runs in each turn of the loop it stands in. */
+export function turnsOf(command: PlainCommand): Array<Pick<PlainCommand, 'words' | 'reads' | 'writes'>> {
+  return command.loop?.map((turn) => {
+    const inTurn = (word: Word): Word => word?.replaceAll(LOOP_WORD, (_sign, at: number) =>
+      turn + (/[*?[]/.test(turn) && word.includes('/', at) ? SOME_FOLDER : ''));
+    return { words: command.words.map(inTurn), reads: command.reads.map(inTurn), writes: command.writes.map(inTurn) };
+  }) ?? [command];
 }
