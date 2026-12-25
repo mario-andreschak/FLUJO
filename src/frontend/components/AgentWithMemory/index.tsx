@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Box, CircularProgress, Stack } from '@mui/material';
 import { TabbedContent, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { KnownAnswers } from '@/frontend/hooks/useReading';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { AgentProvider, useAgentFeedback } from './AgentContext';
 import AgentGone from './AgentGone';
@@ -24,8 +25,10 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
   const { t } = useI18n();
   const params = useSearchOf(`/personas/${encodeURIComponent(agentId)}`);
   const place = agentPlace(params);
-  const { load, reload, change, saveState } = useAgent(agentId);
+  const { load, reload, change, alsoRead, showEndedTasks, saveState } = useAgent(agentId);
   const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(change);
+
+  const [partsRead] = useState(() => new Map<string, unknown>());
 
   const here = agentHref(agentId, place);
   useEffect(() => {
@@ -52,7 +55,15 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
   }
   const Content = CONTENT[place.tab];
   return (
-    <AgentProvider detail={load.detail} change={change} reload={reload} act={act} offerUndo={offerUndo}>
+    <AgentProvider
+      detail={load.detail}
+      change={change}
+      reload={reload}
+      alsoRead={alsoRead}
+      showEndedTasks={showEndedTasks}
+      act={act}
+      offerUndo={offerUndo}
+    >
       <Stack spacing={1.5} sx={{ maxWidth: 960, mx: 'auto', p: { xs: 2, sm: 3 }, minWidth: 0 }}>
         <AgentHead saveState={saveState} />
         <TabbedContent
@@ -63,7 +74,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
         >
           <Stack spacing={3} sx={{ pt: 1.5, minWidth: 0 }}>
             {problem ? <ProblemNote problem={problem} onClose={forgetProblem} /> : null}
-            <Content key={place.tab} section={place.section} />
+            <KnownAnswers value={partsRead}><Content key={place.tab} section={place.section} /></KnownAnswers>
           </Stack>
         </TabbedContent>
       </Stack>

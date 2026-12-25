@@ -359,6 +359,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/export` | POST | [source](../../src/app/v1/personas/[personaId]/export/route.ts) |
 | `/v1/personas/{personaId}/export-preview` | POST | [source](../../src/app/v1/personas/[personaId]/export-preview/route.ts) |
 | `/v1/personas/{personaId}/goal-admissions/{admissionKey}` | GET, PUT | [source](../../src/app/v1/personas/[personaId]/goal-admissions/[admissionKey]/route.ts) |
+| `/v1/personas/{personaId}/history` | GET | [source](../../src/app/v1/personas/[personaId]/history/route.ts) |
 | `/v1/personas/{personaId}/history/{key}` | GET | [source](../../src/app/v1/personas/[personaId]/history/[key]/route.ts) |
 | `/v1/personas/{personaId}/improvements` | GET | [source](../../src/app/v1/personas/[personaId]/improvements/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/apply` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/apply/route.ts) |
@@ -372,6 +373,8 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/memories/{memoryId}/pin` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/pin/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/resolve-conflict` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
+| `/v1/personas/{personaId}/notes` | GET | [source](../../src/app/v1/personas/[personaId]/notes/route.ts) |
+| `/v1/personas/{personaId}/page` | GET | [source](../../src/app/v1/personas/[personaId]/page/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |
 | `/v1/personas/{personaId}/versions` | GET, POST | [source](../../src/app/v1/personas/[personaId]/versions/route.ts) |

@@ -63,12 +63,12 @@ it('offers a meeting with this agent, and turning it on when it is off', async (
 it('deletes the agent without a question and brings it back from the same page', async () => {
   const server = serve();
   const gone = jest.spyOn(personasService, 'delete').mockImplementation(async () => {
-    jest.spyOn(personasService, 'get').mockRejectedValue(missing());
+    jest.spyOn(personasService, 'page').mockRejectedValue(missing());
     jest.spyOn(trashService, 'list').mockResolvedValue([{ ...trashEntry(), counts: { automations: 2 } }]);
     return trashEntry();
   });
   const restore = jest.spyOn(trashService, 'restore').mockImplementation(async () => {
-    jest.spyOn(personasService, 'get').mockResolvedValue(server.detail);
+    jest.spyOn(personasService, 'page').mockResolvedValue(server.detail);
   });
   await openAgent();
   fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
@@ -83,13 +83,13 @@ it('deletes the agent without a question and brings it back from the same page',
 
 it('says so when there never was such an agent, and keeps trying when FLUJO does not answer', async () => {
   serve();
-  jest.spyOn(personasService, 'get').mockRejectedValue(missing());
+  jest.spyOn(personasService, 'page').mockRejectedValue(missing());
   const view = await openAgent();
   expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
   view.unmount();
 
   serve();
-  jest.spyOn(personasService, 'get').mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(agentDetail());
+  jest.spyOn(personasService, 'page').mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(agentDetail());
   await openAgent();
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();
@@ -103,13 +103,13 @@ it('shows work that began somewhere else, and asks for nothing while nothing hap
   try {
     await openAgent();
     await stream.quiet(120_000, passTime);
-    expect(personasService.get).toHaveBeenCalledTimes(1);
+    expect(personasService.page).toHaveBeenCalledTimes(1);
 
     server.detail = agentDetail({ persona: { lifecycleState: 'busy' } });
     stream.changed('personas');
     await passTime(3_000);
     expect(screen.getByText('Working')).toBeInTheDocument();
-    expect(personasService.get).toHaveBeenCalledTimes(2);
+    expect(personasService.page).toHaveBeenCalledTimes(2);
   } finally {
     jest.useRealTimers();
   }
@@ -125,8 +125,8 @@ it('shows on the overview what needs the person, the goals, the work and what it
     tasks: [stuck, waits, running, done],
     detail: {
       workItems: [...detail.workItems, goal('mails')],
-      memoryItems: [note({ id: 'fact', content: 'Invoices are due after 14 days' }), note({ id: 'guess', status: 'candidate', trust: 'model_inference' })],
     },
+    memoryItems: [note({ id: 'fact', content: 'Invoices are due after 14 days' }), note({ id: 'guess', status: 'candidate', trust: 'model_inference' })],
   });
   const control = jest.spyOn(personasService, 'controlWorkItem').mockResolvedValue(undefined as never);
   await openAgent();
@@ -206,15 +206,13 @@ it('shows everything about earlier work when its details are opened, and reads n
     asked: 'Compare the offers', result: 'The second one is best, because of its price.', instructions: 'You are Ada.', removed: true,
   });
   serve({
-    presentation: {
-      history: [{
-        key: 'history_1', kind: 'assignment', origin: 'assignment', outcome: 'completed', occurredAt: Date.UTC(2024, 1, 2), summary: 'Offers',
-        resultSummary: 'The second one is best...', recordLinks: [], advanced: { activityKind: 'assignment', sourceKind: 'assignment', status: 'completed' },
-      }],
-    },
+    history: [{
+      key: 'history_1', kind: 'assignment', origin: 'assignment', outcome: 'completed', occurredAt: Date.UTC(2024, 1, 2), summary: 'Offers',
+      resultSummary: 'The second one is best...', recordLinks: [], advanced: { activityKind: 'assignment', sourceKind: 'assignment', status: 'completed' },
+    }],
   });
   await openAgent('?area=history');
-  const did = screen.getByRole('region', { name: 'What it did' });
+  const did = await screen.findByRole('region', { name: 'What it did' });
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(within(did).getByRole('button', { name: 'Details' }));
   fireEvent.click(await within(did).findByRole('button', { name: 'Try again' }));
@@ -233,23 +231,21 @@ it('lists chats and what the agent did, and filters the list', async () => {
     recordLinks: [], advanced: { activityKind: 'assignment', sourceKind: 'user', status: 'completed' }, ...part,
   } as PersonaHistoryEntry);
   serve({
-    presentation: {
-      conversations: [{ conversationId: 'c1', origin: 'user_chat', outcome: 'completed', occurredAt: 1, active: false, queuedInputCount: 2 }],
-      history: [
-        entry('Wrote the report', { resultSummary: 'Two pages' }),
-        entry('Interactive Chat', { kind: 'interactive_chat', summaryKind: 'interactive_chat', outcome: 'needs_attention' }),
-        entry('One step', { outcome: 'progress' }),
-        entry('Maintenance', { kind: 'maintenance', summaryKind: 'maintenance', resultSummary: 'Saved 2 of 3', memoryUpkeep: { status: 'saved', createdCount: 2, read: { done: 1200, of: 5000 } } }),
-        entry('Failed upkeep', { kind: 'maintenance', outcome: 'needs_attention', advanced: { activityKind: 'maintenance', sourceKind: 'maintenance', status: 'error' } }),
-        entry('Long message', { kind: 'maintenance', memoryUpkeep: { status: 'no_proposals', createdCount: 0, read: { done: 1, of: 2, percent: 37 }, passedOver: 1 } }),
-      ],
-    },
+    conversations: [{ conversationId: 'c1', origin: 'user_chat', outcome: 'completed', occurredAt: 1, active: false, queuedInputCount: 2 }],
+    history: [
+      entry('Wrote the report', { resultSummary: 'Two pages' }),
+      entry('Interactive Chat', { kind: 'interactive_chat', summaryKind: 'interactive_chat', outcome: 'needs_attention' }),
+      entry('One step', { outcome: 'progress' }),
+      entry('Maintenance', { kind: 'maintenance', summaryKind: 'maintenance', resultSummary: 'Saved 2 of 3', memoryUpkeep: { status: 'saved', createdCount: 2, read: { done: 1200, of: 5000 } } }),
+      entry('Failed upkeep', { kind: 'maintenance', outcome: 'needs_attention', advanced: { activityKind: 'maintenance', sourceKind: 'maintenance', status: 'error' } }),
+      entry('Long message', { kind: 'maintenance', memoryUpkeep: { status: 'no_proposals', createdCount: 0, read: { done: 1, of: 2, percent: 37 }, passedOver: 1 } }),
+    ],
   });
   await openAgent('?area=history');
-  const chats = screen.getByRole('region', { name: 'Chats' });
+  const chats = await screen.findByRole('region', { name: 'Chats' });
   expect(within(chats).getByRole('link')).toHaveAttribute('href', expect.stringContaining('c1'));
   expect(chats).toHaveTextContent('2 messages wait for their turn');
-  const did = screen.getByRole('region', { name: 'What it did' });
+  const did = await screen.findByRole('region', { name: 'What it did' });
   expect(did).toHaveTextContent('Two pages');
   expect(did).toHaveTextContent('whether it reached what was asked for is not confirmed');
   expect(did).toHaveTextContent('One step towards a goal.');
@@ -261,7 +257,7 @@ it('lists chats and what the agent did, and filters the list', async () => {
   expect(did).not.toHaveTextContent('Saved 2 of 3');
   fireEvent.mouseDown(within(did).getByRole('combobox', { name: 'Kind' }));
   fireEvent.click(await screen.findByRole('option', { name: 'Chat' }));
-  expect(did).not.toHaveTextContent('Wrote the report');
+  await waitFor(() => expect(did).not.toHaveTextContent('Wrote the report'));
   fireEvent.click(within(did).getByRole('button', { name: 'Show all again' }));
-  expect(did).toHaveTextContent('Wrote the report');
+  await waitFor(() => expect(did).toHaveTextContent('Wrote the report'));
 });

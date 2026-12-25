@@ -1101,10 +1101,14 @@ export class PersonaFlowDispatcher {
   }
 
   /** `isWanted` leaves out dispatches unopened, so what comes back may still hold others than the wanted ones. */
-  async list(personaId?: string, isWanted: Parameters<typeof dispatchesWhere>[0] = () => true): Promise<PersonaFlowDispatchRecord[]> {
+  async list(
+    personaId?: string,
+    isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
+    options?: Parameters<typeof dispatchesWhere>[1],
+  ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
-      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts),
+      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts), options,
     ));
     return personaId === undefined
       ? records

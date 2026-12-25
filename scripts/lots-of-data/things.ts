@@ -23,6 +23,8 @@ import type { Model } from '@/shared/types/model';
 import type { PlannedExecution, RunCause, RunRecord, TriggerConfig, TriggerType } from '@/shared/types/plannedExecution';
 import { compileFlowSpec, type FlowSpec, type FlowSpecNode } from '@/utils/shared/flowSpecCompiler';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
+import { getCurrentWorkspace } from '@/utils/workspace';
+import { saveFinishedWork, type FinishedWork } from './finishedWork';
 import { Dice, atMoment } from './repeatable';
 import type { Size } from './sizes';
 import { HARD_NAME_COUNT, answerOf, nameOf, ownNameOf, sentencesOf } from './words';
@@ -165,6 +167,7 @@ export async function seedStandInAgents(plan: Plan, models: Model[], app: string
   return names;
 }
 
+/** The first agent did most of the work; every 20th is a task. */
 export async function seedPersonas(plan: Plan): Promise<string[]> {
   const roles = await eachOf(plan, 'role', Math.min(6, plan.size.personas), async (index, dice) => createPublicRole({
     name: nameOf(index, dice).slice(0, 100), prompt: sentencesOf(8, dice),
@@ -182,6 +185,10 @@ export async function seedPersonas(plan: Plan): Promise<string[]> {
       };
     });
     for (let from = 0; from < notes.length; from += 500) await saveMemoryItems(personaId, notes.slice(from, from + 500));
+    const works = index === 0 ? plan.size.finishedWorks : 1;
+    await saveFinishedWork(getCurrentWorkspace(), personaId, Array.from({ length: works }, (_, work): FinishedWork => ({
+      at: at + Math.round((plan.today - HOUR - at) * (work / works)), asked: sentencesOf(2, dice), answer: answerOf(dice), isTask: work % 20 === 0,
+    })));
     return personaId;
   });
 }

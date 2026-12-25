@@ -436,7 +436,7 @@ function withIds(note: MemoryItem, field: 'supersedes' | 'conflictsWith', ids: r
 }
 
 /** The note that says today what the given one said, which is the note itself when nothing took its place. */
-function currentVersion(memoryId: string, notes: readonly MemoryItem[]): MemoryItem | undefined {
+export function currentVersion(memoryId: string, notes: readonly MemoryItem[]): MemoryItem | undefined {
   const seen = new Set<string>();
   let current = notes.find(({ id }) => id === memoryId);
   while (current && !seen.has(current.id)) {

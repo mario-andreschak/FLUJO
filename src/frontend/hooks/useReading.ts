@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
+import { useLatest } from './useLatest';
 import { useUpToDate } from './useUpToDate';
 
 /** What was read stays known here while parts of a page come and go, so they are there at once the next time. */
@@ -28,14 +29,17 @@ export function useReading<Answer extends object>(
   const known = useContext(KnownAnswers);
   const [value, setValue] = useState(() => (address === null ? undefined : known?.get(address) as Answer | undefined));
   const [failure, setFailure] = useState<unknown>();
+  const asked = useLatest(address);
   const readAgain = useCallback(() => (address === null ? Promise.resolve(true) : read(address).then((answer) => {
+    if (asked.current !== address) return true;
     setValue(answer);
     setFailure(undefined);
     return true;
   }, (cause: unknown) => {
+    if (asked.current !== address) return true;
     setFailure(cause);
     return !mayWorkLater(cause);
-  })), [address, read]);
+  })), [address, asked, read]);
   const show = useCallback((next: Answer | ((now: Answer) => Answer)) => {
     setValue((now) => (typeof next !== 'function' ? next : now && next(now)));
   }, []);
