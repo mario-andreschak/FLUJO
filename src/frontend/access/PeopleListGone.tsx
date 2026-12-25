@@ -78,10 +78,12 @@ function Ways({ gone, onBack }: PeopleListGoneProps) {
         <Typography>{t('signIn.listGone.newPersonHelp')}</Typography>
         {isHere
           ? (
-            <FirstPersonForm
-              onDone={() => onBack(true)}
-              button={(isBusy) => <MainButton type="submit" loading={isBusy}>{t('signIn.listGone.newPersonSubmit')}</MainButton>}
-            />
+            <Box sx={{ pt: 1 }}>
+              <FirstPersonForm
+                onDone={() => onBack(true)}
+                button={(isBusy) => <MainButton type="submit" loading={isBusy}>{t('signIn.listGone.newPersonSubmit')}</MainButton>}
+              />
+            </Box>
           )
           : <Command command={`${command} init <name>`} />}
       </Way>
