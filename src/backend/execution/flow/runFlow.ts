@@ -10,7 +10,6 @@ import {
   assertExecutionExtensionCurrent,
 } from '@/backend/execution/extensions';
 import { createLogger } from '@/utils/logger';
-import { shortTurn } from '@/utils/shortTurn';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
@@ -283,7 +282,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     // crash/restart mid-tool before the run loop builds a provider request.
     // Persist each synthetic result via the log-only path so the projection is
     // self-healing and the repair is auditable in the transcript.
-    await shortTurn();
     const repaired = repairDanglingToolCalls(sharedState);
     if (repaired.length) {
       log.info(`Repaired ${repaired.length} dangling tool call(s) for ${effectiveConvId} at run start (issue #256).`);
