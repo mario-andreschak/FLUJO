@@ -4,7 +4,7 @@ import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locale
 import { wordsIn } from '@/frontend/i18n/messages';
 import { answerOf } from '../../helpers/browserParts';
 
-jest.mock('@/frontend/i18n/loadedWords', () => jest.requireActual('../../../src/frontend/i18n/loadedWords'));
+jest.mock('../../helpers/allWords', () => jest.requireActual('../../../src/frontend/i18n/loadedWords.ts'));
 
 const SETTINGS = { en: 'Settings', de: 'Einstellungen', es: 'Configuración', 'zh-CN': '设置', fr: 'Paramètres' } as const;
 

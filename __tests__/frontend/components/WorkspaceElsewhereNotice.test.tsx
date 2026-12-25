@@ -145,9 +145,9 @@ describe('another tab switching workspace (#1552)', () => {
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
 
-    renderHook(() => useWorkspaces());
+    const { result } = renderHook(() => useWorkspaces());
+    await act(() => result.current.refresh());
 
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-b');
     expect(navigationAttempts).toHaveLength(1);
   });
@@ -162,6 +162,7 @@ describe('another tab switching workspace (#1552)', () => {
       .mockResolvedValue(listOf('team-a', 'team-c'));
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     const { result } = renderHook(() => useWorkspaces());
+    act(() => { void result.current.refresh(); });
 
     await act(() => result.current.create('team-c'));
     await act(async () => { answer(listOf('team-a')); });

@@ -18,7 +18,7 @@ afterAll(() => {
   Object.defineProperty(window, 'PointerEvent', { configurable: true, writable: true, value: originalPointerEvent });
 });
 
-jest.mock('@/frontend/components/Chat/McpAppFrame', () => {
+jest.mock('@/frontend/components/Chat/lazyAppFrame', () => {
   const MockMcpAppFrame = ({ onAvailableDisplayModes, ownerScopeId }: {
     onAvailableDisplayModes?: (modes: Array<'inline' | 'fullscreen' | 'pip'>) => void;
     ownerScopeId?: string;
@@ -28,7 +28,7 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => {
     }, [onAvailableDisplayModes]);
     return <div data-testid="mcp-app-frame" data-owner-scope-id={ownerScopeId} />;
   };
-  return { __esModule: true, default: MockMcpAppFrame };
+  return { McpAppFrame: MockMcpAppFrame };
 });
 
 const entry = {

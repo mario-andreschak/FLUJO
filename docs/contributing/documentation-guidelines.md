@@ -18,6 +18,7 @@ docs/
 │   └── ...
 ├── architecture/                  # Technical architecture
 ├── contributing/                  # Contribution guidelines
+│   ├── texts.md             # The words FLUJO shows, in seven languages
 │   └── documentation-guidelines.md # This file
 └── api-reference/                 # API documentation
 ```

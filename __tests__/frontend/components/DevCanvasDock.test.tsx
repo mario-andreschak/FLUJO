@@ -5,9 +5,8 @@ import { emptyCanvasState, openCanvasApp, setActiveCanvasTab, updateCanvasApp } 
 
 const mockEnded: string[] = [];
 let mockStarts = 0;
-jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
-  __esModule: true,
-  default: function MockFrame({ uri, toolResultContent, onRegisterTeardown, onAvailableDisplayModes }: {
+jest.mock('@/frontend/components/Chat/lazyAppFrame', () => ({
+  McpAppFrame: function MockFrame({ uri, toolResultContent, onRegisterTeardown, onAvailableDisplayModes }: {
     uri: string; toolResultContent?: string; onRegisterTeardown: (key: string, end: (() => Promise<void>) | null) => void;
     onAvailableDisplayModes: (modes: string[]) => void;
   }) {

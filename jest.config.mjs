@@ -19,8 +19,8 @@ const createJestConfig = nextJest({ dir: "./" });
 // Shared across both projects: the "@/" alias.
 const moduleNameMapper = {
   '^@flujo-ai/avatar-sdk/native-voice$': '<rootDir>/node_modules/@flujo-ai/avatar-sdk/dist/native-voice.js',
-  // A page loads the words of its language. Tests have all languages at once.
-  "^(@/frontend/i18n|\\.)/loadedWords$": "<rootDir>/__tests__/helpers/allWords.ts",
+  // A page loads the words of its language. Tests have all languages at once. SWC has made "@/" relative before.
+  "^\\.{1,2}/(.*/)?loadedWords$": "<rootDir>/__tests__/helpers/allWords.ts",
   "^@/(.*)$": "<rootDir>/src/$1",
   "^uuid$": "<rootDir>/__tests__/uuidJestAdapter.ts",
   // unpdf's CommonJS entry loads PDF.js with a native import(), which Jest's
