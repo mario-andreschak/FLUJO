@@ -40,7 +40,8 @@ could be read".
 ## Changing
 
 `changeSetupOfChat(id, change)` is the only way, for `PATCH …/setup` and for the
-older `PATCH` of the chat. Changes of one chat come one after the other.
+older `PATCH` of the chat. Changes of one chat come one after the other. A new
+chat gets its setup with its first message (`createChat`).
 
 1. `prepareSetup` makes the wanted setup into fields. All that can fail (an AI
    that is gone, an app that does not answer) fails here, before anything is

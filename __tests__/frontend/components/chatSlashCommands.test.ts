@@ -383,9 +383,9 @@ describe('Ultracode commands (#1706)', () => {
     expect((await host.run('help', ''))?.lines?.some((line) => line.startsWith('/checks'))).toBe(true);
   });
 
-  it('is not offered in Persona chats', () => {
+  it('is offered in Persona chats too', () => {
     const { host } = setup(personaChat);
-    expect(host.availability('ultracode')).toMatchObject({ available: false });
-    expect(host.availability('workflows')).toMatchObject({ available: false });
+    expect(host.availability('ultracode')).toMatchObject({ available: true });
+    expect(host.availability('workflows')).toMatchObject({ available: true });
   });
 });

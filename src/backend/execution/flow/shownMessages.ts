@@ -140,6 +140,11 @@ export function noteChatEvents(state: object, events: Iterable<ChatEvent>): void
   for (const event of events) logged.accept(event);
 }
 
+/** One message of the talk by its id. */
+export function shownMessage(state: { messages?: FlujoChatMessage[] }, id: string): FlujoChatMessage | undefined {
+  return chatHistory(state).logged.get(id) ?? state.messages?.find(message => message.id === id);
+}
+
 /** Notes the events of a rewrite. The answer takes exactly these back again. */
 export function noteChatRewrite(state: object, events: Iterable<ChatEvent>): () => void {
   const { logged } = chatHistory(state);
@@ -245,7 +250,7 @@ export function eventsOfShownMessages(messages: readonly FlujoChatMessage[]): Ra
 
 /** The message as pages and outside programs get it. */
 export function displayedMessage(message: FlujoChatMessage): FlujoChatMessage {
-  if (message.outOfContext === undefined) return message;
-  const { outOfContext: _outOfContext, ...displayed } = message;
-  return displayed as FlujoChatMessage;
+  if (message.outOfContext === undefined && message.written === undefined) return message;
+  const { outOfContext: _outOfContext, written, ...displayed } = message;
+  return (written === undefined ? displayed : { ...displayed, content: written }) as FlujoChatMessage;
 }

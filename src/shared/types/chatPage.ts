@@ -355,7 +355,6 @@ export interface OutboxEntry {
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
-  reason?: string;
   acceptedAt: number;
 }
 
@@ -432,6 +431,14 @@ export interface TurnBegin {
   /** The tools that were called and the helpers that answered. */
   steps: number;
   files: Array<{ path: string; status: string }>;
+}
+
+/** What messages that stand behind one another add to the turn that goes through them. */
+export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files'> {
+  /** The last turn that begins here. Without it the turn from before goes on. */
+  begin?: Pick<TurnBegin, 'id' | 'at'>;
+  /** The last message here of the turn from before. */
+  last?: string;
 }
 
 /** Messages that stand directly behind one another. */

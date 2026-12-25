@@ -3,7 +3,8 @@
 The new chat page is built beside the current page in `src/frontend/chat` and
 opens at `/chat/new`, not at `/chat` yet. `usesNewFrame` in `addresses.ts` is the
 one place that says which addresses have the new left column. This page says how the new page, its parts and the
-server agree on what is shown.
+server agree on what is shown. How the server keeps its
+side is in [Sending a message](./chat-sending.md).
 
 ## Owners
 
@@ -131,7 +132,8 @@ The part that shows the messages names the ones to let go, by their ids
 
 ## What the person has seen
 
-The server says which message the person saw last (`seen`), and the store
+When a chat has news in the list, the server says which message the person saw
+last (`seen`): the newest one up to the time of their mark (`seenAt`). The store
 remembers what was seen here since then (`setLastSeen`). A chat opens at the
 place where it was left, else at the first message after the last seen one, also
 when that is more than a page back. While a chat that was opened before is being
@@ -385,7 +387,8 @@ flow editor, and its hook is tested with every React version.
 
 `__tests__/frontend/chat/standInServer.ts` keeps the agreement and is not kinder
 than a real server: it cuts pages, lets messages wait, loses unsaved numbers in a
-restart, and its network holds, repeats, reorders and loses what travels. Later
+restart, and its network holds, repeats, reorders and loses what travels. It
+and FLUJO pass the same tests (`__tests__/chat/chatPageAgreement.test.ts`). Later
 parts of the page use it too. The property test plays random orders of server
 events, own actions in two windows and network trouble, and compares everything
 the page shows with the server. Costs are counted from outside: painted parts,

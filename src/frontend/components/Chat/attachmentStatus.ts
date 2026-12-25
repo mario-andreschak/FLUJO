@@ -1,7 +1,7 @@
 import type { PluralTranslationKey, TranslationKey, TranslationValues } from '@/frontend/i18n';
 import { formatBytes } from '@/shared/chatAttachments/formats';
 import { isNameOnlyNote, type AttachmentNote } from '@/shared/chatAttachments/limits';
-import type { Attachment } from './chatApiContent';
+import type { Attachment } from '@/shared/chatAttachments/apiContent';
 
 type Translate = (key: TranslationKey, values?: TranslationValues) => string;
 type TranslatePlural = (key: PluralTranslationKey, count: number, values?: TranslationValues) => string;

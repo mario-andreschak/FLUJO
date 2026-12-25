@@ -26,7 +26,9 @@ import {
   withConversationSnapshot,
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import type { MessagePage, TurnPart } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
+import { belongsToTalk, startsTurn, turnPartOf, turnsCutBy, withFiles } from '@/shared/utils/talkTurns';
 import { publishConversation } from './conversationPublication';
 import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
@@ -79,7 +81,7 @@ export interface ConversationMessagePageQuery {
   from?: number;
 }
 
-export interface ConversationMessagePage {
+export interface ConversationMessagePage extends Pick<MessagePage, 'begin' | 'end'> {
   messages: FlujoChatMessage[];
   totalCount: number;
   startIndex: number;
@@ -240,7 +242,7 @@ async function saveGroup(conversationId: string, home: string, position: number,
   const file = `${position}-${randomUUID()}.json`;
   await saveItem(segmentStorageKey(conversationId, file), messages);
   group.saved = { home, segment: { file, count: messages.length, bytes, idMarks: idMarks(messages),
-    firstId: first.id, lastId: last.id, firstAt: first.timestamp, lastAt: last.timestamp,
+    firstId: first.id, lastId: last.id, firstAt: first.timestamp, lastAt: last.timestamp, turn: turnPartOf(messages),
     ...(messages.some(message => isInModelContext(message) && tellsContextUsage(message)) ? { tellsContextUsage: true } : {}),
     ...(messages.some(message => isInModelContext(message) && tellsMachine(message)) ? { tellsMachine: true } : {}) } };
 }
@@ -447,7 +449,53 @@ export function pageConversationMessages(messages: readonly FlujoChatMessage[], 
     endIndex,
     hasMoreBefore: startIndex > 0,
     hasMoreAfter: endIndex < messages.length,
+    ...turnsCutBy(index => messages[index], messages.length, startIndex, endIndex),
   };
+}
+
+/** Says the same as `turnsCutBy`. A long turn is not read for it: each file has a note of what it adds to its turn. */
+async function turnsCutInFiles(
+  segments: readonly ConversationMessageSegment[],
+  read: (segment: ConversationMessageSegment) => Promise<readonly FlujoChatMessage[] | undefined>,
+  page: readonly FlujoChatMessage[],
+  startIndex: number,
+  endIndex: number,
+): Promise<Pick<MessagePage, 'begin' | 'end'>> {
+  let total = 0;
+  const placed = segments.map(segment => ({ segment, start: total, end: total += segment.count }));
+  const partOf = async ({ segment, start, end }: typeof placed[number], from: number, to: number): Promise<TurnPart> =>
+    from <= start && end <= to && segment.turn
+      ? segment.turn : turnPartOf((await read(segment) ?? []).slice(Math.max(0, from - start), to - start));
+  const cut: Pick<MessagePage, 'begin' | 'end'> = {};
+
+  const first = page.find(belongsToTalk);
+  if (startIndex > 0 && first && !startsTurn(first)) {
+    const before = placed.filter(({ start }) => start < startIndex);
+    let steps = 0;
+    let files: TurnPart['files'] = [];
+    let begin: TurnPart['begin'];
+    for (const place of before.toReversed()) {
+      const part = await partOf(place, 0, startIndex);
+      steps += part.steps;
+      files = withFiles(part.files, files);
+      begin = part.begin;
+      if (begin) break;
+    }
+    for (const { segment } of begin ? [] : before) {
+      const oldest = (await read(segment))?.find(belongsToTalk);
+      if (!oldest) continue;
+      if (oldest.id !== first.id) begin = { id: oldest.id, at: oldest.timestamp };
+      break;
+    }
+    if (begin) cut.begin = { ...begin, steps, files };
+  }
+
+  for (const place of placed.filter(({ end }) => end > endIndex)) {
+    const { begin, last } = await partOf(place, endIndex, total);
+    if (last !== undefined) cut.end = last;
+    if (begin) break;
+  }
+  return cut;
 }
 
 /** A page of a saved chat, from the files it lies in. Undefined when the chat has to be read as a whole. */
@@ -488,7 +536,10 @@ export async function readConversationMessagePage(
     }
     start += segment.count;
   }
-  return { messages: page, totalCount, startIndex, endIndex, hasMoreBefore: startIndex > 0, hasMoreAfter: endIndex < totalCount };
+  return {
+    messages: page, totalCount, startIndex, endIndex, hasMoreBefore: startIndex > 0, hasMoreAfter: endIndex < totalCount,
+    ...await turnsCutInFiles(segments, read, page, startIndex, endIndex),
+  };
 }
 
 export function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {

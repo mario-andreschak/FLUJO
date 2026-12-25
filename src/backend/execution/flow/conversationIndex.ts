@@ -204,7 +204,8 @@ function withWhatWasKnown(summary: ConversationSummary, before: ConversationSumm
   const next = { ...summary };
   if (before.ai && !next.ai) next.ai = before.ai;
   if (next.folder) next.folder = sameFolder(next.folder, before.folder);
-  if (next.finishedAt && before.finishedAt) next.finishedAt = before.finishedAt;
+  const isNewWork = (next.lastUserMessageAt ?? 0) > (before.lastUserMessageAt ?? 0);
+  if (next.finishedAt && before.finishedAt && !isNewWork) next.finishedAt = before.finishedAt;
   if (next.waitingFor && next.waitingFor === before.waitingFor && next.waitingText === before.waitingText) {
     next.waitingSince = before.waitingSince;
   }

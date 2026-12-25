@@ -284,7 +284,8 @@ export async function answerPendingInput(conversationId: string, inputId: string
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';
-      const done = persona && agrees ? await state?.executionAuthority?.commitWhileCurrent?.(complete) : await complete();
+      if (persona && agrees) await state?.executionAuthority?.assertCurrent();
+      const done = await complete();
       return done ? { outcome: 'answered', conversationId: chat, ...done } : { outcome: 'not_waiting' };
     }
 
