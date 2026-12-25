@@ -18,6 +18,7 @@ import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
+import { forgetOlderThan } from './conversationStateCache';
 import { lineOf } from '@/shared/utils/lineOf';
 import { chatFolderOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
@@ -315,6 +316,7 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
       if (!stats.isFile()) throw new Error('This is not a chat file.');
       const state = await withConversationLogReadAdmission(stats.size,
         async () => withSummaryMessages(id, JSON.parse(await opened.readFile('utf8')) as SharedState));
+      forgetOlderThan(id, state.recovery);
       entry = { summary: await summaryOf(index, id, state, earlier), file: { mtimeMs: stats.mtimeMs, size: stats.size } };
     } finally {
       await opened.close();

@@ -4,8 +4,8 @@ import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
-import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { PlainFileReadError, readPlainFile, replacedWhileRead, sameFile } from '@/utils/readPlainFile';
+import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
@@ -813,6 +813,16 @@ export async function deleteShardedCollectionItem(
   });
 }
 
+/** One that was deleted since the folder was listed is null. */
+async function readPersonaShard(filePath: string, verifyPath: () => Promise<void>): Promise<string | null> {
+  const expected = await statIfThere(filePath);
+  if (!expected) return null;
+  if (!expected.isFile() || expected.isSymbolicLink()) {
+    throw new Error(`Persona shard item is not a regular link-free file: ${filePath}`);
+  }
+  return (await readPlainFile(filePath, { expected, verifyPath })).toString('utf8');
+}
+
 async function readPersonaShardDirectory<T>(
   collection: PersonaShardedCollection,
   personaId: string,
@@ -825,16 +835,10 @@ async function readPersonaShardDirectory<T>(
     if (!entry.endsWith('.json') || entry.includes('.tmp.') || entry.includes('.corrupted.')) continue;
     const recordId = entry.slice(0, -'.json'.length);
     assertSafeCollectionId(recordId);
-    const filePath = path.join(shardDir, entry);
-    const stats = await fs.lstat(filePath, { bigint: true });
-    if (!stats.isFile() || stats.isSymbolicLink()) {
-      throw new Error(`Persona shard item is not a regular link-free file: ${filePath}`);
-    }
-    const content = (await readPlainFile(filePath, {
-      expected: stats,
-      verifyPath: async () => { await assertLinkFreeDirectory(collection, personaId, false); },
-    })).toString('utf8');
-    values.push(parsePersonaShardRecord<T>(content, collection, personaId, recordId));
+    const content = await retryTransientFileOperation(
+      () => readPersonaShard(path.join(shardDir, entry), async () => { await assertLinkFreeDirectory(collection, personaId, false); }),
+      { label: 'persona-shard-read', isTransient: (error) => replacedWhileRead(error) || isNotThere(error) });
+    if (content !== null) values.push(parsePersonaShardRecord<T>(content, collection, personaId, recordId));
   }
   return values;
 }

@@ -765,8 +765,9 @@ describe('an approval', () => {
     const [open] = await matters();
     expect(open).toMatchObject({ kind: 'approval', chat: 'approval', actions: ['approve', 'reject'] });
     await restart();
-    const [first, second] = await Promise.all([answer(open.id, { action: 'approve' }), answer(open.id, { action: 'approve' })]);
-    expect(second).toEqual({ input: { ...(first as { input: object }).input, repeat: true } });
+    const given = await Promise.all([answer(open.id, { action: 'approve' }), answer(open.id, { action: 'approve' })]) as Array<{ input: { repeat?: true } }>;
+    const [first, second] = given.sort((one, other) => Number(one.input.repeat ?? false) - Number(other.input.repeat ?? false));
+    expect(second).toEqual({ input: { ...first.input, repeat: true } });
     expect(resultOf(await finished('approval'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });

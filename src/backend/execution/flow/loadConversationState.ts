@@ -7,9 +7,8 @@ import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } fr
 import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
 import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
-import { recoveryOwnerId } from './runOwner';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
-import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
+import { coalesceLoad, forgetOlderThan, noteRead, noteWrite } from './conversationStateCache';
 import { validateContextCheckpoints } from './context/checkpoint';
 import { validateResponsesSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -90,14 +89,10 @@ async function readWithoutRepair<Chat extends object>(
   }
 }
 
-/** Another FLUJO with the same folder can have worked in the chat since this one read it. What it saved counts then. */
+/** Call it before something is done in a chat that another FLUJO with the same folder can have worked in meanwhile. */
 export async function forgetOutdatedCopy(conversationId: string): Promise<void> {
-  const chats = getConversationStates();
-  const known = chats.get(conversationId);
-  if (!known || known.ephemeral) return;
-  const saved = (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery;
-  const isOutdated = saved !== undefined && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0);
-  if (isOutdated && chats.get(conversationId) === known) chats.delete(conversationId);
+  if (!getConversationStates().has(conversationId)) return;
+  forgetOlderThan(conversationId, (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery);
 }
 
 /**

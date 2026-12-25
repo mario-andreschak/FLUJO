@@ -52,7 +52,12 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent): vo
     if (variableSources) state.variableSources = { ...state.variableSources, ...variableSources };
   }
   if (event.type === 'recovery:transition' && event.recovery.updatedAt >= recovery.updatedAt) {
-    const { ownerId } = event.recovery;
-    state.recovery = { ...event.recovery, owner: ownerId === recovery.ownerId ? recovery.owner : undefined };
+    const { ownerId, runId, startedTools: started } = event.recovery;
+    state.recovery = {
+      ...event.recovery,
+      owner: ownerId === recovery.ownerId ? recovery.owner : undefined,
+      // Whoever takes a run over asks about these in the chat file. Until that is saved, they are still open.
+      startedTools: started ?? (runId === recovery.runId ? recovery.startedTools : undefined),
+    };
   }
 }

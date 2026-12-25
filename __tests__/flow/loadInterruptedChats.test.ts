@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { listConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -83,6 +84,22 @@ describe('where a chat goes on', () => {
   });
 });
 
+it('asks about a step that had begun, also when FLUJO was closed again while it took the run over', async () => {
+  const chat: SharedState = { ...newChat('closed-twice'), status: 'running' };
+  Object.assign(initializeRecovery(chat, 'run'), { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+  const call = { id: 'call', type: 'function' as const, function: { name: 'send_it', arguments: '{}' } };
+  await addAndSave(chat, [says('question'), { id: 'answer', role: 'assistant', content: null, tool_calls: [call], timestamp: 1 }]);
+  await commitRecoveryCheckpoint('conversations/closed-twice' as never, chat, {
+    phase: 'tool:before', nodeId: 'work', safe: false, effectStatus: 'pending', durability: 'logged',
+    tools: [{ toolCallId: 'call', name: 'send_it', readOnly: false, idempotent: false }],
+  });
+  Object.assign(chat.recovery!, { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+  await appendRawForState(chat, [{ type: 'recovery:transition', recovery: { ...chat.recovery!, startedTools: undefined, updatedAt: Date.now() } }]);
+  await restartFlujo('closed-twice');
+  const now = (await loadConversationState('closed-twice', { throwOnReadError: true }))!;
+  expect(now.pendingInputs).toMatchObject([{ kind: 'approval', toolCallId: 'call', cutOff: {} }]);
+});
+
 describe('a run in a chat', () => {
   const begin = (id: string) => loadRunState({ source: 'chat' }, id, `conversations/${id}` as never, false);
 
@@ -95,6 +112,21 @@ describe('a run in a chat', () => {
     await addAndSave(theirs, [says('second')]);
     getConversationStates().set('worked-on-elsewhere', mine);
     expect((await begin('worked-on-elsewhere')).loadedState!.messages.map(({ id }) => id)).toEqual(['first', 'second']);
+  });
+
+  it('is shown as another FLUJO left it as soon as the list has seen that', async () => {
+    const id = 'seen-elsewhere';
+    const mine = newChat(id);
+    await addAndSave(mine, [says('first')]);
+    await listConversationSummaries();
+    await restartFlujo(id);
+    const saved = JSON.parse(await fs.readFile(conversationStateFile(id), 'utf8')) as SharedState;
+    getConversationStates().set(id, mine);
+    await fs.writeFile(conversationStateFile(id), JSON.stringify({
+      ...saved, recovery: { ...initializeRecovery({ ...mine }, 'their run'), ownerId: 'another FLUJO', updatedAt: Date.now() },
+    }));
+    await listConversationSummaries();
+    expect(getConversationStates().has(id)).toBe(false);
   });
 
   it('does not begin from nothing when the chat cannot be read', async () => {

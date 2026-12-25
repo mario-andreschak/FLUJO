@@ -27,6 +27,7 @@
 import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
 import { getConversationStates } from './conversationStateRegistry';
+import { recoveryOwnerId } from './runOwner';
 import { SharedState } from './types';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
@@ -281,6 +282,14 @@ export function estimateStateBytes(state: SharedState | undefined): number {
     }
   }
   return Math.min(bytes, SATURATED_ESTIMATE);
+}
+
+/** With two FLUJO on one folder, the other one can have worked in the chat since this copy was read. What it saved counts then. */
+export function forgetOlderThan(conversationId: string, saved: SharedState['recovery']): void {
+  const known = getConversationStates().get(conversationId);
+  if (known && saved && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0)) {
+    getConversationStates().delete(conversationId);
+  }
 }
 
 /** Register/refresh a write; only a later successful persistence permits eviction. */

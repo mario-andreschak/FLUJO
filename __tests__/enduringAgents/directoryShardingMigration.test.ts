@@ -188,7 +188,7 @@ describe('Enduring Agent Persona directory sharding', () => {
     });
   });
 
-  it('refuses a shard replaced after the directory and item were checked', async () => {
+  it('refuses a shard that is replaced at every look after the directory and item were checked', async () => {
     await inFreshWorkspace(async () => {
       const collection = ENDURING_AGENT_COLLECTIONS.activities;
       const value = record(collection, 'persona_a', 'activity_a');
@@ -203,6 +203,27 @@ describe('Enduring Agent Persona directory sharding', () => {
         return open(...args);
       });
       await expect(listShardedCollectionItems(collection, value.personaId)).rejects.toMatchObject({ code: 'UNSAFE_FILE' });
+    });
+  });
+
+  it('lists a shard that another FLUJO saves at this moment as it is afterwards, and leaves out one it deletes', async () => {
+    await inFreshWorkspace(async () => {
+      const collection = ENDURING_AGENT_COLLECTIONS.activities;
+      const [saved, deleted] = ['activity_a', 'activity_b'].map((id) => record(collection, 'persona_a', id));
+      for (const value of [saved, deleted]) await saveShardedCollectionItem(collection, value.personaId, value.id, value);
+      const [savedFile, deletedFile] = [saved, deleted].map(({ personaId, id }) => getShardedCollectionItemPath(collection, personaId, id));
+      const open = fs.open.bind(fs);
+      const changes = new Map([
+        [savedFile, () => fs.writeFile(`${savedFile}.new`, JSON.stringify({ ...saved, payload: 'newer' })).then(() => fs.rename(`${savedFile}.new`, savedFile))],
+        [deletedFile, () => fs.unlink(deletedFile)],
+      ]);
+      jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+        const change = changes.get(String(args[0]));
+        changes.delete(String(args[0]));
+        await change?.();
+        return open(...args);
+      });
+      expect(await listShardedCollectionItems(collection, 'persona_a')).toEqual([{ ...saved, payload: 'newer' }]);
     });
   });
 });
