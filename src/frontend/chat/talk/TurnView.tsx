@@ -55,7 +55,7 @@ function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: b
   const words = () => {
     if (isStopping) return t('chat.talk.stopping');
     if (run.retryAt) return t('chat.talk.retry', { time: changeTime(run.retryAt, formatDate) });
-    return t(run.waitsFor ? `chat.talk.state.${run.waitsFor}` : 'chat.talk.thinking');
+    return run.waitsFor ? t(`chat.talk.state.${run.waitsFor}`, { app: run.app ?? '' }) : t('chat.talk.thinking');
   };
   return (
     <div

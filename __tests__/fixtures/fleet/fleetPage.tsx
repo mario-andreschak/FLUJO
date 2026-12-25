@@ -13,6 +13,8 @@ import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from './fleetFix
 import { createFleetMock, type FleetMock, type FleetMockAnswer, type FleetMockOptions } from './fleetRoutes';
 
 jest.mock('next/navigation', () => jest.requireActual('../../frontend/navigationOfTheWindow').navigationOfTheWindow());
+/** Nothing has a size in jsdom, and the small map never ends with that. */
+jest.mock('@xyflow/react', () => ({ ...jest.requireActual('@xyflow/react'), MiniMap: () => null }));
 
 export const t: Translator = (key, values) => translate('en', key, values);
 

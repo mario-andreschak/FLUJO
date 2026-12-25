@@ -53,6 +53,7 @@ import { withServerConfigTurn } from "./serverConfigTurn";
 import {
   beginConnect,
   beginTeardown,
+  configFingerprint,
   getLifecycleDiagnostics,
   getShutdownReceipt,
   peekRuntime,
@@ -61,6 +62,7 @@ import {
   touchRuntime,
   waitUntilUnused,
 } from "./lifecycleCoordinator";
+import { stillUpdating } from './restingApps';
 import {
   acquireLease,
   closeAfterRunningCalls,
@@ -540,6 +542,9 @@ export class MCPService {
       throw error;
     }
 
+    const updating = await stillUpdating(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
+    if (updating) return updating;
+
     // Issue #413: de-duplication and teardown ordering now live in the
     // process-wide lifecycle coordinator rather than in this instance's map.
     // `inFlightConnects` was INSTANCE-local, so two Next.js module instances each
@@ -566,7 +571,7 @@ export class MCPService {
         // Revalidation still checks current authority/configuration, but a
         // healthy reused client must not invalidate another caller's lease.
         const reusedClient = previousClient !== undefined && this.getClient(serverName) === previousClient;
-        markConnected(serverName, this.configFingerprint(configOrName), reusedClient);
+        markConnected(serverName, configFingerprint(configOrName), reusedClient);
       } else {
         // A transport that is still registered while no client landed means the
         // failure happened DURING the handshake (post-spawn), which is the case
@@ -581,33 +586,6 @@ export class MCPService {
       }
       return result;
     });
-  }
-
-  /**
-   * Cheap identity fingerprint of the configuration a runtime was built from.
-   *
-   * Used only to detect that a runtime belongs to a superseded configuration
-   * generation, so it never needs to be stable across processes or reversible.
-   * Never includes resolved secrets: only the shape that decides WHAT is spawned.
-   */
-  private configFingerprint(configOrName: MCPServerConfig | string): string | undefined {
-    if (typeof configOrName === "string") return undefined;
-    const config = configOrName as MCPServerConfig & {
-      command?: string;
-      args?: string[];
-      url?: string;
-      websocketUrl?: string;
-      rootPath?: string;
-    };
-    return [
-      config.transport,
-      config.command ?? "",
-      (config.args ?? []).join(" "),
-      config.url ?? "",
-      config.websocketUrl ?? "",
-      config.rootPath ?? "",
-      config.disabled ? "disabled" : "enabled",
-    ].join("\0");
   }
 
   private async assertProtectedConnectionIntent(
@@ -1726,12 +1704,10 @@ export class MCPService {
     // (e.g. right after a FLUJO restart, or a dropped connection that cleared the map).
     // This is the case that matters for "a flow runs right after a restart". Crucially,
     // we reconnect *before* the call, never retry *after* a failure: the tool has not run
-    // yet, so this can never double-execute a side-effecting tool. We deliberately do NOT
-    // try to interpret a failed result as "disconnected" — tools.ts maps MCP -32601
-    // (method-not-found) and any tool whose own error text contains "not found"/"404" to
-    // statusCode 404, none of which mean the connection is dead. A dead-but-present client
-    // (e.g. expired HTTP session) is healed by the listServerTools reconnect that the flow
-    // path runs before calling tools.
+    // yet, so this can never double-execute a side-effecting tool. A failed result never
+    // counts as "disconnected": tools.ts gives statusCode 404 for reasons that say nothing
+    // about the connection. A dead-but-present client (e.g. expired HTTP session) is healed
+    // by the listServerTools reconnect that the flow path runs before calling tools.
     // Issue #413: hold a LEASE for the duration of the call. An in-flight tool
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on

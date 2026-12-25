@@ -270,7 +270,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       return selectConditionedEdge(edges, conditions, sharedState.messages, defaultConditionTarget('human'), sharedState)
         ?? FINAL_RESPONSE_ACTION;
     }
-    return edges.length > 0 ? edges[0] : 'default';
+    return edges.length > 0 ? edges[0] : FINAL_RESPONSE_ACTION;
   }
 
   _clone(): BaseNode {

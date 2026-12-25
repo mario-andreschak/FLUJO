@@ -325,7 +325,7 @@ export async function readWholeDay(
   const head = parseLine<TotalsHead & MadeFrom>(lines[0]);
   if (isUsable(head, files)) {
     return (totals) => {
-      totals.addHead(head);
+      totals.addHead(files.day, head);
       for (const line of lines.slice(1)) {
         // The name stands first, so rows nobody asked for are never read.
         const dimension = /^\{"dimension":"(\w+)"/.exec(line)?.[1] as TotalsRows['dimension'] | undefined;

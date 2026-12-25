@@ -610,7 +610,7 @@ export class StaticNode extends BaseNode<
     const actions = this.successors instanceof Map
       ? Array.from(this.successors.keys())
       : Object.keys(this.successors || {});
-    return actions.length > 0 ? actions[0] : 'default';
+    return actions.length > 0 ? actions[0] : FINAL_RESPONSE_ACTION;
   }
 
   _clone(): BaseNode {

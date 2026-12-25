@@ -11,7 +11,7 @@
  *  - it always passes through to its first successor.
  */
 import { StaticNode } from '@/backend/execution/flow/nodes/StaticNode';
-import type { SharedState, StaticNodeParams } from '@/backend/execution/flow/types';
+import { FINAL_RESPONSE_ACTION, type SharedState, type StaticNodeParams } from '@/backend/execution/flow/types';
 import { mcpService } from '@/backend/services/mcp';
 import { MAX_STATIC_CAPTURE_CHARS, MAX_STATIC_ERROR_CHARS } from '@/utils/shared/staticToolResult';
 import { resolveRunResourceRefs } from '@/backend/execution/flow/resolveRunResourceRefs';
@@ -385,13 +385,13 @@ describe('StaticNode', () => {
     expect(action).toBe('next');
   });
 
-  it('falls back to the default action with no successors', async () => {
+  it('ends the run with no successors', async () => {
     const node = new StaticNode();
     const state = makeState();
 
     const action = await run(node, state, params({ entries: [] }));
 
-    expect(action).toBe('default');
+    expect(action).toBe(FINAL_RESPONSE_ACTION);
   });
   it('uses per-run staticInjected bookkeeping across re-entry and state serialization', async () => {
     const node = nodeWithSuccessor();

@@ -1390,16 +1390,20 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   first, so one lost call never sends the next one through (and wakes)
   another machine.
 - When many machines are away, the calls that look for them share the checks of
-  the relays: a relay's address where any check found nobody since the relays'
-  turn in this call began is not checked again. The addresses of the machine
-  itself are always checked again before FLUJO says that it cannot be reached,
-  so a message to a machine that just came back arrives.
+  the relays: a relay's address where any check found nobody since this call
+  began is not checked again. The addresses of the machine itself are always
+  checked again before FLUJO says that it cannot be reached, so a message to a
+  machine that just came back arrives. Only a read that is sent again leaves
+  out an address where nobody was found since the read began.
+- Relays are looked for side by side, already while the machine itself has not
+  answered its check for one second. So a call that finds nobody ends after
+  about 9 s, however many machines are linked. A machine last reached through a
+  relay is asked itself only after the relays, so there it can be twice as long.
 - Relays are tried in this order: up to three machines that keep an open line
   here, then up to three machines with an address (in both, the one that passed
   the call on last time first),
-  checked the same way as the target: first their checked addresses, then,
-  when none took the call, their addresses that failed a moment ago, waiting
-  for that check. A relay that sleeps when idle and was not heard from within
+  first at their checked addresses, then, when none took the call, at all
+  others: they are checked side by side and used in the order they answer. A relay that sleeps when idle and was not heard from within
   its idle minutes is left alone, unless it passed calls on last time.
 - A relay that could not pass a call on to a machine is paused for that
   machine for a while, so a machine that is away does not cost every relay a

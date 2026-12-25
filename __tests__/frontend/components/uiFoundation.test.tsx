@@ -108,6 +108,27 @@ describe('ListAndDetails', () => {
   });
 });
 
+describe('ListAndDetails when the open row goes away', () => {
+  it('gives the focus to the row that is shown now, never to the whole list', () => {
+    const page = (names: string[], open?: string) => (
+      <ThemeProvider theme={createAppTheme('light')}>
+        <ListAndDetails
+          list={names.map(name => <ItemRow key={name} selected={name === (open ?? names[1])} onSelect={jest.fn()} primary={name} />)}
+          details={<input key={open ?? names[1]} aria-label="Name" />}
+          detailsOpen={open !== undefined}
+          suggested
+          onBack={jest.fn()}
+        />
+      </ThemeProvider>
+    );
+    const { rerender } = render(page(['First', 'Second', 'Third'], 'Second'));
+    screen.getByRole('button', { name: 'Second', hidden: true }).focus();
+    screen.getByRole('textbox', { name: 'Name' }).focus();
+    rerender(page(['First', 'Third']));
+    expect(screen.getByRole('button', { name: 'Third' })).toHaveFocus();
+  });
+});
+
 describe('ItemRow', () => {
   it('is keyboard reachable and marks the selected item', () => {
     const onSelect = jest.fn();

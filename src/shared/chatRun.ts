@@ -1,6 +1,7 @@
 import type { ChatRun, StepLine } from './types/chatPage';
 import type { ExecutionEvent, ModelStatusEvent } from './types/execution/events';
 import { A2A_UNREACHABLE_STATUS } from './a2aModels';
+import { APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
 
@@ -11,15 +12,19 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
   if (kind === ANTIGRAVITY_RUN_WAIT_STATUS && state === 'waiting') return 'antigravity';
   if (kind === ANTIGRAVITY_RESTART_STATUS && state === 'restarting') return 'antigravity-restart';
   if (kind === A2A_UNREACHABLE_STATUS && state === 'waiting') return 'agent';
+  if (kind === APP_UPDATE_WAIT_STATUS && state === 'waiting') return 'app';
   return undefined;
 }
 
-/** A wait is over with the next thing that happens. Only a run that begins says that one for an automation is over. */
+/** Only a run that begins says that these waits are over. */
+const heldBack = new Set<ChatRun['waitsFor']>(['automation', 'test']);
+
+/** Any other wait is over with the next thing that happens. */
 function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   if (run?.retryAt === undefined && run?.waitsFor === undefined) return run;
-  if (run.waitsFor === 'automation' && !event.type.startsWith('run:')) return run;
+  if (heldBack.has(run.waitsFor) && !event.type.startsWith('run:')) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
-  const { retryAt: _retryAt, waitsFor: _waitsFor, ...rest } = run;
+  const { retryAt: _retryAt, waitsFor: _waitsFor, app: _app, ...rest } = run;
   return rest;
 }
 
@@ -64,11 +69,12 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
       return { ...(run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] }), waitsFor: 'automation' };
     }
     case 'run:start': return { id: `run-${event.seq}`, startedAt: event.timestamp, steps: [] };
+    case 'run:paused': return run && { ...run, waitsFor: 'test' };
     case 'run:done': return undefined;
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt };
     case 'model:status': {
       const waitsFor = waitOf(event);
-      return run && waitsFor ? { ...run, waitsFor } : run;
+      return run && waitsFor ? { ...run, waitsFor, app: event.app } : run;
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);

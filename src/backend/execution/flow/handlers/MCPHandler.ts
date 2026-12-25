@@ -6,6 +6,7 @@ import {
 import { Result } from '../errors';
 import { createMCPError } from '../errorFactory';
 import { mcpService } from '@/backend/services/mcp';
+import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 
 const log = createLogger('backend/flow/execution/handlers/MCPHandler');
 
@@ -39,7 +40,11 @@ export class MCPHandler {
       const status = await mcpService.getServerStatus(mcpServer);
 
       if (status.status !== 'connected') {
-        // Try to connect
+        const readApp = async () => {
+          const configs = await mcpService.loadServerConfigs();
+          return Array.isArray(configs) ? configs.find(({ name }) => name === mcpServer) ?? null : null;
+        };
+        if (!await untilAppIsReady(readApp, input)) input.signal?.throwIfAborted();
         const connectResult = await mcpService.connectServer(mcpServer);
         
         if (!connectResult.success) {

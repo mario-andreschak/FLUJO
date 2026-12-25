@@ -27,7 +27,7 @@ beforeEach(() => {
     if (failures) { failures--; done(new Error('The query service is starting')); return; }
     const parent = Number(/ParentProcessId=(\d+)/.exec(args.at(-1)!)![1]);
     done(null, { stdout: programs.filter(entry => entry.parent === parent)
-      .map(entry => `${entry.pid} ${entry.parent} ${fileTime(entry.startedAt)} ${entry.name ?? 'git.exe'}\r\n`).join(''), stderr: '' });
+      .map(entry => `${entry.pid} ${entry.parent} ${fileTime(entry.startedAt)} 0 ${entry.name ?? 'git.exe'}\r\n`).join(''), stderr: '' });
   }) as never);
 });
 

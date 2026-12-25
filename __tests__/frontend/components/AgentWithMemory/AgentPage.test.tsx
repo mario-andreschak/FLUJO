@@ -63,7 +63,7 @@ it('deletes the agent without a question and brings it back from the same page',
   const server = serve();
   const gone = jest.spyOn(personasService, 'delete').mockImplementation(async () => {
     jest.spyOn(personasService, 'get').mockRejectedValue(missing());
-    jest.spyOn(trashService, 'list').mockResolvedValue([trashEntry()]);
+    jest.spyOn(trashService, 'list').mockResolvedValue([{ ...trashEntry(), counts: { automations: 2 } }]);
     return trashEntry();
   });
   const restore = jest.spyOn(trashService, 'restore').mockImplementation(async () => {
@@ -73,6 +73,7 @@ it('deletes the agent without a question and brings it back from the same page',
   fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete agent' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada is deleted' })).toBeInTheDocument();
+  expect(screen.getByText(/2 automations are paused until it is back\./)).toBeInTheDocument();
   expect(gone).toHaveBeenCalledWith('ada');
   fireEvent.click(screen.getByRole('button', { name: 'Bring back' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();

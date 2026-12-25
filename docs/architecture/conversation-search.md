@@ -31,7 +31,7 @@ The index has two tables of words: every three letters in a row, and every one a
 - **After chats were deleted** the thread gives their room in the file back to the disk, a little at a time, until less than a tenth of the file is unused. The text of a deleted message is overwritten at once.
 - **On a disk that is nearly full** (the same rule as in Settings, Storage) the whole index goes, because new messages need the room more. It comes back by itself when there is twice as much room as it had.
 
-Two FLUJOs that use the same folder use the same index. Each step reads what the file says at that moment, so neither undoes what the other one did.
+Two FLUJOs that use the same folder use the same index. Each step reads what the file says at that moment. A chat is read by one of them at a time: the one that began last goes on, and the other one waits until the chat is in the index, then goes on with the next. If both added the same chat at once, one could take a message away that the other one had just moved.
 
 ## When something is in the way
 
