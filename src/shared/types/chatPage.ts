@@ -360,7 +360,7 @@ export interface ChatRun {
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'automation' | 'test';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'memory' | 'automation' | 'test';
   /** The app that is updated before the work can go on. */
   app?: string;
 }

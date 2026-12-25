@@ -46,6 +46,12 @@ describe('what a chat works on', () => {
     expect(after(begun, held, { type: 'run:held', over: true } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
   });
 
+  it.each(['place', 'memory'] as const)('knows that a chat waits for %s, and that its work begins again', waitsFor => {
+    const held = { type: 'run:held', waitsFor } as Facts;
+    expect(after({ type: 'run:begins', id: 'one' } as Facts, held)).toMatchObject({ id: 'begins-one', waitsFor });
+    expect(after({ type: 'run:begins', id: 'one' } as Facts, held, { type: 'run:held', over: true } as Facts)).not.toHaveProperty('waitsFor');
+  });
+
   it('knows of somebody who works along that their AI does not answer, until they write again', () => {
     const lane = { depth: 1, laneRun: 'turn', laneIndex: 0, laneCount: 1, laneTitle: 'Ana', laneConversationId: 'chat-of-ana' };
     const waits = [begun, { type: 'subflow:start', ...lane }, { type: 'recovery:retry', retryAt: 99, ...lane }] as Facts[];

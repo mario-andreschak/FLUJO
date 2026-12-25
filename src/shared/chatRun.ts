@@ -17,7 +17,7 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
 }
 
 /** Only a run that begins says that these waits are over. */
-const heldBack = new Set<ChatRun['waitsFor']>(['place', 'automation', 'test']);
+const heldBack = new Set<ChatRun['waitsFor']>(['place', 'memory', 'automation', 'test']);
 
 /** Any other wait is over with the next thing that happens. */
 function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
@@ -71,11 +71,9 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
   switch (event.type) {
     case 'run:held': {
       if (event.over) return run?.id.startsWith('held-') ? undefined : run;
-      return { ...(run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] }), waitsFor: 'automation' };
+      return { ...(run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] }), waitsFor: event.waitsFor ?? 'automation' };
     }
-    case 'run:begins': return {
-      ...beginningAgain(event.id, run?.startedAt ?? event.timestamp), ...(event.waitsFor ? { waitsFor: event.waitsFor } : {}),
-    };
+    case 'run:begins': return beginningAgain(event.id, run?.startedAt ?? event.timestamp);
     case 'run:start': return {
       id: `run-${event.seq}`, startedAt: event.timestamp, steps: [], ...(event.answeredBy ? { answeredBy: event.answeredBy } : {}),
     };
