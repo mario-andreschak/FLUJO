@@ -63,6 +63,8 @@ let routes: Record<string, Route>;
 const calls: Array<{ url: string; init?: RequestInit }> = [];
 let stream: ReturnType<typeof installChangeStream>;
 
+afterEach(() => jest.useRealTimers());
+
 beforeEach(() => {
   stream = installChangeStream();
   calls.length = 0;
@@ -219,6 +221,7 @@ describe('the team view', () => {
     });
 
     it('keeps what the person is writing, and where, when the card moves to another column', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
       await openBoard(withJob());
       await choose('Write part one', 'Change the text');
       const textOf = (form: HTMLElement) => within(form).getByLabelText('What should be done?') as HTMLTextAreaElement;
@@ -246,6 +249,7 @@ describe('the team view', () => {
     });
 
     it('sends only what the person changed, and leaves a newer text of the lead alone', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
       await openBoard(withJob());
       await choose('Write part one', 'Change the text');
       const [first, ...others] = teamView().tasks;
@@ -363,6 +367,7 @@ describe('the team view', () => {
     });
 
     it('keeps a task open, and what the person is writing to the lead about it, when its card moves', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
       await openBoard(teamView());
       fireEvent.click(screen.getByText('Write part one'));
       fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter' } });

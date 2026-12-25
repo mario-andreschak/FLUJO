@@ -243,6 +243,7 @@ it('package byte checks open a briefly locked file again, and a lasting lock sta
     });
     await expect(fingerprintTrustedHostExecutableAsync(executable)).resolves.toBe(expected);
     expect(opensOf([executable])).toBe(2);
+    await fs.promises.utimes(executable, new Date(), new Date());
     locked = 10;
     await expect(fingerprintTrustedHostExecutableAsync(executable)).rejects.toMatchObject({ code: 'HOST_SOURCE_CHANGED' });
     expect(opensOf([executable])).toBe(2 + 4);

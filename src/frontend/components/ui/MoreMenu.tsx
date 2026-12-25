@@ -19,9 +19,11 @@ export interface MoreMenuProps {
   items: MoreMenuItem[];
 }
 
+/** An open menu keeps its entries, so that none moves away under the pointer. New ones are there the next time. */
 export default function MoreMenu({ label, items }: MoreMenuProps) {
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [openedWith, setOpenedWith] = useState(items);
   const open = anchor !== null;
   if (items.length === 0) return null;
   return (
@@ -31,12 +33,15 @@ export default function MoreMenu({ label, items }: MoreMenuProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={(event) => setAnchor(event.currentTarget)}
+        onClick={(event) => {
+          setOpenedWith(items);
+          setAnchor(event.currentTarget);
+        }}
       >
         <MoreHorizRounded fontSize="small" />
       </IconButton>
       <Menu id={id} anchorEl={anchor} open={open} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label, disabledItemsFocusable: true } }}>
-        {items.map((item) => (item.why === undefined ? (
+        {openedWith.map((was) => items.find(({ key }) => key === was.key) ?? was).map((item) => (item.why === undefined ? (
           <MenuItem
             key={item.key}
             {...(item.href ? { component: Link, href: item.href } : {})}

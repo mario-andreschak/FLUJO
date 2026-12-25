@@ -20,7 +20,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import type { OpenAntigravitySessionOptions } from '@/backend/services/model/adapters/antigravityAcpPool';
 import type { BridgeTool } from '@/backend/services/model/adapters/codexToolBridge';
 import { endTurn, fakeAntigravityLease } from '../model/fixtures/antigravityFakeLease';
-import { waitUntil } from '../helpers/waitFor';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
 jest.mock('@/utils/http/localRequest', () => ({ ...jest.requireActual('@/utils/http/localRequest'), assertLocalRequest: () => null }));
@@ -211,6 +211,36 @@ function startFlujo(): void {
   flujo.setWorkspaceLayoutPreparation(Promise.resolve());
 }
 
+/** The file work FLUJO has under way, and how much it ever began. */
+const fileWork = { open: 0, begun: 0 };
+function countWork(files: object): void {
+  for (const name of Reflect.ownKeys(files)) {
+    const { value: work, ...property } = Object.getOwnPropertyDescriptor(files, name)!;
+    if (typeof work !== 'function' || name === 'constructor') continue;
+    Object.defineProperty(files, name, { ...property, value(this: unknown, ...args: unknown[]) {
+      const result = work.apply(this, args);
+      if (typeof result?.then !== 'function') return result;
+      fileWork.begun += 1;
+      fileWork.open += 1;
+      const ended = () => { fileWork.open -= 1; };
+      result.then(ended, ended);
+      return result;
+    } });
+  }
+}
+beforeAll(async () => {
+  countWork(fs);
+  const file = await fs.open(__filename);
+  countWork(Object.getPrototypeOf(file));
+  await file.close();
+});
+/** A FLUJO that is in the middle of something would go on with it beside the one that starts next. */
+async function isAtRest(): Promise<boolean> {
+  const { begun } = fileWork;
+  for (let turn = 0; turn < 20; turn++) await nextTurn();
+  return fileWork.open === 0 && fileWork.begun === begun;
+}
+
 /** What FLUJO knows of its chats is on disk, and nothing writes any more. */
 async function allSaved(): Promise<void> {
   const known = (chat: SharedState | undefined) => JSON.stringify([chat?.status, chat?.messages.map(({ id }) => id), chat?.pendingInputs, chat?.pendingInputAnswers]);
@@ -219,7 +249,7 @@ async function allSaved(): Promise<void> {
     return !chat || known(chat) === known(await savedChat(id));
   };
   await waitUntil(async () => (await Promise.all([...chats].map(isSaved))).every(Boolean)
-    && flujo.getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the chats to be saved' });
+    && flujo.getConversationPublicationDiagnostics().owners === 0 && await isAtRest(), { waitingFor: 'the chats to be saved' });
 }
 /** Kills FLUJO: what is on disk is all that remains. */
 async function restart(): Promise<void> {
@@ -912,6 +942,8 @@ it('a helper asks at the level of its chat, in its chat', async () => {
   }), { requireApproval: 'matters' });
   const [open] = await matters();
   expect(open).toMatchObject({ kind: 'approval', chat: 'helper-level', options: { tool: 'send_it', asks: { reason: 'appSend' } } });
+  await allSaved();
+  expect(await openMatters()).toEqual([open]);
   expect(toolCalls('read_it')).toHaveLength(1);
   await answer(open.id, { action: 'approve' });
   expect(resultOf(await finished('helper-level'), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);

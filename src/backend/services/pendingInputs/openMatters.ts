@@ -169,8 +169,9 @@ export async function openMattersOf(id: string, appNames: AppNames): Promise<{ m
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
   const state = await waitingChat(id);
   const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince, appNames) : [];
-  const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
-  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input, appNames))];
+  const unsaved = live.map((input) => state?.pendingInputs?.find((known) => known.id === input.id) ?? input)
+    .filter((input) => !input.helper && !saved.some((matter) => matter.id === matterId(id, input.id)));
+  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames))];
   return {
     matters: matters.map((matter) => {
       const chatTitle = chats.get(matter.chat)?.title;

@@ -538,11 +538,11 @@ async function readStableFileAsync(filename: string, maximum: number, consume: (
 }
 
 /** A file briefly held by antivirus or the indexer is read again from scratch; nothing from a failed read is kept. */
-async function hashStableFileAsync(filename: string, maximum: number, signal?: AbortSignal, expected?: BigIntStats): Promise<{ digest: string; size: number }> {
+async function hashStableFileAsync(filename: string, maximum: number, signal?: AbortSignal, expected?: BigIntStats): Promise<{ digest: string; opened: BigIntStats }> {
   return retryTransientFileOperation(async () => {
     const hash = createHash('sha256');
     const opened = await readStableFileAsync(filename, maximum, chunk => hash.update(chunk), signal, expected);
-    return { digest: hash.digest('hex'), size: Number(opened.size) };
+    return { digest: hash.digest('hex'), opened };
   }, { label: 'package-file', signal });
 }
 
@@ -572,7 +572,7 @@ async function walkSourceAsync(root: string, dependencyLinks: DependencyLinks, r
       for (const [index, result] of results.entries()) {
         if (result.status !== 'fulfilled') throw new Error();
         const { filename, stat } = batch[index];
-        if (result.value.size !== Number(stat.size)) throw new Error();
+        if (result.value.opened.size !== stat.size) throw new Error();
         recorder.observed(filename, stat);
         tree.update(JSON.stringify(['file', path.relative(root, filename).split(path.sep).join('/'), String(stat.mode), result.value.digest]));
       }
@@ -620,7 +620,19 @@ async function fingerprintSourceAsync(sourceRoot: string, signal?: AbortSignal, 
   return sourceFingerprints.inspect(JSON.stringify([root, dependencyLinks]), recorder => walkSourceAsync(root, dependencyLinks, recorder), signal);
 }
 
-/** Fresh, bounded inspection for owner previews as well as launch guards. */
+const executableFingerprints = stampedInspections<string>('trusted-host-executable-fingerprint');
+
+/** A program is read again only when the file or the way to it changed since then (`stampedInspection.ts`). */
+async function fingerprintExecutableAsync(filename: string, signal?: AbortSignal): Promise<string> {
+  return executableFingerprints.inspect(filename, async recorder => {
+    recorder.looked(filename, await realpath(filename), realpath);
+    const { digest, opened } = await hashStableFileAsync(filename, MAX_EXECUTABLE_BYTES);
+    recorder.observed(filename, opened);
+    return digest;
+  }, signal);
+}
+
+/** Bounded inspection for owner previews as well as launch guards. */
 export async function fingerprintTrustedHostSourceAsync(sourceRoot: string, signal?: AbortSignal,
   dependencyLinks: readonly { link: string; target: string }[] = []): Promise<string> {
   try { return await fingerprintSourceAsync(sourceRoot, signal, dependencyLinks); }
@@ -628,7 +640,7 @@ export async function fingerprintTrustedHostSourceAsync(sourceRoot: string, sign
 }
 
 export async function fingerprintTrustedHostExecutableAsync(filename: string, signal?: AbortSignal): Promise<string> {
-  try { return (await hashStableFileAsync(filename, MAX_EXECUTABLE_BYTES, signal)).digest; }
+  try { return await fingerprintExecutableAsync(filename, signal); }
   catch { throw new TrustedHostMcpError('HOST_SOURCE_CHANGED'); }
 }
 
@@ -649,7 +661,7 @@ export async function verifyTrustedHostMcp(config: MCPStdioConfig, signal?: Abor
       return inspectShippedWorkspaceProvenance(getWorkspaceDataDir(), bundle.packageDirectory, bundle.installationRoot);
     };
     const byteChecks = await Promise.allSettled([
-      hashStableFileAsync(captured.command, MAX_EXECUTABLE_BYTES, signal),
+      fingerprintExecutableAsync(captured.command, signal),
       fingerprintSourceAsync(before.policy.sourceRoot, signal, before.policy.bundledInstallation?.dependencyLinks),
       provenance(),
     ] as const);
@@ -670,14 +682,14 @@ export async function verifyTrustedHostMcp(config: MCPStdioConfig, signal?: Abor
       check(JSON.stringify(inspected.dependencyLinks) === JSON.stringify(bundle.dependencyLinks), 'links');
       check(JSON.stringify(inspected.dependencies.map(item => item.directory)) === JSON.stringify(bundle.dependencyDirectories), 'directories');
     }
-    check(executable.digest === before.policy.executableDigest, 'executable-digest');
+    check(executable === before.policy.executableDigest, 'executable-digest');
     check(source === before.policy.sourceDigest, 'source-digest');
     if (before.policy.packageRunner) {
       const runner = before.policy.packageRunner;
       await assertPackageRunnerResolution(before.policy.sourceRoot, before.policy.entryPoint, captured.cwd!, runner,
         { ...trustedHostPackageRunnerContext(captured), inspectClosure: false });
-      const shell = await hashStableFileAsync(runner.shell, MAX_EXECUTABLE_BYTES, signal);
-      check(shell.digest === runner.shellDigest, 'executable-digest');
+      const shell = await fingerprintExecutableAsync(runner.shell, signal);
+      check(shell === runner.shellDigest, 'executable-digest');
       await assertPackageRunnerResolution(before.policy.sourceRoot, before.policy.entryPoint, captured.cwd!, runner, trustedHostPackageRunnerContext(captured));
     }
   } catch {
