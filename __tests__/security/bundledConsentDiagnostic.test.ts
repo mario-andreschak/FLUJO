@@ -1,4 +1,4 @@
-import { BundledConsentDiagnostic, consentDiagnosticCode, consentDiagnosticStage, consentDiagnosticStageSync } from '@/backend/services/security/bundledConsentDiagnostic';
+import { BundledConsentDiagnostic, consentDiagnosticCode, consentDiagnosticStage } from '@/backend/services/security/bundledConsentDiagnostic';
 
 const savedTrace = process.env.FLUJO_BUNDLED_CONSENT_TRACE;
 afterEach(() => {
@@ -33,15 +33,14 @@ test('timing is disabled by default and never emits an operation result', async 
   expect(log).not.toHaveBeenCalled();
 });
 
-test.each(['sync', 'async'] as const)('enabled %s timing emits only the finite stage and elapsed duration', async mode => {
+test('enabled timing emits only the finite stage and elapsed duration', async () => {
   process.env.FLUJO_BUNDLED_CONSENT_TRACE = '1';
   const log = jest.spyOn(console, 'info').mockImplementation(() => undefined);
   const cause = new Error('private-cause-canary');
   const operation = () => { throw cause; };
   let caught: unknown;
   try {
-    if (mode === 'sync') consentDiagnosticStageSync('APPROVAL_SAVE', operation);
-    else await consentDiagnosticStage('APPROVAL_SAVE', operation);
+    await consentDiagnosticStage('APPROVAL_SAVE', operation);
   } catch (error) { caught = error; }
   expect(caught).toBeInstanceOf(BundledConsentDiagnostic);
   expect((caught as Error).cause).toBe(cause);
@@ -58,7 +57,7 @@ test('failed timing delivery preserves the original result and refusal', async (
   process.env.FLUJO_BUNDLED_CONSENT_TRACE = '1';
   jest.spyOn(console, 'info').mockImplementation(() => { throw new Error('diagnostic delivery failed'); });
   const result = {};
-  expect(consentDiagnosticStageSync('APPROVAL_SAVE', () => result)).toBe(result);
+  expect(await consentDiagnosticStage('APPROVAL_SAVE', () => result)).toBe(result);
   const original = new BundledConsentDiagnostic('APPROVAL_REQUEST', new Error('private-cause-canary'));
   await expect(consentDiagnosticStage('APPROVAL_SAVE', () => { throw original; })).rejects.toBe(original);
 });

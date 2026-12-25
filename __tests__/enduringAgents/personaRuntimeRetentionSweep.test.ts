@@ -24,8 +24,8 @@ import { getPersonaStorageStats } from '@/backend/services/enduringAgents/runtim
 import * as personaStore from '@/backend/services/enduringAgents/store';
 import { PERSONA_ACTIVITY_SCHEMA_VERSION } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage/storage';
-import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { loadItem, saveItem } from '@/utils/storage/backend';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 
 import { createPersonaFromRole } from './fixtures/personaFactory';

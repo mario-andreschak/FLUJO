@@ -275,7 +275,7 @@ function chatSteps(seeded, baseUrl) {
     } },
     { name: 'jump to its middle by a link', route: longest, async work(page) {
       await untilTalk(page);
-      const { hits } = await (await fetch(new URL(`/v1/chat/conversations/${seeded.chats.longest}/search?q=${seeded.words.once}`, baseUrl))).json();
+      const { hits } = await page.evaluate(async (address) => (await fetch(address)).json(), `/v1/chat/conversations/${seeded.chats.longest}/search?q=${seeded.words.once}`);
       const asked = Date.now();
       await page.evaluate((address) => window.history.pushState(null, '', address), `${longest}&message=${hits[0].messageId}`);
       return { reached: await saysOnce(page), waitMs: Date.now() - asked, mostMs: PLACE_MS };

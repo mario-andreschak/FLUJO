@@ -25,9 +25,6 @@ Two chokepoints:
   disable/delete and shutdown. Overlapping "close it" requests fold onto the same
   promise instead of racing into a double close.
 
-`isStaleGeneration(server, generation)` lets a captured callback or lease detect
-that it belongs to a superseded runtime.
-
 ## 2. Descendant-aware, verified teardown
 
 `killProcessTreeAndWait()` (`src/utils/process/killProcessTree.ts`) is the awaitable
@@ -141,7 +138,6 @@ startup" with acquire-on-use:
 
 - `acquireLease(backend, server)` connects a cold server on demand and returns a
   lease whose `release()` is idempotent (always call it in `finally`).
-  `withLease()` wraps that shape.
 - `lease.isStale()` reports a config-generation replacement, so a holder can never
   keep using a client that is being torn down.
 - `pinServer(server, pin)` / `unpinServer` model demand that outlives one call:
@@ -232,9 +228,9 @@ adoption).
 
 All three subsystems expose bounded, payload-free snapshots:
 
-- `mcpService.getLifecycleReport()` — runtime states, generations, lease/pin
-  counts, idle duration, connect/handshake failures, forced kills, teardown
-  latency, plus pool counters (idle closures, capacity evictions) and limits.
+- `getLifecycleDiagnostics()` and `getPoolDiagnostics()` — runtime states,
+  generations, lease/pin counts, idle duration, connect/handshake failures,
+  forced kills, teardown latency, idle closures, capacity evictions and limits.
 - `bashSessionDiagnostics()` — sessions by owner/type/state/detached, with age and
   idle time. Never includes command output.
 - `getConversationCacheDiagnostics()` — entries, estimated bytes, hits, misses,

@@ -373,9 +373,3 @@ export async function closeOpenViews(): Promise<void> {
     if (state) closeServer(state, 'closed');
   }));
 }
-
-/** The port of a running view, for tests. */
-export async function openViewPort(machineId: string): Promise<number | null> {
-  const running = shared().servers.get(machineId);
-  return running ? (await running).port : null;
-}

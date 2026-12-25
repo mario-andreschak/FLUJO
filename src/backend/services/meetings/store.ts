@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { MeetingActionError, MeetingInputError } from '@/backend/execution/meeting/meetingAccess';
 import type {
   CreateMeetingInput,
   CreateMeetingParticipantInput,
@@ -29,11 +30,14 @@ import {
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FileReference } from '@/shared/types/chatPage';
+import type { ModelMediaPart } from '@/shared/types/model/media';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import {
   anonymizeMeetingParticipantEvents,
   deleteMeetingEventLog,
+  lastMeetingEventAt,
 } from './eventLog';
 import { withMeetingControlLock } from './controlLock';
 import { ARCHIVED_MEETING_PARTICIPANT_NAME } from '@/shared/types/meeting';
@@ -50,52 +54,69 @@ async function storeErasure(meeting: MeetingRecord): Promise<void> {
 
 function requireNonEmpty(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new Error(`${label} is required`);
+    throw new MeetingInputError(`${label} is required`);
   }
   return value.trim();
 }
 
 function requireSafeId(value: unknown, label: string): string {
-  if (typeof value !== 'string') throw new Error(`${label} is required`);
+  if (typeof value !== 'string') throw new MeetingInputError(`${label} is required`);
   try {
     assertSafeCollectionId(value);
   } catch {
-    throw new Error(`${label} is unsafe`);
+    throw new MeetingInputError(`${label} is unsafe`);
   }
   return value;
 }
 
-function requirePositiveInteger(value: unknown, label: string): number {
+function requirePositiveInteger(value: unknown, label: string): void {
   if (!Number.isSafeInteger(value) || (value as number) < 1) {
-    throw new Error(`${label} must be a whole number of at least 1`);
+    throw new MeetingInputError(`${label} must be a whole number of at least 1`);
   }
-  return value as number;
+}
+
+function requireOneOf(value: unknown, allowed: readonly string[], label: string): void {
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new MeetingInputError(`${label} must be ${allowed.map((one) => `"${one}"`).join(' or ')}`);
+  }
+}
+
+function requireObject(value: unknown, label: string): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new MeetingInputError(`${label} must be an object`);
+}
+
+function requireEach<Item>(items: Item[] | undefined, label: string, check: (item: Item, label: string) => void): void {
+  if (items === undefined || items === null) return;
+  if (!Array.isArray(items)) throw new MeetingInputError(`${label} must be an array`);
+  items.forEach((item, index) => {
+    requireObject(item, `${label}[${index}]`);
+    check(item, `${label}[${index}]`);
+  });
+}
+
+function requireMediaPart({ type, data, url, resourceUri }: ModelMediaPart, label: string): void {
+  requireOneOf(type, ['image', 'audio', 'video', 'file'], `${label}.type`);
+  if (!data && !url && !resourceUri) throw new MeetingInputError(`${label} needs data, url or resourceUri`);
+}
+
+function requireFileReference({ id, name }: FileReference, label: string): void {
+  requireNonEmpty(id, `${label}.id`);
+  requireNonEmpty(name, `${label}.name`);
 }
 
 export function normalizeMeetingPolicy(input: Partial<MeetingPolicy> = {}): MeetingPolicy {
+  requireObject(input ?? {}, 'policy');
   const policy: MeetingPolicy = { ...DEFAULT_MEETING_POLICY, ...input };
-  if (policy.roundMode !== 'barrier') throw new Error('Unsupported meeting round mode');
-  if (policy.entryMode !== 'start-each-round') throw new Error('Unsupported meeting entry mode');
-  policy.maxRounds = requirePositiveInteger(policy.maxRounds, 'maxRounds');
-  if (policy.concurrencyLimit !== undefined) policy.concurrencyLimit = requirePositiveInteger(policy.concurrencyLimit, 'concurrencyLimit');
-  if (!['collect-all', 'fail-fast'].includes(policy.errorStrategy)) {
-    throw new Error('Unsupported meeting error strategy');
-  }
-  if (!['none', 'bookends', 'facilitated'].includes(policy.moderatorMode)) {
-    throw new Error('Unsupported meeting moderator mode');
-  }
-  if (!['majority', 'unanimous'].includes(policy.finishThreshold)) {
-    throw new Error('Unsupported meeting finish threshold');
-  }
-  if (!['finish', 'continue'].includes(policy.allSilentBehavior)) {
-    throw new Error('Unsupported all-silent behavior');
-  }
-  if (policy.controlsMode !== undefined && !['full', 'none'].includes(policy.controlsMode)) {
-    throw new Error('Unsupported meeting controls mode');
-  }
-  if (policy.ultracode !== undefined && !['off', 'on'].includes(policy.ultracode)) {
-    throw new Error('Unsupported meeting ultracode mode');
-  }
+  requireOneOf(policy.roundMode, ['barrier'], 'policy.roundMode');
+  requireOneOf(policy.entryMode, ['start-each-round'], 'policy.entryMode');
+  requirePositiveInteger(policy.maxRounds, 'policy.maxRounds');
+  if (policy.concurrencyLimit !== undefined) requirePositiveInteger(policy.concurrencyLimit, 'policy.concurrencyLimit');
+  requireOneOf(policy.errorStrategy, ['collect-all', 'fail-fast'], 'policy.errorStrategy');
+  requireOneOf(policy.moderatorMode, ['none', 'bookends', 'facilitated'], 'policy.moderatorMode');
+  requireOneOf(policy.finishThreshold, ['majority', 'unanimous'], 'policy.finishThreshold');
+  requireOneOf(policy.allSilentBehavior, ['finish', 'continue'], 'policy.allSilentBehavior');
+  if (policy.controlsMode !== undefined) requireOneOf(policy.controlsMode, ['full', 'none'], 'policy.controlsMode');
+  if (policy.ultracode !== undefined) requireOneOf(policy.ultracode, ['off', 'on'], 'policy.ultracode');
   return policy;
 }
 
@@ -103,12 +124,10 @@ function normalizeFleetTarget(
   fleet: MeetingFleetParticipantTarget,
   label: string,
 ): MeetingFleetParticipantTarget {
-  if (!fleet || typeof fleet !== 'object') throw new Error(`${label} must be an object`);
+  requireObject(fleet, label);
   const machineId = requireNonEmpty(fleet.machineId, `${label}.machineId`);
   const target = requireNonEmpty(fleet.target, `${label}.target`);
-  if (fleet.targetKind !== 'agent' && fleet.targetKind !== 'model') {
-    throw new Error(`${label}.targetKind must be "agent" or "model"`);
-  }
+  requireOneOf(fleet.targetKind, ['agent', 'model'], `${label}.targetKind`);
   return {
     machineId,
     target,
@@ -121,7 +140,7 @@ export function normalizeA2ATarget(
   a2a: MeetingA2AParticipantTarget,
   label: string,
 ): MeetingA2AParticipantTarget {
-  if (!a2a || typeof a2a !== 'object') throw new Error(`${label} must be an object`);
+  requireObject(a2a, label);
   const peerId = requireSafeId(a2a.peerId, `${label}.peerId`);
   return {
     peerId,
@@ -132,7 +151,7 @@ export function normalizeA2ATarget(
 
 function normalizeOrigin(origin: MeetingChatOrigin | undefined): MeetingChatOrigin | undefined {
   if (origin === undefined) return undefined;
-  if (!origin || typeof origin !== 'object') throw new Error('origin must be an object');
+  requireObject(origin, 'origin');
   return {
     conversationId: requireSafeId(origin.conversationId, 'origin.conversationId'),
     ...(origin.upToMessageId
@@ -146,6 +165,10 @@ export function normalizeSingleParticipantInput(
   candidate: CreateMeetingParticipantInput,
   label = 'participant',
 ): MeetingParticipant {
+  requireObject(candidate, label);
+  for (const target of ['flowId', 'personaId', 'modelId'] as const) {
+    if (typeof (candidate[target] ?? '') !== 'string') throw new MeetingInputError(`${label}.${target} must be text`);
+  }
   const hasFlow = typeof candidate.flowId === 'string' && candidate.flowId.length > 0;
   const hasPersona = typeof candidate.personaId === 'string' && candidate.personaId.length > 0;
   const hasModel = typeof candidate.modelId === 'string' && candidate.modelId.trim().length > 0;
@@ -154,19 +177,20 @@ export function normalizeSingleParticipantInput(
   const targetCount =
     Number(hasFlow) + Number(hasPersona) + Number(hasModel) + Number(hasFleet) + Number(hasA2A);
   if (targetCount !== 1) {
-    throw new Error(`${label} must target exactly one Flow or Persona (or a Model, Fleet machine, or A2A agent)`);
+    throw new MeetingInputError(`${label} must target exactly one Flow or Persona (or a Model, Fleet machine, or A2A agent)`);
   }
   if (candidate.behaviorSlotKey !== undefined && !hasPersona) {
-    throw new Error(`${label}.behaviorSlotKey requires a Persona target`);
+    throw new MeetingInputError(`${label}.behaviorSlotKey requires a Persona target`);
   }
   if (candidate.behaviorName !== undefined && candidate.behaviorSlotKey === undefined) {
-    throw new Error(`${label}.behaviorName requires a Behavior selection`);
+    throw new MeetingInputError(`${label}.behaviorName requires a Behavior selection`);
   }
-  const personaId = hasPersona ? EnduringAgentIdSchema.parse(candidate.personaId) : undefined;
-  const behaviorSlotKey =
-    candidate.behaviorSlotKey === undefined
-      ? undefined
-      : BehaviorSlotKeySchema.parse(candidate.behaviorSlotKey);
+  if (hasPersona && !EnduringAgentIdSchema.safeParse(candidate.personaId).success) throw new MeetingInputError(`${label}.personaId is unsafe`);
+  const { behaviorSlotKey } = candidate;
+  if (behaviorSlotKey !== undefined && !BehaviorSlotKeySchema.safeParse(behaviorSlotKey).success) {
+    throw new MeetingInputError(`${label}.behaviorSlotKey is unsafe`);
+  }
+  requireOneOf(candidate.role ?? 'participant', ['participant', 'moderator'], `${label}.role`);
   const behaviorName =
     candidate.behaviorName === undefined
       ? undefined
@@ -175,7 +199,7 @@ export function normalizeSingleParticipantInput(
     id: candidate.id === undefined ? randomUUID() : requireSafeId(candidate.id, `${label}.id`),
     name: requireNonEmpty(candidate.name, `${label}.name`),
     ...(hasFlow ? { flowId: requireSafeId(candidate.flowId!, `${label}.flowId`) } : {}),
-    ...(hasPersona ? { personaId } : {}),
+    ...(hasPersona ? { personaId: candidate.personaId } : {}),
     ...(hasModel ? { modelId: requireNonEmpty(candidate.modelId!, `${label}.modelId`) } : {}),
     ...(hasFleet ? { fleet: normalizeFleetTarget(candidate.fleet!, `${label}.fleet`) } : {}),
     ...(hasA2A ? { a2a: normalizeA2ATarget(candidate.a2a!, `${label}.a2a`) } : {}),
@@ -195,10 +219,10 @@ function normalizeParticipants(
   input: CreateMeetingInput,
   moderatorIdFromInput?: string,
 ): { participants: MeetingParticipant[]; moderatorParticipantId?: string } {
-  if (!Array.isArray(input.participants)) throw new Error('participants must be an array');
+  if (!Array.isArray(input.participants)) throw new MeetingInputError('participants must be an array');
   const minParticipants = input.mode === 'consult' || Boolean(input.origin) ? 1 : MIN_MEETING_PARTICIPANTS;
   if (input.participants.length < minParticipants) {
-    throw new Error(`A meeting requires at least ${minParticipants} participants`);
+    throw new MeetingInputError(`A meeting requires at least ${minParticipants} participants`);
   }
 
   const participants = input.participants.map((candidate, index): MeetingParticipant =>
@@ -210,37 +234,34 @@ function normalizeParticipants(
   const names = new Set<string>();
   const personaIds = new Set<string>();
   for (const participant of participants) {
-    if (!['participant', 'moderator'].includes(participant.role)) {
-      throw new Error(`Unsupported role for participant ${participant.id}`);
-    }
-    if (participantIds.has(participant.id)) throw new Error(`Duplicate participant id: ${participant.id}`);
+    if (participantIds.has(participant.id)) throw new MeetingInputError(`Duplicate participant id: ${participant.id}`);
     if (conversationIds.has(participant.conversationId)) {
-      throw new Error(`Duplicate participant conversation id: ${participant.conversationId}`);
+      throw new MeetingInputError(`Duplicate participant conversation id: ${participant.conversationId}`);
     }
     const foldedName = participant.name.toLocaleLowerCase();
-    if (names.has(foldedName)) throw new Error(`Duplicate participant name: ${participant.name}`);
+    if (names.has(foldedName)) throw new MeetingInputError(`Duplicate participant name: ${participant.name}`);
     participantIds.add(participant.id);
     conversationIds.add(participant.conversationId);
     names.add(foldedName);
     if (participant.personaId) {
       if (personaIds.has(participant.personaId)) {
-        throw new Error(`Duplicate Persona participant: ${participant.personaId}`);
+        throw new MeetingInputError(`Duplicate Persona participant: ${participant.personaId}`);
       }
       personaIds.add(participant.personaId);
     }
   }
 
   const roleModerators = participants.filter((participant) => participant.role === 'moderator');
-  if (roleModerators.length > 1) throw new Error('A meeting can have at most one moderator');
+  if (roleModerators.length > 1) throw new MeetingInputError('A meeting can have at most one moderator');
 
   const moderatorParticipantId = moderatorIdFromInput ?? roleModerators[0]?.id;
   if (moderatorParticipantId !== undefined) {
     requireSafeId(moderatorParticipantId, 'moderatorParticipantId');
     if (!participantIds.has(moderatorParticipantId)) {
-      throw new Error('moderatorParticipantId must reference a meeting participant');
+      throw new MeetingInputError('moderatorParticipantId must reference a meeting participant');
     }
     if (roleModerators.length === 1 && roleModerators[0].id !== moderatorParticipantId) {
-      throw new Error('Participant role and moderatorParticipantId disagree');
+      throw new MeetingInputError('Participant role and moderatorParticipantId disagree');
     }
     for (const participant of participants) {
       participant.role = participant.id === moderatorParticipantId ? 'moderator' : 'participant';
@@ -258,13 +279,15 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
   const parentMeetingId = input.parentMeetingId === undefined
     ? undefined
     : requireSafeId(input.parentMeetingId, 'parentMeetingId');
-  if (parentMeetingId === id) throw new Error('A meeting cannot be its own parent');
+  if (parentMeetingId === id) throw new MeetingInputError('A meeting cannot be its own parent');
 
   const mode = input.mode;
-  if (mode !== undefined && mode !== 'meeting' && mode !== 'consult') {
-    throw new Error('Unsupported meeting mode');
-  }
+  if (mode !== undefined) requireOneOf(mode, ['meeting', 'consult'], 'mode');
   const origin = normalizeOrigin(input.origin);
+  requireEach(input.openingMedia, 'openingMedia', requireMediaPart);
+  requireEach(input.openingFiles, 'openingFiles', requireFileReference);
+  if (input.openingMessageId) requireNonEmpty(input.openingMessageId, 'openingMessageId');
+  if (input.teamIds && !Array.isArray(input.teamIds)) throw new MeetingInputError('teamIds must be an array');
   const teamIds = input.teamIds?.map((tid, idx) => requireSafeId(tid, `teamIds[${idx}]`));
 
   const policy = normalizeMeetingPolicy(input.policy);
@@ -273,7 +296,7 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
     input.moderatorParticipantId,
   );
   if (policy.moderatorMode !== 'none' && !moderatorParticipantId) {
-    throw new Error(`${policy.moderatorMode} moderator mode requires a moderator participant`);
+    throw new MeetingInputError(`${policy.moderatorMode} moderator mode requires a moderator participant`);
   }
 
   const now = Date.now();
@@ -302,7 +325,16 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
   };
 }
 
+/** A damaged record is not something the caller sent wrong. */
 function assertMeetingRecord(record: MeetingRecord): void {
+  try {
+    checkMeetingRecord(record);
+  } catch (error) {
+    throw error instanceof MeetingInputError ? new Error(`The saved meeting is damaged: ${error.message}`) : error;
+  }
+}
+
+function checkMeetingRecord(record: MeetingRecord): void {
   if (!record || record.version !== MEETING_SCHEMA_VERSION) {
     throw new Error('Unsupported or missing meeting schema version');
   }
@@ -645,7 +677,7 @@ export async function createMeeting(
   }
   assertMeetingRecord(record);
   const existing = await meetingRecords.load(record.id);
-  if (existing) throw new Error(`Meeting already exists: ${record.id}`);
+  if (existing) throw new MeetingActionError(`Meeting already exists: ${record.id}`, 409);
   await meetingRecords.save(record.id, record);
   noteMeeting(record);
   return record;
@@ -669,10 +701,19 @@ export async function getMeeting(meetingId: string): Promise<MeetingRecord | nul
   }
 }
 
-/** Persist a coordinator-owned snapshot and refresh its updatedAt timestamp. */
+/**
+ * Saves what is new about a meeting. Its date is that of the last thing that happened in it, whoever saves it and why;
+ * when nothing is different nothing is written.
+ */
 export async function saveMeeting(record: MeetingRecord): Promise<MeetingRecord> {
   assertMeetingRecord(record);
-  const persisted = { ...record, updatedAt: Date.now() };
+  const happenedAt = await lastMeetingEventAt(record.id).catch((error) => {
+    log.warn(`Meeting ${record.id} keeps its date: its events could not be read`, { error });
+    return undefined;
+  });
+  const persisted = { ...record, updatedAt: happenedAt ?? record.updatedAt };
+  const stored = await meetingRecords.load(record.id).catch(() => null);
+  if (JSON.stringify(stored) === JSON.stringify(persisted)) return persisted;
   await meetingRecords.save(persisted.id, persisted);
   noteMeeting(persisted);
   return persisted;

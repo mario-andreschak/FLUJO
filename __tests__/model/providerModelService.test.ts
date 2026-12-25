@@ -17,10 +17,6 @@ jest.mock('@/backend/services/model/encryption', () => ({
   encryptApiKey: jest.fn(),
   decryptApiKey: jest.fn(),
   resolveAndDecryptApiKey: jest.fn(),
-  isEncryptionConfigured: jest.fn(),
-  isUserEncryptionEnabled: jest.fn(),
-  setEncryptionKey: jest.fn(),
-  initializeDefaultEncryption: jest.fn(),
 }));
 
 jest.mock('@/backend/services/model/provider', () => ({

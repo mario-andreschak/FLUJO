@@ -6,6 +6,7 @@ import { problemFrom } from '@/backend/services/fleet/errors';
 import { isPassingProblem } from '@/backend/services/ultrateam/remoteMembers';
 import { modelChatFlow } from '@/backend/services/ultrateam/teamChat';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { latestAssistantMedia } from '@/backend/execution/flow/conversationMessages';
 import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -84,7 +85,7 @@ export function participantTurnOutcome(
   const outcome: ParticipantTurnOutcome = {
     ...seat,
     content: answer ? textFromMessage(answer) : '',
-    media: answers.find((message) => Boolean(message.media?.length))?.media,
+    media: latestAssistantMedia(turn),
     actions,
     usage: result.usage,
     ...(fleetRun ? { fleetRun } : {}),

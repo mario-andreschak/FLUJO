@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { Box } from '@mui/material';
 import AutomationsPage from '@/frontend/components/automations/AutomationsPage';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { leadTo, type OldAddressProps } from '../oldAddress';
+import { leadTo, type OldAddressProps } from '../../oldAddress';
 
 export const dynamic = 'force-dynamic';
 

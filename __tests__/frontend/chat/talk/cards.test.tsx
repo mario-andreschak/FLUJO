@@ -689,7 +689,7 @@ describe('an AI that does not answer', () => {
     expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
     server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Unknown test: sequence' } });
     await wait();
-    expect(screen.getByText(/The AI does not answer\. FLUJO tries again at/)).toBeTruthy();
+    expect(screen.getByText(/The AI does not answer\. Next try: /)).toBeTruthy();
     await click('Details');
     expect(screen.getByText('Unknown test: sequence')).toBeTruthy();
     await click('Use another AI');
@@ -727,4 +727,16 @@ it('names each app it works without and why, in the words of the person, with a 
   expect(screen.getByRole('link', { name: 'Show the app Mail' }).getAttribute('href')).toContain('/mcp?server=Mail');
   expect(screen.getByRole('link', { name: 'Apps' }).getAttribute('href')).toContain('/mcp?server=Lost');
   expect(screen.queryByText('The app does not start.')).toBeNull();
+});
+
+it('still says which app it worked without when the work is folded into one line', async () => {
+  await openTalk([
+    asks('1'),
+    { ...asks('2', 'Notes is off.'), flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'off' }] },
+    { id: '3', role: 'assistant', content: null, timestamp: 3, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'look', arguments: '{}' } }] },
+    { id: '4', role: 'tool', tool_call_id: 'c1', content: 'seen', timestamp: 4 },
+    { id: '5', role: 'assistant', content: 'Done.', timestamp: 5 },
+  ] as FlujoChatMessage[]);
+  expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
+  expect(screen.getByText(/1 step/)).toBeTruthy();
 });

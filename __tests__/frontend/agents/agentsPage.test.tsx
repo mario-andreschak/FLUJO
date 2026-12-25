@@ -585,7 +585,7 @@ describe('a new agent', () => {
       expect.stringMatching(/github.*Needs github_key.*Show the app/),
       expect.stringMatching(/browser.*This address does not exist any more, or it is private.*Try again/),
       expect.stringMatching(/notes.*Does not start.*Try again/),
-      expect.stringMatching(/weather.*Could not be added.*Try again.*fetch failed/),
+      expect.stringMatching(/weather.*Could not be added.*fetch failed.*Try again/),
     ]);
     expect(list.queryByText(/fatal/)).not.toBeInTheDocument();
     click(list.getByRole('button', { name: 'Try again: browser' }));

@@ -751,6 +751,3 @@ export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number
 export async function waitForWorkflowRun(runId: string): Promise<void> {
   await runs.get(runKey(runId))?.done;
 }
-
-/** For tests. */
-export const _waitForWorkflowRun = waitForWorkflowRun;

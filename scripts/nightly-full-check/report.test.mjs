@@ -133,8 +133,7 @@ test('every check of the apps starts by itself each night and is named in the is
   const started = strategy.matrix.include.map(({ run }) => run).join('\n');
   const programs = readdirSync(new URL('..', import.meta.url)).filter((file) => /^smoke-mcp-.*\.mjs$/.test(file) && !file.endsWith('.test.mjs') && file !== 'smoke-mcp-artifacts.mjs');
   for (const program of [...programs, 'mcp-cimd-acceptance.mjs']) {
-    const source = readFileSync(new URL(`../${program}`, import.meta.url), 'utf8');
-    assert.ok(started.includes(`scripts/${program}`) || /^(?:#!.*\n)?\/\/ Needs a real /.test(source), `${program}: start it in apps-end-to-end, or say in its first line which account or paid AI it needs`);
+    assert.ok(started.includes(`scripts/${program}`), `${program}: start it in apps-end-to-end`);
   }
   assert.ok(steps.at(-1).run.includes('${{ matrix.run }}'));
   const red = strategy.matrix.include.map(({ check }) => name.replace('${{ matrix.check }}', check));

@@ -267,31 +267,19 @@ export type OverlapStrategy = 'skip' | 'queue' | 'parallel' | 'error';
 /** Cross-Automation admission policy for a planned execution (issue #495). */
 export type StartRestriction = 'unrestricted' | 'singleton' | 'exclusive';
 
-export interface NormalizedStartRestrictions {
-  startRestriction: StartRestriction;
-  superExclusive: boolean;
-  emergency: boolean;
-}
+export type StartRestrictions = Required<Pick<PlannedExecution, 'startRestriction' | 'superExclusive' | 'emergency'>>;
 
 /**
- * Resolve additive restriction fields without rewriting legacy storage.
- * Canonical fields win when present. A legacy `exclusive: true` row keeps its
- * historical combined behavior by resolving to Exclusive + Super-Exclusive.
+ * An automation with all three restrictions named. One saved or sent in the form of an older FLUJO says
+ * `exclusive: true` instead, which was "starts alone" and "holds the others back" in one.
  */
-export function normalizeStartRestrictions(
-  input: Partial<Pick<
-    PlannedExecution,
-    'startRestriction' | 'superExclusive' | 'emergency' | 'exclusive'
-  >>,
-): NormalizedStartRestrictions {
-  const canonical = input.startRestriction;
-  const hasCanonical = canonical === 'unrestricted'
-    || canonical === 'singleton'
-    || canonical === 'exclusive';
-  const legacyCombined = !hasCanonical && input.exclusive === true;
+export function withStartRestrictions<T extends Partial<PlannedExecution>>(input: T): T & StartRestrictions {
+  const { exclusive, ...automation } = input as T & { exclusive?: unknown };
+  const isOldForm = exclusive === true && input.startRestriction === undefined;
   return {
-    startRestriction: hasCanonical ? canonical : legacyCombined ? 'exclusive' : 'unrestricted',
-    superExclusive: legacyCombined ? true : input.superExclusive === true,
+    ...automation as T,
+    startRestriction: isOldForm ? 'exclusive' : input.startRestriction ?? 'unrestricted',
+    superExclusive: isOldForm || input.superExclusive === true,
     emergency: input.emergency === true,
   };
 }
@@ -382,11 +370,6 @@ export interface PlannedExecution {
    * durable through its dispatcher.
    */
   emergency?: boolean;
-  /**
-   * @deprecated Legacy combined Exclusive + Super-Exclusive flag (issue #171).
-   * New callers must persist the canonical fields above.
-   */
-  exclusive?: boolean;
   /**
    * What NON-exclusive executions' fires do while an exclusive execution holds
    * (or is waiting to acquire) the scheduler-global lock (issue #171). Lives on
