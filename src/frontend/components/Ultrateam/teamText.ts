@@ -24,6 +24,12 @@ export const TEST_STATES: Record<NonNullable<UltrateamViewTask['tests']>, Status
   waiting: undefined, asking: 'needs-you', declined: undefined, running: 'working', passed: 'done', failed: 'failed',
 };
 
+/** How far a checklist is; undefined without one. */
+export function checklistText(items: UltrateamViewTask['checklistItems'], t: Translator): string | undefined {
+  const counted = items?.filter(({ status }) => status !== 'cancelled') ?? [];
+  return counted.length ? t('chat.todo.progress', { done: counted.filter(({ status }) => status === 'done').length, total: counted.length }) : undefined;
+}
+
 export const isTeamLive = ({ status }: Pick<UltrateamView, 'status'>): boolean => status === 'working' || status === 'paused';
 
 export function shortTime(at: string | number, formatDate: (date: Date, options?: Intl.DateTimeFormatOptions) => string): string {
