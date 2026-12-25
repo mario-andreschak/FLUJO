@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server';
-import { goBack, lookForNewest, renew, sayLater, sayNew, versionNews } from '@/backend/services/newVersions';
+import { goBack, lookForNewest, renew, sayLater, sayNew, stopFetching, versionNews } from '@/backend/services/newVersions';
 import { RenewalFailure } from '@/backend/services/newVersions/programs';
 import type { VersionAction } from '@/shared/types/newVersions';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 const ACTIONS: Record<VersionAction, (on: boolean) => Promise<unknown>> = {
   look: lookForNewest,
   renew,
+  stop: stopFetching,
   later: sayLater,
   back: () => goBack(after),
   say: sayNew,
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
   return refused ?? NextResponse.json(await versionNews());
 }
 
-/** POST /api/update { action, on? }: looks now, renews, waits a week, goes back a version, or turns the notices on or off. */
+/** POST /api/update { action, on? }: looks now, renews, stops fetching, waits a week, goes back a version, or turns the notices on or off. */
 export async function POST(request: NextRequest) {
   const refused = assertLocalRequest(request) ?? await assertUnlocked();
   if (refused) return refused;

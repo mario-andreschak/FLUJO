@@ -6,6 +6,7 @@ const mockService = {
   versionNews: jest.fn(async () => ({ currentVersion: '1.0.0' })),
   lookForNewest: jest.fn(async () => undefined),
   renew: jest.fn(async () => undefined),
+  stopFetching: jest.fn(async () => undefined),
   sayLater: jest.fn(async () => undefined),
   goBack: jest.fn(async () => undefined),
   sayNew: jest.fn(async () => undefined),
@@ -29,7 +30,7 @@ it('says what is known without looking or changing anything', async () => {
 });
 
 it.each([
-  ['look', 'lookForNewest'], ['renew', 'renew'], ['later', 'sayLater'], ['back', 'goBack'],
+  ['look', 'lookForNewest'], ['renew', 'renew'], ['stop', 'stopFetching'], ['later', 'sayLater'], ['back', 'goBack'],
 ] as const)('%s does its one thing and answers with the news after it', async (action, does) => {
   const answer = await act({ action });
   expect(await answer.json()).toEqual({ currentVersion: '1.0.0' });

@@ -1,4 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,10 +66,11 @@ beforeEach(async () => {
   mockStartAgain.mockClear();
   await setRegistry({});
   global.fetch = jest.fn(async () => Response.json([
-    { tag_name: 'v99.2.0', draft: false, body: '* Not published yet by @a in https://github.com/x/y/pull/9' },
-    { tag_name: `v${NEWEST}`, draft: false, body: '## What\'s Changed\n* Chats answer faster by @a in https://github.com/x/y/pull/2\n* Release 99.1.0 by @bot in https://github.com/x/y/pull/3\n\n**Full Changelog**: https://github.com/x/y' },
-    { tag_name: 'v99.0.0', draft: false, body: '* Machines sleep when nobody needs them by @a in https://github.com/x/y/pull/1' },
-    { tag_name: `v${RUNNING}`, draft: false, body: '* Known already by @a in https://github.com/x/y/pull/0' },
+    { tag_name: 'v99.2.0', draft: false, body: '## What is new for you\n* Not published yet' },
+    { tag_name: `v${NEWEST}`, draft: false, body: '## What is new for you\r\n\r\n* Chats answer faster\r\n\r\n## What\'s Changed\n* Tests: more of them by @a in https://github.com/x/y/pull/2' },
+    { tag_name: 'v99.0.1', draft: false, body: '## What\'s Changed\n* Release 99.0.1 by @bot in https://github.com/x/y/pull/3' },
+    { tag_name: 'v99.0.0', draft: false, body: '## What is new for you\n* Machines sleep when nobody needs them' },
+    { tag_name: `v${RUNNING}`, draft: false, body: '## What is new for you\n* Known already' },
   ])) as typeof fetch;
 });
 
@@ -159,10 +162,13 @@ describe('looking for a newer version', () => {
     expect(await flujo.versionNews()).toMatchObject({ isLater: false });
   });
 
-  it('leaves out who made a change, where, and what only concerns the making of FLUJO', async () => {
-    const { changesIn } = await import('@/backend/services/newVersions/newest');
-    expect(changesIn('* A by @x in https://github.com/a/b/pull/1\r\n* Tests: more by @x in https://github.com/a/b/pull/2\n* Bump (#12)\ntext'))
-      .toEqual(['A', 'Bump']);
+  it('does not say when it looked, nor what it found, while only another version has looked', async () => {
+    await startAnew();
+    await flujo.sayNew(false);
+    process.env.FLUJO_INSTALLED_BUILD = 'the older one';
+    await startAnew();
+    const { newest, lookedAt } = await flujo.versionNews();
+    expect({ newest, lookedAt }).toEqual({});
   });
 });
 
@@ -170,15 +176,15 @@ describe('renewing', () => {
   it('fetches the version beside the running one, then lets the launcher start it', async () => {
     await startAnew();
     await flujo.renew();
-    expect((await flujo.versionNews()).renewal).toEqual({ version: NEWEST, step: 'fetching' });
+    expect((await flujo.versionNews()).renewal).toEqual({ version: NEWEST, step: 'fetching', isBack: false });
     await untilSettled();
     expect(mockStartAgain).toHaveBeenCalledTimes(1);
     const [folder] = await versions();
     expect(await readChoice(root)).toEqual({
       installed: 'one', use: { version: NEWEST, place: path.join(folder, 'node_modules', 'flujo-ai') }, other: { version: RUNNING },
-      isNew: { patienceMs: expect.any(Number) },
+      isNew: { patienceMs: expect.any(Number), isBack: false },
     });
-    expect((await flujo.versionNews()).renewal).toEqual({ version: NEWEST, step: 'restarting' });
+    expect((await flujo.versionNews()).renewal).toEqual({ version: NEWEST, step: 'restarting', isBack: false });
   });
 
   it.each([
@@ -224,6 +230,32 @@ describe('renewing', () => {
     expect(await versions()).toEqual([]);
   });
 
+  it('stops when the person changed their mind, without calling that a problem', async () => {
+    await startAnew();
+    await setRegistry({ hangs: true });
+    await flujo.renew();
+    await waitUntil(async () => (await askedNpm()).some(({ args }) => args[0] === 'install'));
+    await flujo.stopFetching();
+    await untilSettled();
+    expect((await flujo.versionNews()).problem).toBeUndefined();
+    expect(await flujo.versionNews()).toMatchObject({ newest: { version: NEWEST }, canRenew: true });
+    expect(await versions()).toEqual([]);
+    await setRegistry({});
+    await flujo.lookForNewest();
+    expect(mockStartAgain).not.toHaveBeenCalled();
+  });
+
+  it('tells the open pages about each step', async () => {
+    const { followWorkspaceChanges } = await import('@/utils/workspaceChanges');
+    await startAnew();
+    const heard: string[] = [];
+    const stop = followWorkspaceChanges(topic => { heard.push(topic); });
+    await flujo.renew();
+    await untilSettled();
+    stop();
+    expect(heard).toEqual(expect.arrayContaining(['versions']));
+  });
+
   it('is ended together with FLUJO, and the next start says that it was interrupted', async () => {
     await startAnew();
     await setRegistry({ hangs: true });
@@ -234,6 +266,7 @@ describe('renewing', () => {
     await untilSettled();
     expect(await flujo.versionNews()).toMatchObject({ problem: { reason: 'interrupted' } });
 
+    left.renewal.process = 2 ** 30;
     await fs.mkdir(path.join(root, 'versions', left.renewal.folder, 'node_modules'), { recursive: true });
     await fs.writeFile(path.join(root, 'versions', 'news.json'), JSON.stringify(left));
     await startAnew();
@@ -249,6 +282,52 @@ describe('renewing', () => {
     expect((await readChoice(root))?.failed).toBeUndefined();
   });
 
+  it('says that a version did not start also when its launcher could not save that', async () => {
+    await writeChoice(root, { installed: 'one', use: { version: NEWEST, place: 'gone' }, other: { version: RUNNING }, isNew: { patienceMs: 1 } });
+    await startAnew();
+    expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'notStarted' }, canRenew: true });
+    expect(await readChoice(root)).toEqual({ installed: 'one', use: { version: RUNNING } });
+  });
+
+  describe('with something else in the versions folder', () => {
+    const add = (name: string) => fs.mkdir(path.join(root, 'versions', name), { recursive: true });
+
+    it('removes only what FLUJO fetched', async () => {
+      await add('my own drafts');
+      await add('3.50.0');
+      await add('3.50.0-abc123');
+      await startAnew();
+      expect((await versions()).sort()).toEqual(['3.50.0', 'my own drafts']);
+    });
+
+    it('leaves alone what another FLUJO on the same data fetches or runs from', async () => {
+      const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      try {
+        await add('99.1.0-aaaaaa');
+        await add('3.50.0-bbbbbb');
+        await add('3.49.0-cccccc');
+        await fs.writeFile(path.join(root, 'versions', 'news.json'), JSON.stringify({
+          renewal: { version: NEWEST, folder: '99.1.0-aaaaaa', process: other.pid, isBack: false },
+        }));
+        process.env.FLUJO_LOCAL_INSTANCE_DIR = path.join(root, 'instances');
+        await fs.mkdir(process.env.FLUJO_LOCAL_INSTANCE_DIR);
+        await fs.writeFile(path.join(process.env.FLUJO_LOCAL_INSTANCE_DIR, 'one.json'), JSON.stringify({
+          format: 'flujo-local-instance', version: 1, instanceId: randomUUID(), pid: other.pid, origin: 'http://127.0.0.1:4555', token: 'a'.repeat(40),
+          dataRoot: root, appRoot: path.join(root, 'versions', '3.50.0-bbbbbb', 'node_modules', 'flujo-ai'),
+        }));
+        await startAnew();
+        expect((await versions()).sort()).toEqual(['3.50.0-bbbbbb', '99.1.0-aaaaaa']);
+        expect((await flujo.versionNews()).problem).toBeUndefined();
+      } finally {
+        other.kill();
+        await once(other, 'exit');
+      }
+      await startAnew();
+      expect(await versions()).toEqual([]);
+      expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'interrupted' } });
+    });
+  });
+
   it('gives only the command where no launcher waits to start the new version', async () => {
     delete process.env.FLUJO_KEPT;
     process.env.FLUJO_CONTAINER = '1';
@@ -260,9 +339,10 @@ describe('renewing', () => {
 });
 
 describe('going back', () => {
-  const chosen = async (name: string) => {
-    await fs.mkdir(path.join(root, 'versions', name), { recursive: true });
-    return { version: name, place: name };
+  const chosen = async (version: string) => {
+    const place = `${version}-abc123`;
+    await fs.mkdir(path.join(root, 'versions', place), { recursive: true });
+    return { version, place };
   };
 
   it('starts the version before again; the one left stays quiet until there is a newer one', async () => {
@@ -270,7 +350,7 @@ describe('going back', () => {
     await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: older });
     await chosen('0.9.0');
     await startAnew();
-    expect((await versions()).sort()).toEqual(['1.0.0']);
+    expect(await versions()).toEqual([older.place]);
     expect((await flujo.versionNews()).before).toBe('1.0.0');
     let start = () => {};
     await flujo.goBack(startAgain => { start = startAgain; });
@@ -289,7 +369,7 @@ describe('going back', () => {
     await startAnew();
     await setRegistry({ newest: '1.0.0' });
     await flujo.goBack(start => start());
-    expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching' });
+    expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching', isBack: true });
     await untilSettled();
     const choice = await readChoice(root);
     expect(choice).toMatchObject({ use: { version: '1.0.0', place: expect.stringMatching(/^1\.0\.0-/) }, other: { version: RUNNING } });
@@ -305,8 +385,41 @@ describe('going back', () => {
     await writeChoice(root, { installed: 'replaced since', use: newer, other: { version: '1.0.0' } });
     await load();
     await flujo.goBack(start => start());
-    expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching' });
+    expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching', isBack: true });
     await untilSettled();
+  });
+
+  it('that did not work can be tried again, and says so instead of offering the newest version', async () => {
+    await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: { version: '1.0.0' } });
+    await startAnew();
+    await setRegistry({ newest: '1.0.0', fails: 'npm error code ENOTFOUND' });
+    await flujo.goBack(start => start());
+    await untilSettled();
+    expect(await flujo.versionNews()).toMatchObject({ problem: { version: '1.0.0', reason: 'offline', isBack: true }, before: '1.0.0', newest: { version: NEWEST } });
+    await setRegistry({ newest: '1.0.0' });
+    await flujo.goBack(start => start());
+    await untilSettled();
+    expect(mockStartAgain).toHaveBeenCalledTimes(1);
+    expect((await readChoice(root))?.use.version).toBe('1.0.0');
+  });
+
+  it('says why when the choice cannot be saved, and this FLUJO goes on', async () => {
+    const older = await chosen('1.0.0');
+    await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: older });
+    await startAnew();
+    jest.spyOn(fs, 'writeFile').mockRejectedValue(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
+    await flujo.goBack(start => start());
+    expect(mockStartAgain).not.toHaveBeenCalled();
+    expect(await flujo.versionNews()).toMatchObject({ problem: { version: '1.0.0', reason: 'noSpace', isBack: true }, before: '1.0.0' });
+    expect((await flujo.versionNews()).renewal).toBeUndefined();
+  });
+
+  it('that did not start keeps the version before for another try', async () => {
+    const older = await chosen('1.0.0');
+    await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: older, failed: { version: '1.0.0', detail: 'no port', isBack: true } });
+    await startAnew();
+    expect(await flujo.versionNews()).toMatchObject({ problem: { version: '1.0.0', reason: 'notStarted', isBack: true }, before: '1.0.0' });
+    expect(await versions()).toEqual([older.place]);
   });
 
   it('keeps the earlier choice to go back to when the person installed a newer version themselves', async () => {
@@ -314,7 +427,7 @@ describe('going back', () => {
     await writeChoice(root, { installed: 'zero', use: older, other: { version: '0.9.0' } });
     await startAnew();
     expect(await readChoice(root)).toEqual({ installed: 'one', use: { version: RUNNING }, other: older });
-    expect(await versions()).toEqual(['1.0.0']);
+    expect(await versions()).toEqual([older.place]);
   });
 });
 
@@ -327,11 +440,15 @@ describe('a copy of the source code', () => {
 
   beforeEach(async () => {
     [upstream, copy] = [path.join(root, 'upstream'), path.join(root, 'copy')];
+    process.env.FLUJO_DATA_DIR = path.join(root, 'data');
+    await fs.mkdir(process.env.FLUJO_DATA_DIR);
+    await fs.copyFile(path.join(root, 'registry.json'), path.join(root, 'data', 'registry.json'));
     await fs.mkdir(upstream);
     git(upstream, 'init', '--quiet', '--initial-branch=main');
     await fs.writeFile(path.join(upstream, 'package.json'), JSON.stringify({ name: 'flujo-ai', version: RUNNING }));
     git(upstream, 'add', '.');
     git(upstream, 'commit', '--quiet', '-m', 'first');
+    git(upstream, 'tag', `v${RUNNING}`);
     git(root, 'clone', '--quiet', upstream, copy);
     git(copy, 'remote', 'set-url', 'origin', 'https://github.com/mario-andreschak/FLUJO.git');
     git(copy, 'config', `url.${upstream}.insteadOf`, 'https://github.com/mario-andreschak/FLUJO.git');
@@ -348,11 +465,11 @@ describe('a copy of the source code', () => {
     await load();
   });
 
-  it('follows its branch and says what was merged since', async () => {
+  it('follows its branch', async () => {
     await flujo.lookForNewest();
     expect(await flujo.versionNews()).toMatchObject({
       kind: 'git', canRenew: true,
-      newest: { version: RUNNING, changes: 2, revision: git(upstream, 'rev-parse', 'main'), notes: [{ version: RUNNING, changes: ['Chats answer faster'] }] },
+      newest: { version: RUNNING, changes: 2, revision: git(upstream, 'rev-parse', 'main'), notes: [] },
     });
     expect(git(copy, 'status', '--porcelain')).toBe('');
     expect(git(copy, 'branch', '--all')).not.toContain('flujo/newest');
@@ -372,9 +489,35 @@ describe('a copy of the source code', () => {
 
   it('follows the published versions when it stands on a release', async () => {
     git(copy, 'switch', '--quiet', '--detach');
-    await fs.copyFile(path.join(root, 'registry.json'), path.join(copy, 'registry.json'));
     await flujo.lookForNewest();
-    expect((await flujo.versionNews()).newest).toMatchObject({ version: NEWEST });
+    expect(await flujo.versionNews()).toMatchObject({ canRenew: true, newest: { version: NEWEST } });
     expect((await flujo.versionNews()).newest?.revision).toBeUndefined();
+  });
+
+  it.each<[string, () => unknown]>([
+    ['changed files on a release', async () => {
+      git(copy, 'switch', '--quiet', '--detach');
+      await fs.writeFile(path.join(copy, 'package.json'), JSON.stringify({ name: 'mine', version: RUNNING }));
+    }],
+    ['commits of its own on a release', () => {
+      git(copy, 'switch', '--quiet', '--detach');
+      git(copy, 'commit', '--quiet', '--allow-empty', '-m', 'mine');
+    }],
+    ['commits on a branch of its own', () => {
+      git(copy, 'switch', '--quiet', '-c', 'my-idea');
+      git(copy, 'commit', '--quiet', '--allow-empty', '-m', 'mine');
+    }],
+    ['commits in a fork', () => {
+      git(copy, 'remote', 'set-url', 'origin', 'https://github.com/somebody/FLUJO.git');
+      git(copy, 'switch', '--quiet', '-c', 'my-idea');
+      git(copy, 'commit', '--quiet', '--allow-empty', '-m', 'mine');
+    }],
+    ['a state Git cannot tell', () => fs.rename(path.join(copy, '.git'), path.join(copy, 'not-git'))],
+  ])('says what is newer and leaves renewing to the person: %s', async (_, change) => {
+    await change();
+    await flujo.lookForNewest();
+    expect(await flujo.versionNews()).toMatchObject({ canRenew: false, command: 'git pull --ff-only; npm ci; npm run build', newest: { version: NEWEST } });
+    await flujo.renew();
+    expect((await flujo.versionNews()).renewal).toBeUndefined();
   });
 });

@@ -7,7 +7,11 @@ that starts. Every other installation was only told a command.
 A renewal now goes into its own folder below `versions/` in the data folder.
 `versions/start.json` names the version to start, and the launcher that
 installed FLUJO starts it, waits for its first answer and otherwise starts the
-one before. Nothing that is in use is written to or removed.
+one before. Nothing that is in use is written to or removed: FLUJO removes only
+folders it made itself, and none that another FLUJO on the same data runs from or
+is filling. Which FLUJO runs never depends on whether the disk takes the choice,
+and what a person installs themselves always wins. A Git copy that is not
+certainly unchanged official source is only told the command.
 
 Enforced by:
 - `scripts/keeper.test.mjs`

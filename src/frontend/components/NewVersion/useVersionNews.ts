@@ -1,30 +1,21 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useReading } from '@/frontend/hooks/useReading';
-import { useTimeout } from '@/frontend/hooks/timing';
-import { answeredBy } from '@/frontend/services/pageBuild';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { request } from '@/frontend/utils/request';
 import type { VersionAction, VersionNews } from '@/shared/types/newVersions';
 
 const ADDRESS = '/api/update';
-const LOOK_AGAIN_MS = 2_000;
 
-/** What FLUJO knows about newer versions. While it renews itself, this follows along until it answers again. */
+/** What FLUJO knows about newer versions, and how renewing it goes. */
 export function useVersionNews() {
-  const { value: news, failure, show, readAgain } = useReading<VersionNews>(ADDRESS);
+  const reading = useReading<VersionNews>(ADDRESS, request, ['versions']);
+  const { value: news, failure, show, readAgain } = reading;
   const [doing, setDoing] = useState<VersionAction>();
   const [notDone, setNotDone] = useState<VersionAction>();
-  const [looks, setLooks] = useState(0);
-  const renewal = news?.renewal;
-
-  useTimeout(() => {
-    void readAgain().finally(() => setLooks((count) => count + 1));
-  }, renewal ? LOOK_AGAIN_MS : null, looks);
-
-  useEffect(() => {
-    if (news) answeredBy(news.build);
-  }, [news]);
+  const isRenewing = Boolean(news?.renewal);
+  useUpToDate(['chats'], readAgain, { enabled: isRenewing });
 
   const act = async (action: VersionAction, on?: boolean) => {
     setDoing(action);
@@ -37,7 +28,8 @@ export function useVersionNews() {
     setDoing(undefined);
   };
 
-  return { news, isAway: Boolean(renewal && failure), show, act, doing, notDone };
+  return { reading, isAway: isRenewing && Boolean(failure), act, doing, notDone };
 }
 
-export type VersionNewsReading = ReturnType<typeof useVersionNews>;
+/** The news, and what is being done about them. */
+export type KnownNews = Omit<ReturnType<typeof useVersionNews>, 'reading'> & { news: VersionNews };

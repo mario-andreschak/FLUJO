@@ -4,6 +4,7 @@ import {
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
+import { compareVersions } from '../../../../bin/versions.mjs';
 import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { newestKnownVersion } from '@/backend/services/newVersions';
@@ -24,7 +25,6 @@ import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState } from './machines';
 import { routeViews, type RouteView } from './routes';
-import { compareVersions } from './providers/image';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { isAnyUltrateamWorking, listFleetSwarms } from './swarms';

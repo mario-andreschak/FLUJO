@@ -1,7 +1,7 @@
 /** How this FLUJO came onto the machine. `setup` is the Windows setup, `git` a copy of the source code. */
 export type InstallationKind = 'npm' | 'npx' | 'setup' | 'git' | 'desktop' | 'container';
 
-/** What changed in one version, in the words of its release notes. */
+/** What a version changes for the people who use it, in the words of its release. */
 export interface ReleaseNotes {
   version: string;
   changes: string[];
@@ -12,7 +12,7 @@ export interface NewestVersion {
   /** A Git copy: the state to renew to, and how many changes it is ahead. */
   revision?: string;
   changes?: number;
-  /** Newest first, with every version in between. */
+  /** Newest first, with every version in between that says something to the people who use FLUJO. */
   notes: ReleaseNotes[];
 }
 
@@ -29,6 +29,7 @@ export interface VersionNews {
   saysNew: boolean;
   /** The person has not said anything about these notices yet. */
   isFirst: boolean;
+  /** When it looked last. Not set while only another version has looked. */
   lookedAt?: string;
   newest?: NewestVersion;
   /** The person chose "Later" for this version. */
@@ -36,14 +37,17 @@ export interface VersionNews {
   /** FLUJO can renew itself; otherwise `command` does it. */
   canRenew: boolean;
   command?: string;
-  renewal?: { version: string; step: 'fetching' | 'restarting' };
+  /** `isBack`: this leads to the version before, not to a newer one. */
+  renewal?: { version: string; step: 'fetching' | 'restarting'; isBack: boolean };
   /** Chats at work now, which go on after a restart. */
   working: number;
-  problem?: { version: string; reason: RenewalProblem; detail: string };
+  /** After a start, FLUJO waits for its password before anything goes on. */
+  asksPassword: boolean;
+  problem?: { version: string; reason: RenewalProblem; detail: string; isBack: boolean };
   /** The version that can be started again without fetching it. */
   before?: string;
   /** Which FLUJO answers; another one after it was renewed. */
   build: string;
 }
 
-export type VersionAction = 'look' | 'renew' | 'later' | 'back' | 'say';
+export type VersionAction = 'look' | 'renew' | 'stop' | 'later' | 'back' | 'say';

@@ -10,8 +10,13 @@ export const START_AGAIN = 75;
  * @typedef {{ version: string, place?: string }} Version
  *
  * Which FLUJO starts. `installed` is the build that was installed when this was chosen, `other` the version the person can
- * change to without fetching anything, `isNew` says that `use` has not answered yet, and for how long it is waited for.
- * @typedef {{ installed: string, use: Version, other?: Version, isNew?: { patienceMs: number }, failed?: { version: string, detail: string } }} Choice
+ * change to without fetching anything, `isNew` says that `use` has not answered yet, for how long it is waited for, and
+ * whether it is a way back. `failed` is the version that did not start.
+ * @typedef {{
+ *   installed: string, use: Version, other?: Version,
+ *   isNew?: { patienceMs: number, isBack?: boolean },
+ *   failed?: { version: string, detail: string, isBack?: boolean },
+ * }} Choice
  */
 
 /** Renewed versions lie beside the installed one, in the data folder: nothing in use is replaced, and no rights are missing. @param {string} dataRoot */
@@ -30,18 +35,23 @@ export async function readJson(file) {
 export async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const written = `${file}.${process.pid}`;
-  await fs.writeFile(written, JSON.stringify(value, null, 2));
-  for (let wait = 10; ; wait *= 2) {
-    try { return await fs.rename(written, file); }
-    catch (error) {
-      if (!['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '') || wait > 10_000) throw error;
-      await delay(wait);
+  try {
+    await fs.writeFile(written, JSON.stringify(value, null, 2));
+    for (let wait = 10; ; wait *= 2) {
+      try { return await fs.rename(written, file); }
+      catch (error) {
+        if (!['EPERM', 'EACCES', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '') || wait > 10_000) throw error;
+        await delay(wait);
+      }
     }
+  } catch (error) {
+    await fs.rm(written, { force: true }).catch(() => {});
+    throw error;
   }
 }
 
 /** @param {string} dataRoot */
-const choiceFile = (dataRoot) => path.join(versionsFolder(dataRoot), 'start.json');
+export const choiceFile = (dataRoot) => path.join(versionsFolder(dataRoot), 'start.json');
 
 /** @param {string} dataRoot @returns {Promise<Choice | undefined>} */
 export async function readChoice(dataRoot) {
@@ -70,6 +80,15 @@ export function compareVersions(a, b) {
   return left.before.localeCompare(right.before, 'en', { numeric: true });
 }
 
+/** The heading above what a release or a pull request says to the people who use FLUJO, one line for each change. */
+export const FOR_PEOPLE = '## What is new for you';
+
+/** @param {string} text */
+export function changesForPeople(text) {
+  const [, part = ''] = text.replaceAll('\r', '').split(new RegExp(`^${FOR_PEOPLE}$`, 'm'));
+  return part.split(/^#/m)[0].split('\n').filter((line) => /^[*-] /.test(line)).map((line) => line.slice(2).trim());
+}
+
 /** The version and the build of the FLUJO in a folder. A build that was never finished has no name. @param {string} root */
 export function installedVersion(root) {
   const read = (/** @type {string} */ file) => { try { return readFileSync(path.join(root, file), 'utf8'); } catch { return undefined; } };
@@ -80,21 +99,21 @@ export function installedVersion(root) {
 const exists = (file) => fs.access(file, constants.R_OK).then(() => true, () => false);
 
 /** @typedef {'npm' | 'npx' | 'setup' | 'git'} InstalledBy */
+/** What the person installed, and whether they left it to npx which version that is. @typedef {{ version: string, build: string, by: InstalledBy, isLeftToNpx?: boolean }} Installed */
 
 /**
- * The chosen version, or the installed one when the person installed something else since: a newer package, or any other
- * build of their own Git copy. npx fetches the newest package by itself, so what it holds says nothing about a version the
- * person had already and left.
- * @param {{ dataRoot: string, installed: { version: string, build: string, by: InstalledBy } }} from
+ * The chosen version, or the installed one when the person installed another build since. A plain `npx flujo-ai` fetches the
+ * newest package by itself, so what it holds counts only when it is newer than every version the person has had.
+ * @param {{ dataRoot: string, installed: Installed, choice?: Choice }} from
  * @returns {Promise<{ choice?: Choice, version: Version }>}
  */
-export async function versionToStart({ dataRoot, installed }) {
-  const choice = await readChoice(dataRoot);
+export async function versionToStart({ dataRoot, installed, choice }) {
+  choice ??= await readChoice(dataRoot);
   const own = { version: installed.version };
   if (!choice?.use.place) return { choice, version: own };
   const isNewerThan = (/** @type {Version | undefined} */ version) => !version || compareVersions(installed.version, version.version) > 0;
   const isReplaced = choice.installed !== installed.build
-    && (installed.by === 'git' || (isNewerThan(choice.use) && (installed.by !== 'npx' || isNewerThan(choice.other))));
+    && (!installed.isLeftToNpx || (isNewerThan(choice.use) && isNewerThan(choice.other)));
   if (isReplaced || !(await exists(launcherOf(dataRoot, choice.use.place)))) return { version: own };
   return { choice, version: choice.use };
 }

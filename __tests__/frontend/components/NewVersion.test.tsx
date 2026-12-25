@@ -2,14 +2,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import NewVersionNotice from '@/frontend/components/NewVersion/NewVersionNotice';
 import UpdateSettings from '@/frontend/components/Settings/UpdateSettings';
 import type { VersionNews } from '@/shared/types/newVersions';
-
-const mockAnsweredBy = jest.fn();
-jest.mock('@/frontend/services/pageBuild', () => ({ answeredBy: (build: string) => mockAnsweredBy(build) }));
+import { installChangeStream } from '../../helpers/changeStream';
 
 const originalFetch = global.fetch;
 const nothingNew: VersionNews = {
   currentVersion: '3.51.4', kind: 'npx', looks: true, saysNew: true, isFirst: false, isLater: false, canRenew: false,
-  command: 'npx flujo-ai@latest', working: 0, build: '3.51.4 one', lookedAt: '2026-12-24T10:00:00.000Z',
+  command: 'npx flujo-ai@latest', working: 0, asksPassword: false, build: '3.51.4 one', lookedAt: '2026-12-24T10:00:00.000Z',
 };
 const somethingNew: VersionNews = {
   ...nothingNew, canRenew: true,
@@ -17,16 +15,19 @@ const somethingNew: VersionNews = {
 };
 let news: VersionNews;
 let isAway: boolean;
+let refusal: number | undefined;
+let stream: ReturnType<typeof installChangeStream>;
 let asked: Array<{ action: string; on?: boolean }>;
 /** What each action leads to. */
 let after: Partial<Record<string, Partial<VersionNews>>>;
 
 beforeEach(() => {
   [news, isAway, asked, after] = [somethingNew, false, [], {}];
-  mockAnsweredBy.mockClear();
+  refusal = undefined;
+  stream = installChangeStream();
   global.fetch = jest.fn(async (address: string, init?: RequestInit) => {
     if (isAway) throw new TypeError('Failed to fetch');
-    if (address !== '/api/update') return new Response(new ReadableStream());
+    if (refusal) return { ok: false, status: refusal, json: async () => ({ error: 'no', code: refusal === 403 && 'ADMIN_REQUIRED' }) } as Response;
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { action: string; on?: boolean };
       asked.push(body);
@@ -44,6 +45,12 @@ const show = async (page: React.ReactElement) => {
   return shown;
 };
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+/** FLUJO says that something about its versions changed. */
+const hear = (next: Partial<VersionNews>) => act(async () => {
+  news = { ...news, ...next };
+  stream.changed('versions');
+  await jest.advanceTimersByTimeAsync(2_500);
+});
 const line = () => screen.queryByRole('region', { name: 'Newer version' });
 
 describe('on the start page', () => {
@@ -99,28 +106,52 @@ describe('on the start page', () => {
     expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
   });
 
-  it('follows a renewal until another FLUJO answers, also while none does', async () => {
+  it('shows a version that FLUJO finds while the page is open', async () => {
     jest.useFakeTimers();
-    after.renew = { renewal: { version: '3.52.0', step: 'fetching' }, working: 2 };
+    news = nothingNew;
+    await show(<NewVersionNotice />);
+    expect(line()).toBeNull();
+    await hear(somethingNew);
+    expect(screen.getByRole('status')).toHaveTextContent('FLUJO 3.52.0 is there.');
+  });
+
+  it('opens the versions on GitHub where they say nothing to people', async () => {
+    news = { ...somethingNew, newest: { version: '3.52.0', notes: [] } };
+    await show(<NewVersionNotice />);
+    expect(screen.getByRole('link', { name: 'What is new' })).toHaveAttribute('href', 'https://github.com/mario-andreschak/FLUJO/releases');
+  });
+
+  it('follows a renewal, also while no FLUJO answers', async () => {
+    jest.useFakeTimers();
+    after.renew = { renewal: { version: '3.52.0', step: 'fetching', isBack: false }, working: 2 };
     await show(<NewVersionNotice />);
     await press('Renew now');
     expect(asked).toEqual([{ action: 'renew' }]);
     expect(screen.getByRole('status')).toHaveTextContent('FLUJO 3.52.0 is being fetched. You can go on working');
     expect(screen.getByRole('status')).toHaveTextContent('The 2 chats that are working go on afterwards.');
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'What is new' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
+    news = { ...news, working: 1, asksPassword: true };
+    await act(async () => { stream.changed('chats'); await jest.advanceTimersByTimeAsync(2_500); });
+    expect(screen.getByRole('status')).toHaveTextContent('The chat that is working goes on afterwards. FLUJO then asks for its password first.');
     isAway = true;
-    await act(async () => { await jest.advanceTimersByTimeAsync(2_500); });
+    await hear({});
     expect(screen.getByRole('status')).toHaveTextContent('FLUJO starts again, as 3.52.0. This page comes back by itself.');
-    isAway = false;
-    news = { ...nothingNew, currentVersion: '3.52.0', build: '3.52.0 3.52.0-ab12' };
-    await act(async () => { await jest.advanceTimersByTimeAsync(4_000); });
-    expect(mockAnsweredBy).toHaveBeenLastCalledWith('3.52.0 3.52.0-ab12');
-    expect(line()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('can be stopped while the version is fetched', async () => {
+    news = { ...somethingNew, renewal: { version: '3.52.0', step: 'fetching', isBack: false } };
+    after.stop = { renewal: undefined };
+    await show(<NewVersionNotice />);
+    await press('Stop');
+    expect(asked).toEqual([{ action: 'stop' }]);
+    expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
   });
 
   it('says in one sentence why it did not work, with what went wrong behind Details, and can try again', async () => {
-    news = { ...somethingNew, isLater: true, problem: { version: '3.52.0', reason: 'notStarted', detail: 'Error: the disk is broken' } };
-    after.renew = { problem: undefined, renewal: { version: '3.52.0', step: 'fetching' } };
+    news = { ...somethingNew, isLater: true, problem: { version: '3.52.0', reason: 'notStarted', detail: 'Error: the disk is broken', isBack: false } };
+    after.renew = { problem: undefined, renewal: { version: '3.52.0', step: 'fetching', isBack: false } };
     await show(<NewVersionNotice />);
     expect(screen.getByRole('alert')).toHaveTextContent('FLUJO 3.52.0 did not start, so 3.51.4 runs again.');
     expect(screen.queryByText(/the disk is broken/)).toBeNull();
@@ -128,6 +159,17 @@ describe('on the start page', () => {
     expect(screen.getByText(/the disk is broken/)).toBeVisible();
     await press('Try again');
     expect(asked).toEqual([{ action: 'renew' }]);
+  });
+
+  it('repeats the way back when that did not work, and offers nothing about the newest version', async () => {
+    news = { ...somethingNew, before: '3.51.3', problem: { version: '3.51.3', reason: 'offline', detail: 'ENOTFOUND', isBack: true } };
+    after.back = { problem: undefined, renewal: { version: '3.51.3', step: 'fetching', isBack: true } };
+    await show(<NewVersionNotice />);
+    expect(screen.getByRole('alert')).toHaveTextContent('FLUJO 3.51.3 could not be fetched');
+    expect(screen.queryByText('npx flujo-ai@latest')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'What is new' })).toBeNull();
+    await press('Try again');
+    expect(asked).toEqual([{ action: 'back' }]);
   });
 });
 
@@ -154,10 +196,11 @@ describe('in Settings', () => {
     expect(asked).toEqual([{ action: 'say', on: false }]);
   });
 
-  it('starts the version before again', async () => {
-    news = { ...nothingNew, before: '3.51.3' };
-    after.back = { renewal: { version: '3.51.3', step: 'restarting' } };
+  it('starts the version before again, and says before what becomes of the chats that work', async () => {
+    news = { ...nothingNew, before: '3.51.3', working: 2 };
+    after.back = { renewal: { version: '3.51.3', step: 'restarting', isBack: true } };
     await show(<UpdateSettings />);
+    expect(screen.getByText(/The 2 chats that are working go on afterwards\./)).toBeVisible();
     await press('Start 3.51.3 again');
     expect(asked).toEqual([{ action: 'back' }]);
     expect(line()).toHaveTextContent('FLUJO starts again, as 3.51.3.');
@@ -165,7 +208,7 @@ describe('in Settings', () => {
 
   it.each<[Partial<VersionNews>, RegExp]>([
     [{ kind: 'desktop', looks: false }, /The FLUJO desktop app renews itself/],
-    [{ looks: false }, /Whoever runs FLUJO here takes care of new versions/],
+    [{ looks: false }, /FLUJO does not look for new versions here: .* or NO_UPDATE_NOTIFIER is set/],
   ])('offers no switch and no look where FLUJO does not look: %j', async (change, words) => {
     news = { ...nothingNew, ...change };
     await show(<UpdateSettings />);
@@ -174,11 +217,25 @@ describe('in Settings', () => {
     expect(screen.queryByRole('button', { name: 'Look now' })).toBeNull();
   });
 
-  it('says so when it could not look', async () => {
-    news = nothingNew;
+  it('says so once when it could not look', async () => {
+    news = somethingNew;
     await show(<UpdateSettings />);
-    isAway = true;
+    refusal = 503;
     await press('Look now');
     expect(screen.getByText(/FLUJO could not look for a newer version/)).toBeVisible();
+    expect(screen.queryByText(/FLUJO did not answer/)).toBeNull();
+  });
+
+  it('does not call this version the newest one before it has looked', async () => {
+    news = { ...nothingNew, lookedAt: undefined };
+    await show(<UpdateSettings />);
+    expect(screen.getByText('This is FLUJO 3.51.4')).toBeVisible();
+    expect(screen.queryByText('It is the newest version.')).toBeNull();
+  });
+
+  it.each([[403, /Only an admin may see/], [500, /It keeps trying/]])('says why nothing is there when FLUJO answers %d', async (status, words) => {
+    refusal = status;
+    await show(<UpdateSettings />);
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
   });
 });

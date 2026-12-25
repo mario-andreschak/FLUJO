@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -7,7 +8,7 @@ import type { NewestVersion } from '@/shared/types/newVersions';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { gitCopy } from './installation';
-import { allowPrograms, endPrograms, RenewalFailure, runGit, runNpm, runProgram } from './programs';
+import { endPrograms, RenewalFailure, runGit, runNpm, runProgram, throwIfEnded } from './programs';
 
 const log = createLogger('backend/services/newVersions/fetchBeside');
 
@@ -64,6 +65,10 @@ async function fetchSource(revision: string, folder: string): Promise<string> {
   return folder;
 }
 
+/** Anything else in the versions folder is the person's. */
+const MADE_HERE = /^\d+\.\d+\.\d+\S*-[0-9a-f]{6}$/;
+export const folderFor = (version: string) => `${version}-${randomBytes(3).toString('hex')}`;
+
 const LOOK_AT_ROOM_MS = 250;
 
 /** Chats go on working while a version is fetched, and what they say has to be saved: the last room on the disk is theirs. */
@@ -76,8 +81,8 @@ async function leaveRoomForChats(): Promise<void> {
 export async function fetchBeside({ version, revision }: NewestVersion, name: string): Promise<string> {
   const dataRoot = getDataDir();
   const folder = path.join(versionsFolder(dataRoot), name);
-  allowPrograms();
   const root = await watched(revision ? fetchSource(revision, folder) : fetchPackage(version, folder), LOOK_AT_ROOM_MS, leaveRoomForChats);
+  throwIfEnded();
   const place = path.relative(versionsFolder(dataRoot), root);
   const fetched = installedVersion(root);
   if (fetched.version !== version || !fetched.build || !await fs.access(launcherOf(dataRoot, place)).then(() => true, () => false)) {
@@ -86,15 +91,19 @@ export async function fetchBeside({ version, revision }: NewestVersion, name: st
   return place;
 }
 
-/** Removes what is not among `kept`. A folder something still holds open is removed after the next start. */
-export async function removeVersionsExcept(kept: string[]): Promise<void> {
-  const root = versionsFolder(getDataDir());
-  const folders = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
-  const unused = folders.filter(folder => folder.isDirectory() && !kept.includes(folder.name));
-  if (unused.length === 0) return;
-  for (const { name } of unused) {
-    await fs.rm(path.join(root, name), { recursive: true, force: true, maxRetries: 5 })
+/** A folder something still holds open is removed after the next start. */
+export async function removeVersions(names: string[]): Promise<void> {
+  if (names.length === 0) return;
+  for (const name of names) {
+    await fs.rm(path.join(versionsFolder(getDataDir()), name), { recursive: true, force: true, maxRetries: 5 })
       .catch(error => log.info(`The files of ${name} are still in use and are removed later`, error));
   }
   if (process.env.FLUJO_GIT_COPY) await runGit(['worktree', 'prune'], gitCopy()).catch(() => undefined);
+}
+
+/** Removes the versions FLUJO fetched, except those these places lie in. */
+export async function removeVersionsExcept(places: Array<string | undefined>): Promise<void> {
+  const kept = places.map(place => place?.split(path.sep)[0]);
+  const folders = await fs.readdir(versionsFolder(getDataDir())).catch(() => []);
+  await removeVersions(folders.filter(name => MADE_HERE.test(name) && !kept.includes(name)));
 }

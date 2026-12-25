@@ -16,11 +16,16 @@ export function installationKind(): InstallationKind {
 /** The person's own Git copy, also while a version beside it runs. */
 export const gitCopy = () => process.env.FLUJO_GIT_COPY ?? getAppDir();
 
+/** Where a FLUJO lies in the versions folder; the installed one lies elsewhere. */
+export function placeOf(root: string): string | undefined {
+  const place = path.relative(versionsFolder(getDataDir()), root);
+  return place.startsWith('..') || path.isAbsolute(place) ? undefined : place;
+}
+
 /** The FLUJO that runs now. */
 export function runningVersion(): Version {
-  const place = path.relative(versionsFolder(getDataDir()), getAppDir());
-  const isBeside = !place.startsWith('..') && !path.isAbsolute(place);
-  return { version: packageJson.version, ...(isBeside ? { place } : {}) };
+  const place = placeOf(getAppDir());
+  return { version: packageJson.version, ...(place ? { place } : {}) };
 }
 
 /** Another one after every change of version, also between two builds of the same number. */
@@ -41,11 +46,12 @@ export const installedBuild = () => process.env.FLUJO_INSTALLED_BUILD ?? '';
 export const mayLook = () => installationKind() !== 'desktop' && !isWorkerMode()
   && !isHostedCustomer() && !process.env.NO_UPDATE_NOTIFIER;
 
+/** Windows PowerShell 5.1 knows `;` between two commands, but not `&&`. */
 export const RENEW_BY_HAND: Record<InstallationKind, string | undefined> = {
   npm: 'npm install -g flujo-ai@latest',
   npx: 'npx flujo-ai@latest',
   setup: 'irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex',
-  git: 'git pull --ff-only && npm ci && npm run build',
-  container: 'git pull --ff-only && docker compose up --build --detach',
+  git: 'git pull --ff-only; npm ci; npm run build',
+  container: 'git pull --ff-only; docker compose up --build --detach',
   desktop: undefined,
 };

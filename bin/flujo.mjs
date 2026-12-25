@@ -38,7 +38,7 @@ import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } fr
 import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
 import { endProcessTree } from './process-tree.mjs';
-import { installedVersion, START_AGAIN, versionToStart } from './versions.mjs';
+import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -142,16 +142,19 @@ function endAs({ code, signal }) {
 }
 
 /** `npx` starts a stored copy, the Windows setup (scripts/install.ps1) the one in `app` of its folder. */
-function installedBy() {
-  if (packageRoot.split(path.sep).includes('_npx')) return 'npx';
+async function installedBy() {
+  if (packageRoot.split(path.sep).includes('_npx')) {
+    const asked = (await readJson(path.join(packageRoot, '..', '..', 'package.json')))?._npx?.packages;
+    return { by: 'npx', isLeftToNpx: !asked?.some((name) => name.startsWith('flujo-ai@')) };
+  }
   const setupFolder = process.env.FLUJO_HOME;
-  return setupFolder && packageRoot.startsWith(path.join(setupFolder, 'app') + path.sep) ? 'setup' : 'npm';
+  return { by: setupFolder && packageRoot.startsWith(path.join(setupFolder, 'app') + path.sep) ? 'setup' : 'npm' };
 }
 
 let startAgain;
 if (!desktop && !kept) {
   const installed = {
-    ...installedVersion(packageRoot), by: installedBy(), command: [fileURLToPath(import.meta.url), '--port', port, '--no-open'],
+    ...installedVersion(packageRoot), ...await installedBy(), command: [fileURLToPath(import.meta.url), '--port', port, '--no-open'],
   };
   const toldByKeeper = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installed.by, FLUJO_INSTALLED_BUILD: installed.build };
   Object.assign(process.env, toldByKeeper);

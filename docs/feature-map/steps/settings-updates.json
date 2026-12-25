@@ -1,6 +1,6 @@
 [
   {"do": "expect-text", "text": "This is FLUJO", "timeout": 60000},
-  {"do": "expect-text", "text": "Whoever runs FLUJO here takes care of new versions."},
+  {"do": "expect-text", "text": "FLUJO does not look for new versions here"},
   {"do": "expect-no-text", "text": "Look now"},
   {"do": "shot", "out": "settings/updates.png"},
   {"do": "aria", "out": "settings/updates.yml"}

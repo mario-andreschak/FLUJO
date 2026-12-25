@@ -1,8 +1,9 @@
 "use client";
 
 import React from 'react';
-import { NewVersionLine } from '@/frontend/components/NewVersion/NewVersionLine';
-import { useVersionNews } from '@/frontend/components/NewVersion/useVersionNews';
+import { NewVersionLine, workGoesOn } from '@/frontend/components/NewVersion/NewVersionLine';
+import { useVersionNews, type KnownNews } from '@/frontend/components/NewVersion/useVersionNews';
+import WhenRead from '@/frontend/components/shared/WhenRead';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { request } from '@/frontend/utils/request';
@@ -10,11 +11,14 @@ import { SwitchRow } from './SavedRow';
 
 /** Settings, General: which FLUJO this is, whether there is a newer one, and the one before it. */
 export default function UpdateSettings() {
-  const { t } = useI18n();
-  const reading = useVersionNews();
-  const { news, act, doing, notDone, show } = reading;
-  if (!news) return null;
+  const { reading, ...doings } = useVersionNews();
+  return <WhenRead from={reading}>{(news) => <Versions {...doings} news={news} show={reading.show} />}</WhenRead>;
+}
 
+function Versions({ show, ...known }: KnownNews & { show: (news: KnownNews['news']) => void }) {
+  const words = useI18n();
+  const { t } = words;
+  const { news, act, doing, notDone } = known;
   const { currentVersion, looks, newest, problem, renewal, before } = news;
   const isNewest = !newest && news.lookedAt;
   const state = notDone === 'look' ? 'settings.version.notLooked'
@@ -44,9 +48,12 @@ export default function UpdateSettings() {
           </QuietButton>
         )}
       </SettingRow>
-      {(newest || problem || renewal) && <NewVersionLine {...reading} news={news} />}
+      {(newest || problem || renewal) && <NewVersionLine {...known} notDone={notDone === 'look' ? undefined : notDone} />}
       {before && !renewal && (
-        <SettingRow label={t('settings.version.before')} description={t('settings.version.beforeHelp')}>
+        <SettingRow
+          label={t('settings.version.before')}
+          description={[t('settings.version.beforeHelp'), workGoesOn(news, words)].filter(Boolean).join(' ')}
+        >
           {({ labelId, descriptionId }) => (
             <QuietButton aria-describedby={`${labelId} ${descriptionId}`} disabled={doing !== undefined} loading={doing === 'back'} onClick={() => void act('back')}>
               {t('settings.version.startBefore', { version: before })}

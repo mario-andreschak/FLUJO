@@ -27,7 +27,7 @@ const PROBLEMS: Array<[RenewalProblem, RegExp]> = [
 ];
 
 export class RenewalFailure extends Error {
-  constructor(readonly reason: RenewalProblem, detail: string) {
+  constructor(readonly reason: RenewalProblem | 'stopped', detail: string) {
     super(detail);
     this.name = 'RenewalFailure';
   }
@@ -44,10 +44,13 @@ const KEPT_OUTPUT = 4_000;
 
 const programs = ((globalThis as { __flujoVersionPrograms?: { stop: AbortController } }).__flujoVersionPrograms ??= { stop: new AbortController() });
 
-/** Ends what npm and Git still do for a new version: when FLUJO ends, or for the reason given. */
+/** Ends what npm and Git still do for a new version: when FLUJO ends, the person says so, or for the reason given. */
 export const endPrograms = (why = new RenewalFailure('interrupted', '')) => programs.stop.abort(why);
 
+/** For what comes after that. */
 export const allowPrograms = () => { programs.stop = new AbortController(); };
+
+export const throwIfEnded = () => programs.stop.signal.throwIfAborted();
 
 export async function runProgram(program: string, args: string[], cwd: string, node?: string, extra?: Record<string, string>): Promise<string> {
   const { signal } = programs.stop;

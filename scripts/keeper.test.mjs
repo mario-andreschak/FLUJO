@@ -18,10 +18,16 @@ import http from 'node:http';
 process.on('message', (message) => { if (message.type === 'flujo:stop') process.exit(0); });
 ${how}
 http.createServer((request, response) => {
+  if (globalThis.brokenData) response.statusCode = 500;
   response.end(${JSON.stringify(version)});
   if (request.url === '/again') setTimeout(() => process.exit(75), 20);
   if (request.url === '/end') setTimeout(() => process.exit(3), 20);
 }).listen(process.argv[process.argv.indexOf('--port') + 1]);
+`;
+
+const FULL_DISK = `
+import fs from 'node:fs/promises';
+fs.writeFile = async () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); };
 `;
 
 let root;
@@ -43,18 +49,19 @@ async function addVersion(place, how) {
 }
 
 /** Starts a keeper for an installed version 1.0.0 whose build is "one". */
-async function startKeeper(installed = {}) {
-  await fs.writeFile(path.join(root, 'installed.mjs'), standIn('installed'));
+async function startKeeper({ how, isDiskFull = false } = {}) {
+  await fs.writeFile(path.join(root, 'installed.mjs'), standIn('installed', how));
+  if (isDiskFull) await fs.writeFile(path.join(root, 'full-disk.mjs'), FULL_DISK);
   await fs.writeFile(path.join(root, 'keeper.mjs'), `
     import { keep } from ${JSON.stringify(KEEPER)};
     const { code } = await keep(${JSON.stringify({
       dataRoot: root, port: String(port), opensPage: false,
-      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs'), '--port', String(port)], ...installed },
+      installed: { version: '1.0.0', build: 'one', by: 'npm', command: [path.join(root, 'installed.mjs'), '--port', String(port)] },
     }).slice(0, -1)}, environment: process.env });
     process.exit(code);
   `);
   output = '';
-  keeper = spawn(process.execPath, [path.join(root, 'keeper.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  keeper = spawn(process.execPath, [...(isDiskFull ? ['--import', pathToFileURL(path.join(root, 'full-disk.mjs')).href] : []), path.join(root, 'keeper.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
   keeper.stdout.on('data', (chunk) => { output += chunk; });
   keeper.stderr.on('data', (chunk) => { output += chunk; });
 }
@@ -132,6 +139,57 @@ test('a version that stays silent is stopped, and the one before starts', async 
   assert.equal((await readChoice(root)).failed.version, '1.1.0');
 });
 
+test('a version that cannot read its data makes way at once, not when the patience is over', async () => {
+  await addVersion('1.1.0-a', 'globalThis.brokenData = true;');
+  await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' }, isNew: { patienceMs: 600_000 } });
+  await startKeeper();
+  await until('waited for the version before', async () => await ask() === 'installed' && !(await readChoice(root)).isNew);
+  assert.deepEqual((await readChoice(root)).failed, { version: '1.1.0', detail: '1.1.0-a' });
+});
+
+test('a way back that does not work leads to the version the person came from, and can be tried again', async () => {
+  const came = { version: '1.1.0', place: '1.1.0-a' };
+  await addVersion(came.place);
+  await writeChoice(root, { installed: 'one', use: { version: '1.0.0' }, other: came, isNew: { patienceMs: 20_000, isBack: true } });
+  await startKeeper({ how: 'process.exit(1);' });
+  await untilAnswers('1.1.0-a');
+  assert.deepEqual(await readChoice(root), { installed: 'one', use: came, other: { version: '1.0.0' }, failed: { version: '1.0.0', detail: '', isBack: true } });
+});
+
+test('a new version that does not start makes way also when the disk does not take the choice', async () => {
+  await addVersion('1.1.0-a', 'process.exit(1);');
+  await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' }, isNew: { patienceMs: 20_000 } });
+  await startKeeper({ isDiskFull: true });
+  await untilAnswers('installed');
+  assert.match(output, /could not be saved: ENOSPC/);
+  assert.equal((await readChoice(root)).use.version, '1.1.0');
+});
+
+test('a new version that works goes on when the disk does not take the choice', async () => {
+  await addVersion('1.1.0-a');
+  await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' }, isNew: { patienceMs: 20_000 } });
+  await startKeeper({ isDiskFull: true });
+  await until('waited for the line about the disk', () => /could not be saved: ENOSPC/.test(output));
+  assert.equal(await ask(), '1.1.0-a');
+  assert.equal(keeper.exitCode, null);
+});
+
+test('FLUJO that the person ends while a silent version is stopped does not start again', { skip: process.platform === 'win32' && 'Windows has no signals' }, async () => {
+  await addVersion('1.1.0-a', `
+    process.removeAllListeners('message');
+    process.on('message', () => { console.error('asked to stop'); setTimeout(() => process.exit(0), 1_500); });
+    process.on('SIGINT', () => {});
+    await new Promise(() => {});
+  `);
+  await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' }, isNew: { patienceMs: 500 } });
+  await startKeeper();
+  await until('waited until the silent version is stopped', () => output.includes('asked to stop'));
+  keeper.kill('SIGINT');
+  await once(keeper, 'exit');
+  assert.equal(await ask(), undefined);
+  assert.doesNotMatch(output, /starts again/);
+});
+
 test('a version that answered once is not replaced when it ends later', async () => {
   await addVersion('1.1.0-a');
   await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' } });
@@ -149,19 +207,21 @@ test('what the person installs themselves wins over an older choice, and a versi
   assert.deepEqual(await starts({}), { version: '1.0.0' }, 'its files are gone');
   await addVersion('1.1.0-a');
   assert.deepEqual(await starts({}), choice.use);
-  assert.deepEqual(await starts({ version: '0.9.0', build: 'zero' }), choice.use, 'npx starts an older stored copy');
+  assert.deepEqual(await starts({ version: '0.9.0', build: 'zero' }), { version: '0.9.0' }, 'the person wanted an older one');
+  assert.deepEqual(await starts({ version: '1.1.0', build: 'two' }), { version: '1.1.0' }, 'the person installed it again, because its files are damaged');
   assert.deepEqual(await starts({ version: '1.2.0', build: 'two' }), { version: '1.2.0' });
   assert.deepEqual(await starts({ version: '1.0.0', build: 'two', by: 'git' }), { version: '1.0.0' }, 'the person built their copy again');
   await writeChoice(root, { ...choice, installed: 'two', use: { version: '1.0.0' }, other: choice.use });
   assert.deepEqual(await starts({ version: '1.2.0', build: 'two' }), { version: '1.2.0' });
 });
 
-test('npx fetches the newest package by itself, and the version the person went back to starts all the same', async () => {
+test('a plain npx fetches the newest package by itself, and the version the person chose starts all the same', async () => {
   const before = { version: '1.1.0', place: '1.1.0-a' };
   await addVersion(before.place);
   await writeChoice(root, { installed: 'one', use: before, other: { version: '1.2.0', place: '1.2.0-b' } });
-  const starts = async (version, by) => (await versionToStart({ dataRoot: root, installed: { by, version, build: 'two' } })).version;
-  assert.deepEqual(await starts('1.2.0', 'npx'), before);
-  assert.deepEqual(await starts('1.3.0', 'npx'), { version: '1.3.0' });
-  assert.deepEqual(await starts('1.2.0', 'setup'), { version: '1.2.0' }, 'the person installed it again');
+  const starts = async (version, isLeftToNpx) => (await versionToStart({ dataRoot: root, installed: { by: 'npx', version, build: 'two', isLeftToNpx } })).version;
+  assert.deepEqual(await starts('1.2.0', true), before);
+  assert.deepEqual(await starts('1.0.0', true), before, 'a stored copy');
+  assert.deepEqual(await starts('1.3.0', true), { version: '1.3.0' });
+  assert.deepEqual(await starts('1.0.0', false), { version: '1.0.0' }, 'npx flujo-ai@1.0.0');
 });

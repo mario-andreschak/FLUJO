@@ -1,17 +1,22 @@
-import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  readChoice, readJson, versionsFolder, writeChoice, writeJson, type Version,
+  readChoice, readJson, versionsFolder, writeChoice, writeJson, type Choice, type Version,
 } from '../../../../bin/versions.mjs';
+import { otherInstances } from '../../../../scripts/local-instance.mjs';
 import { runningChatsWith, workspacesWithConversations } from '@/backend/execution/flow/conversationStateRegistry';
 import type { NewestVersion, VersionNews } from '@/shared/types/newVersions';
+import { isUserEncryptionEnabled } from '@/utils/encryption/secure';
 import { createLogger, LOG_LEVEL } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
+import { processAlive } from '@/utils/process/processAlive';
 import { runWithWorkspace } from '@/utils/workspace';
-import { fetchBeside, removeVersionsExcept } from './fetchBeside';
-import { installationKind, installedBuild, isKeptByLauncher, mayLook, RENEW_BY_HAND, runningBuild, runningVersion } from './installation';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
+import { fetchBeside, folderFor, removeVersions, removeVersionsExcept } from './fetchBeside';
+import {
+  installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, RENEW_BY_HAND, runningBuild, runningVersion,
+} from './installation';
 import { findNewest } from './newest';
-import { RenewalFailure } from './programs';
+import { allowPrograms, endPrograms, RenewalFailure } from './programs';
 
 const log = createLogger('backend/services/newVersions');
 const announce = createLogger('versions', LOG_LEVEL.INFO);
@@ -33,7 +38,8 @@ interface Saved {
   hasOwnChanges?: boolean;
   /** Without `until`, quiet until the next version. */
   later?: { version: string; until?: string };
-  renewal?: { version: string; folder: string };
+  /** `process` is the FLUJO that fetches it. */
+  renewal?: { version: string; folder: string; process: number; isBack: boolean };
   problem?: VersionNews['problem'];
 }
 
@@ -53,12 +59,20 @@ function change(update: (saved: Saved) => Saved): Promise<Saved> {
   return runtime.saved = load().then(async saved => {
     const changed = update(saved);
     await writeJson(newsFile(), changed).catch(error => log.warn('The news about versions could not be saved', error));
+    tellChangeEverywhere('versions');
     return changed;
   });
 }
 
+function show(renewal: Runtime['renewal']): void {
+  runtime.renewal = renewal;
+  tellChangeEverywhere('versions');
+}
+
 const isLater = ({ later }: Saved, version: string) =>
   later?.version === version && (!later.until || Date.parse(later.until) > Date.now());
+
+const canRenewItself = ({ hasOwnChanges }: Saved) => isKeptByLauncher() && !hasOwnChanges;
 
 const chatsAtWork = () => workspacesWithConversations()
   .reduce((count, workspace) => count + runWithWorkspace(workspace, () => runningChatsWith(() => true)), 0);
@@ -67,21 +81,21 @@ export async function versionNews(): Promise<VersionNews> {
   const saved = await load();
   const kind = installationKind();
   const choice = isKeptByLauncher() ? await readChoice(getDataDir()) : undefined;
-  const newest = saved.lookedFor === runningBuild() ? saved.newest : undefined;
-  const canRenew = Boolean(newest) && isKeptByLauncher() && !saved.hasOwnChanges;
+  const { newest, lookedAt } = saved.lookedFor === runningBuild() ? saved : {};
   return {
     currentVersion: runningVersion().version,
     kind,
     looks: mayLook(),
     saysNew: mayLook() && saved.saysNew !== false,
     isFirst: saved.saysNew === undefined,
-    lookedAt: saved.lookedAt,
+    lookedAt,
     newest,
     isLater: Boolean(newest) && isLater(saved, newest!.version),
-    canRenew,
+    canRenew: Boolean(newest) && canRenewItself(saved),
     command: RENEW_BY_HAND[kind],
     renewal: runtime.renewal,
     working: chatsAtWork(),
+    asksPassword: await isUserEncryptionEnabled(),
     problem: saved.problem,
     before: choice?.other?.version,
     build: runningBuild(),
@@ -94,10 +108,11 @@ export async function newestKnownVersion(): Promise<string> {
   return newest?.version ?? currentVersion;
 }
 
-function tellTerminal({ newest, saysNew, later }: Saved): void {
-  if (!newest || saysNew === false || isLater({ later }, newest.version)) return;
+function tellTerminal(saved: Saved): void {
+  const { newest, saysNew } = saved;
+  if (!newest || saysNew === false || isLater(saved, newest.version)) return;
   const what = newest.changes ? `FLUJO has ${newest.changes} newer changes.` : `FLUJO ${newest.version} is there, this is ${runningVersion().version}.`;
-  announce.info(`${what} Renew it on the start page, or with: ${RENEW_BY_HAND[installationKind()]}`);
+  announce.info(`${what} ${canRenewItself(saved) ? 'Renew it on the start page, or' : 'Renew it'} with: ${RENEW_BY_HAND[installationKind()]}`);
 }
 
 /** Looks now. Without a network nothing changes, and the next look comes within the hour. */
@@ -120,38 +135,48 @@ async function lookOnceADay(): Promise<void> {
 }
 
 /** Ends the work of this FLUJO the ordinary way, when `once` says so. Its launcher then starts the version chosen here. */
-async function startVersion(version: Version, patienceMs: number, once: (start: () => void) => void = start => start()): Promise<void> {
-  await writeChoice(getDataDir(), { installed: installedBuild(), use: version, other: runningVersion(), isNew: { patienceMs } });
-  runtime.renewal = { version: version.version, step: 'restarting' };
+async function startVersion(version: Version, isNew: { patienceMs: number; isBack: boolean }, once: (start: () => void) => void = start => start()): Promise<void> {
+  await writeChoice(getDataDir(), { installed: installedBuild(), use: version, other: runningVersion(), isNew });
+  show({ version: version.version, step: 'restarting', isBack: isNew.isBack });
   const { startAgain } = await import('@/backend/init');
   once(startAgain);
 }
 
-const inUse = (...versions: Array<Version | undefined>) =>
-  versions.flatMap(version => version?.place ? [version.place.split(path.sep)[0]] : []);
+/** Whatever fails, this FLUJO goes on and says why. */
+async function goOn({ version, isBack }: { version: string; isBack: boolean }, error: unknown): Promise<void> {
+  const { reason, message } = RenewalFailure.from(error);
+  log.warn(`FLUJO ${version} is not started (${reason}); ${runningVersion().version} goes on`, message);
+  await change(saved => ({ ...saved, renewal: undefined, problem: reason === 'stopped' ? undefined : { version, reason, detail: message, isBack } }));
+  show(undefined);
+}
 
-/** Fetches a version beside the running one and starts it. Whatever fails, this FLUJO goes on and says why. */
-function fetchAndStart(wanted: NewestVersion, later?: Saved['later']): void {
+/** Fetches a version beside the running one and starts it. */
+function fetchAndStart(wanted: NewestVersion, isBack: boolean, later?: Saved['later']): void {
   const { version } = wanted;
-  runtime.renewal = { version, step: 'fetching' };
-  const folder = `${version}-${randomBytes(3).toString('hex')}`;
+  const folder = folderFor(version);
   const since = Date.now();
+  show({ version, step: 'fetching', isBack });
   void (async () => {
-    await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, later, problem: undefined, renewal: { version, folder } }));
-    await startVersion({ version, place: await fetchBeside(wanted, folder) }, Math.max(LEAST_PATIENCE_MS, Date.now() - since));
+    await change(saved => ({
+      ...saved, saysNew: saved.saysNew ?? true, later, problem: undefined, renewal: { version, folder, process: process.pid, isBack },
+    }));
+    const place = await fetchBeside(wanted, folder);
+    await startVersion({ version, place }, { patienceMs: Math.max(LEAST_PATIENCE_MS, Date.now() - since), isBack });
   })().catch(async error => {
-    const { reason, message } = RenewalFailure.from(error);
-    log.warn(`FLUJO ${version} could not be fetched (${reason}); ${runningVersion().version} goes on`, message);
-    const choice = await readChoice(getDataDir());
-    await removeVersionsExcept(inUse(runningVersion(), choice?.use, choice?.other));
-    await change(saved => ({ ...saved, renewal: undefined, problem: { version, reason, detail: message } }));
-    runtime.renewal = undefined;
+    allowPrograms();
+    await removeVersions([folder]);
+    await goOn({ version, isBack }, error);
   });
 }
 
 export async function renew(): Promise<void> {
   const { newest, canRenew } = await versionNews();
-  if (newest && canRenew && !runtime.renewal) fetchAndStart(newest);
+  if (newest && canRenew && !runtime.renewal) fetchAndStart(newest, false);
+}
+
+/** The person changed their mind while a version is fetched. */
+export async function stopFetching(): Promise<void> {
+  if (runtime.renewal?.step === 'fetching') endPrograms(new RenewalFailure('stopped', ''));
 }
 
 /**
@@ -163,13 +188,14 @@ export async function goBack(onceAnswered: (start: () => void) => void): Promise
   const { other, installed } = await readChoice(getDataDir()) ?? {};
   if (!other || !isKeptByLauncher() || runtime.renewal) return;
   const later = { version: runningVersion().version };
-  if (!other.place && (installationKind() === 'npx' || installed !== installedBuild())) return fetchAndStart({ version: other.version, notes: [] }, later);
+  if (!other.place && (installationKind() === 'npx' || installed !== installedBuild())) return fetchAndStart({ version: other.version, notes: [] }, true, later);
   await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, problem: undefined, later }));
-  await startVersion(other, LEAST_PATIENCE_MS, onceAnswered);
+  await startVersion(other, { patienceMs: LEAST_PATIENCE_MS, isBack: true }, onceAnswered)
+    .catch(error => goOn({ version: other.version, isBack: true }, error));
 }
 
 export const sayLater = () => change(({ problem, ...saved }) => {
-  const version = problem?.version ?? saved.newest?.version;
+  const version = saved.newest?.version ?? problem?.version;
   return { ...saved, saysNew: saved.saysNew ?? true, ...(version ? { later: { version, until: new Date(Date.now() + WEEK_MS).toISOString() } } : {}) };
 });
 
@@ -178,25 +204,34 @@ export async function sayNew(on: boolean): Promise<void> {
   if (on) await lookOnceADay();
 }
 
+/** The version that did not start. Its launcher says so in the choice, unless the disk did not take that. */
+function failedIn(choice: Choice | undefined, isRunning: (version: Version) => boolean): Choice['failed'] {
+  if (!choice || choice.failed || !choice.isNew || isRunning(choice.use) || choice.installed !== installedBuild()) return choice?.failed;
+  return { version: choice.use.version, detail: '', isBack: choice.isNew.isBack };
+}
+
 /** After a start: says how a renewal ended, notes a version the person installed themselves and removes what nobody can start. */
 async function settle(): Promise<void> {
   const dataRoot = getDataDir();
   const running = runningVersion();
-  let choice = await readChoice(dataRoot);
+  const isRunning = ({ place }: Version) => place === running.place;
+  const choice = await readChoice(dataRoot);
   const { renewal } = await load();
-  if (choice?.failed) {
-    const { failed, ...rest } = choice;
-    await change(saved => ({ ...saved, renewal: undefined, problem: { ...failed, reason: 'notStarted' } }));
-    await writeChoice(dataRoot, choice = rest);
-  } else if (renewal) {
+  const failed = failedIn(choice, isRunning);
+  const isFetchedElsewhere = renewal && renewal.process !== process.pid && processAlive(renewal.process);
+  if (failed) {
+    const { version, detail, isBack = false } = failed;
+    await change(saved => ({ ...saved, renewal: undefined, problem: { version, detail, isBack, reason: 'notStarted' } }));
+  } else if (renewal && !isFetchedElsewhere) {
+    const { version, isBack } = renewal;
     const isDone = running.place?.startsWith(renewal.folder);
-    await change(saved => ({ ...saved, renewal: undefined, problem: isDone ? undefined : { version: renewal.version, reason: 'interrupted', detail: '' } }));
+    await change(saved => ({ ...saved, renewal: undefined, problem: isDone ? undefined : { version, isBack, reason: 'interrupted', detail: '' } }));
   }
-  if (choice && choice.use.place !== running.place) {
-    const before = [choice.use, choice.other].find(version => version && version.place !== running.place);
-    await writeChoice(dataRoot, choice = { installed: installedBuild(), use: running, other: before });
-  }
-  await removeVersionsExcept(inUse(running, choice?.use, choice?.other));
+  const left = [choice?.use, choice?.other].find(version => version && !isRunning(version));
+  const before = failed && !failed.isBack ? undefined : left;
+  if (choice && (failed || !isRunning(choice.use))) await writeChoice(dataRoot, { installed: installedBuild(), use: running, other: before });
+  const others = await otherInstances({ dataRoot });
+  await removeVersionsExcept([running.place, before?.place, isFetchedElsewhere ? renewal.folder : undefined, ...others.map(({ appRoot }) => placeOf(appRoot))]);
 }
 
 export async function startNewVersions(): Promise<void> {
