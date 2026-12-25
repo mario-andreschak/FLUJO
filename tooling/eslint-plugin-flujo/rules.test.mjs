@@ -517,6 +517,7 @@ tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
   valid: [
     "await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'storage-read' });",
     "await replaceFileWithRetry(temporary, target, { label: 'workspace-metadata-replace' });",
+    'await fs.rm(file, { force: true, maxRetries: 5 });',
     // Telling the user a folder is not readable is not a retry.
     "try { await fs.readdir(dir); } catch (error) { if (error.code === 'EACCES' || error.code === 'EPERM') return forbidden(); }",
     // A live process the caller may not signal is still alive.
@@ -531,6 +532,7 @@ tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
   invalid: [
     { code: "const RETRYABLE = new Set(['EPERM', 'EACCES', 'EBUSY']);", errors: [{ messageId: 'retryCode', data: { code: 'EBUSY' } }] },
     { code: "if (code === `EMFILE`) await sleep(10);", errors: [{ messageId: 'retryCode', data: { code: 'EMFILE' } }] },
+    { code: 'await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });', errors: [{ messageId: 'nestedRetry' }] },
     { code: "type Busy = 'EAGAIN';", errors: [{ messageId: 'retryCode', data: { code: 'EAGAIN' } }] },
     {
       code: "for (let attempt = 0; ; attempt++) { try { await fs.rename(a, b); break; } catch (error) { if (attempt >= 14 || !['EPERM', 'EACCES'].includes(error.code)) throw error; await sleep(5); } }",

@@ -44,6 +44,10 @@ window back; on a Mac it is in the menu bar at the top. In its menu you can:
 - check for updates
 - quit FLUJO
 
+If something could not be saved, for example because the disk is full, FLUJO says what it is before it closes. **Wait** closes
+it by itself once there is room, **Try again** saves right now, and **Close anyway** gives up what is not saved. An update
+waits the same way. When the computer shuts down, FLUJO saves what it can and never holds it up.
+
 ## Your data
 
 The app works with the same data as your other FLUJO installs. If you used `flujo-setup.exe` before, it opens the chats,

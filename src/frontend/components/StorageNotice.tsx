@@ -34,7 +34,8 @@ export default function StorageNotice() {
           {t(`storage.notSaved.${problem}`)}{' '}
           {t('storage.waiting', {
             things: [...new Set(waiting.filter(save => save.problem === problem).map(save => t(`storage.kind.${save.kind}`)))].join(', '),
-          })}
+          })}{' '}
+          {t('storage.keepOpen')}
         </Alert>
       ))}
       {status?.workWaitsForMemory && <Alert severity="warning" sx={{ borderRadius: 0 }}>{t('storage.workWaitsForMemory')}</Alert>}

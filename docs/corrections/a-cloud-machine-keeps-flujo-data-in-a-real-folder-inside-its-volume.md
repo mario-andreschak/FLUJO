@@ -1,4 +1,4 @@
-# A cloud machine keeps FLUJO's data in a real folder inside its volume, never at the volume's mount point, because a provider may mount a volume as a link and FLUJO refuses a linked data folder
+# A cloud machine keeps FLUJO's data in a real folder inside its volume, never at the volume's mount point, because a provider may mount a volume as a link
 
 FLUJO 3.51.0 started its Modal machines with `FLUJO_DATA_DIR=/data`, the mount
 point of the machine's volume. Modal mounts a volume as a link to
@@ -16,7 +16,9 @@ them. Modal machines now get a Volume of version 2, where hard links work.
 The next run copied the Codex login and FLUJO refused to save it: FLUJO checks
 every folder above the Codex login, and `/data` is a link. A Modal machine now
 starts FLUJO with the real path of its data folder (`pwd -P` in the start
-command), so no folder above its data is a link.
+command), so no folder above its data is a link. Since then every start of FLUJO
+follows such links itself
+(`docs/corrections/links-to-the-data-folder-are-followed-once-at-the-start.md`).
 
 Enforced by:
 - `__tests__/fleet/machines/modalAdapter.test.ts`

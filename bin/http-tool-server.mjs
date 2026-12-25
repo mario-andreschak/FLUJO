@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { SSEClientTransport, SseError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import spawn from 'cross-spawn';
 import { Agent, fetch as undiciFetch } from 'undici';
-import { ProcessTree, endProcessTree, signalProgram } from './process-tree.mjs';
+import { ProcessTree, signalProgram } from './process-tree.mjs';
 
 /** Shorter than the time FLUJO gives a server to end by itself. */
 const END_GRACE_MS = 1000;
@@ -112,13 +112,11 @@ async function main(endpointText, command, givenArgs) {
     }
     if (child?.pid) {
       const running = child.exitCode === null && child.signalCode === null;
-      if (tree) {
+      if (process.platform !== 'win32') {
         for (const { pid } of await tree.look()) signalProgram(pid, 'SIGTERM');
         if (running) await Promise.race([new Promise((resolve) => { child.once('exit', resolve); }), pause(END_GRACE_MS)]);
-        await tree.kill();
-      } else if (running) {
-        await endProcessTree(child.pid);
       }
+      await tree.kill();
     }
     process.stderr.write('', () => process.exit(code));
   };
@@ -137,8 +135,10 @@ async function main(endpointText, command, givenArgs) {
   }
   if (ending) return;
 
+  const startedAt = Date.now();
   child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
-  if (child.pid && process.platform !== 'win32') tree = new ProcessTree(child.pid);
+  if (child.pid) tree = new ProcessTree(child.pid, { startedAt });
+  child.once('exit', () => { tree?.rootHasEnded(); });
   child.stdout.pipe(process.stderr, { end: false });
   child.stderr.pipe(process.stderr, { end: false });
   child.stdin.on('error', () => {});

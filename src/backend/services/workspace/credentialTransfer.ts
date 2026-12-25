@@ -9,6 +9,7 @@ import { decryptWithPassword } from '@/utils/encryption/secure';
 import { DEFAULT_PASSWORD, newKeyring, open, seal, wrapKeyring } from '@/utils/encryption/format';
 import { openRecipientTransfer, RecipientTransferError, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
+import { createUnfinishedFolder, TRANSFER_PREFIX } from './unfinishedFolders';
 import { withWorkspaceRecoveryCapture } from './workspaceMutationGate';
 
 const PURPOSE = 'flujo:secret:v2';
@@ -161,11 +162,10 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
   const root = getWorkspacesDir();
   await assertLinkFreeFileParent(getDataDir(), path.join(root, 'probe'));
   const rootIdentity = await fs.lstat(root, { bigint: true });
-  const staging = await fs.mkdtemp(path.join(root, '.credential-transfer-'));
+  const staging = await createUnfinishedFolder(root, TRANSFER_PREFIX);
   const stageIdentity = await fs.lstat(staging, { bigint: true });
   let published = false;
   try {
-    await fs.chmod(staging, 0o700);
     for (const subtree of WORKSPACE_SUBTREES) await fs.mkdir(path.join(staging, subtree), { mode: 0o700 });
     await atomicWriteWithoutLinks(staging, path.join(staging, '.workspace.json'), Buffer.from('{"roots":[]}'), { mode: 0o600 });
     for (const [file, bytes] of prepared) {
@@ -206,7 +206,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
     if (!published) {
       const current = await fs.lstat(staging, { bigint: true }).catch(() => undefined);
       if (current && current.isDirectory() && !current.isSymbolicLink() && current.dev === stageIdentity.dev && current.ino === stageIdentity.ino
-          && path.dirname(staging) === root && path.basename(staging).startsWith('.credential-transfer-')) {
+          && path.dirname(staging) === root && path.basename(staging).startsWith(`${TRANSFER_PREFIX}-`)) {
         // Generated staging path is contained beneath the verified workspace root.
         await fs.rm(staging, { recursive: true, force: true });
       }

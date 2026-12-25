@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createCodexAppServerThread } from './codexAppServerThread';
 import type { CodexUsageLike } from './codexUsage';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 
 const MODEL = 'flujo-qualification-model';
 const REPLY = 'FLUJO qualification reply.';
@@ -85,6 +86,6 @@ export async function qualifyCodexConversation(input: {
   } finally {
     service.server.close();
     // Codex can hold its session files for a moment after exit on Windows.
-    await fs.rm(probeHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    await removeWithRetry(probeHome).catch(() => {});
   }
 }

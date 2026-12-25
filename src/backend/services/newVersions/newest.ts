@@ -7,6 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { getAppDir, getDataDir } from '@/utils/paths';
 import { gitCopy, installationKind, runningVersion } from './installation';
 import { RenewalFailure, runGit, runNpm } from './programs';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 
 const log = createLogger('backend/services/newVersions/newest');
 
@@ -43,7 +44,7 @@ async function askRegistry(): Promise<string> {
   try {
     return await runNpm(['view', 'flujo-ai@latest', 'version', ...QUICK_ANSWER, `--cache=${emptyStore}`, '--loglevel=error', '--user-agent=FLUJO'], getDataDir());
   } finally {
-    await fs.rm(emptyStore, { recursive: true, force: true, maxRetries: 5 }).catch(error => log.debug('A temporary folder stays', error));
+    await removeWithRetry(emptyStore).catch(error => log.debug('A temporary folder stays', error));
   }
 }
 

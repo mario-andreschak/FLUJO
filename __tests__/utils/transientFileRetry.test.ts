@@ -1,9 +1,11 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  fileErrorCode, isTransientFileError, replaceFileWithRetry, retryTransientFileOperation,
-  REPLACE_FILE_RETRY_DELAYS_MS, TRANSIENT_FILE_RETRY_DELAYS_MS,
+  fileErrorCode, isTransientFileError, removeWithRetry, replaceFileWithRetry, retryTransientFileOperation,
+  REPLACE_FILE_RETRY_DELAYS_MS, TRANSIENT_FILE_ERROR_CODES, TRANSIENT_FILE_RETRY_DELAYS_MS,
 } from '@/utils/transientFileRetry';
 
 const errno = (code: string) => Object.assign(new Error(`${code}: synthetic`), { code });
@@ -188,5 +190,22 @@ describe('replaceFileWithRetry', () => {
     await expect(replaceFileWithRetry(path.join(root, 'missing'), target, { label })).rejects.toBe(failure);
     expect(rename).toHaveBeenCalledTimes(REPLACE_FILE_RETRY_DELAYS_MS.length + 1);
     await expect(fs.readFile(target, 'utf8')).resolves.toBe('kept');
+  });
+});
+
+describe('removeWithRetry', () => {
+  it('gives up soon on a folder in which a program still works deep inside, and removes it once that has ended', async () => {
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-remove-'));
+    const deep = path.join(folder, 'a/b/c/d/e');
+    await fs.mkdir(deep, { recursive: true });
+    const program = spawn(process.execPath, ['-e', 'console.log("works"); setInterval(() => {}, 1000)'], { cwd: deep, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const ended = once(program, 'close');
+    await once(program.stdout, 'data');
+    const outcome = await removeWithRetry(folder).then(() => undefined, fileErrorCode);
+    expect(outcome === undefined || TRANSIENT_FILE_ERROR_CODES.has(outcome)).toBe(true);
+    program.kill('SIGKILL');
+    await ended;
+    await removeWithRetry(folder);
+    await expect(fs.stat(folder)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
