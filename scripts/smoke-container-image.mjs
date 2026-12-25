@@ -5,8 +5,9 @@
 // signed fleet card (GET /api/fleet/protocol/card, what another machine reads before linking). Then
 // scripts/container-smoke/inside.mjs runs, inside the container, a first chat and the voice-app
 // check (Claude subscription model through the bundled Claude Code and one MCP tool, held to fixed
-// limits) against local stand-ins. Then the container is killed and started
-// again, and every finished turn must still be there. Finally a second container starts the way a
+// limits) against local stand-ins. Then the container is killed in the middle of an
+// answer and started again: every finished turn must still be there and that chat must go on. Then it is killed
+// ten times at different moments of its start and must open each time. Finally a second container starts the way a
 // plain `docker run` or `docker compose` user starts it (no sealing secret, no key store): its
 // Fleet must work and say that its keys have basic protection. No account, key or outside service
 // is used beyond the registry the image was built from.
@@ -29,6 +30,7 @@ export const USAGE = 'Usage: node scripts/smoke-container-image.mjs --image <ima
 export const MACHINE = Object.freeze({ cpus: '1', memory: '2g' });
 const LABEL = 'io.flujo.container-smoke';
 const HEALTH_DEADLINE_MS = 5 * 60_000;
+const HARD_STOPS = 10;
 
 export function parseOptions(argv) {
   const { values } = parseArgs({ args: argv, strict: true, allowPositionals: false, options: {
@@ -40,13 +42,19 @@ export function parseOptions(argv) {
   return { image: values.image, report: values.report, keep: Boolean(values.keep) };
 }
 
-/** Run docker and keep its exit code and output; the caller decides what a failure means. */
-export function docker(args, { timeoutMs = 120_000, spawnProcess = spawn } = {}) {
+/**
+ * Run docker and keep its exit code and output; the caller decides what a failure means. `until` ends the wait as soon
+ * as the output says enough, while the command goes on.
+ */
+export function docker(args, { timeoutMs = 120_000, spawnProcess = spawn, until } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnProcess('docker', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = ''; let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.stdout.on('data', (bytes) => { stdout = (stdout + bytes).slice(-4 * 1024 * 1024); });
+    child.stdout.on('data', (bytes) => {
+      stdout = (stdout + bytes).slice(-4 * 1024 * 1024);
+      if (until?.(stdout)) resolve({ code: 0, stdout, stderr });
+    });
     child.stderr.on('data', (bytes) => { stderr = (stderr + bytes).slice(-64 * 1024); });
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', (code, signal) => { clearTimeout(timer); resolve({ code: code ?? signal, stdout, stderr }); });
@@ -115,6 +123,20 @@ async function waitHealthy(name, logs) {
       throw new Error(`The health check did not pass within ${HEALTH_DEADLINE_MS / 60_000} minutes (${state.health}).\n${await logs()}`);
     }
     await delay(2_000);
+  }
+}
+
+/** How long FLUJO takes until its workspace is open. */
+async function waitOpen(port, logs) {
+  const started = performance.now();
+  for (;;) {
+    try {
+      await publishedPortAnswers(port);
+      return Math.round(performance.now() - started);
+    } catch (error) {
+      if (performance.now() - started > HEALTH_DEADLINE_MS) throw new Error(`${error.message}\n${await logs()}`);
+      await delay(100);
+    }
   }
 }
 
@@ -279,17 +301,36 @@ export async function main(argv = process.argv.slice(2)) {
     await check('The image hands out its signed fleet card', () => fleetCardAnswers(port));
     await phase('A first chat answers through a flow and directly', 'first-chat');
     await phase('The voice check answers within its fixed limits', 'voice');
-    await check('A hard stop and a new start keep every finished turn', async () => {
+    await check('A hard stop during an answer and a new start keep every finished turn, and the chat goes on', async () => {
+      const cut = report.phases.voice.conversations[0].id;
+      const half = await docker(['exec', name, 'node', 'scripts/container-smoke/inside.mjs', 'half', JSON.stringify({ conversationId: cut })],
+        { until: (stdout) => readPhaseResult(stdout) });
+      if (!readPhaseResult(half.stdout)?.ok) throw new Error(`No answer was on its way: ${half.stdout.slice(-500)} ${half.stderr.slice(-2000)}\n${await logs()}`);
       await dockerOk(['kill', name]);
       await dockerOk(['start', name]);
       const healthyAfterMs = await waitHealthy(name, logs);
       const conversations = ['first-chat', 'voice'].flatMap((key) => report.phases[key]?.conversations ?? []);
-      const result = await docker(['exec', name, 'node', 'scripts/container-smoke/inside.mjs', 'verify', JSON.stringify({ conversations })],
+      const result = await docker(['exec', name, 'node', 'scripts/container-smoke/inside.mjs', 'verify', JSON.stringify({ conversations, cut })],
         { timeoutMs: 10 * 60_000 });
       const parsed = readPhaseResult(result.stdout);
       if (!parsed?.ok) throw new Error(`${parsed?.error ?? `verify exited with ${result.code}: ${result.stderr.slice(-2000)}`}\n${await logs()}`);
       report.phases.verify = parsed;
       return { healthyAfterMs, checks: parsed.checks };
+    });
+    await check(`${HARD_STOPS} hard stops at different moments of the start, and FLUJO opens after each`, async () => {
+      await dockerOk(['kill', name]);
+      await dockerOk(['start', name]);
+      const opensAfterMs = await waitOpen(port, logs);
+      const openedAfterMs = [];
+      for (let stop = 1; stop <= HARD_STOPS; stop++) {
+        await dockerOk(['kill', name]);
+        await dockerOk(['start', name]);
+        await delay(opensAfterMs * stop / HARD_STOPS);
+        await dockerOk(['kill', name]);
+        await dockerOk(['start', name]);
+        openedAfterMs.push(await waitOpen(port, logs));
+      }
+      return { opensAfterMs, openedAfterMs };
     });
     await check('A plain container without a sealing secret runs Fleet, says its keys have basic protection, and ends by itself when Docker stops it', async () => {
       const plain = `${name}-plain`;

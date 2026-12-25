@@ -8,8 +8,9 @@
 //   voice       the voice-app check that used to need a real Claude token on a 1-vCPU machine:
 //               a Claude subscription model (the bundled Claude Code, talking to a stand-in of
 //               Anthropic's API) and one MCP tool, held to the fixed limits in VOICE_LIMITS
-//   verify      after a hard stop and restart: every finished turn is still stored and both
-//               models still answer
+//   half        an answer of the continued chat of `voice` is on its way and stays there; the phase ends with the container
+//   verify      after a hard stop and restart: every finished turn is still stored, both
+//               models still answer and the chat whose answer was cut goes on
 import { readdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -333,9 +334,22 @@ async function voice() {
   }
 }
 
+const continueVoice = (conversationId) => chat({ model: `flow-${FLOWS.voice}`, stream: false,
+  messages: [{ id: randomUUID(), role: 'user', content: QUESTIONS.continue }], metadata: { flujo: 'true', conversationId, appendMessages: 'true' } });
+
+async function half({ conversationId }) {
+  const claude = await startClaudeStandIn({ port: STAND_IN_PORTS.anthropic, silent: true });
+  await startMcpStandIn({ port: STAND_IN_PORTS.mcp });
+  await ready();
+  void continueVoice(conversationId).catch(() => undefined);
+  while (claude.requests.length === 0) await delay(50);
+  return { checks: ['an answer is on its way'] };
+}
+
 async function verify(state) {
   const stub = await startStubModel({ port: STAND_IN_PORTS.openai });
   const claude = await startClaudeStandIn({ port: STAND_IN_PORTS.anthropic });
+  const mcp = await startMcpStandIn({ port: STAND_IN_PORTS.mcp });
   try {
     await ready();
     for (const conversation of state.conversations ?? []) {
@@ -346,14 +360,17 @@ async function verify(state) {
     const claudeTurn = await chat({ model: `model-${MODELS.claude}`, stream: false, messages: [
       { role: 'system', content: `Classify the caller message. ${CLASSIFY_INSTRUCTION}` }, { role: 'user', content: QUESTIONS.direct }] });
     expectAnswer(claudeTurn, ANSWERS.classify, 'The Claude subscription call after the restart');
-    return { checks: [`${(state.conversations ?? []).length} conversations kept every finished turn`, 'both models answer after the restart'] };
+    expectAnswer(await continueVoice(state.cut), EXPECTED.continue, 'The chat whose answer was cut');
+    return { checks: [`${(state.conversations ?? []).length} conversations kept every finished turn`, 'both models answer after the restart',
+      'the chat whose answer was cut goes on'] };
   } finally {
     await stub.close();
     await claude.close();
+    await mcp.close();
   }
 }
 
-const PHASES = Object.freeze({ 'first-chat': firstChat, voice, verify });
+const PHASES = Object.freeze({ 'first-chat': firstChat, voice, half, verify });
 
 export async function main(argv = process.argv.slice(2)) {
   const [phase, stateJson] = argv;
