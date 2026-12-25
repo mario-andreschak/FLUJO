@@ -45,14 +45,14 @@ export default function InstallationNews({ name, installation, onInstall, onEnd 
   const goesOn = isInstalling(installation);
   if (!goesOn && state === 'stopped' && !needsInstall) return null;
   return (
-    <Stack component="section" aria-label={t('apps.install')} spacing={1} sx={{ alignItems: 'flex-start' }}>
-      {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd}>{t('apps.tool.stop')}</QuietButton>}
+    <Stack component="section" aria-label={t('apps.install')} spacing={1}>
+      {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd} sx={{ alignSelf: 'flex-start' }}>{t('apps.tool.stop')}</QuietButton>}
       {!goesOn && (
         <Failed reason={state === 'failed' ? error ?? '' : undefined} onClose={needsInstall ? undefined : onEnd}>
           {t(kind === 'update' && !needsInstall ? 'apps.update.oldBack' : 'apps.install.failed')}
         </Failed>
       )}
-      {needsInstall && !goesOn && <MainButton onClick={onInstall}>{t('apps.installNow')}</MainButton>}
+      {needsInstall && !goesOn && <MainButton onClick={onInstall} sx={{ alignSelf: 'flex-start' }}>{t('apps.installNow')}</MainButton>}
       {keptAs && !goesOn && <Alert severity="info" onClose={needsInstall ? undefined : onEnd}>{t('apps.update.kept', { branch: keptAs })}</Alert>}
       <Part title={t('apps.output')}><Output name={name} id={id} goesOn={goesOn} /></Part>
     </Stack>
