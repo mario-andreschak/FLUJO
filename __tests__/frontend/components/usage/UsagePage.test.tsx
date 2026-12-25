@@ -245,3 +245,16 @@ it('shows the numbers and says so when the plans cannot be read', async () => {
   expect(await screen.findByText(/^What is left of the plan could not be read/)).toBeInTheDocument();
   expect(screen.getByText('Claude')).toBeInTheDocument();
 });
+
+it('keeps the height of a card when the first check of a plan fails, so the page does not move', async () => {
+  const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(140);
+  let fail = (_answer: 'unreadable') => undefined as void;
+  answers(() => usage({ daily }), [plan('claude', { status: 'unknown', observedAt: null, windows: [] })], new Promise<never>((_resolve, reject) => { fail = () => reject(new Error('away')); }));
+  open();
+  const card = await screen.findByRole('listitem', { name: /Claude/ });
+  await within(card).findByText('checking', { exact: false });
+  await act(async () => fail('unreadable'));
+  await waitFor(() => expect(within(card).queryByText('checking', { exact: false })).not.toBeInTheDocument());
+  expect(card).toHaveStyle({ minHeight: '140px' });
+  height.mockRestore();
+});
