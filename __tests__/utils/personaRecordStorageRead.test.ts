@@ -2,8 +2,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {
-  getLegacyCollectionItemPath, getShardedCollectionItemPath, loadItem, loadShardedCollectionItem,
-  PersonaShardCollisionError, saveShardedCollectionItem, getShardedCollectionItemStats,
+  getLegacyCollectionItemPath, getShardedCollectionItemPath, loadItem, loadItemForBackup, loadShardedCollectionItem,
+  PersonaShardCollisionError, saveShardedCollectionItem, getShardedCollectionItemStats, withConversationSnapshot,
 } from '@/utils/storage/backend';
 import type { StorageKey } from '@/shared/types/storage';
 
@@ -32,10 +32,22 @@ afterEach(async () => {
   }
   await fs.rm(mockStorageRoot, { recursive: true, force: true });
 });
-it('brings a data folder that went missing back with the next read', async () => {
-  await fs.rm(mockStorageRoot, { recursive: true });
-  expect(await loadItem('models' as StorageKey, 'nothing yet')).toBe('nothing yet');
-  expect(await fs.readdir(mockStorageRoot)).toEqual(['db']);
+describe.each([
+  ['a saved item', () => loadItem('models' as StorageKey, 'nothing yet')],
+  ['a saved item for a backup', () => loadItemForBackup('models' as StorageKey, 'nothing yet')],
+  ['a chat', () => withConversationSnapshot('chat', async state => state ?? 'nothing yet')],
+])('reading %s while the data folder is missing', (_what, read) => {
+  beforeEach(() => fs.rm(mockStorageRoot, { recursive: true }));
+
+  it('brings the folder back', async () => {
+    expect(await read()).toBe('nothing yet');
+    expect(await fs.readdir(mockStorageRoot)).toEqual(['db']);
+  });
+
+  it('fails when the folder cannot be brought back, instead of saying nothing was saved', async () => {
+    jest.spyOn(fs, 'mkdir').mockRejectedValue(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+    await expect(read()).rejects.toMatchObject({ code: 'EACCES' });
+  });
 });
 function replaceBeforeOpen(value: unknown) {
   const open = fs.open.bind(fs);

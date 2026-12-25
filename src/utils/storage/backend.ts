@@ -126,6 +126,17 @@ function readStoredText(filePath: string): Promise<string> {
   return retryTransientFileOperation(() => fs.readFile(filePath, 'utf8'), { label: 'storage-read' });
 }
 
+/** What a stored file holds, or undefined when there is none. A data folder that cannot be reached is an error, never "none". */
+async function readStoredTextIfThere(filePath: string): Promise<string | undefined> {
+  try {
+    return await readStoredText(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  await ensureStorageDir();
+  return undefined;
+}
+
 type ConversationJson = { conversation: true; value: unknown };
 export async function writeFileAtomic(filePath: string, content: string | Iterable<Uint8Array> | ConversationJson, assertCurrent?: () => Promise<void>): Promise<void> {
   const snapshot = typeof content === 'object' && 'conversation' in content ? content : undefined;
@@ -371,13 +382,8 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
 export async function loadItemForBackup<T>(key: StorageKey, defaultValue: T): Promise<T> {
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  let content: string;
-  try {
-    content = await readStoredText(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaultValue;
-    throw error;
-  }
+  const content = await readStoredTextIfThere(filePath);
+  if (content === undefined) return defaultValue;
   if (!content.trim()) throw new Error('Backup storage item is empty');
   return JSON.parse(content) as T;
 }
@@ -418,7 +424,11 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   await assertCredentialStoreReady(getFilePath(key));
   try {
     const filePath = getFilePath(key);
-    const content = await readStoredText(filePath);
+    const content = await readStoredTextIfThere(filePath);
+    if (content === undefined) {
+      log.verbose(`Item with key "${key}" not found at ${filePath}, returning default.`);
+      return defaultValue;
+    }
 
     // An empty/whitespace-only file is almost always a botched/interrupted
     // write (the symptom the atomic write above prevents going forward), not
@@ -433,14 +443,6 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
     log.verbose(`Successfully loaded item from: ${filePath}`);
     return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) as T : parsedContent;
   } catch (error) {
-    // Only return default if the file doesn't exist (ENOENT)
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      await ensureStorageDir();
-      log.verbose(`Item with key "${key}" not found at ${getFilePath(key)}, returning default.`);
-      return defaultValue;
-    }
-    
-    // For all other errors (file access issues, parsing errors, etc.), log and throw
     log.error(`CRITICAL: Error loading item with key "${key}" from ${getFilePath(key)}:`, error);
     throw error; // Re-throw the error instead of returning default
   }
@@ -483,6 +485,7 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
     if ('value' in read) return read.value;
     file = read.replacedBy;
   }
+  await ensureStorageDir();
   return withConversationLogReadAdmission(0, () => consume(undefined));
 }
 

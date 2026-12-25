@@ -395,7 +395,7 @@ function joinParent(parent: Reservation | undefined): (() => void) | undefined {
 /**
  * A preflight authorizes exactly one run. Every other run waits for a place of its own. A helper's
  * parent keeps its place meanwhile, so when none becomes free one helper at a time shares that one:
- * at once when every run has helpers of its own to wait for, because none of them ends before. That is enough
+ * at once when every run has helpers that wait or work, because hardly any of them ends before. That is enough
  * for the work to go on, and the others stay in the line, within the limits.
  */
 export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T, signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
@@ -403,8 +403,8 @@ export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(inp
   const reservation = inherited && runtime.reservations.get(inherited);
   if (!inherited || reservation?.claimed) {
     const sharesFrom = Date.now() + HELPER_WAIT_MS;
-    const canNobodyEnd = () => parents.size === runtime.active && slotsTaken().full;
-    const shareParentsPlace = () => (reservation?.open && !reservation.shared && (canNobodyEnd() || Date.now() >= sharesFrom)
+    const hasEveryRunHelpers = () => parents.size === runtime.active && slotsTaken().full;
+    const shareParentsPlace = () => (reservation?.open && !reservation.shared && (hasEveryRunHelpers() || Date.now() >= sharesFrom)
       ? takePlace(input, reservation) : undefined);
     const leaveParent = joinParent(reservation);
     const permit = await waitForPlace(input, { signal }, shareParentsPlace).catch((error: unknown) => {
