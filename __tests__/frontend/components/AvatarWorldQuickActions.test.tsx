@@ -28,12 +28,12 @@ const service = mcpService as unknown as {
 
 const APP_MIME = 'text/html;profile=mcp-app';
 
-const renderMenu = (pathname = '/models') => {
+const renderMenu = () => {
   const onNavigate = jest.fn();
   const onAction = jest.fn();
   render(
     <ThemeProvider theme={createTheme()}>
-      <QuickActionsMenu pathname={pathname} onNavigate={onNavigate} onAction={onAction} />
+      <QuickActionsMenu onNavigate={onNavigate} onAction={onAction} />
     </ThemeProvider>,
   );
   return { onNavigate, onAction };
@@ -69,7 +69,7 @@ describe('Navigation quick actions (#396)', () => {
   });
 
   it('opens a new chat', () => {
-    const { onNavigate } = renderMenu('/models');
+    const { onNavigate } = renderMenu();
     openQuickActions();
     fireEvent.click(screen.getByTestId('quick-action-new-chat'));
 
@@ -118,7 +118,7 @@ describe('Navigation quick actions (#396)', () => {
     const unsubscribe = subscribeLaunchGlobalMcpApp((request) => {
       requests.push(`${request.serverName}|${request.uri}|${request.toolName ?? ''}`);
     });
-    const { onNavigate } = renderMenu('/flows');
+    const { onNavigate } = renderMenu();
     await openMcpBranch();
 
     // Linked tools no longer flood the app list; the trailing > owns them.
@@ -152,7 +152,7 @@ describe('Navigation quick actions (#396)', () => {
 
     const requests: string[] = [];
     const unsubscribe = subscribeLaunchGlobalMcpApp((request) => requests.push(`${request.serverName}|${request.uri}`));
-    const { onNavigate } = renderMenu('/mcp');
+    const { onNavigate } = renderMenu();
     await openMcpBranch();
 
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open Forecast' }));
@@ -174,7 +174,7 @@ describe('Navigation quick actions (#396)', () => {
       tools: [{ name: 'get_forecast', _meta: { ui: { resourceUri: 'ui://forecast' } } }],
     });
 
-    renderMenu('/flows');
+    renderMenu();
     await openMcpBranch();
     const backItem = screen.getByRole('menuitem', { name: 'Back to quick actions' });
     const appItem = await screen.findByRole('menuitem', { name: 'Open Forecast' });

@@ -1,48 +1,108 @@
+import compact from 'lodash/compact';
+import flatten from 'lodash/flatten';
+import zip from 'lodash/zip';
 import { modelService } from '@/backend/services/model';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { listPersonaSummaries } from '@/backend/services/enduringAgents/personaSummary';
+import { listPersonaSummaries, MAX_PERSONA_SUMMARY_PAGE_SIZE } from '@/backend/services/enduringAgents/personaSummary';
 import { listMeetingSummaries } from '@/backend/services/meetings/store';
-import { readAvatarWorkModel } from './workModel';
 import { listAllRunResources } from '@/backend/services/runResources';
 import { listInstalledPackages } from '@/backend/services/packages/installPackage';
-import type { AvatarWorldObject, AvatarWorldSnapshot } from '@/shared/types/avatar';
+import { NEAR_IN_WORLD, type AvatarWorldObject, type AvatarWorldSnapshot } from '@/shared/types/avatar';
+import { readAvatarWorkModel } from './workModel';
 
-/** Bounded, passive presentation of existing entities. No credentials, prompts,
- * tool arguments, goals, or memories are included in the scene snapshot. */
-export async function getAvatarWorldSnapshot(): Promise<AvatarWorldSnapshot> {
-  const unavailable: string[] = [];
-  const truncated: string[] = [];
+type Kind = AvatarWorldObject['kind'];
+interface Found {
+  /** What a person looks for first comes first. */
+  objects: AvatarWorldObject[];
+  count: number;
+}
+
+const all = (objects: AvatarWorldObject[]): Found => ({ objects, count: objects.length });
+
+async function personas(atLeast: number): Promise<Found> {
   const objects: AvatarWorldObject[] = [];
-  const limit = (kind: string, items: AvatarWorldObject[]) => {
-    if (items.length > 50) truncated.push(kind);
-    objects.push(...items.slice(0, 50));
+  let count = 0;
+  let cursor: string | null = null;
+  do {
+    const page = await listPersonaSummaries({ cursor, pageSize: Math.min(atLeast, MAX_PERSONA_SUMMARY_PAGE_SIZE) });
+    objects.push(...page.items.map((persona): AvatarWorldObject => ({
+      id: persona.id, name: persona.name, kind: 'persona', state: persona.status, canTalk: persona.capabilities.talk,
+      href: `/personas/${encodeURIComponent(persona.id)}`,
+    })));
+    count = page.total;
+    cursor = page.nextCursor;
+  } while (cursor && objects.length < atLeast);
+  return { objects, count };
+}
+
+/** What there is of each kind. No credentials, prompts, tool arguments, goals or memories are in it. */
+const find: Record<Kind, (atLeast: number) => Promise<Found>> = {
+  persona: personas,
+  async flow() {
+    const { success, flows = [] } = await flowService.listFlows();
+    if (!success) throw new Error('Unavailable');
+    return all(flows.map(({ id, name, personaOwnership }) => ({
+      id, name, kind: 'flow', state: 'saved', canTalk: !personaOwnership, href: `/flows?flow=${encodeURIComponent(id)}`,
+    })));
+  },
+  async app() {
+    const configs = await mcpService.loadServerConfigs();
+    if (!Array.isArray(configs)) throw new Error('Unavailable');
+    return all(configs.map(({ name, disabled }) => ({
+      id: name, name, kind: 'app', state: disabled ? 'disabled' : 'configured', href: `/mcp?server=${encodeURIComponent(name)}`,
+    })));
+  },
+  async automation() {
+    const entries = (await getSchedulerService().list()).toSorted((one, other) => Number(other.status.running) - Number(one.status.running));
+    return all(entries.map(({ execution: { id, name }, status }) => ({
+      id, name, kind: 'automation', href: '/automation/triggers',
+      state: status.lastTriggerError ? 'error' : status.running ? 'running' : status.armed ? 'armed' : status.notArmedReason || 'inactive',
+    })));
+  },
+  async meeting() {
+    const meetings = (await listMeetingSummaries()).filter(({ mode }) => mode !== 'consult');
+    return all(meetings.map(({ id, title, status }) => ({
+      id, name: title, kind: 'meeting', state: status, href: `/chat?conversation=${encodeURIComponent(id)}`,
+    })));
+  },
+  async artifact() {
+    const resources = (await listAllRunResources(Infinity))
+      .filter(({ producedBy }) => !['tool-args', 'compaction-artifact'].includes(producedBy.source));
+    return all(resources.map(({ conversationId, id, name, kind, mimeType, size, createdAt }) => ({
+      id: `${conversationId}:${id}`, name: name || kind, kind: 'artifact', state: kind,
+      href: `/chat?conversation=${encodeURIComponent(conversationId)}`,
+      resource: { conversationId, id, kind, mimeType, size, createdAt },
+    })));
+  },
+  async package() {
+    return all((await listInstalledPackages()).map(({ packageName, version }) => ({
+      id: packageName, name: packageName, kind: 'package', state: `v${version}`, href: '/packages',
+    })));
+  },
+};
+
+export const KINDS_IN_WORLD = Object.keys(find) as Kind[];
+
+/** Everything of one kind, for the place in the world where it stands. */
+export const thingsInWorld = async (kind: Kind): Promise<AvatarWorldObject[]> => (await find[kind](Infinity)).objects;
+
+/** The world from afar: how many things there are of each kind, and by name those that stand near. */
+export async function getAvatarWorldSnapshot(): Promise<AvatarWorldSnapshot> {
+  const [work, ...found] = await Promise.allSettled([
+    modelService.loadModels().then(readAvatarWorkModel),
+    ...KINDS_IN_WORLD.map((kind) => find[kind](NEAR_IN_WORLD)),
+  ] as const);
+  const things = found.map((one) => one.status === 'fulfilled' ? one.value : all([]));
+  return {
+    checkedAt: Date.now(),
+    workModel: work.status === 'fulfilled' ? work.value : null,
+    objects: compact(flatten(zip(...things.map(({ objects }) => objects.slice(0, NEAR_IN_WORLD))))).slice(0, NEAR_IN_WORLD),
+    counts: Object.fromEntries(KINDS_IN_WORLD.map((kind, at) => [kind, things[at].count])) as Record<Kind, number>,
+    unavailable: [
+      ...(work.status === 'rejected' ? ['model'] : []),
+      ...KINDS_IN_WORLD.filter((_, at) => found[at].status === 'rejected'),
+    ],
   };
-  let workModel: AvatarWorldSnapshot['workModel'] = null;
-  const sections = await Promise.allSettled([
-    modelService.loadModels().then(async models => { workModel = await readAvatarWorkModel(models); }),
-    flowService.listFlows().then(result => {
-      if (!result.success) throw new Error('Unavailable');
-      limit('flows', (result.flows ?? []).map(flow => ({ id: flow.id, name: flow.name, kind: 'flow', state: 'saved', canTalk: !flow.personaOwnership, href: `/flows?flow=${encodeURIComponent(flow.id)}` })));
-    }),
-    mcpService.loadServerConfigs().then(configs => {
-      if (!Array.isArray(configs)) throw new Error('Unavailable');
-      limit('apps', configs.map(config => ({ id: config.name, name: config.name, kind: 'app', state: config.disabled ? 'disabled' : 'configured', href: `/mcp?server=${encodeURIComponent(config.name)}` })));
-    }),
-    listPersonaSummaries({ pageSize: 50 }).then(page => {
-      if (page.hasMore) truncated.push('personas');
-      limit('personas', page.items.map(persona => ({ id: persona.id, name: persona.name, kind: 'persona', state: persona.status, canTalk: persona.capabilities.talk, href: `/personas/${encodeURIComponent(persona.id)}` })));
-    }),
-    getSchedulerService().list().then(entries => limit('automations', entries.map(({ execution, status }) => ({ id: execution.id, name: execution.name, kind: 'automation', state: status.lastTriggerError ? 'error' : status.running ? 'running' : status.armed ? 'armed' : status.notArmedReason || 'inactive', href: '/automation/triggers' })))),
-    listMeetingSummaries().then(meetings => limit('meetings', meetings.map(meeting => ({ id: meeting.id, name: meeting.title, kind: 'meeting', state: meeting.status, href: `/meetings?meeting=${encodeURIComponent(meeting.id)}` })))),
-    listAllRunResources(51).then(resources => limit('artifacts', resources.filter(resource => !['tool-args', 'compaction-artifact'].includes(resource.producedBy.source)).map(resource => ({
-      id: `${resource.conversationId}:${resource.id}`, name: resource.name || resource.kind, kind: 'artifact', state: resource.kind,
-      href: `/chat?conversation=${encodeURIComponent(resource.conversationId)}`,
-      resource: { conversationId: resource.conversationId, id: resource.id, kind: resource.kind, mimeType: resource.mimeType, size: resource.size, createdAt: resource.createdAt },
-    })))),
-    listInstalledPackages().then(packages => limit('packages', packages.map(pkg => ({ id: pkg.packageName, name: pkg.packageName, kind: 'package', state: `v${pkg.version}`, href: '/packages' })))),
-  ]);
-  sections.forEach((section, index) => { if (section.status === 'rejected') unavailable.push(['models', 'flows', 'apps', 'personas', 'automations', 'meetings', 'artifacts', 'packages'][index]); });
-  return { checkedAt: Date.now(), workModel, objects: objects.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id)), unavailable, truncated };
 }

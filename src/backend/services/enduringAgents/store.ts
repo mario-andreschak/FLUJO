@@ -627,7 +627,7 @@ async function mayBelongTo(personaId: string, owners: typeof bindingOwners): Pro
 export async function listPersonaPage(
   after: string | null,
   pageSize: number,
-): Promise<{ personas: Persona[]; next: string | null }> {
+): Promise<{ personas: Persona[]; next: string | null; total: number }> {
   const ids = (await listCollectionItemIds(ENDURING_AGENT_COLLECTIONS.personas)).sort((left, right) => left.localeCompare(right));
   const start = after === null ? 0 : ids.findIndex((id) => id.localeCompare(after) > 0);
   const page = start < 0 ? [] : ids.slice(start, start + pageSize);
@@ -639,6 +639,7 @@ export async function listPersonaPage(
   return {
     personas: personas.filter((persona) => persona !== null),
     next: start >= 0 && start + pageSize < ids.length ? page[page.length - 1] : null,
+    total: ids.length,
   };
 }
 
