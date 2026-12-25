@@ -25,8 +25,10 @@ interface Kind<Job extends LastingJob> {
   /** Their folder in the workspace. Each job has one of its own in there, with its `job.json`. */
   folder: string;
   isAtWork(job: Job): boolean;
-  /** Does the job, or goes on with it. It keeps `job` as it is now and saves it whenever that matters. */
-  work(job: Job, signal: AbortSignal): Promise<void>;
+  /** Does the job, or goes on with it. It keeps `job` as it is now and saves it whenever that matters. With `forget` nothing of it stays. */
+  work(job: Job, signal: AbortSignal): Promise<void | 'forget'>;
+  /** Called when a job was saved, and when nothing works on it any more. */
+  changed?(): void;
   /** What stands for a record that cannot be read. */
   unreadable?(id: string, savedAt: number): Job;
 }
@@ -37,7 +39,7 @@ interface Work<Job> { job: Job; stop: AbortController; ended: Promise<void> }
 const LATER = Symbol.for('flujo.lastingJobs.later');
 export const goesOnLater = (signal: AbortSignal): boolean => signal.reason === LATER;
 
-const host = globalThis as typeof globalThis & { __flujoLastingJobs?: Map<string, Map<string, Work<LastingJob>>> };
+const host = globalThis as typeof globalThis & { __flujoLastingJobs?: Map<string, unknown> };
 
 /** Work of the server that takes long. It is written down, so that it goes on after an interruption. */
 export class LastingJobs<Job extends LastingJob> {
@@ -46,7 +48,7 @@ export class LastingJobs<Job extends LastingJob> {
   constructor(private readonly kind: Kind<Job>) {
     const all = host.__flujoLastingJobs ??= new Map();
     if (!all.has(kind.folder)) all.set(kind.folder, new Map());
-    this.atWork = all.get(kind.folder) as Map<string, Work<LastingJob>> as unknown as Map<string, Work<Job>>;
+    this.atWork = all.get(kind.folder) as Map<string, Work<Job>>;
   }
 
   private root(): string {
@@ -62,8 +64,9 @@ export class LastingJobs<Job extends LastingJob> {
     return path.join(this.root(), id);
   }
 
-  save(job: Job): Promise<void> {
-    return atomicWriteWithoutLinks(getWorkspaceDataDir(), path.join(this.folderOf(job.id), 'job.json'), Buffer.from(JSON.stringify(job, null, 2)));
+  async save(job: Job): Promise<void> {
+    await atomicWriteWithoutLinks(getWorkspaceDataDir(), path.join(this.folderOf(job.id), 'job.json'), Buffer.from(JSON.stringify(job, null, 2)));
+    this.kind.changed?.();
   }
 
   /** The job as it is right now, when it is at work here. */
@@ -97,8 +100,9 @@ export class LastingJobs<Job extends LastingJob> {
     if (this.atWork.has(key)) return;
     const stop = new AbortController();
     const ended = runForAutomationStarter(job.startedBy, () => this.kind.work(job, stop.signal))
+      .then(outcome => outcome === 'forget' ? this.forget(job.id) : undefined)
       .catch(error => { if (!stop.signal.aborted) log.warn('A job goes on with the next check', { folder: this.kind.folder, id: job.id, error }); })
-      .finally(() => { this.atWork.delete(key); });
+      .finally(() => { this.atWork.delete(key); this.kind.changed?.(); });
     this.atWork.set(key, { job, stop, ended });
   }
 
@@ -114,9 +118,14 @@ export class LastingJobs<Job extends LastingJob> {
 
   /** Stops it when it is at work, and removes everything of it. */
   async remove(id: string): Promise<void> {
-    const folder = this.folderOf(id);
+    this.folderOf(id);
     await this.stop(id);
-    await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await this.forget(id);
+    this.kind.changed?.();
+  }
+
+  private forget(id: string): Promise<void> {
+    return fs.rm(this.folderOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
   /** Stops all that is at work in this workspace. Where the workspace stays, it goes on with the next check. */

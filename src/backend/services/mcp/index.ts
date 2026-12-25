@@ -61,6 +61,7 @@ import {
   touchRuntime,
   waitUntilUnused,
 } from "./lifecycleCoordinator";
+import { untilFilesAreReady } from './restingApps';
 import {
   acquireLease,
   closeAfterRunningCalls,
@@ -539,6 +540,8 @@ export class MCPService {
         error: 'MCP_AUTHORITY_RETIREMENT_UNCERTAIN', errorType: 'mcp-authority-retirement', statusCode: 503 };
       throw error;
     }
+
+    await untilFilesAreReady(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
 
     // Issue #413: de-duplication and teardown ordering now live in the
     // process-wide lifecycle coordinator rather than in this instance's map.

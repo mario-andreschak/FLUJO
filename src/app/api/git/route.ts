@@ -4,22 +4,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { simpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';
-import { spawn } from 'child_process';
 import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { processPathLikeArgument } from '@/utils/mcp'
 import { isSafeRepoUrl, isSafeBranchName, buildRepoCommand } from '@/utils/git/validation';
-import { bringUpToDate, downloadRepository, isFlujoAppRepo, resolveRepoRoot } from '@/backend/services/mcp/repositoryFolder';
+import { bringUpToDate, downloadRepository, inTurn, isFlujoAppRepo, placeOfFolder, putNewsInPlace, resolveRepoRoot } from '@/backend/services/mcp/repositoryFolder';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
-import { killProcessTree } from '@/utils/process/killProcessTree';
 import { runToEnd } from '@/utils/process/runToEnd';
 import { withNpmDevDependencies } from '@/utils/mcp/npmEnvironment';
-import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment, McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
-import { loadItem } from '@/utils/storage/backend';
-import { realpath } from '@/utils/realpath';
-import { StorageKey } from '@/shared/types/storage';
+import { canonicalRealpath } from '@/utils/realpath';
+import { McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
+import { assertRepoHostInstallationAllowed, runInstallerCommand, type InstallerSelection } from '@/backend/services/mcp/installerCommand';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/git/route');
@@ -32,7 +29,7 @@ type CommandExecutionOptions = {
   env?: Record<string, string>;
   actionName: string;
   requestId: string;
-  installerSelection?: StoredInstallerProfile & { serverName?: unknown };
+  installerSelection?: InstallerSelection;
 };
 // Define a base directory for storing cloned repositories. Resolved from the
 // data dir (see utils/paths) so a packaged install (npm/Docker) clones servers
@@ -42,53 +39,6 @@ type CommandExecutionOptions = {
 // SELECTED workspace and a module constant would pin the route to whichever
 // workspace happened to load it first.
 const reposBaseDir = () => path.join(getWorkspaceDataDir(), 'mcp-servers');
-
-type StoredInstallerProfile = {
-  isolation?: unknown;
-  trustedHost?: unknown;
-  rootPath?: unknown;
-  cwd?: unknown;
-  launch?: unknown;
-};
-
-async function assertRepoHostInstallationAllowed(
-  savePath: unknown,
-  selection: StoredInstallerProfile & { serverName?: unknown },
-): Promise<void> {
-  assertMcpHostInstallationAllowed(selection);
-  // Existing clients identify the server by its working directory. Read raw
-  // records: config normalization can perform Git probes before admission.
-  const stored = await loadItem<Record<string, StoredInstallerProfile>>(StorageKey.MCP_SERVERS, {});
-  const canonicalPath = async (value: string) => {
-    const absolute = path.isAbsolute(value) ? value : path.resolve(getWorkspaceDataDir(), value);
-    return realpath(absolute).catch(() => absolute);
-  };
-  const requested = typeof savePath === 'string' && savePath.trim()
-    ? await canonicalPath(path.resolve(savePath)) : undefined;
-  const contains = (parent: string, child: string) => {
-    const relative = path.relative(parent, child);
-    return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-  };
-  const governed = await Promise.all(Object.entries(stored)
-    .filter(([, config]) => config && typeof config === 'object'
-      && (config.isolation !== undefined || config.trustedHost !== undefined))
-    .map(async ([name, config]) => {
-      const launch = config.launch && typeof config.launch === 'object' && 'cwd' in config.launch
-        ? config.launch.cwd : undefined;
-      const locations = requested ? [config.rootPath, config.cwd, launch]
-        .filter((location): location is string => typeof location === 'string' && location.trim() !== '') : [];
-      return { name, config, roots: await Promise.all(locations.map(canonicalPath)) };
-    }));
-  // No asynchronous work follows this current snapshot and global-policy check.
-  assertMcpHostInstallationAllowed(selection);
-  for (const { name, config, roots } of governed) {
-    if (name === selection.serverName) assertMcpHostInstallationAllowed(config);
-    // Cover both the server subtree and source-tree install/build parents.
-    if (requested && roots.some(root => contains(root, requested) || contains(requested, root))) {
-      assertMcpHostInstallationAllowed(config);
-    }
-  }
-}
 
 // Ensure the base directory exists
 async function ensureReposDir() {
@@ -276,68 +226,23 @@ function streamCommandInRepo(
     // base command un-quoted, each arg shell-quoted as one literal token).
     const finalCommand = buildRepoCommand(command || '', args);
 
-    // Re-read policy after filesystem awaits, directly before the host effect.
-    await assertRepoHostInstallationAllowed(savePath, installerSelection ?? {});
-
     log.info(`Streaming ${actionName} command: ${finalCommand} in ${savePath} [${requestId}]`);
     emit({ type: 'status', phase: 'running', message: `Executing: ${finalCommand}\n` });
 
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      let buffer = '';
-      // POSIX: detached so the shell wrapper leads its own process group and
-      // killProcessTree can signal the whole group on abort (Windows uses taskkill /T).
-      const child = spawn(finalCommand, {
-        cwd: savePath,
-        shell: true,
-        env: withNpmDevDependencies(createMcpInstallerEnvironment(), env),
-        detached: process.platform !== 'win32',
-      });
-
-      let cancelEscalation: (() => void) | undefined;
-      const onAbort = () => {
-        log.debug(`Client aborted ${actionName} stream, killing process tree [${requestId}]`);
-        // Kill the whole tree, not just the shell wrapper, so a long install/build
-        // the shell spawned is not left orphaned when the client disconnects.
-        cancelEscalation = killProcessTree(child);
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-
-      const finish = (result: { success: boolean; error?: string }) => {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener('abort', onAbort);
-        cancelEscalation?.();
-        emit({ type: 'result', success: result.success, error: result.error, commandOutput: buffer });
-        resolve();
-      };
-
-      child.stdout?.on('data', (d: Buffer) => {
-        const chunk = d.toString();
-        buffer += chunk;
-        emit({ type: 'stdout', data: chunk });
-      });
-      child.stderr?.on('data', (d: Buffer) => {
-        const chunk = d.toString();
-        buffer += chunk;
-        emit({ type: 'stderr', data: chunk });
-      });
-
-      child.on('error', (err: Error) => {
-        log.error(`${actionName} command failed to start [${requestId}]`, err);
-        buffer += `\n${err.message}`;
-        finish({ success: false, error: `Failed to ${actionName.toLowerCase()}: ${err.message}` });
-      });
-
-      child.on('close', (code: number | null) => {
-        const success = code === 0;
-        log.info(`${actionName} command exited with code ${code} [${requestId}]`);
-        finish({
-          success,
-          error: success ? undefined : `Command failed: ${finalCommand} (exit code ${code})`,
-        });
-      });
-    });
+    let commandOutput = '';
+    const write = (data: string, type: 'stdout' | 'stderr') => {
+      commandOutput += data;
+      emit({ type, data });
+    };
+    try {
+      const code = await runInstallerCommand(finalCommand, { folder: savePath, env, selection: installerSelection, signal, onOutput: write });
+      emit({ type: 'result', success: code === 0, error: code === 0 ? undefined : `Command failed: ${finalCommand} (exit code ${code})`, commandOutput });
+    } catch (error) {
+      if (signal.aborted) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      log.error(`${actionName} command failed [${requestId}]`, error);
+      emit({ type: 'result', success: false, error: reason, commandOutput: `${commandOutput}\n${reason}` });
+    }
   }, { signal: request.signal });
 }
 
@@ -480,7 +385,8 @@ async function POST_handler(request: NextRequest) {
 
         try {
           log.info(`Downloading ${repoUrl} to ${savePath} [${requestId}]`);
-          const { folder, keptAs } = await downloadRepository(repoUrl, savePath, branch || undefined);
+          const { folder, news } = await downloadRepository(repoUrl, savePath, branch || undefined);
+          const keptAs = news && (await inTurn(await canonicalRealpath(folder), () => putNewsInPlace(folder, news))).keptAs;
 
           // Get .env.example if it exists
           log.debug(`Checking for .env.example [${requestId}]`);
@@ -648,7 +554,7 @@ async function POST_handler(request: NextRequest) {
 
         const validPaths = paths.filter((p): p is string => typeof p === 'string' && p.trim() !== '');
         const entries = await Promise.all(
-          validPaths.map(async (p) => [p, await checkRepoUpdateStatus(p, requestId)] as const)
+          validPaths.map(async (p) => [p, await checkRepoUpdateStatus(await placeOfFolder(p), requestId)] as const)
         );
         const results = Object.fromEntries(entries);
         log.info(`Batch update check completed for ${validPaths.length} repositories [${requestId}]`);

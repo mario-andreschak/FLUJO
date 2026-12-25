@@ -18,6 +18,7 @@ const ROOT = process.cwd();
 const CHECKED: Readonly<Record<string, RegExp>> = {
   'src/backend/services/mcp/connection.ts': /if \(!isolation\) attachHostAccessCheck\(transport\)/,
   'src/backend/services/mcp/githubInstall.ts': /await assertHostAccess\('github-install'\)/,
+  'src/backend/services/mcp/installerCommand.ts': /await assertHostAccess\('github-install'\)/,
   'src/backend/services/mcp/systemScreenshot.ts': /await assertHostAccess\('system-screenshot'\)/,
   // The only agy starter. A start on the computer's Google sign-in also needs the one person it
   // belongs to (#1478); signing in or out is theirs to do even while runs are stopped.

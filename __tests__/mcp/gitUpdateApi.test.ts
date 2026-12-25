@@ -237,16 +237,17 @@ describe('POST /api/git action=checkUpdatesBatch', () => {
 });
 
 describe('POST /api/git action=pullUpdates', () => {
-  it('shallow-fetches the current branch and hard-resets onto FETCH_HEAD', async () => {
-    // revparse: repo root, then oldSha (HEAD), branch (--abbrev-ref), newSha (HEAD after reset)
-    let headCalls = 0;
+  it('shallow-fetches the current branch and hard-resets onto what came', async () => {
+    let head = LOCAL_SHA;
     mockGit.revparse.mockImplementation(async (args: string[]) => {
       if (args.includes('--show-toplevel')) return `${repoDir}\n`;
       if (args.includes('--abbrev-ref')) return 'main\n';
-      headCalls++;
-      return headCalls === 1 ? `${LOCAL_SHA}\n` : `${REMOTE_SHA}\n`;
+      return `${args.includes('FETCH_HEAD') ? REMOTE_SHA : head}\n`;
     });
-    mockGit.raw.mockResolvedValue('');
+    mockGit.raw.mockImplementation(async (args: string[]) => {
+      if (args[0] === 'reset') head = args[2];
+      return '';
+    });
 
     const res = await POST(req({ action: 'pullUpdates', savePath: repoDir }));
     expect(res.status).toBe(200);
@@ -259,7 +260,7 @@ describe('POST /api/git action=pullUpdates', () => {
       updated: true,
     });
     expect(mockGit.raw).toHaveBeenCalledWith(['fetch', '--depth', '1', 'origin', 'main']);
-    expect(mockGit.raw).toHaveBeenCalledWith(['reset', '--hard', 'FETCH_HEAD']);
+    expect(mockGit.raw).toHaveBeenCalledWith(['reset', '--hard', REMOTE_SHA]);
   });
 
   it('fetches the remote HEAD when detached', async () => {

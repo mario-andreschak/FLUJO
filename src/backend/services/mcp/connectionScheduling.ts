@@ -10,6 +10,7 @@ import { MCPServerConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { pinServer } from "./mcpLeasePool";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { resolveLazyStart } from "./lazyStart";
+import { isResting } from "./restingApps";
 
 const log = createLogger('backend/services/mcp/connectionScheduling');
 
@@ -253,7 +254,7 @@ export async function startEnabledServers(
     }
 
     // Find all enabled servers
-    const allEnabledServers = configs.filter((config) => !config.disabled);
+    const allEnabledServers = (await Promise.all(configs.map(async (config) => config.disabled || await isResting(config) ? [] : config))).flat();
     const lazyStart = onlyAlwaysOn || await resolveLazyStart();
     // An always-on server is pinned: it is exempt from idle/LRU closure and is
     // warmed even in lazy mode (long-lived subscriptions/triggers need it live).

@@ -25,6 +25,7 @@ import {
 } from "@/utils/mcp/headerDestination";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { launchChangeRefused } from './launchChange';
+import { isResting } from './restingApps';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -362,6 +363,9 @@ export async function handleConnectionStateChange(
   log.debug(
     `handleConnectionStateChange: Entering method for server ${serverName}`,
   );
+
+  // Its files change right now. Whoever changes them starts it afterwards, with the settings it has then.
+  if (!config.disabled && await isResting(config)) return;
 
   // Global-aware: the live client may exist only in the shared recovery map
   // (owned by another module instance). A local clients.has() check would
