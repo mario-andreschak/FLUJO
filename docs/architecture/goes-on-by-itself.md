@@ -135,6 +135,8 @@ AI its check that it still works.
   it at random moments of runs with reading and writing tools, half of the time right after a
   tool did something, with one process and with two on the same data. A server beside it counts what the writing tools did.
   `GOES_ON_KILLS=200` sets how often.
+- `__tests__/flow/loadInterruptedChats.test.ts`: where a chat goes on whose log says more
+  than its file, and what a FLUJO does with a copy that another one made outdated.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.
 - `__tests__/chat/memoryAgentGoesOn.test.ts`: the same for agents with memory.

@@ -12,6 +12,9 @@ had to write "go on". What a tool had done was gone with it, so the AI did it ag
 - What comes back while FLUJO closes is no result (`isClosing`).
 - Never save the chat of a run whose FLUJO may still live. `takeOverInterruptedRun` decides
   that, and only one FLUJO gets it.
+- A chat in memory can be older than its file, because another FLUJO with the same data
+  worked in it. Call `forgetOutdatedCopy` before something is done in a chat. An error
+  while a chat is read is an error, never a new, empty chat.
 - Whoever waits for the end of a run waits until its chat is at rest (`whenAtRest`,
   `bringResult`), not until `runFlow` returns.
 
@@ -19,6 +22,7 @@ How it works: `docs/architecture/goes-on-by-itself.md`.
 
 Enforced by:
 - `__tests__/flow/goesOnByItselfProcess.test.ts`
+- `__tests__/flow/loadInterruptedChats.test.ts`
 - `__tests__/flow/waitingForPerson.test.ts`
 - `__tests__/flow/whenToAskAgain.test.ts`
 - `__tests__/chat/memoryAgentGoesOn.test.ts`
