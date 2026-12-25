@@ -91,6 +91,20 @@ describe('the first start after an update', () => {
     expect(await chatsThatAsk()).toEqual(new Set(['old']));
   });
 
+  it('asks whether a call happened that FLUJO was closed in', async () => {
+    const { chatsThatAsk } = jest.requireActual<typeof import('@/backend/services/pendingInputs/openMatters')>('@/backend/services/pendingInputs/openMatters');
+    await saveChat(server, 'cut', { source: 'chat', status: 'running' });
+    expect(await chatsThatAsk()).toEqual(new Set());
+    await saveChat(server, 'cut', {
+      source: 'chat', status: 'awaiting_tool_approval',
+      pendingInputs: [{
+        kind: 'approval', id: 'call', toolCallId: 'call', text: 'send_it', askedAt: 5, askedBy: { kind: 'model' }, cutOff: { startedAt: 4 },
+        toolCall: { id: 'call', type: 'function', function: { name: 'send_it', arguments: '{}' } },
+      }],
+    });
+    expect(await chatsThatAsk()).toEqual(new Set(['cut']));
+  });
+
   it('never makes the saving of a chat wait for the list', async () => {
     await putChatFile('big');
     const { reading, letGo } = holdReading('big');

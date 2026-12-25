@@ -63,9 +63,9 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
   tell({ type: 'run:begins', id: answerId });
   try {
     const messageId = `again-${answerId}`;
-    const dispatch = personaId && await giveToPersona(personaId, chat, messageId, state.personaBehaviorSlotKey, sameTurn(state));
-    void outsideConversationExecutionLock(bindToCurrentWorkspace(() => beginAgain(chat, stop => personaId && dispatch
-      ? untilPersonaTookIt(personaId, dispatch, chat, messageId, stop)
+    if (personaId) await giveToPersona(personaId, chat, messageId, state.personaBehaviorSlotKey, sameTurn(state));
+    void outsideConversationExecutionLock(bindToCurrentWorkspace(() => beginAgain(chat, stop => personaId
+      ? untilPersonaTookIt(personaId, chat, messageId, stop)
       : workAgain(chat, stop, onWait))))
       .catch((error) => log.warn('A chat could not go on after its end', { conversationId: chat, error }))
       .finally(overIfNothingBegan);

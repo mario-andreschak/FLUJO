@@ -44,7 +44,7 @@ async function* readOnlyChat(file: PersonaRecoveryFile): AsyncGenerator<Buffer> 
   // The archive bit is enforced by the ordinary conversation API, including follow-ups and debug resume.
   state.personaArchived = true;
   for (const key of ['executionAuthority', 'personaCoreAppRefs', 'codexSessions', 'recovery',
-    'activeSubflowInvocationByNode', 'subflowSessions', 'meetingTurn', 'mcpSkillSelections', 'nextSetup']) delete state[key];
+    'activeSubflowInvocationByNode', 'subflowSessions', 'meetingTurn', 'mcpSkillSelections', 'nextSetup', 'resultFor']) delete state[key];
   if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
   yield* chatFileLines(state, messages as unknown[]);
 }

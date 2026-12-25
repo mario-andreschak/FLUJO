@@ -126,7 +126,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
           {speaker}
         </p>
       )}
-      <div className={styles.body}><Content message={message} /></div>
+      <div className={styles.body}>
+        {message.flujoNotice === 'restarted' ? <p>{t('chat.messages.restarted')}</p> : <Content message={message} />}
+      </div>
       {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} />}

@@ -11,29 +11,27 @@ import type {
   RecoveryFailureDetails,
   RecoveryRecord,
   RecoveryToolEffect,
+  StepMemory,
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
-import type { SharedState } from './types';
-import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
+import type { RunRecord, SharedState, ToolAnnotations } from './types';
+import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { saveChatLater } from './saveChatLater';
 import { mayDeferConversationSave } from './lowLatencySaves';
-import { hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
+import { offeredToolName } from './handlers/toolNamespace';
+import { mayRunOwnToolAgain } from './ownToolEffects';
+import { keepHelperChat } from './pendingInputs';
+import { markOwnRun } from './runOwner';
+import { withCheckpoint } from './recoveryRecord';
 import { parseRetryAfterMs } from './retryAfter';
 import { traceSpan } from './turnTrace';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/recoveryCheckpoint');
 
-// Route bundles and hot reloads in one process must agree on the recovery owner.
-const recoveryRuntime = globalThis as typeof globalThis & { __flujoRecoveryOwnerId?: string };
-const RECOVERY_OWNER_ID = recoveryRuntime.__flujoRecoveryOwnerId ??= randomUUID();
 const UNKNOWN_TOOL_EFFECT_WARNING =
   'A tool may have produced an external side effect before execution stopped. Automatic replay is disabled; restart the turn or confirm the effect before retrying.';
-
-export function recoveryOwnerId(): string {
-  return RECOVERY_OWNER_ID;
-}
 
 function safeMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -119,8 +117,7 @@ export function initializeRecovery(state: SharedState, runId: string): RecoveryR
   const existing = state.recovery;
   if (existing?.runId === runId) {
     existing.classification = 'running';
-    existing.ownerId = RECOVERY_OWNER_ID;
-    existing.ownerHeartbeatAt = now;
+    markOwnRun(existing);
     existing.updatedAt = now;
     existing.terminalAt = undefined;
     existing.failure = undefined;
@@ -137,11 +134,10 @@ export function initializeRecovery(state: SharedState, runId: string): RecoveryR
     attempt: 1,
     classification: 'running',
     parentRunId: state.parentRunId,
-    ownerId: RECOVERY_OWNER_ID,
-    ownerHeartbeatAt: now,
     startedAt: now,
     updatedAt: now,
   };
+  markOwnRun(record);
   state.recovery = record;
   return record;
 }
@@ -170,8 +166,10 @@ export function fingerprintRecoveryInput(state: SharedState, nodeId?: string): s
  *   effects and a successful end of a run accept it, because the run's final
  *   save always follows them. Every other commit ignores it and saves at once,
  *   so a tool's side effect is always on disk before the next step acts on it.
+ * - `logged`: the event log is on disk before the commit returns, and the chat
+ *   itself is saved later. Everything the record says is in the log.
  */
-export type RecoveryDurability = 'durable' | 'untilNextSave';
+export type RecoveryDurability = 'durable' | 'logged' | 'untilNextSave';
 
 type RecoveryPublicationOperation = <T>(operation: () => T | Promise<T>) => Promise<T>;
 type RecoveryEmitFn = (event: RawExecutionEvent) => void | Promise<void>;
@@ -181,21 +179,21 @@ async function persistRecoveryEvent(
   raw: RawExecutionEvent,
   emit?: RecoveryEmitFn,
   publication: RecoveryPublicationOperation = async operation => operation(),
-  untilNextSave = false,
+  durability: RecoveryDurability = 'durable',
 ): Promise<void> {
   return traceSpan(raw.type, async () => {
     if (emit) {
       // Terminal cleanup may supply an async admission-aware emitter. Await its
       // acceptance before flushing, then retry the snapshot independently.
       await emit(raw);
-      if (untilNextSave) return;
+      if (durability === 'untilNextSave') return;
       if (state.conversationId && !state.ephemeral) {
         await flushConversationLog(state.conversationId);
       }
     } else {
-      await publication(() => appendRawForState(state, [raw]));
-      if (untilNextSave) return;
+      await publication(() => appendRawForState(state, [...messagesNotLogged(state), raw]));
     }
+    if (durability !== 'durable') return;
     await publication(() => persistConversationState(storageKey, state));
   });
 }
@@ -220,24 +218,19 @@ export async function persistRunSnapshot(storageKey: StorageKey, state: SharedSt
   }
 }
 
-export async function commitRecoveryCheckpoint(
-  storageKey: StorageKey,
-  state: SharedState,
-  input: {
-    phase: RecoveryCheckpointPhase;
-    nodeId?: string;
-    turnEntryNodeId?: string;
-    safe: boolean;
-    effectStatus?: RecoveryCheckpointRef['effectStatus'];
-    tools?: RecoveryToolEffect[];
-    durability?: RecoveryDurability;
-  },
-  emit?: EmitFn,
-): Promise<RecoveryCheckpointRef | undefined> {
-  if (state.ephemeral) return undefined;
-  const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
-  const now = Date.now();
-  const checkpoint: RecoveryCheckpointRef = {
+interface CheckpointInput {
+  phase: RecoveryCheckpointPhase;
+  nodeId?: string;
+  turnEntryNodeId?: string;
+  safe: boolean;
+  effectStatus?: RecoveryCheckpointRef['effectStatus'];
+  tools?: RecoveryToolEffect[];
+  action?: string;
+  remembers?: StepMemory;
+}
+
+function newCheckpoint(state: SharedState, recovery: RecoveryRecord, input: CheckpointInput): RecoveryCheckpointRef {
+  return {
     id: randomUUID(),
     phase: input.phase,
     nodeId: input.nodeId,
@@ -249,23 +242,43 @@ export async function commitRecoveryCheckpoint(
     parentRunId: state.parentRunId,
     lane: recovery.lane,
     tools: input.tools,
-    createdAt: now,
+    ...(input.action ? { action: input.action } : {}),
+    ...(input.remembers ? { remembers: input.remembers } : {}),
+    createdAt: Date.now(),
   };
-  recovery.currentCheckpoint = checkpoint;
-  if (checkpoint.safe) recovery.lastSafeCheckpoint = checkpoint;
-  recovery.ownerId = RECOVERY_OWNER_ID;
-  recovery.ownerHeartbeatAt = now;
-  recovery.updatedAt = now;
+}
+
+export async function commitRecoveryCheckpoint(
+  storageKey: StorageKey,
+  state: SharedState,
+  input: CheckpointInput & { durability?: RecoveryDurability },
+  emit?: EmitFn,
+): Promise<RecoveryCheckpointRef | undefined> {
+  if (state.ephemeral) return undefined;
+  const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
+  const checkpoint = newCheckpoint(state, recovery, input);
+  Object.assign(recovery, withCheckpoint(recovery, checkpoint));
+  markOwnRun(recovery);
   if (!checkpoint.safe && checkpoint.effectStatus === 'unknown') {
     recovery.manualActionRequired = true;
     recovery.sideEffectWarning = UNKNOWN_TOOL_EFFECT_WARNING;
   }
   state.recovery = recovery;
-  const untilNextSave = input.durability === 'untilNextSave' && checkpoint.safe
-    && checkpoint.effectStatus === 'none' && !checkpoint.tools?.length
-    && mayDeferConversationSave(state);
-  await persistRecoveryEvent(storageKey, state, { type: 'recovery:checkpoint', checkpoint }, emit, undefined, untilNextSave);
+  const mayWait = checkpoint.safe && checkpoint.effectStatus === 'none' && !checkpoint.tools?.length && mayDeferConversationSave(state);
+  await persistRecoveryEvent(storageKey, state, { type: 'recovery:checkpoint', checkpoint }, emit, undefined,
+    input.durability === 'untilNextSave' && !mayWait ? 'durable' : input.durability);
   return checkpoint;
+}
+
+export function toolEffect(call: OpenAI.ChatCompletionMessageFunctionToolCall, annotations: ToolAnnotations | undefined, isOwnTool = false): RecoveryToolEffect {
+  const readOnly = annotations?.readOnlyHint === true;
+  return {
+    toolCallId: call.id,
+    name: call.function.name,
+    readOnly,
+    idempotent: readOnly || annotations?.idempotentHint === true || (isOwnTool && mayRunOwnToolAgain(call.function.name)),
+    destructive: annotations?.destructiveHint,
+  };
 }
 
 export function describeToolEffects(
@@ -273,20 +286,8 @@ export function describeToolEffects(
   toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
 ): RecoveryToolEffect[] {
   return toolCalls.map((call) => {
-    const mapped = state.toolNameMap?.[call.function.name];
-    const annotations = mapped?.annotations as {
-      readOnlyHint?: boolean;
-      idempotentHint?: boolean;
-      destructiveHint?: boolean;
-    } | undefined;
-    const readOnly = annotations?.readOnlyHint === true;
-    return {
-      toolCallId: call.id,
-      name: call.function.name,
-      readOnly,
-      idempotent: readOnly || annotations?.idempotentHint === true,
-      destructive: annotations?.destructiveHint,
-    };
+    const offered = offeredToolName(state.toolNameMap, call.function.name);
+    return toolEffect(call, offered ? state.toolNameMap![offered].annotations : undefined, !offered);
   });
 }
 
@@ -296,10 +297,14 @@ export async function commitToolCheckpoint(
   toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
   phase: 'before' | 'completed' | 'unknown',
   emit?: EmitFn,
-): Promise<void> {
-  const tools = describeToolEffects(state, toolCalls);
+  { effects: tools = describeToolEffects(state, toolCalls), durability, remembers, giveMessages }:
+    NonNullable<Parameters<RunRecord['toolCalls']>[2]> & { giveMessages?: () => void } = {},
+): Promise<boolean> {
+  if (phase === 'before' && (!state.ephemeral || tools.some((tool) => !tool.idempotent))) await keepHelperChat(state);
+  // In one go with the checkpoint, so that after a crash the log has both or none.
+  giveMessages?.();
   // Read-only tools can be retried safely and do not need an effect checkpoint.
-  if (!tools.some((tool) => !tool.readOnly)) return;
+  if (!tools.some((tool) => !tool.readOnly)) return false;
   // A cancelled request can return a tool result after the remote write has
   // committed. Finishing that batch does not establish its effects, so Stop
   // must not advance the safe replay boundary or clear the reconciliation warning.
@@ -310,7 +315,10 @@ export async function commitToolCheckpoint(
     safe: effectivePhase === 'completed',
     effectStatus: effectivePhase === 'before' ? 'pending' : effectivePhase === 'completed' ? 'completed' : 'unknown',
     tools,
+    durability,
+    remembers,
   }, emit);
+  return true;
 }
 
 export function setRecoveryTransition(
@@ -352,44 +360,18 @@ export async function commitRecoveryTransition(
     && (classification === 'completed' || classification === 'capped')
     && !recovery.manualActionRequired
     && mayDeferConversationSave(state);
-  await persistRecoveryEvent(storageKey, state, { type: 'recovery:transition', recovery: { ...recovery } }, emit, publication, untilNextSave);
+  await persistRecoveryEvent(storageKey, state, { type: 'recovery:transition', recovery: { ...recovery, owner: undefined } }, emit, publication,
+    untilNextSave ? 'untilNextSave' : 'durable');
   return recovery;
 }
 
-/** A storage-loaded running record owned by another process is a durable crash
- * signal, also one that had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
-export function isInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {
-  return (state.status === 'running' || hasAllAnswers(state)) && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
-}
+const unknownEffects = (state: SharedState, recovery: RecoveryRecord, tools?: RecoveryToolEffect[]): RecoveryCheckpointRef =>
+  newCheckpoint(state, recovery, { phase: 'tool:unknown', nodeId: state.currentNodeId, safe: false, effectStatus: 'unknown', tools });
 
-/** A run that waited for a person keeps waiting; any other one was interrupted. */
-export async function reconcileInterruptedRecovery(
-  storageKey: StorageKey,
-  state: SharedState,
-): Promise<boolean> {
-  if (!isInterruptedRun(state)) return false;
-  await recoverMessagesFromLog(state);
-  if (isWaitingForPerson(state)) {
-    parkWaitingChat(state);
-    await commitRecoveryTransition(storageKey, state, 'paused');
-    return true;
-  }
-  state.status = 'error';
-  state.isCancelled = false;
-  state.lastResponse = {
-    success: false,
-    error: 'Execution was interrupted before it reached a terminal boundary.',
-  };
-  const failure: RecoveryFailureDetails = {
-    category: 'unclean_process_interruption',
-    message: 'The process that owned this run is no longer active.',
-    retryable: false,
-  };
-  await commitRecoveryTransition(storageKey, state, 'interrupted', {
-    failure,
-    manualActionRequired: true,
-  });
-  return true;
+/** An older FLUJO offers these calls for an ordinary approval. This checkpoint keeps it from running one of them again. */
+export function markCallsCutOff(state: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): void {
+  const recovery = state.recovery!;
+  recovery.currentCheckpoint = unknownEffects(state, recovery, describeToolEffects(state, calls));
 }
 
 export function markDanglingToolEffectsUnknown(
@@ -398,20 +380,7 @@ export function markDanglingToolEffectsUnknown(
 ): void {
   const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
   const now = Date.now();
-  const checkpoint: RecoveryCheckpointRef = {
-    id: randomUUID(),
-    phase: 'tool:unknown',
-    nodeId: state.currentNodeId,
-    turnEntryNodeId: recovery.lastSafeCheckpoint?.turnEntryNodeId,
-    attempt: recovery.attempt,
-    inputFingerprint: fingerprintRecoveryInput(state, state.currentNodeId),
-    safe: false,
-    effectStatus: 'unknown',
-    parentRunId: state.parentRunId,
-    lane: recovery.lane,
-    createdAt: now,
-  };
-  recovery.currentCheckpoint = checkpoint;
+  recovery.currentCheckpoint = unknownEffects(state, recovery);
   recovery.classification = classification;
   recovery.failure = {
     category: 'tool_failure',
