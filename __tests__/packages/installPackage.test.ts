@@ -461,7 +461,7 @@ describe('installPackage — consent dry-run', () => {
       expect.objectContaining({ key: 'OPT', required: false, provided: false }),
     ]);
 
-    expect(installRegistryServerMock).not.toHaveBeenCalled();
+    expect(installRegistryServerMock.mock.calls.every(([, , options]) => options.resolveOnly)).toBe(true);
     expect(addModelMock).not.toHaveBeenCalled();
     expect(saveFlowMock).not.toHaveBeenCalled();
     expect(schedulerCreateMock).not.toHaveBeenCalled();

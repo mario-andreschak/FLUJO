@@ -97,6 +97,7 @@ import { deleteFlowAndMoveUses, findFlowUsage, needingAnotherFlow, usesFlow } fr
 import { deleteMcpServerAndMoveUses, findMcpServerUsage, needingAnotherApp } from '@/backend/services/mcp/serverDeletion';
 import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
+import { buildDependencyIndex, serverSecretRefs } from './valueUses';
 import {
   checkPackagePlan,
   findPackageUsage,
@@ -1210,20 +1211,6 @@ function serverSource(server: PackagedMcpServer): string {
   return `${origin.sourceType}:${origin.ref ?? origin.name ?? server.name}`;
 }
 
-/** Every secret name a server's env/header declarations reference. */
-function serverSecretRefs(server: PackagedMcpServer): string[] {
-  return [...server.envDeclarations, ...(server.headerDeclarations ?? [])]
-    .map((d) => d.secretRef)
-    .filter((v): v is string => typeof v === 'string' && v.length > 0);
-}
-
-/** Every host-global name a server's env/header declarations reference. */
-function serverGlobalRefs(server: PackagedMcpServer): string[] {
-  return [...server.envDeclarations, ...(server.headerDeclarations ?? [])]
-    .map((d) => d.globalVar)
-    .filter((v): v is string => typeof v === 'string' && v.length > 0);
-}
-
 // ---------------------------------------------------------------------------
 // Inspection builders (issue #407)
 // ---------------------------------------------------------------------------
@@ -1434,60 +1421,6 @@ function buildTriggerDetails(
   });
 }
 
-/** Which packaged entities depend on each declared secret / host global. */
-function buildDependencyIndex(manifest: FlujoPackage): {
-  secrets: Map<string, Array<{ type: PackageEntityType; name: string }>>;
-  globals: Map<string, Array<{ type: PackageEntityType; name: string }>>;
-} {
-  const secrets = new Map<string, Array<{ type: PackageEntityType; name: string }>>();
-  const globals = new Map<string, Array<{ type: PackageEntityType; name: string }>>();
-  const add = (
-    index: Map<string, Array<{ type: PackageEntityType; name: string }>>,
-    key: string,
-    entry: { type: PackageEntityType; name: string },
-  ) => {
-    if (!key) return;
-    const list = index.get(key) ?? [];
-    if (!list.some((e) => e.type === entry.type && e.name === entry.name)) list.push(entry);
-    index.set(key, list);
-  };
-
-  for (const server of manifest.mcpServers ?? []) {
-    for (const name of serverSecretRefs(server)) add(secrets, name, { type: 'server', name: server.name });
-    for (const name of serverGlobalRefs(server)) add(globals, name, { type: 'server', name: server.name });
-  }
-  for (const model of manifest.models ?? []) {
-    const label = model.displayName || model.name;
-    if (model.apiKeyRef.kind === 'secret') add(secrets, model.apiKeyRef.secret, { type: 'model', name: label });
-    if (model.apiKeyRef.kind === 'global') add(globals, model.apiKeyRef.var, { type: 'model', name: label });
-  }
-
-  // Free-text `{{secret.NAME}}` placeholders inside flows / planned executions.
-  const scanPlaceholders = (value: unknown, entry: { type: PackageEntityType; name: string }) => {
-    const serialized = (() => {
-      try {
-        return JSON.stringify(value ?? '');
-      } catch {
-        return '';
-      }
-    })();
-    const re = new RegExp(SECRET_PLACEHOLDER_REGEX.source, 'g');
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(serialized)) !== null) add(secrets, match[1], entry);
-    const globalRe = /\$\{global:([A-Za-z_][A-Za-z0-9_]*)\}/g;
-    let globalMatch: RegExpExecArray | null;
-    while ((globalMatch = globalRe.exec(serialized)) !== null) add(globals, globalMatch[1], entry);
-  };
-  for (const packaged of manifest.flows ?? []) {
-    scanPlaceholders(packaged.flow, { type: 'flow', name: packaged.flow?.name ?? '' });
-  }
-  for (const pe of manifest.plannedExecutions ?? []) {
-    scanPlaceholders(pe, { type: 'plannedExecution', name: pe.name });
-  }
-
-  return { secrets, globals };
-}
-
 /** An update keeps the models chosen before; a first install uses the model of the same name that is already here. */
 async function suggestedModels(manifest: FlujoPackage): Promise<Record<string, string>> {
   const installed = await modelService.loadModels();
@@ -1514,7 +1447,7 @@ async function buildPreview(
   const installedModels = await modelService.loadModels();
   const flowRenames = options.flowRenames ?? {};
   const executionRenames = options.executionRenames ?? {};
-  const dependencies = buildDependencyIndex(manifest);
+  const dependencies = await buildDependencyIndex(manifest);
   const storedGlobals = await loadItem<Record<string, unknown>>(StorageKey.GLOBAL_ENV_VARS, {});
   return {
     info: {

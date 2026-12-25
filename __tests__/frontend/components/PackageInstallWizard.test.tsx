@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import type { InstallPreview, InstallSummary } from '@/shared/types/package/install';
+import type { InstallPreview, InstallSummary, PackageValueUse } from '@/shared/types/package/install';
 
 const installFromRegistry = jest.fn();
 jest.mock('@/frontend/services/packages', () => ({
@@ -63,6 +63,25 @@ describe('PackageInstallWizard', () => {
     fireEvent.change(await screen.findByLabelText('Key of Author AI'), { target: { value: 'k-1' } });
     await press();
     await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ secrets: { SECRET_AUTHOR: 'k-1' }, modelMappings: {} })));
+  });
+
+  it('says where each value goes, also a saved one nobody types, and nothing about an AI that was replaced', async () => {
+    const uses = (...usedBy: PackageValueUse[]) => ({ required: true, isSecret: true, usedBy });
+    installFromRegistry.mockResolvedValueOnce(looked({
+      models: [{ id: 'm1', displayName: 'Author AI' }, { id: 'm2', displayName: 'Critic AI' }],
+      installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }],
+      modelMappings: { m1: '', m2: 'mine' },
+      globalDetails: [
+        { name: 'SAVED', present: true, ...uses({ type: 'model', name: 'Author AI', addresses: ['api.example.com'] }, { type: 'server', name: 'notes', runsHere: true }) },
+        { name: 'TYPED', present: false, ...uses({ type: 'server', name: 'web', addresses: ['mcp.example.com'] }) },
+        { name: 'REPLACED', present: false, ...uses({ type: 'model', name: 'Critic AI', addresses: ['api.example.com'] }) },
+      ],
+    }));
+    show();
+    const saved = await screen.findByLabelText('SAVED');
+    expect(saved).toHaveAccessibleDescription(expect.stringMatching(/Already saved.*Goes to api\.example\.com for the AI Author AI\..*Goes to the app notes on this computer\./));
+    expect(screen.getByLabelText('TYPED')).toHaveAccessibleDescription('Goes to mcp.example.com for the app web.');
+    expect(screen.queryByLabelText('REPLACED')).toBeNull();
   });
 
   it('saves the values a package asks for, a secret one as a secret, before anything is installed', async () => {
