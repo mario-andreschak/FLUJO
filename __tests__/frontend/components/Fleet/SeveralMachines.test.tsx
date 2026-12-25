@@ -84,10 +84,10 @@ it('say before an update that chats stop, when chats work on one of them', async
   await row('Home server');
   await startChoosing();
   fireEvent.click(await box('Docker sandbox'));
-  const warning = 'An update stops 2 chats that are working there.';
-  expect(screen.queryByText(startsWith('An update stops'))).toBeNull();
+  const atWork = '2 chats are working there. They go on after the update.';
+  expect(screen.queryByText(/go on after the update/)).toBeNull();
   fireEvent.click(await box('Fly backup'));
-  expect(bar().getByText(warning)).toBeInTheDocument();
+  expect(bar().getByText(atWork)).toBeInTheDocument();
 });
 
 it('stay chosen when more are added with another search', async () => {

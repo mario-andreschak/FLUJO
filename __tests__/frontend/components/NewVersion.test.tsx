@@ -128,12 +128,12 @@ describe('on the start page', () => {
     await press('Renew now');
     expect(asked).toEqual([{ action: 'renew' }]);
     expect(screen.getByRole('status')).toHaveTextContent('FLUJO 3.52.0 is being fetched. You can go on working');
-    expect(screen.getByRole('status')).toHaveTextContent('The 2 chats that are working stop then; a message lets each go on.');
+    expect(screen.getByRole('status')).toHaveTextContent('The 2 chats that are working go on afterwards.');
     expect(screen.getByRole('button', { name: 'What is new' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
     news = { ...news, working: 1, asksPassword: true };
     await act(async () => { stream.changed('chats'); await jest.advanceTimersByTimeAsync(2_500); });
-    expect(screen.getByRole('status')).toHaveTextContent('The chat that is working stops then; a message lets it go on. FLUJO then asks for its password first.');
+    expect(screen.getByRole('status')).toHaveTextContent('The chat that is working goes on afterwards. FLUJO then asks for its password first.');
     isAway = true;
     await hear({});
     expect(screen.getByRole('status')).toHaveTextContent('FLUJO starts again, as 3.52.0. This page comes back by itself.');
@@ -200,7 +200,7 @@ describe('in Settings', () => {
     news = { ...nothingNew, before: '3.51.3', working: 2 };
     after.back = { renewal: { version: '3.51.3', step: 'restarting', isBack: true } };
     await show(<UpdateSettings />);
-    expect(screen.getByText(/The 2 chats that are working stop then; a message lets each go on\./)).toBeVisible();
+    expect(screen.getByText(/The 2 chats that are working go on afterwards\./)).toBeVisible();
     await press('Start 3.51.3 again');
     expect(asked).toEqual([{ action: 'back' }]);
     expect(line()).toHaveTextContent('FLUJO starts again, as 3.51.3.');

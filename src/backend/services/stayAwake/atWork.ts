@@ -1,5 +1,6 @@
 import { runsGoingOn } from '@/backend/execution/flow/cancellationCoordinator';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { pausedChatsGoOnAt } from '@/backend/execution/flow/conversationIndex';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { everyCallWaits } from '@/backend/execution/flow/runParking';
 import { workflowsGoOnAt } from '@/backend/execution/flow/ultracode/workflowEngine';
@@ -30,5 +31,5 @@ export async function isAnythingAtWork(now = Date.now()): Promise<boolean> {
   if (isAnyTeamAtWork() || isAnyLastingJobAtWork() || helpsAnotherMachine(now)) return true;
   const isSoon = (at: number): boolean => at - now < A_DAY_MS;
   const runs = runsGoingOn().map(({ workspace, conversationId }) => runWithWorkspace(workspace, () => runGoesOnAt(conversationId, now)));
-  return [...runs, ...workflowsGoOnAt(now)].some(isSoon) || (await chatGoalsGoOnAt()).some(isSoon);
+  return [...runs, ...pausedChatsGoOnAt(), ...workflowsGoOnAt(now)].some(isSoon) || (await chatGoalsGoOnAt()).some(isSoon);
 }

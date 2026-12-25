@@ -126,6 +126,7 @@ export interface ModelCallInput {
   /** The caller prepares the step again for the stand-in instead of waiting for this AI. */
   leaveToStandIn?: boolean;
   beforeToolDispatch?: () => Promise<void>;
+  record?: import('../types').RunRecord;
 }
 
 // Result of model call
@@ -237,6 +238,8 @@ export interface ToolCallProcessingInput {
     executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
   personaAttribution?: PersonaAttribution;
   beforeToolDispatch?: () => Promise<void>;
+  /** A call has ended: with its result while others of the round still run, or without one when it had answered "still running". */
+  onToolEnd?: (toolCallId: string, result?: FlujoChatMessage) => Promise<void>;
   /** #1448: the step's deferred-tool and code-mode catalog (rebuilt when missing). */
   toolCatalog?: import('../toolLoading/toolLoadingExecutors').StepToolCatalog;
   /** #1448: records deferred tools the model loaded, for the next turn. */
@@ -257,6 +260,8 @@ export interface ToolCallProcessingInput {
 export interface ToolCallProcessingResult {
   toolCallMessages: FlujoChatMessage[]; // Use FlujoChatMessage
   processedToolCalls: ToolCallInfo[];
+  /** The calls that answered "still running" and go on beside the talk. */
+  stillRunning?: string[];
 }
 
 // Ensure the file is treated as a module

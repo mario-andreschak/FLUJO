@@ -328,6 +328,8 @@ export interface ChatRun {
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
+  /** What came back instead of the answer, word for word. */
+  aiSaid?: string;
 }
 
 /**
@@ -435,8 +437,8 @@ export interface MatterOptions {
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   task: HumanTaskView & { digest: string };
-  /** Work that stopped: an error, or a step of which nobody knows whether it happened. */
-  decision: { error?: NormalizedChatError; ai?: { id: string; name: string } } & Partial<MatterOptions['approval']>;
+  /** Work that stopped: an error, or a call that began at `startedAt` and of which nobody knows whether it happened. */
+  decision: { error?: NormalizedChatError; ai?: { id: string; name: string }; startedAt?: number } & Partial<MatterOptions['approval']>;
 }
 
 export interface MatterAnswer {

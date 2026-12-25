@@ -100,13 +100,13 @@ export function waitingText(waits: SubflowHumanWait[]): string {
 }
 
 /**
- * A new message replaces a wait, also one for sub-flow children: the Subflow step's
- * visit is let go (its waiting lanes count as cancelled), so the next visit starts
+ * A new message or another AI replaces a wait, also one for sub-flow children: the Subflow
+ * step's visit is let go (its waiting lanes count as cancelled), so the next visit starts
  * fresh. Returns the children that wait and that the caller must end.
  */
-export function releaseWaitingSubflows(state: SharedState): Array<Pick<DelegatedHumanTask, 'conversationId'>> {
+export function releaseWaitingSubflows(state: SharedState, reply = NEW_MESSAGE_REPLY, reason = 'Replaced by a new message.'): Array<Pick<DelegatedHumanTask, 'conversationId'>> {
   const asked = isWaitingForPerson(state);
-  const waits = [...delegatedHumanTasks(state), ...dropPendingInputs(state, NEW_MESSAGE_REPLY)];
+  const waits = [...delegatedHumanTasks(state), ...dropPendingInputs(state, reply)];
   if (waits.length === 0 && !asked) return waits;
   for (const invocation of Object.values(state.subflowInvocations ?? {})) {
     if (!invocation.lanes.some((lane) => lane.status === 'waiting')) continue;
@@ -114,7 +114,7 @@ export function releaseWaitingSubflows(state: SharedState): Array<Pick<Delegated
       if (lane.status !== 'waiting') continue;
       lane.status = 'cancelled';
       lane.humanTasks = undefined;
-      lane.error = 'Replaced by a new message.';
+      lane.error = reason;
       lane.updatedAt = Date.now();
     }
     invocation.status = 'blocked';

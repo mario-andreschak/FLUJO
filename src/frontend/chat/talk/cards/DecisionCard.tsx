@@ -1,11 +1,11 @@
 'use client';
 
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
-import { AskCard, LineCard, Mark } from './Card';
+import { AskCard } from './Card';
+import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
 import { useOtherAi } from './OtherAi';
 import { toolRequestOf, toolWithApp } from './request';
@@ -21,12 +21,12 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
-  const { error, ai, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
+  const { error, ai, startedAt, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const kind = error?.errorClass;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
@@ -39,8 +39,9 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     <AskCard
       from={from}
       tone={error ? 'failed' : 'needs-you'}
-      title={kind ? t(`chat.card.error.${kind}`) : matter.text}
-      why={kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
+      title={kind ? t(`chat.card.error.${kind}`) : startedAt ? t('chat.card.cutOff') : matter.text}
+      why={kind ? t(`chat.card.errorHelp.${kind}`)
+        : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why}
       problem={problem}
       buttons={!choice && (
         <>
@@ -59,13 +60,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     >
       {call && <p className={styles.small}>{toolWithApp(call)}</p>}
       {request?.whole && <RequestView id={matter.id} request={request} />}
-      {details && (
-        <div>
-          <LineCard id={`details:${matter.id}`} mark={<Mark icon={InfoOutlined} />} words={t('chat.page.errorDetails')}>
-            <pre className={styles.code}>{details}</pre>
-          </LineCard>
-        </div>
-      )}
+      {details && <ErrorDetails id={matter.id} text={details} />}
       {choice}
     </AskCard>
   );

@@ -459,6 +459,27 @@ describe('what is finished', () => {
   });
 });
 
+describe('an AI that does not answer', () => {
+  it('can be left for another one, and the choice stays open while FLUJO asks the first one again', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+    server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Unknown test: sequence' } });
+    await wait();
+    expect(screen.getByText(/The AI does not answer\. FLUJO tries again at/)).toBeTruthy();
+    await click('Details');
+    expect(screen.getByText('Unknown test: sequence')).toBeTruthy();
+    await click('Use another AI');
+    server.event('chat', { type: 'model:start' });
+    await wait();
+    expect(screen.queryByText('Unknown test: sequence')).toBeNull();
+    choose(/Who answers from here on/, 'Gemini');
+    await click('Go on');
+    expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+  });
+});
+
 describe('a plan that is used up', () => {
   it('says when the chat goes on by itself', async () => {
     const { server } = await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() + 3 * 24 * 3600_000 }));

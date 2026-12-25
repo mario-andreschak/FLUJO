@@ -4,11 +4,11 @@ import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { decodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import { decodeToolName, toolsAfterAWait } from '@/backend/execution/flow/handlers/toolNamespace';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
-import { applyToolRepeatGuard, TOOL_REPEAT_TEMPERATURE } from './toolRepeatGuard';
-import { countStepNotice, pushStepNotice } from './flujoControlMessage';
+import { addToolResult } from './conversationMessages';
+import { noteRepeats } from './runToolRound';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { approvalActionFor, decideHumanTask, type HumanTaskReceipt } from './humanTask';
 import type { HumanTaskDecision } from './types';
@@ -169,7 +169,8 @@ function approvedEffectIsUncertain(sharedState: SharedState, toolCallId: string)
 export async function applyApprovalDecision(
   sharedState: SharedState,
   toolCallId: string,
-  action: 'approve' | 'reject',
+  /** `happened`: a Static step was cut off while its call ran, and the person saw that it was done. */
+  action: 'approve' | 'reject' | 'happened',
   human?: HumanDecisionContext,
   onToolStart?: () => void,
   said?: string,
@@ -187,7 +188,7 @@ export async function applyApprovalDecision(
     ? `conversations/${sharedState.conversationId}` as StorageKey
     : undefined;
 
-  if (sharedState.humanTask?.toolCallId === toolCallId) {
+  if (action !== 'happened' && sharedState.humanTask?.toolCallId === toolCallId) {
     // A Human step applies the answer itself when it resumes, like a Static wait.
     const { refused } = recordHumanStepAnswer(sharedState, toolCallId, action, human);
     if (refused) return refused;
@@ -197,13 +198,13 @@ export async function applyApprovalDecision(
     // A Static node acts on this itself when it resumes: it holds the capture, error
     // and routing rules for the entry, and it answers the waiting call.
     log.info(`Recording a decision for a Static node's wait: ${action} ${toolCallId}`);
-    sharedState.staticHold.decision = action === 'approve' ? 'approved' : 'rejected';
+    sharedState.staticHold.decision = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : action;
     sharedState.pendingToolCalls = pending.filter(tc => tc.id !== toolCallId);
   } else if (action === 'approve' && approvedEffectIsUncertain(sharedState, toolCallId)) {
     log.warn(`Approved tool call ${toolCallId} was interrupted earlier; settling it without running it again`);
     if (storageKey) await commitToolCheckpoint(storageKey, sharedState, [toolCallToProcess], 'unknown');
     const interrupted = interruptedApprovedResult(toolCallId);
-    sharedState.messages.push(interrupted);
+    addToolResult(sharedState.messages, interrupted);
     appendedMessages.push(interrupted);
     sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
   } else if (action === 'approve') {
@@ -219,7 +220,7 @@ export async function applyApprovalDecision(
     try {
       toolProcessingResult = await ModelHandler.processToolCalls({
         toolCalls: [toolCallToProcess],
-        toolNameMap: sharedState.toolNameMap,
+        toolNameMap: toolsAfterAWait(sharedState.toolNameMap),
         offeredToolNames: sharedState.offeredToolNames,
         mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
         executionAuthority: sharedState.executionAuthority,
@@ -244,7 +245,7 @@ export async function applyApprovalDecision(
       // is settled as interrupted and never offered again; with nothing else
       // waiting, the run ends with that message on the usual error line.
       const interrupted = interruptedApprovedResult(toolCallId);
-      sharedState.messages.push(interrupted);
+      addToolResult(sharedState.messages, interrupted);
       sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
       if (sharedState.pendingToolCalls.length === 0 && !isWaitingForPerson(sharedState)) {
         sharedState.pendingToolCalls = undefined;
@@ -271,7 +272,7 @@ export async function applyApprovalDecision(
         id: uuidv4(),
         timestamp: Date.now(),
       };
-      sharedState.messages.push(errorMessage);
+      addToolResult(sharedState.messages, errorMessage);
       appendedMessages.push(errorMessage);
       sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
       if (storageKey) await commitToolCheckpoint(storageKey, sharedState, [toolCallToProcess], 'unknown');
@@ -287,24 +288,9 @@ export async function applyApprovalDecision(
           processNodeId: (msg as Partial<FlujoChatMessage>).processNodeId || sharedState.currentNodeId,
         })
       );
-      sharedState.messages.push(...toolResultMessages);
+      for (const message of toolResultMessages) addToolResult(sharedState.messages, message);
       appendedMessages.push(...toolResultMessages);
-      const logicalRunId = sharedState.logicalRunId ?? 'approval-resume';
-      const guardState = sharedState.toolRepeatGuard?.logicalRunId === logicalRunId
-        ? sharedState.toolRepeatGuard
-        : { logicalRunId, entries: [] };
-      sharedState.toolRepeatGuard = guardState;
-      const repeatDecision = applyToolRepeatGuard(
-        guardState,
-        toolProcessingResult.value.processedToolCalls,
-      );
-      if (repeatDecision.raiseTemperature) {
-        sharedState.temperatureOverrideOnce = TOOL_REPEAT_TEMPERATURE;
-        countStepNotice(sharedState, 'repeat_temperature');
-      }
-      for (const content of repeatDecision.hints) {
-        appendedMessages.push(pushStepNotice(sharedState, 'repeat_hint', content));
-      }
+      appendedMessages.push(...noteRepeats(sharedState, sharedState.logicalRunId ?? 'approval-resume', toolProcessingResult.value.processedToolCalls));
       sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
       if (storageKey) await commitToolCheckpoint(storageKey, sharedState, [toolCallToProcess], 'completed');
     }
@@ -326,7 +312,7 @@ export async function applyApprovalDecision(
       timestamp: Date.now(),
       ...(ui ? { ui } : {}),
     };
-    sharedState.messages.push(rejectionMessage);
+    addToolResult(sharedState.messages, rejectionMessage);
     appendedMessages.push(rejectionMessage);
     sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
   }

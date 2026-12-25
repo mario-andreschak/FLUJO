@@ -47,6 +47,11 @@ export const PASSING_PROBLEMS: ReadonlySet<string> = new Set<FleetErrorCode>([
   'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
 ]);
 
+/** Undefined when nobody can tell from the code. */
+export function endsByItself(code: string): boolean | undefined {
+  return code in STATUS && code !== 'INTERNAL' ? PASSING_PROBLEMS.has(code) : undefined;
+}
+
 export function fleetProblem(
   code: FleetErrorCode,
   message: string,

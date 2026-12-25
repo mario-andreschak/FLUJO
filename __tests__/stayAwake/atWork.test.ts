@@ -1,6 +1,7 @@
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { noteChatWork } from '@/backend/execution/flow/chatWork';
 import type { FollowedEvent } from '@/backend/execution/flow/chatNews';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -8,6 +9,7 @@ import { asTaskOfMachine } from '@/backend/services/fleet/activity';
 import { LastingJobs } from '@/backend/services/lastingJobs';
 import { isAnythingAtWork } from '@/backend/services/stayAwake/atWork';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
+import { newChat, saveChat } from '../helpers/chatOnDisk';
 
 const mockIsTeamAtWork = jest.fn(() => false);
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({ isAnyTeamAtWork: () => mockIsTeamAtWork() }));
@@ -80,11 +82,22 @@ it('waits awake for an AI that takes work again tonight, and lets the computer s
   await begin('chat', working([], []));
   const event = (type: string, more: object = {}) => ({ type, conversationId: 'chat', seq: 1, timestamp: 1, ...more }) as FollowedEvent;
   noteChatWork(event('run:start'));
-  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 5 * HOUR }));
+  const failure = { message: 'Too many requests' };
+  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 5 * HOUR, failure }));
   expect(await isAnythingAtWork()).toBe(true);
-  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 100 * HOUR }));
+  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 100 * HOUR, failure }));
   expect(await isAnythingAtWork()).toBe(false);
   noteChatWork(event('run:done'));
+});
+
+it('waits awake for a chat that stands still until its AI takes work again tonight, and sleeps when that takes days', async () => {
+  const pause = (hours: number) => ({ kind: 'pause', id: 'pause', resumesAt: Date.now() + hours * HOUR, askedAt: 1, askedBy: { kind: 'model' }, text: '' }) as PendingInput;
+  const paused = { ...newChat('paused'), status: 'awaiting_tool_approval' as const };
+  await openConversationIndex();
+  await saveChat({ ...paused, pendingInputs: [pause(5)] });
+  expect(await isAnythingAtWork()).toBe(true);
+  await saveChat({ ...paused, pendingInputs: [pause(100)] });
+  expect(await isAnythingAtWork()).toBe(false);
 });
 
 it('is at work while a team is', async () => {

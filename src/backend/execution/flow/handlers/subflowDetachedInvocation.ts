@@ -30,6 +30,8 @@ import { runBackgroundChildJob, WAITING_FOR_A_PLACE } from '../backgroundChildJo
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { backgroundPlaceDiagnostics } from '../backgroundPlaces';
 import { agentCapacityNow } from '../agentCapacityNow';
+import { loadConversationState } from '../loadConversationState';
+import { stopChat } from '../stopChat';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
@@ -313,7 +315,14 @@ export async function executeTaskGet(taskId: string, ctx: { conversationId?: str
 /** Trusted local-user API; model callers must use the relationship-checked wrapper. */
 export async function cancelDetachedTask(taskId: string): Promise<SubflowTaskRecord | null> {
   const task = await requestCancel(taskId);
-  if (task?.status === 'cancelled') detachedJobRegistry.get(detachedJobKey(taskId))?.controller.abort();
+  if (task?.status !== 'cancelled') return task;
+  const job = detachedJobRegistry.get(detachedJobKey(taskId));
+  if (job) {
+    job.controller.abort();
+    return task;
+  }
+  const child = await loadConversationState(task.childConversationId);
+  if (child?.status === 'running' || child?.status === 'awaiting_tool_approval') await stopChat(task.childConversationId, `task-cancel-${taskId}`);
   return task;
 }
 

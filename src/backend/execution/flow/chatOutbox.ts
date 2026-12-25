@@ -3,11 +3,12 @@ import type { OutboxEntry } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { readChatNews, type FollowedEvent } from './chatNews';
+import { ChatWorksElsewhereError } from './chatRequestError';
 import { inOutboxLane, readOutbox, saveOutbox, type SavedOutbox, type WaitingMessage } from './chatOutboxStore';
 import { flushConversationLog, warmConversationSequence } from './conversationLog';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { loadConversationState } from './loadConversationState';
-import { shownMessage } from './shownMessages';
+import { chatHistory, shownMessage } from './shownMessages';
 import { markSteeringDelivered } from './steeringInbox';
 
 const log = createLogger('backend/execution/flow/chatOutbox');
@@ -18,6 +19,10 @@ export interface Outbox extends SavedOutbox {
    * stand in the talk, so none is lost when the run ends before it took them.
    */
   given: Map<string, 'inbox' | 'run'>;
+  /** Another FLUJO that still runs delivers what waits in this chat. */
+  isElsewhere?: true;
+  /** It stands in the talk, and the run it started is not saved yet. After a crash it starts one again. */
+  starting?: WaitingMessage;
 }
 
 declare global {
@@ -32,13 +37,15 @@ export function outboxOf(chat: string): Outbox | undefined {
   return outboxes.get(keyOf(chat));
 }
 
-/** Call it in the lane of the outbox. A message that reached the talk before a crash does not wait any more. */
+/** Call it in the lane of the outbox. A message that reached the talk before a crash does not wait any more, unless its run never began. */
 export async function openOutbox(chat: string): Promise<Outbox> {
   const known = outboxOf(chat);
   if (known) return known;
   const saved = await readOutbox(chat);
+  if (!saved) return { messages: [], takenBack: [], given: new Map(), isElsewhere: true };
   const state = saved.messages.length ? await loadConversationState(chat, { throwOnReadError: true }) : undefined;
-  const messages = saved.messages.filter(({ clientId }) => !state || !shownMessage(state, clientId));
+  const messages = saved.messages.filter(({ clientId }) =>
+    !state || !shownMessage(state, clientId) || chatHistory(state).notStarted?.has(clientId));
   await warmConversationSequence(chat);
   const outbox: Outbox = { ...saved, messages, given: new Map() };
   outboxes.set(keyOf(chat), outbox);
@@ -62,6 +69,9 @@ function tell(chat: string): void {
   executionEventBus.change(chat, { type: 'outbox', entries: outboxEntries(chat) });
 }
 
+const save = (chat: string, outbox: Outbox): Promise<void> =>
+  saveOutbox(chat, outbox.starting ? { ...outbox, messages: [outbox.starting, ...outbox.messages] } : outbox);
+
 export interface OutboxChange {
   messages?: (now: WaitingMessage[]) => WaitingMessage[];
   takenBack?: readonly string[];
@@ -69,8 +79,9 @@ export interface OutboxChange {
 
 /** Saves the change and tells it. When it cannot be saved, everything stays as it was. Call it in the lane. */
 export async function changeOutbox(chat: string, outbox: Outbox, { messages = now => now, takenBack = [] }: OutboxChange): Promise<void> {
+  if (outbox.isElsewhere) throw new ChatWorksElsewhereError();
   const taken = [...outbox.takenBack, ...takenBack];
-  await saveOutbox(chat, { ...outbox, messages: messages(outbox.messages), takenBack: taken });
+  await save(chat, { ...outbox, messages: messages(outbox.messages), takenBack: taken });
   outbox.messages = messages(outbox.messages);
   outbox.takenBack = taken;
   if (!outbox.messages.length) outbox.held = undefined;
@@ -92,14 +103,14 @@ export async function holdMessages(chat: string): Promise<void> {
   if (known?.messages.length) known.held = true;
   try {
     await inOutboxLane(chat, async () => {
-      if (!known && !(await readOutbox(chat)).messages.length) return;
+      if (!known && !(await readOutbox(chat))?.messages.length) return;
       const outbox = await openOutbox(chat);
       if (!outbox.messages.length) return;
       outbox.given.clear();
       outbox.held = true;
       outbox.messages = outbox.messages.map(message => ({ ...message, when: 'after' }));
       tell(chat);
-      await saveOutbox(chat, outbox);
+      await save(chat, outbox);
     });
   } catch (error) {
     log.warn(`Could not save that the messages of chat ${chat} wait.`, error);
@@ -114,7 +125,7 @@ export function failMessage(chat: string, message: WaitingMessage): Promise<void
     outbox.given.delete(message.clientId);
     outbox.messages = outbox.messages.map(other => other === message ? { ...message, state: 'failed' } : other);
     tell(chat);
-    await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that a message of chat ${chat} failed.`, error));
+    await save(chat, outbox).catch(error => log.warn(`Could not save that a message of chat ${chat} failed.`, error));
   });
 }
 
@@ -122,7 +133,7 @@ async function saveDelivery(chat: string, outbox: Outbox): Promise<void> {
   if (outboxOf(chat) !== outbox) return;
   try {
     await flushConversationLog(chat);
-    await saveOutbox(chat, outbox);
+    await save(chat, outbox);
   } catch (error) {
     log.warn(`Could not save that a message of chat ${chat} was delivered. What its file holds counts again.`, error);
     forgetOutbox(chat);
@@ -131,20 +142,36 @@ async function saveDelivery(chat: string, outbox: Outbox): Promise<void> {
   }
 }
 
-/** The message stands in the talk now. It leaves the file only when its line in the log is safe. */
+const leaveFile = (chat: string, outbox: Outbox): void => {
+  void inOutboxLane(chat, () => saveDelivery(chat, outbox))
+    .catch(error => log.warn(`The waiting messages of chat ${chat} are read again when it is opened.`, error));
+};
+
+/** The message stands in the talk now. It leaves the file only when that is safe: its line in the log, and the run it started. */
 function leaveWhenInTalk(chat: string, { id, role }: FlujoChatMessage): void {
   const outbox = outboxOf(chat);
-  if (role !== 'user' || !outbox?.messages.some(message => message.clientId === id)) return;
-  outbox.messages = outbox.messages.filter(message => message.clientId !== id);
+  const waiting = outbox?.messages.find(message => message.clientId === id);
+  if (role !== 'user' || !outbox || !waiting) return;
+  outbox.messages = outbox.messages.filter(message => message !== waiting);
+  if (outbox.given.get(id) === 'run') outbox.starting = waiting;
   outbox.given.delete(id);
   markSteeringDelivered(chat, [id]);
   queueMicrotask(bindToCurrentWorkspace(() => {
     tell(chat);
-    void inOutboxLane(chat, () => saveDelivery(chat, outbox))
-      .catch(error => log.warn(`The waiting messages of chat ${chat} are read again when it is opened.`, error));
+    if (outbox.starting !== waiting) leaveFile(chat, outbox);
   }));
 }
 
+/** A run saves itself before its first step, and when it ends. */
+function leaveWhenRunIsSaved(chat: string): void {
+  const outbox = outboxOf(chat);
+  if (!outbox?.starting) return;
+  outbox.starting = undefined;
+  queueMicrotask(bindToCurrentWorkspace(() => leaveFile(chat, outbox)));
+}
+
 readChatNews('outbox', (event: FollowedEvent) => {
-  if (event.type === 'message' && !event.depth) leaveWhenInTalk(event.conversationId, event.message);
+  if ('depth' in event && event.depth) return;
+  if (event.type === 'message') leaveWhenInTalk(event.conversationId, event.message);
+  if (event.type === 'recovery:checkpoint' || event.type === 'run:done') leaveWhenRunIsSaved(event.conversationId);
 });
