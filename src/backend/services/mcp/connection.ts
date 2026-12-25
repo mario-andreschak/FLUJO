@@ -1117,7 +1117,8 @@ async function resolveProgramLaunch(
     }
   }
 
-  return { command, args, env: transformedEnv, cwd };
+  const filledArgs = args.map(arg => arg.replace(/\$\{env:([^}]+)\}/g, (given, name: string) => transformedEnv[name] ?? given));
+  return { command, args: filledArgs, env: transformedEnv, cwd };
 }
 
 /** Prepare only workspace-owned shipped code immediately before either SDK spawns it. */
