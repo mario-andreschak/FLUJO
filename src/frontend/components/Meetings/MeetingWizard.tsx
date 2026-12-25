@@ -699,7 +699,7 @@ export default function MeetingWizard({
               ) : personasLoadError ? (
                 <Alert severity="error">{personasLoadError}</Alert>
               ) : personas.length === 0 ? (
-                <Alert severity="info" action={<Button href="/personas">{t('meetings.participants.createPersona')}</Button>}>
+                <Alert severity="info" action={<Button href="/flows?new=memory">{t('meetings.participants.createPersona')}</Button>}>
                   {t('meetings.participants.personasEmpty')}
                 </Alert>
               ) : (
@@ -764,7 +764,7 @@ export default function MeetingWizard({
             ) : flowLoadError ? (
               <Alert severity="error">{flowLoadError}</Alert>
             ) : flows.length === 0 ? (
-              <Alert severity="info" action={<Button href="/flows">{t('meetings.participants.createFlow')}</Button>}>
+              <Alert severity="info" action={<Button href="/flows?new=agent">{t('meetings.participants.createFlow')}</Button>}>
                 {t('meetings.participants.flowsEmpty')}
               </Alert>
             ) : (
@@ -784,15 +784,7 @@ export default function MeetingWizard({
                       selected,
                       searchText: `${flow.name} ${flow.description ?? ''}`,
                       onSelect: () => toggleFlow(flow),
-                      content: (
-                        <FlowCard
-                          flow={flow}
-                          selected={selected}
-                          pickerMode
-                          selectionManaged
-                          onSelect={() => {}}
-                        />
-                      ),
+                      content: <FlowCard flow={flow} selected={selected} />,
                     };
                   })}
                 />

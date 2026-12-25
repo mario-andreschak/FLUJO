@@ -24,7 +24,17 @@ interface ReconcileHandoffPromptInput {
   next: HandoffGraph;
 }
 
-const HANDOFF_SECTION = /(?:\r?\n){2,}(?:#{1,6}\s*)?handoff conditions\s*:/i;
+const HANDOFF_SECTION = /(?:^|(?:\r?\n){2})(?:#{1,6}\s*)?handoff conditions\s*:[^\S\n]*(?:\n|$)/gi;
+const CONDITION = /^\s*-\s*(\S.*?),\s*hand off to\s*$/i;
+const STEP_IS_COMPLETE = 'When this step is complete';
+const GOES_ON = 'When the workflow should continue to ';
+
+/** What a person wrote for an AI, and when the AI takes each way. Both stand in one prompt. */
+export interface WrittenPrompt {
+  text: string;
+  /** By the name of the handoff tool. */
+  conditions: ReadonlyMap<string, string>;
+}
 
 function isAttachmentEdge(edge: Edge): boolean {
   const edgeType = (edge.data as { edgeType?: string } | undefined)?.edgeType;
@@ -76,12 +86,12 @@ export function promptHandoffsForNode(graph: HandoffGraph, nodeId: string): Prom
   });
 }
 
-export function fallbackPromptHandoffCondition(handoff: PromptHandoff): string {
+function fallbackPromptHandoffCondition(handoff: PromptHandoff): string {
   const condition = handoff.edgeCondition;
   if (!condition || condition.kind === 'always') {
     return handoff.targetType === 'finish'
-      ? 'When this step is complete'
-      : `When the workflow should continue to ${handoff.targetLabel}`;
+      ? STEP_IS_COMPLETE
+      : `${GOES_ON}${handoff.targetLabel}`;
   }
   const value = typeof condition.value === 'string' ? condition.value : '';
   const target = condition.target === 'last-message' ? 'latest message' : 'result';
@@ -100,36 +110,39 @@ export function fallbackPromptHandoffCondition(handoff: PromptHandoff): string {
     : `If the ${target} matches /${value}/`;
 }
 
-function splitHandoffSection(prompt: string): { base: string; section: string; found: boolean } {
-  const match = HANDOFF_SECTION.exec(prompt);
-  if (!match) return { base: prompt.trim(), section: '', found: false };
-  return {
-    base: prompt.slice(0, match.index).trim(),
-    section: prompt.slice(match.index + match[0].length).trim(),
-    found: true,
-  };
+const isHandoffBinding = ({ kind, server }: { kind: string; server: string }) => kind === 'tool' && server === 'handoff';
+
+/** Lines of the section that say something else, or name a way that is not there, belong to the text, so nothing a person wrote gets lost. */
+export function readPrompt(prompt: unknown, ways?: readonly PromptHandoff[]): WrittenPrompt {
+  const conditions = new Map<string, string>();
+  if (typeof prompt !== 'string') return { text: '', conditions };
+  const header = [...prompt.matchAll(HANDOFF_SECTION)].at(-1);
+  if (!header) return { text: prompt, conditions };
+  const others = prompt.slice(header.index + header[0].length).split(/\r?\n/).filter((line) => {
+    const binding = findBindings(line).find(isHandoffBinding);
+    const condition = binding && CONDITION.exec(line.slice(0, binding.index))?.[1];
+    if (!binding || !condition || ways?.every(({ toolName }) => toolName !== binding.name)) return true;
+    conditions.set(binding.name, condition);
+    return false;
+  });
+  if (conditions.size === 0) return { text: prompt, conditions };
+  return { text: [prompt.slice(0, header.index), others.join('\n').trim()].filter(Boolean).join('\n\n'), conditions };
 }
 
-function conditionsByTarget(section: string, previous: PromptHandoff[]): Map<string, string> {
-  const targetByTool = new Map(previous.map((handoff) => [handoff.toolName, handoff.targetId]));
-  const result = new Map<string, string>();
-  for (const line of section.split(/\r?\n/)) {
-    const binding = findBindings(line).find((candidate) =>
-      candidate.kind === 'tool' && candidate.server === 'handoff'
-    );
-    if (!binding) continue;
-    const targetId = targetByTool.get(binding.name);
-    if (!targetId) continue;
-    const prefix = line.slice(0, binding.index);
-    const match = /^\s*-\s*(.*?),\s*hand off to\s*$/i.exec(prefix);
-    if (match?.[1]?.trim()) result.set(targetId, match[1].trim());
-  }
-  return result;
+export function writePrompt({ text, conditions }: WrittenPrompt): string {
+  if (conditions.size === 0) return text;
+  const lines = [...conditions].map(([toolName, condition]) => `- ${condition}, hand off to ${encodeBindingPill('tool', 'handoff', toolName)}.`);
+  return `${text}${text ? '\n\n' : ''}Handoff conditions:\n${lines.join('\n')}`;
+}
+
+/** Whether somebody said when the AI takes this way. What FLUJO puts there by itself says no more than the way does. */
+export function isOwnCondition(condition: string | undefined, handoff: PromptHandoff): condition is string {
+  return condition !== undefined && condition !== STEP_IS_COMPLETE && !condition.startsWith(GOES_ON) && condition !== fallbackPromptHandoffCondition(handoff);
 }
 
 function rewriteHandoffBindings(text: string, renameMap: Map<string, string>): string {
   const bindings = findBindings(text)
-    .filter((binding) => binding.kind === 'tool' && binding.server === 'handoff')
+    .filter(isHandoffBinding)
     .sort((a, b) => b.index - a.index);
   let result = text;
   for (const binding of bindings) {
@@ -141,50 +154,36 @@ function rewriteHandoffBindings(text: string, renameMap: Map<string, string>): s
 }
 
 /**
- * Keep the generated handoff section synchronized after a Guided topology edit.
+ * Keep the generated handoff section synchronized after the ways of a step changed.
  * Existing conditions for unchanged targets survive; a one-for-one successor
- * replacement (the Guided next-step insertion) also carries its condition over.
+ * replacement (a step put in between) also carries its condition over.
  */
 export function reconcileHandoffPromptForTopologyChange(
   input: ReconcileHandoffPromptInput,
 ): string {
   const previous = promptHandoffsForNode(input.previous, input.nodeId);
   const next = promptHandoffsForNode(input.next, input.nodeId);
-  const split = splitHandoffSection(input.prompt);
-  const preservedConditions = conditionsByTarget(split.section, previous);
+  const { text, conditions } = readPrompt(input.prompt);
   const previousById = new Map(previous.map((handoff) => [handoff.targetId, handoff]));
-  const nextById = new Map(next.map((handoff) => [handoff.targetId, handoff]));
-  const removed = previous.filter((handoff) => !nextById.has(handoff.targetId));
-  const added = next.filter((handoff) => !previousById.has(handoff.targetId));
-  const replacementTarget = removed.length === 1 && added.length === 1
-    ? new Map([[added[0].targetId, removed[0].targetId]])
-    : new Map<string, string>();
+  const removed = previous.filter(({ targetId }) => next.every((handoff) => handoff.targetId !== targetId));
+  const added = next.filter(({ targetId }) => !previousById.has(targetId));
+  const [replaced] = removed.length === 1 && added.length === 1 ? removed : [];
+  const formerOf = ({ targetId }: PromptHandoff) => previousById.get(targetId) ?? replaced;
 
-  const renameMap = new Map<string, string>();
-  for (const handoff of next) {
-    const old = previousById.get(handoff.targetId);
-    if (old) renameMap.set(old.toolName, handoff.toolName);
-  }
-  if (removed.length === 1 && added.length === 1) {
-    renameMap.set(removed[0].toolName, added[0].toolName);
-  }
-  const base = rewriteHandoffBindings(split.base, renameMap).trim();
-  if (next.length === 0) return base;
-
-  const referencedInBase = new Set(
-    findBindings(base)
-      .filter((binding) => binding.kind === 'tool' && binding.server === 'handoff')
-      .map((binding) => binding.name),
-  );
-  const lines = next
-    .filter((handoff) => split.found || !referencedInBase.has(handoff.toolName))
-    .map((handoff) => {
-      const previousTargetId = replacementTarget.get(handoff.targetId);
-      const condition = preservedConditions.get(handoff.targetId)
-        ?? (previousTargetId ? preservedConditions.get(previousTargetId) : undefined)
-        ?? fallbackPromptHandoffCondition(handoff);
-      return `- ${condition}, hand off to ${encodeBindingPill('tool', 'handoff', handoff.toolName)}.`;
-    });
-  if (lines.length === 0) return base;
-  return `${base}${base ? '\n\n' : ''}Handoff conditions:\n${lines.join('\n')}`;
+  const base = rewriteHandoffBindings(text, new Map(next.flatMap((handoff) => {
+    const former = formerOf(handoff);
+    return former ? [[former.toolName, handoff.toolName] as const] : [];
+  })));
+  const namedInText = new Set(findBindings(base).filter(isHandoffBinding).map(({ name }) => name));
+  const hasOtherWays = added.length > 0 || removed.length > 0;
+  return writePrompt({
+    text: base,
+    conditions: new Map(next.flatMap((handoff) => {
+      if (conditions.size === 0 && (!hasOtherWays || namedInText.has(handoff.toolName))) return [];
+      const former = formerOf(handoff);
+      const condition = former && conditions.get(former.toolName);
+      const isUpToDate = condition !== undefined && (former === replaced || condition !== fallbackPromptHandoffCondition(former));
+      return [[handoff.toolName, isUpToDate ? condition : fallbackPromptHandoffCondition(handoff)] as const];
+    })),
+  });
 }

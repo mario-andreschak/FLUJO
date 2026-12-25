@@ -27,6 +27,9 @@ export async function harnessRequest<T>(workspace: string, path: string, options
   return data as T;
 }
 
+/** An app and its tool, as people read them. */
+export const toolName = (tool: string) => tool.replace('::', ' · ');
+
 export const errorKey = (code: string | undefined): TranslationKey =>
   HARNESS_ERROR_CODES.includes(code as HarnessErrorCode) ? `harness.error.${code as HarnessErrorCode}` : 'harness.error.other';
 

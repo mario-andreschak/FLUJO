@@ -28,6 +28,7 @@ import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { MCPResource, MCPResourceTemplate, MCPReadResourceResult } from '@/shared/types/mcp';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { fileURLToPath } from 'node:url';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -439,7 +440,7 @@ export async function executeNativeReadResource(
       ? undefined
       : ctx.mcpNodes.find((mcpNode) =>
           mcpNode.properties.boundServer === 'filesystem'
-          && (mcpNode.properties.enabledTools ?? []).includes('read_file'));
+          && mayUseTool(mcpNode.properties.enabledTools, 'read_file'));
     if (filesystemNode && filePath !== null) {
       owningServer = 'filesystem';
       owningNodeId = filesystemNode.id;

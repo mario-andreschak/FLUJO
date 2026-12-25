@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Controls, getViewportForBounds, ReactFlow, ReactFlowProvider, type Rect, type ReactFlowInstance } from '@xyflow/react';
 import { Box, MenuItem, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
+import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

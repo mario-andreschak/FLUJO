@@ -6,7 +6,6 @@ import type {
   PlausibilityIssue,
   StepAgentSuggestion,
   StepAgentSuggestionResult,
-  StepPromptImprovementResult,
   StepToolSuggestion,
   StepToolSuggestionResult,
 } from '@/shared/types/flow/assistance';
@@ -17,11 +16,8 @@ import { modelService } from '@/backend/services/model';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { resolveWaves } from '@/backend/services/waves/waveResolver';
 import { validateFlow } from '@/utils/shared/flowValidation';
-import { encodeBindingPill, findBindings } from '@/utils/shared/mcpBinding';
-import { promptHandoffsForNode } from '@/utils/shared/handoffPrompt';
 import {
   analyzeFlowPlausibility,
-  applyStepAgentSelections,
   applyStepToolSelections,
   collectReferencedFlows,
 } from '@/utils/shared/flowAssistance';
@@ -53,28 +49,6 @@ function extractJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-function normalizeGeneratedFlowName(
-  candidate: string,
-  goal: string,
-  existingNames: string[],
-): string {
-  const clean = (value: string) => value
-    .replace(/[^\p{L}\p{N}_ -]+/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 64)
-    .trim();
-  const fallback = clean(goal.split(/\s+/).slice(0, 5).join(' ')) || 'New agent';
-  const base = clean(candidate) || fallback;
-  const taken = new Set(existingNames.map((name) => name.trim().toLocaleLowerCase()));
-  if (!taken.has(base.toLocaleLowerCase())) return base;
-  for (let suffix = 2; ; suffix += 1) {
-    const suffixText = ` ${suffix}`;
-    const uniqueName = `${base.slice(0, 64 - suffixText.length).trim()}${suffixText}`;
-    if (!taken.has(uniqueName.toLocaleLowerCase())) return uniqueName;
-  }
-}
-
 async function authoringCompletion(
   modelId: string,
   messages: OpenAI.ChatCompletionMessageParam[],
@@ -98,44 +72,6 @@ async function authoringCompletion(
   });
   const content = completion.choices?.[0]?.message?.content;
   return typeof content === 'string' ? content : '';
-}
-
-export async function generateFlowName(input: {
-  flow: Flow;
-  modelId: string;
-  existingNames?: string[];
-}): Promise<{ name: string }> {
-  const goal = input.flow.description?.trim()
-    || input.flow.nodes
-      .map((node) => String(node.data.properties?.promptTemplate ?? '').trim())
-      .find(Boolean)
-    || '';
-  let rawName = '';
-  try {
-    const response = await authoringCompletion(input.modelId, [
-      {
-        role: 'system',
-        content:
-          'Create a short, memorable name for this AI agent from its workflow goal. ' +
-          'Use 2 to 5 words, no quotation marks, no sentence-ending punctuation, and no explanation. ' +
-          'Return JSON only: {"name":"..."}.',
-      },
-      {
-        role: 'user',
-        content: JSON.stringify({ goal }),
-      },
-    ]);
-    const parsed = extractJsonObject(response);
-    rawName = typeof parsed?.name === 'string' ? parsed.name : response;
-  } catch (error) {
-    log.warn('AI flow-name generation failed; using a goal-derived fallback', {
-      modelId: input.modelId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-  return {
-    name: normalizeGeneratedFlowName(rawName, goal, input.existingNames ?? []),
-  };
 }
 
 function compactFlowForModel(flow: Flow): unknown {
@@ -385,220 +321,6 @@ export async function suggestAgentsForFlowStep(input: {
   return {
     nodeId: input.nodeId,
     suggestions: rawSuggestions ? suggestions : lexicalAgentFallback(originalPrompt, availableAgents),
-  };
-}
-
-export async function applyAgentsToFlowStep(input: {
-  flow: Flow;
-  nodeId: string;
-  selections: StepAgentSuggestion[];
-}): Promise<Flow> {
-  const availableAgents = await flowService.loadFlows();
-  if (!input.flow.nodes.some((node) => node.id === input.nodeId && node.data.type === 'process')) {
-    throw new FlowAuthoringValidationError(`Process node not found: ${input.nodeId}`);
-  }
-  return applyStepAgentSelections(input.flow, {
-    nodeId: input.nodeId,
-    selections: input.selections,
-    availableAgents,
-  });
-}
-
-interface StepHandoff {
-  toolName: string;
-  targetLabel: string;
-  targetType: string;
-  targetDescription?: string;
-  targetPrompt?: string;
-  edgeCondition?: ReturnType<typeof promptHandoffsForNode>[number]['edgeCondition'];
-}
-
-function stepHandoffs(flow: Flow, nodeId: string): StepHandoff[] {
-  const nodesById = new Map(flow.nodes.map((node) => [node.id, node]));
-  return promptHandoffsForNode({ nodes: flow.nodes, edges: flow.edges }, nodeId).map((handoff) => {
-    const target = nodesById.get(handoff.targetId)!;
-    const targetPrompt = typeof target.data.properties?.promptTemplate === 'string'
-      ? target.data.properties.promptTemplate.trim().slice(0, 1_000)
-      : undefined;
-    return {
-      toolName: handoff.toolName,
-      targetLabel: handoff.targetLabel,
-      targetType: handoff.targetType,
-      ...(target.data.description?.trim()
-        ? { targetDescription: target.data.description.trim().slice(0, 1_000) }
-        : {}),
-      ...(targetPrompt ? { targetPrompt } : {}),
-      ...(handoff.edgeCondition ? { edgeCondition: handoff.edgeCondition } : {}),
-    };
-  });
-}
-
-function fallbackHandoffCondition(handoff: StepHandoff): string {
-  const condition = handoff.edgeCondition;
-  if (!condition || condition.kind === 'always') {
-    return handoff.targetType === 'finish'
-      ? 'When this step is complete'
-      : `When the workflow should continue to ${handoff.targetLabel}`;
-  }
-  const value = typeof condition.value === 'string' ? condition.value : '';
-  const target = condition.target === 'last-message' ? 'latest message' : 'result';
-  if (condition.kind === 'contains') {
-    return condition.negate
-      ? `If the ${target} does not contain "${value}"`
-      : `If the ${target} contains "${value}"`;
-  }
-  if (condition.kind === 'equals') {
-    return condition.negate
-      ? `If the ${target} does not equal "${value}"`
-      : `If the ${target} equals "${value}"`;
-  }
-  return condition.negate
-    ? `If the ${target} does not match /${value}/`
-    : `If the ${target} matches /${value}/`;
-}
-
-function cleanHandoffCondition(value: unknown, fallback: string): string {
-  if (typeof value !== 'string') return fallback;
-  const clean = value
-    .replace(/\s+/g, ' ')
-    .replace(/[,.;:\s]+$/, '')
-    .trim()
-    .slice(0, 500)
-    .trim();
-  return clean || fallback;
-}
-
-function removeHandoffReferences(prompt: string): string {
-  const matches = findBindings(prompt)
-    .filter((binding) => binding.kind === 'tool' && binding.server === 'handoff')
-    .sort((a, b) => b.index - a.index);
-  let clean = prompt;
-  for (const match of matches) {
-    clean = `${clean.slice(0, match.index)}${clean.slice(match.index + match.fullMatch.length)}`;
-  }
-  return clean
-    .replace(/\$\{handoff:[^}\r\n]+\}/g, '')
-    .replace(/[ \t]+(?=\r?\n|$)/g, '')
-    .trim();
-}
-
-function removeTrailingHandoffSection(prompt: string): string {
-  const match = /(?:\r?\n){2,}(?:#{1,6}\s*)?handoff conditions\s*:/i.exec(prompt);
-  return match ? prompt.slice(0, match.index).trim() : prompt.trim();
-}
-
-function preservePromptReferences(originalPrompt: string, improvedPrompt: string): string {
-  const originalHandoffReferences = new Set(
-    findBindings(originalPrompt)
-      .filter((binding) => binding.kind === 'tool' && binding.server === 'handoff')
-      .map((binding) => binding.fullMatch),
-  );
-  const references = [...new Set(originalPrompt.match(/\$\{[^}\r\n]+\}/g) ?? [])]
-    .filter((reference) => !originalHandoffReferences.has(reference) && !reference.startsWith('${handoff:'));
-  const missing = references.filter((reference) => !improvedPrompt.includes(reference));
-  if (missing.length === 0) return improvedPrompt.trim();
-  return `${improvedPrompt.trim()}\n\nRequired connected references:\n${missing.map((reference) => `- ${reference}`).join('\n')}`.trim();
-}
-
-function appendHandoffConditions(
-  prompt: string,
-  handoffs: StepHandoff[],
-  proposedConditions: unknown,
-): string {
-  if (handoffs.length === 0) return prompt.trim();
-  const proposedByTool = new Map<string, string>();
-  if (Array.isArray(proposedConditions)) {
-    for (const candidate of proposedConditions) {
-      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue;
-      const entry = candidate as Record<string, unknown>;
-      if (typeof entry.toolName !== 'string' || typeof entry.condition !== 'string') continue;
-      if (!handoffs.some((handoff) => handoff.toolName === entry.toolName)) continue;
-      proposedByTool.set(entry.toolName, entry.condition);
-    }
-  }
-  const lines = handoffs.map((handoff) => {
-    const condition = cleanHandoffCondition(
-      proposedByTool.get(handoff.toolName),
-      fallbackHandoffCondition(handoff),
-    );
-    const pill = encodeBindingPill('tool', 'handoff', handoff.toolName);
-    return `- ${condition}, hand off to ${pill}.`;
-  });
-  return `${prompt.trim()}\n\nHandoff conditions:\n${lines.join('\n')}`.trim();
-}
-
-export async function improvePromptForFlowStep(input: {
-  flow: Flow;
-  relatedFlows?: Flow[];
-  nodeId: string;
-  modelId: string;
-  draftPrompt?: string;
-}): Promise<StepPromptImprovementResult> {
-  const node = input.flow.nodes.find((candidate) => candidate.id === input.nodeId && candidate.data.type === 'process');
-  if (!node) throw new FlowAuthoringValidationError(`Process node not found: ${input.nodeId}`);
-  const originalPrompt = String(node.data.properties?.promptTemplate ?? '').trim();
-  const handoffs = stepHandoffs(input.flow, input.nodeId);
-  const workflowTree = await referencedAgentTree(input.flow, input.relatedFlows);
-  const attachedEdges = input.flow.edges
-    .filter((edge) => edge.source === input.nodeId || edge.target === input.nodeId);
-  const attachedNodeIds = new Set(
-    attachedEdges.map((edge) => edge.source === input.nodeId ? edge.target : edge.source),
-  );
-  const agentNodeIds = new Set(
-    attachedEdges
-      .filter((edge) => (edge.data as { bidirectional?: boolean } | undefined)?.bidirectional === true)
-      .map((edge) => edge.source === input.nodeId ? edge.target : edge.source),
-  );
-  const attachedNodes = input.flow.nodes.filter((candidate) => attachedNodeIds.has(candidate.id));
-  const apps = attachedNodes
-    .filter((candidate) => candidate.data.type === 'mcp')
-    .map((candidate) => ({
-      server: candidate.data.properties?.boundServer,
-      tools: candidate.data.properties?.enabledTools,
-    }));
-  const agents = attachedNodes
-    .filter((candidate) => candidate.data.type === 'subflow' && agentNodeIds.has(candidate.id))
-    .map((candidate) => ({
-      flowId: candidate.data.properties?.subflowId,
-      name: candidate.data.label,
-      description: candidate.data.description,
-    }));
-  const parsed = extractJsonObject(await authoringCompletion(input.modelId, [
-    {
-      role: 'system',
-      content:
-        'Rewrite one workflow-step prompt so it is clear, complete, and directly executable. Return JSON only: ' +
-        '{"prompt":"main prompt without a handoff section","handoffConditions":[{"toolName":"exact supplied name","condition":"If/when condition only"}]}. ' +
-        'Preserve every non-handoff ${...} reference exactly, including connected app tools, variables, and resources. ' +
-        'Explain when to use relevant connected capabilities, but do not invent capabilities, identifiers, facts, or user requirements. ' +
-        'Use workflowTree to understand the entire current agent/subflow hierarchy, including recursive descendants, while changing only this step prompt. ' +
-        'For every supplied handoff, return exactly one concise, mutually understandable routing condition using its exact toolName. ' +
-        'Infer conditions from the step goal, target purpose, and any configured edge condition. Return only the condition in each condition field; ' +
-        'do not include a handoff pill or "hand off to" there. Do not put handoff conditions in prompt; FLUJO appends the validated section itself. ' +
-        'Keep the user intent and output expectations intact.',
-    },
-    {
-      role: 'user',
-      content: JSON.stringify({
-        workflowGoal: input.flow.description ?? '',
-        workflowTree: workflowTree.map(compactFlowForModel),
-        stepName: node.data.label,
-        currentPrompt: originalPrompt,
-        draftPrompt: input.draftPrompt?.trim() || undefined,
-        connectedApps: apps,
-        connectedAgents: agents,
-        handoffs,
-      }),
-    },
-  ]));
-  const candidate = typeof parsed?.prompt === 'string' && parsed.prompt.trim()
-    ? parsed.prompt.trim()
-    : originalPrompt;
-  const withoutHandoffs = removeTrailingHandoffSection(removeHandoffReferences(candidate));
-  const withPreservedReferences = preservePromptReferences(originalPrompt, withoutHandoffs);
-  return {
-    nodeId: input.nodeId,
-    prompt: appendHandoffConditions(withPreservedReferences, handoffs, parsed?.handoffConditions),
   };
 }
 

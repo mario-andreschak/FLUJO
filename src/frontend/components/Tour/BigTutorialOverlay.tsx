@@ -25,6 +25,7 @@ import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
   resolveBigTutorialTarget,
+  resolveBigTutorialWait,
   resolveBigTutorialText,
   type BigTutorialStep,
 } from './bigTutorialSteps';
@@ -52,7 +53,6 @@ export default function BigTutorialOverlay() {
     bigTutorialBusy,
     bigTutorialError,
     bigTutorialRunStatus,
-    bigTutorialConnectedServer,
     nextBigTutorial,
     backBigTutorial,
     runBigTutorialAction,
@@ -67,13 +67,14 @@ export default function BigTutorialOverlay() {
   const [failedRunStep, setFailedRunStep] = useState<string | null>(null);
   const step = isBigTutorialActive ? BIG_TUTORIAL_STEP_BY_ID.get(bigTutorialProgress.stepId) : undefined;
   const target = step ? resolveBigTutorialTarget(step, bigTutorialProgress) : undefined;
+  const waitFor = step ? resolveBigTutorialWait(step, bigTutorialProgress) : undefined;
 
   const mainSteps = useMemo(() => BIG_TUTORIAL_STEPS.filter(candidate => !candidate.nested), []);
   const mainIndex = step ? Math.max(0, mainSteps.findIndex(candidate => candidate.id === step.id)) : 0;
 
   useResetOnChange(step?.id, () => setFailedRunStep(null));
   // A failed answer run stays failed for its step, even if the live status moves on.
-  const waitingForAnswer = Boolean(step?.waitFor) && pathname === step?.path
+  const waitingForAnswer = Boolean(waitFor) && pathname === step?.path
     && (step.id === 'wait-for-first-answer' || step.id === 'wait-for-second-answer');
   if (waitingForAnswer && step && bigTutorialRunStatus === 'error' && failedRunStep !== step.id) setFailedRunStep(step.id);
 
@@ -88,22 +89,8 @@ export default function BigTutorialOverlay() {
   // A step's page action runs shortly after the page opened, once it settled.
   useTimeout(() => {
     if (!step?.onEnter) return;
-      if (step.onEnter === 'filter-chat-agent') {
-        emitBigTutorialEvent({ type: 'filter-agent-search', query: 'Chat' });
-      } else if (step.onEnter === 'open-chat-flow-picker') {
-        emitBigTutorialEvent({ type: 'open-chat-flow-picker', query: 'Chat' });
-      } else if (
-        step.onEnter === 'prepare-app-picker'
-        && bigTutorialProgress.processNodeId
-        && bigTutorialProgress.recommendedServerName
-      ) {
-        emitBigTutorialEvent({
-          type: 'prepare-app-picker',
-          processNodeId: bigTutorialProgress.processNodeId,
-          query: bigTutorialProgress.recommendedServerName,
-        });
-      }
-  }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}:${bigTutorialProgress.recommendedServerName}`);
+    emitBigTutorialEvent({ type: step.onEnter, query: 'Chat' });
+  }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}`);
 
   // The spotlight follows its target: measured at once, on every scroll and resize, and every 200 ms.
   const remeasure = useRef<(() => void) | undefined>(undefined);
@@ -152,29 +139,21 @@ export default function BigTutorialOverlay() {
   }, [advanceLater, nextBigTutorial, pathname, step, target]);
 
   // Waiting steps look again every 200 ms until what they wait for shows up.
-  // Live events own app connections and in-flight or finished answer runs.
+  // Live events own in-flight or finished answer runs.
   const recheckWait = useRef<(() => void) | undefined>(undefined);
   const answerStep = step?.id === 'wait-for-first-answer' || step?.id === 'wait-for-second-answer';
-  const waitPolling = Boolean(step?.waitFor) && pathname === step?.path && step?.id !== 'wait-for-app-connection'
+  const waitPolling = Boolean(waitFor) && pathname === step?.path
     && !(answerStep && bigTutorialRunStatus !== null);
   useInterval(() => recheckWait.current?.(), waitPolling ? 200 : null);
 
   useEffect(() => {
-    if (!step?.waitFor || pathname !== step.path) return;
+    if (!step || !waitFor || pathname !== step.path) return;
     const stopWaiting = () => { recheckWait.current = undefined; };
-    const waitFor = (check: () => void) => {
+    const keepLooking = (check: () => void) => {
       recheckWait.current = check;
       check();
       return stopWaiting;
     };
-    if (
-      step.id === 'wait-for-app-connection'
-      && bigTutorialConnectedServer === bigTutorialProgress.recommendedServerName
-    ) {
-      void nextBigTutorial();
-      return;
-    }
-    if (step.id === 'wait-for-app-connection') return;
     if (
       (step.id === 'wait-for-first-answer' || step.id === 'wait-for-second-answer')
       && bigTutorialRunStatus === 'completed'
@@ -201,22 +180,21 @@ export default function BigTutorialOverlay() {
         if (status === 'completed') void nextBigTutorial();
         else setFailedRunStep(step.id);
       };
-      return waitFor(checkChat);
+      return keepLooking(checkChat);
     }
     const check = () => {
-      if (!document.querySelector(step.waitFor!)) return;
+      if (!document.querySelector(waitFor)) return;
       stopWaiting();
       void nextBigTutorial();
     };
-    return waitFor(check);
+    return keepLooking(check);
   }, [
-    bigTutorialConnectedServer,
-    bigTutorialProgress.recommendedServerName,
     bigTutorialProgress.conversationId,
     bigTutorialRunStatus,
     nextBigTutorial,
     pathname,
     step,
+    waitFor,
   ]);
 
   // The measured spotlight only belongs to a step whose target is on this page.
@@ -226,7 +204,7 @@ export default function BigTutorialOverlay() {
   if (!isBigTutorialActive || !step) return null;
 
   const hasBack = !!step.back;
-  const waiting = !!step.waitFor;
+  const waiting = waitFor !== undefined;
   const runFailed = waiting && (failedRunStep === step.id || bigTutorialRunStatus === 'error');
   const titleText = resolveBigTutorialText(step.title, bigTutorialProgress);
   const bodyText = resolveBigTutorialText(step.body, bigTutorialProgress);
@@ -257,9 +235,6 @@ export default function BigTutorialOverlay() {
         ref={cardRef}
         elevation={10}
         style={cardStyle}
-        data-tutorial-app-connected={
-          bigTutorialConnectedServer === bigTutorialProgress.recommendedServerName ? 'true' : undefined
-        }
         sx={{
         position: 'absolute', width: CARD_WIDTH, maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', p: 2.5,
         pointerEvents: 'auto',

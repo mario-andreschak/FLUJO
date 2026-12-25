@@ -60,17 +60,3 @@ export function resolveAutoNodeLabel({
 
   return isAuto ? nextAutoLabel : currentLabel;
 }
-
-/**
- * What a person reads as the name of a step. An app step that still has the
- * automatic name shows the app's current name: a linked machine's app is saved
- * under a key made of the machine's name of that day.
- */
-export function shownNodeLabel(
-  label: string,
-  properties: { boundServer?: unknown; nameIsCustom?: unknown } | undefined,
-  shownServerNames: ReadonlyMap<string, string> | undefined,
-): string {
-  if (properties?.nameIsCustom === true || properties?.boundServer !== label) return label;
-  return shownServerNames?.get(label) || label;
-}

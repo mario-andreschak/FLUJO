@@ -32,6 +32,7 @@ import {
   PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL,
 } from '@/shared/types/enduringAgent/personaMemoryGateway';
 import { isRecord } from '@/shared/utils/records';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 
 export type FlowIssueSeverity = 'error' | 'warning';
 
@@ -381,17 +382,11 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
   for (const node of processNodes) {
     const props = node.data?.properties ?? {};
     if (Array.isArray(props.requireApprovalFor)) {
-      const enabled = new Set(
-        edges
-          .filter((edge) => isMcpEdge(edge) && (edge.source === node.id || edge.target === node.id))
-          .flatMap((edge) => {
-            const other = nodes.find((candidate) => candidate.id === (edge.source === node.id ? edge.target : edge.source));
-            const tools = other?.data?.properties?.enabledTools;
-            return Array.isArray(tools) ? tools : [];
-          }),
-      );
+      const enabledTools = edges
+        .filter((edge) => isMcpEdge(edge) && (edge.source === node.id || edge.target === node.id))
+        .map((edge) => nodes.find((candidate) => candidate.id === (edge.source === node.id ? edge.target : edge.source))?.data?.properties?.enabledTools);
       for (const name of props.requireApprovalFor) {
-        if (!enabled.has(name)) {
+        if (!enabledTools.some((tools) => mayUseTool(tools, name))) {
           add('warning', 'require-approval-unknown-tool', `Process node "${getNodeLabel(node)}" requires approval for "${String(name)}", but this step does not offer a tool with that name.`, node);
         }
       }
@@ -729,10 +724,7 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
             const candidate = nodes.find((flowNode) => flowNode.id === otherId && getNodeType(flowNode) === 'mcp');
             return candidate ? [candidate] : [];
           }).find((candidate) => candidate.data?.properties?.boundServer === serverName);
-          const enabledTools = Array.isArray(matchingMcp?.data?.properties?.enabledTools)
-            ? matchingMcp.data.properties.enabledTools
-            : [];
-          if (!matchingMcp || (toolName && !enabledTools.includes(toolName))) {
+          if (!matchingMcp || (toolName && !mayUseTool(matchingMcp.data?.properties?.enabledTools, toolName))) {
             add(
               'error',
               'static-real-toolcall-not-wired',

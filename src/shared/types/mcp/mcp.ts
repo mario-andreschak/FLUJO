@@ -12,8 +12,6 @@ export const SERVER_DIR_PREFIX = 'mcp-servers';
 /** No time limit is the default for an MCP tool call. */
 export const TOOL_CALL_TIMEOUT_INFINITE = -1;
 export const DEFAULT_TOOL_CALL_TIMEOUT_SECONDS = TOOL_CALL_TIMEOUT_INFINITE;
-/** Initial value when a person chooses to add a finite timeout. */
-export const SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS = 300;
 
 // Types
 export type EnvVarValue = string | { 

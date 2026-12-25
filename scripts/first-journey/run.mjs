@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The first-use journey as one repeatable check: connect and test an AI, inspect and test an
-// app's tool, build an agent in the simple builder, run it with a tool approval, look at the
+// app's tool, build an agent on its page, run it with a tool approval, look at the
 // executed steps, then reuse the agent over the OpenAI-compatible API and the app over the MCP proxy.
 // It drives a throwaway FLUJO like a user and answers with a free local stub model, so it needs no
 // account or key. How to run it: docs/feature-map/README.md.
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, isAlive, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import { buildAgentAndChat } from './build-agent.mjs';
 import { startProductionFlujo } from './production.mjs';
 import { STUB_FINAL_PREFIX, STUB_MODEL_ID, startStubModel } from './stub-model.mjs';
 
@@ -121,23 +122,15 @@ export const STAGES = [
   },
   {
     id: 'build-agent',
-    title: 'Build an agent in the simple builder and try it',
+    title: 'Build an agent on its page and chat with it',
     async run({ page, baseUrl, log, notes }) {
       await openNavigationTo(page, baseUrl, log);
-      // With the bundled FLUJO agent, Home may offer "Create another" instead of "Open simple builder".
-      const create = link(page, /^(Open simple builder|Create another)$/);
+      // With the bundled FLUJO agent, Home may offer "Create another" instead of "New agent".
+      const create = link(page, /^(New agent|Create another)$/);
       notes.createAgentLabel = (await create.innerText()).trim();
       await create.click();
-      await seeText(page, 'Build it like a simple recipe.');
-      await button(page, 'No, I’ll build it myself').click();
-      await visible(page.getByLabel('Workflow goal')).fill(NAMES.goal);
-      await button(page, 'Create goal step').click();
-      await button(page, 'Add an app').click();
-      // Each choice reads as the app's name followed by what it brings ("All tools included").
-      await visible(page.getByRole('dialog', { name: 'Choose an app' }).getByRole('button', { name: new RegExp(`^${NAMES.app}\\b`) })).click();
-      await visible(page.getByLabel('Agent name')).fill(NAMES.agent);
-      await button(page, 'Try my agent').click();
-      await page.waitForURL(/\/chat/, { timeout: WAIT });
+      const agent = { name: NAMES.agent, instructions: NAMES.goal, app: NAMES.app };
+      await buildAgentAndChat({ page, baseUrl, log, agent, isSheetOpen: true });
       await settle(page, log);
     },
   },

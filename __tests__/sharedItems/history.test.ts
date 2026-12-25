@@ -96,6 +96,22 @@ describe('history files', () => {
     expect(await inWorkspace(() => getHistoryEntry('flow', 'busy', older.entries[0].entryId))).toEqual(older.entries[0]);
   });
 
+  it('keeps one entry for a change a person goes on with, with the version before all of it', async () => {
+    const save = (index: number, padding: number, goesOn = true, actor = anna) => recordHistory({
+      kind: 'flow', itemId: 'typing', action: 'saved', actor, revision: `f${index + 1}`, previousRevision: `f${index}`, snapshot: 'ü'.repeat(padding), goesOn,
+    });
+    await inWorkspace(async () => {
+      await save(0, 5, false);
+      await save(1, 5, false);
+      await save(2, 900);
+      await save(3, 3);
+      await save(4, 3, true, ben);
+    });
+    const entries = await inWorkspace(() => listHistory('flow', 'typing'));
+    expect(entries.map(({ revision, previousRevision, snapshot }) => [revision, previousRevision, snapshot])).toEqual([['f1', 'f0', 'üüüüü'], ['f4', 'f1', 'üüü'], ['f5', 'f4', 'üüü']]);
+    expect((await fs.readFile(historyFilePath('flow', 'typing', 'sales-ws'), 'utf8')).split('\n')).toHaveLength(4);
+  });
+
   it('packs large versions earlier', () => {
     const big = Array.from({ length: 5 }, (_, index) => ({ ...entry(`f${index}`, null), snapshot: 'y'.repeat(1000) }));
     expect(recentCount(big, 200, 2500)).toBe(2);

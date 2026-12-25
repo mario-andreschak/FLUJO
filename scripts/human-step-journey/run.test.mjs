@@ -19,7 +19,7 @@ test('the checked flow is Draft, Human step, Send, wired on the builder\'s own h
 });
 
 test('covers the four checks that used to be done by hand, after setting up the stand-in model', () => {
-  assert.deepEqual(STAGES.map((stage) => stage.id), ['home', 'connect-ai', 'easy-view', 'expert-canvas', 'chat-review', 'phone']);
+  assert.deepEqual(STAGES.map((stage) => stage.id), ['home', 'connect-ai', 'ask-in-the-list', 'map', 'chat-review', 'phone']);
   assert.deepEqual(STAGES.find((stage) => stage.id === 'phone').viewport, { width: 360, height: 800 });
 });
 

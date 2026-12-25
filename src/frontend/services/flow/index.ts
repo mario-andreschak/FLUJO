@@ -3,20 +3,18 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import type { MachineChangeView } from '@/shared/types/fleet';
+import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
 import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
 import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict } from '@/frontend/services/sharedItems';
-import type {
-  FlowPlausibilityResult,
-  StepAgentSuggestion,
-  StepAgentSuggestionResult,
-  StepPromptImprovementResult,
-  StepToolSuggestion,
-  StepToolSuggestionResult,
-} from '@/shared/types/flow/assistance';
+import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
+import type { AgentRow, AgentUse } from '@/shared/types/agents';
+import type { FlowDifference } from '@/shared/utils/flowDifference';
+import { withoutSameSteps } from '@/shared/utils/mergeFlows';
+import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 
 // Create a logger instance for this file
@@ -26,6 +24,11 @@ const log = createLogger('frontend/services/flow/index');
 export interface FlowVersionSummary {
   versionId: string;
   savedAt: number;
+  /** When this state came about, and who made it. */
+  madeAt?: number;
+  person?: string;
+  /** What was different from the version before it. */
+  difference?: FlowDifference;
   name: string;
   nodeCount: number;
   edgeCount: number;
@@ -39,11 +42,9 @@ export interface FlowVersionRecord {
   flowId: string;
   savedAt: number;
   flow: Flow;
+  /** In what the agent as it is now differs from it. */
+  values: MachineChangeValue[];
 }
-
-export type ConvertProcessToSubflowResult =
-  | { success: true; parentFlow: Flow; childFlow: Flow }
-  | { success: false; error: string };
 
 export interface CreateModelAgentSelection {
   creationId: string;
@@ -63,6 +64,16 @@ export interface FlowDeleteResult {
   success: boolean;
   error?: string;
   deleted?: DeletedSummary;
+}
+
+export class AnswerError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function readAnswer<T>(response: Response): Promise<T> {
+  const data = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (!response.ok || data === null) throw new AnswerError(data?.error ?? response.statusText, response.status);
+  return data;
 }
 
 function withFlow(flows: Flow[], saved: Flow): Flow[] {
@@ -139,103 +150,6 @@ class FlowService {
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(data?.error || 'Could not suggest connected tools.');
     return data as StepToolSuggestionResult;
-  }
-
-  async generateNameForFlow(payload: {
-    flow: Flow;
-    modelId: string;
-    existingNames?: string[];
-  }): Promise<{ name: string }> {
-    const response = await fetch('/api/flow/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'generate-name', ...payload }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || typeof data?.name !== 'string') {
-      throw new Error(data?.error || 'Could not generate a workflow name.');
-    }
-    return { name: data.name };
-  }
-
-  async applyToolsToStep(payload: {
-    flow: Flow;
-    nodeId: string;
-    selections: StepToolSuggestion[];
-    proposedPrompt?: string;
-  }): Promise<Flow> {
-    const response = await fetch('/api/flow/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'apply-tools', ...payload }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || 'Could not connect the approved tools.');
-    return data.flow as Flow;
-  }
-
-  async suggestAgentsForStep(payload: {
-    flow: Flow;
-    nodeId: string;
-    modelId: string;
-    goal?: string;
-  }): Promise<StepAgentSuggestionResult> {
-    const response = await fetch('/api/flow/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'suggest-agents', ...payload }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || 'Could not suggest connected agents.');
-    return data as StepAgentSuggestionResult;
-  }
-
-  async applyAgentsToStep(payload: {
-    flow: Flow;
-    nodeId: string;
-    selections: StepAgentSuggestion[];
-  }): Promise<Flow> {
-    const response = await fetch('/api/flow/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'apply-agents', ...payload }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || 'Could not connect the approved agents.');
-    return data.flow as Flow;
-  }
-
-  async improvePromptForStep(payload: {
-    flow: Flow;
-    relatedFlows?: Flow[];
-    nodeId: string;
-    modelId: string;
-    draftPrompt?: string;
-  }): Promise<StepPromptImprovementResult> {
-    const response = await fetch('/api/flow/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'improve-prompt', ...payload }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || 'Could not improve this prompt.');
-    return data as StepPromptImprovementResult;
-  }
-
-  async checkPlausibility(payload: {
-    flow: Flow;
-    relatedFlows?: Flow[];
-    modelId?: string;
-    intendedContext?: 'chat' | 'headless';
-  }): Promise<FlowPlausibilityResult> {
-    const response = await fetch('/api/flow/assist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'check-plausibility', ...payload }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || 'Could not check flow plausibility.');
-    return data as FlowPlausibilityResult;
   }
 
   /**
@@ -336,95 +250,12 @@ class FlowService {
   }
 
   /**
-   * Generate a draft flow from a natural-language description (POST /api/flow/generate).
-   *
-   * The returned flow is an UNSAVED draft — it is NOT added to the cache; the caller
-   * opens it in the FlowBuilder and persisting happens through addFlow when the user
-   * saves. `validation` carries the shared-validator issues (a draft may have errors —
-   * they block running, not reviewing).
-   */
-  async generateFlow(
-    description: string,
-    modelId: string,
-    options?: { allowInstall?: boolean; allowSubflows?: boolean; maxDepth?: number }
-  ): Promise<
-    | {
-        success: true;
-        flow: Flow;
-        validation: { issues: Array<{ severity: string; code: string; message: string }>; errorCount: number; warningCount: number; isRunnable: boolean };
-        /** The whole bundle (root + auto-generated subflow descendants), dependency order (descendants first). */
-        flows: Array<{ flow: Flow; validation: { issues: Array<{ severity: string; code: string; message: string }>; errorCount: number; warningCount: number; isRunnable: boolean } }>;
-        rootFlowId: string;
-        attempts: number;
-        installedServers: Array<{ name: string; tools: string[]; alreadyExisted?: boolean }>;
-      }
-    | { success: false; error: string }
-  > {
-    log.debug('generateFlow: Entering method', {
-      modelId,
-      allowInstall: options?.allowInstall,
-      allowSubflows: options?.allowSubflows,
-      maxDepth: options?.maxDepth,
-    });
-    try {
-      const response = await fetch('/api/flow/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          description,
-          modelId,
-          allowInstall: options?.allowInstall === true,
-          allowSubflows: options?.allowSubflows !== false,
-          ...(typeof options?.maxDepth === 'number' ? { maxDepth: options.maxDepth } : {}),
-        })
-      });
-
-      const data = await response.json().catch(() => null);
-      if (!response.ok) {
-        return {
-          success: false,
-          error: data?.error || 'Failed to generate flow'
-        };
-      }
-
-      // Back-compat: a server that predates the bundle response returns only `flow`.
-      const flows = Array.isArray(data.flows) && data.flows.length > 0
-        ? data.flows
-        : [{ flow: data.flow as Flow, validation: data.validation }];
-      log.debug('generateFlow: Draft generated', {
-        flowId: data.flow?.id,
-        flowCount: flows.length,
-        attempts: data.attempts,
-        errorCount: data.validation?.errorCount,
-        installedServers: data.installedServers?.length ?? 0
-      });
-      return {
-        success: true,
-        flow: data.flow as Flow,
-        validation: data.validation,
-        flows,
-        rootFlowId: data.rootFlowId ?? (data.flow as Flow)?.id,
-        attempts: data.attempts,
-        installedServers: data.installedServers ?? []
-      };
-    } catch (error) {
-      log.warn('generateFlow: Failed to generate flow:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to generate flow'
-      };
-    }
-  }
-
-  /**
    * Revise an existing flow from a natural-language change request (POST /api/flow/improve).
    *
    * Sends the CURRENT flow (nodes/edges/name/description — including unsaved canvas edits)
-   * plus the change description; the model returns a revised flow with the SAME id. Like
-   * generateFlow the result is an UNSAVED draft (NOT cached) — the builder applies it to the
-   * canvas as an undoable change and persisting still happens through updateFlow on Save.
+   * plus the change description; the model returns a revised flow with the SAME id. The
+   * result is an UNSAVED draft (NOT cached): the page of the agent takes it in as a change
+   * that saves itself and can be undone.
    */
   async improveFlow(
     flow: Flow,
@@ -495,41 +326,6 @@ class FlowService {
   }
 
   /**
-   * Atomically (with server-side compensation) persist a child flow and its
-   * rewritten parent after the user accepts a Process conversion preview.
-   */
-  async convertProcessToSubflow(
-    parentFlow: Flow,
-    childFlow: Flow,
-    processNodeId: string,
-    expectedUpdatedAt?: number,
-  ): Promise<ConvertProcessToSubflowResult> {
-    try {
-      const response = await fetch(
-        `/api/flow/${encodeURIComponent(parentFlow.id)}/convert-process-to-subflow`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ parentFlow, childFlow, processNodeId, expectedUpdatedAt }),
-        },
-      );
-      const data = await response.json().catch(() => null);
-      if (!response.ok) {
-        return { success: false, error: data?.error || 'Failed to convert Process to Subflow.' };
-      }
-      const savedParent = data.parentFlow as Flow;
-      const savedChild = data.childFlow as Flow;
-      this.recordSavedChange(flows => withFlow(withFlow(flows, savedParent), savedChild));
-      return { success: true, parentFlow: savedParent, childFlow: savedChild };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to convert Process to Subflow.',
-      };
-    }
-  }
-
-  /**
    * Update an existing flow (PUT /api/flow/{id}). Use addFlow to create a new flow.
    *
    * Multi-user mode (#575): the save names the version it started from (the
@@ -585,6 +381,43 @@ class FlowService {
         error: error instanceof Error ? error.message : 'Failed to update flow'
       };
     }
+  }
+
+  /** What a list shows of every agent. */
+  async listAgents(): Promise<AgentRow[]> {
+    return readAnswer(await fetch('/api/flow/list'));
+  }
+
+  /** Who uses an agent, and its last chats. */
+  async agentUse(flowId: string): Promise<AgentUse> {
+    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/use`));
+  }
+
+  /** The agent as it is saved now, or nothing when it was deleted. */
+  async readFlow(flowId: string, workspace?: string): Promise<Flow | null> {
+    const response = await fetch(withWorkspaceUrl(`/api/flow/${encodeURIComponent(flowId)}`, workspace), { cache: 'no-store' });
+    return response.status === 404 ? null : readAnswer(response);
+  }
+
+  /** Saves what a person changed. What others saved since `base` stays. Resolves to the agent as saved. */
+  async saveChanges(base: Flow, mine: Flow, { workspace, keepsVersion }: { workspace?: string; keepsVersion?: boolean } = {}): Promise<Flow> {
+    const saved = await readAnswer<Flow>(await fetchAndKeep(withWorkspaceUrl(`/api/flow/${encodeURIComponent(mine.id)}/changes`, workspace), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...withoutSameSteps(base, mine), keepsVersion }),
+    }));
+    this.recordSavedChange(flows => withFlow(flows, saved));
+    return saved;
+  }
+
+  /** The instructions an AI step gets, with everything FLUJO adds to them. Reads the saved agent. */
+  async previewInstructions(flowId: string, nodeId: string): Promise<string> {
+    const { prompt } = await readAnswer<{ prompt: string }>(await fetch('/api/flow/prompt-renderer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ flowId, nodeId, options: { renderMode: 'rendered', includeConversationHistory: false } }),
+    }));
+    return prompt;
   }
 
   /**
@@ -650,19 +483,8 @@ class FlowService {
    * automatically each time an existing flow is overwritten on save.
    */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
-    log.debug('listFlowVersions: Entering method', { flowId });
-    try {
-      const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}/versions`);
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        throw new Error(errorData?.error || 'Failed to list flow versions');
-      }
-      const data = (await response.json()) as { versions: FlowVersionSummary[] };
-      return Array.isArray(data.versions) ? data.versions : [];
-    } catch (error) {
-      log.warn(`listFlowVersions: Failed for flow ${flowId}:`, error);
-      return [];
-    }
+    const { versions } = await readAnswer<{ versions: FlowVersionSummary[] }>(await fetch(`/api/flow/${encodeURIComponent(flowId)}/versions`));
+    return versions;
   }
 
   /**

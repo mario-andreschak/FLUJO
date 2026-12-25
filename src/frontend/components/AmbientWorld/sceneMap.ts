@@ -9,7 +9,6 @@ export type RiverSceneId =
   | 'flows'
   | 'chat'
   | 'automations'
-  | 'packages'
   | 'statistics'
   | 'docs'
   | 'settings';
@@ -84,14 +83,6 @@ export const RIVER_SCENES = {
     accent: flowNodeColors.light.trigger,
     landmark: 'lockworks',
   },
-  packages: {
-    id: 'packages',
-    x: 88,
-    y: 21,
-    zoom: 1.11,
-    accent: flowNodeColors.light.subflow,
-    landmark: 'market',
-  },
   statistics: {
     id: 'statistics',
     x: 72,
@@ -130,8 +121,8 @@ const ROUTE_SCENES: readonly RouteSceneRule[] = [
   { prefix: '/models', scene: 'models' },
   { prefix: '/mcp', scene: 'mcp' },
   { prefix: '/flows', scene: 'flows' },
+  { prefix: '/personas', scene: 'flows' },
   { prefix: '/chat', scene: 'chat' },
-  { prefix: '/packages', scene: 'packages' },
   { prefix: '/statistics', scene: 'statistics' },
   { prefix: '/docs', scene: 'docs' },
   { prefix: '/settings', scene: 'settings' },
