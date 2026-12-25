@@ -152,6 +152,7 @@ import {
 import { canonicalJson } from './behaviorRevisions';
 import {
   admitBehaviorMaintenanceRun,
+  isEligibleBehaviorMaintenanceActivity,
   reconcileBehaviorMaintenanceRuns,
 } from './behaviorMaintenance';
 import { recordBehaviorOutcomeSampleSafely } from './behaviorOutcome';
@@ -3746,6 +3747,8 @@ export class PersonaFlowDispatcher {
   async reconcileAndDrain(options: { waitForIdle?: boolean } = {}): Promise<void> {
     const records = await this.list();
     const personas = new Set<string>();
+    // The admission looks at everything the Persona did lately, so one look per Persona and Behavior revision is enough.
+    const endedWork = new Map<string, PersonaActivity>();
     for (let record of records) {
       if (record.state === 'queued' && !record.mailboxItemId) {
         try {
@@ -3759,11 +3762,12 @@ export class PersonaFlowDispatcher {
       if (isTerminalDispatch(record.state) && record.activityId) {
         try {
           const sourceActivity = await this.inWorkspace(() => getPersonaActivity(record.personaId, record.activityId!));
-          if (sourceActivity) {
-            await this.inWorkspace(() => admitBehaviorMaintenanceRun(sourceActivity));
+          const revision = `${record.personaId}/${sourceActivity?.behaviorRevisionId}`;
+          if (sourceActivity && !endedWork.has(revision) && isEligibleBehaviorMaintenanceActivity(sourceActivity, runtimeClock.now())) {
+            endedWork.set(revision, sourceActivity);
           }
         } catch (error) {
-          log.warn(`Failed to reconcile Behavior maintenance admission for ${record.id}:`, error);
+          log.warn(`Failed to read the ended Activity of ${record.id}:`, error);
         }
       }
       if (record.state === 'completed' && record.terminalProjectionsSettledAt === undefined) {
@@ -3777,6 +3781,13 @@ export class PersonaFlowDispatcher {
         }
       }
       if (record.state === 'queued' || record.state === 'running') personas.add(record.personaId);
+    }
+    for (const activity of endedWork.values()) {
+      try {
+        await this.inWorkspace(() => admitBehaviorMaintenanceRun(activity));
+      } catch (error) {
+        log.warn(`Failed to reconcile Behavior maintenance admission for ${activity.id}:`, error);
+      }
     }
     // Reconcile queued or lease-expired Behavior diagnosis even when no source
     // dispatch remains. This is deliberately detached from source replay.

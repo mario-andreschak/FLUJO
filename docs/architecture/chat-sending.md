@@ -163,6 +163,8 @@ notes what it adds to its turn, so the page can say how that turn began and ends
   files, several people, and the old page's way beside this one.
 - `__tests__/chat/sendingToMemoryAgent.test.ts`: agents with memory, whether or
   not they may be interrupted, that work elsewhere or are switched off.
+- `__tests__/chat/memoryAgentAsksAndChanges.test.ts`: agents with memory that ask
+  something, get work back, are chosen, or are deleted.
 - `__tests__/chat/agentsWriteToEachOther.test.ts`: helpers and workflows.
 
 `__tests__/helpers/realChatServer.ts` runs the real routes behind a real

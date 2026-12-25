@@ -34,4 +34,5 @@ changed, and after a restart it was refused as unknown.
 Enforced by:
 - `__tests__/chat/sendingIsSafe.test.ts`
 - `__tests__/chat/sendingToMemoryAgent.test.ts`
+- `__tests__/chat/memoryAgentAsksAndChanges.test.ts`
 - `__tests__/chat/agentsWriteToEachOther.test.ts`
