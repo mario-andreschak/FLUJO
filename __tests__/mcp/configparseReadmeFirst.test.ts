@@ -15,6 +15,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseRepositoryConfig } from '@/utils/mcp/configparse';
+import { checkFileExists } from '@/utils/mcp/configparse/utils';
 import { parseServerConfig } from '@/utils/mcp/parseServerConfig';
 import { MCPStdioConfig } from '@/shared/types/mcp/mcp';
 
@@ -73,6 +74,18 @@ const repoFiles = (files: Record<string, string>) =>
   Promise.all(Object.entries(files).map(([name, content]) => fs.writeFile(path.join(repoPath, name), content)));
 
 describe('parseRepositoryConfig: README explicit config wins over language heuristics', () => {
+  it('takes only files for files, also when a folder has the name of one', async () => {
+    const repository = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-configparse-'));
+    try {
+      await fs.mkdir(path.join(repository, 'pom.xml'));
+      await fs.writeFile(path.join(repository, 'build.gradle'), 'plugins {}');
+      expect(await checkFileExists(repository, 'pom.xml', true)).toEqual({ exists: false });
+      expect(await checkFileExists(repository, 'gradlew')).toEqual({ exists: false });
+      expect(await checkFileExists(repository, 'build.gradle')).toEqual({ exists: true });
+      expect(await checkFileExists(repository, 'build.gradle', true)).toEqual({ exists: true, content: 'plugins {}' });
+    } finally { await fs.rm(repository, { recursive: true }); }
+  });
+
   it('preserves the uvx env object and ignores dashboard npm build tools', async () => {
     await repoFiles({
       'README.md': '```json\n' + JSON.stringify({ mcpServers: { 'virtual-computer': {
