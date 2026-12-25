@@ -7,7 +7,6 @@ import {
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
-import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import type { ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -143,7 +142,9 @@ export async function stillToAsk(
 
 async function helperMeant(state: SharedState, toolName: string): Promise<string | undefined> {
   const stepId = state.subflowToolNameMap?.[toolName] ?? state.subflowDetachedToolNameMap?.[toolName];
-  return stepId ? (await agentOfChat(state))?.nodes.find(({ id }) => id === stepId)?.data.label : undefined;
+  if (!stepId) return undefined;
+  const { agentOfChat } = await import('@/backend/execution/flow/chatSetup/agentOfChat');
+  return (await agentOfChat(state))?.nodes.find(({ id }) => id === stepId)?.data.label;
 }
 
 export interface LiveToolApprovalOptions extends LiveDecisionOptions {
