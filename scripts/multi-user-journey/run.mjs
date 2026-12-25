@@ -92,10 +92,14 @@ export function teamStages(people) {
   const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: ben.name } });
   const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
   const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.';
-  const askFlujo = [
-    goto(inTeam('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),
+  const askFlujo = (place) => [
+    goto(place('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),
     fill('Message', 'Please use list_flows'), click('button', 'Send', { exact: true }),
   ];
+  const makeAsker = (place) => async ({ page, stub }) => {
+    await saveAs(page, place('/api/model'), stubModelConfig(stub));
+    await saveAs(page, place('/api/flow'), appAgent('ask-flujo', people.asker, 'flujo', ['list_flows']));
+  };
   const isSaved = (text) => [SAVED, goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build'), see(text)];
   const buildAgent = (inPlace, name, text) => [goto(inPlace('/flows?new=agent')), ...newAgentSteps({ name, instructions: text })];
   return [
@@ -155,16 +159,14 @@ export function teamStages(people) {
       click('button', 'Done', { exact: true, within: { role: 'dialog', name: copyDialog } }),
       goto(inTeam('/flows')), waitFor('link', people.benFlow),
     ] },
-    { id: 'ben-reads-who-can-start-flujo', title: 'The app FLUJO does not run yet: Ben reads in the chat and on the page of the apps who can start it', turns: [
-      ['anna', async ({ page, stub }) => {
-        await saveAs(page, inTeam('/api/model'), stubModelConfig(stub));
-        await saveAs(page, inTeam('/api/flow'), appAgent('ask-flujo', people.asker, 'flujo', ['list_flows']));
-      }],
-      ['ben', [...askFlujo, see(WHO_CAN_START, { timeout: WAIT }), goto(inTeam('/mcp')), see(WHO_CAN_START)]],
+    // Nobody with host access was ever in Ben's own workspace, so none of its apps run. In the team's they do since Anna made it.
+    { id: 'ben-reads-who-can-start-flujo', title: 'In his own workspace Ben may not start the app FLUJO: the chat and the page of the apps say who can', turns: [
+      ['ben', makeAsker(inOwn)],
+      ['ben', [...askFlujo(inOwn), waitFor('region', WHO_CAN_START), goto(inOwn('/mcp')), see(WHO_CAN_START, { within: { role: 'region', name: 'Does not start' } })]],
     ] },
-    { id: 'ben-asks-flujo', title: 'Anna starts the app, Ben asks again and FLUJO tells him what is in the team workspace', turns: [
-      ['anna', [goto(inTeam('/mcp')), click('link', 'flujo'), click('button', 'Show what it can do'), waitFor('button', 'Try: ')]],
-      ['ben', [...askFlujo, see(STUB_FINAL_PREFIX, { timeout: WAIT }), see(people.flow)]],
+    { id: 'ben-asks-flujo', title: 'In the team workspace, where the app runs, FLUJO tells Ben what is in it', turns: [
+      ['anna', makeAsker(inTeam)],
+      ['ben', [...askFlujo(inTeam), see(STUB_FINAL_PREFIX, { timeout: WAIT }), see(people.benFlow)]],
     ] },
     { id: 'ben-presses-what-is-offered', title: 'Ben presses every button his pages offer: none ends in a refusal', turns: [
       ['ben', ({ page, baseUrl, log }) => pressWhatIsOffered({ page, baseUrl, inWorkspace: inTeam, log })],

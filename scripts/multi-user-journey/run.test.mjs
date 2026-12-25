@@ -26,7 +26,6 @@ const PUT_TOGETHER = {
   'Brought back an older version (newest)': ['Brought back an older version', '• (newest)'],
   'Copy to a team workspace: •': ['Copy to a team workspace'],
   'Who answers: •': ['Who answers'],
-  'Try: ': ['Try'],
   // The answer of the stand-in AI, not a text of the app.
   [STUB_FINAL_PREFIX]: [],
 };

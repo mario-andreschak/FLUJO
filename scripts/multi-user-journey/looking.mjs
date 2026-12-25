@@ -46,19 +46,20 @@ export async function openEveryPage({ page, baseUrl, inWorkspace, pages = PAGES,
   if (problems.length) throw new Error(problems.join(' · '));
 }
 
-const ENDS_THE_VISIT = /^(Sign out|Turn off sign-in)/;
+/** What ends the visit, and the big tutorial, which then stands in front of every page until it is done. */
+const STOPS_THE_WALK = /^(Sign out|Turn off sign-in|Start$)/;
 const SETTLES_MS = 700;
 
 async function namesOf(buttons) {
   const names = await buttons.evaluateAll((elements) => elements
     .filter((element) => element.checkVisibility() && !element.disabled && element.getAttribute('aria-disabled') !== 'true')
     .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').replace(/\s+/g, ' ').trim()));
-  return [...new Set(names.filter((name) => name && !ENDS_THE_VISIT.test(name)))];
+  return [...new Set(names.filter((name) => name && !STOPS_THE_WALK.test(name)))];
 }
 
 /**
- * Presses every button each page offers, and every entry of the menus they open, each on a freshly opened page.
- * Throws the ones that ended in a refusal. A button that asks something first is pressed, its question is not answered.
+ * Opens every page and presses every button it offers, and every entry of the menus they open, each on a freshly
+ * opened page. Throws what ended in a refusal. A button that asks something first is pressed, its question is not answered.
  */
 export async function pressWhatIsOffered({ page, baseUrl, inWorkspace, pages = PAGES, log = nothing }) {
   const taken = watchRefusals(page);
@@ -71,15 +72,17 @@ export async function pressWhatIsOffered({ page, baseUrl, inWorkspace, pages = P
     for (const { role, name } of path) {
       const button = page.getByRole(role, { name, exact: true }).filter({ visible: true }).first();
       if (!await button.count()) return [];
-      await button.click({ timeout: 10_000 }).catch(() => {});
+      await button.click({ timeout: 10_000 }).catch(() => log(`${route}: "${name}" could not be pressed`));
       await page.waitForTimeout(SETTLES_MS);
     }
     problems.push(...taken().map((refusal) => `${route}: "${path.map(({ name }) => name).join('" → "')}" ended in ${refusal}`));
     return namesOf(page.getByRole('menuitem'));
   };
   for (const route of pages) {
+    taken();
     await open(route);
-    const names = (await namesOf(page.locator('main').getByRole('button'))).filter((name) => !pressed.has(name));
+    problems.push(...taken().map((refusal) => `${route}: opening it ended in ${refusal}`));
+    const names = (await namesOf(page.locator('main, [role="dialog"]').getByRole('button'))).filter((name) => !pressed.has(name));
     log(`${route}: ${names.length} buttons`);
     for (const name of names) {
       pressed.add(name);
