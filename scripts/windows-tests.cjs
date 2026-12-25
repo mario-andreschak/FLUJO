@@ -32,8 +32,9 @@ const NAMES = /(Lock|Lease|Process|Program|Restart|Shutdown)\w*\.test\.tsx?$/;
 
 /** Everything in it is only for Mac and Linux: each test stands behind a skip on Windows, and nothing starts without one. */
 const NOT_FOR_WINDOWS = /process\.platform === 'win32' \? (describe|it|test)\.skip : \1\b/;
-const TEST_FOR_ALL = /^(describe|it|test)\b|process\.platform === 'win32' \? (describe|it|test) :/m;
-const skipsWindows = (source) => NOT_FOR_WINDOWS.test(source) && !TEST_FOR_ALL.test(source);
+const TEST_FOR_ALL = /^(describe|it|test)\b/m;
+const TEST_FOR_WINDOWS = /process\.platform === 'win32' \? (describe|it|test) :/;
+const skipsWindows = (source) => NOT_FOR_WINDOWS.test(source) && !TEST_FOR_ALL.test(source) && !TEST_FOR_WINDOWS.test(source);
 
 const isWindowsTest = (file, source) => !skipsWindows(source) && (FOLDERS.some((folder) => file.startsWith(folder)) || NAMES.test(file) || IMPORTS.some((pattern) => pattern.test(source)));
 
