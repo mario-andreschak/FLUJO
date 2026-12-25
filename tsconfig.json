@@ -49,6 +49,7 @@
     "snapshots/**/*",
     "storage/**/*",
     "workspaces/**/*",
+    "versions/**/*",
     "userdata/**/*"
   ]
 }

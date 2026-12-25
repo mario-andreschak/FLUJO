@@ -14,7 +14,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 - `home-connected-apps-card`: "Apps are optional" card with an "Apps" link to `/mcp`.
 - `home-tickets`: "Tickets for you" section with "See all (N)". Hidden when there are no tickets. FLUJO files one itself when a file with saved values (`${kv:...}`) was damaged; the ticket says where the damaged file is kept. Tickets FLUJO files itself, their labels and the search follow the chosen language. Opening `/?tickets=<label>` (for example from an automation run's "See the ticket on Home") opens the full list filtered to that label.
 - `home-password-notice`: notice that links to "Settings" to add a private password for stored credentials. While no password is set it is only a hint: "Close" hides it for good in this browser.
-- `home-update-banner`: "A FLUJO update is ready …" with "Update now". Only shown when update checks on startup are switched on and an update exists.
+- `home-new-version`: one line when there is a newer FLUJO: "FLUJO 3.52.0 is there." with "What is new" (opens in place, or on GitHub when the versions say nothing to people), "Renew now" and "Later" (quiet for a week or until the next version). The first time it also says that FLUJO looks once a day, with "Turn off". While it renews the line says what happens and offers "Stop"; if that failed, why, and "Try again" repeats the same. The start page of the new chat shows the same line.
 - `home-setup-guide`: "Open setup guide" replays the guided tour.
 - `home-feedback`: "Are you happy with FLUJO?" with "Yes" / "Not really", an optional text box and "Send".
 - `home-usage-signal`: on a new FLUJO one line says that FLUJO counts once a day how many people use it, what it never sends, and that nothing has been sent yet, with "Fine" and "Do not count me". It shows once; nothing is sent before it was shown.
@@ -44,5 +44,5 @@ Preconditions: a throwaway instance from the verify-flujo skill (`launch`); no m
 - When all three steps are done (a saved AI, an own agent, a chat), the steps go away and the page asks "What do you want to do?" with "Start talking". Replaying the guide shows the steps while it runs.
 - Dismissing a card is saved in settings and survives reloads. Replaying the tour can bring the setup cards back.
 - Never press "Send" in the feedback box during a run: it forwards the feedback to the hosted FLUJO registry.
-- Never press "Update now": it updates and restarts the instance.
+- A throwaway instance never looks for newer versions (`NO_UPDATE_NOTIFIER`), so `home-new-version` does not show there. To see it, start FLUJO without that variable, or answer `/api/update` yourself in the browser.
 - The step 1 link is a link (role `link`), not a button. The "Create an agent" button carries `data-tour="dashboard-create-flow"`; the step 1 button carries `data-tour="manage-ai-setup"`.

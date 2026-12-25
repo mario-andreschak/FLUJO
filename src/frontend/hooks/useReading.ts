@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 import { request } from '@/frontend/utils/request';
+import type { ChangeTopic } from '@/shared/types/changes';
 import { useUpToDate } from './useUpToDate';
 
 /** What was read stays known here while parts of a page come and go, so they are there at once the next time. */
@@ -16,10 +17,13 @@ export interface Reading<Answer> {
   readAgain: () => Promise<boolean>;
 }
 
-/** What FLUJO has at `address`, asked for until there is an answer. `null` asks for nothing. */
+const NO_TOPICS: readonly ChangeTopic[] = [];
+
+/** What FLUJO has at `address`, asked for until there is an answer, and again after each change of the topics. `null` asks for nothing. */
 export function useReading<Answer extends object>(
   address: string | null,
   read: (address: string) => Promise<Answer> = request,
+  topics = NO_TOPICS,
 ): Reading<Answer> {
   const known = useContext(KnownAnswers);
   const [value, setValue] = useState(() => (address === null ? undefined : known?.get(address) as Answer | undefined));
@@ -35,7 +39,7 @@ export function useReading<Answer extends object>(
   const show = useCallback((next: Answer | ((now: Answer) => Answer)) => {
     setValue((now) => (typeof next !== 'function' ? next : now && next(now)));
   }, []);
-  useUpToDate([], readAgain, { of: address });
+  useUpToDate(topics, readAgain, { of: address });
   useEffect(() => {
     if (address !== null && value) known?.set(address, value);
   }, [address, known, value]);

@@ -9,7 +9,8 @@ A script adds `...UNCOUNTED_INSTANCE` from `scripts/uncounted-instance.mjs` to
 the environment of the FLUJO it starts, and `...UNCOUNTED_CONTAINER` to
 `docker run`. Scripts that start
 `scripts/persona-browser-acceptance/next-process.cjs` need nothing: it switches
-the signal off itself. A workflow or a PowerShell script sets
+the signal off itself. The same variables keep a throwaway FLUJO from looking for
+newer versions (`NO_UPDATE_NOTIFIER`). A workflow or a PowerShell script sets
 `FLUJO_TELEMETRY_URL` itself.
 
 Enforced by:

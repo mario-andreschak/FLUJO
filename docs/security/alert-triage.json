@@ -760,6 +760,17 @@
       "reviewed": "2026-12-25",
       "revisitBy": "2027-06-23",
       "reason": "Test code. The flagged pattern /github\\.com\\/acme\\/notes/ finds a button on the page of apps by the address a person reads on it. It checks no address and lets no request through, so a pattern that matches anywhere in the name cannot let a foreign host pass."
+    },
+    {
+      "source": "code-scanning",
+      "number": 583,
+      "rule": "js/http-to-file-access",
+      "location": "bin/versions.mjs",
+      "decision": "by-design",
+      "flagged": "JSON.stringify(value, null, 2)",
+      "reason": "The flagged JSON.stringify(value, null, 2) saves which version of FLUJO is new and what changed in it, so that the note about it is there after a restart. The number comes from FLUJO's own package on npm or its own repository, the text from its own release notes. The file has a fixed name in FLUJO's data folder; nothing from the network chooses the name. It is saved as JSON and only read back as such. A new version is started only after the person chose it and it was fetched completely from the same place FLUJO is installed from.",
+      "reviewed": "2026-12-25",
+      "revisitBy": "2027-06-23"
     }
   ]
 }

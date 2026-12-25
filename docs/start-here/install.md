@@ -13,7 +13,7 @@ It brings Node.js and FLUJO along and shares its data with the installs below. Y
 
 **[Download the Windows installer](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-setup.exe)** from the [latest release](https://github.com/mario-andreschak/FLUJO/releases/latest).
 
-The installer sets up the ready-made FLUJO package, so nothing is built on your computer, plus missing runtimes such as Git, Node.js, Python, uv and ripgrep. It downloads them, so an internet connection and Windows App Installer (`winget`) are required. Running a newer installer later updates FLUJO and keeps your data.
+The installer sets up the ready-made FLUJO package, so nothing is built on your computer, plus missing runtimes such as Git, Node.js, Python, uv and ripgrep. It downloads them, so an internet connection and Windows App Installer (`winget`) are required. FLUJO later says when there is [a newer version](new-versions.md) and renews itself with one click.
 
 Prefer PowerShell? Run:
 

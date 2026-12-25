@@ -54,6 +54,7 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
   const doFetch = deps.fetchImpl ?? fetch;
   let busy = false;
   let disposed = false;
+  const onError: typeof deps.onError = (...problem) => { if (!disposed) deps.onError(...problem); };
 
   const check = async (): Promise<void> => {
     if (disposed || busy) {
@@ -68,7 +69,7 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
-        deps.onError(`The URL answered with HTTP ${response.status}`, { kind: 'website-status', status: response.status });
+        onError(`The URL answered with HTTP ${response.status}`, { kind: 'website-status', status: response.status });
         return;
       }
       await deps.assertCurrent?.();
@@ -121,7 +122,7 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
         saveState: deps.saveState,
       });
       if (giveUpError) {
-        deps.onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
+        onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
       }
     } catch (error) {
       const isSilent = error instanceof Error && error.name === 'TimeoutError';
@@ -132,7 +133,7 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
             ? error.message
             : String(error);
       log.warn(`URL check failed for ${config.url}: ${message}`);
-      deps.onError(message, isSilent ? { kind: 'website-silent' } : undefined);
+      onError(message, isSilent ? { kind: 'website-silent' } : undefined);
     } finally {
       busy = false;
     }

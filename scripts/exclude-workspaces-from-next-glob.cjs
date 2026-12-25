@@ -32,6 +32,7 @@ const WORKSPACES_ROOT = path.resolve(process.cwd(), 'workspaces');
 // project-wide glob descending into them exhausts the build worker's heap.
 const LOCAL_DATA_ROOTS = [
   '.git',
+  'versions',
   '.claude/worktrees',
   '.tmp',
   'goal-acceptance-artifacts',

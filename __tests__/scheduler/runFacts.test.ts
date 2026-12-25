@@ -40,6 +40,7 @@ beforeEach(async () => {
   profile = await installPrivateProfileFixture(metadata => { store.set('encryption_key', metadata); });
 });
 afterEach(async () => {
+  for (const { id } of await scheduler.listConfigs()) await scheduler.delete(id);
   const { flushStatisticsEvents } = await import('@/backend/services/statistics');
   await flushStatisticsEvents();
   await profile.restore();

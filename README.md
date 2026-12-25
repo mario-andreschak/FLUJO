@@ -266,6 +266,7 @@ Choose an example:
 
 The detailed instructions remain available for each setup:
 
+- [Newer versions: how FLUJO renews itself, and the way back](docs/start-here/new-versions.md)
 - [Windows installer, PowerShell options and updates](docs/start-here/windows.md)
 - [Linux/macOS installation and updates](docs/start-here/unix.md)
 - [Run the published npm package](docs/start-here/npm.md), including data paths and embedded launcher settings

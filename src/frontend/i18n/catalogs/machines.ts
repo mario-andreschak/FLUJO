@@ -26,6 +26,7 @@ export const machinesMessageRows = {
   'machines.what.internet': ['over the internet', 'por internet', 'über das Internet', 'par Internet', 'tramite Internet', 'pela internet', '通过互联网'],
   'machines.what.relay': ['through another machine', 'a través de otra máquina', 'über einen anderen Rechner', 'par une autre machine', 'tramite un’altra macchina', 'por outra máquina', '通过另一台机器'],
   'machines.what.version': ['FLUJO {version}', 'FLUJO {version}', 'FLUJO {version}', 'FLUJO {version}', 'FLUJO {version}', 'FLUJO {version}', 'FLUJO {version}'],
+  'machines.what.newerVersion': ['{version} is there', 'ya está {version}', '{version} ist da', '{version} est là', 'è uscito {version}', 'chegou o {version}', '{version} 已发布'],
   'machines.what.docker': ['In Docker on this computer', 'En Docker, en este ordenador', 'In Docker auf diesem Rechner', 'Dans Docker sur cet ordinateur', 'In Docker su questo computer', 'No Docker, neste computador', '在这台电脑的 Docker 中'],
   'machines.what.rented': ['Rented at {provider}', 'Alquilada en {provider}', 'Bei {provider} gemietet', 'Louée chez {provider}', 'Noleggiata presso {provider}', 'Alugada na {provider}', '租用自 {provider}'],
   'machines.what.alwaysOn': ['always on', 'siempre encendida', 'immer an', 'toujours allumée', 'sempre accesa', 'sempre ligada', '始终开启'],

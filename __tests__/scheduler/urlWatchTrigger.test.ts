@@ -176,6 +176,17 @@ describe('armUrlWatch', () => {
     trigger.dispose();
   });
 
+  it('says nothing about a check that fails after dispose', async () => {
+    const { deps, fetchImpl } = makeDeps();
+    let fail = (_error: Error) => {};
+    fetchImpl.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    const trigger = armUrlWatch(config, deps);
+    trigger.dispose();
+    fail(new Error('no answer'));
+    await flush();
+    expect(deps.onError).not.toHaveBeenCalled();
+  });
+
   it('stops checking after dispose and exposes the next run time', async () => {
     const { deps, fetchImpl } = makeDeps();
     fetchImpl.mockResolvedValue(htmlResponse('a'));

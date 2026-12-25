@@ -49,7 +49,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   // Like Codex's own helpers (git): on Windows outside Node's kill-on-close
   // job, on POSIX in the same process group.
   if(mode.startsWith('helper') && m.method==='initialize'){
-    process.stdout.write(JSON.stringify({id:m.id,result:{helperPid:startHelper(mode!=='helper',mode==='helper-writing-output'?'setInterval(()=>console.log({}),1)':undefined)}})+'\\n');return;
+    process.stdout.write(JSON.stringify({id:m.id,result:{helperPid:startHelper(mode!=='helper',mode==='helper-writing-output'?'setInterval(()=>console.log(JSON.stringify({method:"still-here"})),1)':undefined)}})+'\\n');return;
   }
   if(mode.startsWith('last-words')){
     if(mode==='last-words-with-helper')startHelper(true);
