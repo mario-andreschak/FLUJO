@@ -8,7 +8,9 @@ import { waitingLine } from '../../../utils/waitingLine';
 const NATIVE_INSPECTION_TIMEOUT_MS = 30_000;
 /** One request to FLUJO asks for dozens of inspections; a helper nobody asked for this long ends. */
 const HELPER_IDLE_MS = 30_000;
-const MAX_ANSWER_BYTES = 64 * 1024;
+const MAX_ANSWER_CHARACTERS = 128 * 1024;
+/** Each character may arrive as a JSON escape of six. */
+const MAX_ANSWER_BYTES = 6 * MAX_ANSWER_CHARACTERS;
 
 // Static program, no profiles/modules or input-selected commands. Each line on
 // stdin is one request as JSON; its filenames are only passed to native
@@ -21,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 # profile, module, or request-selected assembly participates in resolution.
 [void][Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
 $json = [System.Web.Script.Serialization.JavaScriptSerializer]::new()
-$json.MaxJsonLength = 131072
+$json.MaxJsonLength = ${MAX_ANSWER_CHARACTERS}
 $json.RecursionLimit = 16
 while ($null -ne ($line = [Console]::In.ReadLine())) {
 $phase = 'input'
@@ -74,7 +76,8 @@ $answer = $json.Serialize(@{id=$id; schemaVersion=1; records=$records.ToArray()}
 } finally {
   if ($null -ne $identity) { $identity.Dispose() }
 }
-[Console]::Out.WriteLine($answer)
+# Output is in the code page of the system. In Japanese or Chinese ones the second byte of a character can be a backslash.
+[Console]::Out.WriteLine([regex]::Replace($answer, '[^\x20-\x7e]', { param($unit) '{0}u{1:x4}' -f [char]92, [int]$unit.Value[0] }))
 }
 `;
 

@@ -2,7 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const childProcess = require('node:child_process');
+const { spawnSync } = childProcess;
 const sourceRoot = path.resolve(process.argv[2] || path.join(__dirname, '../..'));
 // Temp folders and other drives often let other accounts replace what is in them; the home folder does not.
 const fixtureBase = path.resolve(process.argv[3] || require('node:os').homedir());
@@ -14,13 +15,24 @@ const ts = require(path.join(sourceRoot, 'node_modules/typescript'));
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, filename);
-const { windowsPrivateAuthorityStampAsync: windowsPrivateAuthorityStamp } = require(path.join(sourceRoot, 'src/backend/services/security/windowsPrivateAuthority.ts'));
+const authorityModule = path.join(sourceRoot, 'src/backend/services/security/windowsPrivateAuthority.ts');
+const { windowsPrivateAuthorityStampAsync: windowsPrivateAuthorityStamp } = require(authorityModule);
 const { readPrivateApprovalAsync: readPrivateApproval } = require(path.join(sourceRoot, 'src/backend/services/security/trustedHostMcp.ts'));
 const directory = path.resolve(fs.mkdtempSync(path.join(fixtureBase, 'FLUJO-windows-authority-')));
 const filename = path.join(directory, 'synthetic-owner-Müller-日本.json');
 process.env.FLUJO_DATA_DIR=path.join(directory,'data');
 delete process.env.FLUJO_PARENT_DATA_DIR;
 const executable = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+/** The same inspection by a new helper that writes as on a Windows whose system language uses this code page. */
+async function stampInCodePage(codePage, file) {
+  const originalSpawn = childProcess.spawn;
+  childProcess.spawn = (command, args, options) => originalSpawn(command, [...args.slice(0, -1),
+    `$codePageOut = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.Encoding]::GetEncoding(${codePage})); $codePageOut.AutoFlush = $true; [Console]::SetOut($codePageOut)\n${args.at(-1)}`], options);
+  const loaded = require.cache[authorityModule];
+  delete require.cache[authorityModule];
+  try { return await require(authorityModule).windowsPrivateAuthorityStampAsync(file); }
+  finally { childProcess.spawn = originalSpawn; require.cache[authorityModule] = loaded; }
+}
 function configure(mode) {
   const script = String.raw`
   $ErrorActionPreference='Stop'
@@ -59,6 +71,11 @@ function configure(mode) {
   assert.match(stamp,/^[a-f0-9]{64}$/);
   assert.equal(await windowsPrivateAuthorityStamp(filename),stamp);
   assert.deepEqual(await readPrivateApproval(filename),{ownerId:'synthetic-only'});
+  // In code page 950 the second byte of U+8A31, and in 932 the one of U+30BD, is a backslash.
+  const eastAsian=path.join(directory,'synthetic-owner-\u8a31-\u30bd.json');
+  fs.writeFileSync(eastAsian,'{"ownerId":"synthetic-only"}');
+  const eastAsianStamp=await windowsPrivateAuthorityStamp(eastAsian);
+  for(const codePage of [437,932,950])assert.equal(await stampInCodePage(codePage,eastAsian),eastAsianStamp,`code page ${codePage}`);
   configure('foreign-file');
   await assert.rejects(windowsPrivateAuthorityStamp(filename));
   // Recreate only the owned file to restore inherited private fixture rules.
@@ -84,7 +101,7 @@ function configure(mode) {
     return handle;
   };
   try{await assert.rejects(readPrivateApproval(filename));assert.equal(changed,true);}finally{fs.promises.open=originalOpen;}
-  console.log(JSON.stringify({sourceControl:'windows-private-authority',nativeSidDaclInspection:true,foreignReadableAclRefused:true,ownedPrivateAclAccepted:true,stableAclStamp:true,foreignReadDenied:true,parentRenameAuthorityDenied:true,actualPrivateReaderIntegrated:true,daclChangeDuringActualReadRefused:true,scope:'Source runtime reader; not installed artifact or whole suite qualification'}));
+  console.log(JSON.stringify({sourceControl:'windows-private-authority',nativeSidDaclInspection:true,foreignReadableAclRefused:true,ownedPrivateAclAccepted:true,stableAclStamp:true,foreignReadDenied:true,parentRenameAuthorityDenied:true,actualPrivateReaderIntegrated:true,daclChangeDuringActualReadRefused:true,namesInEveryCodePage:true,scope:'Source runtime reader; not installed artifact or whole suite qualification'}));
 } finally {
   if(path.dirname(directory)!==fixtureBase||!/^FLUJO-windows-authority-[A-Za-z0-9]+$/.test(path.basename(directory))||fs.lstatSync(directory).isSymbolicLink())throw Error('Unsafe owned cleanup');
   fs.rmSync(directory,{recursive:true,force:true});

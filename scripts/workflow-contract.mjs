@@ -10,6 +10,7 @@ const isApplicationSelection = (file, id, condition) => file === 'verify.yml' &&
 const VERIFICATION_MATRIX_RUNNER = "${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}";
 
 const MATRIX_NODE = '${{ matrix.node }}';
+const EACH_SYSTEM = Object.freeze({ os: ['ubuntu-latest', 'windows-latest'] });
 /**
  * The broad run's production qualification jobs and the Node each selects: the build's
  * runtime to install, then (for the artifact smoke) each supported runtime to check on.
@@ -23,6 +24,7 @@ const QUALIFICATION_RUNTIMES = Object.freeze({
 export const PRODUCTION_QUALIFICATION_JOB_IDS = Object.freeze(Object.keys(QUALIFICATION_RUNTIMES));
 export const PRODUCTION_BUILD_ARTIFACT = 'production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}';
 const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-servers/*/dist/']);
+const DAYS_TO_RUN_FAILED_JOBS_AGAIN = 7;
 const CLOSED_CHECKS_WORKFLOW = 'end-closed-pull-request-checks.yml';
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
@@ -36,7 +38,7 @@ const SMOKE_EACH_NODE_COMMAND = `set -euo pipefail\n${SMOKE_EACH_NODE}\n`;
 const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
 
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
-const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load']);
+const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load', 'build-on-node-22']);
 
 const LINUX_BUILD = { on: 'ubuntu-24.04', artifact: PRODUCTION_BUILD_ARTIFACT.replace('${{ matrix.os }}', 'ubuntu-latest') };
 const BUILD_OF_EACH_SYSTEM = { on: VERIFICATION_MATRIX_RUNNER, artifact: PRODUCTION_BUILD_ARTIFACT };
@@ -359,12 +361,35 @@ export function assertChatBurstLoadJob(workflow) {
   }
 }
 
+const BUILD_ON_NODE_22 = Object.freeze(['npm ci --include=dev', 'npm run build', `${CHAT_BURST} --parallel 1`]);
+
+/**
+ * package.json promises Node 22 too, and people build FLUJO on their own Node (scripts/install.sh, an updated Git copy).
+ * Every other job takes a build made on Node 24, so this one builds on Node 22, on Linux and Windows, and starts it.
+ */
+export function assertBuildOnNode22Job(workflow) {
+  const job = workflow?.jobs?.['build-on-node-22'];
+  const steps = job?.steps ?? [];
+  const setups = steps.filter(step => step.uses?.startsWith('actions/setup-node@'));
+  const commands = steps.flatMap(step => step.run ? [step.run] : []);
+  const expected = [`node scripts/verify-ci-node.mjs ${CI_NODE_PROFILES.current22} --record`, ...BUILD_ON_NODE_22];
+  if (!job || job.name !== 'Build on Node 22 (${{ matrix.os }})' || job['runs-on'] !== VERIFICATION_MATRIX_RUNNER
+      || job.needs !== undefined || job.if !== undefined || job['continue-on-error'] || job.env !== undefined
+      || job.strategy?.['fail-fast'] !== false || JSON.stringify(job.strategy.matrix) !== JSON.stringify(EACH_SYSTEM)
+      || setups.length !== 1 || setups[0].with?.['node-version'] !== CI_NODE_PROFILES.current22
+      || JSON.stringify(commands) !== JSON.stringify(expected)
+      || steps.some(step => step.if !== undefined || step['continue-on-error'] || step.env !== undefined)) {
+    throw new Error(`The broad qualification must build FLUJO on Node ${CI_NODE_PROFILES.current22} on Linux and Windows and start that build, waiting for no other job and `
+      + `with nothing optional: job build-on-node-22 runs exactly ${expected.map(command => `"${command}"`).join(', then ')}. No other check builds on Node 22, but people do.`);
+  }
+}
+
 function assertVerificationRunners(workflow) {
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
     // Their runners are checked by assertAntigravityPlatformJob, assertSystemKeyStoreJobs,
-    // assertContributorGuideJob, assertScriptedPilotJob, assertClaudeCodePlatformJob and
-    // assertProductionQualificationJobs.
-    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code',
+    // assertContributorGuideJob, assertScriptedPilotJob, assertClaudeCodePlatformJob,
+    // assertBuildOnNode22Job and assertProductionQualificationJobs.
+    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code', 'build-on-node-22',
       ...PRODUCTION_QUALIFICATION_JOB_IDS].includes(id)) continue;
     if (Object.hasOwn(NON_LINUX_VERIFICATION_JOBS, id)) {
       if (job['runs-on'] !== NON_LINUX_VERIFICATION_JOBS[id][0]) throw new Error(`${id} must run on ${NON_LINUX_VERIFICATION_JOBS[id][0]}: ${NON_LINUX_VERIFICATION_JOBS[id][1]}`);
@@ -497,8 +522,8 @@ export function assertProductionQualificationJobs(workflow) {
   const paths = String(keep?.with?.path ?? '').split('\n').map(line => line.trim()).filter(Boolean);
   if (built < 0 || kept <= built || ![undefined, APPLICATION_CHANGED].includes(keep.if) || keep['continue-on-error']
       || JSON.stringify(paths) !== JSON.stringify(PRODUCTION_BUILD_PATHS) || keep.with['include-hidden-files'] !== true
-      || keep.with['if-no-files-found'] !== 'error' || keep.with.overwrite !== true) {
-    fail('must keep the whole finished build right after it is built, failing when it is missing');
+      || keep.with['if-no-files-found'] !== 'error' || keep.with.overwrite !== true || !(keep.with['retention-days'] >= DAYS_TO_RUN_FAILED_JOBS_AGAIN)) {
+    fail(`must keep the whole finished build right after it is built, for ${DAYS_TO_RUN_FAILED_JOBS_AGAIN} days so failed jobs can run again, failing when it is missing`);
   }
   for (const id of PRODUCTION_QUALIFICATION_JOB_IDS) {
     const job = workflow.jobs[id];
@@ -1069,6 +1094,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertScriptedPilotJob(workflow);
     assertClaudeCodePlatformJob(workflow);
     assertChatBurstLoadJob(workflow);
+    assertBuildOnNode22Job(workflow);
     assertProductionQualificationJobs(workflow);
   }
   const gate = workflow.jobs.verification;

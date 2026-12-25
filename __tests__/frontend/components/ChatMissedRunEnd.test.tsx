@@ -336,6 +336,29 @@ describe('a run whose end this page never heard about', () => {
     } finally { view.unmount(); }
   });
 
+  it('waits for the server before it asks again what a chat waits for', async () => {
+    const changes = installChangeStream();
+    serverReports(finished);
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      const waiting = { ...finished, status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'read-1' }] };
+      serverReports({ ...waiting, pendingToolCalls: [] } as never);
+      changes.changed('chats');
+      await waitSeconds(10);
+      expect(chatStatus()).toBe('awaiting_tool_approval');
+      let answer!: (value: unknown) => void;
+      mockGetConversation.mockReset().mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+      await waitSeconds(30);
+      expect(mockGetConversation).toHaveBeenCalledTimes(1);
+      await act(async () => { answer({ ...waiting, pendingToolCalls: [] }); });
+      await waitSeconds(4);
+      expect(mockGetConversation).toHaveBeenCalledTimes(2);
+      await act(async () => { answer(waiting); });
+      expect(screen.getByRole('button', { name: 'Approve read-1' })).toBeInTheDocument();
+    } finally { view.unmount(); }
+  });
+
   it('shows the name the AI gave the chat meanwhile, and leaving the open name field unchanged does not undo it', async () => {
     const changes = installChangeStream();
     serverReports(finished);

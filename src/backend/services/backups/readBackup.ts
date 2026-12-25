@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { readZipMembers, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
+import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { restoreConversation } from '@/backend/execution/flow/copyConversation';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
@@ -223,19 +223,19 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     if (!member.name.endsWith('.json') || !isSafeId(id)) throw new Error('This is no name of a chat.');
     const isBack = done.has(member.name);
     const isAgents = !isBack && await belongsToAgentMemory(id);
-    // A chat that is being answered keeps going; the restored one is added beside it.
+    // A chat that is being answered keeps going; the restored one is added beside it. No await from here until the lock
+    // is taken, so a message sent now waits for the restored chat instead of being overwritten by it.
     const isBeside = isBack ? await loadConversationFileMetadata(newId(id)) !== undefined : isAgents || isConversationExecutionLocked(id);
     const target = isBeside ? newId(id) : id;
     const files = filesOfChats.get(id) ?? [];
     const others = members.get(`${SHOWN_MESSAGES}${id}.json`);
-    if (!isBack) {
+    const cameBack = isBack || await withConversationExecutionLock(target, async () => {
       const renamed = (line: string) => target === id ? line : line.replaceAll(`${RUN_RESOURCE_SCHEME}${id}/`, `${RUN_RESOURCE_SCHEME}${target}/`);
       const chat = await readChatFile(zipMemberChunks(input, member), renamed);
       if (!isRecord(chat) || chat.conversationId !== id) throw new Error('The chat names another id.');
       if (isAgents && isPersonaConversationSnapshot(chat)) {
         results.chatHistory.restored++;
-        progress(files.reduce((sum, { size }) => sum + size, others?.size ?? 0));
-        return;
+        return false;
       }
       const messages = Array.isArray(chat.messages) ? chat.messages as FlujoChatMessage[] : [];
       const second = others && await readChatFile(zipMemberChunks(input, others), renamed) as { messages: Array<{ index: number; message: FlujoChatMessage }> };
@@ -244,8 +244,13 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       await restoreConversation(target, { ...onlyToRead(chat), conversationId: target }, shown);
       await refreshConversationInIndex(target);
       await restored(member.name, 'chatHistory', 1);
-    }
+      return true;
+    });
     progress(others?.size ?? 0);
+    if (!cameBack) {
+      progress(files.reduce((sum, { size }) => sum + size, 0));
+      return;
+    }
     if (files.length === 0) return;
     const { title } = await loadConversationFileMetadata<{ title?: string }>(target) ?? {};
     await restoreFiles(id, target, title ?? id, files);

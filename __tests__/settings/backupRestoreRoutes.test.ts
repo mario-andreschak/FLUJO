@@ -79,10 +79,15 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 
 import { POST as backupPost } from '@/app/api/backup/route';
 import { POST as restorePost } from '@/app/api/restore/route';
-import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { invalidSyntheticStateArchives } from '../../scripts/maintainer-synthetic-state.mjs';
+const loadRestoredChatMock = jest.fn();
+jest.mock('@/backend/services/backups/chatFile', () => {
+  const actual = jest.requireActual('@/backend/services/backups/chatFile');
+  return { ...actual, readChatFile: (...args: unknown[]) => { loadRestoredChatMock(); return actual.readChatFile(...args); } };
+});
 const mayStartHostProgramMock = jest.fn();
 jest.mock('@/backend/services/accounts/hostAccess', () => ({
   ...jest.requireActual('@/backend/services/accounts/hostAccess'),
@@ -134,6 +139,7 @@ const callRestore = (zipBuffer: ArrayBuffer, selections: string[]) => {
 
 beforeEach(() => {
   restoreFolderMock.mockReset();
+  loadRestoredChatMock.mockReset();
   mayStartHostProgramMock.mockReset().mockResolvedValue(true);
   saveItemMock.mockReset().mockResolvedValue(undefined);
   saveCollectionItemMock.mockReset().mockImplementation(async (collection: string, id: string, val: unknown) => {
@@ -742,6 +748,24 @@ describe('backup → restore round-trip', () => {
     expect((await callRestore(await zipWithChat({ conversationId: 'open-chat', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
     expect(getConversationStates().has('open-chat')).toBe(false);
     expect(conversationFiles.get('open-chat')).toMatchObject({ title: 'As it was' });
+  });
+
+  it('answers a message sent during the restore in the restored chat, and never saves the older one over it', async () => {
+    const order: string[] = [];
+    let answering: Promise<void> | undefined;
+    saveCollectionItemMock.mockImplementation(async (_collection: string, id: string, value: unknown) => {
+      conversationFiles.set(id, value);
+      if (id === 'asked-meanwhile') order.push((value as { title: string }).title);
+    });
+    loadRestoredChatMock.mockImplementationOnce(() => {
+      answering = outsideConversationExecutionLock(() => withConversationExecutionLock('asked-meanwhile', async () => {
+        order.push(`answer sees ${(conversationFiles.get('asked-meanwhile') as { title: string } | undefined)?.title}`);
+      }));
+    });
+
+    expect((await callRestore(await zipWithChat({ conversationId: 'asked-meanwhile', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
+    await answering;
+    expect(order).toEqual(['As it was', 'answer sees As it was']);
   });
 
   it('restores a chat beside one that is being answered', async () => {

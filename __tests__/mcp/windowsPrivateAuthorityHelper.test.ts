@@ -112,7 +112,7 @@ it.each<[string, Answer]>([
 });
 
 it('an answer without an end is stopped at its bound', async () => {
-  answer = (_request, helper) => helper.say('x'.repeat(64 * 1024 + 1));
+  answer = (_request, helper) => helper.say('x'.repeat(6 * 128 * 1024 + 1));
   await expect(failure(stamp())).resolves.toEqual(['bounds', false]);
   expect(helpers[0].kill).toHaveBeenCalled();
 });

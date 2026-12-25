@@ -2916,8 +2916,13 @@ const Chat: React.FC = () => {
   // card is there, because without it the person can only stop the run.
   const waitsWithoutCard = currentConversationId !== null && currentConversationSummary?.status === 'awaiting_tool_approval'
     && !pendingToolCalls && !pendingQuestion && !pendingElicitation && loadingConversationId !== currentConversationId && !stoppedConversationIds.has(currentConversationId);
+  const askingForCardOfRef = useRef<string | null>(null);
   useInterval(() => {
-    if (currentConversationId) void fetchDetailedConversation(currentConversationId);
+    if (!currentConversationId || askingForCardOfRef.current === currentConversationId) return;
+    askingForCardOfRef.current = currentConversationId;
+    void fetchDetailedConversation(currentConversationId).finally(() => {
+      if (askingForCardOfRef.current === currentConversationId) askingForCardOfRef.current = null;
+    });
   }, waitsWithoutCard ? MISSING_CARD_CHECK_MS : null);
 
   // The sidebar reports the run on screen finished, yet its "done" never came

@@ -114,7 +114,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          # The jobs below can be run again days later, and they need it then too.
+          retention-days: 7
       - name: Validate built MCP package types and release inventory
         if: steps.application-change.outputs.changed == 'true'
         shell: bash
@@ -130,6 +131,33 @@ jobs:
           path: ci-node-runtime/
           if-no-files-found: error
           retention-days: 30
+
+  # FLUJO promises two Node versions, and people build it on their own computer: the installer script for Linux and macOS
+  # and an updated Git copy do. The build above is made on Node 24, so this one is made on Node 22, started, and asked
+  # one question. It waits for nothing, so it does not make the run longer.
+  build-on-node-22:
+    name: Build on Node 22 (${{ matrix.os }})
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      - name: Build FLUJO as people do
+        run: npm run build
+      - name: Start that build and let it answer one chat
+        run: node scripts/chat-burst-load-test.mjs --parallel 1
 
   # Production qualification of each build above. These checks used to run one
   # after another in the build job (about 30 minutes each on Windows); now each
@@ -1392,7 +1420,7 @@ jobs:
   verification:
     name: verification
     if: always()
-    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, claude-code, chat-burst-load]
+    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, claude-code, chat-burst-load, build-on-node-22]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
