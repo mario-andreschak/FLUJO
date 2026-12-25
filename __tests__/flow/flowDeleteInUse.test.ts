@@ -3,7 +3,10 @@
  * at once and can be undone. With a plan (#1389) each place gets the person's
  * answer first (another flow, or giving the flow up).
  */
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import type { Flow } from '@/shared/types/flow';
+import type { FlowUsage } from '@/shared/types/flow/flowUsage';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 
 const executions: PlannedExecution[] = [];
@@ -33,14 +36,15 @@ import {
   updatePersonaComposition,
 } from '@/backend/services/enduringAgents/personaComposition';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
-import { getPersona } from '@/backend/services/enduringAgents/store';
+import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
+import { getBehaviorRevision, getPersona, getPersonaActivity } from '@/backend/services/enduringAgents/store';
 import { releasePersonaFlow } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
-import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
+import { deleteTrashItemForGood, listTrash, putInTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
-import { runWithWorkspace } from '@/utils/workspace';
+import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
 jest.setTimeout(120_000);
@@ -140,28 +144,59 @@ describe('deleting a flow that is still used', () => {
     expect((await missingTargets(executions)).size).toBe(0);
   }));
 
-  it('restores beside an agent that has the id by now, and lets go of old versions only when the trash does', () => isolated(async () => {
+  it('brings an agent back beside the one that has its id by now, each with its own versions only', () => isolated(async () => {
     const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
       .behaviorRevisions[0].flowSnapshot as Flow;
-    await saveShared(template, 'target', 'Target');
-    const first = await deleteFlowAndMoveUses('target', null, null);
-    if (first.status !== 'deleted') throw new Error('expected deleted');
+    const versionsOf = async (id: string) => (await flowService.listFlowVersions(id)).map(({ name }) => name);
+    const versionFiles = async () => (await fs.readdir(path.join(getWorkspaceDataDir(), 'db', 'flow-versions'), { recursive: true }))
+      .filter((file) => file.endsWith('.json'));
+    const deleteTarget = async () => {
+      const outcome = await deleteFlowAndMoveUses('target', null, null);
+      if (outcome.status !== 'deleted') throw new Error('expected deleted');
+      return outcome.deleted.trashId;
+    };
+    await saveShared(template, 'target', 'First');
+    await saveShared({ ...template, description: 'changed' }, 'target', 'First v2');
+    const before = await versionFiles();
+    const first = await deleteTarget();
+
     await saveShared(template, 'target', 'Newcomer');
-    await saveShared({ ...template, description: 'changed' }, 'target', 'Newcomer');
+    expect(await versionsOf('target')).toEqual([]);
+    await saveShared({ ...template, description: 'changed' }, 'target', 'Newcomer v2');
+    expect(await versionsOf('target')).toEqual(['Newcomer']);
 
-    await restoreDeletedEntity(first.deleted.trashId);
-    expect((await flowService.getFlow('target'))!.name).toBe('Newcomer');
-    expect((await flowService.loadFlows()).filter((flow) => flow.name === 'Target')).toHaveLength(1);
+    await restoreDeletedEntity(first);
+    const { id } = (await flowService.loadFlows()).find(({ name }) => name === 'First v2')!;
+    expect(id).not.toBe('target');
+    expect(await versionsOf(id)).toEqual(['First']);
+    const [{ versionId }] = await flowService.listFlowVersions(id);
+    expect((await flowService.revertFlow(id, versionId)).success).toBe(true);
+    expect((await flowService.getFlow(id))!.name).toBe('First');
+    expect(await versionsOf('target')).toEqual(['Newcomer']);
 
-    const second = await deleteFlowAndMoveUses('target', null, null);
-    if (second.status !== 'deleted') throw new Error('expected deleted');
-    await saveShared(template, 'target', 'Third');
-    const third = await deleteFlowAndMoveUses('target', null, null);
-    if (third.status !== 'deleted') throw new Error('expected deleted');
-    await deleteTrashItemForGood(third.deleted.trashId);
-    expect((await flowService.listFlowVersions('target')).length).toBeGreaterThan(0);
-    await deleteTrashItemForGood(second.deleted.trashId);
-    expect(await flowService.listFlowVersions('target')).toEqual([]);
+    await deleteTrashItemForGood(await deleteTarget());
+    expect((await versionsOf(id)).sort()).toEqual(['First', 'First v2']);
+    const outcome = await deleteFlowAndMoveUses(id, null, null);
+    if (outcome.status !== 'deleted') throw new Error('expected deleted');
+    await deleteTrashItemForGood(outcome.deleted.trashId);
+    expect(before.length).toBeGreaterThan(0);
+    expect(await versionFiles()).toEqual([]);
+  }));
+
+  it('tells versions apart that an earlier FLUJO left under the id of the deleted agent', () => isolated(async () => {
+    const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
+      .behaviorRevisions[0].flowSnapshot as Flow;
+    await saveShared(template, 'target', 'First');
+    const renamed = await saveShared({ ...template, description: 'changed' }, 'target', 'First v2');
+    const trash = await putInTrash({ kind: 'flow', itemId: 'target', label: 'First v2', payload: structuredClone(renamed) });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await saveShared(template, 'target', 'Newcomer');
+
+    await restoreDeletedEntity(trash.id);
+
+    const { id } = (await flowService.loadFlows()).find(({ name }) => name === 'First v2')!;
+    expect((await flowService.listFlowVersions(id)).map(({ name }) => name)).toEqual(['First']);
+    expect((await flowService.listFlowVersions('target')).map(({ name }) => name)).toEqual(['First v2']);
   }));
 
   it('lets the delete go on when the places cannot be read, and keeps nothing in the trash when the delete failed', () => isolated(async () => {

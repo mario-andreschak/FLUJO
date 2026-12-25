@@ -22,6 +22,7 @@ import {
   migrateArrayFileToCollection,
 } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
 import { isTransientFileError } from '@/utils/transientFileRetry';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
@@ -36,6 +37,8 @@ import {
   archiveFlowVersion,
   listFlowVersions,
   getFlowVersion,
+  bringVersionsBack,
+  setVersionsAside,
   wipeFlowVersions,
   FlowVersionRecord,
   FlowVersionSummary,
@@ -667,20 +670,22 @@ export class FlowService { // Add export keyword here
         if (!deleted?.success) await discardTrashItem(trash.id);
       }
       if (!deleted.success) throw new Error(deleted.error);
+      await setVersionsAside(trash).catch(error => log.warn(`The earlier versions of agent ${flowId} stay under its id`, error));
       return { trashId: trash.id, flow };
     }));
   }
 
-  /** Brings a deleted flow back. A new one under the same id keeps it; the old one then gets its own. */
-  async restoreFlow(deleted: Flow): Promise<string> {
+  /** Brings a deleted flow back with its versions. A new one under the same id keeps it; the old one then gets its own. */
+  async restoreFlow(deleted: Flow, trash: TrashEntry): Promise<string> {
     const taken = await this.getFlow(deleted.id);
     const flow = taken ? { ...deleted, id: uuidv4() } : deleted;
     const restored = await this.saveFlow(flow);
     if (!restored.success) throw new Error(restored.error);
+    await bringVersionsBack(trash, flow.id);
     return flow.id;
   }
 
-  /** The trash let go of a flow: its versions go too. */
+  /** The trash let go of the last flow with this id: what is left under it goes too, unless another one has it now. */
   async forgetDeleted(flowId: string): Promise<void> {
     if (!await this.getFlow(flowId)) await wipeFlowVersions(flowId);
   }

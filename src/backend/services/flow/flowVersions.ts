@@ -17,6 +17,7 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
+import type { TrashEntry } from '@/shared/types/trash';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 import { inTodaysForm } from '@/shared/utils/savedAgentForm';
 import {
@@ -154,6 +155,40 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
     log.debug(`getFlowVersion: could not load ${flowId}/${versionId}`, error);
     return null;
   }
+}
+
+/** The versions of a deleted flow wait under the name of its trash item, so whoever gets its id never shows them. */
+export const asideFolder = (trashId: string): string => `deleted-${trashId}`;
+export const isAsideFolder = (folder: string): boolean => folder.startsWith('deleted-');
+
+type DeletedFlow = Pick<TrashEntry, 'id' | 'itemId' | 'deletedAt'>;
+
+/** Where the versions of a deleted flow lie: set aside, or still under its id, where they are older than its deletion. */
+async function versionsOfDeleted({ id, itemId, deletedAt }: DeletedFlow): Promise<{ folder: string; records: FlowVersionRecord[] }> {
+  const aside = await listCollectionItems<FlowVersionRecord>(versionsCollection(asideFolder(id)));
+  if (aside.length > 0) return { folder: asideFolder(id), records: aside };
+  const underId = await listCollectionItems<FlowVersionRecord>(versionsCollection(itemId));
+  return { folder: itemId, records: underId.filter(({ savedAt }) => savedAt <= deletedAt) };
+}
+
+async function moveVersions(deleted: DeletedFlow, to: string, flowId: string): Promise<void> {
+  const { folder, records } = await versionsOfDeleted(deleted);
+  if (folder === to) return;
+  for (const record of records) {
+    await saveCollectionItem(versionsCollection(to), record.versionId, { ...record, flowId, flow: { ...record.flow, id: flowId } });
+    await deleteCollectionItem(versionsCollection(folder), record.versionId);
+  }
+}
+
+export const setVersionsAside = (deleted: DeletedFlow): Promise<void> => moveVersions(deleted, asideFolder(deleted.id), deleted.itemId);
+
+/** The versions of a deleted flow follow it to the id it comes back under. */
+export const bringVersionsBack = (deleted: DeletedFlow, flowId: string): Promise<void> => moveVersions(deleted, flowId, flowId);
+
+export async function forgetVersionsOfDeleted(deleted: DeletedFlow): Promise<void> {
+  const { folder, records } = await versionsOfDeleted(deleted);
+  for (const { versionId } of records) await deleteCollectionItem(versionsCollection(folder), versionId);
+  await fs.rm(path.join(getWorkspaceDataDir(), 'db', versionsCollection(asideFolder(deleted.id))), { recursive: true, force: true });
 }
 
 /** Remove a flow's entire version history and what its tests left (used when the flow is deleted). Best-effort. */
