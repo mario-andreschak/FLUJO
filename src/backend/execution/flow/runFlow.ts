@@ -120,8 +120,7 @@ export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
   if (getHarnessExecution()) input = { ...input, mode: 'ephemeral', conversationId: undefined, runId: undefined,
     abortSignal: getHarnessExecution()!.signal };
   const signal = combineAbortSignals(input.abortSignal, input.executionAuthority?.signal);
-  const { runId, conversationId, superExclusive } = input;
-  return withWorkspaceRunAdmission({ runId, conversationId, superExclusive, signal }, () => withClaimedFlowRunAdmission(input,
+  return withWorkspaceRunAdmission({ ...input, signal }, () => withClaimedFlowRunAdmission(input,
     (admission) => withFlowRunCaller(() => runFlowAdmitted(input, admission)), signal));
 }
 
