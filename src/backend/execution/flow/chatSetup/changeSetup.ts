@@ -17,9 +17,11 @@ import { answerInProgress } from '../runsHere';
 import type { SharedState } from '../types';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
+import { changeSetupOfRoom } from './setupOfRoom';
 import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
 import { tellSetup } from './tellSetup';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
 const LOOK_AGAIN_MS = 20;
@@ -117,16 +119,8 @@ const host = globalThis as typeof globalThis & { __flujoSetupChanges?: Map<strin
 const changes = host.__flujoSetupChanges ??= new Map();
 
 /** Changes of one chat come one after the other, so each builds on the one before. */
-async function oneByOne<T>(conversationId: string, change: () => Promise<T>): Promise<T> {
-  const key = workspaceCacheKey('chat-setup', conversationId);
-  const mine = (changes.get(key) ?? Promise.resolve()).then(change, change);
-  changes.set(key, mine);
-  try {
-    return await mine;
-  } finally {
-    if (changes.get(key) === mine) changes.delete(key);
-  }
-}
+const oneByOne = <T>(conversationId: string, change: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(changes, workspaceCacheKey('chat-setup', conversationId), change);
 
 /**
  * Changes who and what answers in a chat, whatever kind it was before. It counts from the next answer; one that goes
@@ -143,6 +137,11 @@ export function changeSetupOfChat(
     if (isExecutionProtectedState(chat)) throw new ChatSetupError('This conversation is managed by its owner.', 409, 'protected');
     const now = await setupOfChat(conversationId, chat);
     const wanted = change(now);
+    if (chat.meetingRoom) {
+      const room = await changeSetupOfRoom(conversationId, chat, now, wanted);
+      await tellSetup(conversationId);
+      return room;
+    }
     const staysInFolder = isSameFolder(now.folder, wanted.folder);
     const folder = staysInFolder ? chat.nextSetup?.folder : wanted.folder ? await placeInFolder(wanted.folder.path) : null;
     const changed = await keep(conversationId, {

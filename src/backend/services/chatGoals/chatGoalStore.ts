@@ -3,6 +3,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const goals = new HeldCollection<ChatGoal>('chat-goals', 'goal', (goal) => goal.conversationId);
 
@@ -40,9 +41,7 @@ export async function mutateChatGoal<T>(
   conversationId: string,
   change: (goal: ChatGoal | null) => { goal?: ChatGoal | null; result: T } | Promise<{ goal?: ChatGoal | null; result: T }>,
 ): Promise<T> {
-  const key = workspaceCacheKey('chat-goal', conversationId);
-  const previous = chains().get(key) ?? Promise.resolve();
-  const run = previous.catch(() => undefined).then(async () => {
+  return oneAfterTheOther(chains(), workspaceCacheKey('chat-goal', conversationId), async () => {
     const current = await loadChatGoal(conversationId);
     const { goal, result } = await change(current);
     if (goal === null && current) {
@@ -53,12 +52,6 @@ export async function mutateChatGoal<T>(
     if (goal || (goal === null && current)) void executionEventBus.announce(conversationId, { type: 'goal:update' });
     return result;
   });
-  chains().set(key, run);
-  try {
-    return await run;
-  } finally {
-    if (chains().get(key) === run) chains().delete(key);
-  }
 }
 
 /** Hold the goal. `person` waits for `/goal resume`; `stopped` (Stop) goes on with the person's next message. */

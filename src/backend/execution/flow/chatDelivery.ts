@@ -159,6 +159,23 @@ function needsWorkOfItsOwn({ skills, appContexts, linkedMachine }: WaitingMessag
   return Boolean(skills?.length) || appContexts !== undefined || (machine !== undefined && machine !== state.linkedMachine);
 }
 
+const partOfMeeting = ({ clientId, text, files, to }: WaitingMessage) => ({ id: clientId, content: text, files, to: to?.id });
+
+/** The same in a meeting: everybody who takes part hears it at once. One that ends just now goes on with it instead. */
+async function sayInMeeting(chat: string, state: SharedState, outbox: Outbox): Promise<void> {
+  for (const waiting of outbox.messages.filter(({ when, state: at }) => when === 'now' && at === 'waiting')) {
+    if (!takesMessages(chat, state) || outbox.given.has(waiting.clientId) || needsWorkOfItsOwn(waiting, state)) continue;
+    outbox.given.set(waiting.clientId, 'run');
+    const { sayWhileItWorks } = await import('@/backend/execution/meeting/room/roomDelivery');
+    try {
+      if (!await asSentBy(waiting, () => sayWhileItWorks(chat, partOfMeeting(waiting)))) outbox.given.delete(waiting.clientId);
+    } catch (error) {
+      log.warn(`A message of chat ${chat} could not be given to its meeting.`, error);
+      await failMessage(chat, waiting, error);
+    }
+  }
+}
+
 /**
  * Gives messages that are not to wait to the agent that works. It takes them at its next step. When it waits for an
  * answer, a message the person wrote instead ends that. Files are read before the turn to give comes, so nobody else
@@ -168,6 +185,7 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
   const state = getConversationStates().get(chat);
   const outbox = outboxOf(chat);
   if (!state || !outbox || !isAtWork(chat)) return;
+  if (state.meetingRoom) return sayInMeeting(chat, state, outbox);
   const personaId = memoryAgentOf(state);
   const hears = takesMessages(chat, state) && (!personaId || await hearsWhileItWorks(personaId));
   for (const waiting of hears ? outbox.messages : []) {
@@ -177,7 +195,7 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
       message = await talkMessageOf(chat, waiting);
     } catch (error) {
       log.warn(`A message of chat ${chat} could not be given to its agent.`, error);
-      await failMessage(chat, waiting);
+      await failMessage(chat, waiting, error);
       continue;
     }
     await inOutboxLane(chat, async () => {
@@ -307,7 +325,22 @@ async function askPersona(
   return true;
 }
 
+/** Begins the meeting of this chat with a message, or lets it go on with it. */
+async function goOnWithMeeting(chat: string, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
+  const room = await withConversationExecutionLock(chat, () => take(chat, waiting, undefined, stop));
+  if (!room) return false;
+  const { bringIntoMeeting } = await import('@/backend/execution/meeting/room/roomDelivery');
+  try {
+    await asSentBy(waiting, () => bringIntoMeeting(room, partOfMeeting(waiting), stop));
+  } catch (error) {
+    if (!stop.aborted) await recordFailedRun(chat, error);
+    throw error;
+  }
+  return true;
+}
+
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
+  if (state.meetingRoom) return goOnWithMeeting(chat, waiting, stop);
   const message = await abortable(talkMessageOf(chat, waiting), stop);
   const next = await chatForNextMessage(chat, state);
   const personaId = next && memoryAgentOf(next);
@@ -343,13 +376,15 @@ async function deliver(chat: string): Promise<void> {
     const { state, next } = found;
     const stop = new AbortController();
     let hadItsTurn = true;
+    let whyNot: unknown;
     try {
       hadItsTurn = await begin(chat, next.clientId, stop, () => startWith(chat, state, next, stop.signal));
     } catch (error) {
       if (stop.signal.aborted || (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID')) continue;
       log.warn(`The work on a message of chat ${chat} ended with an error.`, error);
+      if (state.meetingRoom) whyNot = error;
     }
-    if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next);
+    if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next, whyNot);
   }
 }
 

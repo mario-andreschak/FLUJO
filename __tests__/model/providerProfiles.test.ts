@@ -8,7 +8,7 @@ import {
   resolveModelAdapter,
   isSelfOrchestratingAdapter,
   supportsLocalModelAuth,
-  ANTIGRAVITY_CLI_API_KEY_MODELS,
+  ANTIGRAVITY_CLI_GUIDED_MODELS,
 } from '@/shared/types/model/provider';
 
 describe('provider profiles', () => {
@@ -192,6 +192,6 @@ describe('provider profiles', () => {
   });
 
   it('never substitutes a stale static catalog when Antigravity discovery is unavailable', () => {
-    expect(ANTIGRAVITY_CLI_API_KEY_MODELS).toEqual(['default']);
+    expect(ANTIGRAVITY_CLI_GUIDED_MODELS).toEqual(['default']);
   });
 });

@@ -82,12 +82,6 @@ export interface RoleDefinition {
   updatedAt: number;
 }
 
-export interface CreateRoleDefinitionInput {
-  id?: string;
-  name: string;
-  description?: string;
-}
-
 /** Workspace-local reference only; no MCP configuration or credentials are copied. */
 export interface RoleSuggestedAppReference {
   mcpServerName: string;
@@ -131,15 +125,6 @@ export interface DuplicatePublicRoleInput {
 export interface RollbackPublicRoleInput {
   expectedCurrentVersionId?: string;
   sourceVersionId: string;
-}
-
-export interface RestorePublicRoleInput {
-  expectedCurrentVersionId?: string;
-}
-
-export interface RoleLifecycleInput {
-  expectedCurrentVersionId?: string;
-  action?: 'archive' | 'delete';
 }
 
 export interface PublicRole {
@@ -220,21 +205,6 @@ export interface RoleVersion {
   defaults?: RoleDefaults;
   migrationNotes?: string;
   createdAt: number;
-}
-
-export interface CreateRoleVersionInput {
-  id?: string;
-  roleDefinitionId: string;
-  version: number;
-  name: string;
-  mission: string;
-  suggestedApps?: RoleSuggestedAppReference[];
-  coreFlowTemplate?: Flow;
-  defaultModelId?: string;
-  behaviorSlots: RoleBehaviorSlot[];
-  capabilityRequirements?: RoleCapabilityRequirements;
-  defaults?: RoleDefaults;
-  migrationNotes?: string;
 }
 
 export interface Persona {
@@ -320,12 +290,6 @@ export interface PersonaCreationDraft {
   revision: number;
   createdAt: number;
   updatedAt: number;
-}
-
-export interface CreatePersonaCreationDraftInput {
-  /** Supplying a stable id makes a retried create idempotent. */
-  id?: string;
-  payload: PersonaCreationDraftPayload;
 }
 
 export interface UpdatePersonaCreationDraftInput {
@@ -551,16 +515,6 @@ export interface BehaviorRevision {
   createdAt: number;
 }
 
-export interface CreateBehaviorRevisionInput {
-  id?: string;
-  behaviorId: string;
-  personaId: string;
-  slotKey: string;
-  revision: number;
-  flowSnapshot: Flow;
-  source: BehaviorRevisionSource;
-}
-
 /** Stable Persona-owned Behavior slot pointing at one immutable revision. */
 export interface BehaviorBinding {
   schemaVersion: typeof ENDURING_AGENT_SCHEMA_VERSION | typeof BEHAVIOR_BINDING_SCHEMA_VERSION;
@@ -570,13 +524,6 @@ export interface BehaviorBinding {
   activeRevisionId: string;
   createdAt: number;
   updatedAt: number;
-}
-
-export interface CreateBehaviorBindingInput {
-  id?: string;
-  personaId: string;
-  slotKey: string;
-  activeRevisionId: string;
 }
 
 export interface ActivateBehaviorRevisionInput {
@@ -760,15 +707,6 @@ export interface PersonaActivity {
   completedAt?: number;
   /** Bulky detail was removed while identity/audit fields were retained (issue #453). */
   compactedAt?: number;
-}
-
-export interface CreatePersonaActivityInput {
-  id?: string;
-  personaId: string;
-  kind: PersonaActivityKind;
-  source: PersonaActivitySource;
-  behaviorId?: string;
-  behaviorRevisionId?: string;
 }
 
 export const BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION = 1 as const;
@@ -1362,13 +1300,6 @@ export interface PersonaLease {
   releasedAt?: number;
   /** Archived lease compacted by the retention sweep (issue #453). */
   compactedAt?: number;
-}
-
-export interface CreatePersonaLeaseInput {
-  personaId: string;
-  activityId: string;
-  holderId: string;
-  ttlMs: number;
 }
 
 export const PERSONA_DELETION_ARCHIVE_POLICIES = [

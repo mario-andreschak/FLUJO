@@ -48,11 +48,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Chat/UltrateamCard.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Chat/floatingPanel.tsx": {
     "flujo/no-floating-over-content": {
       "count": 1
@@ -64,111 +59,6 @@
     }
   },
   "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodeToolList.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
-  "src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PromptTemplateEditor.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
-  "src/frontend/components/Meetings/BreakoutPanel.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Meetings/MeetingControlRail.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
-  "src/frontend/components/Meetings/MeetingList.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 4
-    }
-  },
-  "src/frontend/components/Meetings/MeetingMotions.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Meetings/MeetingPhaseTimeline.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Meetings/MeetingStatusChip.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Meetings/MeetingTable.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 3
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 8
-    }
-  },
-  "src/frontend/components/Meetings/MeetingTranscript.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 4
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Meetings/MeetingView.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 2
-    },
-    "flujo/no-blur-or-slow-motion": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Meetings/MeetingWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 5
-    }
-  },
-  "src/frontend/components/Meetings/ParticipantStatus.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 3
-    },
     "flujo/no-raw-colour-in-ui": {
       "count": 3
     }
@@ -202,25 +92,12 @@
       "count": 2
     }
   },
-  "src/frontend/components/Ultrateam/UltrateamTeamView.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/mcp/GlobalMcpAppsHost.tsx": {
     "flujo/no-cut-text-without-full-text": {
       "count": 1
     }
   },
   "src/frontend/components/mcp/MCPServerManager/ServerLogo.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/models/list/ModelCard.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 6
-    },
     "flujo/no-raw-colour-in-ui": {
       "count": 2
     }
@@ -237,11 +114,6 @@
     }
   },
   "src/frontend/components/shared/AllowanceBar.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/CollapsibleCardSection.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1
     }
@@ -271,11 +143,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/shared/PromptRendererDemo.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/shared/SchemaParamsForm.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1
@@ -297,16 +164,6 @@
       "count": 1
     },
     "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/sharedEditing/EditConflictDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/sharedEditing/EditingNotice.tsx": {
-    "flujo/ui-text-from-catalogs": {
       "count": 1
     }
   },

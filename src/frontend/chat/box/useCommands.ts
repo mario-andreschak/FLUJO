@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import {
   createChatSlashCommands,
   GOAL_CONTROL_WORDS,
   type ChatSlashContext,
+  type ChatSlashServices,
 } from '@/frontend/components/Chat/chatSlashCommands';
 import {
   literalSlashText,
@@ -11,13 +13,28 @@ import {
   type SlashCommandNotice,
   type SlashCommandSpec,
 } from '@/frontend/components/Chat/slashCommands';
-import { chatSlashServices } from '@/frontend/components/Chat/useChatSlashCommands';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
+import { personasService } from '@/frontend/services/personas';
 import { workflowService } from '@/frontend/services/workflows';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { waitingMessages, withWords, type ChatContent, type ChatDraft } from '../store';
 import { useChatActions } from '../store/react';
+
+const chatSlashServices: ChatSlashServices = {
+  createGoal: (personaId, input) => personasService.createWorkItem(personaId, input),
+  getGoal: (personaId, workItemId) => personasService.getWorkItem(personaId, workItemId),
+  listGoals: (personaId) => personasService.listWorkItems(personaId),
+  requestCompaction: (conversationId) => chatService.requestCompaction(conversationId),
+  getChatGoal: (conversationId) => chatService.getChatGoal(conversationId),
+  setChatGoal: (conversationId, text) => chatService.setChatGoal(conversationId, text),
+  updateChatGoal: (conversationId, action) => chatService.updateChatGoal(conversationId, action),
+  clearChatGoal: (conversationId) => chatService.clearChatGoal(conversationId),
+  setChatUltracode: (conversationId, mode) => workflowService.setChatUltracode(conversationId, mode),
+  listWorkflows: (conversationId) => workflowService.listRuns(conversationId),
+  runWorkflowCommand: (conversationId, name, args) => workflowService.runCommand(conversationId, name, args),
+  newId: () => uuidv4(),
+};
 
 export interface CommandNote extends SlashCommandNotice {
   /** The box it stands above. */
@@ -34,6 +51,9 @@ interface Options {
   /** Opens another chat, or without one the page for a new chat. */
   onOpenChat?: (chatId?: string) => void;
 }
+
+/** In a meeting nobody works for the person alone, so there is nothing these could be for. */
+const inMeetings: ReadonlySet<SlashCommandId> = new Set(['new', 'help']);
 
 /** What only the server knows, asked for when a command wants to say it. */
 const needsFacts: ReadonlySet<SlashCommandId> = new Set(['context', 'status', 'ultracode']);
@@ -100,7 +120,8 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
 
   const host = hostFor(chatId);
   const opensChats: readonly SlashCommandId[] = ['new', 'fork'];
-  const isOffered = ({ id }: SlashCommandSpec) => !opensChats.includes(id) || (onOpenChat && chatId !== undefined);
+  const isOffered = ({ id }: SlashCommandSpec) => (answerer?.kind !== 'meeting' || inMeetings.has(id))
+    && (!opensChats.includes(id) || (onOpenChat && chatId !== undefined));
   const commands = (host.commands ?? []).filter(isOffered);
 
   /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */

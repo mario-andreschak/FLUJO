@@ -41,7 +41,7 @@ import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { ensureMessageId } from './conversationMessages';
+import { ensureMessageId, latestAnswer } from './conversationMessages';
 import { levelForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -1281,18 +1281,14 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               }
 
               // Capture caller-supplied handoff input: `prompt` (issue #96,
-              // single-call caller prompt), `task` briefs (issue #156 spawns —
-              // one per call), and the legacy `parallelFlows`/`concurrencyLimit`
-              // (issue #130; no tool exposes them anymore but a resumed old
-              // conversation may still send them). Single-shot and node-id-scoped;
+              // single-call caller prompt) and `task` briefs (issue #156 spawns —
+              // one per call). Single-shot and node-id-scoped;
               // the target node's prep consumes and clears it. A malformed args
               // string must NEVER break routing — parse defensively per call.
               const briefs: string[] = [];
               const sessionKeys: Array<string | null> = [];
               let callerPrompt = '';
               let signalBody = '';
-              let callerFlows: string[] | undefined;
-              let callerConcurrency: number | undefined;
               sharedState.handoffInput = undefined;
               callsToAnswer.forEach((call, laneIdx) => {
                 if (call.type === 'function') {
@@ -1321,16 +1317,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                       }
                     }
                     if (!callerPrompt && prompt) callerPrompt = prompt;
-                    if (!callerFlows && Array.isArray(parsedArgs?.parallelFlows)) {
-                      const flows = parsedArgs.parallelFlows.filter(
-                        (f: unknown): f is string => typeof f === 'string' && f.trim() !== '',
-                      );
-                      if (flows.length > 0) callerFlows = flows;
-                    }
-                    const rawLimit = parsedArgs?.concurrencyLimit;
-                    if (callerConcurrency === undefined && typeof rawLimit === 'number' && rawLimit >= 1) {
-                      callerConcurrency = Math.floor(rawLimit);
-                    }
                   } catch (parseError) {
                     log.warn(`Could not parse handoff tool-call arguments for edge ${currentAction}; ignoring caller input for this call`, { parseError });
                   }
@@ -1371,7 +1357,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               if (!callerPrompt && briefs.length === 1) callerPrompt = briefs[0];
               const isSignalHandoff = sharedState.handoffTargetTypes?.[nextNodeId] === 'signal';
               const hasCallerSessionKey = sessionKeys.some((key) => key !== null);
-              if (isSignalHandoff || signalBody || callerPrompt || briefs.length > 0 || hasCallerSessionKey || (callerFlows && callerFlows.length > 0)) {
+              if (isSignalHandoff || signalBody || callerPrompt || briefs.length > 0 || hasCallerSessionKey) {
                 sharedState.handoffInput = {
                   targetNodeId: nextNodeId,
                   prompt: callerPrompt,
@@ -1379,19 +1365,16 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   ...(signalBody ? { signalBody } : {}),
                   ...(briefs.length > 0 ? { tasks: briefs } : {}),
                   ...(hasCallerSessionKey ? { sessionKeys } : {}),
-                  ...(callerFlows && callerFlows.length > 0 ? { parallelFlows: callerFlows } : {}),
-                  ...(callerConcurrency !== undefined ? { concurrencyLimit: callerConcurrency } : {}),
                 };
                 log.info(`Captured caller handoff input for node ${nextNodeId}`, {
                   promptChars: callerPrompt.length,
                   signalBodyChars: signalBody.length,
                   spawnBriefs: briefs.length,
                   sessionKeys: sessionKeys.filter((key) => key !== null).length,
-                  fanoutCount: callerFlows?.length ?? 0,
                 });
               } else {
                 // Issue #169 belt-and-suspenders: a handoff to an isolated,
-                // non-fanout, allowCallerPrompt subflow that has NO authored
+                // allowCallerPrompt subflow that has NO authored
                 // promptTemplate WITHOUT a caller-supplied prompt (a provider
                 // ignored the schema `required` we now emit in
                 // ProcessNode.generateHandoffTools) would start the subflow with
@@ -1400,7 +1383,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 try {
                   const handoffFlow = await agentOfChat(sharedState);
                   const targetNode = handoffFlow?.nodes?.find(n => n.id === nextNodeId);
-                  const targetProps = targetNode?.data?.properties as { inputMode?: string; allowCallerPrompt?: boolean; allowCallerFanout?: boolean; promptTemplate?: string; isolatedPrompt?: string } | undefined;
+                  const targetProps = targetNode?.data?.properties as { inputMode?: string; allowCallerPrompt?: boolean; promptTemplate?: string; isolatedPrompt?: string } | undefined;
                   // The target's authored isolated message: promptTemplate for a
                   // subflow, isolatedPrompt for a process node (issue #96).
                   const authoredIsolated =
@@ -1409,7 +1392,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                     (targetNode?.type === 'subflow' || targetNode?.type === 'process') &&
                     targetProps?.inputMode === 'isolated' &&
                     targetProps?.allowCallerPrompt !== false &&
-                    targetProps?.allowCallerFanout !== true &&
                     !(authoredIsolated?.trim())
                   ) {
                     log.warn(
@@ -1711,7 +1693,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       sharedState.source !== 'meeting' &&
       (sharedState.runDepth ?? 0) === 0
     ) {
-      const lastMsg = sharedState.messages[sharedState.messages.length - 1];
+      const lastMsg = latestAnswer(sharedState.messages);
       const outputText =
         lastMsg && lastMsg.role === 'assistant' && typeof lastMsg.content === 'string'
           ? lastMsg.content

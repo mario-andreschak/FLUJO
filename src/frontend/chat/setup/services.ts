@@ -5,7 +5,7 @@ import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
-import type { ProjectAction, ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectAction, ProjectInfo } from './projects';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -23,6 +23,8 @@ export interface AgentChoice {
   description?: string;
   /** Where it stands on the page of the agents. */
   folder?: string;
+  /** The address of a picture of it. */
+  picture?: string;
 }
 
 export interface AppChoice {
@@ -104,7 +106,7 @@ export function createSetupServices(): SetupServices {
 
     async agentsWithMemory() {
       return (await personasService.list())
-        .map(({ id, name, mission }) => ({ id, name, description: mission }));
+        .map(({ id, name, mission, presentation }) => ({ id, name, description: mission, picture: presentation?.avatarUrl }));
     },
 
     async startsOf({ kind, id }) {

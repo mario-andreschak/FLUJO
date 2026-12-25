@@ -334,7 +334,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       label: 'Meet',
       entryPoints: [
         'src/frontend/components/AgentWithMemory/AgentHead.tsx',
-        'src/frontend/components/Meetings/MeetingWizard.tsx',
+        'src/frontend/chat/setup/meeting/MeetingPages.tsx',
       ],
     },
     availability: 'always',

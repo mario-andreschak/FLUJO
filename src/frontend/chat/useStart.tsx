@@ -6,13 +6,14 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
-import { isSomebody, type Answerer } from './setup/answerers';
+import { AboutMeeting } from './AboutMeeting';
+import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
 import type { Connection } from './setup/ConnectPages';
 import { ConnectSheet } from './setup/ConnectSheet';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
 import { useSetupServices } from './setup/services';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
-import { useLoaded } from './setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { WhoShouldAnswer } from './setup/WhoShouldAnswer';
@@ -40,6 +41,8 @@ export interface Start {
   /** There is nobody who can answer. What somebody sends stays in the box. */
   onNoAnswerer(asks: 'before sending' | 'before writing'): void;
   openSetup(place: SetupPlace): void;
+  /** Several answer from now on, and the place where they are chosen opens. */
+  openMeeting(withWhom?: Answerer): void;
   above: ReactNode;
   below: ReactNode;
 }
@@ -60,13 +63,13 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
-  const { isLooking, rememberSetup, ...inHand } = useSetupOfNewChat(isShown);
+  const { isLooking, rememberSetup, beginMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasAnswerer = isSomebody(setup.answerer);
   const nobodyYet = !hasAnswerer && !isLooking;
-  const found = useLoaded(services.subscriptions, isShown && nobodyYet ? 'subscriptions' : null);
+  const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
   const [question, setQuestion] = useState<'before writing' | 'before sending'>();
   const [connectAt, setConnectAt] = useState<Connection | 'menu'>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
@@ -108,6 +111,10 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     else onOpenChat(chatId);
   };
 
+  const openMeeting = useCallback((withWhom?: Answerer) => {
+    beginMeeting(withWhom);
+    setSetupAt('setup');
+  }, [beginMeeting]);
   const openSetup = useCallback(
     (place: SetupPlace) => nobodyYet ? setQuestion('before writing') : setSetupAt(place),
     [nobodyYet],
@@ -123,10 +130,12 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
       onStarted(chatId);
     },
     onNoAnswerer(asks) {
+      if (isMeeting(setup.answerer)) return openMeeting();
       if (isLooking) next.current = { act: 'send', words: getState().drafts.get(NEW_CHAT)?.text };
       setQuestion(asks);
     },
     openSetup,
+    openMeeting,
     above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
     below: (
       <div className={styles.below}>
@@ -162,7 +171,19 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
           </div>
         )}
         {!isInside && <StartNews onAsk={writeAbout} onOpenChat={onOpenChat} />}
-        <SetupSheet inHand={inHand} at={setupAt} onClose={() => setSetupAt(undefined)} />
+        <SetupSheet
+          inHand={inHand}
+          at={setupAt}
+          onClose={() => setSetupAt(undefined)}
+          beginning={{
+            about: <AboutMeeting />,
+            isWritten: !isBoxEmpty,
+            onStart() {
+              setSetupAt(undefined);
+              box.current?.send();
+            },
+          }}
+        />
         <ConnectSheet at={connectAt} onClose={() => setConnectAt(undefined)} onConnected={who => use(who, 'focus')} />
       </div>
     ),

@@ -5,6 +5,7 @@ import type { ModelInputSnapshot, ModelInputProvenanceEntry, WireStatus } from '
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
+import { answerEndingAt } from './conversationMessages';
 import { latestFlujoLines, withFlujoLines } from './messageClock';
 import { toolResultModelText } from '@/shared/toolResultModelText';
 
@@ -136,15 +137,15 @@ export function scopeMessagesForInput(
     if (messages_[i].role === 'user') { lastUserIdx = i; break; }
   }
   if (lastUserIdx === -1) return messages; // no user turn — keep everything
-  let lastAssistant: FlujoChatMessage | undefined;
+  let lastAnswer: FlujoChatMessage[] = [];
   for (let i = settledEnd - 1; i > lastUserIdx; i--) {
     const m = messages_[i];
-    if (m.role === 'assistant' && !isToolCallTurn(m)) { lastAssistant = m; break; }
+    if (m.role === 'assistant' && !isToolCallTurn(m)) { lastAnswer = answerEndingAt(messages_, i); break; }
   }
   return [
     ...system,
     messages_[lastUserIdx],
-    ...(lastAssistant ? [lastAssistant] : []),
+    ...lastAnswer,
     ...tail,
     ...injectedTail,
   ];
@@ -438,7 +439,7 @@ function mediaArtifactSummary(media: ModelMediaPart[], withAddresses: boolean): 
   return ['[Available generated artifacts]', ...lines].join('\n');
 }
 
-function userContentWithMedia(
+export function userContentWithMedia(
   content: OpenAI.ChatCompletionUserMessageParam['content'],
   media: ModelMediaPart[],
   withAddresses: boolean,
@@ -532,7 +533,7 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, filesLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, toolFailed, changedFiles, executionOrigin, answeredBy, outOfContext, written, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, filesLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, toolFailed, changedFiles, executionOrigin, answeredBy, outOfContext, written, meetingEvent, meetingTo, notForAll, ...wire } = message;
     const rest = preserveProviderMetadata && providerMetadata ? { ...wire, providerMetadata } : wire;
     if (rest.role === 'user') rest.content = withFlujoLines(rest.content, message);
 

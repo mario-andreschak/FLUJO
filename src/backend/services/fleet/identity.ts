@@ -163,10 +163,6 @@ export async function thisMachineId(): Promise<string> {
   return (await loadIdentity()).machineId;
 }
 
-export async function thisMachinePublicKey(): Promise<string> {
-  return (await loadIdentity()).publicKey;
-}
-
 /** What this machine shows callers on the home network who call it encrypted. */
 export async function thisMachineCertificate(): Promise<MachineCertificate> {
   const identity = await loadIdentity();

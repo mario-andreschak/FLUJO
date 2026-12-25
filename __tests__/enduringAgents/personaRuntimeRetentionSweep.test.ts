@@ -26,6 +26,7 @@ import { PERSONA_ACTIVITY_SCHEMA_VERSION } from '@/shared/types/enduringAgent';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { StorageKey } from '@/shared/types/storage/storage';
 import { loadItem, saveItem } from '@/utils/storage/backend';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 
 import { createPersonaFromRole } from './fixtures/personaFactory';

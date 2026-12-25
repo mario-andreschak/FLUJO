@@ -60,8 +60,8 @@ server.setRequestHandler(ListResourceTemplatesRequestSchema, async () =>
 server.setRequestHandler(ReadResourceRequestSchema, async (request) =>
   flujoRequest<ReadResourceResult>('readResource', { uri: request.params.uri }),
 );
-server.setRequestHandler(McpListSkillsRequestSchema, async () =>
-  flujoRequest<StandaloneListSkillsResult>('listSkills'),
+server.setRequestHandler(McpListSkillsRequestSchema, async (request) =>
+  flujoRequest<StandaloneListSkillsResult>('listSkills', { cursor: request.params?.cursor }),
 );
 server.setRequestHandler(McpGetSkillRequestSchema, async (request) =>
   flujoRequest<StandaloneGetSkillResult>('getSkill', {

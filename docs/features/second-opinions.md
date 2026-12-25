@@ -25,7 +25,7 @@ chat's AI reads them with your next message; they never start an answer by thems
 | **Ask again** | When nobody answered: asks the same ones again |
 | **Stop** | Ends it. Answers that arrived stay |
 | **Go on** | After a restart: asks those who had not answered yet |
-| **Open as meeting** | Goes on as a full [meeting](../feature-map/meetings.md). When only one was asked, the chat's own AI joins. There you see why somebody could not answer, ask again with a new question and [start an AI team](#a-team-that-works-for-a-meeting) |
+| **Open as meeting** | Goes on as a [meeting](../feature-map/meetings.md) in a chat of its own. When only one was asked, the chat's own AI joins. There you see why somebody could not answer, ask again with a new question and [give work to an AI team](#a-team-that-works-for-a-meeting) |
 | **Put away** | Takes the line away. The answers stay in the chat |
 
 The line goes by itself with your next message.
@@ -82,7 +82,7 @@ machine started here cannot, because no machine reaches a third one through your
 
 ## A team that works for a meeting
 
-**Start an AI team** in a meeting or on a second opinion asks for the job and starts a small
+**Give work to an AI team** in the details of a meeting asks for the job and starts a small
 [AI team](./ultrateam.md): a planner, a builder and a reviewer. The team shows in the meeting,
 with pause, stop and open. Its accepted result becomes a report in the meeting and, for a
 second opinion, a message in the chat. When a team cannot start, FLUJO says why at once.
@@ -100,7 +100,7 @@ the meeting sends `policy.ultracode: "on"`, or `ultracode: "on"` for a second op
 | `POST /v1/meetings/consult` | Starts a second opinion: `{conversationId, participants?, id?, ask?, upToMessageId?, ultrateam?, ultracode?}`. Without `participants` FLUJO picks the other AI; there is none: 409 with `code: "no_other_ai"` |
 | `PATCH /v1/meetings/[meetingId]` | `{putAway: true}` takes the line out of the chat; asking again brings it back |
 | `PATCH /v1/chat/conversations/[conversationId]/disabled-messages` | `{messageIds, disabled}` saves which messages the AI does not see |
-| `POST /v1/meetings/[meetingId]/participants` | Adds somebody between rounds |
+| `POST /v1/meetings/[meetingId]/participants` | Adds somebody, also while the meeting goes on |
 | `POST /v1/meetings/[meetingId]/resume` | Asks once more, with an optional `direction` |
 | `POST /v1/meetings/[meetingId]/promote` | Turns a second opinion into a meeting |
 | `POST /v1/meetings/[meetingId]/teams` | Starts a team for the meeting; `GET` lists its teams |
@@ -123,4 +123,4 @@ Code: `src/backend/execution/meeting/chatConsult.ts` (chat in, answers back), `a
 `remoteAndModelParticipants.ts` (one turn), `meetingTeams.ts` (teams),
 `src/backend/execution/flow/disabledMessages.ts` (the mark), and in the UI
 `src/frontend/chat/talk/places/AskSheet.tsx`, `src/frontend/chat/talk/cards/SecondOpinions.tsx`,
-`RemoteAndA2APicker.tsx` and `MeetingTeams.tsx`.
+`RemoteAndA2APicker.tsx` and `src/frontend/chat/details/meeting/TeamsOfMeeting.tsx`.

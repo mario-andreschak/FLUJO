@@ -5,9 +5,10 @@ import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useChatStore } from '../store/react';
 
 export type DetailsPart = 'progress' | 'files' | 'apps' | 'steps' | 'ai' | 'test';
-export type ProgressSection = 'goal' | 'todos' | 'team' | 'workflows' | 'helpers';
+export type ProgressSection = 'goal' | 'todos' | 'team' | 'workflows' | 'helpers' | 'people';
 
 /** Something opened inside a part. `title` stands beside the way back. */
 export interface DetailsItem {
@@ -64,6 +65,10 @@ const isClosedAtFirst = () => typeof window === 'undefined' || window.matchMedia
 const DEVICE_KEY = 'flujo-chat-details';
 const WINDOW_KEY = 'flujo-chat-details-place';
 const closed: OnThisDevice = { isOpen: false, width: 380, part: 'progress' };
+
+const everyPart: readonly DetailsPart[] = ['progress', 'files', 'apps', 'steps', 'ai', 'test'];
+/** Those who take part in a meeting have chats of their own, with the steps and the AI of each. */
+const partsOfMeeting: ReadonlySet<DetailsPart> = new Set(['progress', 'files', 'apps']);
 
 const nothingOpened: InThisWindow = { path: [], apps: [] };
 
@@ -149,18 +154,26 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     setWidth: (width: number) => changeDevice({ width }),
   }), [changeDevice, changeHere, close, isThisTalk, setCall]);
 
-  const part = device.part === 'apps' && !here.apps.length ? 'progress' : device.part;
+  const isMeeting = useChatStore(({ chats }) => chats.get(chatId)?.setup?.answerer.kind === 'meeting');
+  const hasApps = here.apps.length > 0;
+  const parts = useMemo(
+    () => everyPart.filter(part => (part !== 'apps' || hasApps) && (!isMeeting || partsOfMeeting.has(part))),
+    [hasApps, isMeeting],
+  );
+  const part = parts.includes(device.part) ? device.part : 'progress';
   return useMemo(() => ({
     ...actions,
     isOpen: hydrated && device.isOpen,
     width: device.width,
+    isMeeting,
+    parts,
     part,
     path: here.path,
     apps: here.apps,
     shownApp: here.shownApp,
     goalText: here.goalText,
     call,
-  }), [actions, hydrated, device.isOpen, device.width, part, here, call]);
+  }), [actions, hydrated, device.isOpen, device.width, isMeeting, parts, part, here, call]);
 }
 
 export type DetailsControls = ReturnType<typeof usePlace>;

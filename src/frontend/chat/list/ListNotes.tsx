@@ -1,12 +1,14 @@
 import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
-import { QuietButton } from '@/frontend/components/ui';
+import { QuietButton, useFrame } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { newMeeting } from '@/frontend/utils/chatAddresses';
 import { chatsWhereSaid } from '../store';
 import type { ChatProblem, ProblemAbout } from '../store/state';
 import { useChatActions, useChatStore } from '../store/react';
 import type { ListView } from './listView';
+import { sourceName } from './rowFacts';
 import styles from './ListHead.module.css';
 
 const ofTheList = ['list', 'rename', 'marks', 'delete', 'restore', 'copy', 'stop', 'helpers'] satisfies ProblemAbout[];
@@ -55,6 +57,7 @@ export function ListProblems() {
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view }: { view: ListView }) {
   const { t, tp, formatNumber } = useI18n();
+  const frame = useFrame();
   const list = useChatStore(state => state.list);
   const said = useChatStore(state => state.said);
   const rows = useChatStore(state => state.rows);
@@ -64,14 +67,18 @@ export function FoundNote({ view }: { view: ListView }) {
     : said?.isRefused ? t('chat.list.onlyTitles')
     : said?.more ? t('chat.list.foundAtLeast', { count: formatNumber(count) }) : tp('chat.list.found', count);
   const name = { active: '', all: '', archived: t('chat.list.menu.archived'), deleted: t('chat.list.menu.deleted') };
+  const { view: part = 'active', source } = view.filter;
 
   return (
     <div role="status">
       {!view.isWhole && (
         <div className={styles.found}>
-          <span>{[name[view.filter.view ?? 'active'], found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
+          <span>{[name[part], source && t(sourceName[source]), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
           {view.text === undefined && (
             <QuietButton size="small" onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>
+          )}
+          {source === 'meeting' && (
+            <QuietButton size="small" href={newMeeting()} onClick={frame?.done}>{t('chat.meeting.new')}</QuietButton>
           )}
         </div>
       )}

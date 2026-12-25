@@ -78,7 +78,7 @@
         "__tests__/frontend/components/AppsPage/appRules.test.ts",
         "__tests__/frontend/components/AppsPage/appsStore.test.ts",
         "__tests__/frontend/components/oauthPopup.test.ts",
-        "__tests__/frontend/components/CardPickerGrid.test.tsx",
+        "__tests__/frontend/chat/setup/setupSheet.test.tsx",
         "__tests__/frontend/agents/agentsPage.test.tsx",
         "__tests__/frontend/agents/agentDocument.test.ts",
         "__tests__/frontend/components/McpSecurityReviewPanel.test.tsx",

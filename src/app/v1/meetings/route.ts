@@ -5,7 +5,7 @@ import { participantsDenied, refusedMeetingAction } from '@/app/v1/meetings/_acc
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
-  listMeetings,
+  shownMeetings,
   meetingsOfChat,
   isPersonaScopedMeeting,
   summarizeMeeting,
@@ -24,7 +24,7 @@ async function GET_handler(request: NextRequest) {
   if (locked) return locked;
   try {
     const originConversationId = new URL(request.url).searchParams.get('originConversationId');
-    const meetings = originConversationId ? await meetingsOfChat(originConversationId) : await listMeetings();
+    const meetings = originConversationId ? await meetingsOfChat(originConversationId) : await shownMeetings();
     const hasPersonaMeetings = meetings.some(isPersonaScopedMeeting);
     let visible = meetings;
     if (hasPersonaMeetings) {
@@ -45,26 +45,20 @@ async function POST_handler(request: NextRequest) {
   if (locked) return locked;
   const jsonBody = await readJsonBody(request);
   if (!jsonBody.ok) return jsonBody.response;
-  const input: CreateMeetingInput = jsonBody.value as CreateMeetingInput;
+  const input = jsonBody.value as CreateMeetingInput;
   // Persona identity is a trusted local execution target, not part of the
   // remotely compatible meeting surface. Keep legacy Flow-only meeting calls
   // unchanged while preventing a remote body from selecting a Persona.
   try {
-    const denied = await participantsDenied(request, input?.participants);
+    const denied = await participantsDenied(request, input.participants);
     if (denied) return denied;
     const meeting = await meetingEngine.create(input);
     return NextResponse.json(await meetingForApi(meeting), { status: 201 });
   } catch (error) {
     const refused = refusedMeetingAction(error);
     if (refused) return refused;
-    const message = error instanceof Error ? error.message : 'Invalid meeting configuration.';
-    const duplicate = /already exists/i.test(message);
-    const invalid = error instanceof TypeError || /(?:requires|must|invalid|unsafe|unsupported|duplicate|not found|has no|cannot be)/i.test(message);
-    if (!duplicate && !invalid) log.error('Failed to persist meeting', error);
-    return NextResponse.json(
-      { error: duplicate || invalid ? message : 'Failed to create meeting.' },
-      { status: duplicate ? 409 : invalid ? 400 : 500 },
-    );
+    log.error('Failed to persist meeting', error);
+    return NextResponse.json({ error: 'Failed to create meeting.' }, { status: 500 });
   }
 }
 

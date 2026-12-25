@@ -4,7 +4,7 @@
  */
 import { renderHook, waitFor } from '@testing-library/react';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
-import { getEditBase, isMultiUserMode, resetMultiUserModeCache } from '@/frontend/services/sharedItems';
+import { isMultiUserMode, resetMultiUserModeCache } from '@/frontend/services/sharedItems';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -37,27 +37,23 @@ it('asks nothing beyond the mode while multi-user mode is off', async () => {
   expect(result.current.enabled).toBe(false);
   expect(urls()).toEqual(['GET /api/accounts/session']);
   expect(urls().some(url => url.includes('/api/edit-locks') || url.includes('/api/history'))).toBe(false);
-  expect(getEditBase('model', 'm1')).toBeNull();
 });
 
 it('opens a lease, shows who else is editing, and lets go on close', async () => {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/api/accounts/session') return jsonResponse({ mode: 'on', user: { id: 'u_anna' } });
     if (url === '/api/edit-locks' && init?.method === 'POST') {
-      return jsonResponse({ enabled: true, revision: 'habc', others: [{ name: 'Ben', since: 1 }], renewInMs: 20_000 });
+      return jsonResponse({ enabled: true, others: [{ name: 'Ben', since: 1 }], renewInMs: 20_000 });
     }
     return jsonResponse({ enabled: true, released: true });
   });
   const { result, unmount } = renderHook(() => useEditLease('model', 'm1', true));
   await waitFor(() => expect(result.current.enabled).toBe(true));
   expect(result.current.others).toEqual([{ name: 'Ben', since: 1 }]);
-  // The model editor's save will name the version it opened.
-  expect(getEditBase('model', 'm1')).toBe('habc');
   expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({ kind: 'model', id: 'm1' });
 
   unmount();
   expect(urls()).toContain('DELETE /api/edit-locks?kind=model&id=m1');
-  expect(getEditBase('model', 'm1')).toBeNull();
 });
 
 it('shows nothing for a viewer, who may not take a lease', async () => {
@@ -67,7 +63,7 @@ it('shows nothing for a viewer, who may not take a lease', async () => {
   const { result, unmount } = renderHook(() => useEditLease('flow', 'f1', true));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   unmount();
-  expect(result.current).toEqual({ enabled: false, others: [], revision: null });
+  expect(result.current).toEqual({ enabled: false, others: [] });
   expect(urls().some(url => url.startsWith('DELETE'))).toBe(false);
 });
 

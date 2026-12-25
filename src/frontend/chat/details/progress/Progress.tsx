@@ -1,13 +1,14 @@
 'use client';
 
-import { useLayoutEffect } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../../store/react';
-import { Buttons, Quiet, Section, sectionId } from '../pieces';
+import { Meeting } from '../meeting/Meeting';
+import { Buttons, Quiet, Section } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { hasNothing } from '../useServerCopy';
+import { useWayToSection } from '../useWayToSection';
 import { AllowedHere } from './AllowedHere';
 import { Goal, useGoal } from './Goal';
 import { Helpers } from './Helpers';
@@ -17,19 +18,13 @@ import { useHelpers } from './useHelpers';
 import { useWorkflowRuns, Workflows } from './Workflows';
 import styles from './Progress.module.css';
 
-/** Something outside led to a section here. It comes into view when all of them are there. */
-function useWayToSection(isLoaded: boolean) {
-  const { call } = useDetails();
-  useLayoutEffect(() => {
-    if (!isLoaded || !call?.section) return;
-    const heading = document.getElementById(sectionId(call.section));
-    heading?.scrollIntoView({ block: 'start' });
-    heading?.focus({ preventScroll: true });
-  }, [isLoaded, call]);
+/** How far the work is: what is to be done, who works on it, and what the person can do about it. */
+export default function Progress(props: PartProps) {
+  const { isMeeting } = useDetails();
+  return isMeeting ? <Meeting {...props} /> : <ProgressOfWork {...props} />;
 }
 
-/** How far the work is: what is to be done, who works on it, and what the person can do about it. */
-export default function Progress({ chatId }: PartProps) {
+function ProgressOfWork({ chatId }: PartProps) {
   const { t } = useI18n();
   const { openItem } = useDetails();
   const goal = useGoal(chatId);

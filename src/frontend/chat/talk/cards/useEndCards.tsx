@@ -1,5 +1,6 @@
 import { useChatStore } from '../../store/react';
 import type { TalkTarget } from '../types';
+import { MeetingNow } from './MeetingNow';
 import { useAgentRests } from './useAgentRests';
 import { useEndedCard } from './useEndedCard';
 import { useOtherNotTakenCard } from './useOtherNotTakenCard';
@@ -14,14 +15,15 @@ export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void
   const otherNotTaken = useOtherNotTakenCard(chatId);
   const agentRests = useAgentRests(chatId);
   const ended = useEndedCard(chatId);
-  if (!opinions.length && !resumesAt && !otherNotTaken && !agentRests && !ended) return undefined;
+  const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
+  if (!opinions.length && !resumesAt && !otherNotTaken && !agentRests && !ended && !isMeeting) return undefined;
   return (
     <div className={styles.end}>
       <SecondOpinions chatId={chatId} opinions={opinions} onShow={onShow} />
       {resumesAt && <PausedCard chatId={chatId} resumesAt={resumesAt} />}
       {otherNotTaken}
       {agentRests}
-      {ended}
+      {isMeeting ? <MeetingNow chatId={chatId} onShow={onShow} /> : ended}
     </div>
   );
 }

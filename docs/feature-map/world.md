@@ -11,12 +11,14 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 - `world-composer`: a text box labelled "Talk to me or write here…", "Send", and a microphone button "Talk" (only when voice is available); "Stop work" while it works; "See details" opens the conversation.
 - `world-talk`: after "Talk", speech, answers and the conversation may have any length. Long speech becomes one message, a long answer goes on when the AI reaches its limit or loses its connection, and "Mute voice" or speaking ends it at any time. An interrupted answer is remembered as far as it was heard.
 - `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Flowwright Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".
-- `world-place`: a landmark opens a side sheet listing its items, "Talk · <name>" for agents and Personas that can chat, and "View all", which opens the real page in an "Open in Flujo" panel.
+- `world-place`: a landmark opens a side sheet with everything there, however much it is: more comes while scrolling. "Talk · <name>" stands under agents and Personas that can chat; "View all" opens the real page in an "Open in Flujo" panel.
+- `world-many`: a few things of each kind stand near and are drawn in full; all others are small lights far away. The number beside a landmark counts all of them. While the window is hidden the World draws and reads nothing.
 - `world-options`: the "Options" button opens settings: the AI in use (change it), "Language" (the seven app languages), the companion style (Moss, Orbit, Spark), "Hear the companion" and "Voice uses" (which saved OpenRouter model pays for the voice) when voice is available, "To talk with your voice, add an AI model from OpenRouter." with "Add an AI model" when it is not, and "Open in Flujo" and "New conversation" once a conversation exists.
 
 ## How to get to it (user POV)
 
-- There is no menu entry. Open `http://127.0.0.1:<port>/world` directly.
+- Choose "Open the world" at the end of Start (there while the landscape is switched on), or in Settings under "Appearance".
+- Open `http://127.0.0.1:<port>/world` directly.
 - The flujo mark in the World's top left goes back to the normal home page.
 
 ## Driving it with flujo-drive
@@ -32,6 +34,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. With no model i
 ## Gotchas
 
 - In the World the left column shows only its icons until someone makes it wide, and FLUJO remembers that for the World alone. Without a column beside the page, the menu button stands before the name of the World.
+- On a phone, a cloud worker serves the World through `scripts/worker-phone-host.mjs`, which the worker's own image starts; nothing in this repository does.
 - The World follows the app language, and its language setting changes the language of the whole app.
 - "Connect and verify" saves a model and runs a real test against the provider. A Claude choice asks for a token; never paste a real one in a test run.
 - Sending text before any AI is connected opens the connect dialog instead of sending (or starts voice, when voice is available).

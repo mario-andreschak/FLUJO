@@ -18,6 +18,7 @@ import { antigravityProblem, isAntigravityProblem } from './antigravityAcpErrors
 import { reopenAntigravityProfile, resetAntigravityProfile, withAntigravityConnection } from './antigravityAcpPool';
 import { antigravityAccountProfile, type AntigravityProfile } from './antigravityAcpProfile';
 import { antigravitySuspension, assertAntigravitySignInHolder, isAntigravitySignInError } from './antigravitySignIn';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 /**
  * Signing Antigravity on this computer in to Google, and out again (#1478).
@@ -309,18 +310,14 @@ interface SignInState {
   /** The latest attempt, kept after it ended so its outcome can still be read. */
   attempt?: SignInAttempt;
   /** Starts and sign-outs run one after another. */
-  queue: Promise<unknown>;
+  turns: Map<string, Promise<unknown>>;
 }
 
 /** Each route can load its own copy of this file, and all must see the same attempt. */
 const runtime = globalThis as typeof globalThis & { __flujoAntigravityAcpSignIn?: SignInState };
-const state = runtime.__flujoAntigravityAcpSignIn ??= { queue: Promise.resolve() };
+const state: SignInState = runtime.__flujoAntigravityAcpSignIn ??= { turns: new Map() };
 
-function inTurn<T>(task: () => Promise<T>): Promise<T> {
-  const run = state.queue.then(task);
-  state.queue = run.catch(() => undefined);
-  return run;
-}
+const inTurn = <T>(task: () => Promise<T>): Promise<T> => oneAfterTheOther(state.turns, 'sign-in', task);
 
 /** Only with host access, and only the person the computer's sign-in belongs to. */
 async function assertMaySignIn(): Promise<void> {
@@ -443,5 +440,5 @@ export async function signOutAntigravity(): Promise<AntigravitySignOut> {
 export async function _resetAntigravityAcpSignInForTests(): Promise<void> {
   await state.attempt?.end('cancelled');
   state.attempt = undefined;
-  state.queue = Promise.resolve();
+  state.turns.clear();
 }

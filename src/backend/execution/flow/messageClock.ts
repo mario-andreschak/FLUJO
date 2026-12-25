@@ -104,11 +104,15 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
     : message;
 }
 
-/** A user message's content as the model gets it: its own text, then FLUJO's lines. */
+/**
+ * A user message's content as the model gets it: its own text, then FLUJO's lines. Where several took part in a
+ * meeting, each of their messages says whose it is.
+ */
 export function withFlujoLines(
-  content: OpenAI.ChatCompletionUserMessageParam['content'],
-  { clock, afterCutOff, workingFolder }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder'>,
+  said: OpenAI.ChatCompletionUserMessageParam['content'],
+  { clock, afterCutOff, workingFolder, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'agentMessage'>,
 ): OpenAI.ChatCompletionUserMessageParam['content'] {
+  const content = agentMessage?.kind === 'voice' && typeof said === 'string' ? `[${agentMessage.senderName} in the meeting]\n${said}` : said;
   const lines = [
     afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
     isClockLine(clock) ? clock : undefined,

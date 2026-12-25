@@ -19,7 +19,7 @@ import { FileNotUploaded, type Uploads } from './uploads';
 
 /** The text and the files as they stand in the box: with names, and also with files that are still on their way. */
 export type MessageToSend =
-  & Pick<SendMessage, 'text' | 'when' | 'appContexts'>
+  & Pick<SendMessage, 'text' | 'when' | 'appContexts' | 'to'>
   & Partial<Pick<ChatDraft, 'mentions' | 'files' | 'skills'>>;
 export type FirstMessage = Omit<MessageToSend, 'when'> & { setup: ChatSetup };
 
@@ -53,7 +53,7 @@ const nowhere: ChangeAnswer = { at: {} };
 export const workLane = (chatId: string) => `work:${chatId}`;
 export const lifeLane = (chatId: string) => `life:${chatId}`;
 
-function rowOfNewChat({ chat, text, createdAt, refused, chatDeletedAt }: UnsentMessage): ConversationListItem {
+function rowOfNewChat({ chat, text, setup, createdAt, refused, chatDeletedAt }: UnsentMessage): ConversationListItem {
   return {
     id: chat,
     title: buildConversationTitle(text),
@@ -62,7 +62,7 @@ function rowOfNewChat({ chat, text, createdAt, refused, chatDeletedAt }: UnsentM
     updatedAt: createdAt,
     lastUserMessageAt: createdAt,
     status: refused ? 'error' : 'running',
-    source: 'chat',
+    source: setup?.answerer.kind === 'meeting' ? 'meeting' : 'chat',
     ...(chatDeletedAt === undefined ? {} : { deletedAt: chatDeletedAt }),
   };
 }
@@ -132,7 +132,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const save = (message: UnsentMessage, draftOf?: string) => device.putUnsent(message, draftOf, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
-    const { chat, clientId, text, files, when, into, createdAt, refused } = message;
+    const { chat, clientId, text, files, when, to, into, createdAt, refused } = message;
     const sending: Sending = {
       message,
       asked,
@@ -141,6 +141,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         text,
         files: files?.map(referenceOf),
         when,
+        to,
         into,
         acceptedAt: createdAt,
         ...(refused ? { state: 'failed', problem: refused } : { state: 'sending' }),

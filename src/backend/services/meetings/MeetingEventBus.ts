@@ -1,7 +1,6 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
 import type {
-  MeetingEmitFn,
   MeetingEvent,
   RawMeetingEvent,
 } from '@/shared/types/meeting';
@@ -13,10 +12,10 @@ import {
 import {
   appendMeetingEvent,
   appendMeetingEventBatch,
-  latestMeetingSequence,
   MeetingEventAppendError,
   readMeetingEvents,
 } from './eventLog';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/meetings/MeetingEventBus');
 const DEFAULT_RING_BUFFER_SIZE = 1_000;
@@ -42,6 +41,7 @@ interface MeetingChannel {
 export class MeetingEventBus {
   private readonly channels = new Map<string, MeetingChannel>();
   private readonly emitChains = new Map<string, Promise<unknown>>();
+  private readonly readers = new Map<string, (meetingId: string) => void>();
 
   constructor(private readonly ringBufferSize = DEFAULT_RING_BUFFER_SIZE) {
     if (!Number.isSafeInteger(ringBufferSize) || ringBufferSize < 1) {
@@ -72,16 +72,7 @@ export class MeetingEventBus {
   }
 
   private enqueueEmit<T>(meetingId: string, task: () => Promise<T>): Promise<T> {
-    const key = this.key(meetingId);
-    const previous = this.emitChains.get(key) ?? Promise.resolve();
-    const run = previous
-      .catch(() => { /* one failed persistence attempt must not wedge the bus */ })
-      .then(task);
-    this.emitChains.set(key, run);
-    void run.catch(() => { /* surfaced to emit's caller */ }).finally(() => {
-      if (this.emitChains.get(key) === run) this.emitChains.delete(key);
-    });
-    return run;
+    return oneAfterTheOther(this.emitChains, this.key(meetingId), task);
   }
 
   private publish(meetingId: string, events: readonly MeetingEvent[]): void {
@@ -97,6 +88,12 @@ export class MeetingEventBus {
       if (channel.buffer.length > this.ringBufferSize) channel.buffer.shift();
       channel.emitter.emit('event', event);
     }
+    for (const read of this.readers.values()) read(meetingId);
+  }
+
+  /** Calls `read` whenever something new was saved in any meeting. A name has one reader. */
+  tellNews(name: string, read: (meetingId: string) => void): void {
+    this.readers.set(name, read);
   }
 
   private async publishDurableEventIds(
@@ -175,35 +172,6 @@ export class MeetingEventBus {
         throw error;
       }
     });
-  }
-
-  /** Async emit function bound to both a meeting and the current workspace. */
-  emitterFor(meetingId: string): MeetingEmitFn {
-    return bindToCurrentWorkspace(async (raw: RawMeetingEvent) => {
-      try {
-        return await this.emit(meetingId, raw);
-      } catch (error) {
-        log.warn(`Failed to emit meeting event for ${meetingId}`, { error });
-        throw error;
-      }
-    });
-  }
-
-  /** Events retained in memory with seq >= the inclusive resume cursor. */
-  getBufferedSince(meetingId: string, fromSeq: number): MeetingEvent[] {
-    const channel = this.channels.get(this.key(meetingId));
-    if (!channel) return [];
-    return channel.buffer.filter((event) => event.seq >= fromSeq);
-  }
-
-  /** Next sequence observed in this process (zero before this bus emits). */
-  currentSeq(meetingId: string): number {
-    return this.channels.get(this.key(meetingId))?.seq ?? 0;
-  }
-
-  /** Durable high-water mark, including events written before this process. */
-  async latestSequence(meetingId: string): Promise<number> {
-    return latestMeetingSequence(meetingId);
   }
 
   /**

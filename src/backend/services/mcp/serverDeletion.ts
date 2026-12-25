@@ -369,5 +369,5 @@ export async function releaseServerFiles(deleted: MCPServerConfig, exceptTrashId
   const needed = [...configs.map(({ rootPath }) => rootPath), ...await rootsOfDeletedServers(exceptTrashId)];
   if (needed.includes(deleted.rootPath)) return;
   if (deleted.rootPath) await forgetInstallation(deleted.rootPath);
-  await removeMcpbServerFiles(deleted);
+  if (deleted.source?.type === 'mcpb' && deleted.rootPath) await removeMcpbServerFiles(deleted.rootPath);
 }

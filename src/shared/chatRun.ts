@@ -39,8 +39,11 @@ function withStep(run: ChatRun | undefined, event: ExecutionEvent, id: string, f
 }
 
 function afterHelperEvent(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
-  if (event.depth !== 1 || (event.type !== 'subflow:start' && event.type !== 'subflow:done')) return run;
-  const id = `${event.laneRun ?? event.node?.nodeId ?? event.subflowId}:${event.laneIndex ?? 0}`;
+  if (event.depth !== 1 || (event.type !== 'subflow:start' && event.type !== 'subflow:done' && event.type !== 'recovery:retry')) return run;
+  const id = `${event.laneRun ?? event.node?.nodeId ?? ('subflowId' in event ? event.subflowId : '')}:${event.laneIndex ?? 0}`;
+  if (event.type === 'recovery:retry') {
+    return run?.steps.some(step => step.id === id) ? withStep(run, event, id, { retryAt: event.retryAt }) : run;
+  }
   return withStep(run, event, id, {
     toolName: 'subflow',
     ...(event.laneConversationId ? { helperChat: event.laneConversationId } : {}),
@@ -86,7 +89,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);
-      return said && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said }) : run;
+      return said && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said, retryAt: undefined }) : run;
     }
     case 'tool:call': return withStep(run, event, event.toolCallId, { toolName: event.name, arguments: event.args });
     case 'tool:result':

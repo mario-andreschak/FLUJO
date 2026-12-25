@@ -254,13 +254,13 @@ describe('an account that machines were made with', () => {
   });
 });
 
-test('a damaged accounts file is never read as empty: the last good copy is used', async () => {
+test('a damaged accounts file is never read as empty: its copy is used', async () => {
   mockCheck.mockResolvedValue({ identity: 'one' });
   await saveAccount({ provider: 'runpod', secret: { apiKey: 'k1' } });
   mockCheck.mockResolvedValue({ identity: 'two' });
   await saveAccount({ provider: 'runpod', secret: { apiKey: 'k2' } });
   await fs.writeFile(accountsFile(), '{"version":1,"accounts":[', 'utf8');
-  expect((await listAccountViews()).map((view) => view.identity)).toEqual(['one']);
+  expect((await listAccountViews()).map((view) => view.identity)).toEqual(['one', 'two']);
   await fs.writeFile(`${accountsFile()}.bak`, 'broken', 'utf8');
   await expect(listAccountViews()).rejects.toMatchObject({ problem: { code: 'INTERNAL', action: expect.stringContaining('backup') } });
 });
@@ -322,7 +322,7 @@ describe('readings follow the provider (#1976)', () => {
     await providerAsked(1);
 
     topUp.answer({ identity: 'owner@example.com', balanceUsd: 10.53 });
-    await waitUntil(async () => (await listAccountViews())[0].balanceUsd === 10.53, { waitingFor: 'the new balance to be stored' });
+    await waitUntil(async () => !(await accountViewsKeptFresh())[0].reading, { waitingFor: 'the new reading to be stored' });
     const [fresh] = await accountViewsKeptFresh();
     expect(fresh).toMatchObject({ status: 'linked', balanceUsd: 10.53 });
     expect(fresh).not.toHaveProperty('problem');

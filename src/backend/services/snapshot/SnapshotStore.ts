@@ -278,11 +278,6 @@ export class SnapshotStore {
     }
   }
 
-  /** Compatibility alias for capture callers. */
-  async withExclusiveAccess<T>(operation: () => Promise<T>): Promise<T> {
-    return this.withAccess('capture', operation);
-  }
-
   async withMigrationAccess<T>(
     roots: readonly string[],
     operation: () => Promise<T>,

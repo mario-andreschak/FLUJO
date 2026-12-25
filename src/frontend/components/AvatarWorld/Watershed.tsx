@@ -1,10 +1,11 @@
 'use client';
 import type { AvatarWorldSnapshot, AvatarWorldObject } from '@/shared/types/avatar';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ALL_MEETINGS } from '@/frontend/utils/chatAddresses';
 import styles from './world.module.css';
 
 export type WorldPlace = 'models' | 'apps' | 'flows' | 'personas' | 'automations' | 'meetings' | 'packages' | 'archive' | 'settings';
-export const PLACE_ROUTES: Record<WorldPlace, string> = { models: '/models', apps: '/mcp', flows: '/flows', personas: '/flows?show=memory', automations: '/automation/triggers', meetings: '/meetings', packages: '/flows?new=package', archive: '/chat', settings: '/settings' };
+export const PLACE_ROUTES: Record<WorldPlace, string> = { models: '/models', apps: '/mcp', flows: '/flows', personas: '/flows?show=memory', automations: '/automation/triggers', meetings: ALL_MEETINGS, packages: '/flows?new=package', archive: '/chat', settings: '/settings' };
 export const LANDMARK_POSITIONS: Record<WorldPlace, [number, number]> = {
   models: [17, 49], apps: [77, 59], flows: [30, 62], automations: [83, 42],
   packages: [72, 76], archive: [43, 77], settings: [87, 78], personas: [65, 49], meetings: [15, 72],
@@ -18,16 +19,17 @@ export function usePlaceLabels(): Record<WorldPlace, string> {
 }
 
 export default function Watershed({ snapshot, selected, onSelect }: { snapshot: AvatarWorldSnapshot | null; selected: WorldPlace | null; onSelect: (place: WorldPlace) => void }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const labels = usePlaceLabels();
   return <div className={styles.watershed} data-ready={Boolean(snapshot?.workModel?.ready)} aria-label={t('world.world')}>
     {(Object.keys(LANDMARK_POSITIONS) as WorldPlace[]).map(place => {
-      const count = snapshot?.objects.filter(o => o.kind === PLACE_KINDS[place]).length ?? 0;
+      const kind = PLACE_KINDS[place];
+      const count = kind ? snapshot?.counts[kind] ?? 0 : 0;
       const active = place === 'models' ? snapshot?.workModel?.ready : count > 0;
       return <button key={place} type="button" className={styles.landmark} data-active={Boolean(active)} data-selected={selected === place}
         style={{ left: `clamp(52px,${LANDMARK_POSITIONS[place][0]}%,calc(100% - 52px))`, top: `${LANDMARK_POSITIONS[place][1]}%` }} onClick={() => onSelect(place)} aria-pressed={selected === place}>
         <span className={styles.landmarkTarget} aria-hidden="true" />
-        <span>{labels[place]}{count > 0 && <small>{count}</small>}</span>
+        <span>{labels[place]}{count > 0 && <small>{formatNumber(count)}</small>}</span>
       </button>;
     })}
   </div>;

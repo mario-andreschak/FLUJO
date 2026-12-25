@@ -133,6 +133,28 @@ describe('a Human step', () => {
   const drafts = () => callToolMock.mock.calls.filter((call) => call[1] === 'draft_it').length;
 
   describe('approval', () => {
+    it('shows the answers of all jobs of the step before', async () => {
+      for (const [id, text] of [['writer-a', 'Dear Ann.'], ['writer-b', 'Dear Bob.']]) {
+        mockStoredFlows.set(id, {
+          id, name: id,
+          nodes: [node('start', 'start'), node('write', 'static', { outputTemplate: text }), node('end', 'finish')],
+          edges: [
+            { id: 'to-write', source: 'start', target: 'write', data: { edgeType: 'standard' } },
+            { id: 'to-end', source: 'write', target: 'end', data: { edgeType: 'standard' } },
+          ],
+        });
+      }
+      const definition = draftReviewSend('approve-jobs', { mode: 'approval', prompt: 'Send both?' });
+      definition.nodes = definition.nodes.map((step) => step.id === 'draft'
+        ? node('draft', 'subflow', { parallelSubflowIds: ['writer-a', 'writer-b'], inputMode: 'isolated', promptTemplate: 'Write.' })
+        : step).filter(({ id }) => id !== 'tools');
+      definition.edges = definition.edges.filter(({ target }) => target !== 'tools');
+
+      expect(await start('approve-jobs', definition)).toMatchObject({ status: 'awaiting_tool_approval' });
+
+      expect(waitingCall('approve-jobs').view.candidate).toMatch(/Dear Ann\.[^]*Dear Bob\./);
+    });
+
     it('stops before the next step and shows exactly what is approved', async () => {
       const result = await start('approve-wait', draftReviewSend('approve-wait', { mode: 'approval', prompt: 'Send this email?' }));
 

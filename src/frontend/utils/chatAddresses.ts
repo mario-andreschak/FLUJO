@@ -34,6 +34,31 @@ export function answererOfLink(params: URLSearchParams): Answerer | undefined {
   return ai ? { kind: 'ai', id: ai, name: '' } : undefined;
 }
 
+/** The meetings among all chats: the list shows them, beside the page for a new chat. */
+const LIST_OF = 'list';
+const MEETINGS = 'meetings';
+export const ALL_MEETINGS = `${START}?${new URLSearchParams({ [LIST_OF]: MEETINGS })}`;
+export const isLinkToMeetings = (params: URLSearchParams): boolean => params.get(LIST_OF) === MEETINGS;
+
+const WITH_MEETING = 'meeting';
+/** Where a meeting is set up. An agent with memory takes part in it already. */
+export const newMeeting = (agentWithMemory = ''): string => `${START}?${new URLSearchParams({ [WITH_MEETING]: agentWithMemory })}`;
+
+/** The meeting a link begins, and who is to take part in any case. */
+export function meetingOfLink(params: URLSearchParams): { withWhom?: Answerer } | undefined {
+  const agent = params.get(WITH_MEETING);
+  if (agent === null) return undefined;
+  return agent ? { withWhom: { kind: 'memory', id: agent, name: '' } } : {};
+}
+
+/** Meetings had a page of their own. Links to it lead to the same place among the chats. */
+export function placeOfMeetingLink(old: URLSearchParams): string {
+  const { meeting, new: begins, personaId, personaName: _name, ...others } = Object.fromEntries(old);
+  const address = meeting ? chatAddress(meeting) : begins ? newMeeting(personaId) : ALL_MEETINGS;
+  const more = new URLSearchParams(others).toString();
+  return more ? `${address}&${more}` : address;
+}
+
 /** Start and the chats are one page, so nothing is loaded anew between them. */
 export const CHAT_PAGES = [START, CHATS];
 export const isChatPage = (pathname: string): boolean => CHAT_PAGES.includes(pathname);

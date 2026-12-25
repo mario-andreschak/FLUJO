@@ -1,10 +1,9 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import { Alert, Box, Button, Dialog, DialogContent, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu, QuietButton, Section, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
-import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import Board from './Board';
@@ -81,17 +80,6 @@ export function UltrateamTeamView({ teamId, workspace, machineId, isUntitled = f
         </>
       )}
     </Stack>
-  );
-}
-
-/** The team over the page it was opened from. */
-export function UltrateamTeamDialog({ open, onClose, ...props }: UltrateamTeamViewProps & { open: boolean; onClose: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" slotProps={{ paper: { 'aria-label': t('ultrateam.card.label') } }}>
-      <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
-      {open && <div ref={offerToastPlace} />}
-    </Dialog>
   );
 }
 

@@ -32,7 +32,6 @@ export const RUNTIME_ENVIRONMENT_DEFINITIONS = [
     FLUJO_BROWSER_URL: 'URL opened after startup; falls back to FLUJO_BASE_URL.',
     FLUJO_EXPOSURE_MODE: 'Listener mode: localhost, network, or public.',
     FLUJO_OLLAMA_URL: 'Ollama endpoint (default http://localhost:11434), also asked for when you add a local AI model. Works without a restart.',
-    FLUJO_REGISTRY_BASE_URL: 'Use your own FLUJO package registry instead of the public one.',
     FLUJO_EXTRA_CA_CERTS: 'Path to an additional PEM CA bundle.',
   }),
   ...definitions('mcpApps', {

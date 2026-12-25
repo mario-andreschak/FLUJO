@@ -46,9 +46,6 @@ export const MCP_TASK_METHODS = {
   update: 'tasks/update',
 } as const;
 
-/** Deferred, explicitly out of baseline scope (see issue #404). */
-export const MCP_TASK_DEFERRED_METHODS = ['notifications/tasks/status'] as const;
-
 export type McpTaskStatus =
   | 'working'
   | 'input_required'

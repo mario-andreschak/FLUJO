@@ -7,6 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
@@ -30,7 +31,7 @@ interface MatterNews {
   changedAt: Map<string, number>;
   listeners: Set<(word: MatterWord) => void>;
   /** One reading after the other, so that an older one never replaces a newer one. */
-  turn: Promise<unknown>;
+  turns: Map<string, Promise<unknown>>;
   loaded: boolean;
   /** Chats, and linked machines, that changed since they were looked at. */
   changed: Set<string>;
@@ -54,7 +55,7 @@ function currentNews(): MatterNews {
     const version = Date.now();
     news = {
       version, firstVersion: version, matters: new Map(), onlyHere: new Set(), changedAt: new Map(), listeners: new Set(),
-      turn: Promise.resolve(), loaded: false, changed: new Set(), askedHere: new Map(),
+      turns: new Map(), loaded: false, changed: new Set(), askedHere: new Map(),
     };
     everyWorkspace.set(workspace, news);
     lookWhenItChanges(news);
@@ -72,11 +73,7 @@ function lookWhenItChanges(news: MatterNews): void {
   followMachineMatters(lookAgain);
 }
 
-function inTurn<Value>(news: MatterNews, work: () => Promise<Value>): Promise<Value> {
-  const turn = news.turn.catch(() => undefined).then(work);
-  news.turn = turn;
-  return turn;
-}
+const inTurn = <Value>(news: MatterNews, work: () => Promise<Value>): Promise<Value> => oneAfterTheOther(news.turns, 'look', work);
 
 /** Takes over what was read of a chat. */
 function take(news: MatterNews, chat: string, { matters: read, onlyHere }: Awaited<ReturnType<typeof openMattersOf>>): void {

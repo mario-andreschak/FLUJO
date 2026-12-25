@@ -7,10 +7,12 @@ import { StorageKey } from '@/shared/types/storage';
 import {
   encryptWithPassword, decryptWithPassword, isEncryptionInitialized, initializeDefaultEncryption,
 } from '@/utils/encryption/secure';
-import { isSecretEnvVar } from '@/utils/shared';
+import { isSecretEnvVar } from '@/utils/shared/common';
 import { MASKED_STRING } from '@/shared/types/constants';
 import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
+import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
+import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
 import { v4 } from 'uuid';
 import { readJsonBody } from '@/utils/http/jsonBody';
 const uuidv4 = v4;
@@ -40,6 +42,17 @@ async function encryptSecretForStorage(value: string): Promise<string> {
     // Crypto errors may include their input. Keep both responses and logs free of it.
     throw new Error('Environment variable encryption failed. Unlock this workspace and retry; no variables were saved.');
   }
+}
+
+/** A value a local app starts with is changed only by who may change that app. */
+async function saveSharedValues(before: Record<string, EnvVarWithMetadata>, after: Record<string, EnvVarWithMetadata>): Promise<NextResponse> {
+  const apps = await appsKeepingSharedValues(before, after);
+  if (apps.length > 0) {
+    const { code, status } = new HostAccessRequiredError('local-mcp-server-launch');
+    return NextResponse.json({ error: `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, code, apps }, { status });
+  }
+  await saveItem(StorageKey.GLOBAL_ENV_VARS, after);
+  return NextResponse.json({ success: true });
 }
 
 // Helper function to check if the stored data is in the new format
@@ -283,6 +296,7 @@ async function POST_handler(req: NextRequest) {
       // Get the isSecret flag from metadata or fall back to checking the key
       const isSecret = metadata?.isSecret ?? isSecretEnvVar(key);
       const stringValue = String(value || '');
+      const changed = { ...envVars };
       
       // Silently ignore the placeholder value
       if (stringValue === '********') {
@@ -293,22 +307,20 @@ async function POST_handler(req: NextRequest) {
       // If it's a secret and not already a binding reference, encrypt it
       if (isSecret && stringValue && !stringValue.startsWith('${global:')) {
         log.debug(`Encrypting secret env var: ${key} [${requestId}]`);
-        envVars[key] = {
+        changed[key] = {
           value: await encryptSecretForStorage(stringValue),
           metadata: { isSecret }
         };
       } else {
         // Store non-secret values as-is
-        envVars[key] = {
+        changed[key] = {
           value: stringValue,
           metadata: { isSecret }
         };
       }
       
       // Save the updated environment variables
-      await saveItem(StorageKey.GLOBAL_ENV_VARS, envVars);
-      
-      return NextResponse.json({ success: true });
+      return await saveSharedValues(envVars, changed);
     } else if (action === 'setAll') {
       log.debug(`Setting multiple env vars [${requestId}]`);
       // Set multiple environment variables at once
@@ -384,9 +396,7 @@ async function POST_handler(req: NextRequest) {
       }
 
       // Save the updated environment variables
-      await saveItem(StorageKey.GLOBAL_ENV_VARS, varsToStore);
-      
-      return NextResponse.json({ success: true });
+      return await saveSharedValues(envVars, varsToStore);
     } else if (action === 'delete') {
       log.debug(`Deleting env var: ${key} [${requestId}]`);
       // Delete an environment variable
@@ -394,13 +404,8 @@ async function POST_handler(req: NextRequest) {
         return NextResponse.json({ error: 'Key is required' }, { status: 400 });
       }
       
-      // Remove the variable
-      delete envVars[key];
-      
-      // Save the updated environment variables
-      await saveItem(StorageKey.GLOBAL_ENV_VARS, envVars);
-      
-      return NextResponse.json({ success: true });
+      const { [key as string]: _removed, ...rest } = envVars;
+      return await saveSharedValues(envVars, rest);
     } else {
       log.warn(`Invalid action: ${action} [${requestId}]`);
       return NextResponse.json({ error: 'Invalid action' }, { status: 400 });

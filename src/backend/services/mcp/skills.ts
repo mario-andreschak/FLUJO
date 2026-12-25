@@ -6,7 +6,6 @@ import { mcpProtocolError } from "./protocolErrors";
 import {
   MCP_SKILLS_EXTENSION_ID,
   MCP_SKILLS_SUPPORTED_REVISION,
-  type McpDirectoryResource,
   type McpGetSkillResult,
   type McpListSkillsResult,
   type McpLoadedSkill,
@@ -56,13 +55,6 @@ export function getMcpSkillsCapability(
   return validateMcpSkillsCapability(
     capabilities?.extensions?.[MCP_SKILLS_EXTENSION_ID],
   );
-}
-
-export function isMcpSkillsSupported(
-  client: Client | undefined,
-  enabled: boolean,
-): boolean {
-  return getMcpSkillsCapability(client, enabled) !== undefined;
 }
 
 function requireMcpSkillsCapability(
@@ -348,19 +340,4 @@ export async function loadVerifiedMcpSkill(
     verification: "sha256",
     trust: "untrusted-external-content",
   };
-}
-
-export function filterDirectoryToHeldSkill(
-  result: McpReadSkillDirectoryResult,
-  entry: McpSkillEntry,
-): McpReadSkillDirectoryResult {
-  if (entry.resources === "dynamic") return result;
-
-  const allowed = new Set(entry.resources.map((resource) => resource.uri));
-  const resources = result.resources.filter(
-    (resource: McpDirectoryResource) =>
-      resource.mimeType === "inode/directory" || allowed.has(resource.uri),
-  );
-
-  return { ...result, resources };
 }

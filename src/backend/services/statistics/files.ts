@@ -6,6 +6,7 @@ import { createGunzip, createGzip } from 'node:zlib';
 import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 /**
  * db/statistics holds one file of records per UTC day while it is written, a
@@ -52,13 +53,7 @@ export const utcToday = (): string => new Date().toISOString().slice(0, 10);
 
 /** Runs tasks for one day of one folder one after another. */
 export function inTurn<T>(directory: string, day: string, task: () => Promise<T>): Promise<T> {
-  const key = `${path.resolve(directory)}\0${day}`;
-  const next = (chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(task);
-  chains.set(key, next);
-  void next.catch(() => undefined).finally(() => {
-    if (chains.get(key) === next) chains.delete(key);
-  });
-  return next;
+  return oneAfterTheOther(chains, `${path.resolve(directory)}\0${day}`, task);
 }
 
 export async function allTurnsTaken(): Promise<void> {

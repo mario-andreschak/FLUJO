@@ -178,7 +178,6 @@ function createWork(isLive: boolean, done: number) {
     }
     if (isSummary(message)) addSlot({ kind: 'summary', id, message });
     else if (saysSomething(message)) parts.push({ kind: 'text', id, message, ...(by ? { by } : {}) });
-    addMachine(message);
     const list = checklistIn(message);
     if (list.length) checklist = list;
     for (const call of message.tool_calls ?? []) {
@@ -250,7 +249,7 @@ function createWork(isLive: boolean, done: number) {
     }
   };
 
-  return { parts, addSlot, addAnswer, addResult, addFact, addGap, passMissing, takeAsked, finish, stepCount: () => count - decided };
+  return { parts, addSlot, addAnswer, addMachine, addResult, addFact, addGap, passMissing, takeAsked, finish, stepCount: () => count - decided };
 }
 
 function isHelperCall({ toolName }: TalkStep): boolean {
@@ -291,9 +290,11 @@ function workOf(
     by = message.answeredBy ?? (gaps.some(({ at }) => at === index) ? undefined : by);
     addGapsAt(index);
     if (message.setupChange) work.addSlot({ kind: 'setup', id: message.id, change: message.setupChange });
+    else if (message.meetingEvent) work.addSlot({ kind: 'meeting', id: message.id, news: message.meetingEvent });
     else if (message.role === 'assistant') work.addAnswer(message, nameOfWriter(by, message));
     else if (message.role === 'tool') work.addResult(message);
     else if (index > 0 || !startsTurn(message)) work.parts.push({ kind: 'note', id: message.id, message });
+    work.addMachine(message);
   });
   addGapsAt(messages.length);
   if (!hasEnd) work.passMissing();

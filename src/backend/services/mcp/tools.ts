@@ -36,7 +36,8 @@ import {
 import { parseStdioOAuthRevocation } from "mcp-stdio-oauth/protocol";
 import { stampMcpAppOwnerScope } from "@/shared/utils/mcpAppOwnerScope";
 import { listCompleteTools } from './toolDiscovery';
-import { assertMcpIsolationDispatch, getManagedMcpIsolation, assertIsolatedMcpArguments } from './isolation';
+import { assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
+import { approvalRefusal, GlobalVariableNotSentError, refuseGlobalVariables } from './valueForServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
@@ -219,11 +220,7 @@ export async function callTool(
     }
 
     // Resolve any global variable references in the arguments
-    if (isolated) assertIsolatedMcpArguments(args);
-    if (trustedHost) {
-      try { assertIsolatedMcpArguments(args); }
-      catch { throw new TrustedHostMcpError('HOST_POLICY_INVALID'); }
-    }
+    if (isolated || trustedHost) refuseGlobalVariables(client, args);
     if (!privateExecution && !isolated && !trustedHost) log.debug(`Original args for tool ${toolName}:`, args);
     // Private execution arguments and those of an App or another program do not read the shared interpolation/secret store.
     const resolvedArgs = privateExecution || isolated || trustedHost || !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args);
@@ -273,7 +270,7 @@ export async function callTool(
 
     if (privateExecution) {
       const goOn = ownCall?.pauseLimit();
-      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+      giveBackPlace = await workerToolPlaces.take({ signal: combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)) });
       goOn?.();
     }
 
@@ -429,6 +426,7 @@ export async function callTool(
   } catch (error) {
     life?.stop();
     if (error instanceof BundledFlujoWorkloadError) throw error;
+    if (error instanceof GlobalVariableNotSentError) return approvalRefusal(error)!;
     if (error instanceof TrustedHostMcpError) return { success: false, error: error.code,
       errorType: 'mcp-host-consent', statusCode: 403 };
     if (error instanceof McpIsolationError) return { success: false, error: error.code,

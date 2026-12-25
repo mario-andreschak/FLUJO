@@ -22,16 +22,12 @@ import { createUploads } from './uploads';
 import { createChatWork } from './work';
 
 export * from './state';
-export type { ChatListener } from './chats';
 export type { ChatWord } from './chatWords';
 export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
-export type { FirstMessage, MessageToSend } from './sending';
 export { problemOf, type Waiting } from './asking';
 export { chatsWhereSaid } from './said';
 export { OTHER_NOT_TAKEN } from './talkActions';
-export type { ChangeOffer } from './undo';
-export type { WorkTopic } from './work';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
@@ -337,6 +333,12 @@ export function createChatStore(
     actOnSecondOpinion: talk.actOnSecondOpinion,
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,
+    goOnWithMeeting: talk.goOnWithMeeting,
+    askMeeting: talk.askMeeting,
+    notesOfMeeting: api.notesOfMeeting,
+    noteInMeeting: api.noteInMeeting,
+    teamsOfMeeting: api.teamsOfMeeting,
+    startTeamInMeeting: api.startTeamInMeeting,
 
     setAppContext: sending.setAppContext,
     startChat: sending.start,
