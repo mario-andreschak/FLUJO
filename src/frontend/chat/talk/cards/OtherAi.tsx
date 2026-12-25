@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { ButtonRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { problemId } from '../../store';
@@ -34,7 +34,7 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
         chosen={chosen}
         onChoose={setChosen}
       />
-      <div className={styles.buttons}>
+      <ButtonRow className={styles.buttons}>
         <MainButton
           disabled={!chosen}
           onClick={async () => {
@@ -47,7 +47,7 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
           {t('chat.card.goOn')}
         </MainButton>
         <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
-      </div>
+      </ButtonRow>
       <Trouble problem={hasAsked ? problem : undefined} />
     </div>
   );
