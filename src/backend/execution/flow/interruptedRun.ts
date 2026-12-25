@@ -1,8 +1,11 @@
 // A run whose FLUJO was closed, crashed or lost its power. It goes on by itself from what it had saved.
 // Where nobody knows whether something it began has happened, it asks the person first
 // (docs/architecture/goes-on-by-itself.md).
+import path from 'node:path';
 import type OpenAI from 'openai';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import type { CutOffCall } from '@/shared/types/chatPage';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
 import { isHelperAtWork } from '@/backend/services/subflowTasks';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -128,7 +131,7 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
     await commitRecoveryTransition(storageKey, state, ...await endInterrupted(state));
     return;
   }
-  keepForGoingOn(state);
+  await keepForGoingOn(state);
   await bringHelpersAlong(state);
   parkWaitingChat(state);
   const lost = repairDanglingToolCalls(state, state.recovery!.owner && LOST_CALL_RESULT);
@@ -155,7 +158,22 @@ function endAsLogged(state: SharedState): boolean {
   return true;
 }
 
-function keepForGoingOn(state: SharedState): void {
+const NAMED_FILES = 50;
+
+/** What is different in the folders of the step since it began. A folder whose saved state is gone says nothing. */
+async function changesSince(folders: Record<string, string> = {}): Promise<Pick<CutOffCall, 'files' | 'fileCount'>> {
+  const changed = await Promise.all(Object.entries(folders).map(([root, state]) => shadowRepoService.compare(root, state).then(
+    ({ changed: files }) => files.map((file) => path.join(root, file.path)),
+    (error: unknown) => {
+      log.warn('Could not see what a call that was cut off had changed', { root, error });
+      return [];
+    },
+  )));
+  const files = changed.flat();
+  return files.length > 0 ? { files: files.slice(0, NAMED_FILES), fileCount: files.length } : {};
+}
+
+async function keepForGoingOn(state: SharedState): Promise<void> {
   const recovery = state.recovery!;
   const last = state.messages.at(-1);
   state.pendingInputs ??= [];
@@ -169,12 +187,14 @@ function keepForGoingOn(state: SharedState): void {
     state.wasClosed = undefined;
   }
   const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
-  const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool.startedAt ?? recovery.updatedAt]));
+  const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
   const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
-  for (const call of [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))]) {
-    const startedAt = began.get(call.id);
-    if (startedAt !== undefined) askWhetherItHappened(state, call, startedAt);
+  const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
+  const changes = unknown.length > 0 ? await changesSince(recovery.folders) : {};
+  for (const call of unknown) {
+    const { startedAt = recovery.updatedAt, output } = began.get(call.id)!;
+    askWhetherItHappened(state, call, { startedAt, ...(output ? { output } : {}), ...changes });
   }
   const cutOff = state.pendingInputs.flatMap((input) => input.kind === 'approval' && input.cutOff && !input.helper ? [input.toolCall] : []);
   if (cutOff.length > 0) markCallsCutOff(state, cutOff);

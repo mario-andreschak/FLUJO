@@ -94,7 +94,7 @@ function detailsOf(input: AskedInput, state: WaitingChat | undefined, appNames: 
     const { tool, app } = asks ?? { tool: known?.tool ?? name, app: known?.server };
     const request = { tool, app: app && (appNames.get(app) ?? app), arguments: args };
     if (input.cutOff) return {
-      kind: 'decision', text, options: { ...request, startedAt: input.cutOff.startedAt } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
+      kind: 'decision', text, options: { ...request, ...input.cutOff } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
     };
     return {
       kind, text: tool, options: { ...request, asks } satisfies MatterOptions['approval'],

@@ -71,6 +71,14 @@ describe('where a chat goes on', () => {
     }
   });
 
+  it('is behind the last step also when the clock was set back in between', async () => {
+    const chat = await left('clock-set-back', {});
+    chat.recovery!.updatedAt = Date.now() + 60_000;
+    await saveChat(chat);
+    await step(chat, { phase: 'node:after', nodeId: 'start', action: 'start-work' });
+    expect(await opened(chat)).toMatchObject({ debugPendingAction: { action: 'start-work', nodeId: 'start' } });
+  });
+
   it('is the step that was handed something, with what it was handed', async () => {
     const chat = await left('handed-over', { currentNodeId: 'work', handoffRequested: { edgeId: 'work-helper' } });
     const remembers = {

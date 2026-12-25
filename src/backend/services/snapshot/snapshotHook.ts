@@ -14,6 +14,7 @@
  */
 import { createLogger } from '@/utils/logger';
 import { ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
+import { noteFolder } from '@/backend/execution/flow/recoveryRecord';
 import { SharedState } from '@/backend/execution/flow/types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { writeRunResource } from '@/backend/services/runResources';
@@ -120,6 +121,7 @@ export async function captureBefore(
       start.set(root, sha);
       if (sha) {
         emit?.({ type: 'node:snapshot', node: nodeRef(node), phase: 'before', root, snapshotId: sha });
+        if (sharedState.recovery) noteFolder(sharedState.recovery, root, sha);
       }
     }
     // Only keep a context if at least one root actually produced a snapshot.

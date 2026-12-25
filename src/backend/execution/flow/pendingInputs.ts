@@ -7,6 +7,7 @@ import type OpenAI from 'openai';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { CutOffCall } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { QuestionSpec } from '@/backend/services/questionRegistry';
@@ -63,8 +64,8 @@ export interface PendingApprovalInput extends PendingInputBase {
   toolCall: HeldToolCall;
   /** The call of an agent on a linked machine. That machine asks for the same approval. */
   standsFor?: CallOnMachine;
-  /** FLUJO was closed while this call ran, since `startedAt`. Only the person can find out whether it happened. */
-  cutOff?: { startedAt: number };
+  /** FLUJO was closed while this call ran. Only the person can find out whether it happened. */
+  cutOff?: CutOffCall;
 }
 
 /** The AI takes no work before this time. Nobody has to answer: the chat goes on by itself then. */
@@ -232,10 +233,10 @@ export async function savePendingInput(state: SharedState | undefined, asked: As
 }
 
 /** FLUJO was closed while this call ran, and nobody knows whether it happened. An earlier approval of the call is used up. */
-export function askWhetherItHappened(state: SharedState, toolCall: OpenAI.ChatCompletionMessageFunctionToolCall, startedAt: number): void {
+export function askWhetherItHappened(state: SharedState, toolCall: OpenAI.ChatCompletionMessageFunctionToolCall, cutOff: CutOffCall): void {
   state.pendingInputAnswers = state.pendingInputAnswers?.filter((answer) => answer.inputId !== toolCall.id);
   add(state, {
-    kind: 'approval', id: toolCall.id, toolCallId: toolCall.id, toolCall, cutOff: { startedAt }, askedAt: Date.now(), askedBy: askerOf(state),
+    kind: 'approval', id: toolCall.id, toolCallId: toolCall.id, toolCall, cutOff, askedAt: Date.now(), askedBy: askerOf(state),
     text: 'FLUJO was closed while this ran. Did it happen?', ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
     ...(state.currentNodeId ? { node: { nodeId: state.currentNodeId } } : {}),
   });

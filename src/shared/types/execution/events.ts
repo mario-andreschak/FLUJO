@@ -71,6 +71,8 @@ export interface RecoveryToolEffect {
   idempotent: boolean;
   destructive?: boolean;
   startedAt?: number;
+  /** The end of what it has said so far. */
+  output?: string;
   /** The call answered "still running" and goes on beside the talk. */
   goesOn?: true;
 }
@@ -184,6 +186,8 @@ export interface RecoveryRecord {
   ownerHeartbeatAt?: number;
   /** Calls that are not safe to repeat and began without an end written down. */
   startedTools?: RecoveryToolEffect[];
+  /** The folders the step under way can change, each with the saved state it began with. */
+  folders?: Record<string, string>;
   startedAt: number;
   updatedAt: number;
   terminalAt?: number;
@@ -227,6 +231,7 @@ export type ExecutionEventType =
   | 'model:end'
   | 'tool:call'
   | 'tool:progress'
+  | 'tool:output'
   | 'tool:result'
   | 'handoff'
   | 'usage'
@@ -557,6 +562,12 @@ export interface ToolProgressEvent extends ExecutionEventBase {
   total?: number;
   message?: string;
 }
+/** The end of what a call under way has said so far. Only in the log: a person is shown it when FLUJO was closed before the call ended. */
+export interface ToolOutputEvent extends ExecutionEventBase {
+  type: 'tool:output';
+  toolCallId: string;
+  output: string;
+}
 export interface ToolResultEvent extends ExecutionEventBase {
   type: 'tool:result';
   node?: NodeRef;
@@ -780,6 +791,7 @@ export type ExecutionEvent =
   | ModelEndEvent
   | ToolCallEvent
   | ToolProgressEvent
+  | ToolOutputEvent
   | ToolResultEvent
   | HandoffEvent
   | UsageEvent
