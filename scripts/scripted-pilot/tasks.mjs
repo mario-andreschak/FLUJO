@@ -32,21 +32,13 @@ async function isShown(locator) {
   return locator.isVisible().catch(() => false);
 }
 
-/** Opens a page from the top navigation, through the menu button on narrow screens, as a person would. */
+/** Opens a page from the left column, through the menu button on narrow screens, as a person would. */
 async function navigate(page, name, log) {
-  const direct = link(page, name, true);
-  const menu = button(page, 'Open navigation menu', true);
-  const more = visible(page.getByRole('link', { name: 'More', exact: true }).or(page.getByRole('button', { name: /^More/ })));
+  const target = visible(page.getByRole('navigation').getByRole('link', { name, exact: true }));
+  const menu = button(page, /^Open the menu/);
   // A window that is still closing hides the rest of the page for a moment.
-  await visible(direct.or(menu).or(more)).waitFor({ timeout: WAIT });
-  if (!(await isShown(direct))) {
-    if (await isShown(menu)) await menu.click();
-    else {
-      await more.click();
-      await settle(page, log);
-    }
-  }
-  const target = visible(page.getByRole('link', { name, exact: true }).or(page.getByRole('tab', { name, exact: true })));
+  await visible(target.or(menu)).waitFor({ timeout: WAIT });
+  if (!(await isShown(target))) await menu.click();
   await target.click();
   await settle(page, log);
 }
@@ -65,10 +57,10 @@ async function closeTour(page) {
 }
 
 async function openRunOptions(page) {
-  const approvals = page.getByRole('checkbox', { name: 'Require tool approvals' });
-  if (!(await isShown(visible(approvals)))) await button(page, 'Run options', true).click();
-  await visible(approvals).waitFor({ timeout: WAIT });
-  return approvals;
+  const whenItAsks = visible(page.getByRole('combobox', { name: 'When it asks you' }));
+  if (!(await isShown(whenItAsks))) await button(page, 'Run options', true).click();
+  await whenItAsks.waitFor({ timeout: WAIT });
+  return whenItAsks;
 }
 
 /**
@@ -251,8 +243,7 @@ export const TASKS = Object.freeze([
     limitSeconds: 240,
     expected: 'With approvals on, the tool runs only after Approve, and nothing runs after Reject.',
     async run({ page, log, notes }) {
-      const approvals = await openRunOptions(page);
-      await visible(approvals).check();
+      await (await openRunOptions(page)).selectOption('ask');
       await page.keyboard.press('Escape');
       const answer = `${ANSWER_PREFIX} ${PRACTICE_PHRASE}`;
       const approve = button(page, 'Approve', true);
@@ -299,8 +290,7 @@ export const TASKS = Object.freeze([
     async run({ page, log, notes }) {
       // Start from a finished run, so the Debugger button arms the next one.
       await visible(page.getByRole('alert').filter({ hasText: 'Conversation completed' })).waitFor({ timeout: WAIT });
-      const approvals = await openRunOptions(page);
-      if (await visible(approvals).isChecked()) await visible(approvals).uncheck();
+      await (await openRunOptions(page)).selectOption('never');
       await button(page, /^(Debugger|Open the debugger)/).click();
       if (page.viewportSize().width >= DOCKED_DEBUGGER_MIN_WIDTH) {
         await seeText(page, 'Debugger armed').catch(async (error) => {

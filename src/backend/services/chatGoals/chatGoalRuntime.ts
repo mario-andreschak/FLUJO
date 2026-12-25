@@ -6,19 +6,19 @@ import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { conversationFileStats } from '@/backend/execution/flow/conversationFiles';
-import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow, type FlowRunMessageInput } from '@/backend/execution/flow/runFlow';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { listDueChatGoals, loadChatGoal, mutateChatGoal } from './chatGoalStore';
+import { chatGoalRetryTimes, listDueChatGoals, loadChatGoal, mutateChatGoal } from './chatGoalStore';
 import { savedGuidanceIsLight } from '@/backend/execution/flow/systemPromptFreeze';
 
 export { clearChatGoal, loadChatGoal as getChatGoal, pauseChatGoal } from './chatGoalStore';
@@ -160,7 +160,7 @@ async function startGoalTurn(conversationId: string, state: SharedState, message
       flujo: true,
       messages: [message],
       resumeAsNewTurn: true,
-      requireApproval: requireApprovalOf(state.requireApproval),
+      requireApproval: approvalLevelOf(state),
       userTurn: false,
       source: isWorkerMode() ? 'internal' : 'chat',
     }));
@@ -278,6 +278,11 @@ export async function resumeChatGoal(conversationId: string): Promise<ChatGoalCh
   });
   if (goal?.state === 'active') scheduleChatGoalCheck(conversationId, 0);
   return { goal, running: isLive(target.state) };
+}
+
+/** When the active goals of every workspace that wait for their next turn go on. */
+export async function chatGoalsGoOnAt(): Promise<number[]> {
+  return (await Promise.all([...listeners()].map((workspace) => runWithWorkspace(workspace, chatGoalRetryTimes)))).flat();
 }
 
 /**

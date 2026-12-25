@@ -23,7 +23,7 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 }));
 
 jest.mock('@/frontend/contexts/ThemeContext', () => ({
-  useTheme: () => ({ toggleTheme: jest.fn(), isDarkMode: false }),
+  useTheme: () => ({ isDarkMode: false }),
   useOptionalTheme: () => ({ isDarkMode: false }),
 }));
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ToolDecision } from '@/shared/types/approval';
 import { SEND_KEYS, type FleetAgentCall, type FleetTransferItem, type SendKeysQuestion } from '@/shared/types/fleet';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
@@ -25,15 +26,15 @@ export async function askToSendKeys(agent: FleetAgentCall, machine: string, item
   const approve = createLiveToolApproval({
     conversationId: state?.approvalConversationId ?? state?.conversationId,
     askedBy: run,
-    requireApproval: true,
+    level: 'ask',
     onApprovalRequired: state?.onApprovalRequired,
     signal: combineAbortSignals(signal, state?.abortSignal),
-  })!;
+  });
   const goOn = call?.pauseLimit();
-  let allowed: boolean;
+  let decision: ToolDecision;
   try {
-    allowed = await approve({
-      id: randomUUID(), name: SEND_KEYS, args: { machine, keys } satisfies SendKeysQuestion, needsPerson: true, forToolCallId: call?.toolCallId,
+    decision = await approve({
+      id: randomUUID(), name: SEND_KEYS, args: { machine, keys } satisfies SendKeysQuestion, asks: { tool: SEND_KEYS, reason: 'secret', about: machine }, forToolCallId: call?.toolCallId,
     });
   } catch (error) {
     if (!(error instanceof ToolApprovalUnavailableError)) throw error;
@@ -43,8 +44,8 @@ export async function askToSendKeys(agent: FleetAgentCall, machine: string, item
   } finally {
     goOn?.();
   }
-  if (!allowed) {
-    throw FleetError.of('INVALID_REQUEST', `The person did not allow these keys to go to ${machine}. Nothing was copied.`, {
+  if (!decision.approved) {
+    throw FleetError.of('INVALID_REQUEST', `The person did not allow these keys to go to ${machine}. Nothing was copied.${decision.said ? ` They said: ${decision.said}` : ''}`, {
       action: 'Copy again without keys if the rest is still useful.',
     });
   }

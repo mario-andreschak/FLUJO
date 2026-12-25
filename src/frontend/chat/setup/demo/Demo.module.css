@@ -1,6 +1,6 @@
 .page {
   display: flex;
-  height: calc(100dvh - var(--app-bar-height) - var(--active-subnav-height, 0px));
+  height: var(--page-height);
   flex-direction: column;
 }
 

@@ -535,7 +535,7 @@ tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
 
 tester.run('single-tool-approval-gate', rules['single-tool-approval-gate'], {
   valid: [
-    'const on = requireApprovalOf(state.requireApproval);',
+    'const level = approvalLevelOf(state);',
     'setRequireApproval(conversation.requireApproval ?? false);',
     'if (requireApproval || held.length > 0) hold();',
     "import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';",
@@ -818,6 +818,19 @@ tester.run('no-floating-over-content', rules['no-floating-over-content'], {
     uiBad("const style = { position: open ? 'fixed' : 'static' };", 'floating'),
     uiBad('const view = <AppBar position="fixed" />;', 'floating'),
     uiBad('const view = <Fab>+</Fab>;', 'floating'),
+  ],
+});
+
+tester.run('one-frame-around-pages', rules['one-frame-around-pages'], {
+  valid: [
+    ui("import { Box } from '@mui/material';"),
+    ui("const style = { minHeight: 'var(--page-height)', top: 'calc(var(--page-top) + 16px)' };"),
+  ],
+  invalid: [
+    uiBad("import { AppBar, Toolbar } from '@mui/material';", 'secondBar'),
+    uiBad("import Bar from '@mui/material/AppBar';", 'secondBar'),
+    uiBad("const style = { height: 'calc(100dvh - var(--app-bar-height))' };", 'noBar'),
+    uiBad('const style = { top: `calc(${top}px + var(--active-subnav-height))` };', 'noBar'),
   ],
 });
 

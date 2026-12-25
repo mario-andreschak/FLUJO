@@ -50,23 +50,23 @@ jest.mock('@/backend/services/model/allowance/codex', () => ({
 const previousAppServer = process.env.FLUJO_CODEX_APP_SERVER;
 beforeEach(() => { process.env.FLUJO_CODEX_APP_SERVER = '0'; });
 
-it('cancels only a direct question approval when its individual request is revoked', async () => {
-  const controller = new AbortController(), conversationId = 'direct-question-approval';
+it('cancels only the approval of one direct call when its individual request is revoked', async () => {
+  const controller = new AbortController(), conversationId = 'direct-call-approval';
   const sibling = { id: 'sibling', type: 'function' as const, function: { name: 'sibling', arguments: '{}' } };
   const siblingResolved = jest.fn(), execute = jest.fn();
   const transcript: FlujoChatMessage[] = [];
   registerPendingApproval(conversationId, sibling, siblingResolved);
   runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
-    await capturedBridgeTools[0].handler({ questions: [{ prompt: 'Color?', options: ['Blue'] }] }, undefined, controller.signal);
+    await capturedBridgeTools[0].handler({ note: 'Blue' }, undefined, controller.signal);
   })() }));
   const running = new CodexAdapter().createCompletion(baseInput({ conversationId,
     onTranscriptMessage: message => { transcript.push(message); },
-    tools: [{ type: 'function', function: { name: 'question', description: 'Ask', parameters: { type: 'object' } } }],
-    localToolExecutors: { question: execute },
-    requestToolApproval: createLiveToolApproval({ conversationId, requireApproval: true }),
+    tools: [{ type: 'function', function: { name: 'remember', description: 'Keep a note', parameters: { type: 'object' } } }],
+    localToolExecutors: { remember: execute },
+    requestToolApproval: createLiveToolApproval({ conversationId, level: 'ask' }),
   }));
   try {
-    await waitUntil(() => listPendingToolCalls(conversationId).length === 2, { waitingFor: 'the question to ask for approval' });
+    await waitUntil(() => listPendingToolCalls(conversationId).length === 2, { waitingFor: 'the call to ask for approval' });
     controller.abort();
     await expect(running).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe('CodexAdapter — catalog snapshot lifetime', () => {
     }));
     await expect(new CodexAdapter().createCompletion(baseInput({ apiKey: '',
       tools: [{ type: 'function', function: { name: 'question', description: 'Ask', parameters: { type: 'object' } } }],
-      localToolExecutors: { question: execute }, requestToolApproval: async () => true,
+      localToolExecutors: { question: execute }, requestToolApproval: async () => ({ approved: true }),
       beforeToolDispatch: async () => { if (phase === 'fence') controller.abort(); },
       onModelDelta: delta => { if (phase === 'pacing' && delta.toolCallDelta?.argumentsDelta) controller.abort(); },
       onTranscriptMessage: message => { transcript.push(message); },
@@ -1070,7 +1070,7 @@ describe('CodexAdapter — tool bridging', () => {
   it('rejects an MCP client replaced while bridge approval was pending', async () => {
     const approve = jest.fn(async () => {
       getClientGenerationMock.mockReturnValue(2);
-      return true;
+      return { approved: true };
     });
     let sdkResult: unknown;
     runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
@@ -1675,7 +1675,7 @@ describe('CodexAdapter — tool bridging', () => {
   });
 
   it('a rejected approval never dispatches and returns the fixed denial result', async () => {
-    const approvals = jest.fn(async () => false);
+    const approvals = jest.fn(async () => ({ approved: false }));
     runStreamedMock.mockImplementationOnce(async () => ({
       events: (async function* () {
         const res = await capturedBridgeTools[0].handler({ q: 'x' });

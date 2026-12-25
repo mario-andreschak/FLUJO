@@ -28,13 +28,28 @@ The **Expert** graph gives you branching, loops, handoffs and reusable subflows.
 
 ## Schedule work after a manual run succeeds
 
-Open **More → Automations**, then choose **New automation** on the **Automations** page. Say when it should start (at a set time, when files or a website change, when an app reports something or has something new, when another agent is done, or when another program asks for it), pick the agent and write the message it gets. **Run now** tries it, and **Last runs** shows how it went.
+Open **Automations** in the left column, then choose **New automation**. Say when it should start (at a set time, when files or a website change, when an app reports something or has something new, when another agent is done, or when another program asks for it), pick the agent and write the message it gets. **Run now** tries it, and **Last runs** shows how it went.
 
 The FLUJO server must stay running. A browser tab does not have to stay open. Credentials, provider limits, failures or approval requests can still need your attention. Scheduled occurrence records help explain missed or failed runs; a schedule is not a guarantee that a task succeeded.
 
 If **Automations** cannot refresh, it keeps showing what it last knew and says so; **Try again** reads it anew. When FLUJO does not answer **Pause all**, the page says that the automations may still be running and offers to try again. A deleted automation comes back with **Undo**, or for 30 days from **Recently deleted**.
 
 [Scheduled occurrence accounting](../features/scheduled-occurrences.md) · [Experimental Personas](../journeys/persona.md)
+
+## Let it work overnight
+
+While something works, FLUJO keeps the computer from falling asleep by itself: a chat, an automation, a meeting, an AI
+team, or work another machine asked this one for. The screen may turn off. About a minute after the last work ends, the
+computer sleeps as usual. Work that only waits for you does not keep it awake.
+
+Choose when this holds under **Settings → Running and limits → While agents work**: when plugged in (the default),
+always, or never. Closing the lid or choosing sleep still puts the computer to sleep.
+
+- Work that waits and goes on by itself within a day counts too, for example until the plan of its AI can be used again:
+  a chat, a goal, a workflow of helpers or an AI team.
+- Automations do not wake a sleeping computer. What was planned meanwhile runs once after waking.
+- On Linux this needs a desktop with `gnome-session-inhibit`, `kde-inhibit` or `systemd-inhibit`; GNOME and KDE bring
+  theirs along. A server and a container do not fall asleep by themselves, so FLUJO does nothing there.
 
 ## When something goes wrong
 

@@ -22,7 +22,7 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 
 ## How to get to it (user POV)
 
-- Choose "More" in the top navigation, then the "Help" tab in the row below it (`data-tour="nav-docs"`), or "Open navigation menu" and "Help" in a narrow window.
+- Choose "Help" in the left column (`data-tour="nav-docs"`, at the bottom).
 - Open `http://127.0.0.1:<port>/docs`. `#ask`, `#guides`, `#tour`, `#problem`, `#news` and `#developers` go to a part; links to a group of the old list (`/docs#flows`) lead to `/docs/api#flows`.
 
 ## Driving it with flujo-drive
@@ -37,7 +37,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. Both files need
 
 ## Gotchas
 
-- The row with the "Help" tab only appears while a page from the "More" group is open and the window is at least 900 px wide.
+- A fresh FLUJO has no AI, so the page shows "Add an AI model" where the message box stands otherwise.
 - "Download OpenAPI 3.1 (JSON)" starts a browser download; a screenshot will not show it.
 - "Read more (English)" and "Changes in each version (English)" are links to the project on GitHub and need internet.
 - The report needs FLUJO unlocked; while it waits for the password, "Create report" shows a warning instead. A part that cannot be read in five seconds is listed under "Could not read" and is tried again on the next "Create report".

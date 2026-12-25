@@ -9,7 +9,9 @@ import QuietButton from './QuietButton';
 /** For what only makes sense beside the details, such as the look of the open row. */
 export const SIDE_BY_SIDE = '@container (min-width: 640px)';
 const ONE_AT_A_TIME = '@container not (min-width: 640px)';
-const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height) + 12px)';
+const BELOW_THE_TOP = 'calc(var(--page-top) + 12px)';
+/** Leaves 12 px above it and the margin at the end of a page, so its title is seen also when the page is scrolled to its end. */
+const WITHIN_THE_WINDOW = 'calc(var(--page-height) - 44px)';
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
@@ -80,7 +82,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           tabIndex={-1}
           sx={{
             minWidth: 0,
-            scrollMarginTop: `calc${BELOW_THE_BAR}`,
+            scrollMarginTop: '12px',
             display: detailsOpen ? 'block' : 'none',
             [SIDE_BY_SIDE]: {
               display: detailsOpen || suggested ? 'block' : 'none',
@@ -94,7 +96,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_BAR}`, maxHeight: `calc(100dvh - ${BELOW_THE_BAR})`, overflowY: 'auto', mx: -1.5, px: 1.5 } }}>
+          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 } }}>
             {details}
           </Box>
         </Box>

@@ -22,6 +22,7 @@
  *   #756  the subscription numbers after a run, near a limit, at the limit, and from the usage page
  * Re-run on every Agent SDK update: the shapes come from the bundled Claude Code itself.
  */
+import type { ToolDecision } from '@/shared/types/approval';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -290,14 +291,14 @@ describe('#1092: tool approvals', () => {
   it('runs an approved tool once, after asking once', async () => {
     const asked: unknown[] = [];
     const done = await turn([{ role: 'user', content: 'Look up order A-1, please.' }],
-      { ...withOrderTool, requestToolApproval: async call => { asked.push(call); return true; } });
+      { ...withOrderTool, requestToolApproval: async call => { asked.push(call); return { approved: true }; } });
     expect(asked).toEqual([expect.objectContaining({ name: expect.stringContaining('lookup_order'), args: { order_id: 'A-1' } })]);
     expect(callToolMock).toHaveBeenCalledTimes(1);
     expect(done.answer).toContain('ships today');
   });
 
   it('never runs a rejected tool and tells the model "tool denied"', async () => {
-    const done = await turn([{ role: 'user', content: 'Look up order A-1, please.' }], { ...withOrderTool, requestToolApproval: async () => false });
+    const done = await turn([{ role: 'user', content: 'Look up order A-1, please.' }], { ...withOrderTool, requestToolApproval: async () => ({ approved: false }) });
     expect(callToolMock).not.toHaveBeenCalled();
     expect(done.requests).toHaveLength(2);
     expect(JSON.stringify(bodyOf(done.requests[1]).messages.filter(message => message.role === 'user').at(-1))).toContain('tool denied');
@@ -310,7 +311,7 @@ describe('#1092: tool approvals', () => {
     const open = new Promise<void>(resolve => { asked = resolve; });
     const from = standIn.requests.length;
     const running = turn([{ role: 'user', content: 'Look up order A-1, please.' }], { ...withOrderTool, signal: controller.signal,
-      requestToolApproval: () => { asked(); return new Promise<boolean>(() => undefined); } });
+      requestToolApproval: () => { asked(); return new Promise<ToolDecision>(() => undefined); } });
     await open;
     const requestsWhenStopped = modelRequests(from).length;
     controller.abort();

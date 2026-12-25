@@ -21,6 +21,7 @@ function mockPart(name: string) {
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
+jest.mock('@/frontend/components/Settings/ApprovalSettings', () => mockPart('approvals'));
 jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
   ...jest.requireActual('@/frontend/components/Settings/AppsKeptReadySettings'), ...mockPart('mcpStartup'),
 }));
@@ -28,6 +29,7 @@ jest.mock('@/frontend/components/Settings/CreateBackupSettings', () => mockPart(
 jest.mock('@/frontend/components/Settings/EncryptionSettings', () => mockPart('encryption'));
 jest.mock('@/frontend/components/Settings/FileStatesSettings', () => mockPart('fileStates'));
 jest.mock('@/frontend/components/Settings/GlobalEnvSettings', () => mockPart('globalEnv'));
+jest.mock('@/frontend/components/Settings/KeepAwakeSettings', () => mockPart('keepAwake'));
 jest.mock('@/frontend/components/Settings/LimitSettings', () => mockPart('limits'));
 jest.mock('@/frontend/components/Settings/NetworkExposureSettings', () => mockPart('network'));
 jest.mock('@/frontend/components/Settings/NotificationSettings', () => mockPart('chatNotes'));
@@ -119,7 +121,7 @@ it.each([
   ['en', 'dark mode', 'appearance'], ['en', 'language', 'appearance'], ['en', 'version', 'updates'], ['en', 'microphone', 'speech'],
   ['en', 'folder access', 'folderAccess'], ['en', 'network access', 'network'], ['en', 'passphrase', 'encryption'], ['en', 'telemetry', 'privacy'],
   ['en', 'disk space', 'storageUsage'], ['en', 'snapshots', 'fileStates'], ['en', 'export', 'backup'], ['en', 'import', 'restore'],
-  ['en', 'new computer', 'transfer'], ['en', 'login', 'users'], ['en', 'multiple users', 'users'], ['en', 'parallel', 'agentCapacity'], ['en', 'tool server startup', 'mcpStartup'],
+  ['en', 'new computer', 'transfer'], ['en', 'login', 'users'], ['en', 'multiple users', 'users'], ['en', 'parallel', 'agentCapacity'], ['en', 'standby', 'keepAwake'], ['de', 'Ruhezustand', 'keepAwake'], ['en', 'tool server startup', 'mcpStartup'],
   ['en', 'context management', 'limits'], ['en', 'factory', 'ultrateam'], ['en', 'global variables', 'globalEnv'],
   ['en', 'environment variables', 'runtimeEnv'], ['en', 'FLUJO_FS_ROOTS', 'runtimeEnv'], ['en', 'certificate', 'runtimeEnv'], ['en', 'acme', 'mcpStartup'],
   ['de', 'Dunkelmodus', 'appearance'], ['de', 'Benachrichtigungen', 'chatNotes'], ['de', 'Netzwerkzugriff', 'network'], ['de', 'Verschlüsselung', 'encryption'],

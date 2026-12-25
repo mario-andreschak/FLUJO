@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
 import { CutText, MenuButton } from '@/frontend/components/ui';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatNewsAt, machineInId } from '@/shared/types/chatPage';
 import { chatAddress } from './addresses';
@@ -18,11 +19,6 @@ import { TalkOfChat } from './talk/TalkOfChat';
 import type { MessageAction } from './talk/types';
 import styles from './ChatPage.module.css';
 
-function onVisibility(callback: () => void) {
-  document.addEventListener('visibilitychange', callback);
-  return () => document.removeEventListener('visibilitychange', callback);
-}
-
 /** Tells the server that the news of the opened chat were seen. */
 function useSeen(chatId: string | undefined) {
   const store = useChatActions();
@@ -30,7 +26,7 @@ function useSeen(chatId: string | undefined) {
     const row = chatId === undefined ? undefined : rows.get(chatId);
     return row && chatNewsAt(row);
   });
-  const isSeen = useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible', () => false);
+  const isSeen = useIsVisible();
   useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
 }
 
@@ -54,7 +50,7 @@ function ChatHere({ address }: { address: string | undefined }) {
 
   const show = useCallback((next: string | undefined) => {
     setChatId(next);
-    window.history.replaceState(null, '', chatAddress(next));
+    window.history.replaceState(null, '', chatAddress(next, window.location.pathname));
   }, [setChatId]);
   const act = useCallback((action: MessageAction, messageId: string) => {
     if (action === 'edit') box.current?.edit(messageId);

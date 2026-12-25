@@ -48,9 +48,12 @@
   --font-chat: 15px;
   --font-section: 16px;
   --font-page-title: 21px;
-  --app-bar-height: 48px;
-  --subnav-height: 36px;
-  --active-subnav-height: 0px;
+  --page-left: 0px;
+  --strip-top: 0px;
+  --strip-bottom: 0px;
+  --page-top: calc(var(--strip-top) + var(--global-mcp-dock-top));
+  --page-bottom: calc(var(--strip-bottom) + var(--global-mcp-dock-bottom));
+  --page-height: calc(100dvh - var(--page-top) - var(--page-bottom));
   --global-mcp-dock-left: 0px;
   --global-mcp-dock-right: 0px;
   --global-mcp-dock-top: 0px;
@@ -98,6 +101,7 @@ html {
   color: var(--text);
   background: var(--page);
   scroll-behavior: auto;
+  scroll-padding-block: var(--page-top) var(--page-bottom);
 }
 
 body {
@@ -195,28 +199,43 @@ a {
 .app-main {
   position: relative;
   z-index: 0;
-  box-sizing: border-box;
-  width: calc(100% - var(--global-mcp-dock-left) - var(--global-mcp-dock-right) - 2 * var(--page-gutter));
-  min-height: calc(
-    100dvh
-    - var(--app-bar-height)
-    - var(--active-subnav-height)
-    - var(--global-mcp-dock-top)
-    - var(--global-mcp-dock-bottom)
-  );
-  margin-top: var(--global-mcp-dock-top);
-  margin-right: calc(var(--global-mcp-dock-right) + var(--page-gutter));
-  margin-bottom: var(--global-mcp-dock-bottom);
-  margin-left: calc(var(--global-mcp-dock-left) + var(--page-gutter));
-  transition: margin 160ms ease, width 160ms ease, min-height 160ms ease;
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: var(--page-height);
+  margin-inline: var(--page-gutter);
+}
+
+.app-main:focus {
+  outline: none;
 }
 
 .app-loading {
-  display: grid;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 100dvh;
-  place-items: center;
+  padding: 16px;
   color: var(--text);
   background: var(--page);
+}
+
+.after-a-second {
+  animation: after-a-second 0s 1s both;
+}
+
+@keyframes after-a-second {
+  from {
+    visibility: hidden;
+  }
+}
+
+@media (min-width: 1000px) {
+  .app-loading[role='status'] {
+    padding-inline-start: calc(var(--column-width, 0px) + 16px);
+    background:
+      linear-gradient(var(--side), var(--side)) 0 0 / var(--column-width, 0px) 100% no-repeat,
+      var(--page);
+  }
 }
 
 .app-loading__content {
@@ -274,18 +293,6 @@ a {
   border-radius: 8px;
   outline: 2px solid var(--accent) !important;
   outline-offset: 3px;
-}
-
-@media (max-width: 1199px) {
-  :root {
-    --app-bar-height: 52px;
-  }
-}
-
-@media (min-width: 900px) {
-  :root.has-app-subnav {
-    --active-subnav-height: var(--subnav-height);
-  }
 }
 
 @media (max-width: 599px) {

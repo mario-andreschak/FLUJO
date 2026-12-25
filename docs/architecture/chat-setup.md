@@ -49,8 +49,9 @@ chat gets its setup with its first message (`createChat`).
 2. At rest the fields are put in place at once. While an answer is written, or
    waits for a person, they are kept as `nextSetup` in the state of that run. A
    run that is only starting holds the chat before it shows itself, so the change
-   watches for both and does it once. Only whether the chat asks also counts for the
-   answer that goes on when it comes through the older `PATCH` (#1284).
+   watches for both and does it once. Only when the chat asks
+   (`level`) also counts for the answer that goes on, from its next tool call
+   (#1284, [approval levels](./approval-levels.md)).
 3. When the answer has ended, `afterAnswer` puts them in place under the same
    lock. When that did not work, the start of the next answer does it
    (`takeNextSetup`). What belonged to the one before goes (`agentWork.ts`):

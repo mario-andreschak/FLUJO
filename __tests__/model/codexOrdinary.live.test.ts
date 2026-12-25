@@ -54,7 +54,7 @@ live('accepts real inference/MCP, durable restart resume, protocol usage and own
       apiKey: '', conversationId: 'ordinary-live-' + randomUUID(), nodeId: 'process', sessionResume: true,
       tools: [{ type: 'function' as const, function: { name: 'filesystem__get_allowed_directories', description: tool.description!, parameters: tool.inputSchema } }],
       localToolExecutors: { filesystem__get_allowed_directories: async () => { calls++; return await client.callTool({ name: 'get_allowed_directories', arguments: {} }); } },
-      requestToolApproval: async () => true,
+      requestToolApproval: async () => ({ approved: true }),
       onCodexSessionChange: (next: CodexSessionMetadata | undefined) => { session = next; },
       onSdkRequest: async (snapshot: SdkRequestSnapshot) => { dispatches.push(snapshot); return undefined; },
     };

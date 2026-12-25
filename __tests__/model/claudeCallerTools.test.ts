@@ -64,7 +64,7 @@ it('offers the caller\'s tool, sends a whole step of calls to the caller togethe
       return { content: [{ type: 'text', text: call.providerCallId === 'toolu_A' ? 'sunny' : 'rainy' }] };
     }),
   };
-  const requestToolApproval = jest.fn(async () => true);
+  const requestToolApproval = jest.fn(async () => ({ approved: true }));
   const transcript: FlujoChatMessage[] = [];
   queryMock.mockImplementation(({ options }: { options: Record<string, unknown> }) => (async function* () {
     const preToolUse = (options.hooks as { PreToolUse: Array<{ hooks: PreToolUse[] }> }).PreToolUse[0].hooks[0];

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
-import WorkspaceTabs from '@/frontend/components/Navigation/WorkspaceTabs';
+import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
@@ -19,12 +19,12 @@ import styles from './ChatList.module.css';
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
-  /** The address of the page for a new chat. */
-  newChat: string;
+  /** Whether the chats stand in the column. Beside a page with a list of its own they do not. */
+  withChats: boolean;
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
-export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
+export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
   const { t } = useI18n();
   const frame = useFrame();
   const pointer = usePointerIsHere();
@@ -46,8 +46,8 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
     return ids.flatMap(id => state.rows.get(id) ?? []);
   });
   if (menu && !menuRows.length) setMenu(undefined);
-  const start = {
-    href: newChat,
+  const newChat = {
+    href: place.addressOf(),
     onClick(event: React.MouseEvent) {
       if (!isPlainClick(event)) return;
       event.preventDefault();
@@ -64,26 +64,25 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
   return (
     <>
       <Sidebar
-        workspace={<WorkspaceTabs variant="name" onSwitch={frame?.done} />}
-        isSearching={view.text !== undefined}
-        start={start}
+        workspace={<WorkspaceMenu onSwitch={frame?.done} />}
+        isSearching={withChats && view.text !== undefined}
         head={narrow => narrow ? (
           <ListRail
-            newChat={start}
-            onSearch={() => {
+            newChat={newChat}
+            onSearch={withChats ? () => {
               frame?.setNarrow(false);
               view.setText('');
-            }}
+            } : undefined}
           />
-        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={start} />}
-        below={(
+        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} withChats={withChats} />}
+        below={withChats && (
           <>
             <ListProblems />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>
         )}
       >
-        {scroller => (
+        {withChats ? scroller => (
           <section
             className={styles.region}
             aria-label={t('chat.list.name')}
@@ -115,7 +114,7 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
               hasFocus={focus.isHere}
             />
           </section>
-        )}
+        ) : undefined}
       </Sidebar>
       <div {...focus.handlers}>
         {menu && (

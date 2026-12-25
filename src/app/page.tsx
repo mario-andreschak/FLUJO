@@ -318,7 +318,24 @@ export default function HomePage() {
   return (
     <Container maxWidth={false} disableGutters>
       <Box sx={{ width: 'min(100%, 1320px)', mx: 'auto', px: { xs: 2, sm: 3, lg: 5 }, pb: { xs: 7, md: 10 } }}>
-        <Stack spacing={1.2} sx={{ pt: { xs: 2, md: 3 } }}>
+        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3, visibility: showsSetup || setupChecked ? 'visible' : 'hidden', '& [data-menu-button]': { visibility: 'visible' } }}>
+          <PageHead
+            title={t(showsSetup ? 'home.heading' : 'home.readyHeading')}
+            description={t(showsSetup ? 'home.intro' : 'home.readyIntro')}
+            action={(
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <QuietButton onClick={startTour} disabled={!canStartTour} startIcon={<AutoAwesomeRounded />}>
+                  {t('home.openGuide')}
+                </QuietButton>
+                {!showsSetup && (
+                  <Button component={Link} href="/chat" variant="contained">{t('home.talk.start')}</Button>
+                )}
+              </Stack>
+            )}
+          />
+        </Box>
+
+        <Stack spacing={1.2} sx={{ pb: 3, '&:empty': { display: 'none' } }}>
           {!tourActive && <UsageSignalNotice />}
           {updateNotice && (
             <Alert severity="info" action={updateNotice.pinned ? <Button color="inherit" size="small" href="https://github.com/mario-andreschak/FLUJO/releases/latest" target="_blank" rel="noreferrer">{t('settings.update.downloadInstaller')}</Button> : undefined}>
@@ -360,23 +377,6 @@ export default function HomePage() {
             </Alert>
           ) : null}
         </Stack>
-
-        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3, visibility: showsSetup || setupChecked ? 'visible' : 'hidden' }}>
-          <PageHead
-            title={t(showsSetup ? 'home.heading' : 'home.readyHeading')}
-            description={t(showsSetup ? 'home.intro' : 'home.readyIntro')}
-            action={(
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <QuietButton onClick={startTour} disabled={!canStartTour} startIcon={<AutoAwesomeRounded />}>
-                  {t('home.openGuide')}
-                </QuietButton>
-                {!showsSetup && (
-                  <Button component={Link} href="/chat" variant="contained">{t('home.talk.start')}</Button>
-                )}
-              </Stack>
-            )}
-          />
-        </Box>
 
         {showsSetup && (
         <Box

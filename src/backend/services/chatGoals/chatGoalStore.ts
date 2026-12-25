@@ -25,6 +25,11 @@ export async function listDueChatGoals(now: number): Promise<string[]> {
   return [...await activeGoals.checked()].filter(([, goal]) => goal.retryAt === undefined || goal.retryAt <= now).map(([conversationId]) => conversationId);
 }
 
+/** When the active goals of this workspace that wait for their next turn go on. */
+export async function chatGoalRetryTimes(): Promise<number[]> {
+  return [...(await activeGoals()).values()].flatMap(({ retryAt }) => retryAt ?? []);
+}
+
 /**
  * Change a chat's goal from its latest saved value. `change` returns the new
  * goal, `null` to remove it, or `undefined` to leave it as it is. Changes to

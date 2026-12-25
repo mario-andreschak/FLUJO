@@ -1,7 +1,7 @@
 import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n/core';
 import { catalogs } from './helpers/catalogs';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
-import { askFlujoMessageRows } from '@/frontend/i18n/catalogs/askFlujo';
+import { workspaceMessageRows } from '@/frontend/i18n/catalogs/workspace';
 import { chatMessageRows } from '@/frontend/i18n/catalogs/chat';
 import { fleetMessageRows } from '@/frontend/i18n/catalogs/fleet';
 import { fleetProblemMessageRows } from '@/frontend/i18n/catalogs/fleetProblems';
@@ -92,7 +92,7 @@ describe('i18n core', () => {
 describe('screens that used to be English-only (#1563)', () => {
   const withoutNames = (text: string) => text.replace(/\{\w+\}|\bPersonas?\b/g, '');
   const catalogsToCheck = {
-    askFlujo: askFlujoMessageRows,
+    workspace: workspaceMessageRows,
     fleet: fleetMessageRows,
     fleetProblems: fleetProblemMessageRows,
     fleetReach: fleetReachMessageRows,
