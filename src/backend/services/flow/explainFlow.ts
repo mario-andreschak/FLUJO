@@ -148,7 +148,8 @@ function stepDetails(flow: Flow, node: FlowNode, flowsById: Map<string, Flow>): 
     if (oneLine(props.promptTemplate)) lines.push(`Primary instruction: “${oneLine(props.promptTemplate)}”`);
     const capabilities = attachedCapabilities(flow, node);
     if (capabilities.length > 0) lines.push(`Can use ${capabilities.join('; ')}.`);
-    if (props.allowQuestion) lines.push('May pause to ask the user a structured question; avoid this in unattended runs.');
+    if (props.allowQuestion === true) lines.push('May pause to ask the user a structured question; avoid this in unattended runs.');
+    else if (props.allowQuestion === false) lines.push('May not ask the user a question with a card.');
     if (text(props.captureVariable)) lines.push(`Captures its final answer in run variable \`${text(props.captureVariable)}\`.`);
     if (text(props.captureResource)) lines.push(`Captures its final answer as run resource \`${text(props.captureResource)}\`.`);
     if (text(props.captureKv)) lines.push(`Persists its final answer in key-value entry \`${text(props.captureKv)}\`.`);

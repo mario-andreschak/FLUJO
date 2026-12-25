@@ -229,6 +229,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   codeMode?: CodeModeSetting;
   /** process only (#259, #1706): offer the `todo` checklist tool. */
   enableTodoTool?: boolean;
+  /** process only (#258): whether the AI may ask the person with a card; without it, wherever a person sits in the chat. */
+  allowQuestion?: boolean;
   /** process only (#1706): offer `run_workflow` (Ultracode): off (default), when-asked or always. */
   ultracode?: UltracodeSetting;
   /** process only (#1706): a saved workflow; the step runs this script with its input as `args`. */
@@ -919,6 +921,7 @@ export function compileFlowSpec(
 
         // Prompt-composition flags (1c): copy through only when boolean.
         if (typeof specNode.excludeModelPrompt === 'boolean') properties.excludeModelPrompt = specNode.excludeModelPrompt;
+        if (typeof specNode.allowQuestion === 'boolean') properties.allowQuestion = specNode.allowQuestion;
         if (specNode.enableTodoTool === true) properties.enableTodoTool = true;
         if (typeof specNode.workflowScript === 'string' && specNode.workflowScript.trim()) properties.workflowScript = specNode.workflowScript;
         if (specNode.ultracode !== undefined) {
@@ -1875,6 +1878,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (toolLoading !== 'auto') specNode.toolLoading = toolLoading;
       const codeMode = normalizeCodeModeSetting(props.codeMode);
       if (codeMode !== 'auto') specNode.codeMode = codeMode;
+      if (typeof props.allowQuestion === 'boolean') specNode.allowQuestion = props.allowQuestion;
       if (props.enableTodoTool === true) specNode.enableTodoTool = true;
       const ultracode = normalizeUltracodeSetting(props.ultracode);
       if (ultracode !== 'off') specNode.ultracode = ultracode;

@@ -3,7 +3,7 @@ import {
 } from '@/shared/questionTool';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { createLogger } from '@/utils/logger';
-import { ToolDefinition } from '../types';
+import type { SharedState, ToolDefinition } from '../types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import {
   hasPendingQuestion,
@@ -24,8 +24,7 @@ import { parkRun, parkUnwatchedRun } from '../runParking';
  * KEEP WORKING with the answer in the same node visit — instead of guessing or
  * ending the turn. Same synthetic-tool mechanism as `write_resource` /
  * `read_resource` (runResourceTools.ts): built as a deterministic
- * ToolDefinition, offered only when a Process node opts in
- * (`node_params.properties.allowQuestion`), dispatched by name in both tool
+ * ToolDefinition, offered where `offersQuestionTool` says so, dispatched by name in both tool
  * loops (ModelHandler.processToolCalls for the request/response path, and via
  * `localToolExecutors` for the self-orchestrating Claude-subscription adapter).
  *
@@ -67,6 +66,18 @@ export function isQuestionToolName(name: string): boolean {
 }
 
 export { CUSTOM_OPTION_LABEL, UNATTENDED_QUESTION_REPLY };
+
+/** Whether the AI of a step may ask the person: what the step says, and otherwise wherever a person sits in the chat. */
+export function offersQuestionTool(
+  { allowQuestion, terminalRouting }: { allowQuestion?: boolean; terminalRouting?: string } = {},
+  { source, unattended, ephemeral, executionExtensionContext, behaviorRules }: Pick<SharedState,
+    'source' | 'unattended' | 'ephemeral' | 'executionExtensionContext' | 'behaviorRules'>,
+): boolean {
+  const isDenied = (behaviorRules ?? []).some(({ effect, action, resource }) =>
+    effect === 'deny' && action === QUESTION_TOOL_NAME && (resource === '*' || resource === undefined));
+  return !isDenied && (allowQuestion
+    ?? (source === 'chat' && !unattended && !ephemeral && !executionExtensionContext && terminalRouting !== 'tool-free'));
+}
 
 /**
  * The `question` tool definition. Deterministic (fixed name / description /

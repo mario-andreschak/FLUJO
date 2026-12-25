@@ -225,9 +225,8 @@ export interface ProcessNodeProperties {
      *  Like inputMode, this shapes the WIRE view only — the persisted
      *  conversation/log keeps every message (see collapseNodeOutputs). */
     outputMode?: 'full-conversation' | 'latest-message';
-    /** Issue #258: opt in to the synthetic `question` tool so this node's model
-     *  can ask the user a structured multiple-choice question mid-run and keep
-     *  working with the answer. Off by default; leave off for unattended flows. */
+    /** Whether the AI of this step may ask the person with a card (`question`, #258) and go on with the answer.
+     *  Without a choice it may wherever a person sits in the chat. `true` also lets a run nobody watches wait for an answer. */
     allowQuestion?: boolean;
     /** Issue #259: opt in to the synthetic `todo` tool so this node's model can
      *  maintain a run-scoped task list (SharedState.todos) across a multi-turn

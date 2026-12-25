@@ -55,7 +55,7 @@ async function respond(chat: string, action: 'approve' | 'reject'): Promise<stri
 const goesOn = async (chat: string, answered: string) => {
   await waitUntil(async () => {
     const { status, pendingToolCalls } = await stateOf(chat);
-    return status === 'completed' || (status === 'awaiting_tool_approval' && pendingToolCalls?.length && pendingToolCalls.every(({ id }) => id !== answered));
+    return status === 'completed' || (status === 'awaiting_tool_approval' && Boolean(pendingToolCalls?.length) && pendingToolCalls!.every(({ id }) => id !== answered));
   }, { timeoutMs: 30_000, waitingFor: 'the chat to go on' });
   await chats.settle();
   return (await stateOf(chat)).status;
