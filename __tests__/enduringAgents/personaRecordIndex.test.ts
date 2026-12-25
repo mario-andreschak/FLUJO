@@ -8,9 +8,11 @@ import {
   getLeaseHistoryIndex,
   getMemoryIndex,
   saveIndexedCollectionItem,
+  saveIndexedCollectionItems,
 } from '@/backend/services/enduringAgents/indexing';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
-import { getPersonaLeaseRecord } from '@/backend/services/enduringAgents/store';
+import { _clearPersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
+import { getPersonaLeaseRecord, listMemoryItems } from '@/backend/services/enduringAgents/store';
 import {
   ENDURING_AGENT_SCHEMA_VERSION,
   MemoryItemSchema,
@@ -58,6 +60,9 @@ const memoryIndexPath = () => inIndexes('persona-memories', 'persona_a.json');
 const leaseIndexPath = () => inIndexes('persona-lease-history', 'persona_a.json');
 const leaseGenerationPath = () => inIndexes('persona-lease-history', 'persona_a.generation.json');
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
+async function untilExists(file: string): Promise<void> {
+  while (!await exists(file)) await new Promise((resolve) => setTimeout(resolve, 5));
+}
 
 function lease(id: string, personaId: string, renewedAt: number): PersonaLease {
   return PersonaLeaseSchema.parse({
@@ -307,6 +312,62 @@ describe('PersonaRecordIndex lifecycle', () => {
       opened.mockRestore();
       expect(await exists(path.join(db, 'persona-memories.index.json'))).toBe(false);
       expect(await exists(path.join(db, 'persona-memories.generation.json'))).toBe(false);
+    });
+  });
+
+  describe('the first look at many records after a start', () => {
+    const many = Array.from({ length: 40 }, (_, at) => `memory_${at}`);
+    const inShard = (id: string) => path.join(getWorkspaceDataDir(), 'db', 'persona-memories', 'persona_a', `${id}.json`);
+    const copies = () => inIndexes('persona-memories', 'persona_a.records.json');
+    const contentOf = async (id: string) => (await listMemoryItems('persona_a')).find((note) => note.id === id)?.content;
+    const saveAll = () => saveIndexedCollectionItems(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a', many.map((id) => memory(id, 'persona_a', 10)));
+    const openedByTheNextLook = async () => {
+      _clearPersonaRecordCache();
+      const opened = jest.spyOn(fs, 'open');
+      expect(await listMemoryItems('persona_a')).toHaveLength(40);
+      const files = opened.mock.calls.flatMap(([file, flags]) => /memory_\d+\.json$/.test(String(file)) && typeof flags === 'number' ? [path.basename(String(file))] : []);
+      opened.mockRestore();
+      return files;
+    };
+
+    it('opens one file, and the records that changed since', async () => {
+      await inFreshWorkspace(async () => {
+        await saveAll();
+        expect((await openedByTheNextLook()).length).toBe(40);
+        await untilExists(copies());
+        expect(await openedByTheNextLook()).toEqual([]);
+        await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, { ...memory('memory_3', 'persona_a', 20), content: 'said again' });
+        await fs.writeFile(inShard('memory_4'), JSON.stringify({ ...memory('memory_4', 'persona_a', 10), content: 'written by hand' }));
+        expect((await openedByTheNextLook()).sort()).toEqual(['memory_3.json', 'memory_4.json']);
+        expect(await contentOf('memory_3')).toBe('said again');
+        expect(await contentOf('memory_4')).toBe('written by hand');
+      });
+    });
+
+    it('reads each record when the copies are damaged', async () => {
+      await inFreshWorkspace(async () => {
+        await saveAll();
+        await openedByTheNextLook();
+        await untilExists(copies());
+        await fs.writeFile(copies(), 'damaged');
+        expect((await openedByTheNextLook()).length).toBe(40);
+      });
+    });
+
+    it('keeps no copy of a deleted record and none of a deleted Persona', async () => {
+      await inFreshWorkspace(async () => {
+        await saveAll();
+        await openedByTheNextLook();
+        await untilExists(copies());
+        await deleteIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a', 'memory_7');
+        expect(await exists(copies())).toBe(false);
+        _clearPersonaRecordCache();
+        expect(await listMemoryItems('persona_a')).toHaveLength(39);
+        await untilExists(copies());
+        expect(await fs.readFile(copies(), 'utf8')).not.toContain('memory_7"');
+        await deleteIndexedPersonaCollectionShard(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a');
+        expect(await exists(copies())).toBe(false);
+      });
     });
   });
 });

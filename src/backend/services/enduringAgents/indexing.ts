@@ -19,6 +19,7 @@ import {
   saveShardedCollectionItem,
   writeFileAtomic,
 } from '@/utils/storage/backend';
+import { deletePersonaCopies } from '@/utils/storage/personaCopies';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
@@ -520,6 +521,7 @@ export async function deleteIndexedCollectionItem(
       () => deleteShardedCollectionItem(collection, personaId, id),
       entries => entries.filter(entry => entry.id !== id),
     );
+    await deletePersonaCopies(collection, personaId);
   } finally {
     invalidatePersonaRecordCache(collection, personaId);
   }
@@ -541,6 +543,7 @@ export async function deleteIndexedPersonaCollectionShard(
         schemaVersion: 1, collection, revision: (generation?.revision ?? 0) + 1, sourceCount: 0, dirty: true,
       });
       await deletePersonaCollectionShard(collection, personaId);
+      await deletePersonaCopies(collection, personaId);
       await fs.rm(indexPath(config, personaId), { force: true });
       await fs.rm(generationPath(config, personaId), { force: true });
     } finally {

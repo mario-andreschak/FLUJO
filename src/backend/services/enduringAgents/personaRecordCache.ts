@@ -60,7 +60,8 @@ export async function loadPersonaRecords<T>(options: {
   personaId: string;
   revision: number;
   entries: CachedIndexEntry[];
-  load: (id: string) => Promise<T | null>;
+  /** `ofMany`: more are missing than are read at once. */
+  load: (id: string, ofMany: boolean) => Promise<T | null>;
 }): Promise<Array<T | null>> {
   const target = cache();
   const cacheKey = key(options.collection, options.personaId);
@@ -94,7 +95,7 @@ export async function loadPersonaRecords<T>(options: {
       while (!failed && next < missing.length) {
         const index = missing[next++];
         const entry = options.entries[index];
-        const record = await options.load(entry.id);
+        const record = await options.load(entry.id, missing.length > PERSONA_RECORD_READ_CONCURRENCY);
         records[index] = record;
         bucket.records.set(entry.id, { updatedAt: entry.updatedAt, record });
         while (bucket.records.size > PERSONA_RECORD_CACHE_MAX_RECORDS_PER_PERSONA) {

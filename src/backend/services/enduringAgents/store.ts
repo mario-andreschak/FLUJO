@@ -51,6 +51,7 @@ import {
   saveCollectionItem,
   type PersonaShardedCollection,
 } from '@/utils/storage/backend';
+import { openPersonaCopies } from '@/utils/storage/personaCopies';
 import { collectionIndex } from '@/utils/storage/collectionIndex';
 
 import {
@@ -311,9 +312,9 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
     personaId: options.personaId,
     revision: options.index.revision,
     entries,
-    load: async (id) => {
+    load: async (id, ofMany) => {
       try {
-        const { read } = await (shard ??= openPersonaShard(options.collection, options.personaId));
+        const { read } = await (shard ??= (ofMany ? openPersonaCopies : openPersonaShard)(options.collection, options.personaId));
         const record = await getRecord({
           collection: options.collection,
           id,
