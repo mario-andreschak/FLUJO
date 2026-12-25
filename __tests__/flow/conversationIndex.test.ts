@@ -128,6 +128,19 @@ describe('what is on disk', () => {
     await waitUntil(async () => 'copied-back' in await titles());
   });
 
+  it('says after a crash when the newest work ended, and a message that is taken out is no news', async () => {
+    const finishedAt = async () => (await server.index.openConversationIndex()).get('chat')!.finishedAt;
+    await saveChat(server, 'chat', { lastUserMessageAt: 4_000, updatedAt: 5_000 });
+    await server.index.saveConversationIndexNow();
+    await putChatFile('chat', { lastUserMessageAt: 11_000, updatedAt: 12_000 });
+
+    server = startServer();
+    await server.index.listConversationSummaries();
+    expect(await finishedAt()).toBe(12_000);
+    await saveChat(server, 'chat', { lastUserMessageAt: 4_000, updatedAt: 13_000 });
+    expect(await finishedAt()).toBe(12_000);
+  });
+
   it.each(['{broken', '{"chats":[]}', '{"summaryVersion":11,"chats":{"kept":{"summary":{"id":"kept"}}}}'])(
     'is read again when the saved list is damaged: %s', async text => {
       await saveChat(server, 'kept');

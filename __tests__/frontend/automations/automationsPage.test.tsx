@@ -14,7 +14,6 @@ jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
   return { useSearchParams: () => (navigation ??= jest.requireActual('./automationsPage').navigationOfTheWindow()).useSearchParams() };
 });
-jest.mock('@/frontend/components/Waves/FactoryObservatoryPanel', () => ({ __esModule: true, default: () => <p>teams at work</p> }));
 
 const click = (element: HTMLElement) => { fireEvent.click(element); };
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
@@ -584,15 +583,6 @@ describe('the other tabs', () => {
     expect(await screen.findByRole('heading', { name: 'Automationen' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /15:30.*Morning mail/ })).toBeInTheDocument();
     expect(screen.getByText('Starten, wenn etwas passiert')).toBeInTheDocument();
-  });
-
-  it('shows the teams at work only when there are some, also from an old address', async () => {
-    const first = renderPage([mail()], { address: '/automation/triggers?view=teams', teams: true });
-    expect(await screen.findByText('teams at work')).toBeInTheDocument();
-    first.unmount();
-    renderPage([mail()], { address: '/automation/triggers?view=teams' });
-    expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Teams at work' })).not.toBeInTheDocument();
   });
 });
 

@@ -13,15 +13,12 @@ import type {
   FleetRoute,
   FleetRouteView,
   FleetScope,
-  FleetSwarmKind,
   FleetSwarmMemberState,
 } from '@/shared/types/fleet';
+import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { TranslationValues } from '@/frontend/i18n/core';
-import { STEP_LABELS } from './cloudSteps';
-import { BUILDING_PREFIX, isBuilding } from './creations';
-import type { MachineGroup } from './layout';
-import { problemWords } from './problemWords';
+import { BUILDING_PREFIX } from './creations';
 
 type T = (key: TranslationKey, values?: TranslationValues) => string;
 
@@ -40,10 +37,6 @@ export function kindName(kind: FleetMachineKind, t: T): string {
   return PROVIDER_NAMES[kind];
 }
 
-export function groupName(group: MachineGroup, t: T): string {
-  return group === 'desktop' ? t('fleet.group.desktop') : PROVIDER_NAMES[group];
-}
-
 export const STATE_KEYS: Record<FleetMachineState, TranslationKey> = {
   online: 'fleet.state.online',
   offline: 'fleet.state.offline',
@@ -55,14 +48,6 @@ export const STATE_KEYS: Record<FleetMachineState, TranslationKey> = {
   deleting: 'fleet.state.deleting',
   failed: 'fleet.state.failed',
   unknown: 'fleet.state.unknown',
-};
-
-export const ROUTE_KEYS: Record<FleetRoute, TranslationKey> = {
-  local: 'fleet.route.local',
-  direct: 'fleet.route.direct',
-  reverse: 'fleet.route.reverse',
-  relay: 'fleet.route.relay',
-  none: 'fleet.route.none',
 };
 
 export const ROUTE_HELP_KEYS: Record<FleetRoute, TranslationKey> = {
@@ -152,11 +137,6 @@ export const MEMBER_STATE_KEYS: Record<FleetSwarmMemberState, TranslationKey> = 
   unknown: 'fleet.member.unknown',
 };
 
-export const SWARM_KIND_KEYS: Record<FleetSwarmKind, TranslationKey> = {
-  ultrateam: 'fleet.swarm.kind.ultrateam',
-  'factory-fleet': 'fleet.swarm.kind.factory',
-};
-
 export type SwarmStateTone = 'success' | 'warning' | 'error' | 'default';
 
 /**
@@ -234,6 +214,10 @@ const COST_NOTE_KEYS: Record<FleetCostNoteCode, TranslationKey> = {
   'exact-rate-later': 'fleet.cost.note.exactRateLater',
 };
 
+/** An amount as the providers bill it; under a dollar its thousandths count too. */
+export const dollars = (amount: number, { formatNumber }: { formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string }): string =>
+  formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
+
 /** "5 minutes ago", "just now", in the person's language. */
 export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = Date.now()): string {
   if (!iso) return t('fleet.time.never');
@@ -251,9 +235,9 @@ export function relativeTime(iso: string | undefined, languageTag: string, t: T,
   return format.format(Math.round(days / 30), 'month');
 }
 
-export function formatSize(size: FleetMachineSize, t: T): string {
+export function formatSize(size: FleetMachineSize, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
   const parts = [
-    t('fleet.size.cpus', { count: size.cpus }),
+    tp('fleet.size.cpus', size.cpus),
     t('fleet.size.memory', { gb: size.memoryGb }),
     t('fleet.size.disk', { gb: size.diskGb }),
   ];
@@ -284,21 +268,6 @@ export function powerText(machine: Pick<FleetMachineView, 'managed'>, t: T): str
   return managed.power === 'always-on' ? t('fleet.power.alwaysOn') : t('fleet.power.sleepsAfter', { minutes: managed.idleMinutes });
 }
 
-export const answersSlowly = (machine: Pick<FleetMachineView, 'state' | 'slowDescriptionAt'>): boolean =>
-  machine.state === 'online' && Boolean(machine.slowDescriptionAt);
-
-export function machineStateName(machine: Pick<FleetMachineView, 'state' | 'slowDescriptionAt'>, t: T): string {
-  return t(answersSlowly(machine) ? 'fleet.state.slow' : STATE_KEYS[machine.state]);
-}
-
-/** A one-line summary of the machine's state for lists and the map. */
-export function machineSubtitle(machine: FleetMachineView, t: T, locale = 'en'): string {
-  if (machine.isThis) return t('fleet.map.thisFlujo');
-  if (machine.state === 'failed' && machine.problem) return problemWords(machine.problem, t, locale).title;
-  if (isBuilding(machine)) return t('fleet.map.buildingStep', { step: t(STEP_LABELS[machine.creation.step]) });
-  return machineStateName(machine, t);
-}
-
 /**
  * Which machine an event is about: where a call went, else where it came from, else the machine being built. Only an
  * id the page knows a name for counts.
@@ -306,12 +275,6 @@ export function machineSubtitle(machine: FleetMachineView, t: T, locale = 'en'):
 export function eventMachineId(event: FleetEvent, names: Map<string, string>): string | null {
   const candidates = [event.toMachineId, event.machineId, event.creationId ? `${BUILDING_PREFIX}${event.creationId}` : undefined];
   return candidates.find((id): id is string => Boolean(id && names.has(id))) ?? null;
-}
-
-/** The name of the machine an event is about, for the activity list. */
-export function eventMachineName(event: FleetEvent, names: Map<string, string>): string | null {
-  const id = eventMachineId(event, names);
-  return id ? names.get(id) ?? null : null;
 }
 
 /** A line split around the first mention of a machine's name, so the name can be a link; no name, no split. */

@@ -46,6 +46,7 @@ export const ticketsMessageRows = {
   'tickets.toast.actionFailed': ['Ticket action failed', 'La acción del ticket falló', 'Ticket-Aktion fehlgeschlagen', 'L’action sur le ticket a échoué', 'Azione sul ticket non riuscita', 'A ação do ticket falhou', '工单操作失败'],
   'tickets.label.problemReport': ['Reported problem', 'Problema informado', 'Gemeldetes Problem', 'Problème signalé', 'Problema segnalato', 'Problema relatado', '报告的问题'],
   'tickets.label.savedValues': ['Saved values', 'Valores guardados', 'Gespeicherte Werte', 'Valeurs enregistrées', 'Valori salvati', 'Valores salvos', '已保存的值'],
+  'tickets.label.waitingMessages': ['Waiting messages', 'Mensajes en espera', 'Wartende Nachrichten', 'Messages en attente', 'Messaggi in attesa', 'Mensagens em espera', '等待中的消息'],
   'tickets.problem.title': ['Problem in {agent}', 'Problema en {agent}', 'Problem in {agent}', 'Problème dans {agent}', 'Problema in {agent}', 'Problema em {agent}', '{agent} 出现问题'],
   'tickets.problem.titleUnnamed': [
     'Problem in a run nobody was watching',
@@ -66,6 +67,16 @@ export const ticketsMessageRows = {
     '一次无人查看的运行报告了它自己无法解决的问题：',
   ],
   'tickets.problem.notListed': ['Other problems not listed: {count}', 'Otros problemas no mostrados: {count}', 'Weitere Probleme, die hier fehlen: {count}', 'Autres problèmes non affichés : {count}', 'Altri problemi non elencati: {count}', 'Outros problemas não listados: {count}', '未列出的其他问题：{count}'],
+  'tickets.waitingMessages.title': ['Waiting messages could not be read', 'No se pudieron leer los mensajes en espera', 'Wartende Nachrichten konnten nicht gelesen werden', 'Impossible de lire les messages en attente', 'Impossibile leggere i messaggi in attesa', 'Não foi possível ler as mensagens em espera', '无法读取等待中的消息'],
+  'tickets.waitingMessages.message': [
+    'The file with the messages that were waiting in a chat was damaged. FLUJO moved it aside, and the chat goes on. Open the chat and send again what is missing there. The damaged file is kept here: {file}',
+    'El archivo con los mensajes que esperaban en un chat estaba dañado. FLUJO lo apartó y el chat sigue funcionando. Abre el chat y vuelve a enviar lo que falte allí. El archivo dañado se conserva aquí: {file}',
+    'Die Datei mit den Nachrichten, die in einem Chat gewartet haben, war beschädigt. FLUJO hat sie beiseitegelegt, und der Chat geht weiter. Öffne den Chat und sende noch einmal, was dort fehlt. Die beschädigte Datei liegt hier: {file}',
+    'Le fichier contenant les messages en attente dans un chat était endommagé. FLUJO l’a mis de côté et le chat continue. Ouvrez le chat et renvoyez ce qui y manque. Le fichier endommagé est conservé ici : {file}',
+    'Il file con i messaggi in attesa in una chat era danneggiato. FLUJO lo ha messo da parte e la chat continua. Apri la chat e invia di nuovo ciò che manca. Il file danneggiato è conservato qui: {file}',
+    'O arquivo com as mensagens que esperavam em um chat estava danificado. O FLUJO o separou e o chat continua. Abra o chat e envie de novo o que faltar lá. O arquivo danificado está guardado aqui: {file}',
+    '保存某个聊天中等待消息的文件已损坏。FLUJO 已将其移到一旁，聊天可以继续。请打开该聊天，重新发送其中缺少的内容。损坏的文件保存在此处：{file}',
+  ],
   'tickets.savedValues.title': ['Saved values could not be read', 'No se pudieron leer los valores guardados', 'Gespeicherte Werte konnten nicht gelesen werden', 'Impossible de lire les valeurs enregistrées', 'Impossibile leggere i valori salvati', 'Não foi possível ler os valores salvos', '无法读取已保存的值'],
   'tickets.savedValues.message': [
     'A file with values that your agents keep between runs was damaged. FLUJO moved it aside and started an empty list, so your agents keep running. Set the values you still need again. The damaged file is kept here: {file}',

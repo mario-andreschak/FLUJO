@@ -103,9 +103,9 @@ async function readText(file: string): Promise<string | null> {
 
 export class DamagedFleetFileError extends FleetError {
   constructor(name: string, file: string) {
-    super(fleetProblem('INTERNAL', `The fleet file ${name} is damaged.`, {
-      detail: `${file} and ${file}.bak cannot be read as fleet data.`,
-      action: `Restore ${name} from a backup, or move it away to start that part of Fleet fresh.`,
+    super(fleetProblem('INTERNAL', `The file ${name} about your machines is damaged.`, {
+      detail: `${file} and ${file}.bak cannot be read.`,
+      action: `Restore ${name} from a backup, or move it away to start that part fresh.`,
     }));
     this.name = 'DamagedFleetFileError';
   }

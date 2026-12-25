@@ -20,7 +20,7 @@ import { extractLegacyOfficeText } from '@/backend/services/chatAttachments/lega
 import { TextBudget } from '@/backend/services/chatAttachments/textBudget';
 import { readChatAttachment, type ReadAttachment } from '@/backend/services/chatAttachments/prepare';
 import { fileToAttachment } from '@/frontend/components/Chat/attachmentIntake';
-import { buildApiContent } from '@/frontend/components/Chat/chatApiContent';
+import { buildApiContent } from '@/shared/chatAttachments/apiContent';
 
 const FIXTURES = path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments');
 const fixture = (name: string) => readFile(path.join(FIXTURES, name));

@@ -1,16 +1,17 @@
 import { useSearchParams } from 'next/navigation';
 
-type Named = Record<string, string | null>;
+/** Names in an address and what they become; `null` takes one away. */
+export type AddressChanges = Record<string, string | null>;
 
 /** Marks a place in the browser's history that a click on the page made, so closing goes back instead of leaving a second one. */
 const OPENED_HERE = 'flujoOpenedHere';
 const isOpenedHere = () => Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]);
 
-/** What is open on a page stands in its address, so a link leads to it and Back closes it. */
+/** What is open on a page stands in its address, so a link leads there and Back closes it. */
 export function usePageAddress(path: string) {
   const params = useSearchParams();
-  const hrefOf = (changes: Named) => {
-    const next = new URLSearchParams(params);
+  const changed = (from: URLSearchParams | string, changes: AddressChanges) => {
+    const next = new URLSearchParams(from);
     for (const [name, value] of Object.entries(changes)) {
       if (value === null) next.delete(name);
       else next.set(name, value);
@@ -18,17 +19,25 @@ export function usePageAddress(path: string) {
     const query = next.toString();
     return `${path}${query ? `?${query}` : ''}`;
   };
-  /** `keepsMark` when it stands for the same step as before. */
-  const replace = (address: string, keepsMark = true) =>
-    window.history.replaceState({ [OPENED_HERE]: keepsMark && isOpenedHere() }, '', address);
+  /** Does nothing once the person is on another page: an answer that comes late never changes the address of that one. */
+  const write = (how: 'pushState' | 'replaceState', changes: AddressChanges, state: unknown = null) => {
+    if (window.location.pathname === path) window.history[how](state, '', changed(window.location.search, changes));
+  };
+  const replace = (changes: AddressChanges) => write('replaceState', changes);
   return {
     params,
-    hrefOf,
-    replace,
-    open: (address: string) => window.history.pushState({ [OPENED_HERE]: true }, '', address),
-    close: (names: Record<string, null>) => {
-      if (isOpenedHere()) window.history.back();
-      else replace(hrefOf(names));
+    hrefOf: (changes: AddressChanges) => changed(params, changes),
+    /** Another view of the page: a step of its own. */
+    goTo: (changes: AddressChanges) => write('pushState', changes),
+    /** Opens something, and `close` leads back to here. */
+    open: (changes: AddressChanges) => write('pushState', changes, { [OPENED_HERE]: true }),
+    /** Shows something else in the place of what is open. It is no step: `close` leads to where the first one was opened. */
+    exchange: (changes: AddressChanges) => write('replaceState', changes, { [OPENED_HERE]: isOpenedHere() }),
+    close: (changes: AddressChanges) => {
+      if (window.location.pathname === path && isOpenedHere()) window.history.back();
+      else replace(changes);
     },
+    /** Without a step, also for what is gone, so that no step leads to it again. */
+    replace,
   };
 }

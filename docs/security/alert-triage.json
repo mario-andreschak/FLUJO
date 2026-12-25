@@ -628,6 +628,17 @@
       "reason": "The flagged JSON.stringify(value) writes the answer of every MCP route. The scan follows it from POST /api/mcp/resolve, which reads what a person pasted and says why it is no app. That route sends error.message, or String(error) for a value that is not an Error, and never the stack: the person sees one sentence about the text they pasted. The route needs an unlocked FLUJO and the rights to the workspace.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 571,
+      "rule": "js/regex/missing-regexp-anchor",
+      "location": "__tests__/frontend/components/Fleet/AddMachine.test.tsx",
+      "decision": "false-positive",
+      "flagged": "/^Fly\\.io/",
+      "reason": "Test code. The flagged pattern /^Fly\\.io/ finds a choice on the \"Add a machine\" window by the name a person reads, which begins with the words \"Fly.io\". It checks no address and lets no request through, so a missing end of the pattern cannot let a foreign host pass.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
     }
   ]
 }

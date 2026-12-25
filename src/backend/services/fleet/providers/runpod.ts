@@ -340,7 +340,7 @@ async function ensureSecrets(account: ProviderAccount, machineKey: string, secre
     await options.journal?.before(`create-secret:${secret}`);
     const response = await call(account, 'POST', '/v2/account/secrets', {
       ...options, doing: 'store the machine\'s secret', allow: [409],
-      json: { name: secret, value, description: 'FLUJO Fleet: the machine\'s own sealing secret. Deleted with the machine.' },
+      json: { name: secret, value, description: 'FLUJO: the machine\'s own sealing secret. Deleted with the machine.' },
     });
     const id = response.status === 409 ? await findSecretId(account, secret, options) : (response.json as { id?: string })?.id;
     if (!id) throw FleetError.of('PROVIDER_REFUSED', 'RunPod did not keep the machine\'s secret.', { detail: providerWords(response) });
@@ -411,7 +411,7 @@ async function readSse(response: Response, maxLines: number, windowMs: number): 
 function hostFull(error: FleetError, name: string): FleetError {
   return FleetError.of('PROVIDER_NO_CAPACITY', `The RunPod computer that keeps ${name}'s data has no free GPU right now.`, {
     detail: error.problem.detail ?? error.problem.message,
-    action: 'Try again in a while; RunPod frees GPUs often. If it stays full, make a new machine and copy your things to it from Fleet '
+    action: 'Try again in a while; RunPod frees GPUs often. If it stays full, make a new machine and copy your things to it on the page Machines '
       + '(delete this one afterwards, its data stays on that computer until then), or keep the data on a network volume next time '
       + 'so the machine can start on any computer in its data center.',
   });
@@ -636,7 +636,7 @@ export const runpodAdapter: FleetProviderAdapter = {
     const dataCenter = ref.resources.dataCenter ?? ref.region;
     if (storageOfRef(ref) === 'machine-disk' || !volumeId || !dataCenter) {
       throw FleetError.of('INVALID_REQUEST', 'This RunPod machine keeps its data on its own disk, so it cannot change size.', {
-        action: 'Make a new machine of the size you want and copy your models, tool servers and agents to it from Fleet.',
+        action: 'Make a new machine of the size you want and copy your models, apps and agents to it on the page Machines.',
       });
     }
     await runpodAdapter.sleep(account, ref, options);
@@ -725,6 +725,11 @@ export const runpodAdapter: FleetProviderAdapter = {
       },
       address: runpodAddress(pod.id),
     } satisfies ProviderMachine;
+  },
+
+  async holds(account, machineKey, partial, options = {}) {
+    if (await runpodAdapter.find(account, machineKey, partial, options)) return true;
+    return (await listVolumes(account, options)).some(({ id, name }) => id === partial.volume || name === `flujo-fleet-${machineKey}`);
   },
 
   async cleanup(account, machineKey, partial, options = {}) {

@@ -1,1 +1,1 @@
-export { default } from './FleetPage';
+export { default } from './page/MachinesPage';

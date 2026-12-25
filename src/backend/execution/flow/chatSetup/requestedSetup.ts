@@ -23,6 +23,23 @@ const RequestedSetup = z.object({
   options: RequestedOptions.nullable(),
 }).partial();
 
+const WholeSetup = RequestedSetup.required({ answerer: true, apps: true, level: true });
+
+const setupWith = ({ answerer, apps, level, instructions, folder, options }: z.infer<typeof WholeSetup>): ChatSetup => ({
+  answerer,
+  apps,
+  level,
+  ...(instructions?.trim() ? { instructions } : {}),
+  ...(folder ? { folder } : {}),
+  ...(options ? { options } : {}),
+});
+
+/** The setup a chat begins with. `undefined` when it does not say who answers, with which apps, and when a person is asked. */
+export function requestedSetup(body: unknown): ChatSetup | undefined {
+  const { data } = WholeSetup.safeParse(body);
+  return data?.answerer.id ? setupWith(data) : undefined;
+}
+
 /**
  * What a request wants to change. It names the parts that change, and `null` takes one away; a whole setup (who
  * answers, apps and level) also takes away what it does not name. `undefined` when it says nothing that can be read.
@@ -30,17 +47,6 @@ const RequestedSetup = z.object({
 export function requestedSetupChange(body: unknown): ((now: ChatSetup) => ChatSetup) | undefined {
   const read = RequestedSetup.safeParse(body);
   if (!read.success || Object.keys(read.data).length === 0) return undefined;
-  const { answerer, apps, level, ...rest } = read.data;
-  const isWhole = answerer && apps && level;
-  return now => {
-    const { instructions, folder, options } = isWhole ? rest : { ...now, ...rest };
-    return {
-      answerer: answerer ?? now.answerer,
-      apps: apps ?? now.apps,
-      level: level ?? now.level,
-      ...(instructions?.trim() ? { instructions } : {}),
-      ...(folder ? { folder } : {}),
-      ...(options ? { options } : {}),
-    };
-  };
+  const whole = WholeSetup.safeParse(read.data);
+  return now => setupWith(whole.data ?? { ...now, ...read.data });
 }

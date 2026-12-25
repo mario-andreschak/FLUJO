@@ -250,7 +250,7 @@ describe('makeUsableHere', () => {
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST', message: 'GPU Box has no model called "gpt-9".' }) });
     jest.mocked(getLink).mockResolvedValue(link(['read']));
     await expect(makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' }))
-      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"tools"') }) });
+      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"Use apps"') }) });
   });
 
   it('answers the person\'s own request through the route with 201 and the problem on failure, and refuses one without the owner mark (#1894)', async () => {

@@ -11,7 +11,10 @@ const set = (next: boolean) => {
 };
 const press = () => set(true);
 /** After the click that a release brings, so what arrives now cannot take the button away from it. */
-const release = () => { setTimeout(() => set(false)); };
+const release = () => {
+  // eslint-disable-next-line flujo/no-raw-timers -- the click comes right after the release, and no event says when none will come (the pointer left the button)
+  setTimeout(() => set(false));
+};
 const RELEASES = ['pointerup', 'pointercancel', 'blur'] as const;
 
 function subscribe(listener: () => void): () => void {

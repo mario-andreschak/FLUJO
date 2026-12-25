@@ -85,7 +85,7 @@ describe('receiveItems', () => {
   it('refuses anyone who is not a linked machine with "manage"', async () => {
     await expect(receiveItems(null, { items: [] })).rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED' }) });
     await expect(receiveItems(principal('read', 'logins'), { items: [] }))
-      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"manage"') }) });
+      .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'SCOPE_DENIED', action: expect.stringContaining('"Change settings"') }) });
   });
 
   it('refuses keys and logins without "logins" but stores the rest', async () => {

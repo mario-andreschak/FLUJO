@@ -1,8 +1,11 @@
-'use client';
+import { Suspense } from 'react';
+import { Box } from '@mui/material';
+import MachinesPage from '@/frontend/components/Fleet';
 
-import FleetPage from '@/frontend/components/Fleet';
-
-/** Every FLUJO this one can reach: the Fleet map, its list, and the ways to add a machine. */
 export default function FleetRoute() {
-  return <FleetPage />;
+  return (
+    <Box sx={{ p: { xs: 2, md: 3, lg: 4 } }}>
+      <Suspense fallback={null}><MachinesPage /></Suspense>
+    </Box>
+  );
 }

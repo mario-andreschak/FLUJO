@@ -238,7 +238,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       }, previousResponseId));
     }
     if (translated.approvalResponses.length) {
-      throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a linked machine for; this request has none to answer.', 'input');
+      throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a connected machine for; this request has none to answer.', 'input');
     }
 
     const parsed = parsedChatRequest(translated);

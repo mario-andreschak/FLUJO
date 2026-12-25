@@ -1,103 +1,24 @@
-import { createLogger } from '@/utils/logger';
-import type { FlujoChatMessage } from '@/shared/types/chat';
-import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
-import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { getConversationStates } from '../conversationStateRegistry';
-import { withConversationExecutionLock } from '../conversationExecutionLock';
+import { writeToAgent } from '../chatMessages';
 import { loadConversationState } from '../loadConversationState';
 import { resultForChat } from '../stepToolResults';
-import { enqueueSteeringMessage, peekSteeringMessages, withdrawSteeringMessage } from '../steeringInbox';
-import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '../runAdmission';
-import { requireApprovalOf } from '../toolApprovalGate';
-import type { SharedState } from '../types';
 import { summarizeWorkflowResult, type WorkflowRunRecord } from './workflowRunLog';
 
 /**
- * Hands a finished workflow's result to its chat (#1706), the way a
- * background child's result arrives: a "Result from Workflow: …" message.
- * When the chat is in the middle of a turn, the message is folded in at its
- * next safe point; when the chat's turn already ended, FLUJO starts a new turn
- * with it (like a chat goal's next turn), so the AI reads the result and
- * answers without the person having to ask.
+ * Hands a finished workflow's result to its chat (#1706) as a "Result from Workflow: …" message. An agent that works
+ * reads it at its next step; in a chat that rests the result starts a turn, so the AI answers without being asked.
  */
-
-const log = createLogger('backend/execution/flow/ultracode/workflowDelivery');
-const LIVE = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
-const FOLD_CHECK_MS = 3_000;
-
-function isLive(state: SharedState | undefined): boolean {
-  return Boolean(state && LIVE.has(state.status ?? '') && !state.isCancelled);
-}
-
-export function workflowResultMessage(record: WorkflowRunRecord, text: string): FlujoChatMessage {
+export async function deliverWorkflowResult(record: WorkflowRunRecord): Promise<void> {
+  if (record.deliveredExecution === record.executions) return;
+  const { conversationId } = record;
+  const result = await resultForChat(
+    await loadConversationState(conversationId), conversationId, `workflow-result-${record.runId}`, summarizeWorkflowResult(record));
   const senderConversationId = `workflow-${record.runId}`;
   const senderName = `Workflow: ${record.meta.name}`;
   const status = record.status === 'completed' ? 'finished' : 'failed';
-  return {
+  await writeToAgent(conversationId, {
     id: `workflow-result-${record.runId}-${record.executions}`,
-    role: 'user',
-    timestamp: Date.now(),
-    injected: true,
     content: `[Agent result from ${senderName} (${senderConversationId})]\nWorkflow run ${record.runId} ${status}. `
-      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${text}`,
-    agentMessage: { senderConversationId, senderName, recipientConversationId: record.conversationId, kind: 'completion' },
-  };
-}
-
-async function wake(conversationId: string, message: FlujoChatMessage): Promise<void> {
-  await withConversationExecutionLock(conversationId, async () => {
-    const state = await loadConversationState(conversationId);
-    if (!state || state.messages.some((existing) => existing.id === message.id)) return;
-    if (isLive(state)) {
-      if (!peekSteeringMessages(conversationId).some((queued) => queued.id === message.id)) enqueueSteeringMessage(conversationId, message);
-      return;
-    }
-    // A queued copy would arrive a second time with the next turn.
-    withdrawSteeringMessage(conversationId, message.id);
-    const permit = await acquireFlowRunAdmissionWhenAvailable(
-      { conversationId, messages: state.messages },
-      { deadline: Date.now() + chatAdmissionWaitMs() },
-    );
-    const { runFlow } = await import('../runFlow');
-    await withFlowRunAdmission(permit, () => runFlow({
-      conversationId,
-      mode: 'conversation',
-      flujo: true,
-      messages: [message],
-      resumeAsNewTurn: true,
-      requireApproval: requireApprovalOf(state.requireApproval),
-      userTurn: false,
-      source: isWorkerMode() ? 'internal' : 'chat',
-    }));
+      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${result}`,
+    agentMessage: { senderConversationId, senderName, recipientConversationId: conversationId, kind: 'completion' },
   });
-}
-
-/** True once the chat has the result or it is queued for its running turn. */
-export async function deliverWorkflowResult(record: WorkflowRunRecord): Promise<boolean> {
-  if (record.deliveredExecution === record.executions) return true;
-  const conversationId = record.conversationId;
-  const message = workflowResultMessage(
-    record,
-    await resultForChat(await loadConversationState(conversationId), conversationId, `workflow-result-${record.runId}`, summarizeWorkflowResult(record)),
-  );
-  const lookAgain = () => { setTimeout(check, FOLD_CHECK_MS).unref?.(); };
-  // A turn that ends without folding the message in leaves it queued: look
-  // again until it is in the chat, and start a turn for it once the chat is idle.
-  const check = bindToCurrentWorkspace(() => {
-    const state = getConversationStates().get(conversationId);
-    if (state?.messages.some((existing) => existing.id === message.id)) return;
-    if (isLive(state)) { lookAgain(); return; }
-    void wake(conversationId, message).catch((error) => {
-      if (isFlowRunPressureError(error)) lookAgain();
-      else log.warn('Could not start a turn for a workflow result', { conversationId, error });
-    });
-  });
-  if (isLive(getConversationStates().get(conversationId))) {
-    enqueueSteeringMessage(conversationId, message);
-    lookAgain();
-  } else {
-    check();
-  }
-  return true;
 }

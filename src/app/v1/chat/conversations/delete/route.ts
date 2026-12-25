@@ -10,6 +10,7 @@ import {
 } from '@/backend/execution/flow/conversationList';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -38,7 +39,7 @@ async function POST_handler(request: NextRequest) {
       if (query.view === 'deleted') {
         const gone = new Set([...chosen, ...helpersBelow(chats, chosen)]);
         await emptyConversationTrash(summary => gone.has(summary.id));
-        return NextResponse.json({ deleted: [...gone], kept: [], at: { list: (await openChats(personas)).version } });
+        return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
       }
     } catch (error) {
       if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
@@ -57,7 +58,7 @@ async function POST_handler(request: NextRequest) {
   if (result.deleted.size === 0 && kept.length > 0) {
     return NextResponse.json({ error: kept[0].reason, kept }, { status: 409 });
   }
-  return NextResponse.json({ deleted: [...result.deleted], kept, at: { list: chats.version } });
+  return NextResponse.json({ deleted: [...result.deleted], kept, at: await positionsAfter([...result.deleted]) });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

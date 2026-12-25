@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import type { PendingInputAnswer } from '@/backend/execution/flow/pendingInputs';
-import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
+import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
+import { answerMatter, chatOfMatter } from '@/backend/services/pendingInputs/openMatters';
 import type { AnsweredMatter, MatterAnswer } from '@/shared/types/chatPage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -32,7 +32,8 @@ function earlierAnswer({ action, value }: PendingInputAnswer, now: MatterAnswer)
   return { action, ...(value === undefined ? {} : { answers: value as MatterAnswer['answers'] }) };
 }
 
-const answered = (answer: MatterAnswer) => Response.json({ at: { matters: touchConversationsInIndex([]) }, answer } satisfies AnsweredMatter);
+const answered = async (id: string, answer: MatterAnswer) =>
+  Response.json({ at: await positionsAfter([chatOfMatter(id)]), answer } satisfies AnsweredMatter);
 
 /**
  * POST /api/needs-you/{id}
@@ -62,12 +63,12 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
       const { task } = result;
       return task.kind === 'refused'
         ? Response.json({ error: task.error, ...(task.fieldErrors ? { fieldErrors: task.fieldErrors } : {}) }, { status: task.status })
-        : answered(answer);
+        : answered(id, answer);
     }
     const { input } = result;
     if (input.outcome === 'refused') return Response.json({ error: input.error }, { status: input.status });
     if (input.outcome === 'not_waiting') return Response.json({ error: 'Nothing waits for this answer any more.' }, { status: 404 });
-    return answered(input.repeat && input.answer ? earlierAnswer(input.answer, answer) : answer);
+    return answered(id, input.repeat && input.answer ? earlierAnswer(input.answer, answer) : answer);
   } catch (error) {
     log.error('Could not take an answer', { id, error });
     return Response.json({ error: 'Internal server error' }, { status: 500 });

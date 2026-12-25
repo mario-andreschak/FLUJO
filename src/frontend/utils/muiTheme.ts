@@ -614,11 +614,14 @@ export function createAppTheme(mode: PaletteMode) {
           root: {
             borderRadius: 10,
             boxShadow: 'none',
-            '&.MuiAlert-standardError': { color: colors.bad, backgroundColor: colors.badSoft },
-            '&.MuiAlert-standardWarning': { color: colors.wait, backgroundColor: colors.waitSoft },
-            '&.MuiAlert-standardSuccess': { color: colors.good, backgroundColor: colors.goodSoft },
-            '&.MuiAlert-standardInfo': { color: colors.accentText, backgroundColor: colors.accentSoft },
+            flexWrap: 'wrap',
+            '&.MuiAlert-standard': { color: colors.text },
+            '&.MuiAlert-standard.MuiAlert-colorError': { backgroundColor: colors.badSoft },
+            '&.MuiAlert-standard.MuiAlert-colorWarning': { backgroundColor: colors.waitSoft },
+            '&.MuiAlert-standard.MuiAlert-colorSuccess': { backgroundColor: colors.goodSoft },
+            '&.MuiAlert-standard.MuiAlert-colorInfo': { backgroundColor: colors.accentSoft },
           },
+          message: { flex: '1 1 180px', minWidth: 0 },
         },
       },
       MuiLink: {

@@ -13,7 +13,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
-import type { Matter, MatterAnswer, MatterOptions, MattersAnswer } from '@/shared/types/chatPage';
+import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
@@ -23,6 +23,8 @@ type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
+
+export const chatOfMatter = (id: string): string => id.slice(0, id.indexOf('~'));
 
 /** The cards a chat shows: what it saved, and what a run asks that saves no chat of its own. */
 export function openCardsOf(conversationId: string, saved: PendingInput[] = []) {
@@ -138,36 +140,40 @@ async function waitingChat(id: string): Promise<WaitingChat | undefined> {
   }
 }
 
-/** Only the person at this computer sees and answers what a Persona asks. */
-export async function listOpenMatters(fromThisComputer: boolean): Promise<MattersAnswer> {
+/** Every chat somebody may have to answer in. */
+export async function chatsThatAsk(): Promise<Set<string>> {
   const chats = await openConversationIndex();
-  const { version } = chats;
-  const matters: Matter[] = [];
-  for (const id of [...chats.ids()]) {
-    const row = chats.get(id);
-    const state = row?.waitingFor && await waitingChat(id);
-    if (state && (fromThisComputer || !isPersonaOwnedConversationState(state))) matters.push(...mattersOf(id, state, row.waitingSince));
-  }
-  const known = new Set(matters.map((matter) => matter.id.slice(matter.id.indexOf('~') + 1)));
-  for (const id of new Set([...listLiveApprovals(), ...listAllPendingQuestions(), ...listAllPendingElicitations()].map((wait) => wait.conversationId))) {
-    const unsaved = liveInputs(id).filter((input) => !known.has(input.id));
-    const state = unsaved.length > 0 ? await waitingChat(id) : undefined;
-    if (!fromThisComputer && (!state || isPersonaOwnedConversationState(state))) continue;
-    matters.push(...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((saved) => saved.id === input.id) ?? input)));
-  }
-  return { version, matters: matters.sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)) };
+  return new Set([
+    ...[...chats.ids()].filter((id) => chats.get(id)?.waitingFor),
+    ...[...listLiveApprovals(), ...listAllPendingQuestions(), ...listAllPendingElicitations()].map((wait) => wait.conversationId),
+  ]);
+}
+
+/** What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as all that a Persona asks. */
+export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean }> {
+  const row = (await openConversationIndex()).get(id);
+  const live = liveInputs(id);
+  if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
+  const state = await waitingChat(id);
+  const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince) : [];
+  const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
+  return {
+    matters: [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input))],
+    onlyHere: !state || isPersonaOwnedConversationState(state),
+  };
 }
 
 /**
  * A person wrote a new message instead of answering: the run that waits goes on without the answer and
- * reads the message next. What work beside the chat asks stays open.
+ * reads the message next. What work beside the chat asks stays open, and so does what was asked after `writtenAt`.
  */
-export async function endWaitsForNewMessage(conversationId: string): Promise<void> {
-  const saved = (await loadConversationState(conversationId))?.pendingInputs ?? [];
+export async function endWaitsForNewMessage(conversationId: string, writtenAt = Date.now()): Promise<void> {
+  const saved = (await loadConversationState(conversationId))?.pendingInputs?.filter((input) => input.askedAt <= writtenAt) ?? [];
   const { questions, elicitations } = openCardsOf(conversationId, saved);
+  const wasOpen = ({ createdAt }: { createdAt: number }) => createdAt <= writtenAt;
   const without: Array<[string, PersonAnswer]> = [
-    ...questions.map(({ questionId }): [string, PersonAnswer] => [questionId, { kind: 'question', resolution: { action: 'cancel' } }]),
-    ...elicitations.map(({ elicitationId }): [string, PersonAnswer] => [elicitationId, { kind: 'form', result: { action: 'cancel' } }]),
+    ...questions.filter(wasOpen).map(({ questionId }): [string, PersonAnswer] => [questionId, { kind: 'question', resolution: { action: 'cancel' } }]),
+    ...elicitations.filter(wasOpen).map(({ elicitationId }): [string, PersonAnswer] => [elicitationId, { kind: 'form', result: { action: 'cancel' } }]),
     ...saved.flatMap((input): Array<[string, PersonAnswer]> => input.kind === 'approval' ? [[input.id, { kind: 'approval', approved: false }]] : []),
   ];
   for (const [inputId, answer] of without) await answerPendingInput(conversationId, inputId, answer);

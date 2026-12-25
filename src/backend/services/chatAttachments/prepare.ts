@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { classifyAttachment, looksLikeText, type AttachmentClassification } from '@/shared/chatAttachments/formats';
 import type { AttachmentNote, ChatAttachmentLimits, StoredAttachmentFile } from '@/shared/chatAttachments/limits';
-import { discardUpload, DiskFullError, TextUpload, uploadedFile } from '@/backend/services/uploads';
+import { discardUpload, DiskFullError, TextUpload, uploadedFile, type UploadedFile } from '@/backend/services/uploads';
 import { createLogger } from '@/utils/logger';
 import { extractArchiveText } from './archiveText';
 import { isCompoundFile, LegacyOfficeError } from './compoundFile';
@@ -102,24 +102,20 @@ function inTurn<T>(read: () => Promise<T>): Promise<T> {
   return turn;
 }
 
-/**
- * Reads one uploaded file for the chat. What is too long for the message is
- * kept whole for the AI to read by itself; a file that nothing, or not all,
- * can be read from is kept as it is, and so is an archive, for what is in it
- * besides text.
- */
-export function prepareUploadedAttachment(input: {
-  uploadId: string;
-  name: string;
-  mimeType?: string;
-  limits: ChatAttachmentLimits;
-}): Promise<PreparedAttachment> {
+/** What a message can carry of a file. */
+export interface FileForMessage {
+  read: ReadAttachment;
+  /** The upload that holds the whole text, when only its start goes with the message. */
+  wholeText?: string;
+  /** The file itself is needed for what the message does not carry. */
+  needsFile: boolean;
+}
+
+interface ReadingOptions { name: string; mimeType?: string; limits: ChatAttachmentLimits }
+
+export function readFileForMessage(file: UploadedFile, { name, mimeType, limits }: ReadingOptions): Promise<FileForMessage> {
   return inTurn(async () => {
-    const { uploadId, name, mimeType, limits } = input;
-    const original: StoredAttachmentFile = { uploadId };
-    const file = await uploadedFile(uploadId);
-    if (!file) return failed('damaged');
-    if (file.size > readableFileBytes()) return { kind: 'note', note: { code: 'too-large' }, stored: [original] };
+    if (file.size > readableFileBytes()) return { read: { kind: 'note', note: { code: 'too-large' } }, needsFile: true };
 
     const whole = await TextUpload.create();
     try {
@@ -127,31 +123,44 @@ export function prepareUploadedAttachment(input: {
       const read = await readChatAttachment({ bytes: await fs.readFile(file.path), name, mimeType, limits, out });
       if (read.kind === 'note') {
         await whole.discard();
-        return { ...read, stored: [original] };
+        return { read, needsFile: true };
       }
-      const shortened = read.kind === 'text' && read.total > limits.maxTextCharacters
-        ? { shortened: { kept: limits.maxTextCharacters, total: read.total } }
-        : {};
-      const answer = { ...read, note: { ...read.note, ...shortened } };
-      if (read.note.code === 'text' && read.kind === 'text') {
-        if (read.total > limits.maxTextCharacters) return { ...answer, stored: [{ uploadId, text: true }] };
-        await discardUpload(uploadId);
-        return answer;
-      }
-      const textId = read.kind === 'pdf' && !read.hasText ? undefined : await whole.finish();
-      if (!textId) await whole.discard();
-      const keepsOriginal = read.note.code === 'archive' || read.note.incomplete;
-      const stored: StoredAttachmentFile[] = [
-        ...(textId ? [{ uploadId: textId, text: true }] : []),
-        ...(keepsOriginal ? [original] : []),
-      ];
-      if (!keepsOriginal) await discardUpload(uploadId);
-      return stored.length > 0 ? { ...answer, stored } : answer;
+      const isShortened = read.kind === 'text' && read.total > limits.maxTextCharacters;
+      const answer = {
+        ...read,
+        note: { ...read.note, ...(isShortened ? { shortened: { kept: limits.maxTextCharacters, total: read.total } } : {}) },
+      };
+      if (isPlainText(read)) return { read: answer, needsFile: isShortened };
+      const wholeText = read.kind === 'pdf' && !read.hasText ? undefined : await whole.finish();
+      if (!wholeText) await whole.discard();
+      return { read: answer, ...(wholeText ? { wholeText } : {}), needsFile: read.note.code === 'archive' || read.note.incomplete === true };
     } catch (error) {
       await whole.discard();
       throw error;
     }
   });
+}
+
+const isPlainText = (read: ReadAttachment) => read.kind === 'text' && read.note.code === 'text';
+
+/**
+ * Reads one uploaded file for the chat. What is too long for the message is
+ * kept whole for the AI to read by itself; a file that nothing, or not all,
+ * can be read from is kept as it is, and so is an archive, for what is in it
+ * besides text.
+ */
+export async function prepareUploadedAttachment(
+  { uploadId, ...options }: ReadingOptions & { uploadId: string },
+): Promise<PreparedAttachment> {
+  const file = await uploadedFile(uploadId);
+  if (!file) return failed('damaged');
+  const { read, wholeText, needsFile } = await readFileForMessage(file, options);
+  if (!needsFile) await discardUpload(uploadId);
+  const stored: StoredAttachmentFile[] = [
+    ...(wholeText ? [{ uploadId: wholeText, text: true }] : []),
+    ...(needsFile ? [{ uploadId, ...(isPlainText(read) ? { text: true } : {}) }] : []),
+  ];
+  return stored.length > 0 ? { ...read, stored } : read;
 }
 
 export async function readChatAttachment(input: {

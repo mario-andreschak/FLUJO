@@ -7,9 +7,9 @@ FLUJO, and other programs can ask your FLUJO agents. Between two FLUJOs, use
 For developers: both directions speak the A2A protocol (Agent-to-Agent, version 0.3).
 An agent of version 1.0 works when it also speaks 0.3; FLUJO says so when it does not.
 
-## Connect an outside agent
+## Connect an agent of another program
 
-1. Open **Fleet** and press **Connect an outside agent** under **Outside agents**.
+1. Open **Machines** and choose **Connect an agent of another program** in the "…" beside the search.
 2. Enter the address that the other program or its maker gives you, and an access key if the
    agent asks for one.
 3. FLUJO reads what the agent is and can do and saves it. Connecting the same address again

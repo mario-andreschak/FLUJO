@@ -107,6 +107,11 @@ export function createChatStore(
     list.keepForNextVisit();
   };
 
+  const leave = () => {
+    keepOnDevice();
+    changes.leave();
+  };
+
   const openedCopy = () => {
     const chatId = core.openedChat();
     return chatId === undefined ? undefined : chats.copy(chatId);
@@ -202,11 +207,11 @@ export function createChatStore(
       };
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('online', asking.wake);
-      window.addEventListener('pagehide', keepOnDevice);
+      window.addEventListener('pagehide', leave);
       return () => {
         document.removeEventListener('visibilitychange', onVisibility);
         window.removeEventListener('online', asking.wake);
-        window.removeEventListener('pagehide', keepOnDevice);
+        window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();
         connection.close();
