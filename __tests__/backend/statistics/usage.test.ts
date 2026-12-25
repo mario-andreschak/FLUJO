@@ -147,13 +147,13 @@ describe('the numbers of the Usage page', () => {
     expect((await search('search=nobody&search=ai-2')).ids).toEqual(['ai-2']);
   });
 
-  it('knows the first day of a version, also of one whose agent has no name', async () => {
+  it('knows the first day of a version without a name, whatever days are asked for', async () => {
     const run = (at: string, revision: string) => createStatisticsEvent({
       type: 'run.started', runId: `run-${at}`, timestamp: at, source: 'chat', flow: { id: 'flow-1' }, revisions: { flowRevisionId: revision },
     });
-    await record(run('2026-07-13T10:00:00.000Z', 'rev_old'), run('2026-07-14T10:00:00.000Z', 'rev_old'), run(NOON, 'rev_new'));
-    const versions = async () => (await all('sort=runs')).rankings.revisions.map(({ id, name, since }) => [id, name, since]);
-    const expected = [['rev_old', undefined, '2026-07-13'], ['rev_new', undefined, '2026-07-15']];
+    await record(run('2025-11-03T10:00:00.000Z', 'rev_old'), run('2026-07-14T10:00:00.000Z', 'rev_old'), run('2026-07-14T11:00:00.000Z', 'rev_old'), run(NOON, 'rev_new'));
+    const versions = async () => (await all('from=2026-07-10&to=2026-07-15&sort=runs')).rankings.revisions.map(({ id, name, since }) => [id, name, since]);
+    const expected = [['rev_old', undefined, '2025-11-03'], ['rev_new', undefined, '2026-07-15']];
     expect(await versions()).toEqual(expected);
     _clearStatisticsAggregateCacheForTests();
     expect(await versions()).toEqual(expected);

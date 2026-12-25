@@ -29,7 +29,7 @@ export type BucketOf = (slot: number) => string | undefined;
 
 type Rows = Map<string, Totals>;
 
-export interface TotalsRow { id: string; name?: string; since?: string; totals: Totals }
+export interface TotalsRow { id: string; name?: string; totals: Totals }
 
 function placesOf(cells: readonly Cell[]): Place[] {
   return unique(cells.flatMap(cell => (cell.kind === 'nudge' ? [] : callDimensions(cell))));
@@ -63,8 +63,8 @@ export class RangeTotals {
   readonly daysOfRun = new Map<string, string[]>();
   /** The UTC days with runs of a filtered selection. */
   readonly activeDays = new Set<string>();
-  /** The first day with each version of an agent. */
-  private readonly versionDays = new Map<string, string>();
+  /** The first day of the range with each version of an agent. */
+  readonly versionDays = new Map<string, string>();
   /** The day that is being added; none while other totals are. */
   private day?: string;
 
@@ -79,8 +79,7 @@ export class RangeTotals {
   rows(dimension: StatisticsDimension): TotalsRow[] {
     return [...this.dimensions.get(dimension) ?? []].map(([id, totals]) => {
       const name = this.names[dimension]?.[id];
-      const since = dimension === 'revisions' ? this.versionDays.get(id) : undefined;
-      return { id, ...(name ? { name } : {}), ...(since ? { since } : {}), totals };
+      return { id, ...(name ? { name } : {}), totals };
     });
   }
 

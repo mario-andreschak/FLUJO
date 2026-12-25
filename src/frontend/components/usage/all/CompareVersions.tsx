@@ -8,6 +8,7 @@ import { statisticsService, type StatisticsDashboardFilters } from '@/frontend/s
 import type { StatisticsComparisonMetric, StatisticsComparisonResponse, StatisticsRankingRow } from '@/shared/types/statistics';
 import { ReadingBar, ReadingFailed } from '../Reading';
 import { useNumbers } from '../useNumbers';
+import { useRowNames } from '../useRowNames';
 import { useUsageWords } from '../useUsageWords';
 import Breakdown from './Breakdown';
 
@@ -70,12 +71,12 @@ function Comparison({ pair }: { pair: Pair }) {
 
 /** Two saved versions of a setup side by side. */
 export default function CompareVersions({ versions, filters }: { versions: readonly StatisticsRankingRow[]; filters: StatisticsDashboardFilters }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp } = useI18n();
   const words = useUsageWords();
+  const names = useRowNames()('revisions', versions);
   const [before, setBefore] = useState('');
   const [after, setAfter] = useState('');
-  const versionOf = (since: string) => t('usage.compare.versionOf', { date: formatDate(`${since}T12:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }) });
-  const nameOf = ({ id, name = id, since, runs }: StatisticsRankingRow) => `${name === id && since ? versionOf(since) : name} · ${id.slice(-6)} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
+  const nameOf = ({ id, runs }: StatisticsRankingRow) => `${names.get(id)} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
   const known = (id: string) => versions.some(version => version.id === id);
 
   return (

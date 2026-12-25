@@ -6,7 +6,8 @@ import { distinctFlowNames, distinctModelNames, distinctNames } from '@/utils/sh
 
 const log = createLogger('backend/services/statistics/names');
 
-type Known = Pick<StatisticsRankingRow, 'name' | 'billing'>;
+type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'since'>;
+const EVERY_DAY = { from: '0001-01-01', to: '9999-12-31' };
 const named = (names: ReadonlyMap<string, string>): Map<string, Known> => new Map([...names].map(([id, name]) => [id, { name }]));
 
 async function savedFlows(): Promise<Flow[]> {
@@ -40,6 +41,12 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
     const { linkName, listLinks } = await import('@/backend/services/fleet/links');
     return named(new Map((await listLinks({ includeRevoked: true })).map(link => [link.machineId, linkName(link)])));
   },
+  /** Looks at every day, so what a version is called never depends on the days somebody asks for. */
+  async revisions() {
+    const { totalsOf } = await import('./aggregation');
+    const { totals } = await totalsOf({ range: EVERY_DAY }, ['revisions']);
+    return new Map(totals.rows('revisions').map(({ id, name }) => [id, name ? { name } : { since: totals.versionDays.get(id) }]));
+  },
 };
 
 async function knownNow(dimension: StatisticsDimension): Promise<Map<string, Known>> {
@@ -55,6 +62,7 @@ async function knownNow(dimension: StatisticsDimension): Promise<Map<string, Kno
 export async function describedRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(dimension: StatisticsDimension, rows: readonly Row[]): Promise<Array<Row & Known>> {
   if (dimension === 'providers') return rows.map(row => ({ ...row, name: serviceNameOf(row.id) ?? row.name }));
   if (rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return [...rows];
+  if (dimension === 'revisions' && rows.every(({ name }) => name)) return [...rows];
   const known = await knownNow(dimension);
   return rows.map(row => ({ ...row, ...known.get(row.id) }));
 }
