@@ -162,7 +162,6 @@ export const STAGES = [
         await seeText(page, /run_tests/);
         await save(page, 'shot', path.join(notes.evidence, `team-tests-question-${round}.png`), log);
         await approve(page, TEST_FILE);
-        await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
         await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
       }
       await reaches('passed', 2);
@@ -187,6 +186,7 @@ export const STAGES = [
       await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
       await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
       await approve(page, 'part-2.md');
+      await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
       await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
     },
   },
