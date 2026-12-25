@@ -47,7 +47,7 @@ export const chatMeetingMessageRows = {
   'chat.meeting.cannotAnswer.stop': ['The meeting waits for you', 'La reunión te espera', 'Die Besprechung wartet auf dich', 'La réunion vous attend', 'La riunione ti aspetta', 'A reunião espera por você', '会议等你处理'],
   'chat.meeting.atOnce': ['How many work at once', 'Cuántos trabajan a la vez', 'Wie viele gleichzeitig arbeiten', 'Combien travaillent en même temps', 'Quanti lavorano insieme', 'Quantos trabalham ao mesmo tempo', '同时工作的数量'],
   'chat.meeting.atOnceHelp': ['Fewer take longer. With 1 each one hears the one before.', 'Con menos tarda más. Con 1, cada uno oye al anterior.', 'Mit weniger dauert es länger. Bei 1 hört jeder den davor.', 'Moins il y en a, plus c’est long. Avec 1, chacun entend le précédent.', 'Meno sono, più ci vuole. Con 1 ognuno sente chi lo precede.', 'Menos demoram mais. Com 1, cada um ouve o anterior.', '数量越少，耗时越长。设为 1 时，每个人都能听到前一个人的发言。'],
-  'chat.meeting.atOnce.all': ['As many as this computer can', 'Tantos como pueda este ordenador', 'So viele, wie dieser Rechner schafft', 'Autant que cet ordinateur le peut', 'Quanti ne regge questo computer', 'Quantos este computador aguentar', '这台电脑能承受的数量'],
+  'chat.meeting.atOnce.all': ['All of them', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '所有人'],
 
   'chat.meeting.toWhom': ['Who should answer', 'Quién debe responder', 'Wer antworten soll', 'Qui doit répondre', 'Chi deve rispondere', 'Quem deve responder', '谁来回答'],
   'chat.meeting.toEverybody': ['Everybody', 'Todos', 'Alle', 'Tout le monde', 'Tutti', 'Todos', '所有人'],
