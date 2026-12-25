@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import { chatAddress } from '@/frontend/chat/addresses';
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import ChatNotifier from '@/frontend/notifications/ChatNotifier';
@@ -7,19 +8,28 @@ import { settle } from '../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInServer';
 import { standInLocks } from '../../helpers/windowLocks';
 
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/frontend/notifications/preferences', () => ({
   useNotificationPreferences: () => ({ permission: 'granted', wanted: true, sound: true }),
 }));
 
 const said: string[] = [];
+let lastNote: { onclick?: () => void; close: () => void };
 beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
   said.length = 0;
   Object.defineProperty(window, 'Notification', {
     configurable: true,
-    value: class { constructor(title: string) { said.push(title); } },
+    value: class {
+      onclick?: () => void;
+      constructor(title: string) {
+        said.push(title);
+        lastNote = this;
+      }
+      close = jest.fn();
+    },
   });
   jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
 });
@@ -71,4 +81,19 @@ it('tells about the chats of each workspace, whatever another workspace does', a
   await ask(homes, 'a');
   await ask(work, 'a');
   expect(said).toEqual(['Garden', 'Report']);
+});
+
+it('opens the chat it tells about on a page that can show it, also one of another machine', async () => {
+  jest.spyOn(window, 'focus').mockReturnValue();
+  const elsewhere = `m_${'a'.repeat(26)}~trip`;
+  const server = new StandInServer();
+  server.addChat({ id: 'a', title: 'Garden' });
+  server.addChat({ id: elsewhere, title: 'Trip' });
+  await openWindow(server);
+  await ask(server, 'a');
+  lastNote.onclick?.();
+  expect(mockPush).toHaveBeenLastCalledWith(chatAddress('a'));
+  await ask(server, elsewhere);
+  lastNote.onclick?.();
+  expect(mockPush).toHaveBeenLastCalledWith(chatAddress(elsewhere));
 });

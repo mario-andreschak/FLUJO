@@ -41,10 +41,10 @@ describe('the column beside the page', () => {
     fireEvent.keyDown(edge(), { key: 'ArrowLeft' });
     expect(edge()).toHaveAttribute('aria-valuenow', '208');
     fireEvent.keyDown(edge(), { key: 'End' });
-    expect(edge()).toHaveAttribute('aria-valuenow', '512');
+    expect(edge()).toHaveAttribute('aria-valuenow', String(window.innerWidth - 736));
     first.view.unmount();
     await openPage(server());
-    expect(edge()).toHaveAttribute('aria-valuenow', '512');
+    expect(edge()).toHaveAttribute('aria-valuenow', String(window.innerWidth - 736));
     fireEvent.doubleClick(edge());
     expect(edge()).toHaveAttribute('aria-valuenow', '264');
   });

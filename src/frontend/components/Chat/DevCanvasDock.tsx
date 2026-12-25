@@ -18,7 +18,7 @@
  * conditionally unmounting inactive hosts.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Typography, Tooltip, IconButton, Badge, useMediaQuery, useTheme } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import WidgetsIcon from '@mui/icons-material/Widgets';
@@ -262,7 +262,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(widthPreferenceKey, String(Math.round(dockWidth)));
   }, [dockWidth, widthPreferenceKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const layoutPlacement = viewportDocked && compactDock ? 'bottom' : placement;
     const visibleDock = entries.length > 0
       && !fullscreen
@@ -271,11 +271,19 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
     const reservesWidth = layoutPlacement === 'left' || layoutPlacement === 'right';
     const reservesHeight = layoutPlacement === 'top'
       || (viewportDocked && layoutPlacement === 'bottom');
-    onLayoutChange?.({
-      placement: layoutPlacement,
-      reservedWidth: visibleDock && reservesWidth ? dockWidth : 0,
-      reservedHeight: visibleDock && reservesHeight ? dockHeight : 0,
-    });
+    const tell = () => {
+      const drawn = rootRef.current?.getBoundingClientRect();
+      onLayoutChange?.({
+        placement: layoutPlacement,
+        reservedWidth: drawn && visibleDock && reservesWidth ? drawn.width : 0,
+        reservedHeight: drawn && visibleDock && reservesHeight ? drawn.height : 0,
+      });
+    };
+    tell();
+    if (!rootRef.current || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(tell);
+    observer.observe(rootRef.current);
+    return () => observer.disconnect();
   }, [
     collapsed,
     compactDock,
@@ -332,19 +340,16 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
     const startX = event.clientX;
     const startY = event.clientY;
     const startRect = rootRef.current.getBoundingClientRect();
-    const parentRect = rootRef.current.parentElement?.getBoundingClientRect();
-    const maxHeight = Math.max(240, (parentRect?.height ?? window.innerHeight) * 0.82);
-    const maxWidth = Math.max(320, (parentRect?.width ?? window.innerWidth) - 320);
     const horizontalDock = resizePlacement === 'top' || resizePlacement === 'bottom';
     startPointerDrag(event, horizontalDock ? 'ns-resize' : 'ew-resize', (move) => {
       if (resizePlacement === 'bottom') {
-        setDockHeight(clamp(startRect.height + startY - move.clientY, 240, maxHeight));
+        setDockHeight(Math.max(240, startRect.height + startY - move.clientY));
       } else if (resizePlacement === 'top') {
-        setDockHeight(clamp(startRect.height + move.clientY - startY, 240, maxHeight));
+        setDockHeight(Math.max(240, startRect.height + move.clientY - startY));
       } else if (resizePlacement === 'left') {
-        setDockWidth(clamp(startRect.width + move.clientX - startX, 320, maxWidth));
+        setDockWidth(Math.max(320, startRect.width + move.clientX - startX));
       } else {
-        setDockWidth(clamp(startRect.width + startX - move.clientX, 320, maxWidth));
+        setDockWidth(Math.max(320, startRect.width + startX - move.clientX));
       }
     });
   }, [compactDock, fullscreen, placement, startPointerDrag]);
@@ -545,7 +550,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                   [effectivePlacement]: 0,
                   width: 'auto',
                   height: collapsed ? 'auto' : dockHeight,
-                  maxHeight: '100dvh',
+                  maxHeight: 'calc(100dvh - var(--strip-top) - 72px)',
                   zIndex: theme.zIndex.appBar - 1,
                   borderRadius: 0,
                   boxShadow: 'none',
