@@ -19,6 +19,7 @@ import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { activeMeetingOf } from '@/backend/execution/flow/runStateLoading';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -208,6 +209,10 @@ async function endWithError(conversationId: string, error: unknown): Promise<voi
 async function startAnsweredRun(conversationId: string, onStart: () => void): Promise<void> {
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
+  if (await activeMeetingOf(waiting)) {
+    executionEventBus.emit(conversationId, { type: 'run:begins', id: waiting.pendingInputAnswers?.at(-1)?.inputId ?? conversationId });
+    return;
+  }
   await withWorkspaceRunAdmission({ conversationId, runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
   await reconcileScheduledRun(conversationId);
 }
