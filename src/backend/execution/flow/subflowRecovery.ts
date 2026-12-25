@@ -20,7 +20,7 @@ import { isAnsweredByPersona } from './personaConversationOwnership';
 import { latestAssistantText } from './conversationMessages';
 import { publishConversation } from './conversationPublication';
 import { FlowExecutionAuthorityError } from './executionAuthority';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { FlowRunInput } from './runFlowContract';
 
 const log = createLogger('backend/execution/flow/subflowRecovery');
@@ -254,7 +254,7 @@ async function resumeReadyParent(parent: SharedState, invocation: SubflowInvocat
         mode: 'conversation',
         source,
         flujo: true,
-        requireApproval: requireApprovalOf(parent.requireApproval),
+        requireApproval: approvalLevelOf(parent),
         debug: parent.debugMode ?? false,
         userTurn: false,
         depth: parent.runDepth,
@@ -560,7 +560,7 @@ async function runRecoveryConversation(state: RecoveryConversation, runFlow: Sub
       mode: 'conversation',
       source,
       flujo: true,
-      requireApproval: requireApprovalOf(current.requireApproval),
+      requireApproval: approvalLevelOf(current),
       debug: current.debugMode ?? false,
       userTurn: false,
       depth: current.runDepth,

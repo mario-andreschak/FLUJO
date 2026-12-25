@@ -230,7 +230,7 @@ describe('cancel route', () => {
     const res = await cancel();
 
     expect(res.status).toBe(200);
-    expect(resolveMock).toHaveBeenCalledWith(false); // canUseTool unblocked with a rejection
+    expect(resolveMock).toHaveBeenCalledWith({ approved: false }); // canUseTool unblocked with a rejection
     expect(listPendingToolCalls(CONV_ID)).toHaveLength(0);
     expect(state.isCancelled).toBe(true);
     // The blocked request is still alive and owns the terminal transition.

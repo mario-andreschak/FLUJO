@@ -37,6 +37,10 @@ export enum StorageKey {
   MCP_QUALITY_SETTINGS = 'mcp_quality_settings',
   /** Which agents may use the browser and see the screen of this computer. */
   AGENT_PERMISSIONS = 'agent_permissions',
+  /** What people allowed for good, and how often this computer asks at least. */
+  TOOL_PERMISSIONS = 'tool_permissions',
+  /** Skills a person allowed in a chat. */
+  MCP_SKILL_APPROVALS = 'mcp_skill_approvals',
   /** Per-app decisions used while the optional click-to-display policy is enabled. */
   MCP_APP_CONSENT = 'mcp_app_consent',
   RUN_RESOURCE_SETTINGS = 'run_resource_settings',

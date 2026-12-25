@@ -16,8 +16,8 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
 
 ## What happens
 
-1. When "Require tool approvals" is ticked, a card shows the workflow's name, its planned phases and three buttons
-   before it runs: "Run it", "Show script" and "No". With approvals off, as in automations and `/v1`, it runs without
+1. When the chat asks first ("When it asks you"), a card shows the workflow's name, its planned phases and three buttons
+   before it runs: "Run it", "Show script" and "No". In a chat that asks only when it matters or not at all, as in automations and `/v1`, it runs without
    asking.
 2. The workflow runs in the background, so you can keep chatting. A card above the message box shows its phases and
    every helper with its state, time and tokens. From there you can pause and continue the run, stop or restart one

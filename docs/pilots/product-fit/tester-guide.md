@@ -87,7 +87,7 @@ agent with screenshots.
 
 ### Task 4: approve before the agent acts
 
-1. In **Talk**, open **Run options** and turn on **Require tool approvals**.
+1. In **Talk**, open **Run options** and set **When it asks you** to **Ask first**.
 2. Ask the same question again. FLUJO now stops before the tool runs and shows
    what the agent wants to do. Choose **Approve**.
 3. Ask once more and choose **Reject** this time.

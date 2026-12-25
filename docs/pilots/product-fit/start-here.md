@@ -20,7 +20,7 @@ task of the [tester guide](tester-guide.md), the way the guide tells a person to
    `read_file` tool on the practice note;
 3. build an agent with **Agents → Start simple** and ask it for the note's
    receipt phrase;
-4. turn on **Require tool approvals**, approve once and reject once;
+4. set **When it asks you** to **Ask first**, approve once and reject once;
 5. turn on the **Debugger**, step through the run and continue to the end;
 6. expose the app to external apps and read the note from another MCP program;
 7. create the diagnostic report under **Help → Report a problem**.

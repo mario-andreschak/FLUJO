@@ -120,7 +120,7 @@ describe('debug continue route', () => {
     expect(processChatCompletionMock).toHaveBeenCalledWith(
       expect.objectContaining({ model: 'flow-Test Flow' }),
       true,
-      false,
+      'never',
       false,
       CONV_ID,
       true,

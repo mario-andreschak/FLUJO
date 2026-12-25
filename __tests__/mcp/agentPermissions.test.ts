@@ -6,7 +6,8 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram: jest.fn(async () => true) }));
 const updateServerConfig = jest.fn(async () => ({}));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { updateServerConfig } }));
+const mockServerConfigs: unknown[] = [];
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { updateServerConfig, loadServerConfigs: async () => mockServerConfigs } }));
 jest.mock('@/backend/services/mcp/systemScreenshot', () => ({
   SYSTEM_SCREENSHOT_TOOL: 'system_screenshot',
   systemScreenshotEnabled: () => process.env.FLUJO_SYSTEM_SCREENSHOT_ENABLED === '1',
@@ -17,7 +18,7 @@ jest.mock('@/backend/services/mcp/systemScreenshot', () => ({
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
-import { offerBrowser, setAgentPermission } from '@/backend/services/agentPermissions';
+import { offerBrowser, setAgentPermission, takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
@@ -45,7 +46,7 @@ const reply = async (conversationId: string, answer: keyof typeof PERMISSION_ANS
 
 const VARIABLES = ['FLUJO_BROWSER_ENABLED', 'FLUJO_SYSTEM_SCREENSHOT_ENABLED', 'FLUJO_EXPOSURE_MODE', 'FLUJO_MCP_APP_HOST_ORIGINS'] as const;
 beforeEach(() => {
-  stored.clear(); getConversationStates().clear(); jest.clearAllMocks();
+  stored.clear(); getConversationStates().clear(); jest.clearAllMocks(); mockServerConfigs.length = 0;
   for (const name of VARIABLES) delete process.env[name];
   chat('chat-a', 'agent-a'); chat('chat-b', 'agent-b');
 });
@@ -74,11 +75,13 @@ describe('pictures of the screen', () => {
     expect(await picture('chat-b')).toMatchObject({ success: true });
   });
 
-  it('asks in the chat of the person when a helper needs it, and never without a person', async () => {
+  it('asks also for a helper and for a run nobody watches, but not where no chat is saved', async () => {
     chat('helper', 'agent-h', { approvalConversationId: 'chat-a', unattended: true });
-    const helper = picture('helper'); await reply('chat-a', 'no'); await helper;
+    const helper = picture('helper'); await reply('helper', 'no'); await helper;
     chat('nightly', 'agent-n', { unattended: true });
-    expect(await picture('nightly')).toMatchObject({ success: false, error: expect.stringContaining('Nobody is here') });
+    const nightly = picture('nightly'); await reply('nightly', 'no'); await nightly;
+    chat('forgotten', 'agent-f', { unattended: true, ephemeral: true });
+    expect(await picture('forgotten')).toMatchObject({ success: false, error: expect.stringContaining('Nobody is here') });
     expect(await picture(undefined)).toMatchObject({ success: false });
     expect(systemScreenshotHandler).not.toHaveBeenCalled();
   });
@@ -104,16 +107,16 @@ describe('pictures of the screen', () => {
     chat('helper', 'agent-h', { approvalConversationId: 'chat-a' });
     const first = new AbortController(); const second = new AbortController();
     const calls = [picture('helper', 'model', first.signal), picture('helper', 'model', second.signal)];
-    await question('chat-a');
+    await question('helper');
     await new Promise(resolve => setImmediate(resolve));
     first.abort();
     expect(await calls[0]).toMatchObject({ success: false, errorType: 'cancelled' });
-    expect(listPendingQuestions('chat-a')).toHaveLength(1);
+    expect(listPendingQuestions('helper')).toHaveLength(1);
     second.abort();
     expect(await calls[1]).toMatchObject({ success: false, errorType: 'cancelled' });
-    expect(listPendingQuestions('chat-a')).toHaveLength(0);
+    expect(listPendingQuestions('helper')).toHaveLength(0);
     expect(systemScreenshotHandler).not.toHaveBeenCalled();
-    const again = picture('helper'); await reply('chat-a', 'agent');
+    const again = picture('helper'); await reply('helper', 'agent');
     expect(await again).toMatchObject({ success: true });
   });
 
@@ -158,6 +161,13 @@ describe('pictures of the screen', () => {
     resolvePendingQuestion('chat-b', ids[1], [[PERMISSION_ANSWERS.agent]]);
     await Promise.all(calls);
     expect(stored.get('agent_permissions')).toMatchObject({ screen: { everyone: true } });
+  });
+
+  it('keeps "Always allow" when "Allow for this agent" answers a question from before a restart', async () => {
+    await setAgentPermission('screen', { everyone: true, agents: [] });
+    const asked = { prompt: '', options: [], custom: false, permission: 'screen' } as const;
+    await takePermissionAnswer(asked as never, getConversationStates().get('chat-a')!, { action: 'answer', answers: [[PERMISSION_ANSWERS.agent]] } as never);
+    await expect(picture('chat-b')).resolves.toMatchObject({ data: { content: [{ text: 'picture' }] } });
   });
 
   it('is never for people from outside, even after "Always allow"', async () => {
@@ -223,6 +233,7 @@ describe('the browser', () => {
 
   it('is offered in the chat when an agent needs it while the app is off', async () => {
     const off = { ...config('browser'), disabled: true };
+    mockServerConfigs.push(config('flujo'), off);
     const declined = offerBrowser(off, 'chat-a'); await reply('chat-a', 'no');
     expect(await declined).toBe('declined');
     expect(updateServerConfig).not.toHaveBeenCalled();
@@ -231,8 +242,8 @@ describe('the browser', () => {
     expect(updateServerConfig).toHaveBeenCalledWith('browser', { disabled: false });
     expect(await openPage('chat-b')).toBeNull();
     expect(await openPage('chat-a')).toMatchObject({ success: false });
-    chat('nightly', 'agent-n', { unattended: true });
-    expect(await offerBrowser(off, 'nightly')).toBe('unavailable');
+    chat('forgotten', 'agent-f', { unattended: true, ephemeral: true });
+    expect(await offerBrowser(off, 'forgotten')).toBe('unavailable');
     expect(await offerBrowser({ ...off, disabled: false }, 'chat-a')).toBe('unavailable');
   });
 });

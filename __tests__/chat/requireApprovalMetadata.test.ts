@@ -34,6 +34,9 @@ it.each([
   ['"false"', { requireApproval: 'false' }, false],
   ['true', { requireApproval: true }, true],
   ['false', { requireApproval: false }, false],
+  ['"true", only when it matters', { requireApproval: 'true', approvalLevel: 'matters' }, 'matters'],
+  ['"true" with a level nobody knows', { requireApproval: 'true', approvalLevel: 'never' }, true],
+  ['only a level', { approvalLevel: 'matters' }, undefined],
 ])('hands the run the choice when it is %s', async (_label, metadata, expected) => {
   const response = await send(metadata);
 

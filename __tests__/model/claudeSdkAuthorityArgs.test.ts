@@ -56,7 +56,7 @@ async function adapterQuery(systemPromptPolicy: CompletionInput['systemPromptPol
     ] as OpenAI.ChatCompletionMessageParam[],
     tools: [{ type: 'function', function: { name: 'local', parameters: { type: 'object', properties: {} } } }],
     localToolExecutors: { local: async () => 'ran' },
-    requestToolApproval: async () => true,
+    requestToolApproval: async () => ({ approved: true }),
     systemPromptPolicy,
   } as CompletionInput);
   return captured!;
