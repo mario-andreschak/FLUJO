@@ -11,7 +11,7 @@ import { placeThere, type MatterMachine } from '@/shared/types/chatPage';
 import type { FleetProblem } from '@/shared/types/fleet';
 import { mattersOf } from './store';
 import { useChatStore } from './store/react';
-import { MatterCard } from './talk/cards/MatterCard';
+import { MatterCard } from './talk/lazily';
 import { TalkNotice } from './talk/TalkNotice';
 import { sayAnswer, timeWords, useStartOfToday } from './store/timeWords';
 import styles from './ChatPage.module.css';

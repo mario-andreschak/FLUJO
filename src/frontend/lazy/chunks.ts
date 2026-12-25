@@ -27,6 +27,9 @@ function toComponent<P>(loaded: PieceModule<P>): ComponentType<P> {
   return typeof loaded === 'object' && loaded !== null && 'default' in loaded ? loaded.default : loaded;
 }
 
+/** React reads a promise that says this about itself without showing the fallback first. */
+type Loading<P> = Promise<ComponentType<P>> & { status?: 'fulfilled'; value?: ComponentType<P> };
+
 const failedChunks = new Set<{ read(): Promise<unknown>; forgetFailure(): void }>();
 
 export function createPieceChunk<P>(load: PieceLoader<P>): PieceChunk<P> {
@@ -35,10 +38,13 @@ export function createPieceChunk<P>(load: PieceLoader<P>): PieceChunk<P> {
   const chunk: PieceChunk<P> = {
     read() {
       if (current) return current;
-      const attempt = load().then(toComponent);
+      const attempt: Loading<P> = load().then(toComponent);
       current = attempt;
       attempt.then(
-        () => { failedChunks.delete(chunk); },
+        component => {
+          Object.assign(attempt, { status: 'fulfilled', value: component });
+          failedChunks.delete(chunk);
+        },
         () => {
           if (current !== attempt) return;
           failed = true;

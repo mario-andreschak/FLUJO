@@ -28,8 +28,10 @@ import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { workspaceColor, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
-import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { lazyOptional } from '@/frontend/lazy';
+
+const FolderPickerDialog = lazyOptional(() => import('@/frontend/components/shared/FolderPickerDialog'), { name: 'FolderPickerDialog' });
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 

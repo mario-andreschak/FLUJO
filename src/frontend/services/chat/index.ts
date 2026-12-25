@@ -16,7 +16,7 @@ import type { ChatListQuery, ChatSearchAnswer } from '@/shared/types/chatPage';
 import type { ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
 import { pause } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { readModelTurnInspection, type ModelTurnInspection } from './modelTurnInspection';
+import type { ModelTurnInspection } from './modelTurnInspection';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/chat/index');
@@ -299,6 +299,7 @@ class ChatService {
       `${BASE}/${encodeURIComponent(conversationId)}/model-turns/${encodeURIComponent(dispatchId)}?format=chunks`,
     ), { cache: 'no-store', signal: options.signal });
     if (!response.ok) return parse<ModelTurnInspection>(response);
+    const { readModelTurnInspection } = await import('./modelTurnInspection');
     const inspection = await readModelTurnInspection(response, options.signal);
     if (inspection.entry.id !== dispatchId || inspection.entry.conversationId !== conversationId) throw new Error('Model-turn inspection identity does not match the selected dispatch.');
     return inspection;

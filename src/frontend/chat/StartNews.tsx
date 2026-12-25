@@ -9,7 +9,7 @@ import { Notices } from './setup/Notices';
 import { WhatGoesOn } from './setup/WhatGoesOn';
 import { problemId, type ChatPageState } from './store';
 import { useChatStore } from './store/react';
-import { MatterCard } from './talk/cards/MatterCard';
+import { MatterCard } from './talk/lazily';
 import styles from './Start.module.css';
 
 const areChatsKnown = ({ list, mattersLoaded, problems }: ChatPageState) =>
