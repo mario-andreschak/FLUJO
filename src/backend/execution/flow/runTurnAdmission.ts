@@ -6,6 +6,7 @@ import { traceMark, traceSpan } from './turnTrace';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
 import { readTrashItems } from '@/backend/services/trash';
 import { Flow } from '@/shared/types/flow';
@@ -108,8 +109,21 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // Loaded conversations deliberately keep their original snapshot (or its
     // absence for legacy runs); current catalog data is not historical proof.
     if (!input.flowDefinition) {
-      resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
-        ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
+      try {
+        resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
+          ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
+      } catch (error) {
+        if (!(error instanceof AgentNotReadableError)) throw error;
+        return finalizeRun({
+          status: 'error',
+          conversationId: effectiveConvId,
+          outputText: '',
+          messages: sharedState.messages,
+          error: { message: error.message, statusCode: 503 },
+          finalAction: ERROR_ACTION,
+          sharedState,
+        });
+      }
       const [deleted] = resolvedFlow ? [] : await readTrashItems({ kind: 'flow', itemId: resolvedFlowId });
       if (deleted) {
         return finalizeRun({

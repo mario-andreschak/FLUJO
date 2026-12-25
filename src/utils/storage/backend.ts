@@ -1179,6 +1179,7 @@ export async function listCollectionItemEntriesStrict<T>(
  */
 export async function listCollectionItemsWithStats<T>(
   collection: string,
+  onUnread?: (id: string, error: unknown) => void,
 ): Promise<Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }>> {
   const dirPath = getCollectionDir(collection);
   const results: Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }> = [];
@@ -1192,6 +1193,7 @@ export async function listCollectionItemsWithStats<T>(
       log.warn(`Collection item file ${filePath} is empty; skipping.`);
     } catch (error) {
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
+      onUnread?.(id, error);
     }
     return undefined;
   })) if (read) results.push(read);

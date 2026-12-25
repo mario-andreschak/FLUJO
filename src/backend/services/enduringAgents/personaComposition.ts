@@ -1,6 +1,8 @@
 import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/security/bundledFlujoWorkload';
 import { validateFlowObjectForRun } from '@/backend/execution/flow/validateFlowForRun';
 import { flowService } from '@/backend/services/flow';
+import { agentIsGone } from '@/backend/services/flow/agentIsGone';
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import type { Flow } from '@/shared/types/flow';
 import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
@@ -97,7 +99,13 @@ async function projectFlowCard(
   binding: PersonaFlowBinding,
 ): Promise<PersonaFlowCard> {
   const flowRef = effectiveFlowRef(binding);
-  const flow = await flowService.getFlow(flowRef);
+  let flow: Flow | null;
+  try {
+    flow = await flowService.getFlow(flowRef);
+  } catch (error) {
+    if (!(error instanceof AgentNotReadableError)) throw error;
+    return { binding, effectiveFlowRef: flowRef, readiness: { state: 'invalid', issues: [error.message] } };
+  }
   if (!flow || (flow.personaOwnership && flow.personaOwnership.personaId !== personaId)) {
     return {
       binding,
@@ -212,10 +220,10 @@ async function legacyBehaviorProjection(
     );
 
     const refs = behaviorCompositionFlowRefs(revision);
-    const sourceFlowRef = refs.sourceFlowRef && await flowService.getFlow(refs.sourceFlowRef)
+    const sourceFlowRef = refs.sourceFlowRef && !await agentIsGone(refs.sourceFlowRef)
       ? refs.sourceFlowRef
       : undefined;
-    const overrideFlowRef = refs.overrideFlowRef && await flowService.getFlow(refs.overrideFlowRef)
+    const overrideFlowRef = refs.overrideFlowRef && !await agentIsGone(refs.overrideFlowRef)
       ? refs.overrideFlowRef
       : undefined;
 

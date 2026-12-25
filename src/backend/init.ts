@@ -28,6 +28,7 @@ import { createLogger } from '@/utils/logger';
 import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { adoptSavedModelForDefaultAgent, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
   inspectAndReconcilePersonaRuntime,
@@ -570,7 +571,10 @@ async function runInitialization(): Promise<void> {
   // Verify storage first - if this throws, callers (e.g. the route) surface it.
   await verifyStorage();
   if (!isWorkerMode()) {
-    await ensureDefaultFlujoAgent();
+    await ensureDefaultFlujoAgent().catch((error) => {
+      if (!(error instanceof AgentNotReadableError)) throw error;
+      log.warn('The built-in Agent could not be read and stays as it is:', error);
+    });
     adoptSavedModelForDefaultAgent().catch(error => log.warn('The FLUJO Agent could not use a saved AI:', error));
   }
   // Local detached launches can be reconciled in Worker mode too. Ownership and

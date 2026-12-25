@@ -23,6 +23,7 @@ import {
 } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
+import { isTransientFileError } from '@/utils/transientFileRetry';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
@@ -39,6 +40,7 @@ import {
   FlowVersionRecord,
   FlowVersionSummary,
 } from './flowVersions';
+import { AgentNotReadableError } from './agentNotReadable';
 import {
   createFlowExecutionSnapshot,
   type FlowExecutionSnapshot,
@@ -166,8 +168,44 @@ export class FlowService { // Add export keyword here
   }
 
   private async refreshOwnedFlows(flows: Flow[]): Promise<Flow[]> {
-    const refreshed = await Promise.all(flows.map((flow) => flow.personaOwnership ? this.getFlow(flow.id) : flow));
+    const refreshed = await Promise.all(flows.map((flow) => flow.personaOwnership
+      ? this.getFlow(flow.id).catch((error) => {
+        if (error instanceof AgentNotReadableError) return flow;
+        throw error;
+      })
+      : flow));
     return refreshed.filter((flow): flow is Flow => flow !== null);
+  }
+
+  /** What the file of an agent holds. `null` only when there is no such file; whatever else goes wrong is thrown. */
+  private async readFromFile(flowId: string): Promise<Flow | null> {
+    try {
+      assertSafeCollectionId(flowId);
+    } catch {
+      return null;
+    }
+    try {
+      await ensureFlowsMigrated();
+      return await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null) ?? await readStoredFlow(flowId);
+    } catch (error) {
+      if (error instanceof BundledFlujoWorkloadError) throw error;
+      log.warn(`The file of agent ${flowId} could not be read`, error);
+      throw new AgentNotReadableError(flowId, error);
+    }
+  }
+
+  /** The agent as `inForm` has it, or `null` when it or the agent with memory it belongs to is gone. */
+  private async readAgent(flowId: string, inForm: (stored: Flow) => Flow): Promise<Flow | null> {
+    const stored = await this.readFromFile(flowId);
+    if (!stored) return null;
+    try {
+      const flow = inForm(stored);
+      return await this.ownerExists(flow) ? flow : null;
+    } catch (error) {
+      if (error instanceof BundledFlujoWorkloadError) throw error;
+      log.warn(`What is saved of agent ${flowId} could not be understood`, error);
+      throw new AgentNotReadableError(flowId, error);
+    }
   }
   private get flowsCache(): Flow[] | null {
     const workspace = getCurrentWorkspace();
@@ -212,19 +250,28 @@ export class FlowService { // Add export keyword here
     // before createdAt/updatedAt existed have neither, so derive them from the
     // file's mtime (mirroring the conversations route). Read-only/in-memory —
     // the next real save persists the values; files are not rewritten here.
-    const raw = await listCollectionItemsWithStats<Flow>(FLOWS_COLLECTION);
-    const stored = raw.map(({ item, mtimeMs }) => {
-      const canonical = canonicalizeFlow(item);
-      if (canonical.createdAt != null && canonical.updatedAt != null) return canonical;
+    let isWhole = true;
+    const raw = await listCollectionItemsWithStats<Flow>(FLOWS_COLLECTION, (_id, error) => {
+      if (isTransientFileError(error)) isWhole = false;
+    });
+    const stored = raw.flatMap(({ id, item, mtimeMs }) => {
+      let canonical: Flow;
+      try {
+        canonical = canonicalizeFlow(item);
+      } catch (error) {
+        log.error(`Agent ${id} is damaged and left out of the list`, error);
+        return [];
+      }
+      if (canonical.createdAt != null && canonical.updatedAt != null) return [canonical];
       const ts = Math.floor(mtimeMs);
-      return {
+      return [{
         ...canonical,
         createdAt: canonical.createdAt ?? ts,
         updatedAt: canonical.updatedAt ?? ts,
-      };
+      }];
     });
     const flows = withApiNames(stored, flow => flow.name);
-    this.flowsCache = flows;
+    if (isWhole) this.flowsCache = flows;
     log.info('Loaded flows from storage', { count: flows.length });
     return { flows, newlyNamed: flows.filter((flow, index) => flow !== stored[index]) };
   }
@@ -277,75 +324,40 @@ export class FlowService { // Add export keyword here
   }
 
   /**
-   * Get a specific flow by ID
+   * One agent. `null` only when it is not there (any more): one that is there and cannot be read
+   * throws `AgentNotReadableError`, so nobody takes it for deleted.
    */
   async getFlow(flowId: string): Promise<Flow | null> {
-    try {
-      log.debug(`Getting flow by ID: ${flowId}`);
+    log.debug(`Getting flow by ID: ${flowId}`);
+    const cached = this.flowsCache?.find(f => f.id === flowId);
+    if (cached && !cached.personaOwnership) return cached;
 
-      // Cache hit first.
-      const cached = this.flowsCache?.find(f => f.id === flowId) || null;
-      if (cached && !cached.personaOwnership) {
-        log.debug(`Flow ${flowId} found in cache`);
-        return cached;
-      }
+    // Reads just this one file. That is also the safety net for another module
+    // instance that created the flow after this instance's cache was built (the
+    // `Flow not found: <id>` scheduled-run failures).
+    const flow = await this.readAgent(flowId, canonicalizeFlow);
+    if (!flow) return null;
+    if (cached?.apiName && !flow.apiName && cached.name === flow.name) flow.apiName = cached.apiName;
 
-      // Cache miss (or empty cache): read just this one file instead of the
-      // whole collection. This is both cheaper than the old full re-read and
-      // the safety net for the multi-instance case where another module
-      // instance created the flow after this instance's cache was built (the
-      // `Flow not found: <id>` scheduled-run failures).
-      await ensureFlowsMigrated();
-      let flow: Flow | null = null;
-      try {
-        const stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null);
-        flow = stored ? canonicalizeFlow(stored) : null;
-      } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError) throw error;
-        // Unsafe id or an unreadable file: treat as not found rather than throw.
-        log.debug(`getFlow: could not load flow ${flowId}`, error);
-        flow = null;
-      }
-
-      if (flow && !await this.ownerExists(flow)) return null;
-      if (flow && cached?.apiName && !flow.apiName && cached.name === flow.name) flow.apiName = cached.apiName;
-
-      // Refresh the shared cache entry, but only when a cache already exists —
-      // never build a partial one-item cache that loadFlows would then trust.
-      if (flow && this.flowsCache) {
-        const cache = this.flowsCache;
-        const idx = cache.findIndex(f => f.id === flow!.id);
-        if (idx >= 0) cache[idx] = flow; else cache.push(flow);
-        this.flowsCache = cache;
-      }
-
-      log.debug(`Flow ${flowId} ${flow ? 'found' : 'not found'}`);
-      return flow;
-    } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError) throw error;
-      log.error(`Failed to get flow ${flowId}`, error);
-      return null;
+    // Refresh the shared cache entry, but only when a cache already exists —
+    // never build a partial one-item cache that loadFlows would then trust.
+    const cache = this.flowsCache;
+    if (cache) {
+      const idx = cache.findIndex(f => f.id === flow.id);
+      if (idx >= 0) cache[idx] = flow; else cache.push(flow);
     }
+    return flow;
   }
 
   /**
    * Capture the current workspace Flow as one immutable, content-addressed
    * execution source. This deliberately bypasses the mutable cache and returns
    * the exact persisted definition and hash from a single authoritative read.
+   * `null` and a throw mean the same as in `getFlow`.
    */
   async readFlowExecutionSnapshot(flowId: string): Promise<FlowExecutionSnapshot | null> {
-    try {
-      assertSafeCollectionId(flowId);
-      await ensureFlowsMigrated();
-      const stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null);
-      const flow = stored ? withSavedSessionScopes(FlowSnapshotSchema.parse(stored)) : null;
-      if (!flow || flow.id !== flowId || !await this.ownerExists(flow)) return null;
-      return createFlowExecutionSnapshot(getCurrentWorkspace(), flow);
-    } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError) throw error;
-      log.debug(`readFlowExecutionSnapshot: could not capture flow ${flowId}`, error);
-      return null;
-    }
+    const flow = await this.readAgent(flowId, stored => withSavedSessionScopes(FlowSnapshotSchema.parse(stored)));
+    return flow && flow.id === flowId ? createFlowExecutionSnapshot(getCurrentWorkspace(), flow) : null;
   }
 
   /**
@@ -388,14 +400,7 @@ export class FlowService { // Add export keyword here
   ): Promise<FlowServiceResponse & { found: boolean; before?: Flow; flow?: Flow }> {
     try {
       return await withWorkspaceMutation(() => withFlowMutationLock(async () => {
-        await ensureFlowsMigrated();
-        let stored: Flow | null = null;
-        try {
-          stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null);
-        } catch (error) {
-          if (error instanceof BundledFlujoWorkloadError) throw error;
-          log.debug(`updateStoredFlow: could not load flow ${flowId}`, error);
-        }
+        const stored = await this.readFromFile(flowId);
         if (!stored) return { success: false, found: false };
         const before = canonicalizeFlow(stored);
         const next = rewrite(structuredClone(before));
@@ -403,7 +408,7 @@ export class FlowService { // Add export keyword here
         return { ...result, found: true, before, flow: next };
       }));
     } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError) throw error;
+      if (error instanceof BundledFlujoWorkloadError || error instanceof AgentNotReadableError) throw error;
       return { success: false, found: true, error: error instanceof Error ? error.message : 'Failed to save flow' };
     }
   }
@@ -708,7 +713,10 @@ export class FlowService { // Add export keyword here
     try {
       log.debug(`Deleting flow: ${flowId}`);
       await ensureFlowsMigrated();
-      const previous = await readStoredFlow(flowId);
+      const previous = await readStoredFlow(flowId).catch((error) => {
+        log.warn(`Agent ${flowId} is deleted although its file could not be read`, error);
+        return this.flowsCache?.find(flow => flow.id === flowId) ?? null;
+      });
       await this.keepProgramNames();
 
       // Remove only this flow's file.
