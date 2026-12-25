@@ -75,8 +75,8 @@ validation cannot delay the synchronous revocation check. Revocation aborts body
 reads, recognition, provider reads and blocked output, and clears session receipts.
 Observed revoked scopes remain tombstoned until grant expiry. Origin/worker
 changes require a fresh authenticated witness; old streams are never refreshed.
-There are at most 128 live/tombstoned grant scopes and 128 voice client sessions;
-capacity exhaustion fails closed. State is process-local. Use one backend instance
+A voice client session that nobody used for a day is forgotten; until then it keeps
+its conversation as text. State is process-local. Use one backend instance
 or explicit affinity; a restart drops voice receipts and requires reconnection.
 
 Narration resolves the canonical root public reply with existing execution access
