@@ -13,9 +13,8 @@ export function isSubflowSessionScope(value: unknown): value is SubflowSessionSc
 
 /** What every new step that calls another agent is saved with. */
 export const NEW_SUBFLOW_PROPERTIES = {
-  resultPresentation: 'separate',
   sessionScope: 'per-key',
-} as const satisfies { resultPresentation: string; sessionScope: SubflowSessionScope };
+} as const satisfies { sessionScope: SubflowSessionScope };
 
 /** The agent with `scopeOf(step)` written into every calling step that names no session scope. */
 export function withSessionScopes(flow: Flow, scopeOf: (step: FlowNode) => SubflowSessionScope): Flow {

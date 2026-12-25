@@ -22,7 +22,7 @@ jest.mock('@modelcontextprotocol/ext-apps', () => ({
 // first evaluated. Import it here only to keep the test self-documenting.
 const LATEST_PROTOCOL_VERSION = '2026-01-26';
 
-import { filesystemReadResource, FILESYSTEM_APP_URI, DEVCANVAS_DIFF_URI } from '@/backend/services/mcp/internal/filesystemResources';
+import { filesystemReadResource, FILESYSTEM_APP_URI, DEVCANVAS_DIFF_URI } from '../../mcp-servers/filesystem/src/resources';
 import { Script } from 'node:vm';
 
 function appHtml(): string {

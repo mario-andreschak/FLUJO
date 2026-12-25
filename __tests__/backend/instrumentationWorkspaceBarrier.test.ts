@@ -10,7 +10,7 @@ const mockEnsureWorkspaceLayoutReady = jest.fn(async () => {
 });
 
 jest.mock('@/backend/services/workspace/migration', () => ({
-  ensureWorkspaceLayoutReady: () => mockEnsureWorkspaceLayoutReady(),
+  migrateWorkspaceLayout: () => mockEnsureWorkspaceLayoutReady(),
 }));
 jest.mock('@/backend/mcpApps/sandboxServer', () => ({
   startSandboxServer: () => mockStartSandboxServer(),

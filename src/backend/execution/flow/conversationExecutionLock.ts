@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
 import { workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 interface ConversationExecutionContext {
   heldKeys: Set<string>;
@@ -37,21 +38,8 @@ export async function withConversationExecutionLock<T>(
   const inherited = context.getStore();
   if (inherited?.heldKeys.has(key)) return task();
 
-  const predecessor = locks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => { release = resolve; });
-  const tail = predecessor.catch(() => undefined).then(() => current);
-  locks.set(key, tail);
-
-  await predecessor.catch(() => undefined);
-  const heldKeys = new Set(inherited?.heldKeys ?? []);
-  heldKeys.add(key);
-  try {
-    return await context.run({ heldKeys }, task);
-  } finally {
-    release();
-    if (locks.get(key) === tail) locks.delete(key);
-  }
+  const heldKeys = new Set([...(inherited?.heldKeys ?? []), key]);
+  return oneAfterTheOther(locks, key, () => context.run({ heldKeys }, task));
 }
 
 /**

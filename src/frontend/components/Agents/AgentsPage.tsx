@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Alert } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useSetupServices } from '@/frontend/chat/setup/services';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import AddModelSheet from '@/frontend/components/models/page/AddModelSheet';
 import PackageWizard from '@/frontend/components/Packages/PackageWizard';
@@ -59,7 +59,7 @@ export default function AgentsPage() {
   const memory = useAgentsWithMemory();
   const ais = useAis();
   const apps = useApps();
-  const found = useLoaded(useSetupServices().subscriptions, 'found');
+  const found = useReading('found', useSetupServices().subscriptions);
   const { messageOf } = useDeletedNotices();
   const [isConnecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<string[]>();
@@ -120,7 +120,7 @@ export default function AgentsPage() {
     if (changed.length) offerUndo(tp('agents.changeAi.done', changed.length), async () => { for (const { before, after } of changed) await flowService.saveChanges(after, { ...after, nodes: before.nodes }); });
   };
 
-  const connected = () => void ais.readAgain().then(() => { found.readAgain(); setConnecting(false); });
+  const connected = () => void ais.readAgain().then(() => { void found.readAgain(); setConnecting(false); });
 
   const ownerId = list.agents?.find(({ id }) => id === navigation.agent)?.personaId;
   const owner = memory.found?.agents.find(({ id }) => id === ownerId);

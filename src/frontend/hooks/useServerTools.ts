@@ -33,7 +33,6 @@ export function useServerTools(serverName: string | null) {
   const toolsServerNameRef = useRef<string | null>(null);
   const selectedServerRef = useRef(serverName);
   const requestGenerationRef = useRef(0);
-  const mountedRef = useRef(false);
   const lastRefreshRef = useRef<{
     serverName: string;
     timestamp: number;
@@ -51,13 +50,9 @@ export function useServerTools(serverName: string | null) {
     lastRefreshRef.current = null;
   }, [serverName]);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      requestGenerationRef.current += 1;
-      retryLater.cancel();
-    };
+  useEffect(() => () => {
+    requestGenerationRef.current += 1;
+    retryLater.cancel();
   }, []);
 
   /**
@@ -70,8 +65,7 @@ export function useServerTools(serverName: string | null) {
     const requestGeneration = requestGenerationRef.current + 1;
     requestGenerationRef.current = requestGeneration;
     const ownsRequest = () => (
-      mountedRef.current
-      && selectedServerRef.current === requestedServer
+      selectedServerRef.current === requestedServer
       && requestGenerationRef.current === requestGeneration
     );
 
@@ -179,8 +173,7 @@ export function useServerTools(serverName: string | null) {
 
     retryLater(() => {
       const ownsRetry = (
-        mountedRef.current
-        && selectedServerRef.current === retryServerName
+        selectedServerRef.current === retryServerName
         && requestGenerationRef.current === retryGeneration
       );
       if (!ownsRetry) return;

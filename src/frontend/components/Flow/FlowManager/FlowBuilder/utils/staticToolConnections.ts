@@ -2,13 +2,6 @@ import type { Edge } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
 import { createEdgeFromConnection } from '../Canvas/utils/edgeUtils';
 
-export interface StaticRealToolEntry {
-  kind: 'toolCall';
-  executionMode?: 'mock' | 'real';
-  serverName?: string;
-  toolName: string;
-}
-
 interface ReconcileStaticToolConnectionsInput {
   staticNodeId: string;
   entries: Array<Record<string, unknown>>;

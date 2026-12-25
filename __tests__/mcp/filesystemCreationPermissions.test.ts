@@ -6,8 +6,8 @@ import path from 'node:path';
 jest.mock('@/backend/services/mcp/config', () => ({ loadServerRoots: jest.fn() }));
 
 import { loadServerRoots } from '@/backend/services/mcp/config';
-import { filesystemCallTool } from '@/backend/services/mcp/internal/filesystemTools';
-import { _clearTouchedFilesForTests } from '@/backend/services/mcp/internal/filesystemResources';
+import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
+import { _clearTouchedFilesForTests } from '../../mcp-servers/filesystem/src/resources';
 
 const originalCeiling = process.env.FLUJO_FS_ROOTS;
 const rootsMock = jest.mocked(loadServerRoots);

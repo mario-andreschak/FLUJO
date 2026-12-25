@@ -7,6 +7,7 @@ import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtim
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { HumanOutcome, HumanStepMode } from '@/utils/shared/humanStep';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/humanTasks/humanTaskIndex');
 
@@ -65,7 +66,6 @@ async function readForCaller(): Promise<IndexFile> {
 
 /** Change the list under the workspace's write chain and file lock, so writers never clobber each other. */
 async function mutate(change: (file: IndexFile) => boolean): Promise<void> {
-  const workspace = getCurrentWorkspace();
   const write = bindToCurrentWorkspace(async () => {
     await withPersonaRuntimeLock(LOCK_ID, async (lock) => {
       const file = await loadAll();
@@ -74,15 +74,7 @@ async function mutate(change: (file: IndexFile) => boolean): Promise<void> {
       await retryTransientFileOperation(() => saveItem(KEY, file), { label: 'human-task-index-save' });
     });
   });
-  const run = (writeChains.get(workspace) ?? Promise.resolve())
-    .catch(() => { /* the earlier write reported its own error */ })
-    .then(write);
-  writeChains.set(workspace, run);
-  try {
-    await run;
-  } finally {
-    if (writeChains.get(workspace) === run) writeChains.delete(workspace);
-  }
+  await oneAfterTheOther(writeChains, getCurrentWorkspace(), write);
 }
 
 export function finishedLongAgo(entry: HumanTaskIndexEntry, now: number): boolean {

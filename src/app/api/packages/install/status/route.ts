@@ -1,19 +1,14 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-/**
- * GET /api/packages/install/status?package=<name> (issue #198).
- *
- * Returns the last recorded install summary for a package (read from the install
- * ledger). This satisfies the "status/summary endpoint" requirement without a
- * full async job queue: v1 installs are synchronous, so the caller already has
- * the live summary from POST; this endpoint lets it re-read the last outcome.
- *
- * Local-only, fail-closed (same posture as the install route).
- */
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getLastInstallSummary } from '@/backend/services/packages/installPackage';
 
+/**
+ * The last install summary of one package, from the record of installed packages.
+ *
+ * @deprecated The answer of `POST /api/packages/install` is that summary, and `GET /api/packages/installed` lists what is installed.
+ */
 async function GET_handler(request: NextRequest) {
   const lock = await assertUnlocked();
   if (lock) return lock;

@@ -87,10 +87,3 @@ export function onAdvertisedChange(listener: () => void): () => void {
 export function addressView(address: string, source: Source): FleetReachAddressView {
   return { address, kind: fleetAddressKind(address), source };
 }
-
-/** Forgets every advertised address and the power mode (tests). */
-export function forgetAdvertisedAddresses(): void {
-  shared().bySource.clear();
-  shared().encryptedSet = [];
-  shared().power = undefined;
-}

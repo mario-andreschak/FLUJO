@@ -96,10 +96,6 @@ export async function getMcpRemoteTaskSettings(): Promise<McpRemoteTaskSettings>
   return cachedSettings()!.value;
 }
 
-export function _clearMcpRemoteTaskSettingsCache(): void {
-  setCachedSettings(null);
-}
-
 // ---------------------------------------------------------------------------
 // Identity + redaction helpers
 // ---------------------------------------------------------------------------
@@ -268,25 +264,6 @@ export async function listRemoteTaskRecords(
   }
 }
 
-/**
- * Ownership-scoped lookup. A remote task id is NEVER sufficient on its own:
- * the server name and the server identity fingerprint must both match.
- */
-export async function findRemoteTaskRecord(
-  serverName: string,
-  remoteTaskId: string,
-  serverIdentity?: string,
-): Promise<McpRemoteTaskRecord | null> {
-  const records = await listRemoteTaskRecords({ serverName });
-  return (
-    records.find(
-      r =>
-        r.remoteTaskId === remoteTaskId &&
-        (serverIdentity === undefined || r.serverIdentity === serverIdentity),
-    ) ?? null
-  );
-}
-
 export type RemoteTaskPatch = Partial<
   Omit<
     McpRemoteTaskRecord,
@@ -360,15 +337,6 @@ export async function patchRemoteTaskRecord(
   } catch (error) {
     log.warn('Failed to patch remote MCP task record', { recordId, error });
     return null;
-  }
-}
-
-export async function deleteRemoteTaskRecord(recordId: string): Promise<void> {
-  try {
-    assertSafeCollectionId(recordId);
-    await deleteCollectionItem(MCP_REMOTE_TASK_COLLECTION, recordId);
-  } catch (error) {
-    log.warn('Failed to delete remote MCP task record', { recordId, error });
   }
 }
 

@@ -3,7 +3,7 @@
  * place when it deletes the flow with a plan (#1389). Those places move first
  * and the flow goes last. Without a plan the places stay as they are.
  */
-import { isUseChoice, parseDeletePlan, type DeletePlan, type UseChoice } from '@/shared/types/deletePlan';
+import { parseDeletePlan, type DeletePlan, type UseChoice } from '@/shared/types/deletePlan';
 
 /** How an automation uses the flow. */
 export type FlowAutomationRole =
@@ -72,15 +72,6 @@ export type FlowDeletePlan = DeletePlan;
 
 export const FLOW_IN_USE_CODE = 'FLOW_IN_USE';
 
-/** 409 answer to a delete while places still use the flow, or when they changed since the dialog opened. */
-export interface FlowInUseResponse {
-  error: string;
-  code: typeof FLOW_IN_USE_CODE;
-  usage: FlowUsage;
-  /** The places changed since the plan was made; the person should look again. */
-  changed?: boolean;
-}
-
 /** What a delete with a plan changed besides removing the flow. */
 export interface FlowDeleteSummary {
   personas: string[];
@@ -90,5 +81,4 @@ export interface FlowDeleteSummary {
   flows: string[];
 }
 
-export const isFlowUseChoice = isUseChoice;
 export const parseFlowDeletePlan = parseDeletePlan;

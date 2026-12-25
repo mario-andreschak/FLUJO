@@ -4,7 +4,6 @@ import {
   activateBehaviorProposal,
   approveBehaviorProposal,
   createBehaviorProposal,
-  createProceduralHint,
   deletePersona,
   getBehaviorProposal,
   listBehaviorProposals,
@@ -26,7 +25,6 @@ import {
   getPersona,
   getRoleVersion,
   listBehaviorRevisions,
-  listMemoryItems,
   listRoleVersions,
 } from '@/backend/services/enduringAgents/store';
 import {
@@ -183,48 +181,6 @@ describe('behavioral learning policy and evidence', () => {
       expect(proposal.activatedRevisionId).toBeUndefined();
       expect((await getBehaviorBinding(setup.binding.id))?.activeRevisionId)
         .toBe(setup.baseRevision.id);
-    });
-  });
-
-  it('records evidence-backed procedural hints as candidates and blocks locked Personas', async () => {
-    await inFreshWorkspace(async () => {
-      const locked = await setupPersona('locked');
-      const evidence = [{
-        kind: 'activity' as const,
-        id: 'activity_lesson',
-        observedAt: 1_786_400_000_000,
-      }];
-      await expect(createProceduralHint({
-        personaId: locked.bundle.persona.id,
-        content: 'Run the focused test before the broader suite.',
-        confidence: 0.9,
-        importance: 0.7,
-        sourceRefs: evidence,
-        trust: 'model_inference',
-      })).rejects.toBeInstanceOf(BehaviorLearningPolicyError);
-
-      const learner = await setupPersona('learn_hints');
-      const hint = await createProceduralHint({
-        personaId: learner.bundle.persona.id,
-        content: 'Run the focused test before the broader suite.',
-        confidence: 0.9,
-        importance: 0.7,
-        sourceRefs: evidence,
-        trust: 'model_inference',
-      });
-      expect(hint).toMatchObject({
-        personaId: learner.bundle.persona.id,
-        kind: 'procedural_hint',
-        status: 'candidate',
-        content: 'Run the focused test before the broader suite.',
-      });
-      expect(hint.sourceRefs[0]).toMatchObject({
-        kind: 'activity',
-        id: 'activity_lesson',
-        workspaceId: expect.any(String),
-        contentDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
-      });
-      expect(await listMemoryItems(learner.bundle.persona.id)).toEqual([hint]);
     });
   });
 

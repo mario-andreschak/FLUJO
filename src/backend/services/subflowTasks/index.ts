@@ -39,17 +39,6 @@ export function buildSubflowTaskUri(taskId: string): string {
   return `${SUBFLOW_TASK_SCHEME}${taskId}`;
 }
 
-export function parseSubflowTaskUri(uri: string): string | null {
-  if (typeof uri !== 'string' || !uri.startsWith(SUBFLOW_TASK_SCHEME)) return null;
-  const taskId = uri.slice(SUBFLOW_TASK_SCHEME.length);
-  try {
-    assertSafeCollectionId(taskId);
-    return taskId;
-  } catch {
-    return null;
-  }
-}
-
 let settingsCache: { value: SubflowTaskSettings; at: number } | null = null;
 const settingsCacheByWorkspace = new Map<string, { value: SubflowTaskSettings; at: number }>();
 
