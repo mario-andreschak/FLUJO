@@ -50,7 +50,7 @@ export interface ConversationListItem {
   activity?: ChatActivity;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
-  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass'>;
+  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass' | 'fleet'>;
   helpers?: {
     total: number;
     working: number;
@@ -87,10 +87,7 @@ export function chatStateOf(row: ConversationListItem): ChatState {
   if (row.resumesAt !== undefined || row.status === 'paused_debug' || row.recovery?.classification === 'paused') {
     return 'paused';
   }
-  if (row.status === 'running'
-    || row.recovery?.classification === 'running' || row.recovery?.classification === 'retryable_failure') {
-    return 'working';
-  }
+  if (row.status === 'running' || row.recovery?.classification === 'running') return 'working';
   if (row.status === 'error' || row.recovery?.classification === 'permanent_failure') return 'failed';
   return 'done';
 }

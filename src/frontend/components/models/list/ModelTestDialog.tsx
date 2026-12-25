@@ -36,10 +36,10 @@ export interface ModelTestDialogProps {
 
 /** Why the first check that got no answer failed; `own` when FLUJO says it in the person's language. */
 function firstFailure(
-  attempts: Array<ModelTestAttempt | undefined>, t: Translator, locale: string,
+  attempts: Array<ModelTestAttempt | undefined>, t: Translator,
 ): { reason: string; own?: true } | undefined {
   const error = attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error;
-  const words = fleetErrorWords(error?.fleet, t, locale);
+  const words = fleetErrorWords(error?.fleet, t);
   if (words) return { reason: [words.message, words.said].filter(Boolean).join(' '), own: true };
   const reason = error?.message?.trim();
   return reason ? { reason } : undefined;
@@ -108,11 +108,11 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
 };
 
 const Outcome = ({ result }: { result: ModelTestResult }) => {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // The adapter round-trip is the path agents take; older results only have the SDK check.
   const main = result.adapter ?? result.sdk;
   if (!main.ok) {
-    const failure = firstFailure([result.adapter, result.sdk, result.axios], t, locale);
+    const failure = firstFailure([result.adapter, result.sdk, result.axios], t);
     return (
       <Alert severity="error" sx={{ mb: 2 }}>
         <AlertTitle>{t('models.test.notAnswered')}</AlertTitle>
@@ -122,7 +122,7 @@ const Outcome = ({ result }: { result: ModelTestResult }) => {
   }
   const answer = main.content?.trim();
   const toolProblem = result.tool && !result.tool.ok && !result.tool.skipped
-    ? firstFailure([result.tool], t, locale)?.reason ?? t('models.test.noReason')
+    ? firstFailure([result.tool], t)?.reason ?? t('models.test.noReason')
     : undefined;
   return (
     <Alert severity={toolProblem || !result.ok ? 'warning' : 'success'} sx={{ mb: 2 }}>

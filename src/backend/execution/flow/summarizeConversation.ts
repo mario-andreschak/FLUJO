@@ -174,6 +174,6 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(state.meetingRoom?.from ? { meetingFrom: state.meetingRoom.from } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
-    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass') } : {}),
+    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass', 'fleet') } : {}),
   };
 }

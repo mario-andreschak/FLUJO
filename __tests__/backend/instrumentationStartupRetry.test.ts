@@ -26,7 +26,8 @@ jest.mock('@/backend/init', () => {
   return { ensureAllWorkspacesInitialized: () => mockEnsureAllWorkspacesInitialized() };
 });
 
-import { initializeNodeRuntime, startupRetryDelay } from '@/instrumentation-node';
+import { startupRetryDelay } from '@/backend/startup';
+import { initializeNodeRuntime } from '@/instrumentation-node';
 
 async function settle(): Promise<void> {
   await jest.advanceTimersByTimeAsync(0);
@@ -60,9 +61,9 @@ describe('Node instrumentation startup retry (#1642)', () => {
 
   const printed = (spy: jest.SpyInstance) => spy.mock.calls.map(call => String(call[0]));
 
-  it('waits one second, then twice as long each time, up to thirty seconds', () => {
+  it('waits one second, then twice as long each time, up to a minute', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 20].map(startupRetryDelay))
-      .toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
+      .toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
   });
 
   it('tries the workspace startup again after the backend import fails once', async () => {

@@ -27,7 +27,7 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, tp, locale, formatDate } = useI18n();
+  const { t, tp, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const answerer = useChatStore(state => {
     const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
@@ -41,7 +41,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   } = (matter.options ?? {}) as MatterOptions['decision'];
   const wasClosed = recovery?.classification === 'interrupted';
   const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
-  const machine = fleetErrorWords(error?.fleet, t, locale);
+  const machine = fleetErrorWords(error?.fleet, t);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
   const details = error && [
@@ -49,14 +49,14 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const canSignIn = isHere && !machine && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
     <AskCard
       from={from}
       tone={error || wasClosed ? 'failed' : 'needs-you'}
-      title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
+      title={endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
         machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`)
           : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
