@@ -34,6 +34,8 @@ The `model` is an id from `GET /v1/models`:
 
 Direct models and policies need **Other programs may use your AI models directly** (Settings → Privacy and access), the same as `/v1/chat/completions` and `/v1/responses`.
 
+A page of another website needs your permission first: [Use FLUJO from a web page](../start-here/network.md#use-flujo-from-a-web-page).
+
 ## What works
 
 - **Streaming.** With `stream: true` FLUJO sends the Messages event stream: `message_start`, `content_block_start`, `content_block_delta` (`text_delta` and `input_json_delta`), `content_block_stop`, `message_delta` and `message_stop`. A pause of more than 15 seconds is bridged with a `ping` event so the client does not time out. A failure after the stream has started arrives as an `error` event.

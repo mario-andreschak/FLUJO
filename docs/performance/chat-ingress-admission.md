@@ -1,6 +1,6 @@
 # Chat request ingress admission
 
-The public GET, POST, and OPTIONS exports of `/v1/chat/completions` reserve
+The public GET and POST exports of `/v1/chat/completions` reserve
 process capacity before invoking the workspace/authority wrapper, which itself
 decodes query parameters. Raw URL size and parameter count are checked before
 that wrapper for every method. One permit passes through workspace selection,

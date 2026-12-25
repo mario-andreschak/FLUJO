@@ -28,12 +28,6 @@ import {
 
 const log = createLogger('app/v1/responses/service');
 
-export const responsesCorsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*',
-};
-
 const STREAM_HEADERS = {
   'Content-Type': 'text/event-stream',
   'Cache-Control': 'no-cache',
@@ -42,8 +36,8 @@ const STREAM_HEADERS = {
 
 export const PREVIOUS_RESPONSE_GONE = 'FLUJO keeps a response only while it waits for your tool results. Send the whole conversation in input.';
 
-function errorResponse(status: number, code: string, message: string, param: string | null, type: string, headers: Record<string, string> = {}) {
-  return NextResponse.json({ error: { message, type, code, param } }, { status, headers: { ...responsesCorsHeaders, ...headers } });
+function errorResponse(status: number, code: string, message: string, param: string | null, type: string, headers?: Record<string, string>) {
+  return NextResponse.json({ error: { message, type, code, param } }, { status, headers });
 }
 
 function parsedChatRequest(translated: TranslatedResponsesRequest): ParsedChatCompletionRequest {
@@ -132,11 +126,11 @@ async function finalResponseOf(stream: ReadableStream<Uint8Array>, settled: Prom
 
 async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest, keeping: Keeping, previousResponseId?: string): Promise<Response> {
   if (chat.status >= 400) {
-    return new NextResponse(chat.body, { status: chat.status, headers: { ...Object.fromEntries(chat.headers.entries()), ...responsesCorsHeaders } });
+    return chat;
   }
   const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId);
   const bindings = translated.bindings;
-  const headers = { ...responsesCorsHeaders, ...leftOutToolsHeaders(translated.ignoredTools) };
+  const headers = leftOutToolsHeaders(translated.ignoredTools);
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {
@@ -230,7 +224,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         approvals: translated.approvalResponses,
         onAnswerEnd: seq => { end.seq = seq; },
       });
-      if (answer instanceof Response) return new NextResponse(answer.body, { status: answer.status, headers: { ...Object.fromEntries(answer.headers.entries()), ...responsesCorsHeaders } });
+      if (answer instanceof Response) return answer;
       return started(await toResponsesReply(answer.chat, translated, {
         requestInput, answeredBefore, ...(answer.turn ? { turn: answer.turn } : {}),
         fleet: { peerId: fleetPeer, ...(waiting?.fleet ? { openSteps: waiting.fleet.openSteps } : {}), answer, startedAt },

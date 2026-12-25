@@ -73,8 +73,6 @@ describe('route guard drift', () => {
   // deliberate security decision that must show up in the diff/review.
   const EXPECTED_PUBLIC_ROUTES = [
     '/api/oauth/callback',
-    '/api/oauth/initiate',
-    '/api/oauth/reset',
     '/api/registry/oauth/callback',
     '/api/webhooks/[id]',
     // This computer only, and every delivery is signature-checked in the route.

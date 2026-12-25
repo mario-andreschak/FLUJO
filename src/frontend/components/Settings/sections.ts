@@ -24,6 +24,7 @@ import UltrateamSettings from './UltrateamSettings';
 import UpdateSettings from './UpdateSettings';
 import UsageSignalSettings from './UsageSignalSettings';
 import UserAccountsSettings from './UserAccountsSettings';
+import WebsitesSettings from './WebsitesSettings';
 
 export const GROUPS = [
   { id: 'general', title: 'settings.group.general' },
@@ -106,6 +107,14 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.network',
     words: ['settings.network.aria', 'settings.network.localNetwork', 'settings.network.public', 'settings.network.appViewAddress', 'settings.words.network'],
     Component: NetworkExposureSettings,
+  },
+  {
+    id: 'websites',
+    group: 'access',
+    title: 'settings.section.websites',
+    description: 'settings.section.websitesDescription',
+    words: ['websites.allowed', 'websites.turnedAway', 'settings.words.websites'],
+    Component: WebsitesSettings,
   },
   {
     id: 'encryption',

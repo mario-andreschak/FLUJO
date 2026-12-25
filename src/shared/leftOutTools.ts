@@ -19,7 +19,7 @@ export function leftOutToolLabels(tools: readonly LeftOutTool[]): string[] {
 /** Tells the app which of its tools were left out. */
 export function leftOutToolsHeaders(labels: readonly string[]): Record<string, string> {
   if (labels.length === 0) return {};
-  return { [LEFT_OUT_TOOLS_HEADER]: labels.join(', '), 'Access-Control-Expose-Headers': LEFT_OUT_TOOLS_HEADER };
+  return { [LEFT_OUT_TOOLS_HEADER]: labels.join(', ') };
 }
 
 /** Tells the model which tools it does not have, so it does not promise their work. */

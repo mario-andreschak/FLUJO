@@ -4,7 +4,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { CONVERSATION_ID_HEADER, processChatCompletion } from './chatCompletionService';
+import { processChatCompletion } from './chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from './externalChatContinuity';
 import {
   InvalidApprovalMetadataError,
@@ -21,14 +21,6 @@ import { asNextAnswerFinds } from '@/backend/execution/flow/chatSetup/setupOfCha
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
 
 const log = createLogger('app/v1/chat/completions/route');
-
-// CORS headers for all responses - Allow all headers and methods for local development
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*',
-  'Access-Control-Expose-Headers': CONVERSATION_ID_HEADER,
-};
 
 // Handle both GET and POST requests with a common handler
 async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
@@ -50,7 +42,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
         requestId,
         duration: `${duration}ms`
       });
-      // Return OpenAI-compatible rate limit error with CORS headers
+      // Return OpenAI-compatible rate limit error
       return NextResponse.json(
         {
           error: {
@@ -62,7 +54,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
         },
         { 
           status: 429,
-          headers: { ...corsHeaders, 'Retry-After': '60' }
+          headers: { 'Retry-After': '60' }
         }
       );
     }
@@ -106,7 +98,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
             code: 'persona_conversation_archived',
             param: 'metadata.conversationId',
           },
-        }, { status: 409, headers: corsHeaders });
+        }, { status: 409 });
       }
       if (existingState?.personaAttribution || existingState?.personaTargetId) {
         const requiredPersonaId = existingState.personaAttribution?.personaId
@@ -122,7 +114,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
               code: 'persona_conversation_requires_target',
               param: 'metadata.personaId',
             },
-          }, { status: 409, headers: corsHeaders });
+          }, { status: 409 });
         }
         const { personaBehaviorSlotKey } = asNextAnswerFinds(existingState);
         if (
@@ -136,7 +128,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
               code: 'persona_conversation_behavior_locked',
               param: 'metadata.behaviorSlotKey',
             },
-          }, { status: 409, headers: corsHeaders });
+          }, { status: 409 });
         }
       } else if (isAnsweredByPersona(existingState)) {
         return NextResponse.json({
@@ -146,7 +138,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
             code: 'persona_conversation_attribution_incomplete',
             param: 'metadata.conversationId',
           },
-        }, { status: 409, headers: corsHeaders });
+        }, { status: 409 });
       } else if (existingState && personaTarget) {
         return NextResponse.json({
           error: {
@@ -155,7 +147,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
             code: 'persona_conversation_target_locked',
             param: 'metadata.personaId',
           },
-        }, { status: 409, headers: corsHeaders });
+        }, { status: 409 });
       }
     }
 
@@ -224,17 +216,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       status: response?.status || 'unknown'
     });
     
-    // Clone the response and add CORS headers
-    const responseWithCors = new NextResponse(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: {
-        ...Object.fromEntries(response.headers.entries()),
-        ...corsHeaders
-      }
-    });
-    
-    return responseWithCors;
+    return response;
   } catch (error) {
     await externalTurn?.release();
     const duration = Date.now() - startTime;
@@ -252,7 +234,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       duration: `${duration}ms`
     });
     
-    // Return OpenAI-compatible error format with CORS headers
+    // Return OpenAI-compatible error format
     return NextResponse.json(
       {
         error: {
@@ -265,28 +247,10 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       },
       { 
         status: ingressError ? error.status : unsupportedTool || invalidPersonaMetadata ? 400 : 500,
-        headers: { ...corsHeaders, ...(ingressError && (error.status === 429 || error.status === 503) ? { 'Retry-After': '5' } : {}) }
+        headers: ingressError && (error.status === 429 || error.status === 503) ? { 'Retry-After': '5' } : undefined
       }
     );
   }
-}
-
-// Handle OPTIONS requests for CORS preflight
-async function OPTIONS_handler(request: NextRequest) {
-  const requestId = `options-${Date.now()}`;
-  log.info('OPTIONS request received (CORS preflight)', {
-    requestId,
-    hasOrigin: request.headers.has('origin')
-  });
-  
-  // Return a 204 No Content response with CORS headers
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      ...corsHeaders,
-      'Access-Control-Max-Age': '86400' // 24 hours
-    }
-  });
 }
 
 // Handle GET requests
@@ -353,7 +317,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
         type: error.status === 429 ? 'rate_limit_error' : error.status === 503 ? 'api_error' : 'invalid_request_error',
         code: error.code, param: null,
       } }, { status: error.status,
-        headers: { ...corsHeaders, ...(error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : {}) },
+        headers: error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : undefined,
       });
     }
     try { return await inWorkspace(request, ingress); }
@@ -363,4 +327,3 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
 
 export const GET = withChatIngress(GET_handler);
 export const POST = withChatIngress(POST_handler);
-export const OPTIONS = withChatIngress(OPTIONS_handler);

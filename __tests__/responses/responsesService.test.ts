@@ -55,7 +55,6 @@ describe('POST /v1/responses', () => {
     generateChatCompletion.mockResolvedValue(completion({ content: 'Hello' }));
     const response = await post({ model: 'model-Test', instructions: 'Be kind', input: 'Hi' });
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('*');
     expect(await response.json()).toMatchObject({
       object: 'response', status: 'completed', model: 'model-Test', output_text: 'Hello',
       output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hello' }] }],
@@ -192,12 +191,11 @@ describe('the OpenAI SDK with tools OpenAI defines (#1980)', () => {
     ]);
   });
 
-  it('names the tools it left out in a header a page can read, streamed and not', async () => {
+  it('names the tools it left out in a header, streamed and not', async () => {
     generateChatCompletion.mockResolvedValue(completion({ content: 'Hello' }));
     for (const stream of [false, true]) {
       const response = await post({ model: 'model-Test', input: 'Hi', stream, tools });
       expect(response.headers.get('x-flujo-ignored-tools')).toBe('web_search');
-      expect(response.headers.get('access-control-expose-headers')).toBe('x-flujo-ignored-tools');
       await response.text();
     }
     expect((await post({ model: 'model-Test', input: 'Hi', tools: [weatherTool] })).headers.has('x-flujo-ignored-tools')).toBe(false);

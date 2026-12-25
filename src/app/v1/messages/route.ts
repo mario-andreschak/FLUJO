@@ -1,16 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { acquireChatIngressWhenAvailable, isChatIngressError, type ChatIngressPermit } from '@/utils/http/chatIngress';
-import { handleMessagesRequest, messagesCorsHeaders, messagesErrorResponse } from './messagesService';
-
-async function OPTIONS_handler(request: NextRequest) {
-  return new NextResponse(null, {
-    status: 204,
-    headers: { ...messagesCorsHeaders, 'Access-Control-Max-Age': '86400' },
-  });
-}
+import { handleMessagesRequest, messagesErrorResponse } from './messagesService';
 
 async function POST_handler(request: NextRequest, ingress: ChatIngressPermit) {
   traceMark('route.handler');
@@ -37,4 +30,3 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
 }
 
 export const POST = withChatIngress(POST_handler);
-export const OPTIONS = withChatIngress(OPTIONS_handler);

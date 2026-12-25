@@ -28,6 +28,8 @@ The `model` is an id from `GET /v1/models`:
 
 Direct models and policies need **Other programs may use your AI models directly** (Settings → Privacy and access), the same as `/v1/chat/completions`.
 
+A page of another website needs your permission first: [Use FLUJO from a web page](../start-here/network.md#use-flujo-from-a-web-page).
+
 ## What works
 
 - **Streaming.** With `stream: true` FLUJO sends the Responses event stream: `response.created`, `response.output_item.added`, `response.output_text.delta`, `response.function_call_arguments.delta`, `response.completed` and the related done events. A flow streams as its model writes. A `model-` or `policy/` answer streams its text as the provider writes it when FLUJO can stream from that provider, and otherwise arrives in one piece. A pause of more than 15 seconds is bridged with an SSE comment so the client does not time out.

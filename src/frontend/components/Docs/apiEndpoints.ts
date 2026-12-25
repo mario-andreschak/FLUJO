@@ -159,10 +159,10 @@ const CURATED_GROUPS: ApiGroup[] = [
     endpoints: [
       {
         method: 'POST',
-        alsoMethods: ['GET', 'OPTIONS'],
+        alsoMethods: ['GET'],
         path: '/v1/chat/completions',
         summary:
-          'OpenAI-compatible chat completion. Runs a FLUJO flow as the model. Supports streaming and non-streaming. CORS-enabled; rate-limited (~6000 req/min).',
+          'OpenAI-compatible chat completion. Runs a FLUJO flow as the model. Supports streaming and non-streaming. A page of this computer may use it too, another website once it is allowed in Settings (POST /api/websites); rate-limited (~6000 req/min).',
         paramsLabel: 'Body',
         params: [
           { name: 'model', type: 'string', required: true, description: 'Flow to run, as flow-<NAME>.' },
@@ -183,10 +183,9 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'POST',
-        alsoMethods: ['OPTIONS'],
         path: '/v1/responses',
         summary:
-          'OpenAI Responses API, for clients such as Codex and ChatGPT Desktop (set wire_api = "responses"). Runs a flow (flow-<NAME>) or answers directly from a configured model (model-<NAME>, policy/<NAME>). Supports streaming with the full Responses event stream, function and custom tool calls, images and usage. CORS-enabled; rate-limited like chat completions.',
+          'OpenAI Responses API, for clients such as Codex and ChatGPT Desktop (set wire_api = "responses"). Runs a flow (flow-<NAME>) or answers directly from a configured model (model-<NAME>, policy/<NAME>). Supports streaming with the full Responses event stream, function and custom tool calls, images and usage. A page of this computer may use it too, another website once it is allowed in Settings (POST /api/websites); rate-limited like chat completions.',
         paramsLabel: 'Body',
         params: [
           { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
@@ -213,10 +212,9 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'POST',
-        alsoMethods: ['OPTIONS'],
         path: '/v1/messages',
         summary:
-          'Anthropic Messages API, for clients such as Claude Code and the Anthropic SDKs (set ANTHROPIC_BASE_URL to this instance, without /v1). Runs a flow (flow-<NAME>) or answers directly from a configured model of any provider (model-<NAME>, policy/<NAME>). Supports streaming with the Messages event stream, tool_use and tool_result blocks, images, PDF documents and usage. CORS-enabled; rate-limited like chat completions.',
+          'Anthropic Messages API, for clients such as Claude Code and the Anthropic SDKs (set ANTHROPIC_BASE_URL to this instance, without /v1). Runs a flow (flow-<NAME>) or answers directly from a configured model of any provider (model-<NAME>, policy/<NAME>). Supports streaming with the Messages event stream, tool_use and tool_result blocks, images, PDF documents and usage. A page of this computer may use it too, another website once it is allowed in Settings (POST /api/websites); rate-limited like chat completions.',
         paramsLabel: 'Body',
         params: [
           { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
@@ -232,6 +230,13 @@ const CURATED_GROUPS: ApiGroup[] = [
           'thinking, stop_sequences, top_k, cache_control and beta headers are accepted and ignored. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
         ],
         response: 'A Message object, or an SSE stream of message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop events when stream=true.',
+      },
+      {
+        method: 'GET',
+        alsoMethods: ['POST', 'DELETE'],
+        path: '/api/websites',
+        summary: 'Which other websites may use the endpoints above, and which ones asked last. POST allows one, DELETE takes it back. The same list is in Settings under "Websites that may use FLUJO".',
+        response: '{ allowed: string[], turnedAway: [{ website, at }], needsKey }',
       },
     ],
   },
@@ -919,7 +924,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'GET loads an item by StorageKey (with optional default); POST saves; DELETE clears.',
         paramsLabel: 'Query',
         params: [
-          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key. Keys that hold secrets or have their own route (models, mcp_servers, flows, global_env_vars, encryption_key) are rejected.' },
+          { name: 'key', type: 'StorageKey', required: true, description: 'theme, living_world_enabled, speech_settings, current_conversation_id or last_picked_flow_id. Every other key is rejected; use its own route.' },
           { name: 'defaultValue', type: 'JSON', description: 'Returned when the key is missing (GET).' },
         ],
       },
@@ -1042,6 +1047,8 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /v1/chat/conversations/{conversationId}/debug/step': { requestBody: 'none', response: "{ status: 'paused_debug', conversation_id, debugState } or the chat-completion result · 404 · 409 not paused · 500" },
   'POST /v1/chat/conversations/{conversationId}/debug/continue': { requestBody: 'none', response: 'Same shapes as debug/step; runs to the next natural stop · 404 · 409 not paused · 500' },
   'PATCH /v1/chat/conversations/{conversationId}/edit-state': { paramsLabel: 'Body', params: [p('messageId', 'string', 'Message to edit (send with content).'), p('content', 'string', 'New message text.'), p('currentNodeId', 'string', 'Node to run next.')], response: '{ success, debugState } · 400 nothing to apply · 404 · 409 not paused' },
+  'POST /api/websites': { paramsLabel: 'Body', params: [p('website', 'string', 'The website as browsers name it, for example https://example.com.', true)], response: 'The new list · 400' },
+  'DELETE /api/websites': { paramsLabel: 'Query', params: [p('website', 'string', 'The website to take back.', true)], response: 'The new list' },
   'GET /api/model': { response: 'Model[] (credentials masked)' },
   'GET /api/model/{id}': { response: 'Model (credentials masked) · 404' },
   'POST /api/model/provider': { paramsLabel: 'Body', params: [p('baseUrl', 'string', 'Provider URL (not needed for native CLI/SDK profiles).'), p('modelId', 'string', 'Saved model whose stored key should be used.'), p('searchTerm', 'string', 'Filter (max 200).'), p('apiKey', 'string', 'Key for a model that is not saved yet; never echoed back.'), p('profileId', 'string', 'Provider profile id.'), p('keyChosenHere', 'boolean', 'The person chose the workspace variable in apiKey for this address. Otherwise a stored key is used only at the address and provider it was saved for.')], response: '{ models: [{ id, name, description?, contextWindow?, maxTokens?, reasoningEfforts?, serviceTiers? }] } · 400 · 500' },
@@ -1065,7 +1072,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/oauth/reset': { paramsLabel: 'Body', params: [p('serverName', 'string', 'Server whose stored OAuth tokens are removed.', true)], response: '{ success, message } · 400 · 404' },
   'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata } } } or { value, metadata } for one key; secrets masked by default' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
-  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
+  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'theme, living_world_enabled, speech_settings, current_conversation_id or last_picked_flow_id.', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
   'GET /api/backups': { response: "{ backups: [{ id, kind: 'backup' | 'restore', state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed', bytesDone, bytesTotal, size, leftOut, path }] } · 403 · 423" },
   'POST /api/backups': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true), p('from', 'object', '{ uploadId, fileName } or { backupId } restores that file.')], response: '202 { backup } · 400 · 403 · 404 · 507 disk full' },
   'GET /api/backups/{backupId}/file': { response: 'application/zip; 206 for a Range · 403 · 404' },

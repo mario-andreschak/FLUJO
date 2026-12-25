@@ -5,6 +5,7 @@ Use the [contributor setup](../contributing/README.md) for a clean development i
 ## Reuse agents and connections
 
 - **OpenAI-compatible API:** point a compatible client at `http://localhost:4200/v1` and use `flow-<your-flow-name>`. The default local profile accepts a compatibility API-key value; an explicitly enabled owner policy requires an issued, scoped bearer. [API guide](../api-reference/README.md).
+- **From a web page:** pages on this computer work at once; a page of another website needs your permission. [Use FLUJO from a web page](network.md#use-flujo-from-a-web-page).
 - **MCP proxy:** a compatible client can reuse a configured server through `http://localhost:4200/mcp-proxy/<server-name>`, currently localhost-only. This is a separate path from connecting FLUJO to an MCP server.
 - **Built-in reference:** open `/docs` in the running app for searchable HTTP documentation covering conversations, models, agents, connected apps, automations and administration.
 

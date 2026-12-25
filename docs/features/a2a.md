@@ -54,7 +54,8 @@ cannot use outside agents.
 The card names the address the caller used, so it also works from another machine and behind
 a proxy. The endpoint supports `message/send`, `message/stream`, `tasks/get`,
 `tasks/resubscribe` and `tasks/cancel`. The same network, sign-in and workspace-lock settings
-as for the rest of `/v1` decide who reaches it.
+as for the rest of `/v1` decide who reaches it. A page of another website needs your permission
+first: [Use FLUJO from a web page](../start-here/network.md#use-flujo-from-a-web-page).
 
 - Without a choice, the built-in FLUJO agent answers. A caller picks another one with its id
   from the card, in `metadata.skillId`, or by asking `/v1/a2a?agent=<id>`.

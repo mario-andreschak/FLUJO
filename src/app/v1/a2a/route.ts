@@ -9,16 +9,7 @@ import { requestOrigin } from '@/utils/http/requestOrigin';
 
 export const dynamic = 'force-dynamic';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': '*',
-  'Cache-Control': 'no-store',
-};
-
-async function OPTIONS_handler(_request: NextRequest) {
-  return new NextResponse(null, { status: 204, headers: corsHeaders });
-}
+const NOT_KEPT = { 'Cache-Control': 'no-store' };
 
 async function GET_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
@@ -27,10 +18,10 @@ async function GET_handler(request: NextRequest) {
   const agentRef = url.searchParams.get('agent') ?? undefined;
   try {
     const card = await buildLocalAgentCard(requestOrigin(request), { agentRef });
-    return NextResponse.json(card, { status: 200, headers: corsHeaders });
+    return NextResponse.json(card, { status: 200, headers: NOT_KEPT });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'A2A agent not found.';
-    return NextResponse.json({ error: message }, { status: 404, headers: corsHeaders });
+    return NextResponse.json({ error: message }, { status: 404, headers: NOT_KEPT });
   }
 }
 
@@ -49,7 +40,7 @@ async function POST_handler(request: NextRequest) {
           message: 'Rate limit exceeded. Retry later.',
         },
       },
-      { status: 429, headers: { ...corsHeaders, 'Retry-After': '60' } },
+      { status: 429, headers: { ...NOT_KEPT, 'Retry-After': '60' } },
     );
   }
 
@@ -61,7 +52,7 @@ async function POST_handler(request: NextRequest) {
         id: null,
         error: { code: -32700, message: 'Parse error: invalid JSON payload.' },
       },
-      { status: 400, headers: corsHeaders },
+      { status: 400, headers: NOT_KEPT },
     );
   }
 
@@ -77,16 +68,15 @@ async function POST_handler(request: NextRequest) {
     return new Response(outcome.stream, {
       status: 200,
       headers: {
-        ...corsHeaders,
+        ...NOT_KEPT,
         'Content-Type': 'text/event-stream; charset=utf-8',
         Connection: 'keep-alive',
       },
     });
   }
 
-  return NextResponse.json(outcome.body, { status: outcome.status, headers: corsHeaders });
+  return NextResponse.json(outcome.body, { status: outcome.status, headers: NOT_KEPT });
 }
 
-export const OPTIONS = withWorkspaceRoute(OPTIONS_handler);
 export const GET = withWorkspaceRoute(GET_handler);
 export const POST = withWorkspaceRoute(POST_handler);

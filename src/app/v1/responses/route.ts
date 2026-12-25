@@ -3,14 +3,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { acquireChatIngressWhenAvailable, isChatIngressError, type ChatIngressPermit } from '@/utils/http/chatIngress';
-import { handleResponsesRequest, responsesCorsHeaders } from './responsesService';
-
-async function OPTIONS_handler(request: NextRequest) {
-  return new NextResponse(null, {
-    status: 204,
-    headers: { ...responsesCorsHeaders, 'Access-Control-Max-Age': '86400' },
-  });
-}
+import { handleResponsesRequest } from './responsesService';
 
 async function POST_handler(request: NextRequest, ingress: ChatIngressPermit) {
   traceMark('route.handler');
@@ -32,7 +25,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
         type: error.status === 429 ? 'rate_limit_error' : error.status === 503 ? 'api_error' : 'invalid_request_error',
         code: error.code, param: null,
       } }, { status: error.status,
-        headers: { ...responsesCorsHeaders, ...(error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : {}) },
+        headers: error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : undefined,
       });
     }
     try { return await inWorkspace(request, ingress); }
@@ -41,4 +34,3 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
 }
 
 export const POST = withChatIngress(POST_handler);
-export const OPTIONS = withChatIngress(OPTIONS_handler);

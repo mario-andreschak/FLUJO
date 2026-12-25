@@ -206,8 +206,8 @@ interface ChatCompletionResponse {
 A flow request without `metadata.conversationId` starts a new conversation, and
 FLUJO chooses its id. Every flow answer names its conversation, streamed or not:
 
-- the `X-Flujo-Conversation-Id` response header (browsers on another site may
-  read it too);
+- the `X-Flujo-Conversation-Id` response header (a website that may use
+  FLUJO can read it too);
 - `conversation_id` in the JSON answer, or on the first chunk of a streamed
   answer, next to `id`, `object` and `choices`.
 
