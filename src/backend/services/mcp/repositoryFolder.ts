@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { simpleGit } from 'simple-git';
+import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { abortable } from '@/utils/abortable';
 import { normalizedRemoteUrl } from '@/utils/git/validation';
 import { getAppDir } from '@/utils/paths';
@@ -20,6 +21,7 @@ type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
 
 /** A download by Git. One that goes on says so all the time. When it is ended, all its programs are. */
 async function downloadWithGit(folder: string, args: string[], wait: GitWait): Promise<void> {
+  await assertHostAccess('github-install');
   wait.signal?.throwIfAborted();
   const git = spawn('git', args, { cwd: folder, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
   let said = '';
