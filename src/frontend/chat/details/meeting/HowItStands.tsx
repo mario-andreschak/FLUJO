@@ -46,14 +46,14 @@ function GoOn({ chatId, isOver }: { chatId: string; isOver: boolean }) {
 
 /** How far the meeting is, and what lets it stop or go on. */
 export function HowItStands({ chatId, talk, meeting }: PartProps & { meeting: MeetingRecord }) {
-  const { t, formatNumber } = useI18n();
+  const { t, tp, formatNumber } = useI18n();
   const { stopChat } = useChatActions();
   const isWorking = useChatStore(state => state.chats.get(chatId)?.run !== undefined);
   const isStopping = useChatStore(({ doing }) => doing.get(chatId) === 'stopping');
   const notStopped = useChatStore(({ problems }) => problems.get(problemId('stop', chatId)));
   const { isBusy, problem, start } = useDoing();
   const costWords = useCostWords();
-  const { status, roundNumber, policy, startedAt, completedAt, updatedAt, usage } = meeting;
+  const { status, roundNumber, startedAt, completedAt, updatedAt, usage } = meeting;
   const state = isWorking ? 'working' : markOf[status];
   const used = costWords(usage);
   return (
@@ -61,9 +61,9 @@ export function HowItStands({ chatId, talk, meeting }: PartProps & { meeting: Me
       <p className={styles.state}>
         <Mark state={state} />
         <span>
-          {roundNumber > 0
-            ? t(isWorking ? 'chat.meeting.roundOf' : 'chat.meeting.roundsHeld', { round: formatNumber(roundNumber), most: formatNumber(policy.maxRounds) })
-            : t(`chat.details.state.${state}`)}
+          {roundNumber === 0
+            ? t(`chat.details.state.${state}`)
+            : isWorking ? t('chat.meeting.news.round', { round: formatNumber(roundNumber) }) : tp('chat.meeting.roundsDone', roundNumber)}
         </span>
         {startedAt !== undefined && <Took from={startedAt} to={isWorking ? undefined : completedAt ?? updatedAt} />}
       </p>

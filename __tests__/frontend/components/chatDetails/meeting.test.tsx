@@ -35,7 +35,8 @@ const write = (label: string | RegExp, value: string) =>
   doing(() => fireEvent.change(screen.getByLabelText(label, { selector: 'input, textarea' }), { target: { value } }));
 
 it('lets a meeting that is over go on for as many rounds as the person says, or begin anew about the same', async () => {
-  const { server, followUp } = await openMeeting({ roundNumber: 2 });
+  const { server, followUp } = await openMeeting({ roundNumber: 3 });
+  expect(part('Meeting').getByText('3 rounds done')).toBeTruthy();
   await write(/^More rounds/, '3');
   await click(part('Meeting').getByRole('button', { name: 'Go on' }));
   expect(server.wishes).toEqual([['a', { rounds: 3 }]]);
