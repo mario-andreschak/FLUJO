@@ -141,7 +141,6 @@ startup" with acquire-on-use:
 
 - `acquireLease(backend, server)` connects a cold server on demand and returns a
   lease whose `release()` is idempotent (always call it in `finally`).
-  `withLease()` wraps that shape.
 - `lease.isStale()` reports a config-generation replacement, so a holder can never
   keep using a client that is being torn down.
 - `pinServer(server, pin)` / `unpinServer` model demand that outlives one call:

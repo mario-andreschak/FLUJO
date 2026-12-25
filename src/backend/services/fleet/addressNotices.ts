@@ -348,13 +348,3 @@ export async function checkToldAddresses(): Promise<void> {
   });
   publishTold(told);
 }
-
-/** Forgets what was pending (tests). */
-export function forgetAddressNotices(): void {
-  const state = shared();
-  state.pending.clear();
-  state.toldFailures.clear();
-  state.toldVerified.clear();
-  state.again = false;
-}
-

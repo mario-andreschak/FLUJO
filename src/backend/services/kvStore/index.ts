@@ -384,15 +384,6 @@ export async function listKvScopes(): Promise<string[]> {
   }
 }
 
-/** Every live entry across every board (newest-updated first). For inspection. */
-export async function listAllKv(): Promise<KvEntry[]> {
-  const scopes = await listKvScopes();
-  const all: KvEntry[] = [];
-  for (const scope of scopes) all.push(...await listKv(scope));
-  all.sort((a, b) => b.updatedAt - a.updatedAt);
-  return all;
-}
-
 /** Test seam: point the store at a temp directory. Returns the previous dir. */
 export function _setKvStoreDirForTests(dir: string): string {
   const previous = kvStoreDir();

@@ -38,12 +38,3 @@ export function mapGeminiUsage(usage: GenerateContentResponse['usageMetadata']):
       ? { completion_tokens_details: { reasoning_tokens: reasoning } } : {}),
   };
 }
-
-/** SDK continuation hops accumulate billing; the input window uses the initial prompt. */
-export function geminiContextUsage(usage: GenerateContentResponse['usageMetadata'], contextWindow?: number) {
-  const snapshot = mapGeminiUsage(usage);
-  if (snapshot && usage?.initialPromptTokenCount !== undefined) {
-    snapshot.prompt_tokens = usage.initialPromptTokenCount;
-  }
-  return contextUsageFromCompletion(snapshot, contextWindow, true);
-}

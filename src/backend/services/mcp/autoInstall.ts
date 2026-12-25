@@ -46,10 +46,6 @@ export async function loadAutoInstallSettings(): Promise<McpAutoInstallSettings>
   }
 }
 
-export async function saveAutoInstallSettings(settings: McpAutoInstallSettings): Promise<void> {
-  await saveItem(StorageKey.MCP_AUTO_INSTALL_SETTINGS, normalizeAutoInstallSettings(settings));
-}
-
 // ---------------------------------------------------------------------------
 // Audit log (oldest first)
 // ---------------------------------------------------------------------------

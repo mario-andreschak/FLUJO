@@ -192,24 +192,3 @@ export function scoreMemoryCandidate(opts: {
   if (core) score += weights.coreBonus;
   return score;
 }
-
-/**
- * @deprecated Use scoreMemoryCandidate. Kept for backwards compatibility with
- * the pre-recency lexical scorer.
- */
-export function lexicalScore(
-  item: MemoryRankingCandidate,
-  terms: readonly string[],
-  weights: MemoryRankingWeights = MEMORY_RANKING_WEIGHTS,
-): number {
-  const content = lowercaseMemoryContent(item);
-  let score = (
-    item.importance * weights.importanceWeight
-    + item.confidence * weights.confidenceWeight
-  );
-  for (const term of terms) {
-    if (content === term) score += weights.exactContentMatchBonus;
-    else if (content.includes(term)) score += weights.termHitBonus;
-  }
-  return score;
-}

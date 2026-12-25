@@ -11,7 +11,6 @@ export type {
   ModelInputProvenanceEntry,
   ModelInputSnapshot,
   WirePreviewUnavailableReason,
-  WirePreviewWarningCode,
   WirePreviewWarning,
   WirePreviewResponse,
 } from '@/shared/types/execution/modelInput';
@@ -949,13 +948,6 @@ export interface MCPNodeReference {
          */
         enabledResources?: string[] | 'all';
     };
-}
-
-// Flow parameters
-export interface FlowParams {
-    flowId: string;
-    flowName: string;
-    nodeParams?: Record<string, NodeParams>;
 }
 
 /** A verified completed native turn and its canonical FLUJO watermark. */

@@ -1,7 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import {
-  buildFleetInviteLink, FLEET_INVITE_PREFIX, FLEET_SCOPES, OWN_DEVICE_SCOPES, parseFleetInviteLink, type FleetInvite, type FleetInvitePayload,
+  buildFleetInviteLink,
+  FLEET_INVITE_PREFIX,
+  FLEET_SCOPES,
+  parseFleetInviteLink,
+  type FleetInvite,
+  type FleetInvitePayload,
   type FleetScope,
 } from '@/shared/types/fleet';
 import { FleetError } from './errors';
@@ -261,5 +266,3 @@ export async function openInviteCount(now = Date.now()): Promise<number> {
   const file = (await readFleetFile(INVITES_FILE, parseInvites)) ?? EMPTY;
   return tidy(file, now).open.length;
 }
-
-export const DEFAULT_INVITE_SCOPES: readonly FleetScope[] = OWN_DEVICE_SCOPES;
