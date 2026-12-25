@@ -393,9 +393,14 @@ describe('deleting', () => {
     expect(page.state().list.order).toEqual([]);
   });
 
-  it('a chat that is not there says that it was deleted', async () => {
-    const page = await openWindow(new StandInServer(), { chat: 'gone' });
-    expect(page.state().problems.get('chat:gone')?.key).toBe('chat.page.chatDeleted');
+  it('says of a chat whether it was deleted or never was here', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.delete(['a']);
+    const problemOf = async (chat: string) =>
+      (await openWindow(server, { chat })).state().problems.get(`chat:${chat}`)?.key;
+    expect(await problemOf('a')).toBe('chat.page.chatDeleted');
+    expect(await problemOf('gone')).toBe('chat.page.chatNotHere');
   });
 });
 

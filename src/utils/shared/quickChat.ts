@@ -216,7 +216,7 @@ export function synthesizeQuickChatFlow(
     serverRefs.push({ name, ...(tools ? { tools } : {}) });
   }
 
-  // Saved-model conversion shares this builder but keeps its authored selection.
+  // Another app that asks an AI directly gets the AI alone, without a way to other apps.
   const discoveryServer = identity || elsewhere ? undefined : context.discoveryServer;
   if (discoveryServer) {
     if (!knownServers.has(discoveryServer)) {
@@ -244,8 +244,7 @@ export function synthesizeQuickChatFlow(
         type: 'process',
         label: 'Chat',
         model: resolvedModelId,
-        // A Quick Chat keeps a checklist for multi-step work (#1706); saved
-        // agents converted from a model keep their authored setting.
+        // It keeps a checklist for multi-step work (#1706).
         // ... and offers workflows when the person asks for them (#1706).
         ...(identity || elsewhere ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : identity && selection.systemPrompt ? { prompt: selection.systemPrompt } : {}),

@@ -1,6 +1,7 @@
 // Everything that waits for a person right now, from every chat, helper, Persona, meeting and automation.
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -15,6 +16,7 @@ import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
+import { isBeginningAgain } from '@/shared/chatRun';
 import { matterOfEnd, type Matter, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
@@ -188,9 +190,10 @@ export async function openMattersOf(id: string, namesOfApps: typeof shownAppName
   const chats = await openConversationIndex();
   const row = chats.get(id);
   const live = liveInputs(id);
-  if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
+  const waits = row?.waitingFor !== undefined && !isBeginningAgain(chatRunOf(id));
+  if (!waits && live.length === 0) return { matters: [], onlyHere: false };
   const [state, appNames] = await Promise.all([waitingChat(id, row), namesOfApps()]);
-  const saved = state && row?.waitingFor ? mattersOf(id, state, row, appNames) : [];
+  const saved = state && waits ? mattersOf(id, state, row, appNames) : [];
   const unsaved = live.map((input) => state?.pendingInputs?.find((known) => known.id === input.id) ?? input)
     .filter((input) => !input.helper && !saved.some((matter) => matter.id === matterId(id, input.id)));
   const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames))];

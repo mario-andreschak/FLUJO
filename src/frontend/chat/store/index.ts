@@ -311,6 +311,7 @@ export function createChatStore(
     markChats: actions.markChats,
     markSeen: actions.markSeen,
     changeSetup: actions.changeSetup,
+    saveAsAgent: actions.saveAsAgent,
     deleteChats: actions.deleteChats,
     restoreChats: actions.restoreChats,
     emptyTrash: actions.emptyTrash,

@@ -311,6 +311,8 @@ export interface AnsweredBy {
   name: string;
   /** Which version of the agent it was. Two answers of the same version came from the same steps. */
   version?: string;
+  /** Of an agent in which several steps speak: their names as they were then, by the `processNodeId` of a message. */
+  steps?: Record<string, string>;
   /** Every AI that could work on it, and who is paid for it. What it did cost stands with the use of each message. */
   ais: Array<{ id: string; name: string; billing: 'subscription' | 'api' | 'local' }>;
   /** Two answers with the same mark had the same instructions. */
@@ -336,14 +338,16 @@ export interface StepLine {
 }
 
 export interface ChatRun {
-  /** `run-` and the number of its `run:start`. */
+  /** `run-` and the number of its `run:start`. Before that, `begins-` or `held-`. */
   id: string;
+  /** Who writes the next message. */
+  answeredBy?: AnsweredBy;
   startedAt: number;
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'automation' | 'test';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'automation' | 'test';
   /** The app that is updated before the work can go on. */
   app?: string;
 }
@@ -422,7 +426,12 @@ export interface Matter {
 }
 
 /** The matter of a chat that ended before its work was done. It may be answered also when nobody is asked: after Stop. */
-export const matterOfEnd = (chat: string): string => `${chat}~ended`;
+const END = '~ended';
+export const matterOfEnd = (chat: string): string => `${chat}${END}`;
+
+/** The chat whose end a matter is about. */
+export const chatOfEnd = (matterId: string): string | undefined =>
+  matterId.endsWith(END) ? matterId.slice(0, -END.length) : undefined;
 
 export const chatNameOf = ({ chatTitle, title }: Matter): string => chatTitle ?? title;
 
@@ -462,6 +471,8 @@ export interface MatterOptions {
 
 export interface MatterAnswer {
   action: string;
+  /** Of the end of a chat, made by the page: the same answer sent again changes nothing. */
+  id?: string;
   answers?: string[][];
   content?: Record<string, unknown>;
   /** Of a task: what the person typed or changed, and the digest of what they saw. */

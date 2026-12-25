@@ -7,6 +7,7 @@ import { visuallyHidden } from '@mui/utils';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
@@ -21,7 +22,7 @@ import { SendButton, WhenChoice } from './SendButton';
 import { SkillChips } from './SkillChips';
 import { Suggestions } from './Suggestions';
 import { useAddedFiles } from './useAddedFiles';
-import { isTouchDevice, useBoxText } from './useBoxText';
+import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
 import { useOptionKeys } from './useOptionKeys';
 import { usePicks } from './usePicks';
@@ -159,7 +160,7 @@ export function MessageBox({
   const { index, mark, onKey } = useOptionKeys(suggestions.options, suggestions.typed);
 
   const press = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isPartOfWord(event)) return;
     if (suggestions.isOpen) {
       const isEnter = event.key === 'Enter' && !event.shiftKey;
       if (event.key === 'Escape' || (isEnter && !suggestions.options.length)) {
@@ -170,8 +171,7 @@ export function MessageBox({
       }
       if (onKey(event)) return;
     }
-    if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
-    if (isTouchDevice() && !event.ctrlKey && !event.metaKey) return;
+    if (!isSendKey(event)) return;
     event.preventDefault();
     if (!event.repeat) send();
   };

@@ -16,6 +16,7 @@ import type {
   ChatPageWord,
   ChatSearchAnswer,
   ChatSetup,
+  SavedAgentAnswer,
   ChatSnapshot,
   DeleteAnswer,
   FileReference,
@@ -80,6 +81,8 @@ export interface ChatPageApi extends TalkApi {
   uploadFile(file: FileToUpload, bytes: Blob, handlers: UploadHandlers): Promise<FileReference>;
   stopChat(chatId: string, work: StopChat): Promise<ChangeAnswer>;
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
+  /** Makes an agent of who answers next in this chat. The same `creationId` makes no second one. */
+  saveAsAgent(chatId: string, creationId: string, name: string): Promise<SavedAgentAnswer['agent']>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
@@ -204,6 +207,8 @@ export function createChatPageApi(): ChatPageApi {
     uploadFile,
     stopChat: (chatId, work) => ask(`${chat(chatId)}/stop`, 'POST', work),
     changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
+    saveAsAgent: async (chatId, creationId, name) =>
+      (await ask<SavedAgentAnswer>(`${chat(chatId)}/save-as-agent`, 'POST', { creationId, name })).agent,
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),

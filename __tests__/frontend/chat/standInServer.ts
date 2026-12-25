@@ -8,6 +8,7 @@ import type {
   SecondOpinion,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
@@ -15,7 +16,9 @@ import {
   chatGroupOf,
   compareChats,
   isInChatList,
+  chatOfEnd,
   isUnread,
+  matterOfEnd,
   type ChatFilterChoices,
   type ChatHelper,
   type ChatListQuery,
@@ -128,6 +131,9 @@ export class StandInServer {
   /** What the server says about an answer. Like the real one it does not repeat what the person typed into a form. */
   private answers = new Map<string, MatterAnswer>();
   private answeredOn = new Map<string, string>();
+  private answersToEnd = new Set<string | undefined>();
+  /** Agents that were made of a chat, by the id the page gave them. */
+  readonly savedAgents = new Map<string, { chat: string; name: string; setup: ChatSetup }>();
   /** The answers that count, as they came. */
   readonly given = new Map<string, MatterAnswer>();
   private files = new Map<string, FileReference>();
@@ -337,7 +343,7 @@ export class StandInServer {
 
   startRun(chatId: string): void {
     const chat = this.chat(chatId);
-    if (chat.run) return;
+    if (chat.run && !isBeginningAgain(chat.run)) return;
     chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [] };
     this.event(chatId, { type: 'run:start', flowId: 'flow-1' });
     this.changeRow(chatId, { status: 'running', run: chat.run.id });
@@ -355,6 +361,15 @@ export class StandInServer {
     if (!step) return;
     Object.assign(step, { state: 'done', endedAt: this.clock + 1 });
     this.event(chatId, { type: 'tool:result', toolCallId: id, name: step.toolName, result: 'ok', isError: false });
+  }
+
+  /** The work ends early, and the chat asks how it goes on. */
+  failRun(chatId: string, lastError: NonNullable<ConversationListItem['lastError']>): void {
+    if (!this.endRun(chatId)) return;
+    this.changeRow(chatId, { status: 'error', lastError });
+    this.ask(chatId, matterOfEnd(chatId), {
+      kind: 'decision', text: lastError.message, actions: ['retry', 'put-away'], options: { error: lastError },
+    });
   }
 
   /** The agent is finished: the next message that waits is its next work. */
@@ -378,7 +393,8 @@ export class StandInServer {
     };
     this.matters.set(id, matter);
     this.sayMatters([matter], []);
-    this.changeRow(chatId, { waitingFor: 'question', waitingSince: matter.askedAt, waitingText: matter.text });
+    const waitingFor = matter.kind === 'decision' ? 'decision' : 'question';
+    this.changeRow(chatId, { waitingFor, waitingSince: matter.askedAt, waitingText: matter.text });
   }
 
   /** Something waits on a linked machine. The list of chats has none of its chats. */
@@ -601,6 +617,12 @@ export class StandInServer {
     return { at: this.at(chatId) };
   }
 
+  saveAsAgent(chatId: string, id: string, name: string) {
+    const { setup } = this.living(chatId);
+    if (!this.savedAgents.has(id)) this.savedAgents.set(id, { chat: chatId, name, setup: copy(setup) });
+    return { id, name: this.savedAgents.get(id)!.name };
+  }
+
   changeRows(ids: readonly string[], change: (row: ConversationListItem) => ConversationListItem) {
     const rows = ids.flatMap(id => {
       const row = this.rows.get(id);
@@ -680,8 +702,30 @@ export class StandInServer {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
 
+  /** A chat that ended early goes on, or stays as it is. The same answer sent again changes nothing. */
+  private answerToEnd(chatId: string, { action, id }: MatterAnswer): void {
+    if (this.answersToEnd.has(id)) return;
+    this.answersToEnd.add(id);
+    const asksNothing = { waitingFor: undefined, waitingSince: undefined, waitingText: undefined, lastError: undefined };
+    if (action !== 'retry') {
+      this.changeRow(chatId, { ...asksNothing, status: 'completed', recovery: { classification: 'cancelled' } as ConversationListItem['recovery'] });
+      return;
+    }
+    const chat = this.chat(chatId);
+    const place = this.isFull ? { waitsFor: 'place' as const } : {};
+    chat.run = { ...beginningAgain(id!, this.now()), ...place };
+    this.event(chatId, { type: 'run:begins', id, ...place });
+    this.changeRow(chatId, { ...asksNothing, status: 'running', run: chat.run.id, recovery: undefined });
+    if (!this.isFull) this.startRun(chatId);
+  }
+
   /** `on`: the linked machine on which the person answers, when it is not this one. */
   answer(matterId: string, given: MatterAnswer, on?: string) {
+    const ended = chatOfEnd(matterId);
+    if (ended !== undefined && this.chats.has(ended)) {
+      this.answerToEnd(ended, given);
+      this.answers.set(matterId, copy(given));
+    }
     const matter = this.matters.get(matterId);
     const by = this.answeredOn.get(matterId);
     if (matter) {
@@ -968,6 +1012,7 @@ export class StandInNetwork {
       },
       stopChat: (id, work) => ask('stopChat', () => server.stop(id, work)),
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
+      saveAsAgent: (id, creationId, name) => ask('saveAsAgent', () => server.saveAsAgent(id, creationId, name)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
       markChats: (ids, marks) => ask('markChats', () => {
         const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));

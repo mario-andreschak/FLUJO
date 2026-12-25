@@ -1,6 +1,6 @@
 import { isInChatList, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
 import type { ChatPageApi } from '@/frontend/chat/api';
-import { isRefusal, type Asking } from './asking';
+import type { Asking } from './asking';
 import type { Core } from './core';
 import type { ChatPageState, SaidInChats, SaidPlace } from './state';
 
@@ -56,9 +56,9 @@ export function createSaid({ api, asking, core, onRow }: Options) {
     const { q, ...filter } = query;
     if (!q) return Promise.resolve();
     const limit = from === undefined ? Math.max(PAGE_SIZE, said?.places.size ?? 0) : PAGE_SIZE;
-    const done = asking.until(() => api.searchChats({ ...filter, q, limit, cursor: from }), { signal, isFinal: isRefusal })
-      .catch(() => ({ hits: [], nextCursor: undefined, indexed: 1 }))
-      .then(({ hits, nextCursor, indexed = 1 }) => {
+    const done = asking.ask(() => api.searchChats({ ...filter, q, limit, cursor: from }), { signal })
+      .then(answer => ({ ...answer, isRefused: false }), () => ({ hits: [], nextCursor: undefined, indexed: 1, isRefused: true }))
+      .then(({ hits, nextCursor, indexed = 1, isRefused }) => {
         if (signal.aborted) return;
         reading = undefined;
         for (const { chat } of hits) onRow(chat);
@@ -70,6 +70,7 @@ export function createSaid({ api, asking, core, onRow }: Options) {
           places: new Map([...(from === undefined ? [] : said?.places ?? []), ...found]),
           more: nextCursor !== undefined,
           isReading: indexed < 1,
+          isRefused,
         });
         if (indexed < 1) later = setTimeout(() => void read(), LOOK_AGAIN_MS);
       });

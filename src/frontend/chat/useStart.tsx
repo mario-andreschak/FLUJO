@@ -4,26 +4,21 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { Typography } from '@mui/material';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
-import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
-import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { isSomebody, type Answerer } from './setup/answerers';
 import type { Connection } from './setup/ConnectPages';
 import { ConnectSheet } from './setup/ConnectSheet';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
-import { Notices } from './setup/Notices';
 import { useSetupServices } from './setup/services';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
 import { useLoaded } from './setup/useLoaded';
 import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
-import { WhatGoesOn } from './setup/WhatGoesOn';
 import { WhoShouldAnswer } from './setup/WhoShouldAnswer';
+import { StartNews } from './StartNews';
 import { NEW_CHAT } from './store';
 import { useChatActions, useChatStore } from './store/react';
-import { MatterCard } from './talk/cards/MatterCard';
 import styles from './Start.module.css';
 
 interface BoxHandle {
@@ -61,7 +56,6 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   onOpenChat: (chatId: string) => void;
 }): Start {
   const { t } = useI18n();
-  const { landscapeMode } = useOptionalTheme();
   const isInside = useBrowserValue(isInsideOtherPage, false);
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
@@ -167,16 +161,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
-        {!isInside && (
-          <>
-            <WhatGoesOn renderMatter={matter => <MatterCard matter={matter} />} onOpenChat={onOpenChat} />
-            <div className={styles.notices}>
-              <Notices />
-              <TicketsSection onAsk={writeAbout} />
-            </div>
-            {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
-          </>
-        )}
+        {!isInside && <StartNews onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet inHand={inHand} at={setupAt} onClose={() => setSetupAt(undefined)} />
         <ConnectSheet at={connectAt} onClose={() => setConnectAt(undefined)} onConnected={who => use(who, 'focus')} />
       </div>

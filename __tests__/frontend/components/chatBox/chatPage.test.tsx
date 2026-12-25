@@ -110,9 +110,27 @@ it('"Try again" at a refused message brings the cursor back into the text', asyn
   await waitFor(() => expect(messageField()).toHaveFocus());
 });
 
-it('says that a chat is not there any more', async () => {
-  await openPage('gone');
-  expect(await screen.findByText(/^This chat was deleted/)).toBeInTheDocument();
+describe('a chat that is not there', () => {
+  it('that nobody knows leads to a new one, and nothing offers to restore it', async () => {
+    await openPage('gone');
+    expect(await screen.findByText(/^This chat is not here/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(await newChat()).toBeInTheDocument();
+    expect(openedChat()).toBeNull();
+  });
+
+  it('that was deleted can be restored, also when that happens in another window while it is open', async () => {
+    const { server } = await openPage('garden', stand => stand.addChat({
+      id: 'garden', title: 'Garden', messages: [{ id: 'g1', role: 'user', content: 'Plan the garden', timestamp: 10 }],
+    }));
+    expect(await screen.findByText('Plan the garden')).toBeInTheDocument();
+    act(() => { server.delete(['garden']); });
+    expect(await screen.findByText(/^This chat was deleted/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(screen.queryByText(/^This chat was deleted/)).not.toBeInTheDocument());
+    expect(server.row('garden').deletedAt).toBeUndefined();
+  });
 });
 
 describe('a chat that is opened by its link', () => {

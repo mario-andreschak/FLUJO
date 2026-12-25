@@ -74,7 +74,7 @@ export default function MakeAgentDialog({ model, onClose }: { model: NamedModel;
             />
             <section aria-label={t('chat.setup.apps')} className={styles.part}>
               <Typography component="h3" className={styles.label}>{t('chat.setup.apps')}</Typography>
-              <AppsChooser apps={apps} help={t('models.agent.appsHelp')} onChange={setApps} onTools={pages.open} />
+              <AppsChooser apps={apps} help={t('chat.setup.appsHelp')} onChange={setApps} onTools={pages.open} />
             </section>
             <Failed reason={saving.failed}>{t('chat.setup.agentNotSaved')}</Failed>
             <div className={styles.actions}>

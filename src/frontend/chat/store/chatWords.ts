@@ -1,6 +1,6 @@
 import { applyModelDeltaBatch } from '@/frontend/components/Chat/modelDeltaBatch';
 import { chatRunAfter } from '@/shared/chatRun';
-import type { ChatPageWord, ChatSnapshot } from '@/shared/types/chatPage';
+import type { AnsweredBy, ChatPageWord, ChatSetup, ChatSnapshot } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { keepKnownMessages, leaveEndOpen, placeMessage } from './messagePages';
 import type { ChatContent, ChatTopic } from './state';
@@ -102,11 +102,20 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
   }
 }
 
+/** The live words leave out the name of an agent with memory. The setup has it. */
+function withNameOfMemory(event: ExecutionEvent, answerer: ChatSetup['answerer'] | undefined): ExecutionEvent {
+  if (answerer?.kind !== 'memory') return event;
+  const named = (by: AnsweredBy) => by.kind === 'memory' ? { ...by, name: answerer.name } : by;
+  if (event.type === 'run:start' && event.answeredBy) return { ...event, answeredBy: named(event.answeredBy) };
+  if (event.type !== 'message' || !event.message.answeredBy) return event;
+  return { ...event, message: { ...event.message, answeredBy: named(event.message.answeredBy) } };
+}
+
 export function withWord(chat: ChatContent, word: ChatWord): ChatContent {
   if (word.type === 'outbox') return { ...chat, outbox: word.data.entries };
   if (word.type === 'setup') return { ...chat, setup: word.data.setup };
   if (word.type === 'chat-reset') return chat;
-  const { event } = word.data;
+  const event = withNameOfMemory(word.data.event, chat.setup?.answerer);
   const run = chatRunAfter(chat.run, event);
   return withChanges(withEvent(run === chat.run ? chat : { ...chat, run }, event), topicsOf(event));
 }
