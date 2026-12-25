@@ -48,7 +48,7 @@ function MainWays({ onConnect }: { onConnect: (at: ConnectPlace) => void }) {
           </li>
         );
       })}
-      <li><QuietButton onClick={() => onConnect('menu')}>{t('chat.connect.allWays')}</QuietButton></li>
+      <li><QuietButton className={styles.flush} onClick={() => onConnect('menu')}>{t('chat.connect.allWays')}</QuietButton></li>
     </>
   );
 }

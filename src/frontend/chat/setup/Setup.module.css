@@ -21,7 +21,7 @@
   top: 0;
   margin-bottom: 12px;
   border-radius: 10px;
-  background: var(--page);
+  background: var(--raised);
 }
 
 .reason {
@@ -329,12 +329,18 @@ div.select [role='combobox'] {
 
 .ways li > span:first-child {
   min-width: 0;
-  flex: 1 1 240px;
+  flex: 1 1 160px;
 }
 
 .ways strong {
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* The words of a button without a frame stand where the other words begin. */
+.flush:global(.MuiButton-text) {
+  margin-left: -12px;
+  text-align: left;
 }
 
 .wayButton:global(.MuiButton-text) {

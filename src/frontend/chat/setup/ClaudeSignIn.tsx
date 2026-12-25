@@ -143,7 +143,7 @@ export function ClaudeSignIn({ isAgain, onConnected }: SignInProps) {
               <WithToken isMain={false} onConnected={onConnected} />
             </Fold>
           ) : <WithToken isMain onConnected={onConnected} />}
-          {!isAgain && <div><QuietButton onClick={() => setUsesKey(true)}>{t('chat.connect.claudeWithKey')}</QuietButton></div>}
+          {!isAgain && <div><QuietButton className={styles.flush} onClick={() => setUsesKey(true)}>{t('chat.connect.claudeWithKey')}</QuietButton></div>}
         </div>
       )}
     </Loaded>

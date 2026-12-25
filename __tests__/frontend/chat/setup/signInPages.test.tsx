@@ -8,6 +8,10 @@ import type { Model } from '@/shared/types/model';
 import { showPart } from './setupPage';
 import { thisComputer as here, waitingFor } from './standInServices';
 
+let mockIsOpenedHere = true;
+jest.mock('@/shared/utils/elicitationUrl', () => ({ ...jest.requireActual<object>('@/shared/utils/elicitationUrl'), isLocalHost: () => mockIsOpenedHere }));
+beforeEach(() => { mockIsOpenedHere = true; });
+
 const chatgpt: Model = { id: 'gpt', name: 'gpt', displayName: 'GPT', ApiKey: '' };
 const claude: Model = { id: 'claude', name: 'sonnet', displayName: 'Claude Sonnet', ApiKey: '' };
 
@@ -135,6 +139,18 @@ describe('ChatGPT', () => {
     expect(attempts.map(({ way, isLeft }) => [way, isLeft()])).toEqual([['browser', true], ['code', false]]);
     fireEvent.click(await button('Sign in without a code'));
     await link('Sign in with ChatGPT');
+  });
+
+  test('somebody who opened FLUJO from a phone or another computer gets a code at once', async () => {
+    mockIsOpenedHere = false;
+    const { attempts, services } = codex();
+    const { onConnected } = await open(services);
+    expect(await screen.findByRole('status', { name: 'Code for the sign-in' })).toHaveTextContent('ABCD-12345');
+    fireEvent.click(await button('Another way'));
+    expect(await button('I am signed in')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in without a code' })).not.toBeInTheDocument();
+    attempts[0].say({ state: 'signedIn' });
+    await waitFor(() => expect(onConnected).toHaveBeenCalled());
   });
 
   test('the terminal is another way, with the command of this computer', async () => {

@@ -42,7 +42,7 @@ function Ways({ at, isSending, onConnected }: { at: ConnectPlace; isSending: boo
     >
       {page => {
         if (page === 'menu') return <ConnectMenu onOpen={pages.open} />;
-        if (page === 'keys') return <KeysMenu onOpen={pages.open} />;
+        if (page === 'keys') return <KeysMenu isTitleShown={false} onOpen={pages.open} />;
         return <ConnectPage connection={page} onConnected={onConnected} />;
       }}
     </SheetPages>

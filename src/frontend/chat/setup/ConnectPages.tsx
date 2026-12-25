@@ -18,7 +18,7 @@ import { useDoing } from './useDoing';
 import { Loaded, useLoaded } from './useLoaded';
 import styles from './Setup.module.css';
 
-const signIns = { claude: 'Claude', chatgpt: 'ChatGPT', antigravity: 'Google Antigravity' } as const;
+const signIns = { chatgpt: 'ChatGPT', claude: 'Claude', antigravity: 'Google Antigravity' } as const;
 
 type SignIn = keyof typeof signIns;
 export type Connection = SignIn | KeyServiceName | 'local' | 'machine';
@@ -41,8 +41,8 @@ const keysAbout: Record<KeyServiceName, TranslationKey> = {
 };
 
 const signInAbout: Record<SignIn, TranslationKey> = {
-  claude: 'chat.connect.claudeAbout',
   chatgpt: 'chat.connect.chatgptAbout',
+  claude: 'chat.connect.claudeAbout',
   antigravity: 'chat.connect.antigravityAbout',
 };
 
@@ -54,8 +54,9 @@ export function useSignIns(): readonly SignIn[] {
   return all.filter(signIn => signIn === 'claude' && computer.mayUsePrograms);
 }
 
-function Group({ title, connections, onOpen }: {
+function Group({ title, isTitleShown = true, connections, onOpen }: {
   title: string;
+  isTitleShown?: boolean;
   connections: ReadonlyArray<readonly [Connection, TranslationKey]>;
   onOpen: (connection: Connection) => void;
 }) {
@@ -64,7 +65,7 @@ function Group({ title, connections, onOpen }: {
   if (!connections.length) return null;
   return (
     <section aria-label={title} className={styles.group}>
-      <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
+      {isTitleShown && <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>}
       {connections.map(([connection, about]) => (
         <ItemRow
           key={connection}
@@ -79,11 +80,12 @@ function Group({ title, connections, onOpen }: {
 }
 
 /** The services one gets a key from. */
-export function KeysMenu({ onOpen }: { onOpen: (connection: Connection) => void }) {
+export function KeysMenu({ isTitleShown, onOpen }: { isTitleShown?: boolean; onOpen: (connection: Connection) => void }) {
   const { t } = useI18n();
   return (
     <Group
       title={t('chat.connect.withKey')}
+      isTitleShown={isTitleShown}
       connections={keysOf(services).map(service => [service, keysAbout[service]] as const)}
       onOpen={onOpen}
     />
