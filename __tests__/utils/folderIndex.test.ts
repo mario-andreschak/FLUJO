@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { FolderIndex, markOf } from '@/utils/storage/folderIndex';
+import { waitUntil } from '../helpers/waitFor';
 
 const root = path.join(os.tmpdir(), `flujo-folder-index-${process.pid}`);
 const folder = path.join(root, 'things');
@@ -134,6 +135,34 @@ it('tries again after the storage refused it', async () => {
   rename.mockRestore();
   await index.save();
   expect(await open().load()).toBe(true);
+});
+
+it('is written less often the longer it is', () => {
+  const index = open();
+  for (let at = 0; at < 10_000; at += 1) index.put(`item-${at}`, 'word', { mtimeMs: at, size: at });
+  const timers = jest.spyOn(globalThis, 'setTimeout').mockReturnValue({} as NodeJS.Timeout);
+  index.saveSoon();
+  expect(timers.mock.calls.map(([, pause]) => pause)).toEqual([10_000]);
+});
+
+it('waits longer each time the storage refuses it', async () => {
+  await write('one', 'one');
+  const index = open();
+  const rename = jest.spyOn(fs, 'rename').mockRejectedValue(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+  const pauses: number[] = [];
+  const start = setTimeout;
+  jest.spyOn(globalThis, 'setTimeout').mockImplementation(((task: () => void, ms = 0) => {
+    if (ms < 2_000) return start(task, ms);
+    pauses.push(ms);
+    if (pauses.length === 6) rename.mockRestore();
+    return start(task, 0);
+  }) as typeof setTimeout);
+  await index.compare();
+  await waitUntil(async () => await markOf(indexFile) !== undefined);
+  await index.save();
+  index.saveSoon();
+  await index.save();
+  expect(pauses).toEqual([2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 2_000]);
 });
 
 it('writes nothing for a folder that is gone', async () => {

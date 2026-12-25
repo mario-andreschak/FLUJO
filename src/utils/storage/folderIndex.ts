@@ -9,6 +9,7 @@ import type { FileMark } from './storedChanges';
 
 const log = createLogger('utils/storage/folderIndex');
 const WRITE_EVERY_MS = 2_000;
+const LONGEST_PAUSE_MS = 30_000;
 const FILES_AT_ONCE = 8;
 export const FILES_AT_ONCE_WHEN_SOMEBODY_WAITS = 64;
 
@@ -77,7 +78,9 @@ export class FolderIndex<Entry> {
   private saving?: Promise<void>;
   private saveTimer?: ReturnType<typeof setTimeout>;
   private isChanged = false;
-  private readonly write: () => Promise<void>;
+  private refusals = 0;
+  /** Writes it now. What the storage refuses is thrown and not tried again. */
+  readonly write: () => Promise<void>;
 
   constructor(private readonly options: FolderIndexOptions<Entry>) {
     this.write = bindToCurrentWorkspace(() => this.writeIndex());
@@ -107,14 +110,16 @@ export class FolderIndex<Entry> {
     return this.comparing ??= this.compareAll(atOnce).finally(() => { this.comparing = undefined; });
   }
 
+  /** The whole file is written each time, so a long list waits longer. After a crash the files of that time are read again. */
   saveSoon(): void {
     this.isChanged = true;
     unsaved.add(this);
     if (this.saveTimer || this.saving) return;
+    const pause = Math.min(LONGEST_PAUSE_MS, WRITE_EVERY_MS * 2 ** this.refusals);
     this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined;
       void this.save();
-    }, WRITE_EVERY_MS);
+    }, Math.max(pause, this.files.size));
     this.saveTimer.unref?.();
   }
 
@@ -124,10 +129,12 @@ export class FolderIndex<Entry> {
     if (!this.isChanged) return;
     this.isChanged = false;
     this.saving = this.write().then(() => {
+      this.refusals = 0;
       if (!this.isChanged) unsaved.delete(this);
     }, (error) => {
       this.isChanged = true;
-      log.warn('Could not save an index; it is tried again.', { file: this.options.indexFile, error });
+      this.refusals += 1;
+      if (this.refusals === 1) log.warn('Could not save an index; it is tried again until it is saved.', { file: this.options.indexFile, error });
     });
     await this.saving;
     this.saving = undefined;

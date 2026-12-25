@@ -10,7 +10,7 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 
 - At the start the copy is read and used at once. Then the chat files are compared with it in the background: only file times are looked at, and only chats that changed are read, the newest first. When the copy is missing, damaged or of an older release, the summaries in `db/conversation-summaries` answer first.
 - A save puts its chat into the list itself. It never waits for the list to be loaded or compared. When a slower reading of the same chat ends later, the newer one stays.
-- The copy is written every two seconds when something changed, and when the server stops. A crash loses nothing: the comparison finds what is newer.
+- The copy is written two seconds after a change (with more than 2,000 chats a little later, because it is written whole each time), and when the server stops. A crash loses nothing: the comparison finds what is newer.
 - Files can also change without FLUJO. When the folder of the chats changed, opening the list starts another comparison.
 - What a chat does right now is only in memory. What it waits for is asked from the places that hold the open questions, forms and approvals, so an answered one cannot stay behind.
 

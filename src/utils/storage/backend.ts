@@ -834,19 +834,16 @@ async function entriesOfShardedCollection(collection: PersonaShardedCollection):
   }
   const entries = (await fs.readdir(collectionDir, { withFileTypes: true }))
     .sort((left, right) => left.name.localeCompare(right.name));
-  const link = entries.find(entry => entry.isSymbolicLink());
-  if (link) throw new Error(`Persona collection contains a symbolic link: ${link.name}`);
-  const personaIds = entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
-  const flatIds = recordIdsAmong(entries.filter(entry => entry.isFile()).map(entry => entry.name));
-  personaIds.forEach(assertSafeCollectionId);
-  return { personaIds, flatIds };
+  return {
+    personaIds: entries.filter(entry => entry.isDirectory() && SAFE_COLLECTION_ID.test(entry.name)).map(entry => entry.name),
+    flatIds: recordIdsAmong(entries.filter(entry => entry.isFile()).map(entry => entry.name)),
+  };
 }
 
+/** FLUJO gives no other names, so a file with another one belongs to somebody else. */
 function recordIdsAmong(names: string[]): string[] {
-  const recordIds = names.flatMap(name => name.endsWith('.json') && !name.includes('.tmp.') && !name.includes('.corrupted.')
+  return names.flatMap(name => name.endsWith('.json') && SAFE_COLLECTION_ID.test(name.slice(0, -'.json'.length))
     ? [name.slice(0, -'.json'.length)] : []).sort();
-  recordIds.forEach(assertSafeCollectionId);
-  return recordIds;
 }
 
 /** Reads records of one Persona by their ids. Nothing that was read counts before `verify` has settled. */

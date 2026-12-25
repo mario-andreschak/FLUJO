@@ -29,7 +29,7 @@ A page may still ask on a timer while something it shows is running and has no e
 or a deletion changes the entry with the thing itself. The chats keep more: [Conversation list](./conversation-list-index.md).
 Both are built from one block, `utils/storage/folderIndex.ts`:
 
-- The index of a folder is one file. It is written soon after a change, and when FLUJO ends.
+- The index of a folder is one file. It is written soon after a change, a long one a little later, and when FLUJO ends.
 - After a start it is read at once and a list answers from it (`known()`). Meanwhile the time and the size of every file
   are compared, and only the files that are different are opened. What was different is told like a save, so a page that
   is open reads its list again.

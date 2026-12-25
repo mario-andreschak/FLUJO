@@ -20,12 +20,14 @@ import {
   type MemoryItem,
   type PersonaLease,
 } from '@/shared/types/enduringAgent';
-import { saveCollectionItem } from '@/utils/storage/backend';
+import { deletePersonaCollectionShard, deleteShardedCollectionItem, saveCollectionItem, saveShardedCollectionItem } from '@/utils/storage/backend';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import {
   getCurrentWorkspace,
   getWorkspaceDataDir,
   runWithWorkspace,
 } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 import { waitUntil } from '../helpers/waitFor';
 
 let workspaceSequence = 0;
@@ -63,6 +65,15 @@ const leaseGenerationPath = () => inIndexes('persona-lease-history', 'persona_a.
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
 const untilExists = (file: string) => waitUntil(() => exists(file));
 
+/** A full disk, for all files or for those with this ending. */
+function refuseWrites(ending = '') {
+  const rename = fs.rename;
+  return jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (String(to).endsWith(ending)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+}
+
 function lease(id: string, personaId: string, renewedAt: number): PersonaLease {
   return PersonaLeaseSchema.parse({
     schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
@@ -80,6 +91,8 @@ function lease(id: string, personaId: string, renewedAt: number): PersonaLease {
 }
 
 describe('PersonaRecordIndex lifecycle', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it('answers for somebody without records and leaves nothing behind', async () => {
     await inFreshWorkspace(async () => {
       expect(await getMemoryIndex('persona_a')).toMatchObject({
@@ -290,27 +303,118 @@ describe('PersonaRecordIndex lifecycle', () => {
     });
   });
 
-  it('takes the index of all Personas from before apart without reading a record again', async () => {
+  it('answers when the index cannot be saved', async () => {
     await inFreshWorkspace(async () => {
-      for (const [id, personaId] of [['memory_a', 'persona_a'], ['memory_b', 'persona_b']]) {
-        await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory(id, personaId, 10));
-      }
-      const own = await Promise.all(['persona_a', 'persona_b'].map(getMemoryIndex));
-      const db = path.join(getWorkspaceDataDir(), 'db');
-      await fs.rm(inIndexes(), { recursive: true });
-      await fs.writeFile(path.join(db, 'persona-memories.index.json'),
-        JSON.stringify({ ...own[0], revision: 7, sourceRevision: 7, sourceCount: 2, entries: own.flatMap(({ entries }) => entries) }));
-      await fs.writeFile(path.join(db, 'persona-memories.generation.json'),
-        JSON.stringify({ schemaVersion: 1, collection: 'persona-memories', revision: 7, sourceCount: 2, dirty: false }));
+      await saveShardedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a', 'memory_a', memory('memory_a', 'persona_a', 10));
+      const isFull = refuseWrites();
+      expect((await getMemoryIndex('persona_a')).entries).toHaveLength(1);
+      isFull.mockRestore();
+      expect((await getMemoryIndex('persona_a')).entries).toHaveLength(1);
+      expect(await exists(memoryIndexPath())).toBe(true);
+    });
+  });
 
-      const opened = jest.spyOn(fs, 'open');
+  it('passes by what somebody else put into the folders', async () => {
+    await inFreshWorkspace(async () => {
+      const folder = path.join(getWorkspaceDataDir(), 'db', 'persona-memories');
+      await fs.mkdir(path.join(folder, 'persona_a'), { recursive: true });
+      await fs.mkdir(path.join(folder, 'persona_a - Copy (1)'));
+      await fs.symlink(path.join(folder, 'persona_a'), path.join(folder, 'link'), 'junction');
+      await fs.writeFile(path.join(folder, 'persona_a', 'memory_a (1).json'), '{}');
+      await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory('memory_a', 'persona_a', 10));
+      await fs.rm(inIndexes(), { recursive: true });
+      expect((await getMemoryIndex('persona_a')).entries.map(({ id }) => id)).toEqual(['memory_a']);
+    });
+  });
+
+  describe('the index of all Personas that a version up to 3.51 leaves', () => {
+    const MEMORIES = ENDURING_AGENT_COLLECTIONS.memoryItems;
+    const sharedFile = (part: string) => path.join(getWorkspaceDataDir(), 'db', `persona-memories.${part}.json`);
+    const note = (id: string, personaId = 'persona_a') => memory(id, personaId, 10);
+    const notesOf = async (personaId: string) => (await getMemoryIndex(personaId)).entries.map(({ id }) => id);
+
+    /** That version saves the records and its own index, and knows nothing of the indexes of a newer one. */
+    async function olderVersionSaves(notes: MemoryItem[], { listed = notes, dirty = false } = {}): Promise<void> {
+      for (const item of notes) await saveShardedCollectionItem(MEMORIES, item.personaId, item.id, item);
+      const numbers = { schemaVersion: 1, collection: MEMORIES, revision: 7, sourceCount: listed.length };
+      const entries = listed.map(({ id, personaId, updatedAt, status }) => ({ id, personaId, updatedAt, status }));
+      await fs.writeFile(sharedFile('index'), JSON.stringify({ ...numbers, recordKind: 'PersonaRecordIndex', sourceRevision: 7, generatedAt: 10, entries }));
+      await fs.writeFile(sharedFile('generation'), JSON.stringify({ ...numbers, dirty }));
+    }
+
+    const start = async () => {
+      forgetCachedWorkspace(getCurrentWorkspace());
       await migrateEnduringAgentDirectoryShards();
-      expect(await getMemoryIndex('persona_a')).toMatchObject({ revision: 7, entries: own[0].entries });
-      expect(await getMemoryIndex('persona_b')).toMatchObject({ revision: 7, entries: own[1].entries });
-      expect(opened.mock.calls.map(([file]) => String(file)).filter(file => /memory_[ab]\.json$/.test(file))).toEqual([]);
-      opened.mockRestore();
-      expect(await exists(path.join(db, 'persona-memories.index.json'))).toBe(false);
-      expect(await exists(path.join(db, 'persona-memories.generation.json'))).toBe(false);
+    };
+
+    it('is taken apart without reading a record again', async () => {
+      await inFreshWorkspace(async () => {
+        await olderVersionSaves([note('memory_a'), note('memory_b', 'persona_b')]);
+        const opened = jest.spyOn(fs, 'open');
+        await start();
+        expect(await notesOf('persona_a')).toEqual(['memory_a']);
+        expect(await notesOf('persona_b')).toEqual(['memory_b']);
+        expect(opened.mock.calls.map(([file]) => String(file)).filter(file => /memory_[ab]\.json$/.test(file))).toEqual([]);
+        opened.mockRestore();
+        expect(await Promise.all(['index', 'generation'].map(part => exists(sharedFile(part))))).toEqual([false, false]);
+      });
+    });
+
+    it('does not hide what was saved before the start got to it', async () => {
+      await inFreshWorkspace(async () => {
+        await olderVersionSaves([note('memory_old')]);
+        await saveIndexedCollectionItem(MEMORIES, note('memory_new'));
+        await migrateEnduringAgentDirectoryShards();
+        expect(await notesOf('persona_a')).toEqual(['memory_new', 'memory_old']);
+      });
+    });
+
+    it('finds the note of a save that was cut off after somebody went back to that version', async () => {
+      await inFreshWorkspace(async () => {
+        await saveIndexedCollectionItem(MEMORIES, note('memory_one'));
+        await olderVersionSaves([note('memory_two')], { listed: [note('memory_one')], dirty: true });
+        await start();
+        expect(await notesOf('persona_a')).toEqual(['memory_one', 'memory_two']);
+      });
+    });
+
+    it('lists no notes that were removed there', async () => {
+      await inFreshWorkspace(async () => {
+        await saveIndexedCollectionItem(MEMORIES, note('memory_one'));
+        await deleteShardedCollectionItem(MEMORIES, 'persona_a', 'memory_one');
+        await olderVersionSaves([]);
+        await start();
+        expect(await notesOf('persona_a')).toEqual([]);
+      });
+    });
+
+    it('keeps no text of an agent that was deleted there', async () => {
+      await inFreshWorkspace(async () => {
+        await saveIndexedCollectionItem(MEMORIES, note('memory_one'));
+        await fs.writeFile(inIndexes('persona-memories', 'persona_a.records.json'), 'the text of all notes');
+        await deletePersonaCollectionShard(MEMORIES, 'persona_a');
+        await olderVersionSaves([]);
+        await start();
+        expect(await fs.readdir(inIndexes()).catch(() => [])).toEqual([]);
+      });
+    });
+
+    it('does not count again when it could not be removed the first time', async () => {
+      await inFreshWorkspace(async () => {
+        await olderVersionSaves([note('memory_old')]);
+        const remove = fs.rm;
+        const isLocked = jest.spyOn(fs, 'rm').mockImplementation(async (file, options) => {
+          if (path.dirname(String(file)) === path.dirname(sharedFile('index'))) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+          return remove(file, options);
+        });
+        await start();
+        await saveIndexedCollectionItem(MEMORIES, note('memory_new'));
+        isLocked.mockRestore();
+        expect(await exists(sharedFile('index'))).toBe(true);
+        await start();
+        expect(await notesOf('persona_a')).toEqual(['memory_new', 'memory_old']);
+        expect(await exists(sharedFile('index'))).toBe(false);
+      });
     });
   });
 
@@ -350,6 +454,19 @@ describe('PersonaRecordIndex lifecycle', () => {
         await untilExists(copies());
         await fs.writeFile(copies(), 'damaged');
         expect((await openedByTheNextLook()).length).toBe(40);
+      });
+    });
+
+    it('forgets the copies it cannot write, so none comes back later', async () => {
+      await inFreshWorkspace(async () => {
+        await saveAll();
+        const isFull = refuseWrites('.records.json');
+        await openedByTheNextLook();
+        await waitUntil(() => isFull.mock.calls.some(([, to]) => to === copies()));
+        await deleteIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a', 'memory_7');
+        isFull.mockRestore();
+        await saveIndexesNow();
+        expect(await exists(copies())).toBe(false);
       });
     });
 

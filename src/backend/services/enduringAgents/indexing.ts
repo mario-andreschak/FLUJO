@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import path from 'path';
+import groupBy from 'lodash/groupBy';
 
 import type {
   MemoryItem,
@@ -20,8 +21,11 @@ import {
   writeFileAtomic,
 } from '@/utils/storage/backend';
 import { shortTurn } from '@/utils/shortTurn';
+import { markOf } from '@/utils/storage/folderIndex';
 import { deletePersonaCopies } from '@/utils/storage/personaCopies';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
+import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { advancePersonaRecordCache, invalidatePersonaRecordCache } from './personaRecordCache';
@@ -103,7 +107,11 @@ interface CachedPersonaRecordIndex {
 
 declare global {
   var __flujo_persona_record_index_cache: Map<string, CachedPersonaRecordIndex> | undefined;
+  var __flujo_persona_index_splits: Map<string, Promise<void>> | undefined;
 }
+
+const splits = global.__flujo_persona_index_splits ??= new Map();
+registerWorkspaceCache(splits);
 
 function recordIndexCache(): Map<string, CachedPersonaRecordIndex> {
   global.__flujo_persona_record_index_cache ??= new Map();
@@ -207,13 +215,19 @@ const CONFIGS: Record<IndexedCollection, Config> = {
   },
 };
 
+function indexFolder(config: Config): string {
+  return path.join(getWorkspaceDbDir(), 'indexes', config.collection);
+}
 function indexPath(config: Config, personaId: string): string {
   assertSafeCollectionId(personaId);
-  return path.join(getWorkspaceDbDir(), 'indexes', config.collection, `${personaId}.json`);
+  return path.join(indexFolder(config), `${personaId}.json`);
 }
 function generationPath(config: Config, personaId: string): string {
   assertSafeCollectionId(personaId);
-  return path.join(getWorkspaceDbDir(), 'indexes', config.collection, `${personaId}.generation.json`);
+  return path.join(indexFolder(config), `${personaId}.generation.json`);
+}
+function removeFile(file: string): Promise<void> {
+  return retryTransientFileOperation(() => fs.rm(file, { recursive: true, force: true }), { label: 'persona-index-remove' });
 }
 function chainKey(config: Config, personaId: string): string {
   return `persona-index/${config.collection}/${personaId}`;
@@ -225,7 +239,9 @@ function sortedEntries<T extends IndexEntry>(entries: readonly T[]): T[] {
   return [...entries].sort((left, right) => left.id.localeCompare(right.id));
 }
 
+/** Every use of an index starts here, so none is used before `splitSharedIndex` is through. */
 async function loadGeneration(config: Config, personaId: string): Promise<CollectionGeneration | null> {
+  await sharedIndexSplit(config);
   try {
     const value = JSON.parse(await fs.readFile(generationPath(config, personaId), 'utf8')) as unknown;
     const data = objectEntry(value);
@@ -390,6 +406,49 @@ async function commitIndex<T extends IndexEntry>(
   });
   await rememberIndex(config, personaId, index);
 }
+async function takeSharedIndexApart(config: Config, files: readonly string[]): Promise<void> {
+  const [index, generation] = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(file, 'utf8')))) as
+    [PersonaRecordIndex, CollectionGeneration];
+  const entries = index.entries.map(config.buildEntry).filter(entry => entry !== null);
+  if (generation.dirty || index.revision !== generation.revision || entries.length !== generation.sourceCount) return;
+  for (const [personaId, own] of Object.entries(groupBy(entries, 'personaId'))) {
+    await commitIndex(config, personaId, indexOf(config, index.revision, own));
+  }
+}
+
+/**
+ * Up to 3.51 one index held the records of all Personas. The first start of a newer version takes it apart, so no record
+ * has to be read again. When there are indexes here as well, somebody went back to such a version in between. They do not
+ * know what it changed, so they go and are made again from the records.
+ */
+async function splitSharedIndex(config: Config): Promise<void> {
+  const files = ['index', 'generation'].map(part => path.join(getWorkspaceDbDir(), `${config.collection}.${part}.json`));
+  if ((await Promise.all(files.map(markOf))).every(file => !file)) return;
+  if (await markOf(indexFolder(config))) await removeFile(indexFolder(config));
+  else {
+    await takeSharedIndexApart(config, files)
+      .catch(error => log.warn(`The ${config.collection} indexes are made again from the records.`, error));
+  }
+  await Promise.all(files.map(removeFile))
+    .catch(error => log.warn(`The old ${config.collection} index could not be removed; the next start does it.`, error));
+}
+
+function sharedIndexSplit(config: Config): Promise<void> {
+  const key = workspaceCacheKey('persona-index-split', config.collection);
+  let split = splits.get(key);
+  if (!split) {
+    split = splitSharedIndex(config);
+    splits.set(key, split);
+    split.catch(() => splits.delete(key));
+  }
+  return split;
+}
+
+export async function splitSharedIndexes(): Promise<void> {
+  await Promise.all(Object.values(CONFIGS).map(config => sharedIndexSplit(config)
+    .catch(error => log.warn(`The old ${config.collection} index is not taken apart yet; its first user tries again.`, error))));
+}
+
 async function buildIndex<T extends IndexEntry>(
   config: Config<T>,
   personaId: string,
@@ -410,7 +469,8 @@ async function getIndex<T extends IndexEntry>(config: Config<T>, personaId: stri
     const rebuilt = await buildIndex(config, personaId, revision);
     // Asking about somebody who has nothing leaves nothing behind.
     if (!currentGeneration && rebuilt.sourceCount === 0) return rebuilt;
-    await commitIndex(config, personaId, rebuilt);
+    await commitIndex(config, personaId, rebuilt)
+      .catch(error => log.warn(`Could not save the ${config.collection} index; the next look makes it again.`, error));
     return rebuilt;
   });
 }
@@ -546,8 +606,8 @@ export async function deleteIndexedPersonaCollectionShard(
       });
       await deletePersonaCollectionShard(collection, personaId);
       await deletePersonaCopies(collection, personaId);
-      await fs.rm(indexPath(config, personaId), { force: true });
-      await fs.rm(generationPath(config, personaId), { force: true });
+      await removeFile(indexPath(config, personaId));
+      await removeFile(generationPath(config, personaId));
     } finally {
       recordIndexCache().delete(indexKey(config, personaId));
       invalidatePersonaRecordCache(collection, personaId);
@@ -571,29 +631,4 @@ export async function syncIndexEntry(
     entries => [...entries.filter(candidate => candidate.id !== entry.id), entry],
   );
   invalidatePersonaRecordCache(collection, record.personaId);
-}
-
-/**
- * Up to 3.51 one index held the records of all Personas. It is taken apart before anything is saved without it, so no
- * record has to be read again.
- */
-async function splitSharedIndex(config: Config): Promise<void> {
-  const files = ['index', 'generation'].map(part => path.join(getWorkspaceDbDir(), `${config.collection}.${part}.json`));
-  try {
-    const [index, generation] = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(file, 'utf8')))) as
-      [PersonaRecordIndex, CollectionGeneration];
-    const entries = index.entries.map(config.buildEntry).filter(entry => entry !== null);
-    if (!generation.dirty && index.revision === generation.revision && entries.length === generation.sourceCount) {
-      for (const personaId of new Set(entries.map(entry => entry.personaId))) {
-        await commitIndex(config, personaId, indexOf(config, index.revision, entries.filter(entry => entry.personaId === personaId)));
-      }
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn(`The old ${config.collection} index is made again.`, error);
-  }
-  await Promise.all(files.map(file => fs.rm(file, { force: true })));
-}
-
-export async function splitSharedIndexes(): Promise<void> {
-  await Promise.all(Object.values(CONFIGS).map(splitSharedIndex));
 }

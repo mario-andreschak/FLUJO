@@ -11,8 +11,11 @@ an index for each Persona. It is derived data; the records in
 
 A Persona that has nothing in a collection has none of these files. They go with
 the folder of its records when the Persona is deleted. Up to version 3.51 one
-index held all Personas (`db/<collection>.index.json`). The first start of a newer
-version takes it apart, without opening the records.
+index held all Personas (`db/<collection>.index.json`). The first use of an index in
+a newer version takes it apart, without opening the records, and everybody waits for
+that, so nothing is saved beside it. When that file is there again although there are
+indexes for each Persona, somebody went back to an older version in between. Then
+everything in `db/indexes/<collection>/` is removed and made again from the records.
 
 ## Ownership
 
@@ -65,7 +68,8 @@ them are needed than are read at once, `utils/storage/personaCopies.ts` answers
 from the one file with the copies. A copy counts only while its record has the
 same time and size, so a changed record is read itself, and nothing has to be done
 when a record is saved. The next such look brings the file up to date. Deleting a
-record removes the file.
+record removes the file. The copies are only a help: when they cannot be written, they
+are dropped, and the next look tries it again.
 
 ## Finished work
 
