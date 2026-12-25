@@ -69,11 +69,11 @@ import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToOriginChat } from './chatConsult';
-import { MeetingActionError, meetingWorkCaller } from './meetingAccess';
+import { MeetingActionError, MeetingInputError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { freeName } from '@/shared/utils/freeName';
 import { JoinedPersonas } from './joinedPersonas';
-import { bringOldRooms, bringToRoomSoon, showTurnInRoom, workInRoom } from './room/meetingRoom';
+import { bringToRoomSoon, lookAfterOldMeetings, showTurnInRoom, workInRoom } from './room/meetingRoom';
 import { chatAbove, resolveParticipantModel, type ParticipantModel } from './participantTargets';
 import {
   copiedChatIsUsed,
@@ -103,7 +103,8 @@ import {
   getPersonaDeletionTombstone,
   listBehaviorBindings,
 } from '@/backend/services/enduringAgents/store';
-import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
+import { BehaviorDependencyValidationError } from '@/backend/services/enduringAgents/behaviorRevisions';
+import { PersonaCoreResolutionError, resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
 import { finishPersonaProvisioning } from '@/backend/services/enduringAgents/domainMutation';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -217,30 +218,33 @@ async function resolvePersonaBehaviorRevisionPins(
   await Promise.all(participants.map(async (participant) => {
     if (!participant.personaId) return;
     if (participant.flowId) {
-      throw new Error(`Participant ${participant.name} must target one Flow or Persona, not both.`);
+      throw new MeetingInputError(`Participant ${participant.name} must target one Flow or Persona, not both.`);
     }
     if (await getPersonaDeletionTombstone(participant.personaId)) {
-      throw new Error(`Participant Persona ${participant.personaId} is pending deletion.`);
+      throw new MeetingInputError(`Participant Persona ${participant.personaId} is pending deletion.`);
     }
     if (!await readPersona(participant.personaId)) {
-      throw new Error(`Participant Persona ${participant.personaId} was not found.`);
+      throw new MeetingInputError(`Participant Persona ${participant.personaId} was not found.`);
     }
     const slotKey = participant.behaviorSlotKey ?? 'primary';
     // The visible Core Flow is authoritative for the primary slot. Resolve it
     // before freezing the meeting pin so mailbox admission cannot immediately
     // advance the binding to a different revision for the same Flow state.
     if (slotKey === 'primary') {
-      await resolvePersonaCoreRevision(participant.personaId);
+      await resolvePersonaCoreRevision(participant.personaId).catch((error) => {
+        const isUnusable = error instanceof PersonaCoreResolutionError || error instanceof BehaviorDependencyValidationError;
+        throw isUnusable ? new MeetingInputError(`${participant.name}: ${error.message}`) : error;
+      });
     }
     const matchingBindings = (await listBehaviorBindings(participant.personaId))
       .filter((candidate) => candidate.slotKey === slotKey);
     if (matchingBindings.length === 0) {
-      throw new Error(
+      throw new MeetingInputError(
         `Participant Persona ${participant.personaId} has no Behavior for slot ${slotKey}.`,
       );
     }
     if (matchingBindings.length > 1) {
-      throw new Error(
+      throw new MeetingInputError(
         `Participant Persona ${participant.personaId} has multiple Behaviors for slot ${slotKey}.`,
       );
     }
@@ -255,10 +259,10 @@ async function resolvePersonaBehaviorRevisionPins(
       || revision.behaviorId !== binding.id
       || revision.slotKey !== slotKey
     ) {
-      throw new Error(`Participant Persona ${participant.personaId} has an invalid Behavior binding.`);
+      throw new MeetingInputError(`Participant Persona ${participant.personaId} has an invalid Behavior binding.`);
     }
     if (!getStartNodeId(revision.flowSnapshot)) {
-      throw new Error(`Participant Behavior ${revision.id} has no Start node.`);
+      throw new MeetingInputError(`Participant Behavior ${revision.id} has no Start node.`);
     }
     pins.set(participant.personaId, revision.id);
   }));
@@ -1374,6 +1378,12 @@ function projectTerminalEvent(
   terminal: TerminalMeetingEvent,
   events: MeetingEvent[],
 ): void {
+  const status = terminal.type === 'meeting:completed'
+    ? 'completed'
+    : terminal.type === 'meeting:cancelled'
+      ? 'cancelled'
+      : 'error';
+  if (meeting.status === status && meeting.completedAt === terminal.timestamp) return;
   // A terminal batch can itself outrun the projection save of the round before
   // it. Rebuild that round first so motions, cursors, and activeRound agree with
   // the authoritative event order before terminal state is applied.
@@ -1388,11 +1398,7 @@ function projectTerminalEvent(
     }
   }
 
-  meeting.status = terminal.type === 'meeting:completed'
-    ? 'completed'
-    : terminal.type === 'meeting:cancelled'
-      ? 'cancelled'
-      : 'error';
+  meeting.status = status;
   meeting.phase = 'completed';
   meeting.completedAt = terminal.timestamp;
   meeting.lastEventSeq = Math.max(meeting.lastEventSeq, terminal.seq);
@@ -1400,17 +1406,28 @@ function projectTerminalEvent(
   meeting.errorCode = undefined;
   if (terminal.type === 'meeting:error') Object.assign(meeting, savedError(terminal.error));
   if (meeting.activeRound?.status === 'running') {
-    meeting.activeRound.status = terminal.type === 'meeting:completed'
-      ? 'completed'
-      : terminal.type === 'meeting:cancelled'
-        ? 'cancelled'
-        : 'error';
+    meeting.activeRound.status = status;
     meeting.activeRound.completedAt = terminal.timestamp;
     if (terminal.type === 'meeting:error') meeting.activeRound.error = terminal.error;
   }
   for (const participant of meeting.participants) {
     if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
   }
+}
+
+function saveWithEnd(meeting: MeetingRecord, terminal: TerminalMeetingEvent, events: MeetingEvent[]): Promise<MeetingRecord> {
+  projectTerminalEvent(meeting, terminal, events);
+  return saveMeeting(meeting);
+}
+
+/** Older versions gave a meeting that is over the time of whoever looked at it last. Its events know the right one. */
+function putDateRight(meetingId: string): Promise<void> {
+  return withControlLock(meetingId, async () => {
+    const meeting = await getMeeting(meetingId);
+    const events = await readMeetingEvents(meetingId);
+    const terminal = latestTerminalEvent(events);
+    if (meeting && terminal) await saveWithEnd(meeting, terminal, events);
+  });
 }
 
 async function isSwitchedOff(personaId: string): Promise<boolean> {
@@ -1503,7 +1520,7 @@ export class MeetingEngine {
     for (const participant of input.participants) {
       if (!participant.personaId) continue;
       if (seenPersonaIds.has(participant.personaId)) {
-        throw new Error(`Duplicate Persona participant: ${participant.personaId}`);
+        throw new MeetingInputError(`Duplicate Persona participant: ${participant.personaId}`);
       }
       seenPersonaIds.add(participant.personaId);
     }
@@ -1515,12 +1532,12 @@ export class MeetingEngine {
       if (participant.personaId) return;
       if (participant.modelId || participant.fleet || participant.a2a) return;
       if (!participant.flowId) {
-        throw new Error(`Participant ${participant.name} must target a Flow, Persona, Model, Fleet machine, or A2A agent.`);
+        throw new MeetingInputError(`Participant ${participant.name} must target a Flow, Persona, Model, Fleet machine, or A2A agent.`);
       }
       const flow = await flowService.getFlow(participant.flowId);
-      if (!flow) throw new Error(`Participant flow ${participant.flowId} was not found.`);
+      if (!flow) throw new MeetingInputError(`Participant flow ${participant.flowId} was not found.`);
       if (!getStartNodeId(flow)) {
-        throw new Error(`Participant flow ${participant.flowId} has no Start node.`);
+        throw new MeetingInputError(`Participant flow ${participant.flowId} has no Start node.`);
       }
     }));
     const participantModels: Array<ParticipantModel | undefined> = [];
@@ -1738,10 +1755,7 @@ export class MeetingEngine {
         }
         const persistedEvents = await readMeetingEvents(current.id);
         const terminal = latestTerminalEvent(persistedEvents);
-        if (terminal) {
-          projectTerminalEvent(current, terminal, persistedEvents);
-          current = await saveMeeting(current);
-        }
+        if (terminal) current = await saveWithEnd(current, terminal, persistedEvents);
         if (
           current.status === 'completed'
           || current.status === 'cancelled'
@@ -2222,9 +2236,9 @@ export class MeetingEngine {
         Object.assign(normalized, await runForLinkedMachine(workOfMachine, () => resolveParticipantModel(participantInput)));
       } else if (normalized.flowId) {
         const flow = await flowService.getFlow(normalized.flowId);
-        if (!flow) throw new Error(`Participant flow ${normalized.flowId} was not found.`);
+        if (!flow) throw new MeetingInputError(`Participant flow ${normalized.flowId} was not found.`);
         if (!getStartNodeId(flow)) {
-          throw new Error(`Participant flow ${normalized.flowId} has no Start node.`);
+          throw new MeetingInputError(`Participant flow ${normalized.flowId} has no Start node.`);
         }
       }
     }
@@ -2352,10 +2366,7 @@ export class MeetingEngine {
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
       const persistedEvents = await readMeetingEvents(meeting.id);
       const terminal = latestTerminalEvent(persistedEvents);
-      if (terminal) {
-        projectTerminalEvent(meeting, terminal, persistedEvents);
-        meeting = await saveMeeting(meeting);
-      }
+      if (terminal) meeting = await saveWithEnd(meeting, terminal, persistedEvents);
       if (
         meeting.status === 'cancelled'
         || meeting.status === 'completed'
@@ -2485,10 +2496,7 @@ export class MeetingEngine {
       }
       const events = await readMeetingEvents(meeting.id);
       const terminal = latestTerminalEvent(events);
-      if (terminal) {
-        projectTerminalEvent(meeting, terminal, events);
-        return saveMeeting(meeting);
-      }
+      if (terminal) return saveWithEnd(meeting, terminal, events);
       if (meeting.status !== 'running') {
         canGoOn = startsWaiting && (meeting.status === 'draft' || meeting.status === 'paused')
           && Boolean(intent || meeting.startsByItself);
@@ -2529,7 +2537,7 @@ export class MeetingEngine {
 
   /** Heals the meetings FLUJO was stopped in, and brings answers that are still due to their chats. */
   async healMeetings(): Promise<void> {
-    bringOldRooms();
+    lookAfterOldMeetings(putDateRight);
     const meetingIds = (await meetingsToHeal()).filter((id) => !this.isRunning(id));
     if (meetingIds.length === 0 || await isEncryptionLocked()) return;
     const deleted = await deletedConversations();
@@ -2548,7 +2556,7 @@ export class MeetingEngine {
 
   private async emit(meeting: MeetingRecord, event: RawMeetingEvent): Promise<MeetingEvent> {
     const committed = await meetingEventBus.emit(meeting.id, event);
-    meeting.lastEventSeq = Math.max(meeting.lastEventSeq, committed.seq);
+    this.noteEvent(meeting, committed);
     return committed;
   }
 
@@ -2558,10 +2566,13 @@ export class MeetingEngine {
     events: readonly RawMeetingEvent[],
   ): Promise<MeetingEvent[]> {
     const committed = await meetingEventBus.emitBatch(meeting.id, batchId, events);
-    for (const event of committed) {
-      meeting.lastEventSeq = Math.max(meeting.lastEventSeq, event.seq);
-    }
+    for (const event of committed) this.noteEvent(meeting, event);
     return committed;
+  }
+
+  private noteEvent(meeting: MeetingRecord, event: MeetingEvent): void {
+    meeting.lastEventSeq = Math.max(meeting.lastEventSeq, event.seq);
+    if (latestTerminalEvent([event])) meeting.completedAt = event.timestamp;
   }
 
   private async runLoop(meeting: MeetingRecord, handle: RuntimeHandle): Promise<MeetingRecord> {
@@ -3353,10 +3364,7 @@ export class MeetingEngine {
       if (!meeting) throw error;
       const persistedEvents = await readMeetingEvents(meeting.id);
       const terminal = latestTerminalEvent(persistedEvents);
-      if (terminal) {
-        projectTerminalEvent(meeting, terminal, persistedEvents);
-        return saveMeeting(meeting);
-      }
+      if (terminal) return saveWithEnd(meeting, terminal, persistedEvents);
       if (
         meeting.status === 'cancelled'
         || meeting.status === 'completed'

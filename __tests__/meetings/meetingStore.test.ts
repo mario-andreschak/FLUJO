@@ -11,6 +11,7 @@ import {
   sanitizeMeetingForApi,
   saveMeeting,
 } from '@/backend/services/meetings/store';
+import { MeetingInputError } from '@/backend/execution/meeting/meetingAccess';
 import { appendMeetingEvent, readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import {
   ARCHIVED_MEETING_PARTICIPANT_NAME,
@@ -94,6 +95,12 @@ describe('meeting snapshot store', () => {
     expect(() => createMeetingRecord(input({
       policy: { maxRounds: 0 },
     }))).toThrow(/maxRounds/i);
+  });
+
+  it('does not blame the caller for a damaged record', async () => {
+    const saving = saveMeeting({ ...createMeetingRecord(input()), title: '' });
+    await expect(saving).rejects.toThrow('The saved meeting is damaged: title is required');
+    await expect(saving).rejects.not.toBeInstanceOf(MeetingInputError);
   });
 
   it('takes as many participants, rounds and words as the person wants', () => {
@@ -358,9 +365,10 @@ describe('meeting snapshot store', () => {
     const created = await createMeeting(creation);
     expect(await getMeeting(created.id)).toEqual(created);
 
+    const { event } = await appendMeetingEvent(created.id, { type: 'meeting:started', audience: 'public', openingPrompt: created.openingPrompt });
     const saved = await saveMeeting({ ...created, title: 'Updated council', updatedAt: 1 });
     expect(saved.title).toBe('Updated council');
-    expect(saved.updatedAt).toBeGreaterThan(1);
+    expect(saved.updatedAt).toBe(event.timestamp);
     expect((await listMeetings()).some((meeting) => meeting.id === created.id)).toBe(true);
 
     const summary = (await listMeetingSummaries()).find((item) => item.id === created.id);
@@ -376,7 +384,7 @@ describe('meeting snapshot store', () => {
       audience: 'public',
       title: created.title,
     });
-    expect(await readMeetingEvents(created.id)).toHaveLength(1);
+    expect(await readMeetingEvents(created.id)).toHaveLength(2);
 
     await deleteMeeting(created.id);
     createdIds.splice(createdIds.indexOf(created.id), 1);
