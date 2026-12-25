@@ -246,6 +246,10 @@ function compare({ server, windows, device, sent, deleted }: Awaited<ReturnType<
       for (const message of shown?.outbox ?? []) expect(message.state).toBe('failed');
       continue;
     }
+    if (server.row(opened)!.deletedAt !== undefined) {
+      expect(state.rows.get(opened)?.deletedAt).toBeDefined();
+      continue;
+    }
     const real = server.talk(opened);
     expect(shown.setup).toEqual(real.setup);
     expect(shown.run).toEqual(real.run);

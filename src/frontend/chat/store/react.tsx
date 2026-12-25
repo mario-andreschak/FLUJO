@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
+import type { MeetingRecord } from '@/shared/types/meeting';
 import { createChatStore, type ChatStore } from '.';
 import { createAsking } from './asking';
 import { uploadedShare, type ChatPageState, type ChatWork, type OwnMessage } from './state';
@@ -36,10 +38,19 @@ export function useChatStore<Value>(select: (state: ChatPageState) => Value): Va
 }
 
 /** What works beside the talk of this chat. Several parts that show it cost one reading. */
-export function useChatWork<Topic extends keyof ChatWork>(chatId: string, topic: Topic): ChatWork[Topic] {
+export function useChatWork<Topic extends keyof ChatWork>(chatId: string | undefined, topic: Topic): ChatWork[Topic] {
   const { followWork } = useChatActions();
-  useEffect(() => followWork(chatId, topic), [followWork, chatId, topic]);
-  return useChatStore(state => state.work.get(chatId)?.[topic]);
+  useEffect(() => chatId === undefined ? undefined : followWork(chatId, topic), [followWork, chatId, topic]);
+  return useChatStore(state => chatId === undefined ? undefined : state.work.get(chatId)?.[topic]);
+}
+
+/** How the meeting stands that this chat is. Nothing for every other chat, and until the server says it. */
+export function useMeeting(chatId: string): MeetingRecord | undefined {
+  const hasBegun = useChatStore(({ chats }) => {
+    const chat = chats.get(chatId);
+    return chat?.setup?.answerer.kind === 'meeting' && chat.pages.some(({ messages }) => messages.length > 0);
+  });
+  return useChatWork(hasBegun ? chatId : undefined, 'meeting');
 }
 
 /** These messages, with how far their files are. */
@@ -49,4 +60,19 @@ export function useWithUploads(messages: readonly OwnMessage[]): readonly OwnMes
     () => messages.map((message, index) => shares[index] === undefined ? message : { ...message, uploaded: shares[index] }),
     [messages, shares],
   );
+}
+
+/** What the view of an app may do in its chat: write for the person, and tell the AI something with the next message. */
+export function useAppVoice(chatId: string): Pick<McpAppFrameProps, 'onAppMessage' | 'onUpdateModelContext'> {
+  const { sendBeside, setAppContext } = useChatActions();
+  return useMemo(() => ({
+    onAppMessage(text) {
+      sendBeside(chatId, { text, when: 'now' });
+      return true;
+    },
+    onUpdateModelContext(app, context) {
+      setAppContext(chatId, app, context);
+      return true;
+    },
+  }), [sendBeside, setAppContext, chatId]);
 }

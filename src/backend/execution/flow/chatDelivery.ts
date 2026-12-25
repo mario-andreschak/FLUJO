@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
@@ -31,6 +31,7 @@ import { isAnsweredByPersona } from './personaConversationOwnership';
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
+import { pausesNextWork } from './runDebugPause';
 import { isOwnerAlive } from './runOwner';
 import { savedWaitOf } from './summarizeConversation';
 import { approvalLevelOf } from './approvalSetting';
@@ -40,7 +41,8 @@ const log = createLogger('backend/execution/flow/chatDelivery');
 
 /** Work on a message, from the moment its turn has come until the work, or the inbox of an agent with memory, has ended with it. */
 interface Start {
-  message: string;
+  /** Missing when the work that ended begins again without a new one. */
+  message?: string;
   stop: AbortController;
   ended: Promise<void>;
 }
@@ -82,7 +84,7 @@ export function isStartingWith(chat: string, messageId: string): boolean {
 export async function stopStart(chat: string): Promise<void> {
   const start = starts.get(keyOf(chat));
   if (!start) return;
-  const isTaken = outboxOf(chat)?.given.has(start.message);
+  const isTaken = start.message === undefined || outboxOf(chat)?.given.has(start.message);
   start.stop.abort(new Error('The person stopped this work.'));
   if (isTaken) await start.ended;
 }
@@ -125,6 +127,11 @@ export function goesOutAtOnce(chat: string, state: SharedState, outbox: Outbox):
     || (chatRunOf(chat) === undefined && !isWaitingChat(state) && !outbox.given.size && !nextMessage(state, outbox));
 }
 
+/** An app that has nothing to say any more says it with an empty context. */
+const withNewAppContexts = (known: McpAppModelContextMap | undefined, news: McpAppModelContextMap): McpAppModelContextMap =>
+  Object.fromEntries(Object.entries({ ...known, ...news })
+    .filter(([, { content, structuredContent }]) => content !== undefined || structuredContent !== undefined));
+
 function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatMessage) {
   return {
     mode: 'conversation' as const,
@@ -132,9 +139,10 @@ function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatM
     messages: [message],
     resumeAsNewTurn: true,
     userTurn: !waiting.from,
+    debug: !waiting.from && pausesNextWork(state),
     requireApproval: approvalLevelOf(state),
     source: isWorkerMode() ? 'internal' as const : 'chat' as const,
-    mcpAppContexts: waiting.appContexts,
+    mcpAppContexts: waiting.appContexts && withNewAppContexts(state.mcpAppContexts, waiting.appContexts),
     mcpSkillSelections: skillSelectionsOf(waiting.skills),
   };
 }
@@ -152,6 +160,23 @@ function needsWorkOfItsOwn({ skills, appContexts, linkedMachine }: WaitingMessag
   return Boolean(skills?.length) || appContexts !== undefined || (machine !== undefined && machine !== state.linkedMachine);
 }
 
+const partOfMeeting = ({ clientId, text, files, to }: WaitingMessage) => ({ id: clientId, content: text, files, to: to?.id });
+
+/** The same in a meeting: everybody who takes part hears it at once. One that ends just now goes on with it instead. */
+async function sayInMeeting(chat: string, state: SharedState, outbox: Outbox): Promise<void> {
+  for (const waiting of outbox.messages.filter(({ when, state: at }) => when === 'now' && at === 'waiting')) {
+    if (!takesMessages(chat, state) || outbox.given.has(waiting.clientId) || needsWorkOfItsOwn(waiting, state)) continue;
+    outbox.given.set(waiting.clientId, 'run');
+    const { sayWhileItWorks } = await import('@/backend/execution/meeting/room/roomDelivery');
+    try {
+      if (!await asSentBy(waiting, () => sayWhileItWorks(chat, partOfMeeting(waiting)))) outbox.given.delete(waiting.clientId);
+    } catch (error) {
+      log.warn(`A message of chat ${chat} could not be given to its meeting.`, error);
+      await failMessage(chat, waiting, error);
+    }
+  }
+}
+
 /**
  * Gives messages that are not to wait to the agent that works. It takes them at its next step. When it waits for an
  * answer, a message the person wrote instead ends that. Files are read before the turn to give comes, so nobody else
@@ -161,6 +186,7 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
   const state = getConversationStates().get(chat);
   const outbox = outboxOf(chat);
   if (!state || !outbox || outbox.isElsewhere || !isAtWork(chat)) return;
+  if (state.meetingRoom) return sayInMeeting(chat, state, outbox);
   const personaId = memoryAgentOf(state);
   const hears = takesMessages(chat, state) && (!personaId || await hearsWhileItWorks(personaId));
   for (const waiting of hears ? outbox.messages : []) {
@@ -170,7 +196,7 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
       message = await talkMessageOf(chat, waiting);
     } catch (error) {
       log.warn(`A message of chat ${chat} could not be given to its agent.`, error);
-      await failMessage(chat, waiting);
+      await failMessage(chat, waiting, error);
       continue;
     }
     await inOutboxLane(chat, async () => {
@@ -231,11 +257,14 @@ async function take(
   return found.state;
 }
 
-async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortSignal): Promise<FlowRunAdmissionPermit> {
+/** Waits until FLUJO has room for work with these messages. */
+export async function freePlace(
+  chat: string, messages: FlujoChatMessage[], signal: AbortSignal, onWait?: () => void,
+): Promise<FlowRunAdmissionPermit> {
   for (;;) {
     try {
       return await acquireFlowRunAdmissionWhenAvailable(
-        { conversationId: chat, messages: [message] }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
+        { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal, onWait });
     } catch (error) {
       if (signal.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
     }
@@ -244,7 +273,7 @@ async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortS
 
 /** Works on a message in a run of its own. False when it was not its turn any more. */
 async function runWith(chat: string, waiting: WaitingMessage, message: FlujoChatMessage, stop: AbortSignal): Promise<boolean> {
-  const permit = await freePlace(chat, message, stop);
+  const permit = await freePlace(chat, [message], stop);
   const { runFlow } = await import('./runFlow');
   return withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
     const state = await take(chat, waiting, undefined, stop);
@@ -302,7 +331,22 @@ export async function isStillAsked(personaId: string, chat: string, messageId: s
   return !state || memoryAgentOf(asNextAnswerFinds(state)) === personaId;
 }
 
+/** Begins the meeting of this chat with a message, or lets it go on with it. */
+async function goOnWithMeeting(chat: string, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
+  const room = await withConversationExecutionLock(chat, () => take(chat, waiting, undefined, stop));
+  if (!room) return false;
+  const { bringIntoMeeting } = await import('@/backend/execution/meeting/room/roomDelivery');
+  try {
+    await asSentBy(waiting, () => bringIntoMeeting(room, partOfMeeting(waiting), stop));
+  } catch (error) {
+    if (!stop.aborted) await recordFailedRun(chat, error);
+    throw error;
+  }
+  return true;
+}
+
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
+  if (state.meetingRoom) return goOnWithMeeting(chat, waiting, stop);
   const message = await abortable(talkMessageOf(chat, waiting), stop);
   const next = await chatForNextMessage(chat, state);
   const personaId = next && memoryAgentOf(next);
@@ -317,24 +361,43 @@ async function startWith(chat: string, state: SharedState, waiting: WaitingMessa
   return personaId ? askPersona(personaId, chat, waiting, message, stop) : runWith(chat, waiting, message, stop);
 }
 
+async function begin<Result>(
+  chat: string, message: string | undefined, stop: AbortController, work: () => Promise<Result>,
+): Promise<Result> {
+  const key = keyOf(chat);
+  const going = (starts.get(key)?.ended ?? Promise.resolve()).then(work);
+  const start: Start = { message, stop, ended: going.then(() => undefined, () => undefined) };
+  starts.set(key, start);
+  try {
+    return await going;
+  } finally {
+    if (starts.get(key) === start) starts.delete(key);
+  }
+}
+
+/** Lets work begin again that no message begins. Stop ends it, and what waits goes out when it is over. */
+export function beginAgain(chat: string, work: (stop: AbortSignal) => Promise<void>): Promise<void> {
+  const stop = new AbortController();
+  return begin(chat, undefined, stop, () => work(stop.signal));
+}
+
 async function deliver(chat: string): Promise<void> {
   for (;;) {
+    await starts.get(keyOf(chat))?.ended;
     const found = await withConversationExecutionLock(chat, () => lookForNext(chat));
     if (!found) return;
     const { state, next } = found;
     const stop = new AbortController();
-    const work = startWith(chat, state, next, stop.signal);
-    starts.set(keyOf(chat), { message: next.clientId, stop, ended: work.then(() => undefined, () => undefined) });
     let hadItsTurn = true;
+    let whyNot: unknown;
     try {
-      hadItsTurn = await work;
+      hadItsTurn = await begin(chat, next.clientId, stop, () => startWith(chat, state, next, stop.signal));
     } catch (error) {
       if (stop.signal.aborted || (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID')) continue;
       log.warn(`The work on a message of chat ${chat} ended with an error.`, error);
-    } finally {
-      starts.delete(keyOf(chat));
+      if (state.meetingRoom) whyNot = error;
     }
-    if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next);
+    if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next, whyNot);
   }
 }
 

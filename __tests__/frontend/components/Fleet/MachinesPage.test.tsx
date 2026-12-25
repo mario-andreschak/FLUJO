@@ -1,6 +1,6 @@
 /** The page Machines (#1888) against recorded answers of every fleet route: its list, its address and its notices. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { chatAddress } from '@/frontend/chat/addresses';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 

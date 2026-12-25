@@ -76,9 +76,9 @@ The [connected apps guide](../../features/mcp/overview.md) explains the screens.
 4. Choose **Untitled agent** at the top and give it a name. It saves by itself.
 5. Choose the agent in the list, then **Chat**, and ask it the question.
 
-**It worked when** the executed steps (the **Show executed steps** button)
-show a call to the app's tool, and the answer uses what the tool returned (for
-the practice note: `pocket-garden-042`).
+**It worked when** the finished work above the answer (the line that begins with
+**Worked**; click it) shows a call to the app's tool, and the answer uses what
+the tool returned (for the practice note: `pocket-garden-042`).
 
 **Write down the time now.** This is the end of your first run. Note whether
 anyone helped you.
@@ -88,17 +88,19 @@ agent with screenshots.
 
 ### Task 4: approve before the agent acts
 
-1. In **Talk**, open **Run options** and set **When it asks you** to **Ask first**.
+1. In the chat, click **When it asks you** (below the text of the message box)
+   and choose **Ask first**.
 2. Ask the same question again. FLUJO now stops before the tool runs and shows
-   what the agent wants to do. Choose **Approve**.
-3. Ask once more and choose **Reject** this time.
+   what the agent wants to do. Choose **Allow**.
+3. Ask once more and choose **Don't allow** this time.
 
 **It worked when** the tool ran only after you approved it, and nothing ran
 when you rejected it.
 
 ### Task 5: watch the agent step by step
 
-1. In **Talk**, open **Run options** and turn on **Debugger**.
+1. Open the **Details** of the chat, choose **Test** and then **Pause at my next
+   message**.
 2. Ask the question again. Stop at the step that calls the app, look at the
    tool's result, then continue to the end.
 

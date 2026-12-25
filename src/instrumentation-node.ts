@@ -88,6 +88,11 @@ export async function initializeNodeRuntime(): Promise<void> {
       startLoginRoaming();
     });
 
+    void untilItWorks('package address', async () => {
+      const { takeOverAdvancedRegistryAddress } = await import('@/backend/services/registry');
+      await takeOverAdvancedRegistryAddress();
+    });
+
     void untilItWorks('new versions', async () => {
       const { startNewVersions } = await import('@/backend/services/newVersions');
       await startNewVersions();

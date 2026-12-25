@@ -1504,6 +1504,26 @@ describe('read_conversation', () => {
     expect(JSON.parse(out).totalMessages).toBe(2);
   });
 
+  it('says who spoke in a meeting, and nothing that only some of it heard', async () => {
+    const voice = (senderName: string) => ({ senderConversationId: 'seat', senderName, recipientConversationId: 'c1', kind: 'voice' });
+    loadConversationStateMock.mockResolvedValue({
+      conversationId: 'c1',
+      messages: [
+        { id: '1', role: 'user', content: 'Which name?', timestamp: 1 },
+        { id: '2', role: 'user', content: 'Short ones.', timestamp: 2, agentMessage: voice('Ada') },
+        { id: '3', role: 'user', content: 'Ada wrote to Ben only: Cleo must not know', timestamp: 3, injected: true, notForAll: true },
+        { id: '4', role: 'user', content: 'Only for me', timestamp: 4, injected: true, notForAll: true },
+      ],
+    });
+    const { messages, totalMessages, note } = JSON.parse(text(await internalCallTool(makeService(), 'read_conversation', { conversation: 'c1' })));
+    expect(messages).toEqual([
+      { role: 'user', content: 'Which name?', timestamp: 1 },
+      { role: 'user', from: 'Ada', content: 'Short ones.', timestamp: 2 },
+    ]);
+    expect(totalMessages).toBe(2);
+    expect(note).toBeUndefined();
+  });
+
   it('prefers the conversation-log projection and summarizes tool calls', async () => {
     loadConversationStateMock.mockResolvedValue({
       conversationId: 'c1',

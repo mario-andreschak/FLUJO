@@ -7,7 +7,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Trouble } from '../Trouble';
-import { AnswererField, type Answerer } from './AnswererField';
+import { AnswererField, useAnswerers, type Answerer } from './AnswererField';
 import { ErrorDetails } from './ErrorDetails';
 import styles from './Cards.module.css';
 
@@ -23,11 +23,18 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
   const { changeSetup } = useChatActions();
   const setup = useChatStore(state => state.chats.get(chatId)?.setup);
   const problem = useChatStore(state => state.problems.get(problemId('setup', chatId)));
+  const offered = useAnswerers();
   const [chosen, setChosen] = useState<Answerer>();
   const [hasAsked, setAsked] = useState(false);
   return (
     <div className={styles.chooser}>
-      <AnswererField label={t('chat.card.whoAnswers')} nobody={t('chat.card.choose')} chosen={chosen} onChoose={setChosen} />
+      <AnswererField
+        offered={offered}
+        label={t('chat.card.whoAnswers')}
+        nobody={t('chat.card.choose')}
+        chosen={chosen}
+        onChoose={setChosen}
+      />
       <div className={styles.buttons}>
         <MainButton
           disabled={!chosen}

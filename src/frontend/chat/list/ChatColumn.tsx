@@ -1,4 +1,6 @@
-import { useCallback, useState } from 'react';
+import isEqual from 'lodash/isEqual';
+import { useCallback, useRef, useState } from 'react';
+import { useForkRef } from '@mui/material/utils';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -19,12 +21,10 @@ import styles from './ChatList.module.css';
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
-  /** Whether the chats stand in the column. Beside a page with a list of its own they do not. */
-  withChats: boolean;
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
-export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
+export function ChatColumn({ view, ...place }: ChatColumnProps) {
   const { t } = useI18n();
   const frame = useFrame();
   const pointer = usePointerIsHere();
@@ -59,48 +59,53 @@ export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
     setRenaming(undefined);
     if (title !== undefined) actions.rename(id, title);
   }, [actions]);
+  const region = useRef<HTMLElement>(null);
+  const regionRef = useForkRef(region, pointer.handlers.ref);
+  const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a');
   const { list } = shown;
+  const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
 
   return (
     <>
       <Sidebar
         workspace={<WorkspaceMenu onSwitch={frame?.done} />}
-        isSearching={withChats && view.text !== undefined}
+        isSearching={view.text !== undefined}
         head={narrow => narrow ? (
           <ListRail
             newChat={newChat}
-            onSearch={withChats ? () => {
+            onSearch={() => {
               frame?.setNarrow(false);
               view.setText('');
-            } : undefined}
+            }}
           />
-        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} withChats={withChats} />}
-        below={withChats && (
+        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} firstChat={firstChat} />}
+        below={(
           <>
             <ListProblems />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>
         )}
       >
-        {withChats ? scroller => (
+        {scroller => (
           <section
             className={styles.region}
             aria-label={t('chat.list.name')}
             {...pointer.handlers}
             {...focus.handlers}
+            ref={regionRef}
           >
             <FoundNote view={view} />
-            {!list.order.length && (list.loaded
-              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : 'chat.list.nothingFound')}</p>
+            {!shown.entries.length && (list.loaded && !isLooking
+              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : isEqual(view.query, { source: 'meeting' }) ? 'chat.meeting.none' : 'chat.list.nothingFound')}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
               shown={shown}
               scroller={scroller}
               openedChat={place.openedChat}
               addressOf={place.addressOf}
-              onOpen={id => {
+              onOpen={(id, message) => {
                 frame?.done();
-                place.onOpen(id);
+                place.onOpen(id, message);
               }}
               choosing={choosing}
               menu={menu}
@@ -114,7 +119,7 @@ export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
               hasFocus={focus.isHere}
             />
           </section>
-        ) : undefined}
+        )}
       </Sidebar>
       <div {...focus.handlers}>
         {menu && (

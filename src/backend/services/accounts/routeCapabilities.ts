@@ -218,6 +218,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/build': 'workspace',
   '/api/packages/derive-secrets': 'workspace',
   '/api/packages/install': 'host', // clones and builds MCP servers on the server
+  '/api/packages/install/changes': 'host',
   '/api/packages/install/status': 'workspace',
   '/api/packages/installed': 'workspace',
   '/api/packages/resolve': 'workspace',
@@ -234,6 +235,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',
   '/api/projects': 'host', // git checkouts and worktrees in server folders
+  '/api/reference-search/apps': 'workspace',
   '/api/reference-search/files': 'host', // searches server folders
   '/api/registry/auth': 'workspace',
   '/api/registry/auth/resend': 'workspace',
@@ -294,6 +296,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversation-chains': 'workspace',
   '/v1/chat/conversations': 'workspace',
   '/v1/chat/conversations/delete': 'workspace',
+  '/v1/chat/conversations/filters': 'workspace',
   '/v1/chat/conversations/list': 'workspace',
   '/v1/chat/conversations/marks': 'workspace',
   '/v1/chat/conversations/restore': 'workspace',

@@ -1,6 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { waitingWords } from '@/frontend/utils/waitingWords';
+import { endedWords, waitingWords } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
@@ -19,10 +19,11 @@ type I18n = ReturnType<typeof useI18n>;
 type RowFact =
   | { kind: 'elsewhere' | 'answered'; machine: MatterMachine }
   | { kind: 'asks'; row: ConversationListItem }
-  | { kind: 'failed'; text?: string }
+  | { kind: 'failed'; row: ConversationListItem }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'archived' }
+  | { kind: 'from'; name: string }
   | { kind: 'folder'; name: string };
 
 /** What several chats of this list have differently, so that it is worth saying. */
@@ -34,7 +35,7 @@ export interface WorthSaying {
 function stateFact(row: ConversationListItem, state: ChatState): RowFact | undefined {
   switch (state) {
     case 'needs-you': return { kind: 'asks', row };
-    case 'failed': return { kind: 'failed', text: row.waitingText };
+    case 'failed': return { kind: 'failed', row };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
     case 'working': return row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
     case 'done': return undefined;
@@ -46,6 +47,7 @@ function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[]
   return [
     ...(state ? [state] : []),
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
+    ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
   ];
@@ -68,12 +70,16 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
     case 'asks': return sayAsked(fact.row, t);
-    case 'failed': return fact.text ? t('chat.list.notFinished', { text: fact.text }) : t('chat.list.stoppedEarly');
+    case 'failed': {
+      const text = endedWords(fact.row, t);
+      return text ? t('chat.list.notFinished', { text }) : t('chat.list.stoppedEarly');
+    }
     case 'paused':
       if (fact.until === undefined || fact.until <= Date.now()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
-    case 'step': return sayStep(fact.step, t);
+    case 'step': return sayStep(fact.step, t, true);
     case 'archived': return t('chat.list.archivedMark');
+    case 'from': return t('chat.meeting.from', { name: fact.name });
     case 'folder': return fact.name;
   }
 }

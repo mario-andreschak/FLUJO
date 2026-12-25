@@ -1,27 +1,32 @@
-import { useChatActions, useChatStore, useChatWork } from '../../store/react';
+import { useChatStore } from '../../store/react';
+import type { TalkTarget } from '../types';
+import { MeetingNow } from './MeetingNow';
 import { useOtherAiMeanwhile } from './OtherAi';
+import { useAgentRests } from './useAgentRests';
+import { useEndedCard } from './useEndedCard';
 import { useOtherNotTakenCard } from './useOtherNotTakenCard';
 import { PausedCard } from './PausedCard';
-import { SecondOpinions } from './SecondOpinions';
+import { SecondOpinions, useSecondOpinions } from './SecondOpinions';
 import styles from './Cards.module.css';
 
-/** What stands at the end of the talk and belongs to no turn. `isAsking`: another AI was just asked. */
-export function useEndCards(chatId: string, isAsking: boolean) {
-  const { stopSecondOpinion } = useChatActions();
-  const opinions = useChatWork(chatId, 'opinions') ?? [];
+/** What stands at the end of the talk and belongs to no turn. */
+export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void) {
+  const opinions = useSecondOpinions(chatId);
   const resumesAt = useChatStore(state => state.rows.get(chatId)?.resumesAt);
   const otherNotTaken = useOtherNotTakenCard(chatId);
   const otherAi = useOtherAiMeanwhile(chatId);
-  const asksOthers = opinions.length > 0 || isAsking;
-  if (!asksOthers && !resumesAt && !otherNotTaken && !otherAi) return undefined;
+  const agentRests = useAgentRests(chatId);
+  const ended = useEndedCard(chatId);
+  const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
+  if (!opinions.length && !resumesAt && !otherNotTaken && !otherAi && !agentRests && !ended && !isMeeting) return undefined;
   return (
     <div className={styles.end}>
-      {asksOthers && (
-        <SecondOpinions opinions={opinions} isAsking={isAsking} onStop={id => stopSecondOpinion(chatId, id)} />
-      )}
+      <SecondOpinions chatId={chatId} opinions={opinions} onShow={onShow} />
       {resumesAt && <PausedCard chatId={chatId} resumesAt={resumesAt} />}
       {otherNotTaken}
       {otherAi && <div>{otherAi}</div>}
+      {agentRests}
+      {isMeeting ? <MeetingNow chatId={chatId} onShow={onShow} /> : ended}
     </div>
   );
 }

@@ -433,7 +433,7 @@ describe('the answers of a second opinion', () => {
   });
 });
 
-it('a meeting continued while its stopped round still ends runs its new rounds, and stays running', async () => {
+it('a meeting continued while its stopped round still ends asks again who did not answer, and stays running', async () => {
   let endTurn!: () => void;
   const slow = new Promise<void>((resolve) => { endTurn = resolve; });
   turnOf = async () => { await slow; return { text: 'Too late.' }; };
@@ -446,7 +446,7 @@ it('a meeting continued while its stopped round still ends runs its new rounds, 
   turnOf = async (input) => ({ text: `${input.meetingParticipant!.participantName} goes on.` });
   endTurn();
   await continued;
-  expect(await meetingEngine.runToCompletion(id)).toMatchObject({ status: 'completed', roundNumber: 2 });
+  expect(await meetingEngine.runToCompletion(id)).toMatchObject({ status: 'completed', roundNumber: 1 });
   expect((await eventsOf(id, 'participant:spoke')).map((event) => event.content)).toEqual(['One goes on.', 'Two goes on.']);
   expect(await eventsOf(id, 'meeting:cancelled')).toHaveLength(1);
 });
@@ -478,7 +478,7 @@ describe('a run whose clean-up fails because the disk cannot be read', () => {
     return () => spy.mockRestore();
   }
 
-  it('lets a stopped meeting continue with new rounds', async () => {
+  it('lets a stopped meeting continue', async () => {
     let endTurn!: () => void;
     const slow = new Promise<void>((resolve) => { endTurn = resolve; });
     turnOf = async () => { await slow; return { text: 'Too late.' }; };
@@ -495,7 +495,7 @@ describe('a run whose clean-up fails because the disk cannot be read', () => {
     }
     turnOf = async (input) => ({ text: `${input.meetingParticipant!.participantName} goes on.` });
     await meetingEngine.resume(id);
-    expect(await meetingEngine.runToCompletion(id)).toMatchObject({ status: 'completed', roundNumber: 2 });
+    expect(await meetingEngine.runToCompletion(id)).toMatchObject({ status: 'completed', roundNumber: 1 });
     expect((await eventsOf(id, 'participant:spoke')).map((event) => event.content)).toEqual(['One goes on.', 'Two goes on.']);
   });
 

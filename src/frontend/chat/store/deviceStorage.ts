@@ -1,8 +1,11 @@
-import { signedInPerson } from '@/frontend/services/sharedItems';
+import { databaseOfThisPerson, endOf, resultOf } from '@/frontend/utils/deviceDatabase';
+import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import {
+  boxIn,
   isEmptyDraft,
+  NEW_CHAT,
   type ChatDraft,
   type ChatProblem,
   type DraftFile,
@@ -64,20 +67,6 @@ const stores = {
 } as const;
 type StoreName = keyof typeof stores;
 
-function resultOf<Value>(request: IDBRequest<Value>): Promise<Value> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function endOf(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-  });
-}
-
 /** The bytes of a file stay as long as a draft or a message on its way has it. */
 async function dropFiles(transaction: IDBTransaction, files: readonly DraftFile[] = []): Promise<void> {
   if (!files.length) return;
@@ -95,13 +84,7 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
   await dropFiles(transaction, saved.files);
 }
 
-/** Several people may use one browser and one workspace. Nobody sees or sends what another one wrote. */
-async function nameOfThisPerson(): Promise<string> {
-  const person = await signedInPerson();
-  return workspaceStorageKey(person === undefined ? 'flujo-chat-page' : `flujo-chat-page:${person}`);
-}
-
-export function createDeviceStorage(named: string | (() => Promise<string>) = nameOfThisPerson): DeviceStorage {
+export function createDeviceStorage(named: string | (() => Promise<string>) = () => databaseOfThisPerson('flujo-chat-page')): DeviceStorage {
   const shared = typeof named === 'string' ? named : workspaceStorageKey('flujo-chat-page');
   const listKey = `${shared}:list`;
   let name = typeof named === 'string' ? named : undefined;
@@ -255,4 +238,31 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = na
       };
     },
   };
+}
+
+/** The same device, but the box of the new chat is one of its own, kept there as `box`. */
+function withNewChatIn(box: string, device: DeviceStorage): DeviceStorage {
+  const keptAs = (chat: string) => chat === NEW_CHAT ? box : chat;
+  const shown = (draft: ChatDraft): ChatDraft[] =>
+    draft.chat === NEW_CHAT ? [] : [draft.chat === box ? { ...draft, chat: NEW_CHAT } : draft];
+  return {
+    ...device,
+    async readAll() {
+      const { drafts, ...rest } = await device.readAll();
+      return { ...rest, drafts: drafts.flatMap(shown) };
+    },
+    putDraft: (draft, files) => device.putDraft({ ...draft, chat: keptAs(draft.chat) }, files),
+    putUnsent: (message, draftOf, files) => device.putUnsent(message, draftOf && keptAs(draftOf), files),
+    listen: onNews => device.listen(news => {
+      if ('draft' in news) for (const draft of shown(news.draft)) onNews({ draft });
+      else onNews(news);
+    }),
+  };
+}
+
+/** Trying an agent beside its steps leaves what stands in the box on Start as it is. */
+export function deviceOfThisPage(named?: string): DeviceStorage {
+  const agent = triedAgent();
+  const device = createDeviceStorage(named);
+  return agent === undefined ? device : withNewChatIn(boxIn(NEW_CHAT, `try:${agent}`), device);
 }

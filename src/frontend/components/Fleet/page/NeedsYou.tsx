@@ -1,10 +1,10 @@
 'use client';
 
 import { Box } from '@mui/material';
-import { chatAddress } from '@/frontend/chat/addresses';
 import { sayAsked } from '@/frontend/chat/list/rowFacts';
 import { CutText, ItemRow, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { askedBy } from '@/frontend/utils/waitingWords';
 import { chatNameOf, type Matter } from '@/shared/types/chatPage';
 import { clock } from './machineWords';

@@ -204,21 +204,26 @@ describe('approval writer', () => {
   });
 });
 
-/** libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing, as some scanners do. */
+/** libuv's UV_FS_O_EXLOCK: Windows opens the file with no sharing. Windows Server 2025 still lets readers in while it is open only for reading. */
 const WINDOWS_NO_SHARING = 0x10000000;
 const onWindows = process.platform === 'win32' ? describe : describe.skip;
 
 onWindows('a real exclusive Windows lock, released after a moment', () => {
   async function lockBriefly(file: string, ms = 120) {
-    const flags = (await import('node:fs')).constants.O_RDONLY | WINDOWS_NO_SHARING;
+    const flags = (await import('node:fs')).constants.O_RDWR | WINDOWS_NO_SHARING;
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
     // A scanner may still be looking at the file FLUJO just wrote; take the lock once it lets go.
     await waitUntil(async () => {
       try { handle = await fs.open(file, flags); return true; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EBUSY') throw error; return false; }
     }, { timeoutMs: 5_000, waitingFor: `the exclusive lock on ${file}` });
-    await expect(fs.readFile(file)).rejects.toMatchObject({ code: 'EBUSY' });
     const held = handle!;
+    try {
+      await expect(fs.readFile(file)).rejects.toMatchObject({ code: 'EBUSY' });
+    } catch (error) {
+      await held.close();
+      throw error;
+    }
     return new Promise<void>(resolve => setTimeout(() => { void held.close().then(resolve); }, ms));
   }
 

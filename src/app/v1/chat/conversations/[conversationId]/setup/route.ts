@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { participantsDenied } from '@/app/v1/meetings/_access';
 import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { requestedSetupChange } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { refusedSetup } from '@/backend/execution/flow/chatSetup/refusedSetup';
-import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { currentSequence } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SetupAnswer } from '@/shared/types/chatPage';
@@ -31,9 +32,12 @@ async function PATCH_handler(request: NextRequest, { params }: { params: Promise
       const notThisComputer = assertLocalRequest(request, { strictLoopback: true });
       if (notThisComputer) return notThisComputer;
     }
+    const { meeting } = body.value as { meeting?: { participants?: unknown } };
+    const denied = meeting && await participantsDenied(request, meeting.participants);
+    if (denied) return denied;
     const changed = await changeSetupOfChat(conversationId, change);
     const answer: SetupAnswer = {
-      at: { chat: executionEventBus.currentSeq(conversationId) },
+      at: { chat: currentSequence(conversationId) },
       setup: await setupOfChat(conversationId, changed),
     };
     return NextResponse.json(answer);

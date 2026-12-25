@@ -110,7 +110,7 @@ function answerLive(chats: string[], inputId: string, answer: PersonAnswer): boo
 
 /** The approved call as FLUJO runs it itself. A tool only an AI program has cannot run without it. A Static step takes the answer to its own wait. */
 function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunctionToolCall): OpenAI.ChatCompletionMessageFunctionToolCall | undefined {
-  if (state.staticHold?.toolCallId === call.id) return call;
+  if (state.staticHold?.toolCallId === call.id || state.offeredToolNames?.includes(call.function.name)) return call;
   const name = offeredToolName(state.toolNameMap, call.function.name);
   return name ? { ...call, function: { ...call.function, name } } : undefined;
 }

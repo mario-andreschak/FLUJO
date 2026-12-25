@@ -1,5 +1,17 @@
 {
   "schemaVersion": 1,
   "about": "Written reasons for open security alerts that have to wait: fixed but not yet scanned, or waiting for an upstream release. An alert where nothing can go wrong is settled on GitHub instead. Checked by scripts/security-response-check.mjs; see docs/security/vulnerability-response.md.",
-  "alerts": []
+  "alerts": [
+    {
+      "source": "code-scanning",
+      "number": 589,
+      "rule": "js/polynomial-redos",
+      "location": "packages/avatar-sdk/server/pocket-speech.mjs",
+      "decision": "waiting-for-upstream",
+      "flagged": "text.split(/(?<=[。！？])|(?<=[.!?…:;])\\s+|\\s*\\n\\s*/)",
+      "reason": "The scan flags text.split(/(?<=[。！？])|(?<=[.!?…:;])\\s+|\\s*\\n\\s*/) in pocketPieces: it looks again from every blank in a row, so 100,000 tabs in an answer took 8 seconds. FLUJO's only call, singleBlanks in src/backend/services/avatar/voice.ts, now hands it one blank at most, which a test holds (__tests__/model/avatarVoice.test.ts). The source is repaired in flujo-avatar (pull request 15 there) and arrives here with its next release, after 0.2.1.",
+      "reviewed": "2026-12-25",
+      "revisitBy": "2027-01-24"
+    }
+  ]
 }

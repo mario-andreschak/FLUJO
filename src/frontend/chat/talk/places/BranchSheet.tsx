@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatActions, useChatStore } from '../../store/react';
-import { AnswererField, type Answerer } from '../cards/AnswererField';
+import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
 import { useBranchTitle } from './useBranchTitle';
@@ -21,6 +21,7 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
   const { branchChat } = useChatActions();
   const title = useBranchTitle(chatId);
   const here = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.name);
+  const offered = useAnswerers();
   const [answerer, setAnswerer] = useState<Answerer>();
   const { isBusy, problem, run, cancel } = useDoing();
   const close = () => {
@@ -32,6 +33,7 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
       <div className={styles.sheet}>
         <p>{t('chat.branch.help')}</p>
         <AnswererField
+          offered={offered}
           label={t('chat.branch.who')}
           nobody={here ? t('chat.branch.sameAs', { name: here }) : t('chat.branch.same')}
           chosen={answerer}

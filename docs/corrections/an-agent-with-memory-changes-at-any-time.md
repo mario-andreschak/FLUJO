@@ -31,7 +31,7 @@ Enforced by:
 - `__tests__/meetings/MeetingPersonaIntegration.test.ts`
 - `__tests__/flow/flowDeleteInUse.test.ts`
 - `__tests__/chat/conversationPatchStatus.test.ts`
-- `__tests__/frontend/components/AgentTurnedOffNote.test.tsx`
+- `__tests__/frontend/chat/talk/steps.test.tsx`
 
 Verified by:
 - `__tests__/enduringAgents/personaChangesAnytime.test.ts`

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type {
   CreateMeetingInput,
   CreateMeetingParticipantInput,
@@ -17,6 +18,7 @@ import {
 import {
   DEFAULT_MEETING_POLICY,
   MEETING_SCHEMA_VERSION,
+  MIN_MEETING_PARTICIPANTS,
 } from '@/shared/types/meeting';
 import {
   assertSafeCollectionId,
@@ -45,7 +47,6 @@ const meetingRecords = new HeldCollection<MeetingRecord>(MEETINGS_COLLECTION, 'm
 async function storeErasure(meeting: MeetingRecord): Promise<void> {
   if (!await meetingRecords.save(meeting.id, meeting)) throw new Error(`Meeting ${meeting.id} could not be stored yet`);
 }
-export const MIN_MEETING_PARTICIPANTS = 2;
 
 function requireNonEmpty(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -76,7 +77,7 @@ export function normalizeMeetingPolicy(input: Partial<MeetingPolicy> = {}): Meet
   if (policy.roundMode !== 'barrier') throw new Error('Unsupported meeting round mode');
   if (policy.entryMode !== 'start-each-round') throw new Error('Unsupported meeting entry mode');
   policy.maxRounds = requirePositiveInteger(policy.maxRounds, 'maxRounds');
-  policy.concurrencyLimit = requirePositiveInteger(policy.concurrencyLimit, 'concurrencyLimit');
+  if (policy.concurrencyLimit !== undefined) policy.concurrencyLimit = requirePositiveInteger(policy.concurrencyLimit, 'concurrencyLimit');
   if (!['collect-all', 'fail-fast'].includes(policy.errorStrategy)) {
     throw new Error('Unsupported meeting error strategy');
   }
@@ -282,6 +283,8 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
     title,
     openingPrompt,
     ...(input.openingMedia?.length ? { openingMedia: input.openingMedia.map((part) => ({ ...part })) } : {}),
+    ...(input.openingFiles?.length ? { openingFiles: input.openingFiles } : {}),
+    ...(input.openingMessageId ? { openingMessageId: input.openingMessageId } : {}),
     ...(mode ? { mode } : {}),
     ...(origin ? { origin } : {}),
     ...(teamIds?.length ? { teamIds } : {}),
@@ -566,6 +569,8 @@ export async function anonymizeMeetingPersonaAttribution(
         result.participants += 1;
       }
       assertMeetingRecord(archived);
+      const { writeRoomAnew } = await import('@/backend/execution/meeting/room/meetingRoom');
+      await writeRoomAnew(archived);
       await storeErasure(archived);
       result.meetings += 1;
     });
@@ -703,7 +708,10 @@ function meetingNotes(): Promise<Map<string, MeetingNote>> {
   return notes;
 }
 
+/** The chat of a meeting, and the one it was asked from, show it anew. */
 function noteMeeting(meeting: MeetingRecord): void {
+  if (meeting.mode !== 'consult') void executionEventBus.announce(meeting.id, { type: 'meeting:update' });
+  if (meeting.origin) void executionEventBus.announce(meeting.origin.conversationId, { type: 'opinion:update' });
   void globals.__flujoMeetingNotes?.get(workspaceCacheKey('meeting-notes'))?.then((notes) => notes.set(meeting.id, noteOf(meeting)));
 }
 
@@ -736,8 +744,15 @@ export async function listMeetings(): Promise<MeetingRecord[]> {
   return valid.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 }
 
+/** All meetings but those whose chat the person deleted. */
+export async function shownMeetings(): Promise<MeetingRecord[]> {
+  const { deletedConversations } = await import('@/backend/execution/flow/conversationTrash');
+  const deleted = await deletedConversations();
+  return (await listMeetings()).filter(({ id }) => !deleted.has(id));
+}
+
 export async function listMeetingSummaries(): Promise<MeetingSummary[]> {
-  return (await listMeetings()).map(summarizeMeeting);
+  return (await shownMeetings()).map(summarizeMeeting);
 }
 
 const COPIED_CHATS_COLLECTION = 'meeting-copied-chats';

@@ -10,13 +10,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { SUPPORTED_LOCALES, isSupportedLocale, type TranslationKey } from '@/frontend/i18n';
 import { normalizeLocale } from '@/vendor/avatar/client/locale';
 import Eyes, { type AvatarStyle, type EyePhase } from './Eyes';
-import Watershed, { PLACE_ROUTES, PLACE_KINDS, LANDMARK_POSITIONS, usePlaceLabels, type WorldPlace } from './Watershed';
+import PlaceSheet from './PlaceSheet';
+import Watershed, { PLACE_ROUTES, LANDMARK_POSITIONS, type WorldPlace } from './Watershed';
 import ConnectionSetup from './ConnectionSetup';
 import { useAvatarWork } from './useAvatarWork';
 import { useWorldPanel } from './useWorldPanel';
 import { useNativeRouterVoice, usePocketSpeech, voiceHeaders, type NativeVoiceTransport } from '@flujo-ai/avatar-sdk/native-voice';
 import ResourcePreview from './ResourcePreview';
-import QuickActionsMenu from './QuickActionsMenu';
 import VoiceChoice from './VoiceChoice';
 import WorldLink from './WorldLink';
 import { MenuButton } from '@/frontend/components/ui';
@@ -90,7 +90,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     scopeId: `world:${getSelectedWorkspace()}`, pageType: 'generic', route: '/world', title: 'Flujo world',
     data: { locale, avatarStyle: avatar, activeIdentity: work.target, selectedPlace: place, world: await reload() ?? snapshot,
       destinations: Object.entries(PLACE_ROUTES).map(([id, href]) => ({ id, href })) },
-    capabilities: { notes: ['The world is a passive projection of Flujo entities. Setup secrets are excluded. Open a real Flujo panel for precise edits.'] },
+    capabilities: { notes: ['The world is a passive projection of Flujo entities. It names only the things that stand near; counts says how many there are of each kind, and tools or the destinations show the others. Setup secrets are excluded. Open a real Flujo panel for precise edits.'] },
   };
   const work = useAvatarWork({ modelId: snapshot?.workModel?.ready ? snapshot.workModel.modelId : null, context: pageContext });
   const ready = Boolean(snapshot?.workModel?.ready);
@@ -170,8 +170,6 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     setDraft('');
     if (!await work.send(text)) setDraft(current => current || text);
   };
-  const labels = usePlaceLabels();
-  const objects = snapshot?.objects.filter(object => object.kind === (place ? PLACE_KINDS[place] : null)) ?? [];
   const lastReply = work.messages.filter(message => message.role === 'assistant').at(-1);
   const spoken = voice.connected && voiceMessages.at(-1)?.role === 'assistant' ? voiceMessages.at(-1)?.text : '';
   const caption = spoken || lastReply?.text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*`]/g, '').trim();
@@ -221,11 +219,8 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       </form>
       <div className={styles.workControls}><div>{voice.connected && voice.phase === 'speaking' && <button onClick={() => voice.interrupt()}>{t('world.stopSpeech')}</button>}{pocket.speaking&&<button onClick={pocket.stop}>{t('world.stopSpeech')}</button>}{work.busy && <button onClick={() => void work.stop().catch(err => setError(String(err)))}>{t('world.stop')}</button>}</div></div>
     </div>
-    {place && place !== 'models' && exploring && <aside className={styles.placeSheet} data-side={LANDMARK_POSITIONS[place][0] > 55 ? 'left' : 'right'}><div className={styles.sheetHead}><span className={styles.eyebrow}>{labels[place]}</span><button onClick={() => setPlace(null)} aria-label={t('world.close')}>×</button></div><h2>{labels[place]}</h2>
-      {objects.length === 0 && <p>{t('world.empty')}</p>}{objects.map(object => <div key={`${object.kind}:${object.id}`}><button className={styles.object} onClick={() => object.resource ? setResource(object) : panel.navigate(object.href)}><span>◈</span><div><strong>{object.name}</strong><small>{object.state}</small></div><span>↗</span></button>{(['flow', 'persona'].includes(object.kind) && object.canTalk) && <button className={styles.talkIdentity} disabled={work.busy} onClick={() => { if (work.newChat({ kind: object.kind as 'flow' | 'persona', id: object.id, name: object.name })) { voice.disconnect(); setVoiceMessages([]); offered.current.clear(); setPlace(null); setExploring(false); input.current?.focus(); } }}>{t('world.talkTo')} · {object.name} ↗</button>}</div>)}
-      <button className={styles.primary} onClick={() => panel.navigate(PLACE_ROUTES[place])}>{t('world.viewAll')} ↗</button>
-      {place === 'apps' && <QuickActionsMenu pathname="/world" onNavigate={panel.navigate} onAction={voice.disconnect} />}
-    </aside>}
+    {place && place !== 'models' && exploring && <PlaceSheet place={place} isBusy={work.busy} onClose={() => setPlace(null)} onNavigate={panel.navigate} onResource={setResource} onAction={voice.disconnect}
+      onTalk={(kind, { id, name }) => { if (work.newChat({ kind, id, name })) { voice.disconnect(); setVoiceMessages([]); offered.current.clear(); setPlace(null); setExploring(false); input.current?.focus(); } }} />}
     {resource && <ResourcePreview key={resource.id} object={resource} onClose={() => setResource(null)} onConversation={() => { panel.navigate(resource.href); setResource(null); }} />}
     {panel.src && <section className={styles.panel} data-open={panel.open} aria-label={t('world.inspect')} aria-hidden={!panel.open} inert={!panel.open}>
       <div className={styles.panelHead}><span>FLUJO</span><button onClick={() => { panel.close(); void reload(); input.current?.focus(); }} aria-label={t('world.close')}>×</button></div>

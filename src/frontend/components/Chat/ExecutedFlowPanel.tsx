@@ -1,32 +1,16 @@
 "use client";
 
-// ExecutedFlowPanel (issue #213)
-// -----------------------------------------------------------------------------
-// A lightweight, read-only "path view" for the Chat UI: it renders the flow of
-// the current conversation and highlights the nodes that were actually executed
-// (green) while de-emphasising the ones that were not (dimmed). It is a
-// stripped-down cousin of the Debugger's canvas — no execution-tracker list, no
-// step/detail inspector, no conversation-plumbing view, no stepping controls.
-//
-// Data-flow is intentionally trivial: the caller derives `executedNodeIds`
-// (from the execution tracker / trace / per-message processNodeId) and passes
-// them in. For a branching flow only the branch actually taken is highlighted
-// because only visited node ids appear in that set.
-
 import React, { useState, useEffect, useMemo } from 'react';
-import { Box, Typography, CircularProgress, Alert, IconButton, Tooltip } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import { Box, CircularProgress, Alert } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react';
 import { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
 import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
-import { LiveActivity, LIVE_HIGHLIGHT_TTL_MS } from '@/utils/shared/liveActivity';
-import { useInterval, useTimeout } from '@/frontend/hooks/timing';
+import { useTimeout } from '@/frontend/hooks/timing';
 import { loadChatAgent } from './chatAgent';
-import { useKeyedState } from './hooks/useKeyedState';
-import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 
 const log = createLogger('frontend/components/Chat/ExecutedFlowPanel');
 
@@ -44,26 +28,17 @@ interface ExecutedFlowPanelProps {
   agentRevision?: string;
   /** Node ids that were actually executed in this conversation. */
   executedNodeIds: string[];
-  /** Optional live activity from the SSE stream: briefly pulses the currently
-   *  running node while a run is in progress. Absent ⇒ post-hoc summary only. */
-  liveActivity?: LiveActivity;
-  /** Independently selected node for current-state model-input preview. */
-  selectedNodeId?: string | null;
-  /** Select an executed node without enabling graph editing. */
-  onSelectNode?: (nodeId: string) => void;
-  /** Hides the panel. Without it the path stands in a panel that has its own title and way back. */
-  onClose?: () => void;
+  /** The step that works right now. */
+  workingNodeId?: string;
 }
 
+/** The way the work took through the steps of its agent. Steps it did not come to are pale. */
 const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
   conversationId,
   flowId,
   agentRevision,
   executedNodeIds,
-  liveActivity,
-  selectedNodeId,
-  onSelectNode,
-  onClose,
+  workingNodeId,
 }) => {
   const { t } = useI18n();
   const theme = useTheme();
@@ -94,7 +69,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
       setNodes(flowDefinition.nodes.map(node => ({
         ...node,
         draggable: false,
-        selectable: true,
+        selectable: false,
         connectable: false,
       })));
       setEdges(flowDefinition.edges.map(edge => ({ ...edge, selectable: false })));
@@ -103,84 +78,23 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
 
   const executedSet = useMemo(() => new Set(executedNodeIds), [executedNodeIds]);
 
-  // Decay repaint for the optional live pulse: while any live-activity node
-  // entry is younger than the TTL, a low-frequency interval bumps `now` so the
-  // pulse fades; it self-stops once everything has aged out.
-  const [now, setNow] = useState<number>(() => Date.now());
-  // Each new activity map starts the fade again.
-  const [fading, setFading] = useKeyedState(liveActivity, Boolean(liveActivity));
-  useInterval(() => {
-    const current = Date.now();
-    setNow(current);
-    const young = !!liveActivity
-      && Object.values(liveActivity.byNode).some(e => current - e.ts < LIVE_HIGHLIGHT_TTL_MS);
-    if (!young) setFading(false);
-  }, fading ? 350 : null);
-
-  // Derived nodes for display: executed nodes get a green border + soft glow;
-  // the currently-running node (live) pulses in the primary colour; every other
-  // node is dimmed so the taken path stands out. Computed, not stateful, to
-  // avoid render loops (same pattern as DebuggerCanvas).
-  const displayNodes = useMemo(() => {
-    return nodes.map((node: Node) => {
-      const isExecuted = executedSet.has(node.id);
-      const isSelected = node.id === selectedNodeId;
-      const liveEntry = liveActivity?.byNode[node.id];
-      const isLive = !!liveEntry && now - liveEntry.ts < LIVE_HIGHLIGHT_TTL_MS;
-      return {
-        ...node,
-        selected: isSelected,
-        selectable: isExecuted,
-        ariaLabel: isExecuted
-          ? t('chat.preview.selectNode', { node: String(node.data?.label ?? node.id) })
-          : undefined,
-        style: {
-          ...node.style,
-          opacity: isExecuted || isLive ? 1 : 0.4,
-          cursor: isExecuted ? 'pointer' : 'default',
-          border: isSelected
-            ? `3px solid ${theme.palette.secondary.main}`
-            : isLive
-              ? `2px solid ${theme.palette.primary.main}`
-              : isExecuted
-                ? `2px solid ${theme.palette.success.main}`
-                : `1px solid ${theme.palette.divider}`,
-          boxShadow: isSelected
-            ? `0 0 12px ${theme.palette.secondary.light}`
-            : isLive
-              ? `0 0 10px ${theme.palette.primary.light}`
-              : isExecuted
-                ? `0 0 8px ${theme.palette.success.light}`
-                : undefined,
-        },
-      };
-    });
-  }, [nodes, executedSet, selectedNodeId, liveActivity, now, theme, t]);
+  const displayNodes = useMemo(() => nodes.map((node: Node) => {
+    const isWorking = node.id === workingNodeId;
+    const { main, light } = isWorking ? theme.palette.primary : theme.palette.success;
+    const isOnTheWay = isWorking || executedSet.has(node.id);
+    return {
+      ...node,
+      style: {
+        ...node.style,
+        opacity: isOnTheWay ? 1 : 0.4,
+        border: isOnTheWay ? `2px solid ${main}` : `1px solid ${theme.palette.divider}`,
+        boxShadow: isOnTheWay ? `0 0 8px ${light}` : undefined,
+      },
+    };
+  }), [nodes, executedSet, workingNodeId, theme]);
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', borderLeft: onClose ? 1 : 0, borderColor: 'divider', minWidth: 0 }}>
-      {onClose && <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1,
-          px: 1.5,
-          py: 1,
-          borderBottom: 1,
-          borderColor: 'divider',
-          flexShrink: 0,
-        }}
-      >
-        <ActionIcon.ShowSteps fontSize="small" color="action" />
-        <Typography variant="subtitle2" sx={{ flex: 1, minWidth: 0 }} noWrap>
-          {t('chat.executed.title')}
-        </Typography>
-        <Tooltip title={t('chat.executed.hide')}>
-          <IconButton size="small" onClick={onClose} aria-label={t('chat.executed.hide')}>
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Box>}
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minWidth: 0 }}>
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {!flowDefinition ? (
           agent.problem ? (
@@ -203,10 +117,8 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               attributionPosition="bottom-right"
               nodesDraggable={false}
               nodesConnectable={false}
-              elementsSelectable
-              onNodeClick={(_event, node) => {
-                if (executedSet.has(node.id)) onSelectNode?.(node.id);
-              }}
+              elementsSelectable={false}
+              edgesFocusable={false}
               panOnDrag
               zoomOnScroll
               zoomOnPinch

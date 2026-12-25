@@ -255,8 +255,8 @@ const CURATED_GROUPS: ApiGroup[] = [
         params: [
           { name: 'id', type: 'string', required: true, description: 'Client-generated conversation id.' },
           { name: 'title', type: 'string', required: true, description: 'Display title.' },
-          { name: 'flowId', type: 'string', required: true, description: 'Flow bound to this conversation. The id of a Quick Chat (`quickchat-<conversation id>`) without `flowSnapshot` copies that chat\'s model, instructions, apps and settings.' },
-          { name: 'flowSnapshot', type: 'Flow', description: 'The flow of a Quick Chat, as POST /api/flow/quick-chat returned it. A saved agent needs none.' },
+          { name: 'flowId', type: 'string', required: true, description: 'Agent of this conversation. The id `quickchat-<conversation id>` without `flowSnapshot` copies the model, instructions, apps and settings of that chat with an AI.' },
+          { name: 'flowSnapshot', type: 'Flow', description: 'What POST /api/flow/quick-chat returned, for a chat with an AI without a saved agent.' },
           { name: 'createdAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
           { name: 'updatedAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
         ],
@@ -264,7 +264,7 @@ const CURATED_GROUPS: ApiGroup[] = [
       {
         method: 'POST',
         path: '/api/flow/quick-chat',
-        summary: 'Build the agent of a Quick Chat from one AI and the apps it may use. It neither saves nor runs anything: create the conversation with the returned flow, choose its folder, then send messages.',
+        summary: 'Prepare a chat with one AI and the apps it may use, without a saved agent. It neither saves nor runs anything: create the conversation with the returned flow, choose its folder, then send messages.',
         paramsLabel: 'Body',
         params: [
           { name: 'modelId', type: 'string', required: true, description: 'Id of a saved AI, as listed by GET /api/model.' },
@@ -272,7 +272,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'systemPrompt', type: 'string', description: 'Instructions for the AI. The folder does not belong here: every message tells it.' },
           { name: 'conversationId', type: 'string', description: 'Id of the conversation to create; a new one when left out.' },
         ],
-        response: '{ conversationId, flow } · 400 unknown model or app · 403 Quick Chat is off in this workspace · 503 an app does not answer',
+        response: '{ conversationId, flow } · 400 unknown model or app · 403 chats with an AI without an agent are off in this workspace · 503 an app does not answer',
         details: CHAT_IN_FOLDER_EXAMPLE,
       },
       {
@@ -325,7 +325,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         path: '/v1/chat/conversations/{conversationId}/flow',
         summary:
-          'The agent a conversation works with: its own copy when it has one (Quick Chats, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
+          'The agent a conversation works with: its own copy when it has one (chats with an AI, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
         response: 'Flow · 404 unknown conversation or deleted agent',
       },
       {
@@ -417,7 +417,10 @@ const CURATED_GROUPS: ApiGroup[] = [
         path: '/v1/chat/conversations/{conversationId}/save-as-agent',
         summary: 'Make a saved agent of the setup of a conversation, with its instructions, apps, first step and options. The conversation goes on as it is.',
         paramsLabel: 'Body',
-        params: [{ name: 'name', type: 'string', required: true, description: 'Name of the agent; a number is added when the name is taken.' }],
+        params: [
+          { name: 'name', type: 'string', required: true, description: 'Name of the agent; a number is added when the name is taken.' },
+          { name: 'creationId', type: 'string', required: false, description: 'A UUID made by you. The same one makes no second agent, so a request without an answer can be sent again.' },
+        ],
         response: '201 { agent: { id, name } } · 400 · 404 · 409 an agent with memory answers, or nobody',
       },
       {
@@ -1033,7 +1036,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /v1/chat/conversations': { paramsLabel: 'Body', params: [p('id', 'string', 'Conversation id.', true), p('flowId', 'string', 'Agent id; exactly null for a Persona chat.', true), p('title', 'string', 'Title (a default is used when omitted).'), p('createdAt', 'number', 'Epoch ms (defaults to now).'), p('updatedAt', 'number', 'Epoch ms (defaults to now).'), p('flowSnapshot', 'object', 'Inline agent for a Quick Chat.'), p('personaTargetId', 'string', 'Persona to talk to.'), p('personaBehaviorSlotKey', 'string', "Persona role or Behavior (default 'primary').")], response: '201 { id, title, flowId, createdAt, updatedAt, status, source, personaId?, personaBehaviorSlotKey? } · 400 · 404 Persona · 409' },
   'POST /v1/chat/conversations/{conversationId}/respond': { paramsLabel: 'Body', params: [p('action', "'approve' | 'reject' | 'elicitation-submit' | 'elicitation-cancel' | 'question-answer' | 'question-decline' | 'cancelToolCall'", 'What to answer.', true), p('toolCallId', 'string', 'Required for approve, reject and cancelToolCall.'), p('elicitationId', 'string', 'Required for elicitation-*.'), p('content', 'object', 'Form values for elicitation-submit.'), p('questionId', 'string', 'Required for question-*.'), p('answers', 'string[][]', 'Required for question-answer.'), p('human', 'object', 'For a Human step: { digest, value?, idempotencyKey? }. Approving needs the digest of what the person saw.')], response: '{ status, conversation_id, pendingToolCalls?, repeat?, chat_status? }: repeat when an earlier answer counts, chat_status when nothing goes on in the chat; or, once every pending call is handled, the chat-completion result · 400 · 404 nothing pending · 409 · 410 too late · 422 wrong answer' },
   'GET /api/needs-you': { paramsLabel: 'Query', params: [p('machines', "'none'", 'Leave out what waits on the linked machines.'), p('workspaces', "'all'", 'Every workspace, for who may use them all. A matter outside the default one has workspace; answer it with ?workspace=.')], response: "{ version, matters: [{ id, kind: 'question' | 'form' | 'approval' | 'task' | 'decision', source, chat, chatTitle?, helper?, workspace?, title, text, options?, schema?, actions, askedAt, machine?: { id, name, knownAt?, isAsleep? }, answeredAt? }] }" },
-  'POST /api/needs-you/{id}': { paramsLabel: 'Body', params: [p('action', 'string', "One of the matter's actions. A decision about a call FLUJO was closed over has happened, again and stop.", true), p('answers', 'string[][]', 'For answer: the chosen options, one list per question.'), p('content', 'object', 'For submit on a form: its fields.'), p('digest', 'string', "For a Human step: options.digest from the list."), p('value', 'object | string', 'For a Human step: the answers or the changed text.')], response: '{ at: { matters }, answer: { action, answers? }, by? }, the answer that counted and, when it was given on another machine, its name · 202 kept until its machine is back · 400 · 403 a Persona matter from another computer · 404 nothing waits · 409 · 410 too late for a Human step · 422 wrong answer' },
+  'POST /api/needs-you/{id}': { paramsLabel: 'Body', params: [p('action', 'string', "One of the matter's actions. A decision about a call FLUJO was closed over has happened, again and stop; one about work that ended has retry and put-away.", true), p('answers', 'string[][]', 'For answer: the chosen options, one list per question.'), p('content', 'object', 'For submit on a form: its fields.'), p('digest', 'string', "For a Human step: options.digest from the list."), p('value', 'object | string', 'For a Human step: the answers or the changed text.'), p('id', 'string', 'For work that ended: an id made by you. The same one changes nothing, so a request without an answer can be sent again.')], response: '{ at: { matters }, answer: { action, answers? }, by? }, the answer that counted and, when it was given on another machine, its name · 202 kept until its machine is back · 400 · 403 a Persona matter from another computer · 404 nothing waits · 409 · 410 too late for a Human step · 422 wrong answer' },
   'GET /api/human-tasks': { paramsLabel: 'Query', params: [p('include', "'finished'", 'Also list steps that finished in the last 7 days, with their outcome.')], response: '{ tasks: [{ requestId, conversationId, flowId, nodeId, title, mode, status, createdAt, expiresAt?, outcome? }] }' },
   'GET /api/human-tasks/{requestId}': { response: '{ requestId, mode, title, prompt, candidate?, fields?, digest, expiresAt?, status, receipt? } · 403 · 404' },
   'POST /api/human-tasks/{requestId}': { paramsLabel: 'Body', params: [p('action', "'approve' | 'submit' | 'reject' | 'decline'", 'The answer.', true), p('digest', 'string', 'From the GET; needed to approve or submit.'), p('value', 'object | string', 'The answers (Fill in) or the changed text (Review and edit).'), p('idempotencyKey', 'string', 'The same key and answer return the first receipt.'), p('conversationId', 'string', 'Where you saw the step; used if the step list has no entry for it.')], response: '202 { status: "decided", repeat, receipt: { requestId, decisionId, outcome, decidedAt } } · 200 already used, or a Persona step its dispatcher took · 400 · 403 a Persona step from another computer · 404 · 409 changed or answered · 410 too late · 422 wrong answer' },

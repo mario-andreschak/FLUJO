@@ -35,7 +35,7 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
   for the next answer, and the record every answer keeps.
 - [Workspace trash](./workspace-trash.md): how deleting works at once, what stays
   usable, and how everything but chats comes back for 30 days.
-- [New chat page state contract](./chat-page-state.md): shared page and server
+- [Chat page state contract](./chat-page-state.md): shared page and server
   types, the single-window stream, pending changes, draft recovery and feature
   folder ownership.
 - [Conversation list, live updates and trash](./conversation-list-index.md): how

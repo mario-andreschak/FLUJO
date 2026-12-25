@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
-import { workWithoutBreak } from './workWithoutBreak.mjs';
+import { workWithoutBreak } from './workWithoutBreak.ts';
 
 const PLACES = [
   ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
@@ -8,7 +8,7 @@ const PLACES = [
 ];
 const PAGES = [
   '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',
-  '/executions', '/meetings', '/chain-chat', '/chat', '/world', '/no-such-page',
+  '/executions', '/chain-chat', '/chat', '/world', '/no-such-page',
 ];
 const WORKING = 50;
 let environment;
@@ -62,6 +62,18 @@ test('every page stands in the one frame, with one title and one main part, and 
       await expect(isWide(page) ? places(page) : menuButton(page), path).toBeInViewport({ ratio: 1 });
     }
   }
+});
+
+test('Start and a chat are as high as their window, above the landscape too', async ({ page }) => {
+  await open(page, '/');
+  await expect(page.locator('html[data-living-scene="home"]')).toBeAttached();
+  const heights = () => page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
+  const [ofStart, ofWindow] = await heights();
+  expect(ofStart).toBe(ofWindow);
+  await openColumn(page);
+  await rowOf(page, 'chat-0').getByRole('link').click();
+  await expect(page.getByTestId('talk-scroller')).toBeVisible();
+  expect(await heights()).toEqual([ofWindow, ofWindow]);
 });
 
 test('signing in has no frame', async ({ page }) => {
@@ -267,12 +279,14 @@ test('the tour can be followed with the keyboard, also where the column is behin
   await page.getByRole('button', { name: 'Start the tour' }).click();
   const next = page.getByRole('button', { name: 'Next', exact: true });
   await expect(page).toHaveURL(`${environment.baseURL}/`);
-  await next.press('Enter');
   await expect(page.getByText('Your AI models are always here')).toBeVisible();
-  await next.press('Shift+Tab');
-  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused();
   await next.press('Enter');
   await expect(page).toHaveURL(`${environment.baseURL}/models`);
+  await next.press('Shift+Tab');
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await expect(back).toBeFocused();
+  await back.press('Enter');
+  await expect(page).toHaveURL(`${environment.baseURL}/`);
 });
 
 const openApp = async within => {
@@ -355,7 +369,7 @@ test('an app under the page gets higher by its edge, and leaves the menu button 
   await isMenuFree();
 });
 
-test('an app and a map in full screen lie above everything else, and an app opens in the panel of the World too', async ({ page }) => {
+test('an app in full screen lies above everything else, and an app opens in the panel of the World too', async ({ page }) => {
   const isOnTop = async () => {
     const full = page.locator('[data-fullscreen="true"]');
     await expect(full).toBeVisible();
@@ -365,10 +379,6 @@ test('an app and a map in full screen lie above everything else, and an app open
         .every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
     });
   };
-  await open(page, '/chain-chat');
-  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
-  await expect.poll(isOnTop).toBe(true);
-
   await open(page, APPS_PAGE);
   const app = await openApp(page);
   for (const view of [page.getByRole('main'), app]) {
@@ -383,6 +393,17 @@ test('an app and a map in full screen lie above everything else, and an app open
     document.body.replaceChildren(panel);
   }, environment.baseURL + APPS_PAGE);
   await openApp(page.frameLocator('iframe[name="panel"]'));
+});
+
+test('"New chat" in the World opens a new chat in its panel', async ({ page }) => {
+  await open(page, '/world');
+  await page.getByRole('button', { name: 'Explore my world' }).first().click();
+  await page.getByRole('button', { name: /^Connector Harbor/ }).click();
+  await page.getByRole('button', { name: 'Quick actions' }).click();
+  await page.getByRole('menuitem', { name: 'New chat' }).click();
+  const panel = page.frameLocator('iframe[data-flujo-avatar-panel]');
+  await expect(panel.getByRole('heading', { name: 'What should we do?' })).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
 });
 
 test('a chat in the column opens on the page of the chats, and Back returns', async ({ page }) => {

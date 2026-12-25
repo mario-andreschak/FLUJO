@@ -68,14 +68,6 @@ function isSameConnection(saved: Model, wanted: Model): boolean {
     && (wanted.provider !== 'azure' || withoutEndSlash(saved.baseUrl) === withoutEndSlash(wanted.baseUrl));
 }
 
-/** `name`, or `name (2)` while another AI has it. */
-function freeName(name: string, saved: readonly Model[]): string {
-  const taken = new Set(saved.map(model => nameOfAi(model).trim().toLowerCase()));
-  let free = name;
-  for (let number = 2; taken.has(free.trim().toLowerCase()); number += 1) free = `${name} (${number})`;
-  return free;
-}
-
 /** The one for everyday work, where a connection brings several AIs and it is not the first. */
 const EVERYDAY: Partial<Record<GuidedConnectionKind, string>> = {
   'claude-subscription': 'sonnet',
@@ -103,7 +95,7 @@ async function saveAll(wanted: readonly Model[], everyday?: string): Promise<Mod
     }
     const answer = known
       ? await modelService.updateModel({ ...known, ApiKey: model.ApiKey })
-      : await modelService.addModel({ ...model, displayName: freeName(nameOfAi(model), saved) });
+      : await modelService.addModel({ ...model, displayName: nameOfAi(model) });
     if (!answer.success || !answer.model) throw new Error(answer.error);
     if (!known) saved.push(answer.model);
     connected.push(answer.model);
@@ -218,7 +210,7 @@ export function createConnecting(): Connecting {
       const answer = await modelService.addModel({
         id: uuid(),
         name: `policy/${uuid()}`,
-        displayName: freeName(models.map(nameOfAi).join(' → '), saved),
+        displayName: models.map(nameOfAi).join(' → '),
         ApiKey: '',
         fallbackPolicy: { modelIds, triggers: DEFAULT_FALLBACK_TRIGGERS },
       });
