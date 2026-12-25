@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { QuestionPrompt } from '@/shared/types/execution/events';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
   PERMISSION_ANSWERS,
@@ -12,17 +13,21 @@ import {
 import { abortable } from '@/utils/abortable';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { getExposureMode } from '@/utils/http/exposureMode';
+import { isParkAbortSignal } from '@/backend/execution/flow/cancellation';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { askQuestions, isAllowed } from '@/backend/execution/flow/handlers/runQuestionTool';
+import { askingChatOf } from '@/backend/execution/flow/pendingInputs';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { toolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import {
   declinePendingQuestion,
   listAllPendingQuestions,
-  registerPendingQuestion,
   resolvePendingQuestion,
+  type QuestionResolution,
 } from '@/backend/services/questionRegistry';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import { hasInteractiveDesktopSession, systemScreenshotEnabled } from '@/backend/services/mcp/systemScreenshot';
@@ -105,58 +110,81 @@ export function isShippedBrowser(config: MCPServerConfig | null | undefined): bo
 
 type Verdict = 'allowed' | 'declined' | 'nobody-to-ask' | 'not-permitted';
 
-interface OpenQuestion { verdict: Promise<Verdict>; callers: number; close: () => void }
+interface OpenQuestion { verdict: Promise<Verdict>; callers: number; close: (signal?: AbortSignal) => void }
 
-const declinedRuns = new WeakMap<SharedState, Map<AgentCapability, string | undefined>>();
 const openQuestions = new WeakMap<SharedState, Map<AgentCapability, OpenQuestion>>();
 
-function ask(capability: AgentCapability, state: SharedState, chatId: string, agent: string, everyoneBefore: boolean): OpenQuestion {
-  const questionId = randomUUID();
-  const questions = [{
-    prompt: QUESTIONS[capability], options: Object.values(PERMISSION_ANSWERS), custom: false, permission: capability,
-  }];
-  const node = state.currentNodeId ? { nodeId: state.currentNodeId } : undefined;
-  const pending = registerPendingQuestion(chatId, questionId, questions, { node });
-  executionEventBus.emitterFor(chatId)({ type: 'run:awaiting_question', node, questionId, questions });
-  const verdict = pending.then(async (resolution): Promise<Verdict> => {
-    const answer = resolution.action === 'answer' ? resolution.answers[0]?.[0] : undefined;
-    if (answer !== PERMISSION_ANSWERS.agent && answer !== PERMISSION_ANSWERS.everyone) return 'declined';
-    await changePermission(capability, now => answer === PERMISSION_ANSWERS.everyone
-      ? { ...now, everyone: true }
-      : { everyone: now.everyone && !everyoneBefore, agents: [...new Set([...now.agents, agent])] });
-    return 'allowed';
-  });
-  return { verdict, callers: 0, close: () => declinePendingQuestion(chatId, questionId) };
+/** The browser app may be turned off while an agent needs it: a yes turns it on. */
+async function turnOnBrowser(): Promise<void> {
+  const { mcpService } = await import('@/backend/services/mcp');
+  const configs = await mcpService.loadServerConfigs();
+  for (const { name } of Array.isArray(configs) ? configs.filter((config) => config.disabled && isShippedBrowser(config)) : []) {
+    await mcpService.updateServerConfig(name, { disabled: false });
+  }
 }
 
-/** Asks the person in the chat once, however many calls wait for the answer, and until no call waits any more. */
+/**
+ * Keeps what the person said to an agent of this chat. With `everyoneBefore`, every agent was allowed already when
+ * the question came (its app was turned off), so "for this agent" then means no other one.
+ */
+export async function takePermissionAnswer(
+  question: QuestionPrompt & { permission: AgentCapability }, state: SharedState, resolution: QuestionResolution, everyoneBefore?: boolean,
+): Promise<'allowed' | 'declined'> {
+  const { permission: capability } = question;
+  if (!isAllowed(question, resolution)) {
+    if (resolution.action !== 'cancel') state.declinedPermissions = { ...state.declinedPermissions, [capability]: state.logicalRunId };
+    return 'declined';
+  }
+  const everyone = resolution.action === 'answer' && resolution.answers[0][0] === PERMISSION_ANSWERS.everyone;
+  await changePermission(capability, (now) => everyone ? { ...now, everyone } : {
+    everyone: now.everyone && !everyoneBefore, agents: [...new Set([...now.agents, ...(state.flowId ? [state.flowId] : [])])],
+  });
+  if (capability === 'browser') await turnOnBrowser();
+  return 'allowed';
+}
+
+function ask(capability: AgentCapability, state: SharedState, conversationId: string, everyoneBefore: boolean): OpenQuestion {
+  const questionId = randomUUID();
+  const run = new AbortController();
+  const question = { prompt: QUESTIONS[capability], options: Object.values(PERMISSION_ANSWERS), custom: false, permission: capability };
+  const verdict = askQuestions([question], {
+    conversationId, questionId, signal: run.signal, toolCallId: toolCallOfRun()?.toolCallId, emit: executionEventBus.emitterFor(conversationId),
+    ...(state.currentNodeId ? { node: { nodeId: state.currentNodeId } } : {}),
+  }).then((resolution) => takePermissionAnswer(question, state, resolution, everyoneBefore));
+  const close = (signal?: AbortSignal) => {
+    if (isParkAbortSignal(signal)) run.abort(signal!.reason);
+    else declinePendingQuestion(conversationId, questionId, 'cancel');
+  };
+  return { verdict, callers: 0, close };
+}
+
+/**
+ * Asks the person once, however many calls wait for the answer, and until no call waits any more. The question is
+ * saved with the chat, so it waits as long as the person needs, also when nobody watches the run or FLUJO restarts.
+ */
 async function askPerson(capability: AgentCapability, conversationId: string | undefined, signal: AbortSignal | undefined): Promise<Verdict> {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  const chatId = state?.approvalConversationId ?? conversationId;
-  const chat = chatId ? getConversationStates().get(chatId) : undefined;
-  // Nobody sees the chat of a test.
-  if (!state?.flowId || !chatId || !chat || chat.unattended || getHarnessExecution()) return 'nobody-to-ask';
-  if (declinedRuns.get(state)?.has(capability) && declinedRuns.get(state)?.get(capability) === state.logicalRunId) return 'declined';
+  const chatId = askingChatOf(state);
+  if (!state?.flowId || !chatId || getHarnessExecution()) return 'nobody-to-ask';
+  const { declinedPermissions, logicalRunId } = state;
+  if (declinedPermissions && capability in declinedPermissions && declinedPermissions[capability] === logicalRunId) return 'declined';
   if (!await mayStartHostProgram()) return 'not-permitted';
   const { everyone } = (await readPermissions())[capability];
   signal?.throwIfAborted();
   const open = openQuestions.get(state) ?? new Map<AgentCapability, OpenQuestion>();
   openQuestions.set(state, open);
-  const question = open.get(capability) ?? ask(capability, state, chatId, state.flowId, everyone);
+  const question = open.get(capability) ?? ask(capability, state, chatId, everyone);
   open.set(capability, question);
   question.callers += 1;
   try {
     const verdict = await abortable(question.verdict, signal);
     signal?.throwIfAborted();
-    if (verdict === 'declined') {
-      declinedRuns.set(state, (declinedRuns.get(state) ?? new Map()).set(capability, state.logicalRunId));
-    }
     return verdict;
   } finally {
     question.callers -= 1;
     if (!question.callers) {
       if (open.get(capability) === question) open.delete(capability);
-      question.close();
+      question.close(signal);
     }
   }
 }
@@ -207,7 +235,5 @@ export async function offerBrowser(
   const verdict = await askPerson('browser', conversationId, signal);
   if (verdict === 'declined') return 'declined';
   if (verdict !== 'allowed') return 'unavailable';
-  const { mcpService } = await import('@/backend/services/mcp');
-  await mcpService.updateServerConfig(config.name, { disabled: false });
   return 'on';
 }

@@ -217,7 +217,7 @@ async function runTask(
       ...processNode,
       flujo: false,
       requireApproval: undefined,
-      onApprovalRequired: 'fail',
+      onApprovalRequired: 'pause',
       debug: false,
       userTurn: true,
       source: 'api',

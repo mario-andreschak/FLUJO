@@ -76,9 +76,9 @@ beforeEach(() => {
 });
 
 it.each([
-  ['missing', undefined, false],
-  ['off', false, false],
-  ['on', true, true],
+  ['missing', undefined, 'never'],
+  ['off', false, 'never'],
+  ['on', true, 'ask'],
 ])('resumes with the saved setting when it is %s (missing means off)', async (_label, saved, expected) => {
   saveWaiting('conv-default', ['c1'], saved);
 
@@ -116,7 +116,7 @@ it('answers a live wait (agent SDK or sub-flow) without running or resuming anyt
   const res = await respond('conv-live', { action: 'approve', toolCallId: 'sdk-1' });
 
   expect(res.status).toBe(200);
-  await expect(decision).resolves.toBe(true);
+  await expect(decision).resolves.toMatchObject({ approved: true });
   expect(processToolCallsMock).not.toHaveBeenCalled();
   expect(processChatCompletionMock).not.toHaveBeenCalled();
 });
@@ -129,7 +129,7 @@ it('says the chat itself is done when a team still asks in it after its run ende
   await expect((await respond('conv-team', { action: 'approve', toolCallId: 'gate-1' })).json()).resolves.toMatchObject({ status: 'awaiting_tool_approval' });
   await expect((await respond('conv-team', { action: 'reject', toolCallId: 'gate-2' })).json()).resolves.toMatchObject({ status: 'running', chat_status: 'completed' });
 
-  await expect(Promise.all(decisions)).resolves.toEqual([true, false]);
+  await expect(Promise.all(decisions)).resolves.toMatchObject([{ approved: true }, { approved: false }]);
 });
 
 it('does not run a call again whose approved attempt failed half way', async () => {

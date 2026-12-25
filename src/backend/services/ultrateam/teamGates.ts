@@ -1,22 +1,24 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
 import type { VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
 import type { RunningProgram } from '@/utils/process/windowsPrograms';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { approvalLevelNow, approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { createLiveToolApproval, requireApprovalOf, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
+import { createLiveToolApproval, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { askedAboutAction } from '@/backend/services/approvals/askedCall';
 import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
 import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import type { AskedCall } from '@/shared/types/approval';
 import type { UltrateamViewTask } from '@/shared/types/ultrateam';
-import { loadUltrateam } from './teamStore';
+import { loadUltrateam, mutateUltrateam, type TestAnswer, type UltrateamRecord } from './teamStore';
 import { endRunner, endTestPrograms, programsOfRunner } from './testPrograms';
 import { recordTestResult, runnerOf } from './testRuns';
 
@@ -28,6 +30,7 @@ import { recordTestResult, runnerOf } from './testRuns';
 
 const log = createLogger('backend/services/ultrateam/teamGates');
 
+const RUN_TESTS = 'run_tests';
 const LOOK_MS = 1_000;
 const RETRY_BASE_MS = 30_000;
 const RETRY_MAX_MS = 10 * 60_000;
@@ -47,8 +50,7 @@ export interface GatedTask {
   verifications?: GateResult[];
 }
 interface RunState { status: string; result?: GateResult }
-type Answer = 'yes' | 'no' | 'nobody to ask';
-interface DueGate { task: GatedTask; gate: Gate; key: string; chat: SharedState; asks: boolean }
+interface DueGate { task: GatedTask; gate: Gate; key: string; chat: SharedState; asks?: AskedCall }
 /** What goes on for one hand-in. `outdated` ends its question or its run once the hand-in no longer counts. */
 interface TestWork { state: 'waiting' | 'asking' | 'running'; outdated: AbortController }
 
@@ -120,6 +122,17 @@ async function runsCommands(chat: SharedState): Promise<boolean> {
   });
 }
 
+/** What to ask before a test runs: the same as for any command of this chat, and every test of a chat that may not run commands itself. */
+async function askedBefore(gate: Gate, chat: SharedState): Promise<AskedCall | undefined> {
+  const about = commandLine(gate);
+  if (gate.scope !== 'development') return { tool: RUN_TESTS, reason: 'publish', about };
+  const command = [gate.command === '$node' ? 'node' : gate.command, ...gate.args].map((word) => `'${word.replaceAll("'", `'\\''`)}'`).join(' ');
+  const level = approvalLevelNow(chat.approvalConversationId ?? chat.conversationId, approvalLevelOf(chat));
+  const asks = await askedAboutAction(async () => ({ action: { kind: 'shell', tool: 'run', args: { command, shell: 'bash' } } }), level, chat);
+  if (asks) return { tool: RUN_TESTS, reason: asks.reason, about: asks.about ?? about };
+  return await runsCommands(chat) ? undefined : { tool: RUN_TESTS, reason: 'test', about };
+}
+
 export class TeamGates {
   private readonly ended = new AbortController();
   private readonly root: FactoryTeamMember;
@@ -127,8 +140,9 @@ export class TeamGates {
   private looking = false;
   /** The hand-ins whose tests are being worked on. Each has one test at a time, and none waits for another. */
   private readonly busy = new Map<string, TestWork>();
-  /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. */
-  private readonly answers = new Map<string, Answer>();
+  /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. Kept in the team's record. */
+  private answers: NonNullable<UltrateamRecord['testAnswers']> | undefined;
+  private asksAgain = false;
   private readonly lost = new Map<string, { times: number; notBefore: number; needsPerson: boolean }>();
 
   constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
@@ -146,8 +160,13 @@ export class TeamGates {
 
   /** The person set the team going again: tests they did not allow are asked about once more. */
   lookAgain(): void {
-    for (const [key, answer] of this.answers) if (answer !== 'yes') this.answers.delete(key);
+    this.asksAgain = true;
     this.look();
+  }
+
+  private async keepAnswers(): Promise<void> {
+    await mutateUltrateam(this.teamId, (record) => ({ ...record, testAnswers: structuredClone(this.answers) }))
+      .catch((error) => log.warn('Could not save what the person said to a team\'s tests; the next answer saves it too', { teamId: this.teamId, error }));
   }
 
   stop(): void {
@@ -157,7 +176,7 @@ export class TeamGates {
   /** What happens right now with the tests of a task that waits for them. */
   stateOf(task: GatedTask): NonNullable<UltrateamViewTask['tests']> {
     return this.busy.get(task.candidate!.id)?.state
-      ?? (task.gates?.some((gate) => this.answers.get(runNames(task.candidate!.id, gate.id)) === 'no') ? 'declined' : 'waiting');
+      ?? (task.gates?.some((gate) => this.answers?.[runNames(task.candidate!.id, gate.id)]?.answer === 'no') ? 'declined' : 'waiting');
   }
 
   /** Whether a test runs, or starts again by itself without anybody's help. */
@@ -193,6 +212,7 @@ export class TeamGates {
   private async working(): Promise<{ conversationId: string; lead: string } | undefined> {
     const record = await loadUltrateam(this.teamId);
     if (record?.status !== 'working') return undefined;
+    this.answers ??= structuredClone(record.testAnswers) ?? {};
     return { conversationId: record.conversationId, lead: record.members.find((member) => member.role === 'lead')!.name };
   }
 
@@ -209,6 +229,11 @@ export class TeamGates {
   private async next(): Promise<DueGate[]> {
     const busy = new Map(this.busy);
     const team = await this.working();
+    if (team && this.asksAgain) {
+      this.asksAgain = false;
+      for (const given of Object.values(this.answers ?? {})) if (given.answer !== 'yes') given.answer = undefined;
+      await this.keepAnswers();
+    }
     if (!team && busy.size === 0) return [];
     const tasks = await this.tasks();
     for (const [candidateId, { outdated }] of busy) if (!tasks.some((task) => countsFor(task, candidateId))) outdated.abort();
@@ -220,9 +245,8 @@ export class TeamGates {
     if ((await this.root.call('factory_status') as { control?: { status?: string } }).control?.status === 'paused') return [];
     const chat = getConversationStates().get(team.conversationId) ?? await loadConversationState(team.conversationId);
     if (!chat) return [];
-    const asksForAll = approvalSettingNow(team.conversationId, requireApprovalOf(chat.requireApproval)) || !await runsCommands(chat);
-    const due = waiting.map((found) => ({ ...found, chat, asks: asksForAll || found.gate.scope !== 'development' }))
-      .filter(({ key, asks }) => !asks || (this.answers.get(key) ?? 'yes') === 'yes');
+    const due = (await Promise.all(waiting.map(async (found) => ({ ...found, chat, asks: await askedBefore(found.gate, chat) }))))
+      .filter(({ key, asks }) => !asks || (this.answers?.[key]?.answer ?? 'yes') === 'yes');
     return due.filter(({ task }, index) => due.findIndex((other) => other.task === task) === index);
   }
 
@@ -240,7 +264,7 @@ export class TeamGates {
       await this.tryLater(due, times, true, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. The builder cannot change that, and neither can you: a test stays as it was given out. Tell the person (recipient root): FLUJO runs the test by itself once that program is installed. If it cannot be installed, the team has to be started again with another test. ${TEST_COMMANDS}`);
       return;
     }
-    if (due.asks && !this.answers.has(key) && !await this.wasStarted(key)) {
+    if (due.asks && !this.answers?.[key]?.answer && !await this.wasStarted(key)) {
       work.state = 'asking';
       await this.ask(due, work.outdated.signal);
       return;
@@ -278,14 +302,17 @@ export class TeamGates {
     return this.root.call('factory_verification', { action: 'reconcile', runId: `${key}-1` }).then(() => true, () => false);
   }
 
-  private async ask({ task, gate, key, chat }: DueGate, outdated: AbortSignal): Promise<void> {
+  private async ask({ task, gate, key, chat, asks }: DueGate, outdated: AbortSignal): Promise<void> {
     const conversationId = chat.approvalConversationId ?? chat.conversationId!;
     const signal = AbortSignal.any([this.ended.signal, outdated]);
-    const approve = createLiveToolApproval({ conversationId, requireApproval: true, onApprovalRequired: chat.onApprovalRequired })!;
-    let answer: Answer;
+    const approve = createLiveToolApproval({ conversationId, level: 'ask', onApprovalRequired: chat.onApprovalRequired });
+    let answer: TestAnswer;
+    const asked = this.answers?.[key]?.asked ?? 0;
+    let said: string | undefined;
     try {
-      const allowed = await approve({ id: `${key}-${randomUUID()}`, name: 'run_tests', args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal } });
-      answer = allowed ? 'yes' : 'no';
+      const decision = await approve({ id: `${key}-${asked}`, name: RUN_TESTS, asks, args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal } });
+      answer = decision.approved ? 'yes' : 'no';
+      ({ said } = decision);
     } catch (error) {
       if (signal.aborted) return;
       if (!(error instanceof ToolApprovalUnavailableError)) throw error;
@@ -295,10 +322,11 @@ export class TeamGates {
       await this.chatWasStopped();
       return;
     }
-    this.answers.set(key, answer);
+    this.answers = { ...this.answers, [key]: { answer, asked: asked + 1 } };
+    await this.keepAnswers();
     if (answer === 'yes') return;
     const team = await this.working();
-    if (team) await this.tell(team.lead, task.taskId, `${answer === 'no' ? `The person did not allow the test "${gate.id}" (${commandLine(gate)})` : `The test "${gate.id}" (${commandLine(gate)}) needs the person's OK, and nobody can be asked in this chat`}, so ${task.taskId} cannot be accepted yet. FLUJO asks again when the team is paused and resumed. Tell the person (recipient root) what the test is for.`);
+    if (team) await this.tell(team.lead, task.taskId, `${answer === 'no' ? `The person did not allow the test "${gate.id}" (${commandLine(gate)})` : `The test "${gate.id}" (${commandLine(gate)}) needs the person's OK, and nobody can be asked in this chat`}, so ${task.taskId} cannot be accepted yet. FLUJO asks again when the team is paused and resumed. ${said ? `The person said: ${said}` : 'Tell the person (recipient root) what the test is for.'}`);
   }
 
   private async run(task: GatedTask, gate: Gate, runId: string, outdated: AbortSignal): Promise<RunState> {

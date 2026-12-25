@@ -47,7 +47,7 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { assertFlowExecutionCurrent, commitFlowDurableMutation, isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
-import { createLiveToolApproval, requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { v4 as uuidv4 } from 'uuid';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
@@ -191,11 +191,9 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
     };
     const approveStepTool = createLiveToolApproval({
       conversationId: input.approvalConversationId ?? conversationId,
-      requireApproval: requireApprovalOf(input.requireToolApproval),
+      level: input.approvalLevel ?? 'never',
+      toolNameMap,
       followSetting: !(input.executionExtensionContext || input.personaAttribution || input.unattended),
-      stepRequiresApproval: Object.values(toolNameMap ?? {}).some((tool) => tool.requiresApproval)
-        ? (toolName) => toolNameMap?.[toolName]?.requiresApproval === true
-        : undefined,
       onApprovalRequired: input.onApprovalRequired,
       signal,
       askedBy: { conversationId, runId },

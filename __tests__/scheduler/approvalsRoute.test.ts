@@ -525,9 +525,9 @@ describe('one approval gate (#1284)', () => {
   });
 
   it.each([
-    ['missing', undefined, false],
-    ['off', false, false],
-    ['on', true, true],
+    ['missing', undefined, 'never'],
+    ['off', false, 'never'],
+    ['on', true, 'ask'],
   ])('resumes with the saved setting when it is %s (missing means off)', async (_label, saved, expected) => {
     getPendingApprovalMock.mockResolvedValue(entry());
     const state: Record<string, unknown> = { ...awaitingState() };

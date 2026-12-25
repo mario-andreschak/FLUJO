@@ -7,6 +7,7 @@ import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { createTask, getTask, patchTask } from '@/backend/services/subflowTasks';
 import { mcpService } from '@/backend/services/mcp';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { approvalLevelOf } from '../approvalSetting';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
@@ -18,6 +19,7 @@ import { invokeStepTool } from '../toolLoading/stepToolInvoker';
 import { liveSessionToolIdentities } from '../handlers/liveToolIdentities';
 import type { SessionToolIdentities } from '../handlers/toolNamespace';
 import { combineAbortSignals } from '../combineAbortSignals';
+import { createLiveToolApproval } from '../toolApprovalGate';
 import { MAX_TIMER_MS, usageLimitResetAt } from '../retryAfter';
 import type { StepToolsSnapshot } from '../toolSets';
 import { startHelper, type HelperRequest } from '../helperAgents/startHelper';
@@ -367,7 +369,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     allowedNames: allowedStepToolNames(run.stepTools),
     approve: run.approve && ((call) => {
       run.appCallsAtWork -= 1;
-      return run.approve!({ ...call, background: { signal: run.controller.signal } }).finally(() => { run.appCallsAtWork += 1; });
+      return run.approve!({ ...call, id: `${run.record.runId}-${key.replace('#', '-')}`, background: { signal: run.controller.signal } }).finally(() => { run.appCallsAtWork += 1; });
     }),
     service: mcpService,
     conversationId: run.record.conversationId,
@@ -484,7 +486,7 @@ async function execute(run: LiveRun): Promise<void> {
   }
 }
 
-function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): LiveRun {
+function launch(record: WorkflowRunRecord, extras: Pick<LiveRun, 'stepTools' | 'approve' | 'toolIdentities'>): LiveRun {
   const run: LiveRun = {
     record,
     controller: new AbortController(),
@@ -496,6 +498,7 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
     visited: new Set(),
     ...(extras.stepTools ? { stepTools: extras.stepTools } : {}),
     ...(extras.approve ? { approve: extras.approve } : {}),
+    ...(extras.toolIdentities ? { toolIdentities: extras.toolIdentities } : {}),
     appCallsAtWork: 0,
     stopRequested: false,
     persist: { dirty: false },
@@ -585,6 +588,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
     ownerId: await currentOwner(),
     executions: 0,
     ...(input.deliver === false ? { deliver: false } : {}),
+    ...(input.stepTools ? { toolNames: [...allowedStepToolNames(input.stepTools)] } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -661,7 +665,34 @@ async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: Ste
     if (task) stored.taskId = task.taskId;
   }
   await saveWorkflowRun(stored);
-  return launch(stored, extras);
+  return launch(stored, extras.stepTools ? extras : await toolsOfChat(stored));
+}
+
+/** After a restart the script calls the apps of its chat's step as before, and asks the person in that chat again. */
+async function toolsOfChat({ conversationId, toolNames }: WorkflowRunRecord): Promise<Pick<LiveRun, 'stepTools' | 'approve' | 'toolIdentities'>> {
+  const chat = toolNames?.length ? getConversationStates().get(conversationId) ?? await loadConversationState(conversationId) : undefined;
+  const toolNameMap = chat?.toolNameMap;
+  if (!toolNameMap || isExecutionProtectedState(chat)) return {};
+  const identities = liveSessionToolIdentities(toolNameMap);
+  const found = new Set<string>();
+  return {
+    stepTools: { toolNameMap, offeredToolNames: toolNames },
+    toolIdentities: {
+      ...identities,
+      async check(name) {
+        // The chat's tools belong to connections from before the restart: the first check finds the same tool in the new one.
+        if (!found.has(name) && (await mcpService.connectServer(toolNameMap[name].server)).success) {
+          await identities.check(name);
+          found.add(name);
+        }
+        return identities.check(name);
+      },
+    },
+    approve: createLiveToolApproval({
+      conversationId: chat.approvalConversationId ?? conversationId, askedBy: { conversationId },
+      level: approvalLevelOf(chat), followSetting: !(chat.personaAttribution || chat.unattended), toolNameMap, onApprovalRequired: chat.onApprovalRequired,
+    }),
+  };
 }
 
 /** Stop everything: the script and every helper. The run log stays, so the run can be continued. */

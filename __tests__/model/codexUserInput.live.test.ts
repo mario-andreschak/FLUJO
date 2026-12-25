@@ -47,7 +47,7 @@ live('answers an actual direct app-server question through the attended flow exe
         if (!outcome.success) throw new Error(outcome.error);
         return outcome.data;
       } },
-      requestToolApproval: async () => true,
+      requestToolApproval: async () => ({ approved: true }),
     });
     expect(nativeRequest).toHaveBeenCalledTimes(1);
     expect(calls).toBe(1); expect(answers).toBe(1);

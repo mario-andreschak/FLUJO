@@ -1,3 +1,4 @@
+import type { ApprovalLevel } from '@/shared/types/approval';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import OpenAI from 'openai';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
@@ -85,8 +86,8 @@ export interface ModelCallInput {
   onCodexSessionChange?: (session: CodexSessionMetadata | undefined) => void;
   responsesSession?: ResponsesSessionState;
   onResponsesSessionChange?: (session: ResponsesSessionState | undefined) => void;
-  /** Whether tool calls require user approval (mirrors the run's requireApproval). */
-  requireToolApproval?: boolean;
+  /** When this run asks before a tool runs. */
+  approvalLevel?: ApprovalLevel;
   /** Headless approval behavior for self-orchestrating adapters. */
   onApprovalRequired?: 'auto' | 'fail' | 'pause';
   /** A sub-flow's approval card shows in this conversation (the one the person views). */
@@ -243,11 +244,11 @@ export interface ToolCallProcessingInput {
   /** Records MCP tools dynamically learned via `register_tools`, for the next turn. */
   registerLearnedTools?: (server: string, tools: readonly string[]) => void;
   /**
-   * #1448: the run's Require Tool Approval setting and headless policy. Tools
-   * that a program or `call_tool` runs ask the one approval gate live with
-   * these, since such a call cannot pause the run.
+   * #1448: when this run asks, and its headless policy. Tools that a program or
+   * `call_tool` runs ask the one approval gate live with these, since such a
+   * call cannot pause the run.
    */
-  requireToolApproval?: boolean;
+  approvalLevel?: ApprovalLevel;
   onApprovalRequired?: 'auto' | 'fail' | 'pause';
   approvalConversationId?: string;
 }

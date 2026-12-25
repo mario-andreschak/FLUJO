@@ -32,6 +32,11 @@ export function withToolCallOfRun<T>(call: ToolCallOfRun, work: () => Promise<T>
   return callOfRun.run(call, work);
 }
 
+/** The model's tool call the current work is done for, also before it reaches its app. */
+export function toolCallOfRun(): ToolCallOfRun | undefined {
+  return callOfRun.getStore();
+}
+
 /** The call the current work belongs to. */
 export function ownToolCallInFlight(): ToolCallInFlight | undefined {
   return ownCall.getStore();

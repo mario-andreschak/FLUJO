@@ -15,11 +15,13 @@ export interface ChatCompletionMetadata {
   conversationId?: string;
 
   /**
-   * The conversation's "Require tool approvals" setting for this run and the ones
-   * after it: "true" or "false". Left out, the conversation's saved setting applies
-   * (off for a new conversation).
+   * Whether this run and the ones after it ask a person before a tool runs: "true"
+   * asks before every tool, "false" never. Left out, the chat keeps its own level
+   * (a new one never asks). A program on another computer cannot make a chat ask less.
    */
   requireApproval?: "true" | "false";
+  /** With `requireApproval` "true": ask only when it matters. */
+  approvalLevel?: "matters";
 
   /**
    * Indicates if the request should be executed in debug mode (step-by-step).
