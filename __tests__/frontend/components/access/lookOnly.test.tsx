@@ -2,9 +2,11 @@ import { act, render, screen } from '@testing-library/react';
 import { Switch, TextField } from '@mui/material';
 import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
 import Needs from '@/frontend/access/Needs';
-import { MainButton } from '@/frontend/components/ui';
+import { MainButton, Sidebar } from '@/frontend/components/ui';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
+
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), usePathname: () => '/' }));
 
 const allow = (may?: WorkspaceRight[]) => knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may }]);
 const LINE = 'You can look here. Ask an owner of the team if you want to change something.';
@@ -44,6 +46,15 @@ it('puts the sentence who may in the place of what only an admin of the workspac
   expect(screen.getByText('Only the owner or an admin of this workspace may see and change this.')).toBeInTheDocument();
   expect(screen.getByLabelText('Folders')).toBeDisabled();
   expect(screen.getByText('Only the owner or an admin of this workspace may change this.')).toBeInTheDocument();
+});
+
+it('has the machines in the menu only for somebody who can open them', () => {
+  allow(['read', 'edit', 'run', 'admin', 'host']);
+  render(<Sidebar workspace={null} head={() => null} isSearching={false} />);
+  expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Machines' })).not.toBeInTheDocument();
+  act(() => allow(['read', 'edit', 'run', 'admin', 'host', 'installation']));
+  expect(screen.getByRole('link', { name: 'Machines' })).toBeInTheDocument();
 });
 
 it('changes nothing where nobody signs in, and follows a right that is given later', () => {

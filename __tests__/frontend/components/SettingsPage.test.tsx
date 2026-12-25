@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
 import { SECTIONS } from '@/frontend/components/Settings/sections';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { LOCALE_STORAGE_KEY, translate } from '@/frontend/i18n';
 import { chooseOption } from '../../helpers/chooseOption';
 
@@ -160,6 +161,17 @@ it('draws no setting before the saved ones are known, then leads to the addresse
   mockStorage.isLoading = false;
   rerender(page());
   expect(document.getElementById('updates')).toHaveFocus();
+});
+
+it('says who may, in the place of what the person may not', () => {
+  const here = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  render(page());
+  expect(screen.getByText(/^appearance/)).toBeInTheDocument();
+  expect(screen.queryByText(/^updates/)).not.toBeInTheDocument();
+  expect(screen.getByText('Only an admin may see and change this.')).toBeInTheDocument();
+  act(() => knownWorkspaces.set([here]));
+  expect(screen.getByText(/^updates/)).toBeInTheDocument();
 });
 
 it('says so when nothing fits and goes back to the group', async () => {

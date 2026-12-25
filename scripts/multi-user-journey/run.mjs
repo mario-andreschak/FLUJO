@@ -91,6 +91,11 @@ export function teamStages(people) {
   ];
   const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: ben.name } });
   const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
+  const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.';
+  const askFlujo = [
+    goto(inTeam('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),
+    fill('Message', 'Please use list_flows'), click('button', 'Send', { exact: true }),
+  ];
   const isSaved = (text) => [SAVED, goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build'), see(text)];
   const buildAgent = (inPlace, name, text) => [goto(inPlace('/flows?new=agent')), ...newAgentSteps({ name, instructions: text })];
   return [
@@ -150,15 +155,16 @@ export function teamStages(people) {
       click('button', 'Done', { exact: true, within: { role: 'dialog', name: copyDialog } }),
       goto(inTeam('/flows')), waitFor('link', people.benFlow),
     ] },
-    { id: 'ben-asks-flujo', title: 'Ben asks FLUJO in a chat of the team what is in it, and gets an answer', turns: [
+    { id: 'ben-reads-who-can-start-flujo', title: 'The app FLUJO does not run yet: Ben reads in the chat and on the page of the apps who can start it', turns: [
       ['anna', async ({ page, stub }) => {
         await saveAs(page, inTeam('/api/model'), stubModelConfig(stub));
-        await saveAs(page, inTeam('/api/flow'), { flow: appAgent('ask-flujo', people.asker, 'flujo', ['list_flows']) });
+        await saveAs(page, inTeam('/api/flow'), appAgent('ask-flujo', people.asker, 'flujo', ['list_flows']));
       }],
-      ['ben', [
-        goto(inTeam('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),
-        fill('Message', 'Please use list_flows'), click('button', 'Send', { exact: true }), see(STUB_FINAL_PREFIX, { timeout: WAIT }), see(people.flow),
-      ]],
+      ['ben', [...askFlujo, see(WHO_CAN_START, { timeout: WAIT }), goto(inTeam('/mcp')), see(WHO_CAN_START)]],
+    ] },
+    { id: 'ben-asks-flujo', title: 'Anna starts the app, Ben asks again and FLUJO tells him what is in the team workspace', turns: [
+      ['anna', [goto(inTeam('/mcp')), click('link', 'flujo'), click('button', 'Show what it can do'), waitFor('button', 'Try: ')]],
+      ['ben', [...askFlujo, see(STUB_FINAL_PREFIX, { timeout: WAIT }), see(people.flow)]],
     ] },
     { id: 'ben-presses-what-is-offered', title: 'Ben presses every button his pages offer: none ends in a refusal', turns: [
       ['ben', ({ page, baseUrl, log }) => pressWhatIsOffered({ page, baseUrl, inWorkspace: inTeam, log })],

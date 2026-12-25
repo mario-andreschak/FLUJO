@@ -162,7 +162,10 @@ browser checks of `scripts/check-multi-user.mjs` on one fresh FLUJO, then a
 team in two browsers at once on another (sign-in turned on in Settings, a
 person added, a team with a team workspace and an agent, both editing it,
 what both change is put together, "Versions" says who changed what, copying into
-the team, removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
+the team, asking the app FLUJO before and after an admin started it, pressing
+every button a member is offered, losing the right to write in the middle of a
+sentence and getting it back, opening every page as a viewer, removing a member,
+sign-in turned off again). Evidence goes to `multi-user/`.
 
 The `Feature steps and several people` job of `verify-full.yml` runs both on the production
 build; `scripts/workflow-contract.mjs` refuses removing, skipping or

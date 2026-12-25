@@ -11,7 +11,7 @@ test('the team journey covers what a person checked by hand, in order', () => {
   const stages = teamStages(journeyPeople('abc123'));
   assert.deepEqual(stages.map((stage) => stage.id), [
     'anna-turns-on-sign-in', 'anna-adds-ben', 'ben-signs-in', 'anna-makes-team', 'anna-builds-team-agent', 'ben-opens-team-workspace', 'both-open-the-agent',
-    'both-change-it', 'same-text', 'history-and-restore', 'ben-copies-into-team', 'ben-asks-flujo', 'ben-presses-what-is-offered',
+    'both-change-it', 'same-text', 'history-and-restore', 'ben-copies-into-team', 'ben-reads-who-can-start-flujo', 'ben-asks-flujo', 'ben-presses-what-is-offered',
     'ben-becomes-a-viewer-while-writing', 'ben-is-removed-while-writing', 'ben-is-turned-off-while-writing', 'ben-looks-at-every-page', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
   ]);
   for (const stage of stages) {
@@ -26,6 +26,7 @@ const PUT_TOGETHER = {
   'Brought back an older version (newest)': ['Brought back an older version', '• (newest)'],
   'Copy to a team workspace: •': ['Copy to a team workspace'],
   'Who answers: •': ['Who answers'],
+  'Try: ': ['Try'],
   // The answer of the stand-in AI, not a text of the app.
   [STUB_FINAL_PREFIX]: [],
 };

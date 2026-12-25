@@ -8,6 +8,7 @@ import { NEW_CHAT } from '@/frontend/chat/store';
 import StorageContext from '@/frontend/contexts/StorageContext';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { ticketService } from '@/frontend/services/ticket';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
@@ -447,6 +448,19 @@ test('a new chat starts on the branch that was just chosen or made', async () =>
   await waitFor(() => expect(row().textContent).toContain('website · my-idea'));
   await leave();
   expect(await folderOfStartedChat(page)).toMatchObject({ name: 'website', branch: 'my-idea' });
+});
+
+test('a member chooses among the folders of the team, and is not offered to add or remove one', async () => {
+  const here = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  await start({ services: { projects: async () => [{ ...website, git: null }] } });
+  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  const sheet = await wholeSetup();
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
+  expect(sheet.queryByRole('button', { name: 'Another folder' })).toBeNull();
+  act(() => knownWorkspaces.set([here]));
+  expect(sheet.getByRole('button', { name: 'Another folder' })).toBeTruthy();
 });
 
 test('a new chat works in the separate copy that was just made, also when Git cannot be read then', async () => {
