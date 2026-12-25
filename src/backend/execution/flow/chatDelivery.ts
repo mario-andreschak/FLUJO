@@ -14,7 +14,7 @@ import { bringResult, promiseResult, takeBackResult } from './bringResult';
 import { isConversationDeleted } from './cancellation';
 import { talkMessageOf } from './chatFiles';
 import { readChatNews, type FollowedEvent } from './chatNews';
-import { failMessage, openOutbox, outboxOf, type Outbox } from './chatOutbox';
+import { changeOutbox, failMessage, openOutbox, outboxOf, type Outbox } from './chatOutbox';
 import { chatsWithOutbox, inOutboxLane, type WaitingMessage } from './chatOutboxStore';
 import { chatForNextMessage } from './chatSetup/changeSetup';
 import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
@@ -41,8 +41,6 @@ interface Start {
   message: string;
   stop: AbortController;
   ended: Promise<void>;
-  /** The agent with memory that gets the message, also when somebody else is chosen for the chat meanwhile. */
-  personaId?: string;
 }
 
 /** Something that is done for a chat until it has worked, and once more when it is asked for meanwhile. */
@@ -185,12 +183,12 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
 
 /** Makes a message wait again that lies in the inbox of the agent. False when the agent has begun with it. */
 export async function takeFromAgent(chat: string, messageId: string): Promise<boolean> {
-  const given = outboxOf(chat)?.given;
-  const place = given?.get(messageId);
-  const personaId = starts.get(keyOf(chat))?.personaId;
+  const outbox = outboxOf(chat);
+  const place = outbox?.given.get(messageId);
+  const inboxOf = outbox?.messages.find(({ clientId }) => clientId === messageId)?.inboxOf;
   if (place === 'inbox' && !withdrawSteeringMessage(chat, messageId)) return false;
-  if (place === 'run' && !(personaId && await takeFromPersona(personaId, chat, messageId))) return false;
-  given?.delete(messageId);
+  if (inboxOf ? !await takeFromPersona(inboxOf, chat, messageId) : place === 'run') return false;
+  outbox?.given.delete(messageId);
   return true;
 }
 
@@ -270,22 +268,41 @@ async function askPersona(
   personaId: string, chat: string, waiting: WaitingMessage, message: FlujoChatMessage, stop: AbortSignal,
 ): Promise<boolean> {
   const { clientId } = waiting;
-  const given = await withConversationExecutionLock(chat, async () => {
+  const isGiven = await withConversationExecutionLock(chat, async () => {
     const state = await take(chat, waiting, personaId, stop);
-    return state && inOutboxLane(chat, async () => outboxOf(chat)?.messages.includes(waiting)
-      ? asSentBy(waiting, () => giveToPersona(personaId, chat, clientId, state.personaBehaviorSlotKey, turnOf(state, waiting, message)))
-      : undefined);
+    return state !== undefined && inOutboxLane(chat, async () => {
+      const outbox = outboxOf(chat);
+      if (!outbox?.messages.includes(waiting)) return false;
+      waiting.inboxOf = personaId;
+      await changeOutbox(chat, outbox, {});
+      await asSentBy(waiting, () => giveToPersona(personaId, chat, clientId, state.personaBehaviorSlotKey, turnOf(state, waiting, message)));
+      return true;
+    });
   });
-  if (!given) return false;
-  await untilPersonaTookIt(personaId, given, chat, clientId, stop);
-  return true;
+  if (isGiven) await untilPersonaTookIt(personaId, chat, clientId, stop);
+  return isGiven;
+}
+
+/** An agent with memory finds this message in its inbox. After a restart somebody else can have been chosen for the chat. */
+export async function isStillAsked(personaId: string, chat: string, messageId: string): Promise<boolean> {
+  const outbox = await inOutboxLane(chat, () => openOutbox(chat));
+  if (outbox.given.has(messageId) || outbox.messages.find(({ clientId }) => clientId === messageId)?.inboxOf !== personaId) return true;
+  const state = await loadConversationState(chat);
+  return !state || memoryAgentOf(asNextAnswerFinds(state)) === personaId;
 }
 
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
   const message = await abortable(talkMessageOf(chat, waiting), stop);
   const next = await chatForNextMessage(chat, state);
   const personaId = next && memoryAgentOf(next);
-  starts.get(keyOf(chat))!.personaId = personaId;
+  const { inboxOf } = waiting;
+  if (inboxOf && inboxOf !== personaId) {
+    if (!await takeFromPersona(inboxOf, chat, waiting.clientId)) {
+      await untilPersonaTookIt(inboxOf, chat, waiting.clientId, stop);
+      return true;
+    }
+    waiting.inboxOf = undefined;
+  }
   return personaId ? askPersona(personaId, chat, waiting, message, stop) : runWith(chat, waiting, message, stop);
 }
 

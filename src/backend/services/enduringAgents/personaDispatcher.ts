@@ -1297,14 +1297,12 @@ export class PersonaFlowDispatcher {
     });
   }
 
-  private async cancelExisting(
+  private requestCancellation(
     existing: PersonaFlowDispatchRecord,
     reason: string | undefined,
-    controlId: string | undefined,
-    options: CancelPersonaFlowDispatchOptions = {},
+    controlId?: string,
   ): Promise<PersonaFlowDispatchRecord> {
-    if (isTerminalDispatch(existing.state)) return existing;
-    const requested = await this.inWorkspace(() => withPersonaRuntimeLock(
+    return this.inWorkspace(() => withPersonaRuntimeLock(
       existing.personaId,
       async (lock) => {
         const current = await this.get(existing.id);
@@ -1334,6 +1332,16 @@ export class PersonaFlowDispatcher {
         }), lock);
       },
     ));
+  }
+
+  private async cancelExisting(
+    existing: PersonaFlowDispatchRecord,
+    reason: string | undefined,
+    controlId: string | undefined,
+    options: CancelPersonaFlowDispatchOptions = {},
+  ): Promise<PersonaFlowDispatchRecord> {
+    if (isTerminalDispatch(existing.state)) return existing;
+    const requested = await this.requestCancellation(existing, reason, controlId);
     if (isTerminalDispatch(requested.state)) {
       // What waited behind it can go on now.
       this.startSubmittedPump(requested.personaId);
@@ -2747,6 +2755,14 @@ export class PersonaFlowDispatcher {
     } catch (error) {
       await this.saveTerminalError(record, leaseLostDispatchError());
       return false;
+    }
+
+    const [asked] = (flowInput.messages ?? []) as FlujoChatMessage[];
+    if (!startedBefore && asked && claim.activity.kind === 'interactive_chat') {
+      const { isStillAsked } = await import('@/backend/execution/flow/chatDelivery');
+      if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked.id))) {
+        await this.requestCancellation(record, 'Somebody else answers in this chat now.');
+      }
     }
 
     const abortController = new AbortController();
