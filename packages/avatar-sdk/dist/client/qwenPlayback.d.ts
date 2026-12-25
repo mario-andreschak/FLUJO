@@ -1,8 +1,6 @@
 export declare const QWEN_PLAYBACK_RATE = 24000;
 export declare const QWEN_MAX_CHUNK_SAMPLES: number;
 export declare const QWEN_MAX_QUEUED_SAMPLES: number;
-export declare const QWEN_MAX_RESPONSE_SAMPLES: number;
-export declare const QWEN_MAX_RESPONSE_IDS = 128;
 export declare const QWEN_MAX_PENDING_SEGMENTS = 512;
 export declare const QWEN_OUTPUT_STALL_MS = 5000;
 /** Pinned vLLM-Omni 423 playback ACK. Milliseconds are quantized from played samples. */

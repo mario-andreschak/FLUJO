@@ -1,7 +1,7 @@
 import type { FactoryTeam } from 'flujo-factory/team';
 import type { FleetSwarmMemberState, FleetSwarmMemberSummary } from '@/shared/types/fleet';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewMemberState, UltrateamViewTask } from '@/shared/types/ultrateam';
-import type { GatedTask } from './teamGates';
+import { commandLine, type GatedTask } from './teamGates';
 import { ULTRATEAM_GOAL_TASK, type UltrateamFleetSummary, type UltrateamRecord } from './teamStore';
 
 const COLUMN: Record<string, UltrateamViewTask['column']> = {
@@ -77,7 +77,7 @@ export async function readUltrateamSummaryView(
     taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), ...(task.assignee ? { assignee: task.assignee } : {}), reviewer: task.reviewerId,
     status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
     ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
-    tests: testsOf(task, () => testsNow(record.teamId, task)),
+    tests: testsOf(task, () => testsNow(record.teamId, task)), ...(task.gates?.length ? { testCommands: task.gates.map(commandLine) } : {}),
     ...(task.problem ? { problem: task.problem } : {}), ...(task.acceptance ? { acceptance: task.acceptance } : {}),
     ...(task.changedAt ? { changedAt: task.changedAt } : {}), ...(task.context?.madeFrom ? { madeFrom: task.context.madeFrom.taskId } : {}),
     ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),
