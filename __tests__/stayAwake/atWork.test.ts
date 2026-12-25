@@ -6,6 +6,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { asTaskOfMachine } from '@/backend/services/fleet/activity';
+import { LastingJobs } from '@/backend/services/lastingJobs';
 import { isAnythingAtWork } from '@/backend/services/stayAwake/atWork';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { newChat, saveChat } from '../helpers/chatOnDisk';
@@ -59,6 +60,16 @@ it('is at rest while a chat only waits for a person, and at work again with anot
   expect(await isAnythingAtWork()).toBe(false);
   getConversationStates().set('chat', working(['a', 'b'], ['a']) as SharedState);
   expect(await isAnythingAtWork()).toBe(true);
+});
+
+it('is at work while an app is installed or a backup is made', async () => {
+  let finish!: () => void;
+  const jobs = new LastingJobs({ folder: 'jobs-of-a-test', isAtWork: () => true, work: () => new Promise<void>(resolve => { finish = resolve; }) });
+  await jobs.start({ id: 'job' });
+  expect(await isAnythingAtWork()).toBe(true);
+  finish();
+  await jobs.ended('job');
+  expect(await isAnythingAtWork()).toBe(false);
 });
 
 it('is at work while one helper goes on although another one asks the person', async () => {

@@ -2,6 +2,7 @@
 // goes on in a new turn with the answer (docs/architecture/human-input-waiting.md).
 import { createLogger } from '@/utils/logger';
 import { runWithWorkspace } from '@/utils/workspace';
+import { isWaitingForApp } from '@/backend/services/mcp/untilAppIsReady';
 import { RunParkedError } from './cancellation';
 import { abortConversationRuns } from './cancellationCoordinator';
 import { getConversationStates, workspacesWithConversations } from './conversationStateRegistry';
@@ -59,11 +60,11 @@ export function parkUnwatchedRun(conversationId: string | undefined): void {
   if (state && topOf(state).unattended) parkWhenOnlyWaits(conversationId);
 }
 
-/** The chat was stopped or deleted: its run and its helpers stop waiting for a person. */
+/** The chat was stopped or deleted: its run and its helpers stop waiting for a person, or for an app that is updated. */
 export function stopWaitingRuns(conversationId: string): void {
   const state = getConversationStates().get(conversationId);
   for (const chat of [...(state ? [state] : []), ...helpersOf(conversationId)]) {
-    if (chat.conversationId && isWaitingForPerson(chat)) abortConversationRuns(chat.conversationId, new Error('The person stopped this chat.'));
+    if (chat.conversationId && (isWaitingForPerson(chat) || isWaitingForApp(chat.conversationId))) abortConversationRuns(chat.conversationId, new Error('The person stopped this chat.'));
   }
 }
 

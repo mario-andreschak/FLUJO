@@ -1,0 +1,22 @@
+export type InstallationStep = 'download' | 'install' | 'build' | 'start';
+
+/** An update or an installation of an app. FLUJO does it without a page, and goes on with it after a restart. */
+export interface AppInstallation {
+  id: string;
+  kind: 'update' | 'install';
+  /** `waiting`: as many others are at work as the computer allows. `stopped`: a person stopped it. */
+  state: 'waiting' | 'running' | 'finished' | 'failed' | 'stopped';
+  step?: InstallationStep;
+  /** Why it did not work, in the words of the program that failed. */
+  error?: string;
+  /** The folder the link names, which is not in the repository. */
+  missingFolder?: string;
+  /** The Git branch that holds what the person had changed. */
+  keptAs?: string;
+  /** The files that are there are not installed, and there are no older ones to go back to. */
+  needsInstall?: boolean;
+  /** The app never ran before. */
+  isNew?: boolean;
+}
+
+export const isInstalling = ({ state }: Pick<AppInstallation, 'state'>): boolean => state === 'waiting' || state === 'running';

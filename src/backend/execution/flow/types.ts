@@ -1921,6 +1921,8 @@ export interface MCPNodePrepResult extends BasePrepResult {
     enabledTools: string[];
     /** Node-level workspace folders (MCP roots) to overlay on the bound server (issue 46). */
     nodeRoots?: string[];
+    conversationId?: string;
+    signal?: AbortSignal;
 }
 
 /** How a step writes down what it does while it still runs, so that a crash never hides it. */

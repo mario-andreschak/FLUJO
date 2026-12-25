@@ -7,9 +7,11 @@ import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace } from "@/utils/workspace";
 import { runWithConcurrency } from "./utils/boundedConcurrency";
 import { MCPServerConfig, MCPServiceResponse } from "@/shared/types/mcp";
+import { ALWAYS_ON_PIN } from "./lifecycleCoordinator";
 import { pinServer } from "./mcpLeasePool";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { resolveLazyStart } from "./lazyStart";
+import { isResting } from "./restingApps";
 
 const log = createLogger('backend/services/mcp/connectionScheduling');
 
@@ -261,9 +263,10 @@ export async function startEnabledServers(
       (config) => config.alwaysOn === true,
     );
     for (const config of alwaysOn) {
-      pinServer(config.name, "always-on");
+      pinServer(config.name, ALWAYS_ON_PIN);
     }
-    const enabledServers = lazyStart ? alwaysOn : allEnabledServers;
+    const enabledServers = (await Promise.all((lazyStart ? alwaysOn : allEnabledServers)
+      .map(async (config) => await isResting(config) ? [] : config))).flat();
     if (lazyStart) {
       log.info(
         `Lazy MCP start: ${allEnabledServers.length} enabled server(s) discovered, ` +

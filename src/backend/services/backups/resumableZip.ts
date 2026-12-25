@@ -5,7 +5,7 @@ import { zipMemberChunks } from '@/backend/utils/zip/zipReader';
 import { ZipWriter } from '@/backend/utils/zip/zipWriter';
 import { isNotThere } from '@/utils/transientFileRetry';
 
-export async function readText(file: string): Promise<string | undefined> {
+async function readText(file: string): Promise<string | undefined> {
   return fs.readFile(file, 'utf8').catch(error => { if (isNotThere(error)) return undefined; throw error; });
 }
 

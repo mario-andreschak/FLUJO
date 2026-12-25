@@ -21,6 +21,7 @@ const spawnMock = jest.fn();
 jest.mock('child_process', () => ({
   execSync: (...args: unknown[]) => execSyncMock(...args),
   spawn: (...args: unknown[]) => spawnMock(...args),
+  execFile: jest.fn(),
 }));
 
 const fsReadFileMock = jest.fn(async () => 'file-contents');
