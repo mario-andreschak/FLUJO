@@ -95,6 +95,7 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
         hasAnswered = await answers(url);
         if (!hasAnswered) await Promise.race([ended, delay(ASK_AGAIN_MS)]);
       }
+      hasAnswered ||= end?.code === START_AGAIN;
       const now = await readChoice(dataRoot);
       if (hasAnswered && now?.isNew && now.use.place === version.place) await writeChoice(dataRoot, { ...now, isNew: undefined });
       if (!hasAnswered && !stopSignal && now?.other) {

@@ -112,6 +112,18 @@ test('a version that ends before its first answer makes way for the one before, 
   assert.deepEqual(choice.failed, { version: '1.2.0', detail: 'the disk is broken' });
 });
 
+test('the person can go back while a new version is still on trial', async () => {
+  const choice = { installed: 'one', use: { version: '1.0.0' }, other: { version: '1.1.0', place: '1.1.0-a' } };
+  await addVersion('1.1.0-a', `
+    (await import('node:fs')).writeFileSync(${JSON.stringify(path.join(root, 'versions', 'start.json'))}, ${JSON.stringify(JSON.stringify(choice))});
+    process.exit(75);
+  `);
+  await writeChoice(root, { installed: 'one', use: choice.other, other: choice.use, isNew: { patienceMs: 60_000 } });
+  await startKeeper();
+  await untilAnswers('installed');
+  assert.deepEqual(await readChoice(root), choice);
+});
+
 test('a version that stays silent is stopped, and the one before starts', async () => {
   await addVersion('1.1.0-a', 'setInterval(() => {}, 1000); await new Promise(() => {});');
   await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' }, isNew: { patienceMs: 1_500 } });
