@@ -10,6 +10,7 @@ import { useAgentPage } from '../AgentContext';
 import { useShownSection } from '../useShownSection';
 import ChosenNotes from './ChosenNotes';
 import ConfirmsByItself from './ConfirmsByItself';
+import Copies from './Copies';
 import DecideSheet from './DecideSheet';
 import NoteRow from './NoteRow';
 import { contradictions, newestVersion, noteGroups, searchNotes } from './notes';
@@ -69,6 +70,7 @@ export default function Memory({ section }: { section?: string }) {
           <Typography role="status" color="textSecondary" sx={{ '&:empty': { display: 'none' } }}>
             {actions.progress ?? (noMatch ? t('agentPage.memory.noMatch') : null)}
           </Typography>
+          <Copies notes={byId} merge={actions.merge} />
           {shown.look.length > 0 ? (
             <Section title={counted(t('agentPage.memory.look'), shown.look)} description={t('agentPage.memory.lookHelp')} anchor="look">
               <ChosenNotes

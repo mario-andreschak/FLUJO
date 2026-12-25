@@ -1,5 +1,6 @@
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import {
-  chatsOf, contradictions, daysLeft, dayTime, earlierTexts, earlierVersions, mayBeImportant, newestVersion, noteGroups, noteSource, searchNotes,
+  contradictions, daysLeft, dayTime, earlierTexts, earlierVersions, mayBeImportant, newestVersion, noteGroups, noteSource, searchNotes,
 } from '@/frontend/components/AgentWithMemory/memory/notes';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
@@ -96,7 +97,7 @@ it('says "From you" only at what the person wrote or confirmed', () => {
   ] as MemoryItem['sourceRefs'];
   const concluded = note({ id: 'concluded', status: 'candidate', trust: 'model_inference', sourceRefs });
   expect(noteSource(concluded)).toBe('agentPage.memory.fromAgent');
-  expect(chatsOf(concluded)).toEqual(['friday', 'monday']);
+  expect(chatsOfNote(concluded)).toEqual(['friday', 'monday']);
   expect(noteSource({ ...concluded, status: 'active' } as MemoryItem)).toBe('agentPage.memory.fromAgent');
   expect(noteSource({ ...concluded, status: 'active', reviewedAt: 9 } as MemoryItem)).toBe('agentPage.memory.fromYou');
   expect(noteSource(note({ id: 'written' }))).toBe('agentPage.memory.fromYou');

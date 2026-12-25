@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { randomEnduringAgentId } from '@/backend/services/enduringAgents/ids';
+import { askAboutNotesAlike } from '@/backend/services/enduringAgents/memoryCopies';
 import { describeProposedMemory } from '@/backend/services/enduringAgents/memoryDeduplication';
 import {
   correctMemory,
@@ -47,11 +48,17 @@ const RECALL_AT_ONCE = 50;
 export const PERSONA_MEMORY_TOOL_DEFINITIONS: Record<PersonaMemoryToolName, ToolDefinition> = {
   remember: {
     name: 'remember',
-    description: 'Propose one provenance-bearing candidate memory for this Persona. The proposal remains inactive and never grants authority. The result says whether it was saved as a new note or which note already says the same.',
+    description: [
+      'Note one thing that will be needed in later talks. The note counts once the user keeps it; FLUJO shows it to them. It never grants authority.',
+      'Write only the fact itself, one fact per note: not who said it, when, or that they asked you to remember it, because the source is kept beside it. That something is not known is no note.',
+      'The result says whether it was noted, or which notes may say the same already.',
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
-        content: { type: 'string', description: 'Concise durable information worth proposing.' },
+        content: { type: 'string', description: 'The fact, in one short sentence.' },
+        note_id: { type: 'string', description: 'The note this text takes the place of. Leave it out for a new note.' },
+        is_another_note: { type: 'boolean', description: 'True when you were shown notes that are alike and this one is about something else.' },
         kind: { type: 'string', enum: ['episodic', 'semantic', 'reflection', 'procedural_hint'] },
         scope: { type: 'string', enum: ['persona', 'activity', 'workspace', 'relationship'] },
         confidence: { type: 'number', minimum: 0, maximum: 1 },
@@ -202,8 +209,20 @@ export async function executePersonaMemoryGatewayTool(
     }];
     switch (toolName) {
       case 'remember': {
+        const alike = await askAboutNotesAlike(trusted.personaId, args);
+        if (alike) return { success: true, data: alike };
         if (trusted.executionAuthority.proposePersonaMemoryMaintenance) {
           return await trusted.executionAuthority.proposePersonaMemoryMaintenance(args);
+        }
+        const noteId = stringArg(args, 'note_id');
+        if (noteId) {
+          const changed = await correctMemory(trusted.personaId, noteId, {
+            content: stringArg(args, 'content') ?? '',
+            confidence: Number(args.confidence),
+            importance: Number(args.importance),
+            sourceRefs: activitySource,
+          }, options);
+          return { success: true, data: { ...describeProposedMemory(changed, true), memory: changed } };
         }
         const id = randomEnduringAgentId('memory');
         const memory = await storeMemoryCandidate({
@@ -279,10 +298,9 @@ export async function executePersonaMemoryGatewayTool(
           kind: 'reflection',
           scope: 'persona',
           content: [
-            `Proposed conflict resolution: ${action}.`,
-            `Left memory: ${left.id}.`,
-            `Right memory: ${right.id}.`,
-            `Rationale: ${rationale}`,
+            `Two notes contradict each other: "${left.content}" and "${right.content}".`,
+            action === 'keep_both' ? 'Both should stay.' : `This one should stay: "${(action === 'keep_left' ? left : right).content}".`,
+            rationale,
           ].join(' '),
           confidence: 1,
           importance: Math.max(left.importance, right.importance),
@@ -302,7 +320,7 @@ export async function executePersonaMemoryGatewayTool(
           ...(typeof args.importance === 'number' ? { importance: args.importance } : {}),
           sourceRefs: activitySource,
         }, options);
-        return { success: true, data: { proposed: true, memory } };
+        return { success: true, data: { ...describeProposedMemory(memory, true), memory } };
       }
       case 'forget': {
         const memory = await forgetMemory(

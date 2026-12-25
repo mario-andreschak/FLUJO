@@ -7,10 +7,11 @@ import { Field, Fold, LongList, MainButton, QuietButton, Sheet } from '@/fronten
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import RecordLinks from '../RecordLinks';
-import { chatsOf, dayTime, earlierTexts, noteSource } from './notes';
+import { dayTime, earlierTexts, noteSource } from './notes';
 
 function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
   const { t } = useI18n();
@@ -93,7 +94,7 @@ function WhereFrom({ note }: { note: MemoryItem }) {
       offerUndo({ message: t('agentPage.memory.earlierBackNote'), run: () => personasService.restoreMemory(id, note.id) });
     }
   });
-  const [chat] = chatsOf(note);
+  const [chat] = chatsOfNote(note);
   const earlier = earlierTexts(note, new Map(detail.memoryItems.map((item) => [item.id, item])));
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (

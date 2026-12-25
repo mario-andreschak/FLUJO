@@ -82,14 +82,6 @@ export function noteSource({ trust, reviewedAt }: Pick<MemoryItem, 'trust' | 're
   return trust === 'model_inference' ? 'agentPage.memory.fromAgent' : 'agentPage.memory.fromOutside';
 }
 
-const CHAT = 'flujo://conversation/';
-
-/** The chats a note comes from, the latest first. */
-export function chatsOf({ sourceRefs }: Pick<MemoryItem, 'sourceRefs'>): string[] {
-  const latestFirst = sourceRefs.toSorted((left, right) => (right.observedAt ?? 0) - (left.observedAt ?? 0));
-  return [...new Set(latestFirst.flatMap(({ uri }) => (uri?.startsWith(CHAT) ? [uri.slice(CHAT.length)] : [])))];
-}
-
 /** Whole days until nobody has confirmed the note in time; 0 on the last day, undefined when it does not run out. */
 export function daysLeft({ status, expiresAt }: MemoryItem, now: number): number | undefined {
   if (status !== 'candidate' || expiresAt === undefined) return undefined;

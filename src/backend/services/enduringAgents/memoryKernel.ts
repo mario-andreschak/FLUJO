@@ -389,6 +389,13 @@ export async function storeMemoryCandidate(
   });
 }
 
+/** The notes that count, and those the person has not decided on yet. */
+export async function listNotesInUse(personaId: string): Promise<MemoryItem[]> {
+  const now = Date.now();
+  const notes = await listMemoryItems(personaId, { statuses: ['active', 'candidate'] });
+  return notes.filter((note) => note.status === 'active' || waitsForReview(note, now));
+}
+
 /** The person has these suggestions before them. From now on they go by themselves when nobody keeps them. */
 export async function startReviewTime(personaId: string, memoryIds: readonly string[]): Promise<void> {
   await withPersonaDomainMutation(personaId, {}, async () => {
@@ -817,6 +824,26 @@ function mergedCorrection(seen: MemoryItem, text: CorrectMemoryInput, newest: Me
   return { sourceRefs: text.sourceRefs, ...merged, ...(fits ? {} : { validFrom, validUntil }) };
 }
 
+/** Nobody has decided about this note yet, so there is no earlier text to keep: it says the new text at once. */
+async function changeSuggestion(note: MemoryItem, text: CorrectMemoryInput): Promise<MemoryItem> {
+  const now = Date.now();
+  const { expiresAt: _notSeenLikeThis, ...changed } = buildReinforcedMemoryItem(note, {
+    now,
+    incomingTrust: note.trust,
+    incomingSourceRefs: normalizeMemorySourceRefs(text.sourceRefs, {
+      now, producer: 'persona-flow-proposal', digestMaterial: text.content,
+    }),
+  });
+  const saved = await saveMemoryItem({
+    ...changed,
+    content: text.content,
+    confidence: text.confidence ?? note.confidence,
+    importance: text.importance ?? note.importance,
+  });
+  const others = await listMemoryItems(note.personaId, { statuses: ['active'], kinds: [note.kind], scopes: [note.scope] });
+  return linkContradictions(saved, findContradicting(others, saved.content).filter(({ id }) => !saved.supersedes?.includes(id)));
+}
+
 export async function correctMemory(
   personaId: string,
   memoryId: string,
@@ -843,7 +870,12 @@ export async function correctMemory(
         { currentUpdatedAt: known.updatedAt },
       );
     }
-    return replaceMemoryWithinMutation(context, known, parsed, options);
+    const now = Date.now();
+    const suggestion = known.status === 'candidate' ? known
+      : (await listMemoryItems(personaId, { statuses: ['candidate'] })).find(({ supersedes }) => supersedes?.includes(known.id));
+    return suggestion && waitsForReview(suggestion, now)
+      ? changeSuggestion(suggestion, parsed)
+      : replaceMemoryWithinMutation(context, known, parsed, options);
   });
 }
 

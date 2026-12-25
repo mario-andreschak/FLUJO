@@ -193,6 +193,7 @@ import {
   MemoryMaintenanceResultSchema,
   aggregateMemoryMaintenanceResults,
   buildMemoryMaintenancePlan,
+  notesForUpkeep,
   persistMemoryMaintenanceOutput,
   persistMemoryMaintenanceProposal,
   planForRecord,
@@ -2498,7 +2499,8 @@ export class PersonaFlowDispatcher {
     }));
     if (!plan) return null;
     if (pause && !plan.read?.passedOver) return later(upkeep!.tryAgainAt);
-    const prompt = renderMemoryMaintenancePrompt(plan);
+    const notes = await this.inWorkspace(() => notesForUpkeep(source.personaId, plan, conversationId));
+    const prompt = renderMemoryMaintenancePrompt(plan, notes);
     const submission = await this.submit({
       workspaceId: this.workspaceId,
       personaId: source.personaId,

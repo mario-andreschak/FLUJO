@@ -13,6 +13,7 @@ jest.mock('@/backend/services/enduringAgents', () => ({
   pinMemoryToCore: jest.fn(),
   promoteRunTodoToWorkItem: jest.fn(),
   storeMemoryCandidate: (...args: unknown[]) => rememberMemoryMock(...args),
+  listNotesInUse: async () => [],
   recallPersonaMemory: (...args: unknown[]) => recallPersonaMemoryMock(...args),
   suggestBehaviorInstructionImprovement: (...args: unknown[]) => (
     suggestBehaviorInstructionImprovementMock(...args)
@@ -30,6 +31,7 @@ jest.mock('@/backend/services/enduringAgents/memoryKernel', () => ({
   forgetMemory: jest.fn(),
   pinMemoryToCore: jest.fn(),
   storeMemoryCandidate: (...args: unknown[]) => rememberMemoryMock(...args),
+  listNotesInUse: async () => [],
   recallPersonaMemory: (...args: unknown[]) => recallPersonaMemoryMock(...args),
   unpinMemoryFromCore: (...args: unknown[]) => unpinMemoryFromCoreMock(...args),
 }));
@@ -188,7 +190,7 @@ describe('authored Persona tools', () => {
 
     expect(result).toMatchObject({
       success: true,
-      data: { proposed: true, outcome: 'waits_for_review', message: expect.stringContaining('Saved as a new note') },
+      data: { proposed: true, outcome: 'waits_for_review', message: expect.stringContaining('It counts once the user keeps it') },
     });
     expect(rememberMemoryMock).toHaveBeenCalledWith(expect.objectContaining({
       personaId: 'persona_test',
@@ -203,8 +205,8 @@ describe('authored Persona tools', () => {
   });
 
   it.each([
-    ['active', 'already_confirmed', 'a confirmed note already says exactly this'],
-    ['candidate', 'already_waiting', 'already waits for review'],
+    ['active', 'already_confirmed', 'a note that counts already says exactly this'],
+    ['candidate', 'already_waiting', 'already waits for the user to keep it'],
   ])('tells the agent that nothing new was saved when an %s note says the same', async (status, outcome, words) => {
     const stored = { id: 'memory_stored_before', status };
     rememberMemoryMock.mockResolvedValue(stored);
