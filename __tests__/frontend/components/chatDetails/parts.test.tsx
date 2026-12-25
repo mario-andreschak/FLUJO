@@ -3,6 +3,7 @@ import type { DetailsPart } from '@/frontend/chat/details/place';
 import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 import type { ChatHelper } from '@/shared/types/chatPage';
+import { ULTRATEAM_GOAL_TASK, type UltrateamView } from '@/shared/types/ultrateam';
 import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
@@ -201,7 +202,17 @@ describe('Progress', () => {
   });
 
   it('shows teams and workflows and lets the person pause and stop a team', async () => {
-    const team = { teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(), members: [{ name: 'ana', role: 'builder', state: 'working' }] };
+    const team: UltrateamView = {
+      teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(), messages: [],
+      members: [{ name: 'ana', role: 'builder', state: 'working', childConversationId: 'c-ana', turns: 1, unread: 0 }],
+      tasks: [
+        { taskId: 'part', title: 'A part', reviewer: 'rita', status: 'running', column: 'doing', checklistItems: [{ content: 'Not the whole job', status: 'done' }] },
+        {
+          taskId: ULTRATEAM_GOAL_TASK, title: 'Fast', reviewer: 'rita', status: 'running', column: 'doing',
+          checklistItems: [{ content: 'Measure', status: 'done' }, { content: 'Repair', status: 'pending' }, { content: 'Dropped', status: 'cancelled' }],
+        },
+      ],
+    };
     const acts: unknown[] = [];
     const chat = await openedAt('progress', ({ reads }) => {
       reads.give('GET /api/ultrateam', () => ({ teams: [{ ...team, status: acts.length ? 'paused' : 'working' }] }));
@@ -212,7 +223,7 @@ describe('Progress', () => {
       }] });
     });
     const teams = await waitFor(() => section('AI team'));
-    expect(teams.getByRole('button', { name: /Fast team.*1 member works/ })).toBeVisible();
+    expect(teams.getByRole('button', { name: /Fast team.*1 member works · 1 of 2 done/ })).toBeVisible();
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
     expect(acts).toEqual([{ action: 'pause' }]);
