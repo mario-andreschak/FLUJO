@@ -1,9 +1,7 @@
 const localGuard = jest.fn();
 const readSnapshot = jest.fn();
-const configured = jest.fn();
-const chatTeams = jest.fn(async (): Promise<unknown[]> => []);
+const configured = jest.fn(() => true);
 const readFleets = jest.fn();
-const fleetsConfigured = jest.fn(() => false);
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
@@ -19,12 +17,10 @@ jest.mock('@/backend/services/factory/fleetsSnapshot', () => ({
   readFactoryFleets: (config: unknown) => readFleets(config),
 }));
 jest.mock('@/backend/services/factory/fleetsConfig', () => ({
-  fleetsConfigured: async () => fleetsConfigured(),
   resolveFleetsConfig: () => fleetsConfig(),
 }));
 const storedModels = jest.fn(async () => ({ models: [] as unknown[], healed: 0 }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: () => storedModels() }));
-jest.mock('@/backend/services/ultrateam/teamStore', () => ({ ultrateamIndex: async () => ({ size: (await chatTeams()).length }) }));
 
 import { GET } from '@/app/api/factory-observatory/route';
 
@@ -63,10 +59,10 @@ test('?fleets returns the swarm fleets, or says why not', async () => {
 });
 
 test('returns explicit unavailable state and never includes the bearer', async () => {
-  readSnapshot.mockRejectedValueOnce(new Error('FACTORY_NOT_CONFIGURED'));
+  readSnapshot.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
   const unavailable = await GET(request);
   expect(unavailable.status).toBe(503);
-  expect(await unavailable.json()).toEqual({ error: 'FACTORY_NOT_CONFIGURED' });
+  expect(await unavailable.json()).toEqual({ error: 'FACTORY_UNAVAILABLE' });
   readSnapshot.mockResolvedValueOnce({ factoryId: 'world-swarm', cells: [{ id: 'root' }], revision: 3 });
   const available = await GET(request);
   expect(available.status).toBe(200);
@@ -74,28 +70,12 @@ test('returns explicit unavailable state and never includes the bearer', async (
   expect(await available.json()).toEqual({ factoryId: 'world-swarm', cells: [{ id: 'root' }], revision: 3 });
 });
 
-test('says whether FACTORY is set up without reaching it, so Waves can hide the FACTORY view (#1569)', async () => {
-  const status = new Request('http://127.0.0.1/api/factory-observatory?status', { headers: { host: '127.0.0.1' } });
-  for (const value of [false, true]) {
-    configured.mockReturnValueOnce(value);
-    const response = await GET(status);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ configured: value, chatTeams: 0, fleets: false });
-  }
+test('answers with nothing, and with no error, where no FACTORY is set up', async () => {
+  configured.mockReturnValueOnce(false);
+  const response = await GET(request);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toBeNull();
   expect(readSnapshot).not.toHaveBeenCalled();
-});
-
-test('counts the chat teams of the workspace, which show in the FACTORY view without the settings (#1706)', async () => {
-  const status = new Request('http://127.0.0.1/api/factory-observatory?status', { headers: { host: '127.0.0.1' } });
-  configured.mockReturnValueOnce(false);
-  chatTeams.mockResolvedValueOnce([{ teamId: 'a' }, { teamId: 'b' }]);
-  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 2, fleets: false });
-  configured.mockReturnValueOnce(false);
-  chatTeams.mockRejectedValueOnce(new Error('EBUSY'));
-  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0, fleets: false });
-  fleetsConfigured.mockReturnValueOnce(true);
-  configured.mockReturnValueOnce(false);
-  expect(await (await GET(status)).json()).toEqual({ configured: false, chatTeams: 0, fleets: true });
 });
 
 test('?fleets names each fleet\'s FLUJO model list and repository from the fleet setting', async () => {

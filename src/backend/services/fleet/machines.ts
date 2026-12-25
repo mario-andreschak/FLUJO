@@ -236,7 +236,7 @@ export function cleanCreateRequest(value: unknown): Omit<CreationRecord, 'creati
   if (typeof request.provider !== 'string' || !(FLEET_PROVIDERS as readonly string[]).includes(request.provider)) {
     throw FleetError.of('INVALID_REQUEST', 'Pick Docker, Modal, RunPod or Fly.io.');
   }
-  if (typeof request.accountId !== 'string' || !request.accountId) throw FleetError.of('INVALID_REQUEST', 'Pick a linked account.');
+  if (typeof request.accountId !== 'string' || !request.accountId) throw FleetError.of('INVALID_REQUEST', 'Pick a connected account.');
   const name = typeof request.name === 'string' ? request.name.trim() : '';
   if (!name || name.length > 60) throw FleetError.of('INVALID_REQUEST', 'Give the machine a name of up to 60 characters.');
   const size = cleanSize(request.size);
@@ -282,28 +282,28 @@ function cardFrom(value: unknown): FleetMachineCard | null {
 export async function withoutFleetProblem(image: string | undefined, linked: boolean, detail: string): Promise<FleetError> {
   const own = await flujoVersion().catch(() => undefined);
   const theirs = image ? imageVersion(image) : undefined;
-  const thenDo = linked ? 'then delete the machine in Fleet and make it again' : 'then make the machine again';
+  const thenDo = linked ? 'then delete the machine on the page Machines and make it again' : 'then make the machine again';
   const builtHere = 'set FLUJO_FLEET_IMAGE to an image built from this FLUJO (the Dockerfile in FLUJO\'s folder)';
   if (!own || !theirs) {
-    return FleetError.of('VERSION_MISMATCH', `The machine runs an image without Fleet${image ? ` (${image})` : ''}.`, {
-      detail, action: `Use an image of FLUJO ${own ?? 'with Fleet'}: ${builtHere}, ${thenDo}.`,
+    return FleetError.of('VERSION_MISMATCH', `The machine runs an image of FLUJO that cannot work with other machines${image ? ` (${image})` : ''}.`, {
+      detail, action: `Use an image of FLUJO ${own ?? '3.51.0 or newer'}: ${builtHere}, ${thenDo}.`,
     });
   }
   const order = compareVersions(theirs, own);
   if (order < 0) {
-    return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is older than this FLUJO (${own}) and has no Fleet.`, {
+    return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is older than this FLUJO (${own}) and cannot work with it.`, {
       detail,
       action: linked
-        ? `Update it to FLUJO ${own}: use "Update to ${own}" on the machine in Fleet.`
+        ? `On the page Machines, open the machine and press "Update to ${own}".`
         : `FLUJO_FLEET_IMAGE names an older FLUJO. Remove it, or point it to an image of FLUJO ${own}, ${thenDo}.`,
     });
   }
   if (order === 0) {
-    return FleetError.of('VERSION_MISMATCH', `The published image of FLUJO ${own} has no Fleet: this FLUJO is a development build that is newer than that image.`, {
+    return FleetError.of('VERSION_MISMATCH', `The published image of FLUJO ${own} cannot work with other machines: this FLUJO is a development build that is newer than that image.`, {
       detail, action: `Use the next released FLUJO, or ${builtHere}, ${thenDo}.`,
     });
   }
-  return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is newer than this FLUJO (${own}), and does not answer as a Fleet machine.`, {
+  return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is newer than this FLUJO (${own}), and does not answer it.`, {
     detail, action: `Update FLUJO here to ${theirs} or newer, then try again.`,
   });
 }
@@ -468,9 +468,9 @@ const runningCreations = (runState.__flujoFleetCreations ??= new Map());
 /** Creations that could not be checked or removed yet, with the last problem told about each. */
 const waitingTold = (runState.__flujoFleetWaitingTold ??= new Map());
 
-/** Failures that pass by themselves (the network, the provider's API or Docker comes back), so the call is tried again. */
+/** Failures that pass (the network, the provider's API or Docker comes back, the account is connected again), so the call is tried again. */
 const PASSING: ReadonlySet<FleetErrorCode> = new Set<FleetErrorCode>([
-  'PROVIDER_UNAVAILABLE', 'DOCKER_NOT_RUNNING', 'PEER_TIMEOUT', 'PEER_UNREACHABLE', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY',
+  'PROVIDER_UNAVAILABLE', 'DOCKER_NOT_RUNNING', 'PEER_TIMEOUT', 'PEER_UNREACHABLE', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY', 'ACCOUNT_NOT_LINKED',
 ]);
 
 function stepEvent(record: Pick<CreationRecord, 'creationId'>, step: FleetCreationStep, text: string, extra: { problem?: FleetProblem; machineId?: string } = {}): void {
@@ -567,7 +567,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
       const link = await linkNewMachine({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed }, record.joinExpiresAt, signal, machineOutput);
       await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
       record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
-      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
+      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and connected.` });
       powerEntry(link.machineId).state = 'online';
       powerEntry(link.machineId).stateAt = Date.now();
     }
@@ -584,7 +584,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
     const current = record;
     if (current.machineId) {
       await changeCreation(creationId, (value) => ({ ...value, state: 'done', step: 'done', problem }));
-      stepEvent(current, 'done', `"${current.name}" is linked, but the last step failed.`, { problem, machineId: current.machineId });
+      stepEvent(current, 'done', `"${current.name}" is connected, but the last step failed.`, { problem, machineId: current.machineId });
       return;
     }
     stepEvent(current, current.step, problem.message, { problem });
@@ -678,10 +678,11 @@ export async function machinesInfo(): Promise<FleetMachinesInfo> {
   return { creations: await listCreations(), sizes: allSizes() };
 }
 
-/** Names of machines still being made with an account, so the account is not removed under them. */
-export async function creationsUsingAccount(accountId: string): Promise<string[]> {
-  const journal = await readJournal();
-  return journal.creations.filter((record) => record.accountId === accountId && (record.state === 'running' || record.state === 'cleaning-up')).map((record) => record.name);
+/** What is not connected yet and still being made, or being cleaned up. */
+export async function unfinishedCreations(): Promise<Array<Pick<CreationRecord, 'accountId' | 'name' | 'machineKey' | 'resources'>>> {
+  const { creations } = await readJournal();
+  return creations.filter(({ state, machineId }) => state === 'cleaning-up' || (state === 'running' && !machineId))
+    .map(({ accountId, name, machineKey, resources, ref }) => ({ accountId, name, machineKey, resources: { ...resources, ...ref?.resources } }));
 }
 
 const restartProblem = (): FleetProblem => fleetProblem('MACHINE_BOOT_FAILED', 'FLUJO was closed while the machine was being made.', {
@@ -787,9 +788,11 @@ export function noteActivity(machineId: string): void {
 
 function setState(machineId: string, state: FleetMachineState, cost?: FleetCostHint): void {
   const entry = powerEntry(machineId);
+  const isNew = entry.state !== state;
   entry.state = state;
   entry.stateAt = Date.now();
   if (cost) entry.cost = cost;
+  if (isNew) tellChangeEverywhere('fleet');
 }
 
 /** States in which a call cannot reach the machine until it is woken. */
@@ -845,9 +848,9 @@ function lockedAction<T>(machineId: string, task: () => Promise<T>): Promise<T> 
 
 async function managedLink(machineId: string): Promise<FleetLinkRecord & { managed: FleetProviderMachineRef }> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked here.');
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected here.');
   if (!link.managed) {
-    throw FleetError.of('INVALID_REQUEST', `"${machineName(link)}" was not made by Fleet here, so it cannot be woken, put to sleep, resized or deleted from here.`, {
+    throw FleetError.of('INVALID_REQUEST', `"${machineName(link)}" was not made by this FLUJO, so it cannot be woken, put to sleep, resized or deleted from here.`, {
       action: 'Open that FLUJO itself to change it.',
     });
   }
@@ -1108,7 +1111,7 @@ export async function machineAction(machineId: string, action: FleetMachineActio
       case 'update': {
         if (!adapter.update) {
           throw FleetError.of('INVALID_REQUEST', `${PROVIDER_NAMES[link.managed.provider]} machines cannot change their FLUJO version from here.`, {
-            action: 'Make a new machine, copy your things to it from Fleet, then delete this one.',
+            action: 'Make a new machine, copy your things to it on the page Machines, then delete this one.',
           });
         }
         const image = await officialImage(signal);

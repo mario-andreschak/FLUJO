@@ -81,7 +81,7 @@ it('makes the saved model usable again when its key was retired, as unlinking do
 it('says what to do when the machine is not linked or does not share its agents, with the name it has here', async () => {
   jest.mocked(getLink).mockResolvedValue(link(['read']));
   await expect(fleetModelFor(MACHINE, { kind: 'agent', id: 'flow-Writer' })).rejects.toMatchObject({
-    problem: { code: 'SCOPE_DENIED', message: expect.stringMatching(/^Basement does not let/), action: expect.stringMatching(/^On Basement, open Fleet/) },
+    problem: { code: 'SCOPE_DENIED', message: expect.stringMatching(/^Basement does not let/), action: expect.stringMatching(/^On Basement, open Machines/) },
   });
   jest.mocked(getLink).mockResolvedValue(null);
   await expect(fleetModelFor(MACHINE, { kind: 'agent', id: 'flow-Writer' })).rejects.toMatchObject({ problem: { code: 'NOT_LINKED' } });

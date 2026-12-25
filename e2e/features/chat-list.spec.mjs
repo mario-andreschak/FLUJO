@@ -162,6 +162,13 @@ test('the list of the last visit is in the first picture, before the server answ
 
 test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => {
   await open(page);
+  let answerDeletion;
+  const reloaded = new Promise(resolve => { answerDeletion = resolve; });
+  await page.route('**/v1/chat/conversations/delete*', async route => {
+    const response = await route.fetch();
+    await reloaded;
+    await route.fulfill({ response }).catch(() => undefined);
+  });
   const isTouch = !isWide(page);
   const menuOf = async id => {
     if (isTouch) await rowOf(page, id).hover();
@@ -184,6 +191,8 @@ test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => 
   await page.reload();
   await openList(page);
   await expect(rowOf(page, 'chat-5')).toContainText('A better name');
+  for (const id of ['chat-6', 'chat-7', 'chat-8']) await expect(rowOf(page, id)).toBeVisible();
+  answerDeletion();
   await change('chat-5', 'Chat 5');
 });
 

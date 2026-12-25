@@ -13,6 +13,7 @@ import { FleetError } from './errors';
 import { linkedWorkRouteRefusal } from './fleetCaller';
 import { recordFleetEvent } from './events';
 import { freeServerKey, hasAutomaticServerName } from './fleetServerNames';
+import { SCOPE_NAMES } from './scopes';
 import { shownNameOf } from './shownServerName';
 import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
@@ -35,7 +36,7 @@ import { readFleetState } from './stateFile';
  * which passes MCP requests on to the other machine's `/mcp-proxy/[server]` (scope `tools`).
  */
 
-const KIND_WORDS: Record<FleetUseKind, string> = { model: 'model', agent: 'agent', 'tool-server': 'tool server' };
+const KIND_WORDS: Record<FleetUseKind, string> = { model: 'model', agent: 'agent', 'tool-server': 'app' };
 
 export function validateUseRequest(value: unknown): FleetUseRequest {
   const body = value as Partial<FleetUseRequest> | null;
@@ -96,7 +97,7 @@ async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ 
         const saved = await mcpService.updateServerConfig(key, config, { createOnly: !pointing });
         if (!('error' in saved)) return;
         if (!pointing && saved.statusCode === 409) throw SERVER_NAME_TAKEN;
-        throw FleetError.of('INTERNAL', 'The tool server could not be added here.', { detail: String(saved.error) });
+        throw FleetError.of('INTERNAL', 'The app could not be added here.', { detail: String(saved.error) });
       });
       return { key, updated: Boolean(pointing) };
     } catch (error) {
@@ -107,11 +108,11 @@ async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ 
 
 export async function makeUsableHere(machineId: string, request: FleetUseRequest): Promise<FleetUseResult> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const scope = request.kind === 'tool-server' ? 'tools' : 'models';
   if (!link.scopesHeld.includes(scope)) {
-    throw FleetError.of('SCOPE_DENIED', `${linkName(link)} does not let this machine use its ${request.kind === 'tool-server' ? 'tool servers' : 'models and agents'}.`, {
-      action: `On ${linkName(link)}, open Fleet and allow "${scope}" for this machine.`,
+    throw FleetError.of('SCOPE_DENIED', `${linkName(link)} does not let this machine use its ${request.kind === 'tool-server' ? 'apps' : 'models and agents'}.`, {
+      action: `On ${linkName(link)}, open Machines and allow "${SCOPE_NAMES[scope]}" for this machine.`,
     });
   }
   const offers = await machineOffers(machineId);
@@ -120,10 +121,10 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   if (request.kind === 'tool-server') {
     const server = offers.tools.find(tool => tool.name === request.id) ?? offers.tools.find(tool => same(tool.name, request.id));
     if (!server) {
-      throw FleetError.of('INVALID_REQUEST', `${machineName} has no tool server called "${request.id}".`, { action: 'Pick one from that machine\'s list.' });
+      throw FleetError.of('INVALID_REQUEST', `${machineName} has no app called "${request.id}".`, { action: 'Pick one from that machine\'s list.' });
     }
     const { key, updated } = await saveServerHere(link, server.name);
-    recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Tool server "${server.name}" of ${machineName} is now usable here.` });
+    recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `App "${server.name}" of ${machineName} is now usable here.` });
     return { kind: request.kind, machineId, localId: key, name: await shownNameOf(key), updated };
   }
 
@@ -187,7 +188,7 @@ const beingMade = new Map<string, Promise<Model>>();
 export async function fleetModelFor(machineId: string, wanted: FleetUseRequest & { kind: 'model' | 'agent' }): Promise<Model> {
   const refusal = linkedWorkRouteRefusal();
   if (refusal) throw FleetError.of('SCOPE_DENIED', refusal);
-  if (!await getLink(machineId)) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  if (!await getLink(machineId)) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const key = workspaceCacheKey('fleet-model', JSON.stringify([machineId, wanted.kind, wanted.id.toLowerCase()]));
   const running = beingMade.get(key);
   if (running) return running;
@@ -241,7 +242,7 @@ export async function relay(machineId: string, request: Request, path: string): 
 
 export function relayMcpPath(server: string): string {
   if (!server || server.length > 128 || /[\u0000-\u001f/\\]/.test(server)) {
-    throw FleetError.of('INVALID_REQUEST', 'That is not a tool server name.');
+    throw FleetError.of('INVALID_REQUEST', 'That is not an app name.');
   }
   return `/mcp-proxy/${encodeURIComponent(server)}`;
 }

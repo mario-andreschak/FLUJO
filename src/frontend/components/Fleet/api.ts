@@ -14,6 +14,8 @@ export const FLEET_API = {
   linkPreview: '/api/fleet/links/preview',
   link: (machineId: string) => `/api/fleet/links/${id(machineId)}`,
   machines: '/api/fleet/machines',
+  /** One thing for several machines at once. */
+  machinesAction: '/api/fleet/machines/actions',
   machineAction: (machineId: string) => `/api/fleet/machines/${id(machineId)}/actions`,
   machineOpen: (machineId: string) => `/api/fleet/machines/${id(machineId)}/open`,
   /** `wake: false` only looks again and leaves a machine that went to sleep alone. */
@@ -58,16 +60,20 @@ export interface FleetRequestInit {
   body?: unknown;
   /** Bounded wait for the whole answer. */
   timeoutMs?: number;
+  /** The browser sends it to the end also when the page closes. */
+  keepalive?: boolean;
 }
 
 /** How long most calls may take; creating a cloud machine waits much longer (its steps arrive as events). */
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const CREATE_TIMEOUT_MS = 2 * 60_000;
+/** The browser refuses a longer body with `keepalive`. */
+const KEEPALIVE_BYTES = 64 * 1024;
 
 const KNOWN_CODES: Record<FleetErrorCode, true> = {
   PEER_UNREACHABLE: true, PEER_TIMEOUT: true, PEER_REFUSED: true, SIGNATURE_REJECTED: true, NOT_LINKED: true, LINK_REVOKED: true,
   SCOPE_DENIED: true, INVITE_INVALID: true, INVITE_EXPIRED: true, INVITE_USED: true, CLOCK_SKEW: true, REPLAYED: true,
-  VERSION_MISMATCH: true, SELF_LINK: true, ACCOUNT_NOT_LINKED: true, ACCOUNT_IN_USE: true, PROVIDER_AUTH_REJECTED: true,
+  VERSION_MISMATCH: true, SELF_LINK: true, ACCOUNT_NOT_LINKED: true, PROVIDER_AUTH_REJECTED: true,
   PROVIDER_PERMISSION: true, PROVIDER_QUOTA: true, PROVIDER_NO_CAPACITY: true, PROVIDER_BALANCE_LOW: true, PROVIDER_UNAVAILABLE: true,
   PROVIDER_REFUSED: true, DOCKER_NOT_RUNNING: true, MACHINE_NOT_FOUND: true, SWARM_NOT_FOUND: true, MACHINE_BOOT_FAILED: true,
   MACHINE_BUSY: true, COPY_PARTIAL: true, LOGIN_NOT_COPYABLE: true, INVALID_REQUEST: true, INTERNAL: true, ROUTE_MISMATCH: true,
@@ -131,13 +137,15 @@ export function problemFromAnswer(status: number, body: unknown, text: string, t
 export async function fleetRequest<T>(url: string, init: FleetRequestInit, t: Translator): Promise<FleetResult<T>> {
   const method = init.method ?? 'GET';
   const write = method !== 'GET';
+  const body = write ? JSON.stringify(init.body ?? {}) : undefined;
   let response: Response;
   try {
     response = await fetch(url, {
       method,
       cache: 'no-store',
       headers: write ? OWNER_ACTION_HEADERS : { Accept: 'application/json' },
-      body: write ? JSON.stringify(init.body ?? {}) : undefined,
+      body,
+      keepalive: init.keepalive && (body?.length ?? 0) < KEEPALIVE_BYTES,
       signal: timeoutSignal(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   } catch (error) {
@@ -151,10 +159,10 @@ export async function fleetRequest<T>(url: string, init: FleetRequestInit, t: Tr
     };
   }
   const text = await response.text().catch(() => '');
-  let body: unknown = null;
+  let answer: unknown = null;
   if (text) {
-    try { body = JSON.parse(text); } catch { body = null; }
+    try { answer = JSON.parse(text); } catch { answer = null; }
   }
-  if (!response.ok) return { ok: false, status: response.status, problem: problemFromAnswer(response.status, body, text, t) };
-  return { ok: true, status: response.status, data: body as T };
+  if (!response.ok) return { ok: false, status: response.status, problem: problemFromAnswer(response.status, answer, text, t) };
+  return { ok: true, status: response.status, data: answer as T };
 }

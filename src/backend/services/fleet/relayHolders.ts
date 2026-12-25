@@ -63,7 +63,7 @@ async function stillHeld(machineId: string, holder: RelayTokenHolder): Promise<b
       return pointsAtRelay(models.find(model => model.id === holder.id)?.baseUrl, machineId, route);
     }
     const configs = await mcpService.loadServerConfigs();
-    if (!Array.isArray(configs)) throw unreadable('tool servers', String(configs.error));
+    if (!Array.isArray(configs)) throw unreadable('apps', String(configs.error));
     return configs.some(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, route));
   });
 }
@@ -73,13 +73,13 @@ export async function assertRelayTokenHeld(request: Request, machineId: string, 
   const { holder } = await assertRelayToken(request, machineId);
   if (!await stillHeld(machineId, holder)) {
     await retireRelayToken(machineId, holder);
-    throw FleetError.of('SCOPE_DENIED', 'The model or tool server this relay key was made for is gone or was changed.', {
-      action: 'Use the machine\'s model or tool server again from the Fleet page.',
+    throw FleetError.of('SCOPE_DENIED', 'The model or app this relay key was made for is gone or was changed.', {
+      action: 'Use the machine\'s model or app again on the page Machines.',
     });
   }
   if (relayPath(machineId, routeOf(holder)) !== relayPath(machineId, route)) {
-    throw FleetError.of('SCOPE_DENIED', 'This relay key belongs to another model or tool server of that machine.', {
-      action: 'Use the machine\'s model or tool server again from the Fleet page.',
+    throw FleetError.of('SCOPE_DENIED', 'This relay key belongs to another model or app of that machine.', {
+      action: 'Use the machine\'s model or app again on the page Machines.',
     });
   }
 }

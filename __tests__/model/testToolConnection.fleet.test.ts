@@ -80,5 +80,5 @@ it(`fails on a machine too old for the chat's tools, saying it needs FLUJO ${FLE
     error: { message: 'Tool definitions are not supported for this model via the direct completion endpoint.', type: 'invalid_request_error', code: 'tools_not_supported_for_this_model' },
   }), { status: 400, headers: { 'content-type': 'application/json' } }));
   const attempt = await testModelToolConnection(model, 'k');
-  expect(attempt).toMatchObject({ ok: false, error: { message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.` } });
+  expect(attempt).toMatchObject({ ok: false, error: { message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.` } });
 });

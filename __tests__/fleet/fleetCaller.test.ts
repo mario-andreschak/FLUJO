@@ -88,7 +88,7 @@ describe('who set the work going', () => {
     expect(fleetToolRefusal('fleet_ask', FLUJO)).toBeNull();
     runForLinkedMachine(PEER, () => {
       expect(fleetToolRefusal('fleet_ask', FLUJO)).toContain(PEER);
-      expect(fleetToolRefusal('fleet_power', FLUJO)).toContain('Fleet page');
+      expect(fleetToolRefusal('fleet_power', FLUJO)).toContain('page Machines');
       expect(fleetToolRefusal('flujo_list_flows', FLUJO)).toBeNull();
       expect(fleetToolRefusal('fleet_ask', GITHUB)).toBeNull();
     });

@@ -203,7 +203,7 @@ export async function registerJoinInvite(env: Readonly<Record<string, string | u
     const file = tidy((await readFleetFile(INVITES_FILE, parseInvites)) ?? EMPTY, now);
     if (file.open.some(entry => entry.codeHash === codeHash) || file.closed.some(entry => entry.codeHash === codeHash)) return 'known';
     if (expiresAt <= now) {
-      log.warn(`The join code this machine was started with expired at ${new Date(expiresAt).toISOString()}; link it from Fleet with an invite instead.`);
+      log.warn(`The join code this machine was started with expired at ${new Date(expiresAt).toISOString()}; connect it on the page Machines with an invitation instead.`);
       return 'expired';
     }
     file.open.push({

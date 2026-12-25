@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Alert, Box, CircularProgress, Stack, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import type { FleetProblem, MachineChangeDetail, MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -14,7 +14,7 @@ import { changeLine, changeTime, differingLines, fieldName, valueText } from './
 import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
 
 const TEXT_BOX = {
-  m: 0, p: 1, borderRadius: 1.5, bgcolor: 'action.hover', typography: 'caption', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace', fontVariantLigatures: 'none',
+  m: 0, p: 1, borderRadius: 1, bgcolor: 'action.hover', typography: 'body2', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace', fontVariantLigatures: 'none',
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto',
 } as const;
 
@@ -24,11 +24,11 @@ function ValueDifference({ value }: { value: MachineChangeValue }) {
   const title = [value.step, fieldName(value.field, t)].filter(Boolean).join(' · ');
   return (
     <Box role="group" aria-label={title}>
-      <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5, overflowWrap: 'anywhere' }}>{title}</Typography>
+      <Typography sx={{ fontWeight: 570, mb: 0.5, overflowWrap: 'anywhere' }}>{title}</Typography>
       <Stack spacing={1}>
         {([['machineChange.before', shown.before], ['machineChange.now', shown.after]] as const).map(([label, text]) => (
           <Box key={label} sx={{ minWidth: 0 }}>
-            <Typography variant="caption" color="text.secondary">{t(label)}</Typography>
+            <Typography variant="body2" color="textSecondary">{t(label)}</Typography>
             <Box component="pre" sx={TEXT_BOX}>{valueText(text, t)}</Box>
           </Box>
         ))}
@@ -115,12 +115,12 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
         <Box>
           <Typography>{changeLine(change, t, formatDate)}</Typography>
           {change.by.length > 1 && (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" color="textSecondary">
               {t('machineChange.alsoBy', { names: change.by.slice(0, -1).map(entry => `${entry.name} (${changeTime(entry.at, formatDate)})`).join(', ') })}
             </Typography>
           )}
-          {change.kind === 'files' && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
+          {change.kind === 'files' && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
+          <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
         </Box>
         {problem && (
           <FleetProblemAlert
@@ -129,17 +129,16 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
             onRetry={problem.during === 'read' ? () => setRound(value => value + 1) : undefined}
           />
         )}
-        {!detail && !problem && <CircularProgress size={26} aria-label={t('common.loading')} sx={{ alignSelf: 'center' }} />}
-        {detail && !detail.canUndo && <Alert severity="warning" variant="outlined">{t('machineChange.noEarlierState')}</Alert>}
+        {!detail && !problem && <Typography color="textSecondary" role="status">{t('common.loading')}</Typography>}
+        {detail && !detail.canUndo && <Alert severity="warning">{t('machineChange.noEarlierState')}</Alert>}
         {detail?.values.map(value => <ValueDifference key={`${value.step ?? ''}:${value.field}`} value={value} />)}
         {detail?.patch && <PatchText patch={detail.patch} />}
-        {nothingToSee && detail.canUndo && <Typography variant="body2" color="text.secondary">{t('machineChange.nothingVisible')}</Typography>}
+        {nothingToSee && detail.canUndo && <Typography variant="body2" color="textSecondary">{t('machineChange.nothingVisible')}</Typography>}
         <Stack direction="row" spacing={1} sx={{ position: 'sticky', bottom: 0, py: 1, justifyContent: 'flex-end', bgcolor: 'background.paper' }}>
-          <QuietButton onClick={() => void settle('keep')} loading={busy === 'keep'} disabled={busy !== null}>{t('machineChange.keep')}</QuietButton>
+          <QuietButton onClick={() => void settle('keep')} disabled={busy !== null}>{t('machineChange.keep')}</QuietButton>
           <MainButton
             startIcon={<UndoRounded />}
             onClick={() => void settle('undo')}
-            loading={busy === 'undo'}
             disabled={busy !== null || !detail?.canUndo}
           >
             {t('machineChange.undo')}

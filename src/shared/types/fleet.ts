@@ -68,7 +68,6 @@ export type FleetErrorCode =
   | 'VERSION_MISMATCH'
   | 'SELF_LINK'
   | 'ACCOUNT_NOT_LINKED'
-  | 'ACCOUNT_IN_USE'
   | 'PROVIDER_AUTH_REJECTED'
   | 'PROVIDER_PERMISSION'
   | 'PROVIDER_QUOTA'
@@ -185,7 +184,7 @@ export type FleetCloudflareMode = 'quick' | 'named';
 
 /** The installation-wide reach settings (`<data>/fleet/reach.json`), as the page sees them. Secrets never leave. */
 export interface FleetReachSettingsView {
-  /** "Let FLUJOs on my network reach this one". */
+  /** "In the home network". */
   network: boolean;
   /** "Reach this FLUJO over Tailscale". */
   tailscale: boolean;
@@ -429,7 +428,9 @@ export interface FleetMachineView {
   lastSeenAt?: string;
   /** The machine answers, but its description took too long: what is shown here is from this time. */
   slowDescriptionAt?: string;
-  /** Part of what is shown is an older value, because the machine still reads the newer one. */
+  /** What is shown is what the machine said at this time; it is being asked again now. */
+  asOf?: string;
+  /** The machine still reads what works there, so nothing says yet that it is idle. */
   stillReading?: boolean;
   scopesGranted: FleetScope[];
   scopesHeld: FleetScope[];
@@ -502,6 +503,8 @@ export interface FleetProviderAccountView {
   failedRead?: { at: string; problem: FleetProblem };
   /** The provider is being asked again right now; the next overview read has the answer (#1976). */
   reading?: true;
+  /** Names of the machines made with it, also those still being made or cleaned up. */
+  machines?: string[];
 }
 
 export interface FleetEvent {
@@ -1039,6 +1042,20 @@ export function fleetActionLimitMs(action: FleetMachineAction['action'], startMs
   return startMs + 10 * 60_000 + (action === 'update' ? 20 * 60_000 : 0);
 }
 
+export const FLEET_MACHINES_ACTIONS = ['update', 'wake', 'sleep', 'disconnect'] as const;
+export type FleetMachinesAction = typeof FLEET_MACHINES_ACTIONS[number];
+
+/** `POST /api/fleet/machines/actions` body. */
+export interface FleetMachinesActionRequest {
+  machineIds: string[];
+  action: FleetMachinesAction;
+}
+
+/** One line for each machine; `problem` says why it did not work on that one. */
+export interface FleetMachinesActionResult {
+  results: Array<{ machineId: string; problem?: FleetProblem }>;
+}
+
 /** `POST /api/fleet/machines/[machineId]/open` body: the page to show first (default `/`), e.g. `/chat?conversation=<id>`. */
 export interface FleetOpenRequest {
   path?: string;
@@ -1051,6 +1068,8 @@ export interface FleetOpenResult {
 }
 
 export interface FleetRemoteResources {
+  /** In bytes, when it was asked. Left out by machines on an older FLUJO. */
+  memory?: { free: number; total: number };
   models: Array<{ id: string; name: string; provider?: string }>;
   agents: Array<{ id: string; name: string }>;
   tools: Array<{ name: string; tools: number; status?: string }>;

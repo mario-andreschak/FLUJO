@@ -24,6 +24,7 @@ import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied, readRoamingState } from './loginRoaming';
 import { receivePath } from './routes';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
+import { SCOPE_NAMES } from './scopes';
 
 export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
 
@@ -72,7 +73,7 @@ interface Catalog {
 async function readCatalog(): Promise<Catalog> {
   const [models, servers] = await Promise.all([modelService.loadModels(), mcpService.loadServerConfigs()]);
   if (!Array.isArray(servers)) {
-    throw FleetError.of('INTERNAL', 'FLUJO could not read its tool servers.', { detail: servers.error, action: 'Try again in a moment.' });
+    throw FleetError.of('INTERNAL', 'FLUJO could not read its apps.', { detail: servers.error, action: 'Try again in a moment.' });
   }
   return { models, servers };
 }
@@ -171,7 +172,7 @@ async function gatherModel(item: FleetCopyItem, withSecrets: boolean, catalog: C
 
 async function gatherServer(item: FleetCopyItem, withSecrets: boolean, catalog: Catalog, need: Need): Promise<FleetTransferItem> {
   const config = catalog.servers.find(candidate => candidate.name === item.id);
-  if (!config) throw FleetError.of('INVALID_REQUEST', 'This tool server does not exist (any more).', { detail: item.id });
+  if (!config) throw FleetError.of('INVALID_REQUEST', 'This app does not exist (any more).', { detail: item.id });
   const shaped = await shapeServer(config, withSecrets);
   const samplingModel = config.sampling?.modelId;
   if (samplingModel) need({ kind: 'model', id: samplingModel }, item);
@@ -311,12 +312,12 @@ function onePerItem(results: readonly FleetCopyResultItem[]): FleetCopyResultIte
 /** The link things are sent over, or why that machine takes none from this one. */
 export async function linkForCopy(machineId: string, withSecrets: boolean): Promise<{ link: FleetLinkRecord; name: string }> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const name = link.localName || link.card.name;
   const needed = withSecrets ? 'logins' : 'manage';
   if (!link.scopesHeld.includes('manage') || (withSecrets && !link.scopesHeld.includes('logins'))) {
     throw FleetError.of('SCOPE_DENIED', `${name} does not allow this machine to ${needed === 'logins' ? 'send logins and keys' : 'add things'} there.`, {
-      action: `On ${name}, open Fleet and allow "${needed}" for this machine.`,
+      action: `On ${name}, open Machines and allow "${SCOPE_NAMES[needed]}" for this machine.`,
     });
   }
   return { link, name };
