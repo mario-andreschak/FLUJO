@@ -60,7 +60,7 @@ console.log(JSON.stringify(result===undefined?{jsonrpc:'2.0',id:q.id,error:{code
     expect((result.data as { structuredContent: unknown }).structuredContent).toEqual({ nonRoot: true, rootWriteDenied: true,
       unrelatedEnvAbsent: true, grantedEnv: true, memoryBound: true, noHostOAuth: true, calls: 1 });
     expect(await callTool(client, config.name, 'probe', { nested: ['${global:HOST_PRIVATE_KEY}'] }, 5))
-      .toMatchObject({ success: false, error: 'ISOLATION_POLICY_INVALID', statusCode: 403 });
+      .toMatchObject({ success: false, errorCode: 'GLOBAL_VARIABLE_NOT_SENT', statusCode: 403 });
     const second = await callTool(client, config.name, 'probe', {}, 5);
     expect((second.data as { structuredContent: { calls: number } }).structuredContent.calls).toBe(2);
     fs.writeFileSync(process.env.FLUJO_MCP_ISOLATION_FILE, JSON.stringify({ schemaVersion: 1, ownerId: 'fixture-owner', approvals: [] }), { mode: 0o600 });
