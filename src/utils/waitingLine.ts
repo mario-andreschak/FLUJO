@@ -49,9 +49,26 @@ const rules: CapacityRules = {
   blocksGroup: refusal => refusal === GROUP_FULL,
 };
 
+interface HeldPlace { line: WaitingLine; open: boolean; outer?: HeldPlace }
+
+const shared = globalThis as typeof globalThis & {
+  __flujoWaitingLines?: Map<string, WaitingLine>;
+  __flujoHeldPlaces?: AsyncLocalStorage<HeldPlace>;
+};
+
+/** One for all lines: Node 22 copies every such context with every promise of the process. */
+const heldPlaces = shared.__flujoHeldPlaces ??= new AsyncLocalStorage();
+
+/** Drops the places that were given back, so that work which starts further work never drags a growing chain along. */
+function stillHeld(place: HeldPlace | undefined): HeldPlace | undefined {
+  let held = place;
+  while (held && !held.open) held = held.outer;
+  if (held?.outer) held.outer = stillHeld(held.outer);
+  return held;
+}
+
 export class WaitingLine {
   private readonly queue = new CapacityWaitQueue();
-  private readonly placeHeld = new AsyncLocalStorage<{ open: boolean }>();
   private readonly groups = new Map<string, Workers>();
   private readonly everybody: Workers = { count: 0, moved: 0 };
   private used = 0;
@@ -66,21 +83,27 @@ export class WaitingLine {
   async run<T>(task: (share: RoomShare) => Promise<T> | T, request: WaitRequest = {}): Promise<T> {
     const { signal, group, size = 0 } = request;
     signal?.throwIfAborted();
-    if (this.placeHeld.getStore()?.open) {
+    const outer = stillHeld(heldPlaces.getStore());
+    if (this.isHeldIn(outer)) {
       const share = this.takeRoom(size);
       try { return await task(share); } finally { share.release(); }
     }
     const since = Date.now();
     const share = await this.queue.acquire(() => this.takePlace(size, group, since), { ...rules, group: () => group ?? '' }, { signal })
       .catch((refusal: unknown) => { throw signal?.aborted ? signal.reason : refusal; });
-    const place = { open: true };
+    const place: HeldPlace = { line: this, open: true, outer };
     try {
-      return await this.placeHeld.run(place, async () => task(share));
+      return await heldPlaces.run(place, async () => task(share));
     } finally {
       place.open = false;
       this.count(-1, group);
       share.release();
     }
+  }
+
+  private isHeldIn(place: HeldPlace | undefined): boolean {
+    for (let held = place; held; held = held.outer) if (held.line === this) return true;
+    return false;
   }
 
   /** Counts something that is there anyway, so that newcomers wait for its room. */
@@ -126,8 +149,6 @@ export class WaitingLine {
     if (count) this.groups.set(group, { count, moved }); else this.groups.delete(group);
   }
 }
-
-const shared = globalThis as typeof globalThis & { __flujoWaitingLines?: Map<string, WaitingLine> };
 
 /** The one line of this name in the process; Next.js loads the same module more than once. */
 export function waitingLine(name: string, size?: WaitingLineSize): WaitingLine {
