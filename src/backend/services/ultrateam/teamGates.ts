@@ -338,11 +338,19 @@ export class TeamGates {
     /** Of a run from before a restart only the process number is known, and another program may have that by now. */
     const believedUntil = runner || !gate.timeoutMs ? Infinity : Date.now() + gate.timeoutMs + RETRY_BASE_MS;
     let programs: RunningProgram[] = [];
+    let listAt = 0;
+    let pause = LOOK_MS;
     try {
       while (state.status === 'running' && Date.now() < believedUntil && !over.aborted) {
         await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
         state = await verify({ action: 'reconcile' });
-        if (runner && programs.length === 0) programs = await programsOfRunner(runner).catch((error) => { log.debug('Could not list the programs of a test yet', { runId, error }); return []; });
+        if (!runner || programs.length > 0 || Date.now() < listAt) continue;
+        programs = await programsOfRunner(runner).catch((error) => {
+          if (pause === LOOK_MS) log.warn('Could not list the programs of a test; FLUJO tries again', { runId, error });
+          pause *= 2;
+          listAt = Date.now() + pause;
+          return [];
+        });
       }
       // The program may have written its result and ended between the two checks FACTORY makes.
       if (state.status === 'unknown') state = await verify({ action: 'reconcile' });
