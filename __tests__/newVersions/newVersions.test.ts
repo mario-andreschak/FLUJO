@@ -18,8 +18,7 @@ const originalSend = process.send;
 const originalFetch = global.fetch;
 let root: string;
 
-type Service = typeof import('@/backend/services/newVersions') & Pick<typeof import('@/backend/services/newVersions/programs'), 'endPrograms'>;
-let flujo: Service;
+let flujo: typeof import('@/backend/services/newVersions');
 const setRegistry = (answer: { newest?: string; fails?: string; hangs?: boolean }) =>
   fs.writeFile(path.join(root, 'registry.json'), JSON.stringify({ newest: NEWEST, ...answer }));
 const askedNpm = async () => (await fs.readFile(path.join(root, 'npm.log'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
@@ -38,13 +37,19 @@ function end(): void {
 async function load(): Promise<void> {
   end();
   jest.resetModules();
-  flujo = { ...await import('@/backend/services/newVersions'), ...await import('@/backend/services/newVersions/programs') };
+  flujo = await import('@/backend/services/newVersions');
 }
 
 /** The same installation after its FLUJO was started again. */
 async function startAnew(): Promise<void> {
   await load();
   await flujo.startNewVersions();
+}
+
+/** What ends FLUJO lies in another part of the build, with a copy of the module of its own. */
+async function endFlujo(): Promise<void> {
+  jest.resetModules();
+  (await import('@/backend/services/newVersions/programs')).endPrograms();
 }
 
 const untilSettled = () => waitUntil(async () => mockStartAgain.mock.calls.length > 0 || !(await flujo.versionNews()).renewal);
@@ -225,7 +230,7 @@ describe('renewing', () => {
     await flujo.renew();
     await waitUntil(async () => (await askedNpm()).some(({ args }) => args[0] === 'install'));
     const left = { ...JSON.parse(await fs.readFile(path.join(root, 'versions', 'news.json'), 'utf8')) };
-    flujo.endPrograms();
+    await endFlujo();
     await untilSettled();
     expect(await flujo.versionNews()).toMatchObject({ problem: { reason: 'interrupted' } });
 
@@ -267,7 +272,10 @@ describe('going back', () => {
     await startAnew();
     expect((await versions()).sort()).toEqual(['1.0.0']);
     expect((await flujo.versionNews()).before).toBe('1.0.0');
-    await flujo.goBack();
+    let start = () => {};
+    await flujo.goBack(startAgain => { start = startAgain; });
+    expect(mockStartAgain).not.toHaveBeenCalled();
+    start();
     expect(mockStartAgain).toHaveBeenCalledTimes(1);
     expect(await readChoice(root)).toMatchObject({ use: older, other: { version: RUNNING } });
     await setRegistry({ newest: RUNNING });
@@ -280,7 +288,7 @@ describe('going back', () => {
     await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: { version: '1.0.0' } });
     await startAnew();
     await setRegistry({ newest: '1.0.0' });
-    await flujo.goBack();
+    await flujo.goBack(start => start());
     expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching' });
     await untilSettled();
     const choice = await readChoice(root);
@@ -290,13 +298,13 @@ describe('going back', () => {
     await writeChoice(root, { installed: 'one', use: newer, other: { version: '1.0.0' } });
     mockStartAgain.mockClear();
     await load();
-    await flujo.goBack();
+    await flujo.goBack(start => start());
     expect(mockStartAgain).toHaveBeenCalledTimes(1);
     expect((await readChoice(root))!.use).toEqual({ version: '1.0.0' });
 
     await writeChoice(root, { installed: 'replaced since', use: newer, other: { version: '1.0.0' } });
     await load();
-    await flujo.goBack();
+    await flujo.goBack(start => start());
     expect((await flujo.versionNews()).renewal).toEqual({ version: '1.0.0', step: 'fetching' });
     await untilSettled();
   });

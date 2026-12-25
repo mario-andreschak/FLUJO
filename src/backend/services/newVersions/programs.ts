@@ -32,8 +32,9 @@ export class RenewalFailure extends Error {
     this.name = 'RenewalFailure';
   }
 
+  /** The build can hold this class more than once, so its name counts. */
   static from(error: unknown): RenewalFailure {
-    if (error instanceof RenewalFailure) return error;
+    if (error instanceof Error && error.name === 'RenewalFailure') return error as RenewalFailure;
     const detail = error instanceof Error ? error.message : String(error);
     return new RenewalFailure(PROBLEMS.find(([, words]) => words.test(detail))?.[0] ?? 'notReady', detail);
   }

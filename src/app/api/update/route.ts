@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { goBack, lookForNewest, renew, sayLater, sayNew, versionNews } from '@/backend/services/newVersions';
 import { RenewalFailure } from '@/backend/services/newVersions/programs';
 import type { VersionAction } from '@/shared/types/newVersions';
@@ -14,7 +14,7 @@ const ACTIONS: Record<VersionAction, (on: boolean) => Promise<unknown>> = {
   look: lookForNewest,
   renew,
   later: sayLater,
-  back: goBack,
+  back: () => goBack(after),
   say: sayNew,
 };
 

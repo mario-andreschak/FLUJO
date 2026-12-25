@@ -119,12 +119,12 @@ async function lookOnceADay(): Promise<void> {
   await lookForNewest().catch(error => log.debug('Could not look for a newer version; trying again later', error));
 }
 
-/** Ends the work of this FLUJO the ordinary way. Its launcher then starts the version chosen here. */
-async function startVersion(version: Version, patienceMs: number): Promise<void> {
+/** Ends the work of this FLUJO the ordinary way, when `once` says so. Its launcher then starts the version chosen here. */
+async function startVersion(version: Version, patienceMs: number, once: (start: () => void) => void = start => start()): Promise<void> {
   await writeChoice(getDataDir(), { installed: installedBuild(), use: version, other: runningVersion(), isNew: { patienceMs } });
   runtime.renewal = { version: version.version, step: 'restarting' };
   const { startAgain } = await import('@/backend/init');
-  startAgain();
+  once(startAgain);
 }
 
 const inUse = (...versions: Array<Version | undefined>) =>
@@ -156,15 +156,16 @@ export async function renew(): Promise<void> {
 
 /**
  * Starts the version before again; the one left stays quiet, a newer one is said again. A version whose files were replaced
- * since is fetched again, and so is the one npx holds: its next start would replace it.
+ * since is fetched again, and so is the one npx holds: its next start would replace it. `onceAnswered` waits until the page
+ * has its answer: a FLUJO that has just started ends faster than that.
  */
-export async function goBack(): Promise<void> {
+export async function goBack(onceAnswered: (start: () => void) => void): Promise<void> {
   const { other, installed } = await readChoice(getDataDir()) ?? {};
   if (!other || !isKeptByLauncher() || runtime.renewal) return;
   const later = { version: runningVersion().version };
   if (!other.place && (installationKind() === 'npx' || installed !== installedBuild())) return fetchAndStart({ version: other.version, notes: [] }, later);
   await change(saved => ({ ...saved, saysNew: saved.saysNew ?? true, problem: undefined, later }));
-  await startVersion(other, LEAST_PATIENCE_MS);
+  await startVersion(other, LEAST_PATIENCE_MS, onceAnswered);
 }
 
 export const sayLater = () => change(({ problem, ...saved }) => {
