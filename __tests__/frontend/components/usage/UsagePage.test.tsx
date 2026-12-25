@@ -8,6 +8,7 @@ jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWind
 
 const realFetch = global.fetch;
 afterEach(() => {
+  jest.useRealTimers();
   global.fetch = realFetch;
 });
 
@@ -131,8 +132,6 @@ async function openAt(time: string) {
 }
 
 describe('while the page stays open', () => {
-  afterEach(() => jest.useRealTimers());
-
   it('asks for the numbers again only after something was counted', async () => {
     const { asked, stream, passTime } = await openAt('2026-06-10T12:00:00');
     await stream.quiet(60 * 60_000, passTime);
@@ -150,6 +149,7 @@ describe('while the page stays open', () => {
 });
 
 it('loses no row when one changes its place between two pages', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const stream = installChangeStream();
   let isLater = false;
   const line = (from: number) => ['Claude', 'GPT', 'Qwen', 'Llama'].slice(from, from + 2);

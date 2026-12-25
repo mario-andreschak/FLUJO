@@ -10,18 +10,19 @@ import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flo
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import type { shownAppNames } from '@/backend/services/fleet/shownServerName';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
 import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
+import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
 type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
-export type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
+type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
@@ -134,11 +135,25 @@ function liveInputs(conversationId: string): PendingInput[] {
   ];
 }
 
+const savedStates = new WeakMap<ConversationSummary, Promise<WaitingChat | undefined>>();
+
+/** The saved state of a chat, read once for each row the list of chats has of it: every save gives it a new one. */
+function savedState(id: string, row: ConversationSummary | undefined): Promise<WaitingChat | undefined> {
+  const known = row && savedStates.get(row);
+  if (known) return known;
+  const reading = loadConversationFileMetadata<SharedState>(id).then((state) => state && { ...state, messages: undefined });
+  if (row) {
+    savedStates.set(row, reading);
+    reading.catch(() => savedStates.delete(row));
+  }
+  return reading;
+}
+
 /** What is known of a chat without its history. A chat that cannot be read does not hide the others. */
-async function waitingChat(id: string): Promise<WaitingChat | undefined> {
+async function waitingChat(id: string, row: ConversationSummary | undefined): Promise<WaitingChat | undefined> {
   try {
     await assertExecutionConversationAccess(id);
-    const state = getConversationStates().get(id) ?? await loadConversationFileMetadata<SharedState>(id);
+    const state = getConversationStates().get(id) ?? await savedState(id, row);
     await assertExecutionStateAccess(state, id);
     return state;
   } catch (error) {
@@ -160,15 +175,16 @@ export async function chatsThatAsk(): Promise<Set<string>> {
  * What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as
  * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
  */
-export async function openMattersOf(id: string, appNames: AppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
+export async function openMattersOf(id: string, namesOfApps: typeof shownAppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
   const chats = await openConversationIndex();
   const row = chats.get(id);
   const live = liveInputs(id);
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
-  const state = await waitingChat(id);
+  const [state, appNames] = await Promise.all([waitingChat(id, row), namesOfApps()]);
   const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince, appNames) : [];
-  const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
-  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input, appNames))];
+  const unsaved = live.map((input) => state?.pendingInputs?.find((known) => known.id === input.id) ?? input)
+    .filter((input) => !input.helper && !saved.some((matter) => matter.id === matterId(id, input.id)));
+  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames))];
   return {
     matters: matters.map((matter) => {
       const chatTitle = chats.get(matter.chat)?.title;

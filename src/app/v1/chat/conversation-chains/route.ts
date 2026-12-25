@@ -29,6 +29,7 @@ import { conversationStateFiles, savedConversationMessages, type ConversationMet
 import { isInModelContext } from '@/backend/execution/flow/shownMessages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { readPlainFile } from '@/utils/readPlainFile';
+import { shortTurn } from '@/utils/shortTurn';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -323,28 +324,35 @@ async function GET_handler(request: NextRequest) {
         && !isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(summary.id))
       )
     ));
-    const resolved = summaries.map(resolveConversation);
-    const byId = new Map(resolved.map((item) => [item.id, item]));
-
     // 1. Keep recent history available even when no execution is currently in
     // flight. `active` is display metadata, not an inclusion gate.
-    const included = new Set(resolved.map((item) => item.id));
+    const byId = new Map<string, ResolvedConversation>();
+    for (const summary of summaries) {
+      await shortTurn();
+      byId.set(summary.id, resolveConversation(summary));
+    }
 
     // 2. Group by chain root.
     const groups = new Map<string, ResolvedConversation[]>();
-    for (const id of included) {
-      const item = byId.get(id);
-      if (!item) continue;
+    for (const item of byId.values()) {
+      await shortTurn();
       const rootId = resolveChainRootId(item, byId);
       const group = groups.get(rootId) ?? [];
       group.push(item);
       groups.set(rootId, group);
     }
 
-    // 3. Project each group into a capped, deterministically ordered chain.
-    let chains: ConversationChainGraph[] = [...groups.entries()].map(([rootId, members]) => {
-      const totalNodeCount = members.length;
+    // 3. Cap each group, newest first. A root filter never confirms or denies existence: it simply narrows.
+    const chains = [];
+    for (const [rootId, members] of groups) {
+      if (rawRoot && rootId !== rawRoot) continue;
+      await shortTurn();
       const kept = selectTreeStableMembers(rootId, members, MAX_NODES_PER_CHAIN);
+      chains.push({ rootId, kept, totalNodeCount: members.length, updatedAt: kept.reduce((max, item) => Math.max(max, item.updatedAt), 0) });
+    }
+    chains.sort((a, b) => b.updatedAt - a.updatedAt || a.rootId.localeCompare(b.rootId));
+    const totalChains = chains.length;
+    const visibleChains = chains.slice(0, chainLimit).map(({ rootId, kept, totalNodeCount, updatedAt }): ConversationChainGraph => {
       const ordered = [...kept].sort(
         (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
       );
@@ -352,7 +360,7 @@ async function GET_handler(request: NextRequest) {
       return {
         rootId,
         title: root?.title ?? ordered[0]?.title ?? rootId,
-        updatedAt: ordered.reduce((max, item) => Math.max(max, item.updatedAt), 0),
+        updatedAt,
         activeNodeCount: ordered.filter((item) => item.active).length,
         totalNodeCount,
         truncated: totalNodeCount > kept.length,
@@ -370,13 +378,6 @@ async function GET_handler(request: NextRequest) {
         })),
       };
     });
-
-    // A root filter never confirms or denies existence: it simply narrows.
-    if (rawRoot) chains = chains.filter((chain) => chain.rootId === rawRoot);
-
-    chains.sort((a, b) => b.updatedAt - a.updatedAt || a.rootId.localeCompare(b.rootId));
-    const totalChains = chains.length;
-    const visibleChains = chains.slice(0, chainLimit);
 
     // 4. Resolve bounded previews for the returned nodes only.
     const previewTargets: ConversationChainNode[] = [];

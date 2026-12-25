@@ -13,13 +13,13 @@ async function writeChats(dataDir) {
   const folder = path.join(db, 'conversations');
   await fs.mkdir(folder, { recursive: true });
   const now = Date.now();
-  const saved = {};
+  const saved = [];
   const write = async (id, title, at, more = {}) => {
     const facts = { title, flowId: 'agent', status: 'completed', createdAt: at, updatedAt: at, lastUserMessageAt: at };
     const file = path.join(folder, `${id}.json`);
     await fs.writeFile(file, JSON.stringify({ conversationId: id, messages: [], ...facts, ...more }));
     const { mtimeMs, size } = await fs.stat(file);
-    if (!more.status) saved[id] = { summary: { id, ...facts, ...more }, file: { mtimeMs, size } };
+    if (!more.status) saved.push(JSON.stringify([id, { id, ...facts, ...more }, { mtimeMs, size }]));
   };
   await write('waiting', 'Publish the release notes of version 3.52 on every page', now - MINUTE, {
     status: 'awaiting_tool_approval',
@@ -35,7 +35,7 @@ async function writeChats(dataDir) {
     }));
   }
   await fs.writeFile(path.join(db, 'conversation-index.json'),
-    JSON.stringify({ summaryVersion: CONVERSATION_SUMMARY_VERSION, chats: saved }));
+    [`[${JSON.stringify({ version: CONVERSATION_SUMMARY_VERSION })}`, ...saved.map((line) => `,${line}`), ']'].join('\n'));
 }
 
 /** A FLUJO of its own whose list of 10,000 chats is read. Closing it takes the chats away too. */

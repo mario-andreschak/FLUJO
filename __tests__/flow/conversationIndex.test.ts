@@ -103,7 +103,7 @@ describe('what is on disk', () => {
   it('is known after a restart without reading a chat', async () => {
     for (let at = 0; at < 30; at += 1) await putChatFile(`chat-${at}`);
     await server.index.listConversationSummaries();
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
 
     server = startServer();
     const open = jest.spyOn(fs, 'open');
@@ -115,7 +115,7 @@ describe('what is on disk', () => {
   it('is found again after a crash, and after files changed without FLUJO', async () => {
     await saveChat(server, 'kept');
     await saveChat(server, 'gone');
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     await putChatFile('kept', { title: 'Saved right before the crash' });
     await fs.unlink(inDb('conversations', 'gone.json'));
 
@@ -131,7 +131,7 @@ describe('what is on disk', () => {
   it('says after a crash when the newest work ended, and a message that is taken out is no news', async () => {
     const finishedAt = async () => (await server.index.openConversationIndex()).get('chat')!.finishedAt;
     await saveChat(server, 'chat', { lastUserMessageAt: 4_000, updatedAt: 5_000 });
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     await putChatFile('chat', { lastUserMessageAt: 11_000, updatedAt: 12_000 });
 
     server = startServer();
@@ -141,7 +141,7 @@ describe('what is on disk', () => {
     expect(await finishedAt()).toBe(12_000);
   });
 
-  it.each(['{broken', '{"chats":[]}', '{"summaryVersion":11,"chats":{"kept":{"summary":{"id":"kept"}}}}'])(
+  it.each(['{broken', '{"chats":[]}', '[{"version":11}\n,["kept",{"id":"kept"},null]\n]'])(
     'is read again when the saved list is damaged: %s', async text => {
       await saveChat(server, 'kept');
       await fs.writeFile(inDb('conversation-index.json'), text);
@@ -152,7 +152,7 @@ describe('what is on disk', () => {
 
   it('is shown although reading failed for a moment, and also when the first try failed for good', async () => {
     await saveChat(server, 'kept');
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     server = startServer();
     const readdir = fs.readdir.bind(fs);
     let failures = 8;
@@ -270,7 +270,7 @@ describe('what a chat says', () => {
 
     rememberBranches([{ path: project, branch: 'spring' }]);
     await saveChat(server, 'chat', { updatedAt: 3_000 });
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     server = startServer();
     await saveChat(server, 'chat', { updatedAt: 4_000 });
     expect((await server.index.openConversationIndex()).get('chat')!.folder).toEqual({ path: project, name: 'garden', branch: 'spring' });
@@ -280,7 +280,7 @@ describe('what a chat says', () => {
 describe('the numbers of the changes', () => {
   it('are not given twice after a crash, and the server says that it is another one', async () => {
     await saveChat(server, 'chat');
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     const life = server.index.serverLife;
     for (let at = 0; at < 50; at += 1) server.index.touchConversationsInIndex(['chat']);
     const last = server.index.touchConversationsInIndex([]);
@@ -302,7 +302,7 @@ describe('the numbers of the changes', () => {
 
   it('go on for what a chat does right now without writing the list again', async () => {
     await saveChat(server, 'chat', { status: 'running' });
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     await fs.writeFile(inDb('conversation-index.json'), 'untouched');
     const from = server.index.touchConversationsInIndex([]);
     server.bus.emit('chat', { type: 'tool:progress', toolCallId: 't', name: 'run_tests', message: '3 of 8' } as never);
@@ -310,7 +310,7 @@ describe('the numbers of the changes', () => {
     expect(server.index.conversationActivity('chat')).toBe('3 of 8');
     server.bus.emit('chat', { type: 'run:done', status: 'completed' });
     expect(server.index.conversationActivity('chat')).toBeUndefined();
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     expect(await fs.readFile(inDb('conversation-index.json'), 'utf8')).toBe('untouched');
   });
 });
@@ -318,7 +318,7 @@ describe('the numbers of the changes', () => {
 it('writes nothing into a workspace that was removed', async () => {
   await saveChat(server, 'chat');
   await fs.rm(inDb(), { recursive: true });
-  await server.index.saveConversationIndexNow();
+  await server.indexes.saveIndexesNow();
   await expect(fs.stat(inDb())).rejects.toMatchObject({ code: 'ENOENT' });
 });
 

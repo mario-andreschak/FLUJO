@@ -55,7 +55,7 @@ describe('records the storage refuses', () => {
     await teams.save('old', { id: 'old', status: 'done' });
     await teams.save('new', { id: 'new', status: 'running' });
     const running = teams.index(record => record.status === 'running' ? true : undefined);
-    expect([...(await running()).keys()]).toEqual(['new']);
+    expect([...(await running.checked()).keys()]).toEqual(['new']);
     await teams.delete('new');
     await teams.delete('old');
   });

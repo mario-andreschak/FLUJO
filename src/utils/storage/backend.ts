@@ -6,10 +6,10 @@ import { withConversationLogReadAdmission } from '@/backend/execution/flow/conve
 import { readAhead } from '@/utils/readAhead';
 import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
+import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
-import { tellStoredChange } from './storedChanges';
+import { tellStoredChange, type FileMark } from './storedChanges';
 import { readSavedSettings, settingsToSave } from '@/shared/config/savedSettings';
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { createLogger } from '@/utils/logger';
@@ -126,8 +126,26 @@ function readStoredText(filePath: string): Promise<string> {
   return retryTransientFileOperation(() => fs.readFile(filePath, 'utf8'), { label: 'storage-read' });
 }
 
+/** What a stored file holds, or undefined when there is none. A data folder that cannot be reached is an error, never "none". */
+async function readStoredTextIfThere(filePath: string): Promise<string | undefined> {
+  try {
+    return await readStoredText(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  await ensureStorageDir();
+  return undefined;
+}
+
 type ConversationJson = { conversation: true; value: unknown };
-export async function writeFileAtomic(filePath: string, content: string | Iterable<Uint8Array> | ConversationJson, assertCurrent?: () => Promise<void>): Promise<void> {
+
+/** The same numbers `fs.stat` gives for the file. */
+function markOf({ mtimeNs, size }: BigIntStats): FileMark {
+  const second = BigInt(1_000_000_000);
+  return { mtimeMs: Number(mtimeNs / second) * 1000 + Number(mtimeNs % second) / 1_000_000, size: Number(size) };
+}
+
+export async function writeFileAtomic(filePath: string, content: string | Iterable<Uint8Array> | ConversationJson, assertCurrent?: () => Promise<void>): Promise<FileMark> {
   const snapshot = typeof content === 'object' && 'conversation' in content ? content : undefined;
   let authorityFailed = false;
   let authorityFailure: unknown;
@@ -136,7 +154,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
   };
   const io = <T>(task: () => Promise<T>) => snapshot ? conversationPublicationIO(task) : task();
   await assertCredentialStoreReady(filePath);
-  await withWorkspaceMutation(async () => {
+  return withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
     await authority(() => assertWorkspaceMutationOwned());
     const dirPath = path.dirname(filePath);
@@ -246,6 +264,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
       published = true;
       if (snapshot) recordConversationSnapshotCommit();
       await authority(() => assertWorkspaceMutationOwned());
+      return markOf(owned);
     } catch (error) {
       if (snapshot && renameStarted && !published && owned) {
         // A rejected rename/acknowledgement can follow an actual commit. Only
@@ -313,7 +332,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
       // Authority callbacks can reject with an arbitrary primary Error. Preserve
       // that exact value; only storage failures receive the durable I/O type.
       if (authorityFailed && error === authorityFailure) throw error;
-      await io(async () => { throw error; });
+      return io(async () => { throw error; });
     }
   });
 }
@@ -327,12 +346,13 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
     // (e.g. a Windows rename blocked by a scanner) is simply retried.
     await publishConversation(workspaceCacheKey('conversation-publication', id), value,
       owned => retryConversationPublication(() => withWorkspaceMutation(() => withConversationPublicationIntent(id,
-        () => writeFileAtomic(filePath, { conversation: true, value: owned }, assertCurrent)))));
+        async () => { await writeFileAtomic(filePath, { conversation: true, value: owned }, assertCurrent); }))));
     tellStoredChange('conversations', id, value);
     return;
   }
   if (key.startsWith('conversation-messages/')) {
-    return retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
+    await retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
+    return;
   }
   if (key === StorageKey.SPEECH_SETTINGS) value = settingsToSave(value);
   await assertCredentialStoreReady(filePath);
@@ -371,14 +391,8 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
 export async function loadItemForBackup<T>(key: StorageKey, defaultValue: T): Promise<T> {
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  await ensureStorageDir();
-  let content: string;
-  try {
-    content = await readStoredText(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaultValue;
-    throw error;
-  }
+  const content = await readStoredTextIfThere(filePath);
+  if (content === undefined) return defaultValue;
   if (!content.trim()) throw new Error('Backup storage item is empty');
   return JSON.parse(content) as T;
 }
@@ -418,9 +432,12 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   // Outside tolerant recovery: a pending migration must never look like empty data.
   await assertCredentialStoreReady(getFilePath(key));
   try {
-    await ensureStorageDir();
     const filePath = getFilePath(key);
-    const content = await readStoredText(filePath);
+    const content = await readStoredTextIfThere(filePath);
+    if (content === undefined) {
+      log.verbose(`Item with key "${key}" not found at ${filePath}, returning default.`);
+      return defaultValue;
+    }
 
     // An empty/whitespace-only file is almost always a botched/interrupted
     // write (the symptom the atomic write above prevents going forward), not
@@ -435,13 +452,6 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
     log.verbose(`Successfully loaded item from: ${filePath}`);
     return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) as T : parsedContent;
   } catch (error) {
-    // Only return default if the file doesn't exist (ENOENT)
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      log.verbose(`Item with key "${key}" not found at ${getFilePath(key)}, returning default.`);
-      return defaultValue;
-    }
-    
-    // For all other errors (file access issues, parsing errors, etc.), log and throw
     log.error(`CRITICAL: Error loading item with key "${key}" from ${getFilePath(key)}:`, error);
     throw error; // Re-throw the error instead of returning default
   }
@@ -465,7 +475,6 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
   const key = `conversations/${conversationId}` as StorageKey;
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  await ensureStorageDir();
   type Outcome = { value: R } | { replacedBy: BigIntStats | undefined };
   const readOf = (expected: BigIntStats) => withConversationLogReadAdmission(Number(expected.size), async (): Promise<Outcome> => {
     let content: string;
@@ -485,6 +494,7 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
     if ('value' in read) return read.value;
     file = read.replacedBy;
   }
+  await ensureStorageDir();
   return withConversationLogReadAdmission(0, () => consume(undefined));
 }
 
@@ -705,7 +715,6 @@ export async function loadShardedCollectionItem<T>(
   personaId: string,
   recordId: string,
   defaultValue: T,
-  options?: { includeLegacy?: boolean },
 ): Promise<T> {
   assertPersonaShardedCollection(collection);
   assertSafeCollectionId(personaId);
@@ -715,7 +724,7 @@ export async function loadShardedCollectionItem<T>(
   const legacyPath = getLegacyCollectionItemPath(collection, recordId);
   const [sharded, legacy] = await Promise.all([
     shardDir ? readTextOrNull(shardedPath) : Promise.resolve(null),
-    options?.includeLegacy === false ? Promise.resolve(null) : readTextOrNull(legacyPath),
+    readTextOrNull(legacyPath),
   ]);
   if (sharded !== null && legacy !== null && sharded !== legacy) {
     throw new PersonaShardCollisionError(collection, personaId, recordId);
@@ -773,8 +782,8 @@ export async function saveShardedCollectionItem<T extends { id: string; personaI
     if (legacy !== null) {
       parsePersonaShardRecord(legacy, collection, personaId, recordId);
     }
-    await writeFileAtomic(shardedPath, JSON.stringify(value, null, 2));
-    tellStoredChange(collection, recordId, value);
+    const file = await writeFileAtomic(shardedPath, JSON.stringify(value, null, 2));
+    tellStoredChange(collection, recordId, value, file);
     try {
       await assertBundledFlujoWorkloadEffectCurrent();
       await fs.unlink(legacyPath);
@@ -813,75 +822,67 @@ export async function deleteShardedCollectionItem(
   });
 }
 
-async function readPersonaShardDirectory<T>(
-  collection: PersonaShardedCollection,
-  personaId: string,
-): Promise<T[]> {
-  const shardDir = await assertLinkFreeDirectory(collection, personaId, false);
-  if (!shardDir) return [];
-  const entries = (await fs.readdir(shardDir)).sort();
-  const values: T[] = [];
-  for (const entry of entries) {
-    if (!entry.endsWith('.json') || entry.includes('.tmp.') || entry.includes('.corrupted.')) continue;
-    const recordId = entry.slice(0, -'.json'.length);
-    assertSafeCollectionId(recordId);
-    const filePath = path.join(shardDir, entry);
-    const stats = await fs.lstat(filePath, { bigint: true });
-    if (!stats.isFile() || stats.isSymbolicLink()) {
-      throw new Error(`Persona shard item is not a regular link-free file: ${filePath}`);
-    }
-    const content = (await readPlainFile(filePath, {
-      expected: stats,
-      verifyPath: async () => { await assertLinkFreeDirectory(collection, personaId, false); },
-    })).toString('utf8');
-    values.push(parsePersonaShardRecord<T>(content, collection, personaId, recordId));
-  }
-  return values;
-}
+type OwnedRecord = { id: string; personaId: string };
 
-export function listShardedCollectionItems<T>(
-  collection: PersonaShardedCollection,
-  personaId: string,
-): Promise<T[]> {
-  return readPersonaShardDirectory<T>(collection, personaId);
-}
-
-export async function listAllShardedCollectionItems<T>(
-  collection: PersonaShardedCollection,
-): Promise<T[]> {
+/** The folders of the Personas, and the records from before each Persona had one. */
+async function entriesOfShardedCollection(collection: PersonaShardedCollection): Promise<{ personaIds: string[]; flatIds: string[] }> {
   assertPersonaShardedCollection(collection);
   const collectionDir = getCollectionDir(collection);
   const stats = await lstatOrNull(collectionDir);
-  if (!stats) return [];
+  if (!stats) return { personaIds: [], flatIds: [] };
   if (!stats.isDirectory() || stats.isSymbolicLink()) {
     throw new Error(`Persona collection path is not a link-free directory: ${collectionDir}`);
   }
   const entries = (await fs.readdir(collectionDir, { withFileTypes: true }))
     .sort((left, right) => left.name.localeCompare(right.name));
-  const byId = new Map<string, { content: string; value: T }>();
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) {
-      throw new Error(`Persona collection contains a symbolic link: ${entry.name}`);
-    }
-    if (entry.isDirectory()) {
-      assertSafeCollectionId(entry.name);
-      const values = await readPersonaShardDirectory<T>(collection, entry.name);
-      for (const value of values) {
-        const record = value as { id: string };
-        const content = JSON.stringify(value);
-        const existing = byId.get(record.id);
-        if (existing && existing.content !== content) {
-          throw new PersonaShardCollisionError(collection, entry.name, record.id);
-        }
-        byId.set(record.id, { content, value });
-      }
-      continue;
-    }
-    if (!entry.isFile() || !entry.name.endsWith('.json') || entry.name.includes('.tmp.')
-      || entry.name.includes('.corrupted.') || entry.name.endsWith('.bak')) continue;
-    const recordId = entry.name.slice(0, -'.json'.length);
-    assertSafeCollectionId(recordId);
-    const content = await readStoredText(path.join(collectionDir, entry.name));
+  return {
+    personaIds: entries.filter(entry => entry.isDirectory() && SAFE_COLLECTION_ID.test(entry.name)).map(entry => entry.name),
+    flatIds: recordIdsAmong(entries.filter(entry => entry.isFile()).map(entry => entry.name)),
+  };
+}
+
+/** FLUJO gives no other names, so a file with another one belongs to somebody else. */
+function recordIdsAmong(names: string[]): string[] {
+  return names.flatMap(name => name.endsWith('.json') && SAFE_COLLECTION_ID.test(name.slice(0, -'.json'.length))
+    ? [name.slice(0, -'.json'.length)] : []).sort();
+}
+
+/** Reads records of one Persona by their ids. Nothing that was read counts before `verify` has settled. */
+export async function openPersonaShard(collection: PersonaShardedCollection, personaId: string) {
+  assertSafeCollectionId(personaId);
+  const [{ flatIds }, folder] = await Promise.all([
+    entriesOfShardedCollection(collection),
+    openPersonaRecordFolder(path.join(getCollectionDir(collection), personaId), storageDir()),
+  ]);
+  const flat = new Set(flatIds);
+  return {
+    async read(recordId: string): Promise<unknown | null> {
+      if (flat.has(recordId)) return loadShardedCollectionItem<unknown | null>(collection, personaId, recordId, null);
+      assertSafeCollectionId(recordId);
+      const text = await folder?.read(`${recordId}.json`);
+      return text ? parsePersonaShardRecord<unknown>(text.content, collection, personaId, recordId) : null;
+    },
+    verify: async () => { await folder?.verify(); },
+  };
+}
+
+async function readPersonaShardDirectory(collection: PersonaShardedCollection, personaId: string): Promise<OwnedRecord[]> {
+  const shardDir = path.join(getCollectionDir(collection), personaId);
+  const folder = await openPersonaRecordFolder(shardDir, storageDir());
+  if (!folder) return [];
+  const records: OwnedRecord[] = [];
+  const texts = readAhead(recordIdsAmong(await fs.readdir(shardDir)), async recordId => ({ recordId, text: await folder.read(`${recordId}.json`) }));
+  for await (const { recordId, text } of texts) {
+    if (text) records.push(parsePersonaShardRecord<OwnedRecord>(text.content, collection, personaId, recordId));
+  }
+  await folder.verify();
+  return records;
+}
+
+async function readFlatRecords(collection: PersonaShardedCollection, flatIds: string[]): Promise<OwnedRecord[]> {
+  const records: OwnedRecord[] = [];
+  for (const recordId of flatIds) {
+    const content = await readStoredText(getLegacyCollectionItemPath(collection, recordId));
     let parsed: { personaId?: unknown };
     try {
       parsed = JSON.parse(content) as { personaId?: unknown };
@@ -895,20 +896,62 @@ export async function listAllShardedCollectionItems<T>(
       throw new Error(`Flat Persona record ${JSON.stringify(recordId)} has no owner.`);
     }
     assertSafeCollectionId(parsed.personaId);
-    const value = parsePersonaShardRecord<T>(
-      content,
-      collection,
-      parsed.personaId,
-      recordId,
-    );
-    const canonical = JSON.stringify(value);
-    const existing = byId.get(recordId);
-    if (existing && existing.content !== canonical) {
-      throw new PersonaShardCollisionError(collection, parsed.personaId, recordId);
-    }
-    byId.set(recordId, { content: canonical, value });
+    records.push(parsePersonaShardRecord<OwnedRecord>(content, collection, parsed.personaId, recordId));
   }
-  return [...byId.values()].map(({ value }) => value);
+  return records;
+}
+
+function withoutCopies(collection: PersonaShardedCollection, records: OwnedRecord[]): OwnedRecord[] {
+  const byId = new Map<string, OwnedRecord>();
+  for (const record of records) {
+    const existing = byId.get(record.id);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(record)) {
+      throw new PersonaShardCollisionError(collection, record.personaId, record.id);
+    }
+    byId.set(record.id, record);
+  }
+  return [...byId.values()];
+}
+
+/** Every record of one Persona, straight from the files. */
+export async function listShardedCollectionItems<T>(
+  collection: PersonaShardedCollection,
+  personaId: string,
+): Promise<T[]> {
+  assertSafeCollectionId(personaId);
+  const { flatIds } = await entriesOfShardedCollection(collection);
+  const [own, flat] = await Promise.all([
+    readPersonaShardDirectory(collection, personaId),
+    readFlatRecords(collection, flatIds),
+  ]);
+  return withoutCopies(collection, [...own, ...flat.filter(record => record.personaId === personaId)]) as T[];
+}
+
+export async function listAllShardedCollectionItems<T>(
+  collection: PersonaShardedCollection,
+): Promise<T[]> {
+  const { personaIds, flatIds } = await entriesOfShardedCollection(collection);
+  const records: OwnedRecord[] = [];
+  for (const personaId of personaIds) records.push(...await readPersonaShardDirectory(collection, personaId));
+  return withoutCopies(collection, [...records, ...await readFlatRecords(collection, flatIds)]) as T[];
+}
+
+/** The records from before each Persona had a folder of its own. */
+export async function listFlatCollectionItems(collection: PersonaShardedCollection): Promise<OwnedRecord[]> {
+  return readFlatRecords(collection, (await entriesOfShardedCollection(collection)).flatIds);
+}
+
+/** Whose record this is, told by where its file lies. */
+export async function findPersonaOfItem(collection: PersonaShardedCollection, recordId: string): Promise<string | null> {
+  assertSafeCollectionId(recordId);
+  const { personaIds, flatIds } = await entriesOfShardedCollection(collection);
+  const owners = await Promise.all(personaIds.map(async personaId => (
+    await lstatOrNull(getShardedCollectionItemPath(collection, personaId, recordId)) ? [personaId] : []
+  )));
+  const flat = await readFlatRecords(collection, flatIds.filter(flatId => flatId === recordId));
+  const [owner = null, other] = new Set([...owners.flat(), ...flat.map(({ personaId }) => personaId)]);
+  if (other) throw new PersonaShardCollisionError(collection, other, recordId);
+  return owner;
 }
 
 export async function migrateLegacyCollectionItem(
@@ -1014,8 +1057,8 @@ export async function saveCollectionItem<T>(collection: string, id: string, valu
   }
   try {
     await runInWriteChain(`${collection}/${id}`, async () => {
-      await writeFileAtomic(filePath, JSON.stringify(value, null, 2));
-      tellStoredChange(collection, id, value);
+      const file = await writeFileAtomic(filePath, JSON.stringify(value, null, 2));
+      tellStoredChange(collection, id, value, file);
     });
     log.verbose(`Successfully saved collection item: ${filePath}`);
   } catch (error) {

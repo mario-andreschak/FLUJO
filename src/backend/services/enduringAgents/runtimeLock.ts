@@ -19,6 +19,7 @@ import {
   getWorkspaceDbDir,
 } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
+import { getDataDir } from '@/utils/paths';
 import { canonicalRealpath } from '@/utils/realpath';
 
 const runtimeClock = getPersonaRuntimeClock();
@@ -232,10 +233,26 @@ function delay(ms: number): Promise<void> {
   return clockForLock().sleep(ms);
 }
 
+/** The folder of the locks when it is there and no link leads to it, below the folder of FLUJO's data. */
+async function existingLockRoot(lockRoot: string): Promise<string | undefined> {
+  const dataRoot = getDataDir();
+  try {
+    const [stats, canonicalData, canonicalRoot] = await Promise.all([
+      fs.lstat(dataRoot), canonicalRealpath(dataRoot), canonicalRealpath(lockRoot),
+    ]);
+    const isWithoutLinks = stats.isDirectory() && canonicalRoot === path.join(canonicalData, path.relative(dataRoot, lockRoot));
+    return isWithoutLinks ? canonicalRoot : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function ensureRuntimeLockRoot(): Promise<string> {
-  await ensureWorkspaceDirs(getCurrentWorkspace());
   const dbDir = path.resolve(getWorkspaceDbDir());
   const lockRoot = path.join(dbDir, ...LOCK_ROOT_SEGMENTS);
+  const existing = await existingLockRoot(lockRoot);
+  if (existing) return existing;
+  await ensureWorkspaceDirs(getCurrentWorkspace());
   await fs.mkdir(lockRoot, { recursive: true });
 
   const [canonicalDb, canonicalRoot] = await Promise.all([

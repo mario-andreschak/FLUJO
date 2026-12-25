@@ -113,8 +113,10 @@ describe('an outside agent in a meeting', () => {
     expect(next.contextId).toBeTruthy();
     expect(next.text).toContain('Second answer 1.');
     expect(next.text).not.toContain(BRIEF);
-    expect((await eventsOf(id, 'participant:spoke')).map(({ content }) => content)).toEqual([
-      'Auditor answer 1.', 'Second answer 1.', 'Auditor answer 2.', 'Second answer 2.',
+    const spoken = (await eventsOf(id, 'participant:spoke')).map(({ content }) => content);
+    // In one round whoever is done first speaks first.
+    expect([spoken.slice(0, 2).sort(), spoken.slice(2).sort()]).toEqual([
+      ['Auditor answer 1.', 'Second answer 1.'], ['Auditor answer 2.', 'Second answer 2.'],
     ]);
   });
 

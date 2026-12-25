@@ -129,11 +129,16 @@ it('lists single tool uses page by page and says from which day on there are any
   expect(await screen.findByText('files · Took too long')).toBeInTheDocument();
   expect(screen.getByText(/1.5 min · Sent: 1.5 kB/)).toBeInTheDocument();
   expect(screen.getByText(/^Single uses can be shown from Jul 28, 2026 on/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  const more = screen.getByRole('button', { name: 'Show more' });
+  fireEvent.click(more);
+  fireEvent.click(more);
+  expect(more).toHaveAttribute('aria-disabled', 'true');
+  expect(more).not.toHaveAttribute('disabled');
   expect(await screen.findByText('mail · Done')).toBeInTheDocument();
   expect(screen.getByText('files · Took too long')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   expect(asked.at(-1)!.searchParams.get('flowId')).toBe('flow-1');
+  expect(asked.filter(address => address.searchParams.has('cursor'))).toHaveLength(1);
 });
 
 it('compares two versions as soon as both are chosen', async () => {

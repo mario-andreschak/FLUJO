@@ -41,3 +41,9 @@ export function fingerprintTrustedHostSource(sourceRoot: string): string {
   visit(root);
   return tree.digest('hex');
 }
+
+/** As after a start of FLUJO: every program is read again before its next use. */
+export function forgetReadExecutables(): void {
+  const kept = Reflect.get(globalThis, Symbol.for('FLUJO:stamped-inspection:trusted-host-executable-fingerprint:v1')) as { results: Map<string, unknown> };
+  kept.results.clear();
+}

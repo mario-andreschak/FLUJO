@@ -10,6 +10,7 @@ const isApplicationSelection = (file, id, condition) => file === 'verify.yml' &&
 const VERIFICATION_MATRIX_RUNNER = "${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}";
 
 const MATRIX_NODE = '${{ matrix.node }}';
+const EACH_SYSTEM = Object.freeze({ os: ['ubuntu-latest', 'windows-latest'] });
 /**
  * The broad run's production qualification jobs and the Node each selects: the build's
  * runtime to install, then (for the artifact smoke) each supported runtime to check on.
@@ -23,11 +24,13 @@ const QUALIFICATION_RUNTIMES = Object.freeze({
 export const PRODUCTION_QUALIFICATION_JOB_IDS = Object.freeze(Object.keys(QUALIFICATION_RUNTIMES));
 export const PRODUCTION_BUILD_ARTIFACT = 'production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}';
 const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-servers/*/dist/']);
+const DAYS_TO_RUN_FAILED_JOBS_AGAIN = 7;
 const CLOSED_CHECKS_WORKFLOW = 'end-closed-pull-request-checks.yml';
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
-const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary']);
+const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary',
+  'node scripts/security/windows-private-authority-source-control.cjs']);
 const SUPPORTED_NODES = Object.freeze([...new Set(Object.values(CI_NODE_PROFILES))].slice(1));
 /** Main's build job checks both supported Nodes at the same time; the broad run has a job for each. */
 const SMOKE_EACH_NODE = `npm run smoke:mcp-artifacts:each-node -- ${SUPPORTED_NODES.join(' ')}`;
@@ -35,22 +38,50 @@ const SMOKE_EACH_NODE_COMMAND = `set -euo pipefail\n${SMOKE_EACH_NODE}\n`;
 const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
 
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
-const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'scripted-pilot', 'claude-code', 'chat-burst-load']);
+const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load', 'build-on-node-22']);
+
+const LINUX_BUILD = { on: 'ubuntu-24.04', artifact: PRODUCTION_BUILD_ARTIFACT.replace('${{ matrix.os }}', 'ubuntu-latest') };
+const BUILD_OF_EACH_SYSTEM = { on: VERIFICATION_MATRIX_RUNNER, artifact: PRODUCTION_BUILD_ARTIFACT };
+/**
+ * The step after which a browser or load check has the production build this run already made (assertProductionQualificationJobs
+ * checks that it is kept whole), or -1 when the job does not take exactly that build. It waits for the build job, still
+ * runs when only the other system's build failed, installs once, unpacks the build of its own system over its own
+ * checkout and never builds by itself, so every check says something about the same build.
+ */
+function sharedBuildAt(job, { on, artifact }) {
+  const steps = job?.steps ?? [];
+  const lines = steps.flatMap(step => (step.run ?? '').split('\n'));
+  const downloads = steps.filter(step => step.uses?.startsWith('actions/download-artifact@'));
+  const install = steps.findIndex(step => step.run === 'npm ci --include=dev');
+  const unpack = steps.indexOf(downloads[0]);
+  const taken = job && job['runs-on'] === on && [job.needs].flat().join() === 'production-build' && job.if === QUALIFICATION_IF && !job['continue-on-error']
+    && downloads.length === 1 && JSON.stringify(downloads[0].with) === JSON.stringify({ name: artifact })
+    && downloads[0].if === undefined && !downloads[0]['continue-on-error'] && install >= 0 && unpack > install
+    && !lines.some(line => /\bnpm run build\b|\bnext build\b/.test(line));
+  return taken ? unpack : -1;
+}
+const TAKES_THE_BUILD = `on the production build of the same run (needs: production-build, if: ${QUALIFICATION_IF}, unpacked after npm ci, never built again)`;
+/** A journey that follows a red one still runs, so one full check shows every red journey and not only the first; the job stays red. */
+const AFTER_A_RED_ONE = "${{ !cancelled() && steps.build.outcome == 'success' }}";
+const optional = (step) => step['continue-on-error'] || ![undefined, AFTER_A_RED_ONE].includes(step.if);
 const JOURNEY_DESKTOP = 'npm run journey:first-use';
 const JOURNEY_PHONE = 'npm run journey:first-use -- --viewport 390x844';
 const BIG_APP = 'npx playwright test --config=playwright.features-first-use.config.mjs';
-const TOOL_TESTER = 'npx playwright test --config=playwright.features.config.mjs';
+const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}';
+/** The screens of playwright.features.config.mjs. */
+export const BROWSER_SCREENS = ['desktop', '360px'];
 const FRONT_DOOR = 'npm run journey:front-door';
 const TOOL_RESULT_LIMIT = 'npm run check:tool-result-limit';
 const FEATURE_STEPS = 'npm run journey:feature-steps';
 const MULTI_USER = 'npm run journey:multi-user';
+const PERSONA_PROGRAMS = 'node --test scripts/persona-browser-acceptance/environment.test.mjs scripts/persona-goal-acceptance/terminal-fixture.test.mjs';
 const DRIVE_HOME = '${{ runner.temp }}/flujo-drive';
 const TOOL_APPROVAL = 'npm run journey:tool-approval';
 
 /**
- * The first-use journey (#572) walks a fresh production build on desktop and
- * phone screens, then reaches every tool of a 128-tool app and tests the tool
- * tester on that build, with nothing optional, and keeps its evidence even when it fails.
+ * The first-use journey (#572) walks the production build of the run on desktop and
+ * phone screens, then reaches every tool of a 128-tool app on that build, with
+ * nothing optional, and keeps its evidence even when it fails.
  * On the same build, an app view must show in a chat opened through a signed-in
  * front door (#1336), the tool result size limit is checked in the browser (#1226),
  * and so is when a chat asks before a tool runs (#1284), which replaced eleven steps a person
@@ -60,19 +91,18 @@ export function assertFirstUseJourneyJob(workflow) {
   const job = workflow?.jobs?.['first-use-journey'];
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
-  const [install, browser, build, desktop, phone, bigApp, toolTester, frontDoor] = ['npm ci --include=dev', 'npx playwright install --with-deps chromium',
-    'npm run build', JOURNEY_DESKTOP, JOURNEY_PHONE, BIG_APP, TOOL_TESTER, FRONT_DOOR].map(at);
+  const [browser, desktop, phone, bigApp, frontDoor] = ['npx playwright install --with-deps chromium',
+    JOURNEY_DESKTOP, JOURNEY_PHONE, BIG_APP, FRONT_DOOR].map(at);
+  const build = sharedBuildAt(job, LINUX_BUILD);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
-  if (!job || job['runs-on'] !== 'ubuntu-24.04' || job.if !== undefined || job['continue-on-error'] || job.strategy
-      || install < 0 || browser <= install || build <= browser || desktop <= build || phone <= build || bigApp <= build
-      || toolTester <= build
-      || [bigApp, toolTester].some(index => steps[index].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}')
-      || steps.some(step => step.run && (step.if !== undefined || step['continue-on-error']))
+  if (build < 0 || job.strategy || browser < 0 || browser > build || steps[build].id !== 'build' || [desktop, phone, bigApp].some(index => index <= build)
+      || steps[bigApp].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
+      || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || !kept.some(line => line.endsWith('/flujo-drive/evidence/first-journey/'))
-      || !kept.includes('feature-first-use-artifacts/') || !kept.includes('feature-browser-artifacts/')) {
-    throw new Error('The broad qualification must walk the first-use journey on desktop and phone after a fresh production build '
-      + 'and reach every tool of the 128-tool app and test the tool tester on that build, with nothing optional, '
+      || !kept.includes('feature-first-use-artifacts/')) {
+    throw new Error(`The broad qualification must walk the first-use journey on desktop and phone ${TAKES_THE_BUILD}, `
+      + 'and reach every tool of the 128-tool app on that build, with nothing optional, '
       + 'and keep its screenshots and reports even when it fails.');
   }
   if (frontDoor <= build || !kept.some(line => line.endsWith('/flujo-drive/evidence/front-door/'))) {
@@ -83,23 +113,61 @@ export function assertFirstUseJourneyJob(workflow) {
     throw new Error('The broad qualification must check the tool result size limit in the browser '
       + `(${TOOL_RESULT_LIMIT}) after the production build, with nothing optional, and keep its screenshots and report even when it fails.`);
   }
-  // The click-through checks a person used to run by hand (#1230, #1231, #1389, #574, #575): every
-  // feature map step file, and two people in two browsers. The exact command keeps them unfiltered.
-  const [featureSteps, multiUser] = [FEATURE_STEPS, MULTI_USER].map(at);
-  if (featureSteps <= build || multiUser <= build
-      || [featureSteps, multiUser].some(index => steps[index].env?.FLUJO_DRIVE_HOME !== DRIVE_HOME)
-      || !kept.some(line => line.endsWith('/flujo-drive/evidence/feature-steps/'))
-      || !kept.some(line => line.endsWith('/flujo-drive/evidence/multi-user/'))) {
-    throw new Error(`The broad qualification must run every feature map step file (\`${FEATURE_STEPS}\`) and the two-person `
-      + `journey (\`${MULTI_USER}\`) after the production build, unfiltered and with nothing optional, with FLUJO_DRIVE_HOME set to `
-      + `${DRIVE_HOME}, and keep their screenshots and reports even when they fail.`);
-  }
   if (at(TOOL_APPROVAL) <= build || !kept.some(line => line.endsWith('/flujo-drive/evidence/tool-approval-journey/'))) {
     throw new Error('The broad qualification must check tool approvals in the browser '
       + `(${TOOL_APPROVAL}) after the production build, with nothing optional, and keep its screenshots and report even when it fails. `
       + 'Add the step to the first-use journey job instead of checking approvals by hand.');
   }
 }
+
+/**
+ * The click-through checks a person used to run by hand (#1230, #1231, #1389, #574, #575): every feature map step file,
+ * and two people in two browsers. They run beside the first-use journey, on the same build. The exact commands keep them
+ * unfiltered.
+ */
+export function assertFeatureStepsJob(workflow) {
+  const job = workflow?.jobs?.['feature-steps'];
+  const steps = job?.steps ?? [];
+  const at = (run) => steps.findIndex(step => step.run === run);
+  const build = sharedBuildAt(job, LINUX_BUILD);
+  const browser = at('npx playwright install --with-deps chromium');
+  const checks = [FEATURE_STEPS, MULTI_USER].map(at);
+  const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
+  if (build < 0 || job.strategy || browser < 0 || browser > build || steps[build].id !== 'build'
+      || at(PERSONA_PROGRAMS) <= build || checks.some(index => index <= build || steps[index].env?.FLUJO_DRIVE_HOME !== DRIVE_HOME)
+      || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
+      || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
+      || !['feature-steps', 'multi-user'].every(folder => kept.some(line => line.endsWith(`/flujo-drive/evidence/${folder}/`)))) {
+    throw new Error(`The broad qualification must run every feature map step file (\`${FEATURE_STEPS}\`), the two-person `
+      + `journey (\`${MULTI_USER}\`) and the tests of the Persona programs (\`${PERSONA_PROGRAMS}\`) ${TAKES_THE_BUILD}, unfiltered and with nothing optional, with FLUJO_DRIVE_HOME set to `
+      + `${DRIVE_HOME}, and keep their screenshots and reports even when they fail.`);
+  }
+}
+
+/**
+ * Every browser check in e2e/features, on the same build, a job for each screen: one after the other they took 25 minutes
+ * and were the longest part of the full check.
+ */
+export function assertBrowserChecksJob(workflow) {
+  const job = workflow?.jobs?.['browser-checks'];
+  const steps = job?.steps ?? [];
+  const at = (run) => steps.findIndex(step => step.run === run);
+  const build = sharedBuildAt(job, LINUX_BUILD);
+  const [browser, checks] = ['npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
+  const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
+  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS } })
+      || browser < 0 || browser > build || steps[build].id !== 'build' || checks <= build
+      || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
+      || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
+      || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
+      || !['test-results/features/', 'feature-browser-artifacts/'].every(folder => kept.includes(folder))) {
+    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) `
+      + `${TAKES_THE_BUILD}, unfiltered and with nothing optional, and keep their screenshots and reports even when they fail.`);
+  }
+}
+
 /**
  * The full check runs its macOS rows on main and on a release tag, so a release is cut only from a commit that passed on
  * a Mac too. A run on a branch leaves them out: GitHub has few Macs. Spelled exactly the way verify-full.yml writes it.
@@ -236,28 +304,26 @@ const PILOT_RUN = 'npm run pilot:scripted -- --mode start --out "$RUNNER_TEMP/sc
 const PILOT_EVIDENCE = '${{ runner.temp }}/scripted-pilot/';
 
 /**
- * The pilot that replaced people (#577): scripted first-time users on a fresh production build, on
+ * The pilot that replaced people (#577): scripted first-time users on the production build of the run, on
  * Linux and Windows, with nothing optional, and its result and evidence kept even when it fails.
  */
 export function assertScriptedPilotJob(workflow) {
   const job = workflow?.jobs?.['scripted-pilot'];
   const steps = job?.steps ?? [];
-  const order = ['npm ci --include=dev', 'npx playwright install --with-deps chromium', 'npm run build', PILOT_RUN]
-    .map(command => steps.findIndex(step => step.run === command));
-  const pilot = order.at(-1);
+  const [browser, pilot] = ['npx playwright install --with-deps chromium', PILOT_RUN].map(command => steps.findIndex(step => step.run === command));
+  const build = sharedBuildAt(job, BUILD_OF_EACH_SYSTEM);
   const upload = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = steps[upload];
   const afterPilot = steps.slice(pilot + 1);
-  if (!job || job.name !== 'Scripted pilot (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
-      || job.if !== undefined || job['continue-on-error'] || job.strategy?.['fail-fast'] !== false
+  if (build < 0 || job.name !== 'Scripted pilot (${{ matrix.os }})' || job.strategy?.['fail-fast'] !== false
       || Object.keys(job.strategy?.matrix ?? {}).join() !== 'os'
-      || JSON.stringify(job.strategy.matrix.os) !== JSON.stringify(['ubuntu-24.04', 'windows-latest'])
-      || order.some((index, position) => index < 0 || (position > 0 && index <= order[position - 1]))
+      || JSON.stringify(job.strategy.matrix.os) !== JSON.stringify(['ubuntu-latest', 'windows-latest'])
+      || browser < 0 || pilot <= build || pilot <= browser
       || steps.some(step => step['continue-on-error'])
       || steps.slice(0, pilot + 1).some(step => step.if !== undefined)
       || afterPilot.some(step => step.if !== 'always()')
       || upload <= pilot || kept.with?.path !== PILOT_EVIDENCE || kept.with['if-no-files-found'] !== 'error') {
-    throw new Error('The broad qualification must run the scripted pilot (npm run pilot:scripted) on a production build on Linux and Windows, with nothing optional, and keep its result even when it fails.');
+    throw new Error(`The broad qualification must run the scripted pilot (npm run pilot:scripted) on Linux and Windows ${TAKES_THE_BUILD}, with nothing optional, and keep its result even when it fails.`);
   }
 }
 
@@ -273,35 +339,57 @@ const CHAT_BURST_RESULTS = '${{ runner.temp }}/chat-burst/';
 
 /**
  * Issue #757 is rerun without anyone (docs/performance/chat-burst-load-test.md): 300 parallel
- * chats, streamed and plain, 50 plain, and 300 while FLUJO is starting, on a fresh production
- * build with a local stand-in model and nothing optional. Each run fails on a lost or refused
+ * chats, streamed and plain, 50 plain, and 300 while FLUJO is starting, on the production
+ * build of the run with a local stand-in model and nothing optional. Each run fails on a lost or refused
  * request or a slow first model call; the results are kept even when a run fails.
  */
 export function assertChatBurstLoadJob(workflow) {
   const job = workflow?.jobs?.['chat-burst-load'];
   const steps = job?.steps ?? [];
-  const order = ['npm ci --include=dev', 'npm run build', ...CHAT_BURST_RUNS].map(command => steps.findIndex(step => step.run === command));
+  const order = [sharedBuildAt(job, LINUX_BUILD), ...CHAT_BURST_RUNS.map(command => steps.findIndex(step => step.run === command))];
   const keep = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
   const runs = steps.filter(step => step.run?.includes(CHAT_BURST));
-  if (!job || job.name !== 'Chat burst load test' || job['runs-on'] !== 'ubuntu-24.04' || job.if !== undefined
-      || job['continue-on-error'] || job.strategy !== undefined || job.env !== undefined
+  if (order[0] < 0 || job.name !== 'Chat burst load test' || job.strategy !== undefined || job.env !== undefined
       || order.some((index, position) => index < 0 || (position > 0 && index <= order[position - 1]))
       || runs.length !== CHAT_BURST_RUNS.length || runs.some(step => step.shell !== 'bash' || step.env !== undefined)
       || steps.some(step => step['continue-on-error'] || (step.if !== undefined && step !== steps[keep]))
       || keep <= order.at(-1) || steps[keep].if !== 'always()' || steps[keep].with?.path !== CHAT_BURST_RESULTS
       || steps[keep].with['if-no-files-found'] !== 'error') {
-    throw new Error('The broad qualification must rerun the #757 chat burst load test on a fresh production build: '
-      + `after "npm ci --include=dev" and "npm run build", run ${CHAT_BURST_RUNS.map(run => `"${run}"`).join(', then ')} `
+    throw new Error(`The broad qualification must rerun the #757 chat burst load test ${TAKES_THE_BUILD}: `
+      + `run ${CHAT_BURST_RUNS.map(run => `"${run}"`).join(', then ')} `
       + `in bash with no extra settings and nothing optional, and keep ${CHAT_BURST_RESULTS} even when a run fails.`);
+  }
+}
+
+const BUILD_ON_NODE_22 = Object.freeze(['npm ci --include=dev', 'npm run build', `${CHAT_BURST} --parallel 1`]);
+
+/**
+ * package.json promises Node 22 too, and people build FLUJO on their own Node (scripts/install.sh, an updated Git copy).
+ * Every other job takes a build made on Node 24, so this one builds on Node 22, on Linux and Windows, and starts it.
+ */
+export function assertBuildOnNode22Job(workflow) {
+  const job = workflow?.jobs?.['build-on-node-22'];
+  const steps = job?.steps ?? [];
+  const setups = steps.filter(step => step.uses?.startsWith('actions/setup-node@'));
+  const commands = steps.flatMap(step => step.run ? [step.run] : []);
+  const expected = [`node scripts/verify-ci-node.mjs ${CI_NODE_PROFILES.current22} --record`, ...BUILD_ON_NODE_22];
+  if (!job || job.name !== 'Build on Node 22 (${{ matrix.os }})' || job['runs-on'] !== VERIFICATION_MATRIX_RUNNER
+      || job.needs !== undefined || job.if !== undefined || job['continue-on-error'] || job.env !== undefined
+      || job.strategy?.['fail-fast'] !== false || JSON.stringify(job.strategy.matrix) !== JSON.stringify(EACH_SYSTEM)
+      || setups.length !== 1 || setups[0].with?.['node-version'] !== CI_NODE_PROFILES.current22
+      || JSON.stringify(commands) !== JSON.stringify(expected)
+      || steps.some(step => step.if !== undefined || step['continue-on-error'] || step.env !== undefined)) {
+    throw new Error(`The broad qualification must build FLUJO on Node ${CI_NODE_PROFILES.current22} on Linux and Windows and start that build, waiting for no other job and `
+      + `with nothing optional: job build-on-node-22 runs exactly ${expected.map(command => `"${command}"`).join(', then ')}. No other check builds on Node 22, but people do.`);
   }
 }
 
 function assertVerificationRunners(workflow) {
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
     // Their runners are checked by assertAntigravityPlatformJob, assertSystemKeyStoreJobs,
-    // assertContributorGuideJob, assertScriptedPilotJob, assertClaudeCodePlatformJob and
-    // assertProductionQualificationJobs.
-    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code',
+    // assertContributorGuideJob, assertScriptedPilotJob, assertClaudeCodePlatformJob,
+    // assertBuildOnNode22Job and assertProductionQualificationJobs.
+    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code', 'build-on-node-22',
       ...PRODUCTION_QUALIFICATION_JOB_IDS].includes(id)) continue;
     if (Object.hasOwn(NON_LINUX_VERIFICATION_JOBS, id)) {
       if (job['runs-on'] !== NON_LINUX_VERIFICATION_JOBS[id][0]) throw new Error(`${id} must run on ${NON_LINUX_VERIFICATION_JOBS[id][0]}: ${NON_LINUX_VERIFICATION_JOBS[id][1]}`);
@@ -434,8 +522,8 @@ export function assertProductionQualificationJobs(workflow) {
   const paths = String(keep?.with?.path ?? '').split('\n').map(line => line.trim()).filter(Boolean);
   if (built < 0 || kept <= built || ![undefined, APPLICATION_CHANGED].includes(keep.if) || keep['continue-on-error']
       || JSON.stringify(paths) !== JSON.stringify(PRODUCTION_BUILD_PATHS) || keep.with['include-hidden-files'] !== true
-      || keep.with['if-no-files-found'] !== 'error' || keep.with.overwrite !== true) {
-    fail('must keep the whole finished build right after it is built, failing when it is missing');
+      || keep.with['if-no-files-found'] !== 'error' || keep.with.overwrite !== true || !(keep.with['retention-days'] >= DAYS_TO_RUN_FAILED_JOBS_AGAIN)) {
+    fail(`must keep the whole finished build right after it is built, for ${DAYS_TO_RUN_FAILED_JOBS_AGAIN} days so failed jobs can run again, failing when it is missing`);
   }
   for (const id of PRODUCTION_QUALIFICATION_JOB_IDS) {
     const job = workflow.jobs[id];
@@ -1001,9 +1089,12 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertSystemKeyStoreJobs(workflow);
     assertContributorGuideJob(workflow);
     assertFirstUseJourneyJob(workflow);
+    assertFeatureStepsJob(workflow);
+    assertBrowserChecksJob(workflow);
     assertScriptedPilotJob(workflow);
     assertClaudeCodePlatformJob(workflow);
     assertChatBurstLoadJob(workflow);
+    assertBuildOnNode22Job(workflow);
     assertProductionQualificationJobs(workflow);
   }
   const gate = workflow.jobs.verification;

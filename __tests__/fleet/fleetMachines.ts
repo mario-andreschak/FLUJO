@@ -45,6 +45,9 @@ export async function removeMachines(): Promise<void> {
 
 export const SEAL_SECRET = 'fleet-test-seal-secret-0123456789abcdefghij';
 
+/** Node forgets to pass a stop on once the Request made from it is cleaned out of memory, so it stays as long as its signal. */
+const requestsOfSignal = new WeakMap<AbortSignal, Request[]>();
+
 /** A Request from fetch arguments, keeping the body and the headers (the cache mode is not needed here). */
 export function requestOf(input: string | URL | Request, init: RequestInit = {}): Request {
   if (input instanceof Request) return input;
@@ -52,7 +55,9 @@ export function requestOf(input: string | URL | Request, init: RequestInit = {})
   void _cache;
   const options: RequestInit & { duplex?: 'half' } = { ...rest };
   if (options.body instanceof ReadableStream) options.duplex = 'half';
-  return new Request(String(input), options);
+  const request = new Request(String(input), options);
+  if (init.signal) requestsOfSignal.set(init.signal, [...(requestsOfSignal.get(init.signal) ?? []), request]);
+  return request;
 }
 
 /** Reads server-sent event frames from a stream until `count` frames of `event` arrived. */

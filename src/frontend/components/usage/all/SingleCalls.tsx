@@ -71,6 +71,7 @@ function CallList({ kind, filters }: { kind: StatisticsDetailKind; filters: Stat
     return () => controller.abort();
   }, [read]);
   const goOn = () => {
+    if (state === 'reading') return;
     setState('reading');
     void read(page?.nextCursor);
   };
@@ -95,7 +96,7 @@ function CallList({ kind, filters }: { kind: StatisticsDetailKind; filters: Stat
       {page && rows.length > 0 && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" color="textSecondary">{t('usage.list.shown', { shown: words.count(rows.length), total: words.count(page.total) })}</Typography>
-          {page.nextCursor && state !== 'failed' && <QuietButton onClick={goOn} loading={state === 'reading'}>{t('usage.table.more')}</QuietButton>}
+          {page.nextCursor && state !== 'failed' && <QuietButton onClick={goOn} aria-disabled={state === 'reading'}>{t('usage.table.more')}</QuietButton>}
         </Stack>
       )}
     </Stack>

@@ -49,6 +49,27 @@ export function findProblems(files, isReferenced, debt = {}) {
   return problems;
 }
 
+const CODE = /(?:\.d)?\.(?:[cm]?[jt]sx?|json)$/;
+
+/**
+ * Code files in one folder whose names differ only in capital letters. Windows and macOS see one name there, so an
+ * import loads the wrong file and FLUJO cannot be built.
+ * @param {string[]} paths
+ */
+export function findNamesThatDifferInCase(paths) {
+  const names = new Map();
+  const problems = [];
+  for (const file of paths.filter((name) => CODE.test(name))) {
+    const name = file.replace(CODE, '');
+    const known = names.get(name.toLowerCase());
+    if (!known) names.set(name.toLowerCase(), { name, file });
+    else if (known.name !== name) {
+      problems.push({ file, problem: `the same name as ${known.file} apart from capital letters. Windows and macOS cannot tell them apart, so give one of them another name.` });
+    }
+  }
+  return problems;
+}
+
 const TEST_SCRIPT = /\.test\.[cm]?js$/;
 
 /**
@@ -101,7 +122,8 @@ export function run({ cwd = process.cwd(), log = console.log, error = console.er
   const debt = JSON.parse(readFileSync(path.join(cwd, DEBT_FILE), 'utf8'));
   const tracked = new Set(files.map(({ path: file }) => file));
   const { scripts } = JSON.parse(readFileSync(path.join(cwd, 'package.json'), 'utf8'));
-  const problems = [...findProblems(files, isReferenced, debt), ...findMissingScriptFiles(scripts, (file) => tracked.has(file)), ...findKeptTestFolders(sources)];
+  const problems = [...findProblems(files, isReferenced, debt), ...findMissingScriptFiles(scripts, (file) => tracked.has(file)), ...findKeptTestFolders(sources),
+    ...findNamesThatDifferInCase([...tracked])];
   if (problems.length) {
     error(['Repository hygiene (AGENTS.md) found tracked files that do not belong:', ...problems.map(({ file, problem }) => `  ${file}: ${problem}`)].join('\n'));
     return 1;

@@ -6,9 +6,10 @@ import { listAllPendingElicitations, listPendingElicitations } from '@/backend/s
 import {
   chatTimeOf,
   compareChats,
-  chatGroupOf,
+  groupChats,
   isInChatList,
   type ChatFilterChoices,
+  type ChatGroup,
   type ChatHelper,
   type ChatListAnswer,
   type ChatListQuery,
@@ -26,6 +27,7 @@ import { hasAllAnswers, plainToolName } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
+import { shortTurn } from '@/utils/shortTurn';
 import { conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
@@ -95,6 +97,7 @@ function chatsOf(
     *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
     async learn(ids) {
       for (const id of ids) {
+        await shortTurn();
         if (await exposeExecutionConversationInList(id)) refused.delete(id);
         else refused.add(id);
       }
@@ -277,18 +280,21 @@ export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
   eachHelper = false,
-): Promise<{ rows: ConversationListItem[]; version: number; chats: Chats }> {
+): Promise<{ rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; version: number; chats: Chats }> {
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const { chats, rowOf } = query.view === 'deleted'
     ? await deletedRowMaker(personas)
     : { chats: live, rowOf: rowMaker(live, marks) };
   const rows: ConversationListItem[] = [];
   for (const id of chats.ids()) {
+    await shortTurn();
     if (!eachHelper && rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
   }
-  return { rows: rows.sort(compareChats), version: live.version, chats };
+  await shortTurn();
+  const groups = groupChats(rows);
+  return { rows: Object.values(groups).flat(), groups, version: live.version, chats };
 }
 
 export function areConversationIds(value: unknown): value is string[] {
@@ -318,12 +324,11 @@ export async function readChatList(
   personas: boolean,
 ): Promise<ChatListAnswer> {
   const place = page.cursor === undefined ? undefined : placeOf(page.cursor);
-  const { rows, version } = await chatsInList(query, personas);
-  const inGroup = (group: ReturnType<typeof chatGroupOf>) => place ? [] : rows.filter(row => chatGroupOf(row) === group);
-  const others = rows.filter(row => ['pinned', 'others'].includes(chatGroupOf(row)) && (!place || compareChats(place, row) < 0));
+  const { rows, groups, version } = await chatsInList(query, personas);
+  const others = [...groups.pinned, ...groups.others].filter(row => !place || compareChats(place, row) < 0);
   const shown = others.slice(0, page.limit);
   return {
-    groups: { needsYou: inGroup('needs-you'), working: inGroup('working') },
+    groups: place ? { needsYou: [], working: [] } : { needsYou: groups['needs-you'], working: groups.working },
     rows: shown,
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,

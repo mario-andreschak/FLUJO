@@ -22,6 +22,7 @@ import { resolveAgyRuntime, isAntigravityCliInstalled } from '@/backend/services
 import { antigravitySignInGeneration, listAntigravityModels } from '@/backend/services/model/adapters/antigravityAcpPool';
 import { antigravitySuspension, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 import sessionNew from './fixtures/agyAcp/session-new.json';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
 const recorded = sessionNew.reply.result.models.availableModels.map(model => ({ id: model.modelId, name: model.name }));
 const listed = (models = recorded) => ({ models, agentVersion: '1.5.22', generation: 0 });
@@ -71,6 +72,7 @@ test('a missing Google sign-in is told as sign_in_required, which the setup scre
 });
 
 test('a transient failure retries once, then shows the last known list for the same identity; other failures are never hidden', async () => {
+  pausesAreOverAtOnce();
   await fetchAntigravityCliModels('api-key');
   jest.mocked(listAntigravityModels).mockRejectedValueOnce(antigravityProblem('agy_start_failed')).mockResolvedValueOnce(listed([{ id: 'retried', name: 'Retried' }]));
   expect(await fetchAntigravityCliModels('api-key')).toMatchObject([{ id: 'retried' }]);

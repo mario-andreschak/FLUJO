@@ -98,11 +98,14 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
 /** Paths no fleet call may reach, whatever the scopes: the protocol itself. */
 const NEVER = /^\/api\/fleet\/protocol(?:\/|$)/;
 
-function matches(pattern: string, pathname: string): boolean {
-  const patternSegments = pattern.split('/').slice(1);
-  const pathSegments = pathname.split('/').slice(1);
-  const deep = patternSegments.at(-1) === '**';
-  const fixed = deep ? patternSegments.slice(0, -1) : patternSegments;
+const segmentsOf = (path: string) => path.split('/').slice(1);
+const RULES = FLEET_SCOPE_RULES.map(({ methods, pattern, scope }) => {
+  const segments = segmentsOf(pattern);
+  const deep = segments.at(-1) === '**';
+  return { methods, scope, deep, fixed: deep ? segments.slice(0, -1) : segments };
+});
+
+function matches({ deep, fixed }: (typeof RULES)[number], pathSegments: readonly string[]): boolean {
   if (deep ? pathSegments.length < fixed.length : pathSegments.length !== fixed.length) return false;
   return fixed.every((segment, index) => segment === '*' ? pathSegments[index] !== '' : segment === pathSegments[index]);
 }
@@ -130,7 +133,8 @@ export function requiredScope(method: string, path: string): FleetScope | null {
   const pathname = normalizeFleetPath(path).split('?')[0];
   if (NEVER.test(pathname)) return null;
   const upper = method.toUpperCase();
-  const rule = FLEET_SCOPE_RULES.find(entry => (entry.methods === '*' || entry.methods.includes(upper)) && matches(entry.pattern, pathname));
+  const segments = segmentsOf(pathname);
+  const rule = RULES.find(entry => (entry.methods === '*' || entry.methods.includes(upper)) && matches(entry, segments));
   return rule?.scope ?? null;
 }
 

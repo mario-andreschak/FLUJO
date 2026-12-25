@@ -40,7 +40,7 @@ async function personaWorkEnder(): Promise<(id: string) => Promise<void>> {
   const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } = await import('@/backend/services/enduringAgents');
   const work = new Map<string | undefined, Array<{ personaId: string; dispatchId: string }>>();
   try {
-    for (const { id, personaId, state, outcome, flowInput } of await listPersonaFlowDispatches()) {
+    for (const { id, personaId, state, outcome, flowInput } of await listPersonaFlowDispatches(undefined, ({ state: known }) => known === 'open')) {
       if (FINISHED.has(state)) continue;
       const chat = outcome?.conversationId ?? flowInput?.conversationId;
       work.set(chat, [...work.get(chat) ?? [], { personaId, dispatchId: id }]);

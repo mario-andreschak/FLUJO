@@ -8,6 +8,11 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { chatState, exists, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+/** No agent works here and no app is used: with them every start of the server would load the whole engine. */
+jest.mock('@/backend/execution/flow/chatDelivery', () => ({ stopStart: async () => undefined }));
+jest.mock('@/backend/services/enduringAgents', () => ({ listPersonaFlowDispatches: async () => [] }));
+jest.mock('@/backend/services/mcp', () => ({}));
+
 jest.setTimeout(60_000);
 
 let server: ChatServer;
@@ -74,6 +79,7 @@ it('takes a chat with everything that belongs to it and brings it back as it was
   expect([await live(), await deleted()]).toEqual([[], ['chat']]);
 
   server = startServer();
+  await waitUntil(async () => (await deleted()).includes('chat'), { waitingFor: 'the list to see that the chat file is gone' });
   expect((await server.trash.deletedConversations()).get('chat')!.summary.title).toBe('Garden plan');
   expect(await restore('chat')).toEqual(['chat']);
   expect(await contents('chat')).toEqual(before);

@@ -1,4 +1,4 @@
-import { API_GROUPS } from '@/frontend/components/Docs/apiReference';
+import { API_GROUPS } from '@/frontend/components/Docs/apiEndpoints';
 import { buildOpenApiDocument, openApiPath, paramSchema } from '@/frontend/components/Docs/openApi';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);

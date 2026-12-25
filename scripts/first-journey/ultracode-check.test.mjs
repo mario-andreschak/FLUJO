@@ -42,6 +42,7 @@ test('a stopped helper stands in the map of connected chats as stopped, beside i
       async waitForTimeout() {},
       async waitForFunction() {},
       async evaluate() {},
+      locator: () => makeLocator([]),
       getByRole: () => makeLocator(cards),
     };
   };

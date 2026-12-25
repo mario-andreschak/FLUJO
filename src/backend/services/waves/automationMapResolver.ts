@@ -199,6 +199,18 @@ function membershipsForRelation(
     .sort();
 }
 
+function idsByGroup<Member>(members: Member[], idOf: (member: Member) => string, groupsOf: (member: Member) => string[]): Map<string, string[]> {
+  const ids = new Map<string, string[]>();
+  for (const member of members) {
+    for (const group of groupsOf(member)) {
+      const inGroup = ids.get(group);
+      if (inGroup) inGroup.push(idOf(member));
+      else ids.set(group, [idOf(member)]);
+    }
+  }
+  return ids;
+}
+
 function summarizeLastRun(lastRun: RunRecord | null | undefined): AutomationMapLastRunSummary | null {
   if (!lastRun) return null;
   return {
@@ -603,29 +615,21 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
     componentIds: [...(componentIdsByFlow.get(flow.id) ?? [])].sort(),
   }));
 
-  const membership = (wave: Wave): AutomationMapWaveMembership => ({
-    id: wave.id,
-    rootExecutionIds: [...wave.rootExecutionIds].sort(),
-    executionIds: wave.nodes.map((node) => node.executionId).sort(),
-    flowIds: flows.filter((flow) => flow.waveIds.includes(wave.id)).map((flow) => flow.flow.id).sort(),
-    relationIds: relations.filter((relation) => relation.waveIds.includes(wave.id)).map((relation) => relation.id),
-    hasCycle: wave.hasCycle,
-  });
-  const waves = perRoot.waves.map(membership);
-
-  const components: AutomationMapComponent[] = connected.waves.map((component) => ({
-    id: component.id,
-    rootExecutionIds: [...component.rootExecutionIds].sort(),
-    executionIds: component.nodes.map((node) => node.executionId).sort(),
-    flowIds: flows
-      .filter((flow) => flow.componentIds.includes(component.id))
-      .map((flow) => flow.flow.id)
-      .sort(),
-    relationIds: relations
-      .filter((relation) => relation.componentIds.includes(component.id))
-      .map((relation) => relation.id),
-    hasCycle: component.hasCycle,
-  }));
+  const memberships = (groups: Wave[], groupsOf: 'waveIds' | 'componentIds'): AutomationMapWaveMembership[] => {
+    const flowIds = idsByGroup(flows, (flow) => flow.flow.id, (flow) => flow[groupsOf]);
+    const relationIds = idsByGroup(relations, (relation) => relation.id, (relation) => relation[groupsOf]);
+    return groups.map((group) => ({
+      id: group.id,
+      rootExecutionIds: [...group.rootExecutionIds].sort(),
+      executionIds: group.nodes.map((node) => node.executionId).sort(),
+      flowIds: (flowIds.get(group.id) ?? []).sort(),
+      relationIds: relationIds.get(group.id) ?? [],
+      hasCycle: group.hasCycle,
+    }));
+  };
+  const waves = memberships(perRoot.waves, 'waveIds');
+  const components: AutomationMapComponent[] = memberships(connected.waves, 'componentIds');
+  const started = new Set(relations.flatMap((relation) => relation.kind === 'subflow' ? [] : relation.consumerExecutionId));
 
   return {
     paused: input.paused ?? false,
@@ -638,9 +642,7 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
     components,
     orphanExecutionIds: perRoot.orphans
       .map((orphan) => orphan.executionId)
-      .filter((executionId) => !relations.some((relation) => (
-        relation.kind !== 'subflow' && relation.consumerExecutionId === executionId
-      )))
+      .filter((executionId) => !started.has(executionId))
       .sort(),
   };
 }

@@ -22,7 +22,7 @@ import {
   HttpMethod,
   workspaceAwareEndpointPath,
   workspaceHeaderForReference,
-} from './apiReference';
+} from './apiEndpoints';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { PageHead, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';

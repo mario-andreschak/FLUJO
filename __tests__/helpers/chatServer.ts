@@ -9,17 +9,19 @@ import type { SharedState } from '@/backend/execution/flow/types';
  * memory, like a server after a crash: only what is on disk is known.
  */
 const flow = '@/backend/execution/flow';
-const load = () => ({
-  index: jest.requireActual<typeof import('@/backend/execution/flow/conversationIndex')>(`${flow}/conversationIndex`),
-  list: jest.requireActual<typeof import('@/backend/execution/flow/conversationList')>(`${flow}/conversationList`),
-  marks: jest.requireActual<typeof import('@/backend/execution/flow/conversationMarks')>(`${flow}/conversationMarks`),
-  trash: jest.requireActual<typeof import('@/backend/execution/flow/conversationTrash')>(`${flow}/conversationTrash`),
-  deletion: jest.requireActual<typeof import('@/backend/execution/flow/deleteConversations')>(`${flow}/deleteConversations`),
-  summaries: jest.requireActual<typeof import('@/backend/execution/flow/conversationSummaryStore')>(`${flow}/conversationSummaryStore`),
-  states: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>(`${flow}/conversationStateRegistry`),
-  bus: jest.requireActual<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>(`${flow}/engine/ExecutionEventBus`).executionEventBus,
-});
-export type ChatServer = ReturnType<typeof load>;
+/** Each part is loaded when the test first uses it: deleting alone brings the whole engine with it. */
+const parts = {
+  get index() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationIndex')>(`${flow}/conversationIndex`); },
+  get list() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationList')>(`${flow}/conversationList`); },
+  get marks() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationMarks')>(`${flow}/conversationMarks`); },
+  get trash() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationTrash')>(`${flow}/conversationTrash`); },
+  get deletion() { return jest.requireActual<typeof import('@/backend/execution/flow/deleteConversations')>(`${flow}/deleteConversations`); },
+  get summaries() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationSummaryStore')>(`${flow}/conversationSummaryStore`); },
+  get states() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>(`${flow}/conversationStateRegistry`); },
+  get indexes() { return jest.requireActual<typeof import('@/utils/storage/folderIndex')>('@/utils/storage/folderIndex'); },
+  get bus() { return jest.requireActual<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>(`${flow}/engine/ExecutionEventBus`).executionEventBus; },
+};
+export type ChatServer = typeof parts;
 
 let root: string | undefined;
 const before = process.env.FLUJO_DATA_DIR;
@@ -39,7 +41,7 @@ export async function removeChatFolder(): Promise<void> {
 
 function stopServer(): void {
   const memory = globalThis as unknown as Record<string, unknown>;
-  for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
+  for (const index of (memory.__flujoUnsavedIndexes as Set<{ saveTimer?: NodeJS.Timeout }> | undefined) ?? []) {
     clearTimeout(index.saveTimer);
   }
   for (const name of Object.keys(memory).filter(name => /^__flujo(?!_workspace)/i.test(name))) {
@@ -52,7 +54,7 @@ function stopServer(): void {
 
 export function startServer(): ChatServer {
   stopServer();
-  return load();
+  return parts;
 }
 
 export const inDb = (...parts: string[]) => path.join(root!, 'workspaces', 'default-workspace', 'db', ...parts);

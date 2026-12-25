@@ -23,7 +23,7 @@ describe('Persona record cache mutation fencing', () => {
     advancePersonaRecordCache(collection, personaId, ['a'], 1, 2);
     load.mockClear();
     expect(await read(2)).toEqual(['compacted', 'unchanged']);
-    expect(load.mock.calls).toEqual([['a']]);
+    expect(load.mock.calls).toEqual([['a', false]]);
   });
 
   it('discards all cached records when the index revision includes unobserved writes', async () => {
@@ -67,7 +67,7 @@ describe('Persona record cache mutation fencing', () => {
     expect(await read(history.slice(-1))).toEqual([history.at(-1)!.id]);
     expect(load).not.toHaveBeenCalled();
     expect(await read(history.slice(0, 1))).toEqual([history[0].id]);
-    expect(load).toHaveBeenCalledWith(history[0].id);
+    expect(load).toHaveBeenCalledWith(history[0].id, false);
   });
 
   it('keeps remaining old reads fenced when another read in the batch fails', async () => {

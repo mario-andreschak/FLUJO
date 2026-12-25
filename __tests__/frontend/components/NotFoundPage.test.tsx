@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import NotFound from '@/app/not-found';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { catalogs } from '@/frontend/i18n/messages';
+import { catalogs } from '../../helpers/catalogs';
 import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
 
 const locales: SupportedLocale[] = ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh-CN'];

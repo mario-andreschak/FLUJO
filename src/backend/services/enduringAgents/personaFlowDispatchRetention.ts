@@ -8,6 +8,7 @@ import {
 import { getCurrentWorkspace } from '@/utils/workspace';
 
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
+import { dispatchesWhere } from './dispatchIndex';
 import { PersonaFlowDispatchRecordSchema } from './personaFlowDispatchSchema';
 import type { PersonaFlowDispatchRecord } from './personaDispatcher';
 
@@ -25,11 +26,7 @@ function parseStoredDispatch(
   return record;
 }
 
-/**
- * Strict lower-level scan used by retention. Flow dispatches are workspace-wide,
- * so filter only after every stored envelope has passed schema and identity
- * validation.
- */
+/** Strict: a damaged dispatch stops the scan, whoever it belongs to. */
 export async function listPersonaFlowDispatchRecordsForRetention(
   personaId: string,
 ): Promise<PersonaFlowDispatchRecord[]> {
@@ -37,6 +34,7 @@ export async function listPersonaFlowDispatchRecordsForRetention(
   const workspaceId = getCurrentWorkspace();
   const entries = await listCollectionItemEntriesStrict<unknown>(
     ENDURING_AGENT_COLLECTIONS.flowDispatches,
+    await dispatchesWhere((facts) => facts.personaId === personaId),
   );
   return entries
     .map(({ id, item }) => parseStoredDispatch(id, item, workspaceId))
@@ -44,12 +42,7 @@ export async function listPersonaFlowDispatchRecordsForRetention(
     .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
 }
 
-/**
- * Return only dispatches that can still require crash-recovery work. Every
- * envelope is still parsed strictly before filtering, so corrupt durable
- * history remains fail-closed while settled terminal evidence stays out of the
- * operational reconciliation loop.
- */
+/** Only the dispatches that can still need work after a crash, as strict as above. */
 export async function listPersonaFlowDispatchRecordsForReconciliation(
   personaId: string,
 ): Promise<PersonaFlowDispatchRecord[]> {
@@ -57,6 +50,7 @@ export async function listPersonaFlowDispatchRecordsForReconciliation(
   const workspaceId = getCurrentWorkspace();
   const entries = await listCollectionItemEntriesStrict<unknown>(
     ENDURING_AGENT_COLLECTIONS.flowDispatches,
+    await dispatchesWhere((facts) => facts.personaId === personaId && facts.state !== 'settled'),
   );
   const records: PersonaFlowDispatchRecord[] = [];
   for (const { id, item } of entries) {

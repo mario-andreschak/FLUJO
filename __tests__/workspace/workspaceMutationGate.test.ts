@@ -504,7 +504,7 @@ it('composes the native per-key queue and atomic writer under recovery without a
       });
       await ready.promise;
       await flushMicrotasks();
-      outsider = runInWriteChain('native-recovery-marker', async () => writeFileAtomic(destination, 'queued outsider bytes'));
+      outsider = runInWriteChain('native-recovery-marker', async () => { await writeFileAtomic(destination, 'queued outsider bytes'); });
       await flushMicrotasks();
       expect(await fs.readFile(destination, 'utf8')).toBe('recovery child bytes');
       expect(workspaceMutationStatus().blocked).toBe(true);

@@ -6,11 +6,11 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 
 ## The list
 
-`conversationIndex.ts` holds the lines of all chats of a workspace. Their copy on disk is `db/conversation-index.json`; every line remembers the size and the time of the chat file it was made from.
+`conversationIndex.ts` holds the lines of all chats of a workspace. Their copy on disk is `db/conversation-index.json`; every line remembers the size and the time of the chat file it was made from. Reading, comparing and writing it is the same as for all other lists ([small indexes](./quiet-at-rest.md#lists-come-from-small-indexes)); what is said here is what only the chats have.
 
 - At the start the copy is read and used at once. Then the chat files are compared with it in the background: only file times are looked at, and only chats that changed are read, the newest first. When the copy is missing, damaged or of an older release, the summaries in `db/conversation-summaries` answer first.
 - A save puts its chat into the list itself. It never waits for the list to be loaded or compared. When a slower reading of the same chat ends later, the newer one stays.
-- The copy is written every two seconds when something changed, and when the server stops. A crash loses nothing: the comparison finds what is newer.
+- The copy is written two seconds after a change (with more than 2,000 chats a little later, because it is written whole each time), and when the server stops. A crash loses nothing: the comparison finds what is newer.
 - Files can also change without FLUJO. When the folder of the chats changed, opening the list starts another comparison.
 - What a chat does right now is only in memory. What it waits for is asked from the places that hold the open questions, forms and approvals, so an answered one cannot stay behind.
 
