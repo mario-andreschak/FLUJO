@@ -19,6 +19,8 @@ const nothing = { folder: false, archived: false };
 const say = (more: Partial<ConversationListItem>, worth = nothing, locale: 'en' | 'de' = 'en') =>
   secondLineOf(chat(more), worth, today, i18n(locale));
 
+const clock = { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The caller\'s time was 12:00.' } as const;
+
 describe('what a row says', () => {
   it('is only its name when there is nothing else to say', () => {
     expect(hasTwoLines(chat({ folder: { name: 'work', path: '/work' } }), nothing)).toBe(false);
@@ -35,6 +37,11 @@ describe('what a row says', () => {
     [{ status: 'error', waitingFor: 'decision', waitingText: '401', lastError: { message: '401', errorClass: 'network' } }, 'Could not finish: The AI could not be reached', 'failed'],
     [{ status: 'error', lastError: { message: 'E_RAW' } }, 'Could not finish: Something went wrong', 'failed'],
     [{ status: 'error', recovery: { classification: 'interrupted' } }, 'Could not finish: FLUJO was closed while this chat worked', 'failed'],
+    [
+      { status: 'error', lastError: { message: 'The clocks differ.', errorClass: 'authentication', fleet: clock }, recovery: { classification: 'retryable_failure' } },
+      'Could not finish: The clocks of the two machines are too far apart.', 'failed',
+    ],
+    [{ status: 'error', lastError: { message: '429', errorClass: 'rate_limit' }, recovery: { classification: 'retryable_failure' } }, 'Could not finish: The AI takes no more messages for now', 'failed'],
     [{ status: 'error' }, 'Could not finish', 'failed'],
     [{ status: 'running', activity: 'Half done' }, 'Half done', 'working'],
     [{ status: 'running', activity: { key: 'chat.step.read', values: { target: 'page.tsx' } } }, 'Reading page.tsx', 'working'],

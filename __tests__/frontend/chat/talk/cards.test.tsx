@@ -655,6 +655,20 @@ describe('work that ended before it was done', () => {
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
+  it('says the reason a linked computer had in a short sentence, and leads to no sign-in', async () => {
+    const lastError = {
+      message: 'English', errorClass: 'authentication', fleet: { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The caller\'s time was 12:00.' },
+    } as const;
+    await openTalk(undefined, on => on.changeRow('chat', {
+      status: 'error', lastError, recovery: { classification: 'retryable_failure' } as ConversationListItem['recovery'],
+    }));
+    const card = within(screen.getByRole('region', { name: 'The clocks of the two machines are too far apart.' }));
+    expect(card.queryByRole('link', { name: 'Open the AI' })).toBeNull();
+    expect(card.queryByText(/caller's time/)).toBeNull();
+    await click('Details', card);
+    expect(card.getByText(/The caller's time was 12:00/)).toBeTruthy();
+  });
+
   it('goes on after Stop', async () => {
     const { server } = await openTalk(undefined, wasStopped);
     await click('Go on', within(screen.getByRole('region', { name: 'Stopped' })));

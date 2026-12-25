@@ -12,6 +12,7 @@ import {
   describeToolEffects,
   initializeRecovery,
   markDanglingToolEffectsUnknown,
+  setRecoveryTransition,
 } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { StorageKey } from '@/shared/types/storage';
@@ -148,6 +149,15 @@ describe('durable recovery contracts', () => {
       expect.objectContaining({ toolCallId: 'call-read', readOnly: true, idempotent: true }),
       expect.objectContaining({ toolCallId: 'call-write', readOnly: false, idempotent: false, destructive: true }),
     ]);
+  });
+
+  it('leaves the reason of a run that failed by itself when its open tool call is repaired later', () => {
+    const shared = state({ status: 'error', lastError: { message: 'fetch failed', errorClass: 'network' } });
+    initializeRecovery(shared, 'run-1');
+    setRecoveryTransition(shared, 'retryable_failure');
+    markDanglingToolEffectsUnknown(shared);
+
+    expect(shared.recovery).toMatchObject({ classification: 'retryable_failure', manualActionRequired: true, currentCheckpoint: { effectStatus: 'unknown' } });
   });
 
   it('marks repaired dangling tool effects unknown without replacing legacy status', () => {

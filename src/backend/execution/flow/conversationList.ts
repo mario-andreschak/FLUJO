@@ -236,8 +236,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
       ...(run ? { run: run.id } : {}),
       ...(chat.recovery ? {
-        recovery: underWay || !['running', 'paused', 'retryable_failure'].includes(chat.recovery.classification)
-          ? chat.recovery : { ...chat.recovery, classification: 'interrupted' as const },
+        recovery: underWay || !['running', 'paused'].includes(chat.recovery.classification)
+          ? chat.recovery : { ...chat.recovery, classification: chat.lastError ? 'retryable_failure' as const : 'interrupted' as const },
       } : {}),
       source: shownSource(chat.source),
       plannedExecutionId: chat.plannedExecutionId,

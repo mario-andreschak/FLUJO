@@ -27,7 +27,7 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const [isCopied, setIsCopied] = useState(false);
   const answerer = useChatStore(state => {
@@ -40,7 +40,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const { error, recovery, ai = answerer, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const wasClosed = recovery?.classification === 'interrupted';
   const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
-  const machine = fleetErrorWords(error?.fleet, t, locale);
+  const machine = fleetErrorWords(error?.fleet, t);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
   const details = error && [
@@ -48,14 +48,14 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const canSignIn = isHere && !machine && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
     <AskCard
       from={from}
       tone={error || wasClosed ? 'failed' : 'needs-you'}
-      title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? matter.text}
+      title={endedWords({ lastError: error, recovery }, t) ?? matter.text}
       why={[
         machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),

@@ -1,3 +1,4 @@
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import type { Translator } from '@/frontend/i18n/core';
 import type { ConversationListItem, Matter, MatterOptions } from '@/shared/types/chatPage';
 import { lineOf } from '@/shared/utils/lineOf';
@@ -20,6 +21,8 @@ export function askedBy({ kind, text, options }: Matter): Asked {
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
 export function endedWords({ lastError, recovery }: Ended, t: Translator): string | undefined {
+  const machine = fleetErrorWords(lastError?.fleet, t);
+  if (machine) return machine.message;
   if (recovery?.classification === 'interrupted') return t('chat.card.wasClosed');
   return lastError && t(`chat.card.error.${lastError.errorClass ?? 'unknown'}`);
 }
