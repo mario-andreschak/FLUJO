@@ -96,6 +96,7 @@ function chatsOf(
     *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
     async learn(ids) {
       for (const id of ids) {
+        await shortTurn();
         if (await exposeExecutionConversationInList(id)) refused.delete(id);
         else refused.add(id);
       }

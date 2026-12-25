@@ -265,6 +265,7 @@ async function validateIndex<T extends IndexEntry>(
   const entries: T[] = [];
   const ids = new Set<string>();
   for (const valueEntry of data.entries) {
+    await shortTurn();
     const entry = config.buildEntry(valueEntry);
     if (!entry || entry.personaId !== personaId || ids.has(entry.id)
       || entry.id.localeCompare(entries.at(-1)?.id ?? '') < 0
@@ -273,7 +274,6 @@ async function validateIndex<T extends IndexEntry>(
     }
     ids.add(entry.id);
     entries.push(entry);
-    await shortTurn();
   }
   if (data.sourceCount !== entries.length
     || data.generatedAt !== deterministicGeneratedAt(entries)) return null;
@@ -296,8 +296,9 @@ async function loadIndex<T extends IndexEntry>(
 ): Promise<PersonaRecordIndex<T> | null> {
   if (!generation || generation.dirty) return null;
   try {
-    const value = JSON.parse(await fs.readFile(indexPath(config, personaId), 'utf8')) as unknown;
-    return await validateIndex(config, personaId, value, generation);
+    const text = await fs.readFile(indexPath(config, personaId), 'utf8');
+    await shortTurn();
+    return await validateIndex(config, personaId, JSON.parse(text), generation);
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
       log.warn(`Could not load ${config.collection} index; rebuilding.`, error);

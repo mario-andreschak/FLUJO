@@ -138,8 +138,8 @@ export class FolderIndex<Entry> {
     if (!await markOf(this.options.folder)) return;
     const lines = [`[${JSON.stringify({ version: this.options.version })}`];
     for (const id of new Set([...this.entries.keys(), ...this.files.keys()])) {
-      lines.push(`,${JSON.stringify([id, this.entries.get(id) ?? null, this.files.get(id) ?? null])}`);
       await shortTurn();
+      lines.push(`,${JSON.stringify([id, this.entries.get(id) ?? null, this.files.get(id) ?? null])}`);
     }
     await writeFileAtomic(this.options.indexFile, [...lines, ']'].join('\n'));
   }
@@ -152,11 +152,11 @@ export class FolderIndex<Entry> {
       const { take } = this.options;
       if (!isCurrent && !take) return false;
       for (const line of lines.slice(0, -1)) {
+        await shortTurn();
         const [id, entry, file] = JSON.parse(line.slice(1)) as [string, Entry | null, FileMark | null];
         const known = isCurrent && file ? file : undefined;
         if (take) take(id, entry ?? undefined, known);
         else if (!this.entries.has(id) && !this.files.has(id)) this.put(id, entry ?? undefined, known);
-        await shortTurn();
       }
       return true;
     } catch (error) {

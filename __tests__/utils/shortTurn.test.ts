@@ -17,9 +17,14 @@ async function longestPause(work: () => Promise<unknown>): Promise<number> {
 }
 
 it('lets others work in between, also while several long works run at once', async () => {
-  const long = async () => { for (let step = 0; step < 20; step += 1) { busy(1); await shortTurn(); } };
+  const long = async () => { for (let step = 0; step < 20; step += 1) { await shortTurn(); busy(1); } };
   const pause = await longestPause(() => Promise.all(Array.from({ length: 20 }, long)));
   expect(pause).toBeLessThan(80);
+});
+
+it('also keeps many works with one long step each apart', async () => {
+  const pause = await longestPause(() => Promise.all(Array.from({ length: 40 }, async () => { await shortTurn(); busy(4); })));
+  expect(pause).toBeLessThan(60);
 });
 
 it('starts many calls one after the other in short turns', async () => {
