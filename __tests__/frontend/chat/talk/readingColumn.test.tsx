@@ -5,7 +5,7 @@ import { ReadingColumn } from '@/frontend/chat/talk/ReadingColumn';
 import type { ReadingColumnProps, TalkHandle, TalkSlot, TalkStep } from '@/frontend/chat/talk/types';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
-import type { Matter } from '@/shared/types/chatPage';
+import type { ChatRun, Matter } from '@/shared/types/chatPage';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
@@ -100,6 +100,14 @@ describe('ReadingColumn', () => {
     show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], retryAt } });
     const day = new Date(retryAt).toLocaleDateString('en', { dateStyle: 'medium' });
     expect(screen.getByText(text => text.startsWith('The AI does not answer. Next try: ') && text.includes(day))).toBeTruthy();
+  });
+
+  it.each<[NonNullable<ChatRun['waitsFor']>, string]>([
+    ['app', 'Mail is being updated. The chat goes on by itself when that is done.'],
+    ['test', 'Paused before the next step. You let it go on in “Details” under “Test”.'],
+  ])('says what holds the work (%s)', (waitsFor, says) => {
+    show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], waitsFor, app: 'Mail' } });
+    expect(screen.getAllByText(says)).not.toHaveLength(0);
   });
 
   it('says in one line what goes on now to whoever wants only the answer', () => {
