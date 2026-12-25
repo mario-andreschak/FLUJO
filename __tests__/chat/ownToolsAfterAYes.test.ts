@@ -85,6 +85,7 @@ const OWN = [
 describe.each([['at once', false], ['after FLUJO was restarted', true]])('answered %s', (_when, restarts) => {
   it.each(OWN)('$name is asked about once and runs once', async (tool) => {
     const chat = await asksFor(tool);
+    expect((await stateOf(chat)).pendingToolCalls![0].asks?.helper).toBe(tool.name.endsWith('_helper') ? 'Helper' : undefined);
     if (restarts) await chats.restart(chat);
     expect(await respond(chat, 'approve')).toBe('completed');
     const results = await resultsOf(chat);

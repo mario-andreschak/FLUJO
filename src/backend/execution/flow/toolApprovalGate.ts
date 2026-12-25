@@ -7,6 +7,7 @@ import {
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import type { ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -15,7 +16,7 @@ import type { MadeCall } from '@/backend/services/approvals/toolAction';
 import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import type { ApprovalLevel, AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { approvalResult, plainToolName, savePendingInput, savePendingInputAnswer, useAllowedCall, type CallOnMachine } from './pendingInputs';
+import { approvalResult, plainToolName, savePendingInput, savePendingInputAnswer, takeAllowedCall, type CallOnMachine } from './pendingInputs';
 import { parkRun, parkUnwatchedRun } from './runParking';
 
 /**
@@ -131,11 +132,18 @@ export async function stillToAsk(
   call: MadeCall & { asks?: AskedCall; offeredAs?: string }, level: () => ApprovalLevel, run: AskingRun,
   { asking, callerChat }: { asking?: SharedState; /** Whose app runs its own tools, under its own approvals (#1975). */ callerChat?: string },
 ): Promise<AskedCall | undefined> {
-  if (asking?.allowedCalls?.length && await useAllowedCall(asking, call.name, call.args)) return undefined;
+  if (asking?.allowedCalls?.length && await takeAllowedCall(asking, call.name, call.args)) return undefined;
   if (call.asks) return call.asks;
   // `call_tool` only forwards to a step tool, and that call is asked about itself, with its real name and arguments (#1448).
   if (call.name === CALL_TOOL_TOOL_NAME || isCallerToolOffered(call.name, callerChat)) return undefined;
-  return askedAbout({ name: call.offeredAs ?? call.name, args: call.args }, level(), run);
+  const asks = await askedAbout({ name: call.offeredAs ?? call.name, args: call.args }, level(), run);
+  const helper = asks && asking && await helperMeant(asking, call.name);
+  return helper ? { ...asks, helper } : asks;
+}
+
+async function helperMeant(state: SharedState, toolName: string): Promise<string | undefined> {
+  const stepId = state.subflowToolNameMap?.[toolName] ?? state.subflowDetachedToolNameMap?.[toolName];
+  return stepId ? (await agentOfChat(state))?.nodes.find(({ id }) => id === stepId)?.data.label : undefined;
 }
 
 export interface LiveToolApprovalOptions extends LiveDecisionOptions {

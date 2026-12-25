@@ -79,7 +79,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
-          {error && isHere && offers('retry') && button}
+          {error && !lacksApp && isHere && offers('retry') && button}
         </>
       )}
     >

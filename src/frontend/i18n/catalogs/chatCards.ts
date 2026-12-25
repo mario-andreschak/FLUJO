@@ -42,6 +42,8 @@ export const chatCardMessageRows = {
   'chat.card.mayOpen': ['Open this page?', '¿Abrir esta página?', 'Diese Seite öffnen?', 'Ouvrir cette page ?', 'Aprire questa pagina?', 'Abrir esta página?', '打开这个页面吗？'],
   'chat.card.mayRunWorkflow': ['Start this workflow with several helpers?', '¿Iniciar este flujo de trabajo con varios ayudantes?', 'Diesen Workflow mit mehreren Helfern starten?', 'Lancer ce workflow avec plusieurs assistants ?', 'Avviare questo workflow con più aiutanti?', 'Iniciar este fluxo de trabalho com vários ajudantes?', '启动这个由多个助手完成的工作流吗？'],
   'chat.card.mayStartTeam': ['Start this AI team?', '¿Iniciar este equipo de IA?', 'Dieses KI-Team starten?', 'Démarrer cette équipe d’IA ?', 'Avviare questo team di IA?', 'Iniciar esta equipe de IA?', '启动这个 AI 团队吗？'],
+  'chat.card.mayAskHelper': ['Ask a helper?', '¿Preguntar a un ayudante?', 'Einen Helfer beauftragen?', 'Demander à un assistant ?', 'Chiedere a un aiutante?', 'Pedir a um ajudante?', '请一个助手帮忙吗？'],
+  'chat.card.mayAskNamedHelper': ['Ask helper {helper}?', '¿Preguntar al ayudante {helper}?', 'Helfer {helper} beauftragen?', 'Demander à l’assistant {helper} ?', 'Chiedere all’aiutante {helper}?', 'Pedir ao ajudante {helper}?', '请助手 {helper} 帮忙吗？'],
   'chat.card.mayUse': ['Use the tool {tool}?', '¿Usar la herramienta {tool}?', 'Das Werkzeug {tool} benutzen?', 'Utiliser l’outil {tool} ?', 'Usare lo strumento {tool}?', 'Usar a ferramenta {tool}?', '使用工具 {tool} 吗？'],
   'chat.card.mayUseInApp': ['Use {tool} in {app}?', '¿Usar {tool} en {app}?', '{tool} in {app} benutzen?', 'Utiliser {tool} dans {app} ?', 'Usare {tool} in {app}?', 'Usar {tool} em {app}?', '在 {app} 中使用 {tool} 吗？'],
   'chat.card.allow': ['Allow', 'Permitir', 'Erlauben', 'Autoriser', 'Consenti', 'Permitir', '允许'],

@@ -25,12 +25,12 @@ import { loadConversationMarks, newestMarks, type PersonMarks } from './conversa
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
-import { hasAllAnswers, plainToolName } from './pendingInputs';
+import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
 import { shortTurn } from '@/utils/shortTurn';
-import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
 /** Which chats somebody may see, and which chat is the helper of which. */
@@ -182,7 +182,7 @@ function openQuestions(): Map<string, ChatWait> {
   }
   for (const { conversationId, createdAt, toolCall } of listLiveApprovals()) {
     const held = listPendingToolCalls(conversationId).find(({ id }) => id === toolCall.id);
-    add(conversationId, 'approval', createdAt, saying(held && plainToolName(getConversationStates().get(conversationId), held)));
+    add(conversationId, 'approval', createdAt, held ? waitOfCall(getConversationStates().get(conversationId), held) : {});
   }
   return found;
 }

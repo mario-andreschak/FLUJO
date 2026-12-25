@@ -46,7 +46,7 @@ export interface ConversationListItem {
   waitingSince?: number;
   waitingText?: string;
   /** FLUJO itself asks for this, so the page has its own words for it. */
-  waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'>;
+  waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'> & Pick<AskedCall, 'helper'>;
   activity?: ChatActivity;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
@@ -338,6 +338,8 @@ export interface AnsweredBy {
 export interface StepLine {
   id: string;
   toolName: string;
+  /** The app of the tool, when the run knows it. */
+  app?: string;
   arguments?: string;
   startedAt: number;
   endedAt?: number;

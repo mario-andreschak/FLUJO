@@ -9,11 +9,12 @@ type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waiting
 export function askedBy({ kind, text, options }: Matter): Asked {
   const [question] = kind === 'question' ? options as MatterOptions['question'] | undefined ?? [] : [];
   const { permission, skill } = question ?? {};
+  const helper = kind === 'approval' ? (options as MatterOptions['approval'] | undefined)?.asks?.helper : undefined;
   const { error, recovery } = kind === 'decision' ? options as MatterOptions['decision'] | undefined ?? {} : {};
   return {
     waitingFor: kind === 'task' || kind === 'ticket' ? 'question' : kind,
     waitingText: lineOf(text),
-    ...(permission || skill ? { waitingAbout: { permission, skill } } : {}),
+    ...(permission || skill || helper ? { waitingAbout: { permission, skill, helper } } : {}),
     ...(error ? { status: 'error' as const, lastError: error, recovery } : {}),
   };
 }
@@ -30,6 +31,7 @@ export function waitingWords(asked: Asked, t: Translator): string | undefined {
   const { waitingFor, waitingAbout, waitingText } = asked;
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
+  if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingFor === 'decision') return endedWords(asked, t) ?? waitingText;
   if (waitingFor !== 'approval' || !waitingText) return waitingText;
   return t('chat.list.wants', { tool: waitingText.replaceAll(/_+/g, ' ') });
