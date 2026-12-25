@@ -3,6 +3,7 @@ import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:c
 import {
   PASSWORD_HASH_PATTERN, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS,
 } from '@/shared/types/accounts';
+import { freeMemoryBytes } from '@/utils/freeMemory';
 
 /**
  * Password hashing for multi-user sign-in (#574), following the OWASP Password
@@ -33,7 +34,7 @@ let running = 0;
 const waiting: Waiter[] = [];
 
 /** How many hashes may run now: at least one, more while memory and processors allow. */
-export function hashSlots(freeBytes = os.freemem(), processors = os.availableParallelism?.() ?? os.cpus().length): number {
+export function hashSlots(freeBytes = freeMemoryBytes(), processors = os.availableParallelism?.() ?? os.cpus().length): number {
   return Math.max(1, Math.min(processors, Math.floor(freeBytes / (2 * BYTES_PER_HASH))));
 }
 

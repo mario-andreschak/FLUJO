@@ -211,6 +211,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/utils/freeMemory.ts'],
+    rules: {
+      'flujo/free-memory-through-helper': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
     rules: {
       'flujo/no-endless-file-copy': 'error',
     },
