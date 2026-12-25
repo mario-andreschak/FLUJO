@@ -17,9 +17,10 @@ const mockListResources = jest.fn(async (app: string, cursor?: string, _chat?: s
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: <T,>(handler: T): T => handler }));
+jest.mock('@/backend/services/mcp/appUse', () => ({ appsForPeople: async () => new Map([['notForMe', { use: 'nothing' }]]) }));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
-    loadServerConfigs: async () => [...['slow', 'files', 'broken', 'empty', 'stopped'].map(name => ({ name })), { name: 'off', disabled: true }],
+    loadServerConfigs: async () => [...['slow', 'files', 'broken', 'empty', 'stopped', 'notForMe'].map(name => ({ name })), { name: 'off', disabled: true }],
     getClient: (name: string) => name === 'stopped' ? undefined : {},
     listServerTools: (app: string) => mockListTools(app),
     listServerResources: (app: string, cursor?: string, chat?: string) => mockListResources(app, cursor, chat),
@@ -28,7 +29,7 @@ jest.mock('@/backend/services/mcp', () => ({
 
 import { GET } from '@/app/api/reference-search/apps/route';
 
-it('tells what each connected app can do as soon as it answers, and starts or waits for no other', async () => {
+it('tells what each connected app can do as soon as it answers, and asks no app that is stopped or not for this person', async () => {
   const response = await GET(new Request('http://localhost:4200/api/reference-search/apps?conversationId=chat-1', {
     headers: { host: 'localhost:4200' },
   }) as unknown as NextRequest);

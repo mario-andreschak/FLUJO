@@ -1,4 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
+import { appsForPeople } from '@/backend/services/mcp/appUse';
 import type { AppPart, AppParts } from '@/shared/types/referenceSearch';
 
 const firstLine = (text: string | undefined) => text?.trim().split(/\r?\n/)[0];
@@ -22,11 +23,13 @@ async function partsOf(app: string, conversationId: string | undefined): Promise
   ];
 }
 
-/** Asks every connected app at once, in the name of the chat that asks. One that is not connected is not started for this. */
+/** Asks every connected app the person may use at once, in the name of the chat that asks. One that is not connected is not started for this. */
 export async function readAppParts(conversationId: string | undefined, report: (parts: AppParts) => void, signal: AbortSignal): Promise<void> {
   const configs = await mcpService.loadServerConfigs();
   const connected = Array.isArray(configs) ? configs.filter(({ name, disabled }) => !disabled && mcpService.getClient(name)) : [];
-  await Promise.allSettled(connected.map(async ({ name: app }) => {
+  const forPeople = await appsForPeople(connected);
+  const usable = connected.filter(({ name }) => forPeople.get(name)?.use !== 'nothing');
+  await Promise.allSettled(usable.map(async ({ name: app }) => {
     const parts = await partsOf(app, conversationId);
     if (parts.length && !signal.aborted) report({ app, parts });
   }));

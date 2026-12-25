@@ -24,6 +24,7 @@ const LOOKS_AT_THE_PROGRAM: Readonly<Record<string, string>> = {
   'src/backend/execution/flow/handlers/nativeToolBroker.ts': 'only whether it is still the same program',
   'src/backend/execution/flow/handlers/ToolHandler.ts': 'only whether the app runs by now',
   'src/backend/execution/flow/handlers/toolNamespace.ts': 'only whether it is still the same program',
+  'src/backend/services/referenceSearch/readAppParts.ts': 'only whether the app is connected',
 };
 
 /** What each trigger may do before it starts an agent. The agent's own uses of apps are asked about like any other. */
