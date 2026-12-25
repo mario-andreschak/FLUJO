@@ -1,5 +1,6 @@
 import type { Translator } from '@/frontend/i18n/core';
 import type { ConversationListItem, Matter, MatterOptions } from '@/shared/types/chatPage';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { lineOf } from '@/shared/utils/lineOf';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
@@ -21,6 +22,7 @@ export function askedBy({ kind, text, options }: Matter): Asked {
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
 export function endedWords({ lastError, recovery }: Ended, t: Translator): string | undefined {
   if (recovery?.classification === 'interrupted') return t('chat.card.wasClosed');
+  if (lastError?.code === HOST_ACCESS_REQUIRED) return t('people.app.host');
   return lastError && t(`chat.card.error.${lastError.errorClass ?? 'unknown'}`);
 }
 

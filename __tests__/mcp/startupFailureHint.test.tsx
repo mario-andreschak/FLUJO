@@ -127,6 +127,12 @@ describe('why an app does not start', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('says who can start an app, and offers nothing to a person who may not', () => {
+    render(<AppTrouble app={app} state={{ kind: 'broken', reason: 'raw', errorCode: 'HOST_ACCESS_REQUIRED' }} onRestart={jest.fn()} onSave={jest.fn()} />);
+    expect(screen.getByText('Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('shows what a program wrote once, and nothing for one that only stopped', () => {
     const { unmount } = show('KeyError: x', 'KeyError: x');
     fireEvent.click(screen.getByRole('button', { name: 'What the program wrote' }));

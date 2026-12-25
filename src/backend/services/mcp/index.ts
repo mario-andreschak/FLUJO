@@ -19,6 +19,7 @@ import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { executionApprovalFailure } from './executionApproval';
+import { startRefusal } from './startRefusal';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
@@ -544,6 +545,10 @@ export class MCPService {
 
     const updating = await stillUpdating(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
     if (updating) return updating;
+    if (!this.getClient(serverName)) {
+      const refusal = await startRefusal(typeof configOrName === 'string' ? await this.getServerConfig(serverName) : configOrName);
+      if (refusal) return refusal;
+    }
 
     // Issue #413: de-duplication and teardown ordering now live in the
     // process-wide lifecycle coordinator rather than in this instance's map.
@@ -1442,6 +1447,9 @@ export class MCPService {
       const current = this.getClient(serverName);
       if (current !== expectedClient) return current ? { success: true } : this.connectServer(serverName);
       if (!unused && staysWhileInUse(serverName, await this.getServerConfig(serverName))) return { success: true };
+    } else {
+      const refusal = await startRefusal(await this.getServerConfig(serverName));
+      if (refusal) return refusal;
     }
     log.info(
       `forceReconnect: Forcing fresh connection for server ${serverName}`,

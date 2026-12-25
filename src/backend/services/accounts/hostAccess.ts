@@ -1,4 +1,5 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { activeUser, decideBackgroundAccess, decideComputerSignInUse, hasHostAccess, peopleBehind } from './access';
 import { currentAccountPrincipal, currentAutomationStarter } from './context';
@@ -37,7 +38,7 @@ const ACTIVITY_WORDS: Readonly<Record<HostActivity, string>> = {
 
 export class HostAccessRequiredError extends Error {
   readonly status = 403;
-  readonly code = 'HOST_ACCESS_REQUIRED';
+  readonly code = HOST_ACCESS_REQUIRED;
   readonly activity: HostActivity;
   constructor(activity: HostActivity) {
     super(`${ACTIVITY_WORDS[activity]}. With several people on this FLUJO, only admins and people an admin trusted with host access may ${

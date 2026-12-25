@@ -57,6 +57,9 @@ export type TeamRole = typeof TEAM_ROLES[number];
 export const TEAM_MEMBER_STATES = ['invited', 'member', 'removed'] as const;
 export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
 
+/** The code of a refusal: only people who may use the computer FLUJO runs on may do this. */
+export const HOST_ACCESS_REQUIRED = 'HOST_ACCESS_REQUIRED';
+
 /**
  * What a person wants to do with a workspace.
  *
