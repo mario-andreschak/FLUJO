@@ -141,7 +141,7 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
   const { mode } = settings.cloudflare;
   const hostnameValue = hostname ?? settings.cloudflare.hostname ?? '';
   const programValue = program ?? settings.cloudflare.program ?? '';
-  const isWithoutKeys = view.addresses.some(({ kind }) => kind === 'network') && !view.addresses.some(({ address }) => address.startsWith('https:'));
+  const isWithoutKeys = !settings.network && view.addresses.some(({ kind }) => kind === 'network') && !view.addresses.some(({ address }) => address.startsWith('https:'));
   const isChanged = hostnameValue !== (settings.cloudflare.hostname ?? '') || token !== '' || programValue !== (settings.cloudflare.program ?? '');
 
   return (
@@ -232,7 +232,7 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
               ))}
             </List>
           )}
-        {isWithoutKeys && <Alert severity="info">{t('fleet.reach.withoutKeys')}</Alert>}
+        {isWithoutKeys && <Alert severity="info" sx={{ my: 1 }}>{t('fleet.reach.withoutKeys')}</Alert>}
         {listener.port && listener.state === 'on' && <Typography variant="body2" color="textSecondary">{t('fleet.reach.listener', { port: listener.port })}</Typography>}
         {view.pendingNotices > 0 && <Typography variant="body2" color="textSecondary">{tp('fleet.reach.pending', view.pendingNotices)}</Typography>}
         {view.noticeProblem && view.pendingNotices > 0 && <FleetProblemAlert problem={view.noticeProblem} dense severity="warning" />}

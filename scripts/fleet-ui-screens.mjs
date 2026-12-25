@@ -117,6 +117,30 @@ async function putSeveralToSleep(page) {
   await page.getByRole('button', { name: /^Put to sleep/ }).click();
 }
 
+/** Everything arrives on one machine, one thing is missing on the second, and the third is away. */
+async function copyToSeveral(page, fixture) {
+  await page.route('**/api/fleet/machines/copy*', async (route) => {
+    const { machineIds, items } = route.request().postDataJSON();
+    const results = items.map((item) => ({ item, ok: true, name: item.id }));
+    const lines = [
+      { result: { results } },
+      { result: { results: [{ ...results[0], ok: false, problem: fixture.copyResult.results.find(({ ok }) => !ok).problem }, ...results.slice(1)] } },
+      { problem: { code: 'MACHINE_OFFLINE', message: 'This machine cannot be reached.', action: 'Switch it on, then copy again.', at: new Date().toISOString() } },
+    ];
+    await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: machineIds.map((machineId, index) => `${JSON.stringify({ machineId, ...lines[index % lines.length] })}\n`).join('') });
+  });
+  await chooseSeveral(page);
+  await page.getByRole('checkbox', { name: /^Travel laptop/ }).click();
+  await page.getByRole('checkbox', { name: /^Home server/ }).click();
+  await page.getByRole('button', { name: /^Copy to them/ }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /^AI models/ }).click();
+  await sheet.getByRole('checkbox').first().check();
+  await sheet.getByRole('checkbox').nth(1).check();
+  await sheet.getByRole('button', { name: /^Copy \d+ item/ }).click();
+  await sheet.getByText('Not everything copied').or(sheet.getByText('Not copied')).first().waitFor({ timeout: WAIT });
+}
+
 /** As many machines as a small company has. */
 function manyMachines({ overview }) {
   const [machine] = overview.machines;
@@ -127,6 +151,11 @@ function mayNotManage({ overview }) {
   const home = overview.machines.find(({ name }) => name === 'Home server');
   home.scopesHeld = ['read', 'chat'];
   home.controls.copy = { available: false, reason: 'no-copy-scope' };
+}
+
+/** A network name set as http://, and no encrypted address beside it. */
+function onlyPlainAddress({ reach }) {
+  reach.addresses = [{ address: 'http://flujo.home.example:4280', kind: 'network', source: 'setting' }];
 }
 
 async function copyWithSecrets(page) {
@@ -186,6 +215,9 @@ const SCENES = [
   { name: '04e-several-update', prepare: backupWorks, run: async (page) => { await chooseSeveral(page); await page.getByRole('checkbox', { name: /^Fly backup/ }).click(); } },
   { name: '04f-several-update-phone', viewport: PHONE, prepare: backupWorks, run: async (page) => { await chooseSeveral(page); await page.getByRole('checkbox', { name: /^Fly backup/ }).click(); } },
   { name: '04g-several-doing', at: ({ IDS }) => `?machine=${IDS.docker}&beside=1`, run: putSeveralToSleep },
+  { name: '04j-several-failed', run: async (page) => { await chooseSeveral(page); await page.getByRole('checkbox', { name: /^RunPod GPU/ }).click(); await page.getByRole('button', { name: /^Wake up/ }).click(); await page.getByText(/did not work on/).waitFor({ timeout: WAIT }); } },
+  { name: '04h-copy-to-several', run: copyToSeveral },
+  { name: '04i-copy-to-several-phone', viewport: PHONE, run: copyToSeveral },
   { name: '05-machine-problem', at: machineAt('runpod') },
   { name: '06-machine', at: machineAt('laptop') },
   { name: '06a-machine-has', at: machineAt('laptop'), run: async (page) => { await folds(page, /^AI models/, /^Apps/, /^Meetings/); await page.getByRole('button', { name: /^AI models/ }).scrollIntoViewIfNeeded(); } },
@@ -277,6 +309,7 @@ const SCENES = [
   },
   { name: '15a-addresses', at: machineAt('home'), run: async (page) => { await folds(page, 'How this computer reaches it', 'About this machine'); await page.getByRole('button', { name: 'About this machine' }).scrollIntoViewIfNeeded(); } },
   { name: '15b-reach', at: ({ IDS }) => `?machine=${IDS.studio}&show=reach` },
+  { name: '15c-reach-without-keys', prepare: onlyPlainAddress, options: { noAddress: true }, at: ({ IDS }) => `?machine=${IDS.studio}&show=reach` },
   {
     name: '16-start-team',
     at: machineAt('home'),

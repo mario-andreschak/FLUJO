@@ -112,6 +112,8 @@ describe('ReachSettings', () => {
     view = setTo('http://192.168.1.20:4200');
     const { unmount } = show();
     expect(await screen.findByText(t('fleet.reach.withoutKeys'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: t('fleet.reach.network.label') }));
+    await waitFor(() => expect(screen.queryByText(t('fleet.reach.withoutKeys'))).toBeNull());
     unmount();
     view = setTo('https://192.168.1.20:4200');
     show();
