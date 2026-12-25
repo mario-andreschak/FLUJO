@@ -268,7 +268,7 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/utils/oneAfterTheOther.ts'],
+    ignores: ['src/utils/oneAfterTheOther.ts', 'src/vendor/**'],
     rules: {
       'flujo/queue-through-helper': 'error',
     },
