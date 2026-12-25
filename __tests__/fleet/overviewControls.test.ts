@@ -155,16 +155,20 @@ describe('a machine whose description runs out of time', () => {
   });
 });
 
-it('says that a machine still reads part of what it shows, without calling it a problem', async () => {
+it.each([
+  ['swarms', true],
+  ['tools of the apps', undefined],
+])('says that a machine still reads what works there, and not that it still counts its things: %s', async (part, stillReading) => {
   mockManagedState = 'online';
   const link = runpodLink('network-volume', ['read']);
   mockFleetJson.mockResolvedValue({
-    card: link.card, signature: 's', busy: true, swarms: [], stillReading: ['swarms'],
+    card: link.card, signature: 's', busy: true, swarms: [], stillReading: [part],
     counts: { models: 0, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 },
     resources: { models: [], agents: [], tools: [], chats: [], personas: [] },
   } satisfies FleetLocalDescription);
   const view = await machine.run(() => machineView(link, 'my-key', { force: true }));
-  expect(view).toMatchObject({ state: 'online', stillReading: true });
+  expect(view.state).toBe('online');
+  expect(view.stillReading).toBe(stillReading);
   expect(view.problem).toBeUndefined();
 });
 

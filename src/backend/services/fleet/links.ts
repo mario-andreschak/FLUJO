@@ -54,7 +54,7 @@ export function linkName(link: Pick<FleetLinkRecord, 'localName' | 'card' | 'mac
 function noAddressProblem(): FleetError {
   return FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
     detail: 'The machine that made the invite had no way to be reached turned on when it made it.',
-    action: 'On the machine that made the invite, open Fleet and turn on "Let FLUJOs on my network reach this one" '
+    action: 'On the machine that made the invite, open Machines and turn on "In the home network" '
       + '(or Tailscale on both machines, in the same tailnet, or a Cloudflare tunnel there), then make a new invite and paste that one here. '
       + 'Or make an invite here and paste it there.',
   });
@@ -141,7 +141,7 @@ async function readInvitingCard(machineId: string, address: string): Promise<Fle
   if (!response.ok) {
     throw FleetError.of('PEER_REFUSED', 'The address in the invite did not answer as a FLUJO.', {
       detail: `${response.status}: ${textBody.replace(/\s+/g, ' ').slice(0, 300)}`,
-      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot link.' : 'Check the address in the invite.',
+      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot connect.' : 'Check the address in the invite.',
     });
   }
   let signed: { card?: unknown; signature?: unknown } | null = null;
@@ -164,7 +164,7 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
   const invite = parseInviteLink(text);
   const me = await getThisMachine();
   if (invite.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'On the other machine, open Machines, choose "Add a machine", then "Paste an invitation".' });
   }
   if (!invite.address) throw noAddressProblem();
   const card = await readInvitingCard(invite.machineId, invite.address);
@@ -195,7 +195,7 @@ async function pairingRoute(machineId: string, address: string): Promise<{ addre
 
 /** How a linked machine is named in an event: with the FLUJO that introduced it, when one did. */
 function linkedText(link: FleetLinkRecord): string {
-  return link.introducedBy ? `Linked with ${linkName(link)}, introduced by ${link.introducedBy.name}` : `Linked with ${linkName(link)}`;
+  return link.introducedBy ? `Connected with ${linkName(link)}, introduced by ${link.introducedBy.name}` : `Connected with ${linkName(link)}`;
 }
 
 /**
@@ -207,7 +207,7 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
   const invite = parseInviteLink(request.invite);
   const me = await getThisMachine();
   if (invite.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'On the other machine, open Machines, choose "Add a machine", then "Paste an invitation".' });
   }
   const address = invite.address ?? request.managed?.url;
   if (!address) throw noAddressProblem();
@@ -249,9 +249,9 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
         action: 'Check that FLUJO is running there, then try again.',
       });
     }
-    throw FleetError.of('PEER_REFUSED', 'The other machine refused the link.', {
+    throw FleetError.of('PEER_REFUSED', 'The other machine refused the connection.', {
       detail: `${response.status}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`,
-      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot link.' : undefined,
+      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot connect.' : undefined,
     });
   }
   const answer = body as Partial<FleetPairResponse> | null;
@@ -302,7 +302,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
   }
   const card = request.card;
   if (card.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'On the other machine, open Machines, choose "Add a machine", then "Paste an invitation".' });
   }
   const held = checkScopes(request.scopesGranted ?? [], 'Scopes');
   const cardJson = canonicalJson(card);
@@ -324,7 +324,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
   });
   recordFleetEvent({
     kind: 'machine.linked', machineId: link.machineId,
-    text: accepted.kind === 'join' ? `Linked with ${linkName(link)}, which created this machine` : linkedText(link),
+    text: accepted.kind === 'join' ? `Connected with ${linkName(link)}, which created this machine` : linkedText(link),
   });
   return { card: me.card, cardSignature: me.signature, scopesGranted: granted, proof: pairProof(accepted.code, canonicalJson(me.card), card.machineId) };
 }
@@ -332,7 +332,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
 export async function updateLink(machineId: string, change: (link: FleetLinkRecord) => FleetLinkRecord): Promise<FleetLinkRecord> {
   return changeLinks(links => {
     const index = links.findIndex(link => link.machineId === machineId && !link.revokedAt);
-    if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
+    if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { detail: machineId });
     const next = change(structuredClone(links[index]));
     if (next.machineId !== machineId || next.card.machineId !== machineId || next.card.publicKey !== links[index].card.publicKey) {
       throw FleetError.of('INTERNAL', 'A link cannot change which machine it is for.');
@@ -378,7 +378,7 @@ export async function unlink(
   options: { gone?: boolean; forgottenForIntroducer?: boolean } = {},
 ): Promise<{ peerTold: boolean; problem?: FleetProblem }> {
   const link = await getLink(machineId);
-  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
+  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { detail: machineId });
   let peerTold = false;
   let problem: FleetProblem | undefined;
   if (!options.gone) {
@@ -401,7 +401,7 @@ export async function unlink(
   await revoke(machineId, { byPerson: !options.forgottenForIntroducer && !options.gone, gone: options.gone });
   recordFleetEvent({
     kind: 'machine.unlinked', machineId,
-    text: peerTold || options.gone ? `Removed the link with ${linkName(link)}` : `Removed the link with ${linkName(link)}; it did not hear about it`,
+    text: peerTold || options.gone ? `Disconnected from ${linkName(link)}` : `Disconnected from ${linkName(link)}, which has not heard of it`,
     ...(problem ? { problem } : {}),
   });
   return { peerTold, ...(problem ? { problem } : {}) };
@@ -410,5 +410,5 @@ export async function unlink(
 /** The other machine removed the link: remove it here too (an introduction may only make it again when that machine agrees). */
 export async function acceptUnlinkNotice(link: FleetLinkRecord): Promise<void> {
   const removed = await revoke(link.machineId);
-  if (removed) recordFleetEvent({ kind: 'machine.unlinked', machineId: link.machineId, text: `${linkName(link)} removed the link` });
+  if (removed) recordFleetEvent({ kind: 'machine.unlinked', machineId: link.machineId, text: `${linkName(link)} disconnected this FLUJO` });
 }

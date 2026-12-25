@@ -17,7 +17,7 @@ async function GET_handler(request: Request) {
   return fleetRoute('Answering where a machine can be reached', async () => {
     const principal = await readFleetPrincipal(request);
     if (!principal || !(principal.scopes.includes('read') || principal.scopes.includes('impersonate'))) {
-      throw FleetError.of('SCOPE_DENIED', 'Only a linked machine with "read" can ask this.');
+      throw FleetError.of('SCOPE_DENIED', 'Only a connected machine that may see what this one has can ask this.');
     }
     const machineId = new URL(request.url).searchParams.get('machineId');
     if (machineId !== null && !MACHINE_ID.test(machineId)) throw FleetError.of('INVALID_REQUEST', 'machineId is not a machine id.');

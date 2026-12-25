@@ -53,7 +53,7 @@ import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type C
 export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'directCompletion'>): FleetModelError | null {
   const peer = linkedMachineCaller();
   if (peer) {
-    return new FleetModelError(`The linked machine ${peer} started this work, and a model that runs on another machine `
+    return new FleetModelError(`The connected machine ${peer} started this work, and a model that runs on another machine `
       + 'of this FLUJO\'s fleet is only for the person on this machine. Use the model on the machine it runs on, or '
       + 'choose a model of this machine.', { code: 'not-for-linked-work' }, 403, 'fleet_model_not_for_linked_work');
   }
@@ -340,11 +340,11 @@ export class FleetAdapter implements CompletionAdapter {
     if (refused) throw refused;
     const machineId = fleetMachineOf(model);
     if (!machineId) {
-      throw new FleetModelError('This model does not say which machine it runs on. Use it again from the Fleet page.', { code: 'no-machine' }, 400);
+      throw new FleetModelError('This model does not say which machine it runs on. Use it again on the page Machines.', { code: 'no-machine' }, 400);
     }
     const machine = await machineNameOf(machineId);
     if (!machine) {
-      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the Fleet page, then use the model again.', { code: 'not-linked' }, 403, 'NOT_LINKED');
+      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the page Machines, then use the model again.', { code: 'not-linked' }, 403, 'NOT_LINKED');
     }
     assertEveryToolCanRun(input);
     const machineName = machine.name;
@@ -520,14 +520,14 @@ export class FleetAdapter implements CompletionAdapter {
 
   /** An older machine that cannot run the tools this chat offers says so, instead of answering without them. */
   private needsUpdate(machine: { name: string }, status?: number): FleetModelError {
-    return new FleetModelError(`${machine.name} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
+    return new FleetModelError(`${machine.name} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.`,
       { code: 'needs-update', machineName: machine.name, version: FLEET_CALLER_TOOLS_SINCE }, status, 'fleet_machine_needs_update_for_tools');
   }
 
   private refusal(status: number, refusal: Refusal, machine: { name: string; flujoVersion?: string }, offeredTools: boolean): FleetModelError {
     if (refusal.code === OLDER_MACHINE_TOOL_REFUSAL && offeredTools) return this.needsUpdate(machine, status);
     if (status === 404 && !refusal.code) {
-      return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the Fleet page.`,
+      return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the page Machines.`,
         { code: 'too-old', machineName: machine.name }, status, 'fleet_machine_too_old');
     }
     return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, refusalText(refusal, machine.name), status, refusal.code);

@@ -9,8 +9,10 @@ import {
   ULTRATEAM_GOAL_TASK, repeatsText, type UltrateamAction, type UltrateamTaskChange, type UltrateamView, type UltrateamViewMember, type UltrateamViewTask,
 } from '@/shared/types/ultrateam';
 import { readTaskChanges } from './api';
-import { LeadMessage, type Act } from './LeadMessage';
-import { TEAM_MACHINE, errorText, useModelChoices, type TeamMachines } from './MembersTab';
+import { LeadMessage } from './LeadMessage';
+import { errorText, isTeamLive } from './teamText';
+import { TEAM_MACHINE, useModelChoices } from './useModelChoices';
+import type { Act, TeamMachines } from './useTeam';
 
 type NewState = Omit<Extract<UltrateamAction, { action: 'change-task' }>, 'action' | 'taskId'>;
 /** What was just changed, and what Undo makes of it. */
@@ -174,7 +176,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
   const [toLead, setToLead] = useState<Partial<Record<string, string>>>({});
   const [justChanged, setJustChanged] = useState<JustChanged[]>([]);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
-  const isLive = team.status === 'working' || team.status === 'paused';
+  const isLive = isTeamLive(team);
   const isJobOpen = isLive && (wholeJob?.column === 'todo' || wholeJob?.column === 'doing');
 
   const write = (taskId: string, draft: Draft | undefined) => setDrafts((now) => ({ ...now, [taskId]: draft }));
@@ -253,7 +255,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     <>
       {task.madeFrom && <Typography variant="body2" color="textSecondary">{t('ultrateam.task.madeFrom', { task: task.madeFrom })}</Typography>}
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', ml: -1 }}>
-        {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} disabled={busy} onClick={onSelect}>{label}</QuietButton>)}
+        {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} size="small" disabled={busy} onClick={onSelect}>{label}</QuietButton>)}
       </Stack>
       {task.changedAt && <Fold title={t('ultrateam.task.changes')}><History teamId={team.teamId} taskId={task.taskId} changedAt={task.changedAt} machines={machines} /></Fold>}
       {isLive && (

@@ -1,5 +1,5 @@
 /**
- * A FACTORY cloud-lite fleet (a swarm of agent teams on cloud machines) as "Teams at work" shows it,
+ * A FACTORY cloud-lite fleet (a swarm of agent teams on cloud machines) as the page Machines shows it,
  * read from FACTORY's fleet view server (`factory operator present`, FACTORY FLEET_OPERATOR.md). With a control token
  * the owner can also change it through the server's control door (see FactoryFleetRequestKind).
  */

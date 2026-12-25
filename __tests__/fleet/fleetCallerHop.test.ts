@@ -108,12 +108,12 @@ describe('a tool FLUJO\'s own tool server dispatches for a linked machine\'s wor
     });
     expect(loopbacks).toEqual([{ path: '/api/mcp/flujo/servers', caller: PEER }]);
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain(`fleet_ask is off here: the linked machine ${PEER} started this work`);
+    expect(textOf(result)).toContain(`fleet_ask is off here: the connected machine ${PEER} started this work`);
     expect(mockCallTool).not.toHaveBeenCalled();
   });
 
   it.each(['a2a_agents', 'a2a_invoke'])(
-    'refuses %s for work a linked machine started before the A2A route is reached',
+    'refuses %s for work a connected machine started before the A2A route is reached',
     async (tool) => {
       await mcpService.connectServer('my-flujo');
       const result = await answerToolCall({
@@ -122,7 +122,7 @@ describe('a tool FLUJO\'s own tool server dispatches for a linked machine\'s wor
         _meta: { flujo: { fleetCaller: PEER } },
       });
       expect(result.isError).toBe(true);
-      expect(textOf(result)).toContain(`${tool} is off here: the linked machine ${PEER} started this work`);
+      expect(textOf(result)).toContain(`${tool} is off here: the connected machine ${PEER} started this work`);
       expect(mockCallTool).not.toHaveBeenCalled();
     },
   );
@@ -196,7 +196,7 @@ describe('the Fleet owner routes', () => {
   it('refuse work a linked machine started, even with the owner mark, and let the person\'s own write through', async () => {
     const refused = await runForLinkedMachine(PEER, () => fleetWriteDenied(ownerWrite()));
     expect(refused?.status).toBe(403);
-    expect(await refused!.json()).toMatchObject({ problem: { code: 'SCOPE_DENIED', message: expect.stringContaining(`The linked machine ${PEER} started this work`) } });
+    expect(await refused!.json()).toMatchObject({ problem: { code: 'SCOPE_DENIED', message: expect.stringContaining(`The connected machine ${PEER} started this work`) } });
     expect(await fleetWriteDenied(ownerWrite())).toBeNull();
   });
 });

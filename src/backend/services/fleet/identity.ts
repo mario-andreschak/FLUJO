@@ -76,7 +76,7 @@ function parseMachineFile(value: unknown): MachineFile | null {
 
 export function publicKeyObject(publicKey: string): KeyObject {
   const raw = fromBase64Url(publicKey);
-  if (raw.length !== 32) throw FleetError.of('SIGNATURE_REJECTED', 'The other machine sent a key that is not a fleet key.');
+  if (raw.length !== 32) throw FleetError.of('SIGNATURE_REJECTED', 'The other machine sent a key that FLUJO does not use between machines.');
   return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: raw.toString('base64url') }, format: 'jwk' });
 }
 
@@ -96,7 +96,7 @@ export function givenMachineName(env: Readonly<Record<string, string | undefined
 async function createMachineFile(file: string): Promise<MachineFile> {
   const { publicKey, privateKey } = await generate('ed25519');
   const raw = publicKey.export({ format: 'jwk' }).x;
-  if (!raw) throw FleetError.of('INTERNAL', 'This computer could not create a fleet key.');
+  if (!raw) throw FleetError.of('INTERNAL', 'This computer could not create its key for other machines.');
   const der = privateKey.export({ format: 'der', type: 'pkcs8' });
   const name = givenMachineName();
   const machine: MachineFile = {
@@ -119,7 +119,7 @@ async function createMachineFile(file: string): Promise<MachineFile> {
       await fs.unlink(temporary).catch(() => undefined);
       const existing = await readFleetFile(MACHINE_FILE, parseMachineFile);
       if (existing) return existing;
-      throw FleetError.of('INTERNAL', 'Another FLUJO process is creating this machine\'s fleet key.', {
+      throw FleetError.of('INTERNAL', 'Another FLUJO process is creating this machine\'s key for other machines.', {
         action: 'Try again in a moment.',
       });
     }
@@ -137,9 +137,9 @@ async function openIdentity(file: string, machine: MachineFile): Promise<LoadedI
     der = await openFleetSecret(machine.privateKey);
   } catch (error) {
     if (error instanceof FleetKeysWaitingError) throw error;
-    throw FleetError.of('INTERNAL', 'This machine\'s fleet key cannot be opened here.', {
+    throw FleetError.of('INTERNAL', 'This machine\'s key for other machines cannot be opened here.', {
       detail: isFleetError(error) ? error.problem.message : String(error),
-      action: `This happens when the data folder came from another computer. Move ${MACHINE_FILE} out of the fleet folder to give this FLUJO a new fleet identity, then link your machines again.`,
+      action: `This happens when the data folder came from another computer. Move ${MACHINE_FILE} out of the fleet folder to give this FLUJO a new key, then connect your machines again.`,
     });
   }
   const privateKey = createPrivateKey({ key: Buffer.from(der, 'base64'), format: 'der', type: 'pkcs8' });
@@ -291,7 +291,7 @@ export async function renameThisMachine(name: string): Promise<SignedFleetMachin
   await loadIdentity();
   await inFleetQueue(MACHINE_FILE, async () => {
     const machine = await readFleetFile(MACHINE_FILE, parseMachineFile);
-    if (!machine) throw FleetError.of('INTERNAL', 'This machine\'s fleet identity file is missing.');
+    if (!machine) throw FleetError.of('INTERNAL', 'The file with this machine\'s name and key is missing.');
     await writeFleetFile(MACHINE_FILE, { ...machine, name: trimmed });
   });
   const loading = shared().loading;

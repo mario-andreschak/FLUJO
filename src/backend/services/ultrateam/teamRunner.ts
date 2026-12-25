@@ -858,7 +858,7 @@ export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | n
   return record;
 }
 
-/** The latest board events, for the team card and the Waves view: kept while the team runs, read from its board after. */
+/** The latest board events, for the team card and the page Machines: kept while the team runs, read from its board after. */
 export async function recentUltrateamEvents(teamId: string): Promise<TeamEvent[]> {
   const live = liveTeam(teamId);
   if (live) return [...live.recent];

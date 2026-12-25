@@ -1,6 +1,6 @@
 import {
   FLEET_CREATION_STEPS, type FleetControlState, type FleetCreationStep, type FleetEvent, type FleetMachineControl, type FleetMachineCreationView,
-  type FleetMachineView, type FleetOverview,
+  type FleetMachineView,
 } from '@/shared/types/fleet';
 
 /** Map and list ids of machines being built start with this, so they never clash with a fleet machine id. */
@@ -69,10 +69,4 @@ export function buildingMachine(creation: FleetMachineCreationView, why: string)
     ...(creation.problem ? { problem: creation.problem } : {}),
     creation: { creationId: creation.creationId, step: creation.step, state: creation.state },
   };
-}
-
-/** The overview with the machines being built added, for the map and the list. */
-export function withBuilding(overview: FleetOverview, building: readonly BuildingMachine[]): FleetOverview {
-  if (building.length === 0) return overview;
-  return { ...overview, machines: [...overview.machines, ...building] };
 }
