@@ -35,11 +35,9 @@ export const aiModelsMessageRows = {
     '例如先用 {first}，它无法回答时再用 {then}',
   ],
 
-  'aiModels.search': ['Search', 'Buscar', 'Suchen', 'Rechercher', 'Cerca', 'Buscar', '搜索'],
   'aiModels.nothingFound': [
     'Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Nessun risultato.', 'Nada encontrado.', '没有找到。',
   ],
-  'aiModels.view': ['Show', 'Mostrar', 'Anzeigen', 'Afficher', 'Mostra', 'Mostrar', '显示'],
   'aiModels.view.order': ['In my order', 'En mi orden', 'In meiner Reihenfolge', 'Dans mon ordre', 'Nel mio ordine', 'Na minha ordem', '按我的顺序'],
   'aiModels.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],
   'aiModels.view.connection': [
@@ -53,23 +51,6 @@ export const aiModelsMessageRows = {
     '{count} tokens', '{count} tokens', '{count} Token', '{count} tokens', '{count} token', '{count} tokens', '{count} 个 token',
   ],
   'aiModels.sizeUnknown': ['Not known', 'Desconocido', 'Nicht bekannt', 'Inconnu', 'Non noto', 'Desconhecido', '未知'],
-  'aiModels.listMenu': [
-    'More for this list', 'Más opciones para esta lista', 'Mehr für diese Liste', 'Plus d’options pour cette liste', 'Altro per questo elenco',
-    'Mais opções para esta lista', '此列表的更多选项',
-  ],
-  'aiModels.chooseSeveral': ['Choose several', 'Elegir varios', 'Mehrere auswählen', 'En choisir plusieurs', 'Scegline più di uno', 'Escolher vários', '选择多个'],
-  'aiModels.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutti', 'Escolher todos', '全选'],
-  'aiModels.chooseSome': [
-    'Click the ones you want.', 'Haz clic en los que quieras.', 'Klicke die gewünschten an.', 'Cliquez sur ceux que vous voulez.',
-    'Fai clic su quelli che vuoi.', 'Clique nos que você quer.', '点击你想选的项目。',
-  ],
-  'aiModels.chosen.one': ['1 chosen', '1 elegido', '1 ausgewählt', '1 choisi', '1 scelto', '1 escolhido', '已选 1 个'],
-  'aiModels.chosen.other': ['{count} chosen', '{count} elegidos', '{count} ausgewählt', '{count} choisis', '{count} scelti', '{count} escolhidos', '已选 {count} 个'],
-  'aiModels.chosenBar': [
-    'For all chosen ones', 'Para todos los elegidos', 'Für alle ausgewählten', 'Pour tous ceux choisis', 'Per tutti quelli scelti',
-    'Para todos os escolhidos', '用于所有已选项',
-  ],
-  'aiModels.chosenDone': ['Done', 'Listo', 'Fertig', 'Terminé', 'Fine', 'Concluído', '完成'],
   'aiModels.deletedSeveral.one': ['1 AI model deleted.', '1 modelo de IA eliminado.', '1 KI-Modell gelöscht.', '1 modèle d’IA supprimé.', '1 modello di IA eliminato.', '1 modelo de IA excluído.', '已删除 1 个 AI 模型。'],
   'aiModels.deletedSeveral.other': ['{count} AI models deleted.', '{count} modelos de IA eliminados.', '{count} KI-Modelle gelöscht.', '{count} modèles d’IA supprimés.', '{count} modelli di IA eliminati.', '{count} modelos de IA excluídos.', '已删除 {count} 个 AI 模型。'],
 
