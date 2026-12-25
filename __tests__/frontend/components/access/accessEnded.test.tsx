@@ -16,23 +16,25 @@ let saves: Response;
 let sent: string[];
 
 const save = (init?: RequestInit, address = '/api/flow') => window.fetch(address, { method: 'POST', body: 'my text', ...init });
-const nothingHappens = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+const network = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
+  if (init?.method === 'POST') sent.push(String(address));
+  if (address === '/api/accounts/session') {
+    lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
+    saves = answer(200, { saved: true });
+    return answer(200, {});
+  }
+  return address === '/api/workspaces' ? lists : saves;
+});
 
 beforeAll(() => {
-  window.fetch = jest.fn(async (address, init) => {
-    if (init?.method === 'POST') sent.push(String(address));
-    if (address === '/api/accounts/session') {
-      lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
-      saves = answer(200, { saved: true });
-      return answer(200, {});
-    }
-    return address === '/api/workspaces' ? lists : saves;
-  }) as typeof fetch;
+  window.fetch = network;
   startAccessWatch(ANNA);
 });
 
 beforeEach(() => {
   sent = [];
+  network.mockClear();
   setSelectedWorkspace('sales');
   knownWorkspaces.set([workspace('sales'), workspace('anna')]);
   render(<><input aria-label="Task" /><AccessEnded /></>);
@@ -84,8 +86,7 @@ it('answers at once when the closed workspace is not the one on the screen', asy
   lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
   saves = { ...answer(404, { code: 'UNKNOWN_WORKSPACE' }), url: 'http://localhost/api/flow?workspace=other', clone() { return this; } } as Response;
   expect((await save({}, '/api/flow?workspace=other')).status).toBe(404);
-  await nothingHappens();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(network).not.toHaveBeenCalledWith('/api/workspaces', expect.anything());
 });
 
 it('learns at once that somebody may only look from now on', async () => {
