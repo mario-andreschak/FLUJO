@@ -36,6 +36,12 @@ describe('formatHandoffDescription', () => {
     expect(out).toContain('Tools (github): server not connected');
   });
 
+  it('says when a step may use all tools of an app or none', () => {
+    const out = formatHandoffDescription({ label: 'Worker', type: 'process', servers: [{ name: 'files', connected: true }, { name: 'web', connected: true, tools: [] }] });
+    expect(out).toContain('Tools (files): all');
+    expect(out).toContain('Tools (web): none');
+  });
+
   it('caps the number of tools listed per server and notes the remainder', () => {
     const tools = Array.from({ length: MAX_TOOLS_LISTED_PER_SERVER + 5 }, (_, i) => `t${i}`);
     const out = formatHandoffDescription({

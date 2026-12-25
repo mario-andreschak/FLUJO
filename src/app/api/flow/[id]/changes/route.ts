@@ -17,9 +17,11 @@ const isFlow = (value: unknown): boolean => typeof value === 'object' && value !
 /**
  * POST /api/flow/{id}/changes
  * Save what a person changed on the page of an agent: `{ base, mine }`, the
- * flow as the page last read it and the same flow with the changes. What
- * others saved since `base` stays; where both changed the same field, `mine`
- * counts and the other text becomes a version. Returns the flow as saved.
+ * flow as the page last read it and the same flow with the changes. Steps that
+ * are the same in both may be left out. What others saved since `base` stays;
+ * where both changed the same field, `mine` counts and the other text becomes
+ * a version. With `keepsVersion: true` the flow as saved until now becomes one
+ * in any case. Returns the flow as saved.
  */
 async function POST_handler(request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();

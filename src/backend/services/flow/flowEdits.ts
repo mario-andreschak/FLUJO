@@ -10,6 +10,8 @@ export interface FlowEdit {
   base: Flow;
   /** The same agent with what the person changed. */
   mine: Flow;
+  /** Something was taken out or replaced, so what is there now is wanted as a version. */
+  keepsVersion?: boolean;
 }
 
 type FlowEditOutcome =
@@ -31,8 +33,8 @@ async function wasUsedSince(flowId: string, time: number): Promise<boolean> {
 
 /**
  * Saves what a person changed on the page of an agent. It is joined with what others saved meanwhile. What it
- * replaces becomes a version when somebody tried or used it, when another person left it like that, or when it
- * holds a text the edit took the place of; the states between two pauses while typing do not.
+ * replaces becomes a version when the edit asks for it, when somebody tried or used it, when another person left it
+ * like that, or when it holds a text the edit took the place of; the states between two pauses while typing do not.
  */
 export async function saveFlowEdit(flowId: string, edit: FlowEdit, editor: SharedEditor | null): Promise<FlowEditOutcome> {
   const key = JSON.stringify([getCurrentWorkspace(), flowId]);
@@ -42,7 +44,7 @@ export async function saveFlowEdit(flowId: string, edit: FlowEdit, editor: Share
     const merged = mergeFlows({ ...edit.base, id: flowId }, { ...edit.mine, id: flowId }, stored);
     const last = lastEdits.get(key);
     const areBothTyping = edit.base.updatedAt !== stored.updatedAt;
-    goesOn = !merged.replacedTheirs && last !== undefined && last.at === stored.updatedAt && (last.by === by || areBothTyping);
+    goesOn = !edit.keepsVersion && !merged.replacedTheirs && last !== undefined && last.at === stored.updatedAt && (last.by === by || areBothTyping);
     const { id, apiName, favorite, folder, createdAt, updatedAt, personaOwnership, executionDependencies } = stored;
     return { ...merged.flow, id, apiName, favorite, folder, createdAt, updatedAt, personaOwnership, executionDependencies };
   }, {

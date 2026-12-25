@@ -14,7 +14,11 @@ const isFine = (question: HumanField) => humanStepIssues({ mode: 'input', prompt
 const linesOf = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean);
 
 /** What a person is asked to fill in. */
-export default function PersonQuestions({ questions, onChange }: { questions: readonly HumanField[]; onChange: (questions: HumanField[]) => void }) {
+export default function PersonQuestions({ questions, onChange, onRemove }: {
+  questions: readonly HumanField[];
+  onChange: (questions: HumanField[]) => void;
+  onRemove: (index: number, title: string) => void;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState<number>();
   const replace = (index: number, change: Partial<HumanField>) =>
@@ -89,7 +93,7 @@ export default function PersonQuestions({ questions, onChange }: { questions: re
               <MoreMenu label={t('agentEdit.moreFor', { name: title })} items={[
                 ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => onChange(moved(questions, index, index - 1)) }] : []),
                 ...(index < questions.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => onChange(moved(questions, index, index + 1)) }] : []),
-                { key: 'remove', label: t('flows.human.removeField'), onSelect: () => { setOpen(undefined); onChange(questions.filter((_, at) => at !== index)); } },
+                { key: 'remove', label: t('flows.human.removeField'), onSelect: () => { setOpen(undefined); onRemove(index, title); } },
               ]} />
             </Box>
           );

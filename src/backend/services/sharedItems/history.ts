@@ -146,16 +146,26 @@ export interface RecordInput {
   readonly goesOn?: boolean;
 }
 
-/** Takes the newest entry out of the file when `entry` goes on with it, and returns the version before both. */
-async function takeOverLast(file: string, entry: HistoryEntry): Promise<string | null | undefined> {
+const lineOf = (entry: HistoryEntry) => `${JSON.stringify(entry)}\n`;
+
+/** Writes `entry` over the newest one when it goes on with it. The version before both stays the one it replaced. */
+async function writeOverLast(file: string, entry: HistoryEntry): Promise<boolean> {
   const raw = await withRetry(() => fs.readFile(file)).catch(() => undefined);
-  if (!raw) return undefined;
+  if (!raw) return false;
   const start = raw.subarray(0, Math.max(0, raw.length - 1)).lastIndexOf(10) + 1;
   const last = parseEntries(raw.subarray(start).toString('utf8'), entry.kind, entry.itemId)[0];
   if (last?.action !== 'saved' || entry.action !== 'saved'
-    || last.actor.userId !== entry.actor.userId || last.revision !== entry.previousRevision) return undefined;
-  await withRetry(() => fs.truncate(file, start));
-  return last.previousRevision;
+    || last.actor.userId !== entry.actor.userId || last.revision !== entry.previousRevision) return false;
+  entry.previousRevision = last.previousRevision;
+  const line = Buffer.from(lineOf(entry));
+  const handle = await withRetry(() => fs.open(file, 'r+'));
+  try {
+    await handle.write(line, 0, line.length, start);
+    await handle.truncate(start + line.length);
+  } finally {
+    await handle.close();
+  }
+  return true;
 }
 
 /**
@@ -182,11 +192,10 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
   try {
     await runInWriteChain(`history/${input.kind}/${path.basename(file)}`, async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
-      const before = input.goesOn ? await takeOverLast(file, entry) : undefined;
-      if (before !== undefined) entry.previousRevision = before;
+      if (input.goesOn && await writeOverLast(file, entry)) return;
       // A line cut short by a crash must not swallow this entry: start on a new line.
       const separator = (await endsWithNewline(file)) ? '' : '\n';
-      await withRetry(() => fs.appendFile(file, `${separator}${JSON.stringify(entry)}\n`, 'utf8'));
+      await withRetry(() => fs.appendFile(file, `${separator}${lineOf(entry)}`, 'utf8'));
       const stat = await fs.stat(file);
       // Cheap checks first: every line is far longer than 64 bytes, and
       // counting newline bytes needs no parsing. Only a file over a limit is

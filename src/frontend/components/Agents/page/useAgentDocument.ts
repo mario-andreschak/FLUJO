@@ -9,9 +9,9 @@ const documents = new Map<string, AgentDocument>();
 
 const keyOf = (workspace: string, id: string) => JSON.stringify([workspace, id]);
 
-const saveIn = (workspace: string): SaveEdit => async (base, mine) => {
+const saveIn = (workspace: string): SaveEdit => async (base, mine, keepsVersion) => {
   try {
-    return await flowService.saveChanges(base, mine, workspace);
+    return await flowService.saveChanges(base, mine, { workspace, keepsVersion });
   } catch (error) {
     if (error instanceof AnswerError && error.status === 404) throw new AgentGone(error.message);
     if (error instanceof AnswerError && [400, 403].includes(error.status)) throw new AgentRefused(error.message);

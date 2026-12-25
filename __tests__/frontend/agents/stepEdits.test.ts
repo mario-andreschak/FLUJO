@@ -1,9 +1,16 @@
 import {
-  addApp, addHelper, addStep, appsOf, changeStep, copyStep, detach, helpersOf, makeStep, moveStep, neighbourOf, ownerOf, removeSteps, renameStep, withToolsOfApp, withValues,
+  addApp, addHelper, addStep, appsOf, changeStep, copyStep, detach, helpersOf, makeStep, moveStep, neighbourOf, ownerOf, removeSteps, renameStep, withAi, withToolsOfApp, withValues,
 } from '@/frontend/components/Agents/steps/stepEdits';
+import { ownWaysOf, withWordsOfWay } from '@/frontend/components/Agents/steps/instructions';
+import type { Flow } from '@/shared/types/flow';
+import { ai } from './agentsPage';
 import { agentOf, simpleAgent, step, waysOf } from './testAgent';
 
 const web = { server: 'web', name: 'Web search', tools: ['search'] };
+
+const promptOf = (agent: Flow, id: string) => String(agent.nodes.find(node => node.id === id)?.data.properties?.promptTemplate);
+const withRules = (agent: Flow, rules: Record<string, object>): Flow =>
+  ({ ...agent, edges: agent.edges.map(edge => rules[edge.id] ? { ...edge, data: { ...edge.data, ...rules[edge.id] } } : edge) });
 
 describe('Changing the steps of an agent', () => {
   it('adds a step at the end, before the agent is done', () => {
@@ -66,6 +73,23 @@ describe('Changing the steps of an agent', () => {
     expect(waysOf(moveStep(moved, 'look', -1))).toEqual(waysOf(agent));
   });
 
+  it('takes the rule of a step along when it changes its place, without the bends of the old line', () => {
+    const [yes, urgent] = ['yes', 'urgent'].map(value => ({ condition: { kind: 'contains', value } }));
+    const agent = withRules(simpleAgent(step('look'), step('write')), { 'look>write': { ...urgent, waypoints: [{ x: 1, y: 1 }] }, 'write>end': yes });
+    const ruleOf = (flow: Flow, source: string) => flow.edges.find(edge => edge.source === source)?.data;
+    const moved = moveStep(agent, 'look', 1);
+    expect(waysOf(moved)).toEqual(['look>end', 'start>write', 'write>look']);
+    expect(ruleOf(moved, 'write')).toEqual({ edgeType: 'standard', ...yes });
+    expect(ruleOf(moved, 'look')).toEqual({ edgeType: 'standard', ...urgent });
+    expect(ruleOf(moved, 'start')).toEqual({ edgeType: 'standard' });
+  });
+
+  it('keeps that two steps lead to each other when they change their places', () => {
+    const agent = withRules(simpleAgent(step('look'), step('write')), { 'look>write': { bidirectional: true } });
+    const both = moveStep(agent, 'look', 1).edges.filter(edge => edge.data?.bidirectional);
+    expect(waysOf({ edges: both })).toEqual(['write>look']);
+  });
+
   it('makes a second step with apps of its own', () => {
     const agent = addApp(simpleAgent(step('look')), 'look', web);
     const { agent: next, copy } = copyStep(agent, 'look');
@@ -73,6 +97,27 @@ describe('Changing the steps of an agent', () => {
     const [own] = appsOf(next, copy!.id);
     expect(own.data.properties?.boundServer).toBe('web');
     expect(own.id).not.toBe(appsOf(next, 'look')[0].id);
+  });
+
+  it('writes into a copy only where the copy itself can go', () => {
+    const sorting = agentOf([step('start', 'start'), step('sort', 'process', { promptTemplate: 'Sort.' }), step('a'), step('person', 'human'), step('end', 'finish')], ['start>sort', 'sort>a', 'sort>person', 'a>end', 'person>end']);
+    const told = addHelper(withWordsOfWay(sorting, 'sort', 'a', 'If it is urgent'), 'sort', { id: 'other', name: 'Other', description: '' });
+    expect(promptOf(told, 'sort')).toContain('handoff_to_a}');
+    const { agent, copy } = copyStep(told, 'sort');
+    expect(promptOf(agent, copy!.id)).not.toMatch(/handoff_to_(a|person)}/);
+    expect(promptOf(agent, copy!.id)).toContain('handoff_to_other}');
+    expect(promptOf(agent, 'sort')).toBe(promptOf(told, 'sort'));
+  });
+
+  it('keeps the own rule for the way a copy in a row goes on', () => {
+    const agent = withWordsOfWay(simpleAgent(step('look', 'process', { promptTemplate: 'Look.' })), 'look', 'end', 'Once everything is found');
+    const { agent: next, copy } = copyStep(agent, 'look');
+    expect(ownWaysOf(next, copy!).map(({ to, words }) => [to.id, words])).toEqual([['end', 'Once everything is found']]);
+  });
+
+  it('leaves out what was chosen for the AI before when a step gets another AI', () => {
+    const { data } = step('look', 'process', { boundModel: 'Claude', maxTurns: 5, reasoningEffort: 'high', thinkingLevel: 'high', serviceTier: 'priority', temperature: 1.5 });
+    expect(withAi(data, ai('GPT')).properties).toEqual({ boundModel: 'GPT', modelName: 'GPT-technical', maxTurns: 5 });
   });
 
   it('gives a step an app once, and notes its tools when it says which ones it has', () => {

@@ -12,6 +12,8 @@ import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict 
 import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
 import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import type { FlowDifference } from '@/shared/utils/flowDifference';
+import { withoutSameSteps } from '@/shared/utils/mergeFlows';
+import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 
@@ -63,9 +65,6 @@ export interface FlowDeleteResult {
   error?: string;
   deleted?: DeletedSummary;
 }
-
-/** What a browser still sends when the page is left at that moment. */
-const KEEPALIVE_LIMIT = 60_000;
 
 export class AnswerError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -401,13 +400,11 @@ class FlowService {
   }
 
   /** Saves what a person changed. What others saved since `base` stays. Resolves to the agent as saved. */
-  async saveChanges(base: Flow, mine: Flow, workspace?: string): Promise<Flow> {
-    const body = JSON.stringify({ base, mine });
-    const saved = await readAnswer<Flow>(await fetch(withWorkspaceUrl(`/api/flow/${encodeURIComponent(mine.id)}/changes`, workspace), {
+  async saveChanges(base: Flow, mine: Flow, { workspace, keepsVersion }: { workspace?: string; keepsVersion?: boolean } = {}): Promise<Flow> {
+    const saved = await readAnswer<Flow>(await fetchAndKeep(withWorkspaceUrl(`/api/flow/${encodeURIComponent(mine.id)}/changes`, workspace), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body,
-      keepalive: body.length < KEEPALIVE_LIMIT,
+      body: JSON.stringify({ ...withoutSameSteps(base, mine), keepsVersion }),
     }));
     this.recordSavedChange(flows => withFlow(flows, saved));
     return saved;
@@ -486,19 +483,8 @@ class FlowService {
    * automatically each time an existing flow is overwritten on save.
    */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
-    log.debug('listFlowVersions: Entering method', { flowId });
-    try {
-      const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}/versions`);
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        throw new Error(errorData?.error || 'Failed to list flow versions');
-      }
-      const data = (await response.json()) as { versions: FlowVersionSummary[] };
-      return Array.isArray(data.versions) ? data.versions : [];
-    } catch (error) {
-      log.warn(`listFlowVersions: Failed for flow ${flowId}:`, error);
-      return [];
-    }
+    const { versions } = await readAnswer<{ versions: FlowVersionSummary[] }>(await fetch(`/api/flow/${encodeURIComponent(flowId)}/versions`));
+    return versions;
   }
 
   /**

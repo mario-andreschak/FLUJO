@@ -29,7 +29,8 @@ export interface AgentsAddress {
 const oneOf = <Value extends string>(values: readonly Value[], text: string | null) => values.find(value => value === text);
 
 export function readAddress(params: { get: (name: string) => string | null }): AgentsAddress {
-  const create = params.get('create');
+  const isOnlyMemory = params.get('show') === 'memory';
+  const create = params.get('create') && (isOnlyMemory ? 'memory' : 'agent');
   return {
     agent: params.get('flow') ?? undefined,
     isPage: params.get('mode') === 'edit',
@@ -37,10 +38,10 @@ export function readAddress(params: { get: (name: string) => string | null }): A
     view: oneOf(['list', 'map'] as const, params.get('view')),
     step: params.get('step') ?? undefined,
     isTrying: params.get('try') !== null,
-    creating: create ? 'agent' : oneOf(NEW_PAGES, params.get('new')),
+    creating: oneOf(NEW_PAGES, create || params.get('new')),
     template: params.get('template') ?? undefined,
     unfinished: params.get('unfinished') ?? undefined,
-    isOnlyMemory: params.get('show') === 'memory',
+    isOnlyMemory,
   };
 }
 
@@ -75,6 +76,8 @@ interface Steps {
   inside: number;
   /** The address the last of those came from. */
   before?: string;
+  /** The name of the agent the way back leads to. Without it: the list. */
+  from?: string;
 }
 
 const NO_STEPS: Steps = { all: 0, sheet: 0, inside: 0 };
@@ -98,20 +101,21 @@ export function useAgentsAddress() {
   const push = (next: Partial<AgentsAddress>, more: Partial<Steps>) => {
     if (isHere()) window.history.pushState({ agents: { ...NO_STEPS, all: stepsBack().all + 1, ...more } }, '', hrefOf(next));
   };
-  const open = (next: Partial<AgentsAddress>) => push(next, { sheet: next.creating ? stepsBack().sheet + 1 : 0 });
+  const open = (next: Partial<AgentsAddress>, from?: string) => push(next, { sheet: next.creating ? stepsBack().sheet + 1 : 0, from });
   return {
     ...address,
     hrefOf,
-    /** Opens something. Back leads to where the person was. */
+    /** Opens something. Back leads to where the person was: the list, or the agent with the name `from`. */
     open,
+    cameFrom: () => stepsBack().from,
     /** Shows the details of one agent. From one agent to the next, Back still leads to the list. */
     show: (agent: string) => (address.agent && !address.isPage && !address.creating ? replace({ agent }) : open({ agent })),
     /** Changes what is open. What covers the page gets a step back of its own, and closing it is that step. */
     change: (next: Partial<AgentsAddress>, covers = false) => {
       const changed = { ...address, ...next };
-      const { before, inside } = stepsBack();
+      const { before, inside, from } = stepsBack();
       if (before === hrefOf(changed)) window.history.back();
-      else if (covers) push(changed, { inside: inside + 1, before: hrefOf(address) });
+      else if (covers) push(changed, { inside: inside + 1, before: hrefOf(address), from });
       else replace(changed);
     },
     close: (next: Partial<AgentsAddress> = {}) => {
@@ -126,7 +130,14 @@ export function useAgentsAddress() {
       else replace({ ...address, creating: undefined, template: undefined, unfinished: undefined });
     },
     /** Shows the page of an agent in the place of the sheet it was made in. From there the list is next. */
-    become: (agent: string) => replace({ agent, isPage: true }, NO_STEPS),
+    become: (agent: string) => {
+      const { sheet } = stepsBack();
+      const show = () => replace({ agent, isPage: true }, NO_STEPS);
+      if (sheet > 1) {
+        window.addEventListener('popstate', show, { once: true });
+        window.history.go(1 - sheet);
+      } else show();
+    },
   };
 }
 

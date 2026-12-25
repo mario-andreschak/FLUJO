@@ -107,9 +107,9 @@ async function summariseServers(properties: Record<string, unknown>, caches: Bui
     const connected = await isServerConnected(boundServer, caches);
     // Tool names come from the node's own enabledTools — no server round-trip
     // (and therefore no spawn). We surface them only when the server is live.
-    const enabledTools: string[] = Array.isArray(nodeProperties.enabledTools)
+    const enabledTools = Array.isArray(nodeProperties.enabledTools)
       ? nodeProperties.enabledTools.filter((tool): tool is string => typeof tool === 'string')
-      : [];
+      : undefined;
     servers.push({
       name: boundServer,
       connected,

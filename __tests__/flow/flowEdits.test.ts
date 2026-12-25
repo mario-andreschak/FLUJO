@@ -103,6 +103,16 @@ it('makes no version of every pause while two people write in different places',
   expect(await versionTexts('at-once')).toEqual(['first']);
 });
 
+it('keeps what somebody wrote when an older version or an AI takes the place of it', async () => {
+  const first = await savedAgent('replaced');
+  let flow = first;
+  for (const text of ['My', 'My long', 'My long instructions of twenty minutes']) flow = await edit(flow, text);
+  const back = await saveFlowEdit('replaced', { base: flow, mine: withText(flow, 'first'), keepsVersion: true }, null);
+  if (back.status !== 'saved') throw new Error(back.status);
+  await edit(structuredClone(back.flow), 'first and more');
+  expect(await versionTexts('replaced')).toEqual(['My long instructions of twenty minutes', 'first']);
+});
+
 it('leaves the star, the folder and the owner as they are saved', async () => {
   const base = await savedAgent('labels');
   await flowService.updateStoredFlow('labels', flow => ({ ...flow, favorite: true, folder: 'Office' }));

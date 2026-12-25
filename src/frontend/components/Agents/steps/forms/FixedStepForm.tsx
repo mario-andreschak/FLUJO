@@ -29,6 +29,8 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
   const entries = entriesOf(step.data);
   const [open, setOpen] = useState<number | undefined>(entries.length === 1 ? 0 : undefined);
   const store = (edit: (entries: FixedEntry[]) => FixedEntry[], field?: string) => changeData(data => withEntries(data, edit), field);
+  const takeOut = (name: string, edit: (entries: FixedEntry[]) => FixedEntry[]) =>
+    changeWithUndo(agent => changeStep(agent, step.id, data => withEntries(data, edit)), name, t('agentEdit.removed'));
 
   const titleOf = (entry: FixedEntry) => {
     if (entry.kind === 'message') return t(`agentEdit.fixed.message.${entry.role}`);
@@ -42,14 +44,15 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
       <Typography color="textSecondary">{t('agentEdit.fixed.help')}</Typography>
       {entries.map((entry, index) => {
         const title = titleOf(entry);
-        const change = <Entry extends FixedEntry>(patch: Patch<Entry>) => store(current => current.map((item, at) => at !== index || item.kind !== entry.kind ? item
-          : { ...item, ...(typeof patch === 'function' ? patch(item as Entry) : patch) } as FixedEntry), `entry:${index}`);
+        const patched = <Entry extends FixedEntry>(patch: Patch<Entry>) => (current: FixedEntry[]) => current.map((item, at) => at !== index || item.kind !== entry.kind ? item
+          : { ...item, ...(typeof patch === 'function' ? patch(item as Entry) : patch) } as FixedEntry);
+        const change = <Entry extends FixedEntry>(patch: Patch<Entry>) => store(patched(patch), `entry:${index}`);
         return (
           <Box key={index} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Fold title={`${index + 1}. ${title}`} open={open === index} onToggle={isOpen => setOpen(isOpen ? index : undefined)}>
                 <Box sx={{ pb: 2 }}>
-                  {entry.kind === 'message' && <FixedMessage entry={entry} onChange={change} />}
+                  {entry.kind === 'message' && <FixedMessage entry={entry} onChange={change} onRemove={(name, patch) => takeOut(name, patched(patch))} />}
                   {entry.kind === 'toolCall' && <FixedTool entry={entry} onChange={change} />}
                   {entry.kind === 'modelDecision' && <FixedCheck entry={entry} onChange={change} />}
                   {entry.kind === 'humanGate' && <FixedPerson entry={entry} onChange={change} />}
@@ -60,7 +63,7 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
             <MoreMenu label={t('agentEdit.moreFor', { name: title })} items={[
               ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => { setOpen(undefined); store(current => moved(current, index, index - 1)); } }] : []),
               ...(index < entries.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => { setOpen(undefined); store(current => moved(current, index, index + 1)); } }] : []),
-              { key: 'remove', label: t('agentEdit.remove'), onSelect: () => { setOpen(undefined); changeWithUndo(agent => changeStep(agent, step.id, data => withEntries(data, current => current.filter((_, at) => at !== index))), title, t('agentEdit.removed')); } },
+              { key: 'remove', label: t('agentEdit.remove'), onSelect: () => { setOpen(undefined); takeOut(title, current => current.filter((_, at) => at !== index)); } },
             ]} />
           </Box>
         );

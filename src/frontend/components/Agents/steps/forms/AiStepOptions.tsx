@@ -88,18 +88,45 @@ function Thinking({ step }: { step: FlowNode }) {
   const { models } = useAgentEditor();
   const { values, set } = useStep(step);
   const model = models?.find(({ id }) => id === values.boundModel);
-  const levels: string[] = (model && models && getConversationModelCapabilities(model, models).effortLevels) ?? [];
-  const chosen = typeof values.reasoningEffort === 'string' ? values.reasoningEffort : '';
+  const can = model && models && getConversationModelCapabilities(model, models);
+  const wordsOf = (level: string) => {
+    if (level === '') return t('agentEdit.asModel');
+    if (level === 'default') return t('models.modal.standard');
+    if (level === 'priority') return t('models.modal.priorityFaster');
+    return MODEL_LEVEL_LABELS[level] ? t(MODEL_LEVEL_LABELS[level]) : level;
+  };
+  const levels: { field: string; label: string; offered?: string[] }[] = [
+    { field: 'reasoningEffort', label: t('agentEdit.effort'), offered: can?.effortLevels },
+    { field: 'thinkingLevel', label: t('models.modal.thinkingLevel'), offered: can?.thinkingLevels },
+    { field: 'serviceTier', label: t('models.modal.priority'), offered: can?.priority ? ['default', 'priority'] : undefined },
+  ];
+  const creativity = number(values.temperature);
+  const { min, max } = can?.creativity ?? { min: 0, max: 2 };
   return (
     <Group title={t('agentEdit.thinking')}>
-      {(levels.length > 0 || chosen) && (
-        <Choice
-          label={t('agentEdit.effort')}
-          value={chosen}
-          options={['', ...new Set([...levels, ...(chosen ? [chosen] : [])])].map(level => ({
-            value: level, label: level ? MODEL_LEVEL_LABELS[level] ? t(MODEL_LEVEL_LABELS[level]) : level : t('agentEdit.asModel'),
-          }))}
-          onChange={level => set({ reasoningEffort: level || undefined })}
+      {levels.map(({ field, label, offered = [] }) => {
+        const saved = values[field];
+        const chosen = typeof saved === 'string' ? saved : '';
+        return (offered.length > 0 || chosen) && (
+          <Choice
+            key={field}
+            label={label}
+            value={chosen}
+            options={[...new Set(['', ...offered, chosen])].map(level => ({ value: level, label: wordsOf(level) }))}
+            onChange={level => set({ [field]: level || undefined })}
+          />
+        );
+      })}
+      {(can?.creativity || creativity !== undefined) && (
+        <NumberValue
+          label={t('models.modal.creativity')}
+          wrong={t('chat.input.creativityRange', { min, max })}
+          placeholder={t('agentEdit.asModel')}
+          value={creativity}
+          min={min}
+          max={max}
+          isWhole={false}
+          onChange={temperature => set({ temperature })}
         />
       )}
       <Choice

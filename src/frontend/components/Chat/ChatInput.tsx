@@ -55,6 +55,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { PointerDragShield, usePointerDrag } from './floatingPanel';
 import { useKeyedState } from './hooks/useKeyedState';
 import { useProjectChanges } from '@/frontend/hooks/useProjects';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 import { useInterval } from '@/frontend/hooks/timing';
 import {
   SLASH_COMMANDS,
@@ -363,14 +364,12 @@ const ChatInput: React.FC<ChatInputProps> = ({
       .filter((candidate) => (candidate.data?.type ?? candidate.type) === 'mcp' && mcpNodeIds.has(candidate.id))
       .map((candidate) => ({
         server: candidate.data.properties?.boundServer as string | undefined,
-        enabledTools: Array.isArray(candidate.data.properties?.enabledTools)
-          ? candidate.data.properties.enabledTools.filter((tool): tool is string => typeof tool === 'string')
-          : [],
+        enabledTools: candidate.data.properties?.enabledTools as string[] | undefined,
         enabledResources: candidate.data.properties?.enabledResources as string[] | 'all' | undefined,
       }))
       .filter((context): context is {
         server: string;
-        enabledTools: string[];
+        enabledTools: string[] | undefined;
         enabledResources: string[] | 'all' | undefined;
       } => !!context.server);
   }, [flow, pickerSelectedId]);
@@ -392,13 +391,12 @@ const ChatInput: React.FC<ChatInputProps> = ({
   useEffect(() => {
     if (referenceContexts.length === 0) return undefined;
     let cancelled = false;
-    void Promise.all(referenceContexts.map(async ({ server, enabledTools: enabledToolNames, enabledResources }) => {
-      const enabledTools = new Set(enabledToolNames);
+    void Promise.all(referenceContexts.map(async ({ server, enabledTools, enabledResources }) => {
       const suggestions: PromptReferenceSuggestion[] = [];
       try {
         const result = await mcpService.listServerTools(server);
         for (const tool of result.tools ?? []) {
-          if (!tool?.name || !enabledTools.has(tool.name)) continue;
+          if (!tool?.name || !mayUseTool(enabledTools, tool.name)) continue;
           suggestions.push(createPromptReferenceSuggestion(
             { kind: 'tool', server, name: tool.name },
             tool.name,

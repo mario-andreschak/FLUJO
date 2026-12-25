@@ -9,7 +9,7 @@ export interface AgentEditor {
   agent: Flow;
   /** Changes with the same `group` that follow each other are undone together. */
   change: (edit: (agent: Flow) => Flow, group?: string) => void;
-  /** Changes what somebody may want back at once, such as something taken out: says what happened and offers Undo. */
+  /** Changes what somebody may want back, such as something taken out: says what happened, offers Undo, and keeps a version. */
   changeWithUndo: (edit: (agent: Flow) => Flow, name: string, says: string) => void;
   /** Says at the top of the page what did not work, also after this agent was left. */
   tellFailure: (text: string, reason: string) => void;

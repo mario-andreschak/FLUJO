@@ -63,6 +63,14 @@ class Merge {
   }
 }
 
+/** An edit without the steps it leaves as they are. `mergeFlows` makes the same agent of it. */
+export function withoutSameSteps(base: Flow, mine: Flow): { base: Flow; mine: Flow } {
+  const before = new Map(base.nodes.map(node => [node.id, node]));
+  const same = new Set(mine.nodes.filter(node => isSame(before.get(node.id), node)).map(({ id }) => id));
+  const rest = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.filter(({ id }) => !same.has(id)) });
+  return { base: rest(base), mine: rest(mine) };
+}
+
 /**
  * Two people changed the same agent. Changes to different fields and steps all stay; where both changed the same
  * field, `mine` counts. A step one of them changed and the other deleted stays, with the connections it had.

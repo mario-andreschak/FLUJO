@@ -109,13 +109,13 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
     navigation.change({ step }, step !== undefined && (!shown || isPartOfShown));
   };
   useUndoKeys(work);
-  useAskFlujoAgent({ agent, step: navigation.step, change: work.change, openStep: open });
+  useAskFlujoAgent({ agent, step: navigation.step, change: work.replace, openStep: open });
 
   const editor: AgentEditor = {
     agent,
     change: work.change,
     changeWithUndo: (edit, name, says) => {
-      const undo = work.change(edit);
+      const undo = work.replace(edit);
       if (undo) offerUndo(<DeletedMessage name={name} message={says} />, undo);
     },
     tellFailure: onFailed,
@@ -123,7 +123,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
     apps: apps.apps,
     agents,
     open,
-    openAgent: other => navigation.open({ agent: other, isPage: true }),
+    openAgent: other => navigation.open({ agent: other, isPage: true }, agent.name),
     connectAi: onConnectAi,
     save: work.flush,
   };
@@ -140,7 +140,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
         <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
           <AgentHead
             work={work}
-            back={owner ? { label: owner.name, href: owner.href } : { label: t('agents.title'), onClick: () => navigation.close() }}
+            back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
             onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }, !isWide))}
             onChangeWithAi={() => setSheet('change')}
             onCheck={() => setSheet('check')}

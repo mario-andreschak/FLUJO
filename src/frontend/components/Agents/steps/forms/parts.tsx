@@ -40,7 +40,7 @@ export function Toggle({ label, help, checked, onChange }: {
 }
 
 /** A text that must have a certain form. What is typed stays, and is stored once it has it. */
-export function CheckedField<Value>({ label, help, wrong, shown, read, onChange, placeholder, multiline, minRows, mono, numeric }: {
+export function CheckedField<Value>({ label, help, wrong, shown, read, onChange, placeholder, multiline, minRows, mono, inputMode }: {
   label: string;
   help?: string;
   /** What is said while the text cannot be stored. */
@@ -53,7 +53,7 @@ export function CheckedField<Value>({ label, help, wrong, shown, read, onChange,
   multiline?: boolean;
   minRows?: number;
   mono?: boolean;
-  numeric?: boolean;
+  inputMode?: 'numeric' | 'decimal';
 }) {
   const [typed, setTyped] = useState<string>();
   const isWrong = typed !== undefined && read(typed) === null;
@@ -66,7 +66,7 @@ export function CheckedField<Value>({ label, help, wrong, shown, read, onChange,
       placeholder={placeholder}
       multiline={multiline}
       minRows={minRows}
-      slotProps={{ htmlInput: { inputMode: numeric ? 'numeric' : undefined, sx: mono ? { fontFamily: 'monospace' } : undefined, spellCheck: mono ? false : undefined } }}
+      slotProps={{ htmlInput: { inputMode, sx: mono ? { fontFamily: 'monospace' } : undefined, spellCheck: mono ? false : undefined } }}
       onChange={event => {
         setTyped(event.target.value);
         const value = read(event.target.value);
@@ -77,14 +77,15 @@ export function CheckedField<Value>({ label, help, wrong, shown, read, onChange,
   );
 }
 
-/** A whole number, or nothing for what FLUJO does anyway. */
-export function NumberValue({ value, min = 1, max, isRequired = false, onChange, ...field }: {
+/** A number, or nothing for what FLUJO does anyway. */
+export function NumberValue({ value, min = 1, max, isWhole = true, isRequired = false, onChange, ...field }: {
   label: string;
   help?: string;
   wrong: string;
   value: number | undefined;
   min?: number;
   max?: number;
+  isWhole?: boolean;
   placeholder?: string;
   isRequired?: boolean;
   onChange: (value: number | undefined) => void;
@@ -92,12 +93,12 @@ export function NumberValue({ value, min = 1, max, isRequired = false, onChange,
   return (
     <CheckedField<{ number: number | undefined }>
       {...field}
-      numeric
+      inputMode={isWhole ? 'numeric' : 'decimal'}
       shown={value === undefined ? '' : String(value)}
       read={text => {
         if (!text.trim()) return isRequired ? null : { number: undefined };
-        const number = Number(text);
-        return Number.isInteger(number) && number >= min && (max === undefined || number <= max) ? { number } : null;
+        const number = Number(isWhole ? text : text.replace(',', '.'));
+        return (isWhole ? Number.isInteger(number) : Number.isFinite(number)) && number >= min && (max === undefined || number <= max) ? { number } : null;
       }}
       onChange={({ number }) => onChange(number)}
     />

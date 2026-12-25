@@ -14,8 +14,8 @@ type RouteContext = { params: Promise<{ id: string; versionId: string }> };
  * GET /api/flow/{id}/versions/{versionId}
  * Get one archived version with its full flow definition and, in `values`,
  * every value in which the flow as it is now differs from it. Using a version
- * again is a normal save, which itself archives the definition being replaced,
- * so it can be taken back.
+ * again is a change with `keepsVersion` (`POST /api/flow/{id}/changes`), so the
+ * definition it replaces becomes a version too.
  */
 async function GET_handler(_request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();

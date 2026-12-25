@@ -9,7 +9,8 @@ import {
   DEFAULT_HUMAN_OUTPUT_VARIABLE, MAX_HUMAN_TIMEOUT_MINUTES, humanTimeoutMinutes,
   type HumanNoChoice, type HumanStepMode, type HumanStepProperties,
 } from '@/utils/shared/humanStep';
-import { useStep } from '../editor';
+import { useAgentEditor, useStep } from '../editor';
+import { changeStep, withValues } from '../stepEdits';
 import PersonQuestions from './PersonQuestions';
 import { Choice, Group, NumberValue, SavedName } from './parts';
 
@@ -24,6 +25,7 @@ const usePersonStep = (step: FlowNode) => {
 /** The agent stops here until a person has answered. */
 export default function PersonStepForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
+  const { changeWithUndo } = useAgentEditor();
   const { person, set } = usePersonStep(step);
   const mode = person.mode ?? 'approval';
   const review = person.review;
@@ -32,6 +34,8 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
     const isPlain = source === 'last-assistant' && format !== 'json';
     set({ review: isPlain ? undefined : { source, ...(source === 'variable' ? { variable: variable ?? '' } : {}), ...(format === 'json' ? { format } : {}) } });
   };
+  const removeQuestion = (index: number, title: string) => changeWithUndo(agent => changeStep(agent, step.id, data =>
+    withValues(data, { fields: (data.properties as HumanStepProperties).fields?.filter((_, at) => at !== index) })), title, t('agentEdit.removed'));
   return (
     <Stack spacing={2.5}>
       <Field
@@ -50,7 +54,7 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
         options={(['approval', 'input', 'edit'] as const).map(value => ({ value, label: t(`flows.human.mode.${value}`) }))}
         onChange={next => set({ mode: next, ...(next === 'input' ? { review: undefined, fields: person.fields ?? [] } : { fields: undefined }) })}
       />
-      {mode === 'input' ? <PersonQuestions questions={person.fields ?? []} onChange={fields => set({ fields })} /> : (
+      {mode === 'input' ? <PersonQuestions questions={person.fields ?? []} onChange={fields => set({ fields })} onRemove={removeQuestion} /> : (
         <>
           <Choice
             label={t('flows.human.reviewSource')}

@@ -4,11 +4,16 @@ import { act, render, renderHook, waitFor } from '@testing-library/react';
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({ settings: {}, globalEnvVars: {} }),
 }));
+jest.mock('@/utils/shared/promptRefs', () => {
+  const actual = jest.requireActual('@/utils/shared/promptRefs');
+  return { ...actual, createPromptReferenceSuggestion: jest.fn(actual.createPromptReferenceSuggestion) };
+});
 jest.mock('@/frontend/components/Chat/FlowNodePicker', () => ({ __esModule: true, default: () => null }));
 
 import ChatInput from '@/frontend/components/Chat/ChatInput';
 import { useProjects } from '@/frontend/hooks/useProjects';
 import type { Flow } from '@/shared/types/flow';
+import { createPromptReferenceSuggestion } from '@/utils/shared/promptRefs';
 
 const node = (id: string, type: string, properties = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
 const flow = {
@@ -20,6 +25,20 @@ const flow = {
     { id: 'b', source: 'step', target: 'files', data: { edgeType: 'mcp' } },
   ],
 } as unknown as Flow;
+
+it('offers every tool of an app that has not said yet which ones it has', async () => {
+  const priorFetch = global.fetch;
+  global.fetch = jest.fn(async (url: string) => ({
+    ok: true, status: 200, json: async () => url.includes('/tools') ? { tools: [{ name: 'read_file', inputSchema: { type: 'object' } }] } : { resources: [], resourceTemplates: [] },
+  })) as unknown as typeof fetch;
+  try {
+    const silent = { ...flow, nodes: flow.nodes.map(item => item.id === 'files' ? { ...item, data: { ...item.data, properties: { boundServer: 'filesystem' } } } : item) } as Flow;
+    render(<ChatInput onSendMessage={() => undefined} flow={silent} conversationId="silent" />);
+    await waitFor(() => expect(createPromptReferenceSuggestion).toHaveBeenCalledWith({ kind: 'tool', server: 'filesystem', name: 'read_file' }, 'read_file', 'filesystem'));
+  } finally {
+    global.fetch = priorFetch;
+  }
+});
 
 it('asks for the files of the open chat, again after switching chats or moving the chat to another project', async () => {
   const asked: string[] = [];

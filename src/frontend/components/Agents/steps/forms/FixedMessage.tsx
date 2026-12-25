@@ -8,7 +8,12 @@ import { readAttachment, type MessageEntry, type Patch } from './fixedEntries';
 import InstructionsField from './InstructionsField';
 import { Choice } from './parts';
 
-export default function FixedMessage({ entry, onChange }: { entry: MessageEntry; onChange: (patch: Patch<MessageEntry>) => void }) {
+export default function FixedMessage({ entry, onChange, onRemove }: {
+  entry: MessageEntry;
+  onChange: (patch: Patch<MessageEntry>) => void;
+  /** Takes something out, under the name a person knows it by. */
+  onRemove: (name: string, patch: Patch<MessageEntry>) => void;
+}) {
   const { t } = useI18n();
   const picker = useRef<HTMLInputElement>(null);
   const files = entry.attachments ?? [];
@@ -26,8 +31,8 @@ export default function FixedMessage({ entry, onChange }: { entry: MessageEntry;
       />
       <InstructionsField label={t('agentEdit.fixed.text')} minRows={3} value={entry.content} onChange={content => onChange({ content })} />
       <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        {files.map(file => (
-          <Chip key={file.id} label={file.originalName || file.type} onDelete={() => onChange({ attachments: files.filter(({ id }) => id !== file.id) })} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }} />
+        {files.map(({ id, originalName, type }) => (
+          <Chip key={id} label={originalName || type} onDelete={() => onRemove(originalName || type, ({ attachments = [] }) => ({ attachments: attachments.filter(file => file.id !== id) }))} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }} />
         ))}
         <QuietButton onClick={() => picker.current?.click()}>{t('agentEdit.fixed.attach')}</QuietButton>
         <input ref={picker} type="file" hidden multiple aria-label={t('agentEdit.fixed.attach')} onChange={event => {

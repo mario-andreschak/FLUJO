@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { flowDifference } from '@/shared/utils/flowDifference';
-import { mergeFlows } from '@/shared/utils/mergeFlows';
+import { mergeFlows, withoutSameSteps } from '@/shared/utils/mergeFlows';
 
 const step = (id: string, properties: Record<string, unknown> = {}, label = id): FlowNode =>
   ({ id, type: 'process', position: { x: 0, y: 0 }, data: { label, type: 'process', properties } });
@@ -62,6 +62,15 @@ describe('two people change the same agent', () => {
       expect(sorted(mergeFlows(before, after, before).flow)).toEqual(sorted(after));
       expect(mergeFlows(before, before, after).flow).toEqual(after);
       expect(mergeFlows(before, after, before).replacedTheirs).toBe(false);
+    }));
+  });
+
+  it('comes to the same without the steps I left as they are', () => {
+    const connected = fc.tuple(agents, fc.array(fc.tuple(fc.constantFrom('a', 'b', 'c', 'd'), fc.constantFrom('a', 'b', 'c', 'd')), { maxLength: 3 }))
+      .map(([flow, ways]) => ({ ...flow, edges: [...new Map(ways.map(([from, to]) => [`${from}-${to}`, edge(from, to)])).values()] }));
+    fc.assert(fc.property(connected, connected, connected, (before, mine, theirs) => {
+      const short = withoutSameSteps(before, mine);
+      expect(mergeFlows(short.base, short.mine, theirs)).toEqual(mergeFlows(before, mine, theirs));
     }));
   });
 

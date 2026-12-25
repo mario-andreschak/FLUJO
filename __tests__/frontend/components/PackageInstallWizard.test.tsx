@@ -65,6 +65,30 @@ describe('PackageInstallWizard', () => {
     await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ secrets: { SECRET_AUTHOR: 'k-1' }, modelMappings: {} })));
   });
 
+  it('saves the values a package asks for, a secret one as a secret, before anything is installed', async () => {
+    const order: unknown[] = [];
+    const previousFetch = global.fetch;
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      order.push([url, JSON.parse(String(init.body)).variables]);
+      return { ok: true };
+    }) as unknown as typeof fetch;
+    try {
+      const value = (name: string, isSecret: boolean) => ({ name, isSecret, present: false, required: true, usedBy: [] });
+      installFromRegistry.mockResolvedValueOnce(looked({ globalDetails: [value('CITY', false), value('WEATHER_KEY', true)] }))
+        .mockImplementation(async () => { order.push('install'); return installed(); });
+      show();
+      fireEvent.change(await screen.findByLabelText('CITY'), { target: { value: 'Berlin' } });
+      fireEvent.change(screen.getByLabelText('WEATHER_KEY'), { target: { value: 'k-1' } });
+      await press();
+      await waitFor(() => expect(order).toEqual([
+        ['/api/env', { CITY: { value: 'Berlin', metadata: { isSecret: false } }, WEATHER_KEY: { value: 'k-1', metadata: { isSecret: true } } }],
+        'install',
+      ]));
+    } finally {
+      global.fetch = previousFetch;
+    }
+  });
+
   it('says why a package cannot be read, and goes on from there when an installation failed', async () => {
     installFromRegistry
       .mockResolvedValueOnce(looked())

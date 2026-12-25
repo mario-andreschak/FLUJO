@@ -25,19 +25,29 @@ export function makeStep(type: NodeType, data: Partial<StepData> = {}, position 
   return { ...step, data: { ...step.data, ...data, properties: { ...step.data.properties, ...data.properties } } };
 }
 
+type Graph = Pick<Flow, 'nodes' | 'edges'>;
+
 /** An AI that chooses the next step reads the choices in its instructions, so they follow every change of its ways and of the names they lead to. */
-export function withChoicesInInstructions(before: Flow, after: Flow): Flow {
-  const known = new Set(before.nodes.map(node => node.id));
+export function withChoicesInInstructions(before: Graph, after: Flow, steps: ReadonlySet<string> = new Set(before.nodes.map(node => node.id))): Flow {
   return {
     ...after,
     nodes: after.nodes.map(node => {
       const prompt = node.data.properties?.promptTemplate;
-      if (node.data.type !== 'process' || !known.has(node.id) || typeof prompt !== 'string') return node;
+      if (node.data.type !== 'process' || !steps.has(node.id) || typeof prompt !== 'string') return node;
       if (isSame(promptHandoffsForNode(before, node.id), promptHandoffsForNode(after, node.id))) return node;
       const promptTemplate = reconcileHandoffPromptForTopologyChange({ prompt, nodeId: node.id, previous: before, next: after });
       return promptTemplate === prompt ? node : { ...node, data: { ...node.data, properties: { ...node.data.properties, promptTemplate } } };
     }),
   };
+}
+
+/** The same for copies: `ids` says what was copied, and as what. A copy goes only where it has a way of its own. */
+export function withChoicesOfCopies(copied: Graph, after: Flow, ids: ReadonlyMap<string, string>): Flow {
+  const idOf = (id: string) => ids.get(id) ?? id;
+  return withChoicesInInstructions({
+    nodes: copied.nodes.map(node => ({ ...node, id: idOf(node.id) })),
+    edges: copied.edges.map(edge => ({ ...edge, source: idOf(edge.source), target: idOf(edge.target) })),
+  }, after, new Set(ids.values()));
 }
 
 function connect(nodes: FlowNode[], source: FlowNode, target: FlowNode, like?: Edge): Edge {
@@ -158,11 +168,17 @@ export function moveStep(agent: Flow, id: string, direction: -1 | 1): Flow {
     return by === 0 ? node : { ...node, position: { x: node.position.x + by * shift.x, y: node.position.y + by * shift.y } };
   });
   const find = (nodeId: string) => nodes.find(node => node.id === nodeId)!;
+  /** A rule goes along with the step whose answer it looks at. That two places lead to each other stays there. */
+  const way = (source: string, target: string, place: Edge, own?: Edge): Edge => {
+    const { bidirectional: _others, waypoint: _bend, waypoints: _bends, ...data } = own?.data ?? {};
+    const edge = connect(nodes, find(source), find(target), own && { ...own, data });
+    return place.data?.bidirectional ? { ...edge, markerStart: place.markerStart, data: { ...edge.data, bidirectional: true } } : edge;
+  };
   const edges = [
     ...agent.edges.filter(edge => edge !== into && edge !== between && edge !== out),
     connect(nodes, find(into.source), find(second), into),
-    connect(nodes, find(second), find(first)),
-    ...(out ? [connect(nodes, find(first), find(out.target))] : []),
+    way(second, first, between, out),
+    ...(out ? [way(first, out.target, out, between)] : []),
   ];
   return withChoicesInInstructions(agent, { ...agent, nodes, edges });
 }
@@ -185,13 +201,13 @@ export function copyStep(agent: Flow, id: string): { agent: Flow; copy?: FlowNod
   const place = added.nodes.find(node => node.id === copy.id)!.position;
   return {
     copy,
-    agent: {
+    agent: withChoicesOfCopies(agent, {
       ...added,
       nodes: [...added.nodes, ...own.map(({ node }) => ({
         ...node, position: { x: place.x + node.position.x - step.position.x, y: place.y + node.position.y - step.position.y },
       }))],
       edges: [...added.edges, ...edges],
-    },
+    }, ids),
   };
 }
 
@@ -235,7 +251,7 @@ export function withValues(data: StepData, values: Record<string, unknown>): Ste
   return { ...data, properties };
 }
 
-/** Another AI for a step. A step that is named after its AI is named after the new one. */
+/** Another AI for a step, without what was chosen for the AI before. A step that is named after its AI is named after the new one. */
 export function withAi(data: StepData, model: Model, before?: Model): StepData {
   return withValues({
     ...data,
@@ -243,7 +259,9 @@ export function withAi(data: StepData, model: Model, before?: Model): StepData {
       currentLabel: data.label, nameIsCustom: data.properties?.nameIsCustom === true, defaultLabel: 'Process Node',
       previousAutoLabel: before && nameOfModel(before), nextAutoLabel: nameOfModel(model),
     }),
-  }, { boundModel: model.id, modelName: model.name, reasoningEffort: undefined });
+  }, {
+    boundModel: model.id, modelName: model.name, reasoningEffort: undefined, thinkingLevel: undefined, serviceTier: undefined, temperature: undefined,
+  });
 }
 
 const touches = (edge: Edge, one: string, other: string) =>

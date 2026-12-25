@@ -131,6 +131,20 @@ describe('An agent while a person works on it', () => {
     expect(document.getState()).toMatchObject({ saving: 'saved', refused: undefined });
   });
 
+  it('saves what was typed before something takes its place, and asks for a version of it until that is saved', async () => {
+    const { save } = server(first);
+    const document = new AgentDocument(first, save);
+    document.change(text('look', 'typed'), 'look');
+    const undo = document.replace(text('look', 'by an AI'));
+    save.mockRejectedValueOnce(new Error('offline'));
+    await jest.advanceTimersByTimeAsync(7_000);
+    expect(save.mock.calls.map(([, mine, keepsVersion]) => [textOf(mine, 'look'), keepsVersion])).toEqual([['typed', false], ['by an AI', true], ['by an AI', true]]);
+    undo?.();
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(textOf(save.mock.calls.at(-1)![1], 'look')).toBe('typed');
+    expect(save.mock.calls.at(-1)![2]).toBe(false);
+  });
+
   it('knows when somebody deleted the agent, and that it is back', async () => {
     const all = server(first);
     all.save.mockRejectedValueOnce(new AgentGone('gone'));
