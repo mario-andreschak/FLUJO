@@ -245,7 +245,7 @@ export interface MeetingRecord {
   policy: MeetingPolicy;
   /** Number of the latest round created; zero before execution starts. */
   roundNumber: number;
-  /** How many rounds the meeting goes on for now. Without it, as many as the policy says. */
+  /** The rounds the person asked for when the meeting last went on. Without them, as many as the policy says. */
   roundsNow?: number;
   activeRound?: MeetingRound;
   motions: MeetingMotion[];
