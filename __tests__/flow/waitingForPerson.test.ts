@@ -1306,7 +1306,7 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     void start(id, flowOf(id), { requireApproval: true });
     const [open] = await matters();
     expect(flujo.getConversationStates().get(id)?.pendingInputs?.[0].text).toBe('send_it');
-    expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'reject'] });
+    expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'always', 'reject'] });
     await restart();
     expect(toolCalls('send_it')).toHaveLength(0);
 
