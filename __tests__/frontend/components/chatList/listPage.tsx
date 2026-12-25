@@ -4,7 +4,6 @@ import { ThemeProvider } from '@mui/material/styles';
 import { FrameWithChats } from '@/frontend/chat/ChatFrame';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
-import { MenuButton } from '@/frontend/components/ui';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { settle } from '../../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
@@ -62,7 +61,7 @@ export async function openPage(server: StandInServer, { device = new StandInDevi
   const view = render(
     <ThemeProvider theme={createAppTheme('light')}>
       <ChatStoreProvider create={create}>
-        <FrameWithChats><MenuButton />{page}</FrameWithChats>
+        <FrameWithChats>{page}</FrameWithChats>
       </ChatStoreProvider>
     </ThemeProvider>,
   );

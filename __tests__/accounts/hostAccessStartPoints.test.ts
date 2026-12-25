@@ -50,6 +50,8 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/utils/process/windowsPrograms.ts': 'lists running programs and ends what a program FLUJO started left behind, with fixed Windows tools',
   'src/utils/encryption/systemKeyStore.ts': 'keeps FLUJO\'s own encryption key in the system key store with the system\'s fixed tools '
     + '(PowerShell data protection, macOS `security`, `secret-tool`); nobody chooses what runs, and every person needs that key to open FLUJO',
+  'src/backend/services/stayAwake/index.ts': 'keeps the computer awake while something works, with the system\'s own programs from computer.ts',
+  'src/backend/services/stayAwake/computer.ts': 'fixed `pmset` question whether a Mac runs on battery',
   'src/backend/services/fleet/cloudflared.ts': 'starts `cloudflared` (from the owner\'s Fleet setting, the host-owned FLUJO_CLOUDFLARED, PATH or its installers\' folders) '
     + 'with arguments FLUJO builds, only for a tunnel the owner turned on in Fleet\'s reach settings (applied again when FLUJO starts)',
   'src/backend/services/fleet/programRun.ts': 'runs the fixed `tailscale` program with arguments FLUJO builds, only for Tailscale the owner turned on in Fleet\'s reach settings',

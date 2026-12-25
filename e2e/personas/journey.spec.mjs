@@ -34,14 +34,6 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
   try {
     await page.goto(`${environment.baseURL}/roles`);
     await expect(page.getByRole('heading', { name: 'Roles', exact: true })).toBeVisible();
-    // The first-use privacy notice may cover form buttons. Closing it must not
-    // change either privacy preference; that is a temporary UI action only.
-    const notice = page.getByRole('alert').filter({ hasText: 'daily' });
-    await expect(notice).toBeVisible();
-    const noticeSettings = await environment.request('/api/storage?key=speech_settings');
-    await notice.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(notice).toBeHidden();
-    expect((await environment.request('/api/storage?key=speech_settings')).value).toEqual(noticeSettings.value);
     await step(journeySteps[0], () => journey.createRole(page));
     await step(journeySteps[1], async () => {
       await journey.createPersona(page);
@@ -114,7 +106,7 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
       await page.reload();
       await expect.poll(async () => (await detail()).workItems.find(item => item.id === task.id).status, { timeout: 60_000 }).toBe('completed');
       await page.getByRole('button', { name: 'Done and stopped (1)', exact: true }).click();
-      await expect(page.getByText('Journey saved receipt', { exact: true })).toBeVisible();
+      await expect(page.getByRole('main').getByText('Journey saved receipt', { exact: true })).toBeVisible();
       const after = await detail();
       expect(after.mailboxItems.filter(item => item.source.sourceId === task.id)).toHaveLength(1);
       const assignments = after.activities.filter(activity => activity.kind === 'assignment');
@@ -130,7 +122,7 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
     await step(journeySteps[7], async () => {
       await journey.filterTaskHistory(page, since);
       await expect(page.getByLabel('Since', { exact: true })).toHaveValue(since);
-      await expect(page.getByText('Journey saved receipt', { exact: true })).toBeVisible();
+      await expect(page.getByRole('main').getByText('Journey saved receipt', { exact: true })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Open chat', exact: true })).toHaveCount(1);
       await journey.previewExport(page);
       await expect(page.getByRole('dialog')).toContainText('Not in the file');

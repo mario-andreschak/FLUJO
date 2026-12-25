@@ -94,6 +94,17 @@ describe('what the tour points at', () => {
     expect(found()).toEqual(['here']);
   });
 
+  it('points at the menu button while the column is behind it', () => {
+    show('menu', 100);
+    document.getElementById('menu')!.dataset.menuButton = 'true';
+    const inColumn = () => visibleTargets('[data-tour="nav-models"]').map((element) => element.id);
+    expect(inColumn()).toEqual(['menu']);
+    expect(visibleTargets('[data-tour="add-model"]')).toEqual([]);
+    show('models', 200);
+    document.getElementById('models')!.dataset.tour = 'nav-models';
+    expect(inColumn()).toEqual(['models']);
+  });
+
   it('leaves out a menu that is pushed to the side', () => {
     show('closed-menu', 100, -300);
     expect(found()).toEqual([]);

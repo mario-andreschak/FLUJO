@@ -59,7 +59,7 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 ] } }));
 
 import {
-  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, restAfter, callMemberBoardTool, ensureUltrateamRunning, memberLabel, runningTurnMachine, startUltrateam, stopMemberLoop,
+  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, memberLabel, runningTurnMachine, startUltrateam, stopMemberLoop,
   isUltrateamLive, pauseUltrateam, resumeUltrateam, stopUltrateam, ultrateamFleetSummary, ultrateamToolSetName,
 } from '@/backend/services/ultrateam/teamRunner';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -193,6 +193,10 @@ describe('the Ultrateam runner (#1706)', () => {
         await new Promise((resolve) => setImmediate(resolve));
       }
       expect(startHelper.mock.calls.length).toBe(before);
+      expect(isAnyTeamAtWork()).toBe(true);
+      await pauseUltrateam('team-f');
+      await ensureUltrateamRunning(records.get('team-f')!);
+      expect(isAnyTeamAtWork()).toBe(false);
       await stopUltrateam('team-f');
     });
 
@@ -209,6 +213,7 @@ describe('the Ultrateam runner (#1706)', () => {
       jest.advanceTimersByTime(29_000);
       await new Promise((resolve) => setImmediate(resolve));
       expect(runRemoteTurn).toHaveBeenCalledTimes(1);
+      expect(isAnyTeamAtWork()).toBe(true);
       await until(() => member('team-u', 'ana').occupantTurns === 1, 30_000);
       expect(runRemoteTurn).toHaveBeenCalledTimes(7);
       expect(runRemoteTurn.mock.calls.every(([, request]) => request.childConversationId === 'c-ana' && request.continueConversation === false)).toBe(true);
@@ -272,7 +277,9 @@ describe('the Ultrateam runner (#1706)', () => {
       jest.advanceTimersByTime(29_000);
       await new Promise((resolve) => setImmediate(resolve));
       expect(startHelper).toHaveBeenCalledTimes(1);
+      expect(isAnyTeamAtWork()).toBe(true);
       await until(() => member('team-r', 'ana').occupantTurns === 1, 1_000);
+      expect(isAnyTeamAtWork()).toBe(false);
       expect(member('team-r', 'ana')).toMatchObject({ failures: 0, turns: 2 });
       expect(member('team-r', 'ana').lastError).toBeUndefined();
       // The failed first turn did not count for the agent: its second try still got the whole first prompt.
@@ -382,6 +389,32 @@ describe('the Ultrateam runner (#1706)', () => {
       await until(() => programs().length === 3);
       expect(programs()).toEqual(['factory_start_worker', 'factory_stop_worker', 'factory_start_worker']);
       await stopUltrateam('team-u');
+    });
+
+    it('a team is at work while the program of an outside member runs, and at rest while that waits for work', async () => {
+      const base = record('team-w');
+      records.set('team-w', { ...base, members: [{ name: 'cody', role: 'builder', childConversationId: 'c-cody', turns: 0, outside: { program: 'codex', folder: '/work' } }] });
+      await ensureUltrateamRunning(records.get('team-w')!);
+      board.workers = [{ agentId: 'cody', state: 'running' }];
+      await ensureUltrateamRunning(records.get('team-w')!);
+      expect(isAnyTeamAtWork()).toBe(true);
+      board.workers = [{ agentId: 'cody', state: 'waiting' }];
+      await ensureUltrateamRunning(records.get('team-w')!);
+      expect(isAnyTeamAtWork()).toBe(false);
+      await stopUltrateam('team-w');
+    });
+
+    it('a team is at work while a member that left work undone waits to be offered it again', async () => {
+      records.set('team-v', record('team-v'));
+      board.waits.set('ana', [work()]);
+      startHelper.mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-v')!);
+      expect(isAnyTeamAtWork()).toBe(false);
+      board.pending.set('ana', { actions: work().actions });
+      await until(() => member('team-v', 'ana').occupantTurns === 1);
+      await until(isAnyTeamAtWork);
+      await stopUltrateam('team-v');
+      expect(isAnyTeamAtWork()).toBe(false);
     });
 
     it('that is no failure of a member on another machine either', async () => {
@@ -786,6 +819,7 @@ describe('the Ultrateam runner (#1706)', () => {
       expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/"unit" of part-1 ended 2 times without a result[\s\S]*starting it again by itself/) });
       const names = () => calls('start').map((run) => run.runId);
       expect(new Set(names()).size).toBe(2);
+      expect(isAnyTeamAtWork()).toBe(true);
       await ensureUltrateamRunning(records.get('team-t5')!);
       await settled(5);
       expect(names()).toHaveLength(2);
@@ -830,6 +864,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await until(() => board.tasks[1].status === 'accepted', 1_000);
       await settled(200);
       expect(calls('start').filter((run) => run.candidateId === 'part-1-v1')).toHaveLength(1);
+      expect(isAnyTeamAtWork()).toBe(true);
     });
 
     it('whose program is not on this computer wait for it, and the lead hears which one it is', async () => {
@@ -841,6 +876,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await until(() => messages().length === 1, 1_000);
       expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/cannot start: there is no program "no-such-program"[\s\S]*Tell the person/) });
       expect(calls('start')).toEqual([]);
+      expect(isAnyTeamAtWork()).toBe(false);
       missing.command = process.execPath;
       jest.advanceTimersByTime(10 * 60_000);
       await ensureUltrateamRunning(records.get('team-t18')!);
@@ -955,6 +991,7 @@ describe('the Ultrateam runner (#1706)', () => {
         await settled(20);
         expect(listLiveApprovals()).toEqual([asked]);
         expect(messages()).toEqual([]);
+        expect(isAnyTeamAtWork()).toBe(false);
         resolvePendingApproval('chat-1', cards()[0].id, { approved: true });
         await until(() => board.tasks[0].status === 'accepted', 1_000);
       });

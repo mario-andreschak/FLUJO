@@ -140,7 +140,7 @@ describe('lazyOptional (decorations and other extras)', () => {
 
   it('keeps trying with longer waits for as long as the chunk is missing', async () => {
     const load = flakyLoader(() => <div data-testid="dock">dock</div>, 3);
-    const Dock = lazyOptional(load, { name: 'AskFlujoDock' });
+    const Dock = lazyOptional(load, { name: 'Dock' });
 
     await renderScreen(<ScreenBoundary><Dock /><main>Workspace</main></ScreenBoundary>);
     await settle();

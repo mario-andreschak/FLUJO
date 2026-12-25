@@ -11,7 +11,6 @@ import {
 } from './workspaceSelection';
 
 export const FLOW_CLIPBOARD_STORAGE_KEY = 'flujo:flowClipboard';
-export const ASK_FLUJO_MODEL_STORAGE_KEY = 'flujo-ui:ask-flujo:model';
 
 export function flowClipboardStorageKey(): string {
   return workspaceLocalStorageKey(FLOW_CLIPBOARD_STORAGE_KEY);
@@ -25,13 +24,8 @@ export function currentConversationStorageKey(): string {
   return workspaceLocalStorageKey(StorageKey.CURRENT_CONVERSATION_ID);
 }
 
-export function askFlujoModelStorageKey(): string {
-  return workspaceLocalStorageKey(ASK_FLUJO_MODEL_STORAGE_KEY);
-}
-
 const LEGACY_LOCAL_KEYS = [
   FLOW_CLIPBOARD_STORAGE_KEY,
-  ASK_FLUJO_MODEL_STORAGE_KEY,
   StorageKey.CURRENT_CONVERSATION_ID,
 ] as const;
 const LEGACY_SESSION_KEYS = [

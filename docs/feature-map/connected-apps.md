@@ -27,7 +27,7 @@ What the agents can use: files, services, web tools and so on, each of them an a
 
 ## How to get to it (user POV)
 
-- Choose "Apps" in the navigation (`data-tour="nav-mcp"`).
+- Choose "Apps" in the left column (`data-tour="nav-mcp"`).
 - Choose the "Apps" link on the home page's "Apps are optional" card.
 - Open `http://127.0.0.1:<port>/mcp`; add `?server=<name>` to open one app directly, `&tool=<tool>` for one of its tools, or `?add=menu` to add one.
 

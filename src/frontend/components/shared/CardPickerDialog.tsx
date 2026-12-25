@@ -91,7 +91,6 @@ const CardPickerDialog: React.FC<CardPickerDialogProps> = ({
           <DialogHeaderActions
             title={<span id={titleId}>{title}</span>}
             onClose={onClose}
-            showAskFlujo={false}
           />
           <Divider />
         </>

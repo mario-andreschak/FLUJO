@@ -34,9 +34,7 @@ An automation lets an agent work by itself: at a set time, or when something hap
 
 ## How to get to it (user POV)
 
-- On a window 1200 px wide or wider, choose `More` in the top navigation; it opens Automations first. Both the `More` link and the `Automations` section tab carry `data-tour="nav-executions"`.
-- On a narrower window, choose "Open navigation menu", then `Automations`.
-- From any other page in the More group (Meetings, Settings), choose the `Automations` tab in the row of section tabs.
+- Choose "Automations" in the left column (`data-tour="nav-executions"`).
 - Open `http://127.0.0.1:<port>/automation/triggers` directly. `?automation=<id>` opens one automation, `?add=1` a new one, `?edit=<id>` its settings, `?view=day&day=2026-12-24` one day, `?view=map&automation=<id>` the map with what follows from one, and `?view=teams` the teams.
 
 ## Driving it with flujo-drive
