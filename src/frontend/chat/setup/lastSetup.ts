@@ -6,7 +6,7 @@ import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import type { ChatSetup } from '@/shared/types/chatPage';
 
 /** What a new chat begins with: the choices of the last one. */
-export type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level'>>;
+type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'meeting'>>;
 
 const PLACE = 'flujo-new-chat-setup';
 
@@ -23,11 +23,12 @@ export function useLastSetup(): LastSetup {
  */
 export function rememberSetup(news: LastSetup): void {
   if (triedAgent() !== undefined) return;
-  const { answerer, folder, level } = { ...readLastSetup(), ...news };
+  const { answerer, folder, level, meeting } = { ...readLastSetup(), ...news };
   writeWorkspaceUiPreference<LastSetup>(PLACE, {
     answerer: answerer && omit(answerer, 'version'),
     folder: folder && omit(folder, 'branch'),
     level,
+    meeting: meeting && omit(meeting, 'parentMeetingId'),
   });
 }
 

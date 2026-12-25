@@ -8,16 +8,19 @@ import { AnswererChooser } from './setup/AnswererChooser';
 import { FolderChooser } from './setup/FolderChooser';
 import { isSamePath } from './setup/folders';
 import { LevelChooser } from './setup/LevelChooser';
+import { MeetingRow } from './setup/meeting/MeetingRow';
 import type { SetupPlace } from './setup/SetupSheet';
 import type { SetupInHand } from './setup/useSetup';
 import styles from './ChatPage.module.css';
 
 /** What opens above the buttons of the message box. It is the same as in the setup sheet, which holds the rest. */
-export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpenSetup }: {
+export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpenSetup, onMeeting }: {
   choice: BoxChoice;
   inHand: Pick<SetupInHand, 'setup' | 'change'>;
   onDone: () => void;
   onOpenSetup: (place: SetupPlace) => void;
+  /** Lets several answer. Missing once the chat has begun. */
+  onMeeting?: () => void;
 }) {
   const { t } = useI18n();
   const open = (place: SetupPlace) => {
@@ -35,7 +38,16 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
       <div className={styles.choices}>
         {choice === 'answerer' && (
           <AnswererChooser
-            chosen={setup.answerer}
+            chosen={new Set([setup.answerer.id])}
+            meeting={onMeeting && (
+              <MeetingRow
+                setup={setup}
+                onOpen={() => {
+                  onDone();
+                  onMeeting();
+                }}
+              />
+            )}
             onChoose={answerer => take({ answerer })}
             onConnect={() => open('connect')}
             onInOrder={() => open('order')}

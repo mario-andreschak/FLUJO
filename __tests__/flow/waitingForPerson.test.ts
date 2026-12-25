@@ -985,7 +985,7 @@ describe('an agent asked for a second opinion', () => {
     const own = consult.participants[0].conversationId;
     chats.add(own);
     const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'approval', chat: own, options: { asks: { reason: 'step' } } });
+    expect(open).toMatchObject({ kind: 'approval', chat: 'opinion', helper: own, options: { asks: { reason: 'step' } } });
     expect(toolCalls('send_it')).toHaveLength(0);
     await answer(open.id, { action: 'approve' });
     await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });

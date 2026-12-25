@@ -331,7 +331,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/meetings/{meetingId}/events` | GET | [source](../../src/app/v1/meetings/[meetingId]/events/route.ts) |
 | `/v1/meetings/{meetingId}/interventions` | POST | [source](../../src/app/v1/meetings/[meetingId]/interventions/route.ts) |
 | `/v1/meetings/{meetingId}/participants` | POST | [source](../../src/app/v1/meetings/[meetingId]/participants/route.ts) |
-| `/v1/meetings/{meetingId}/private-notes` | POST | [source](../../src/app/v1/meetings/[meetingId]/private-notes/route.ts) |
+| `/v1/meetings/{meetingId}/private-notes` | GET, POST | [source](../../src/app/v1/meetings/[meetingId]/private-notes/route.ts) |
 | `/v1/meetings/{meetingId}/promote` | POST | [source](../../src/app/v1/meetings/[meetingId]/promote/route.ts) |
 | `/v1/meetings/{meetingId}/resume` | POST | [source](../../src/app/v1/meetings/[meetingId]/resume/route.ts) |
 | `/v1/meetings/{meetingId}/start` | POST | [source](../../src/app/v1/meetings/[meetingId]/start/route.ts) |

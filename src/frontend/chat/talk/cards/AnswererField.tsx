@@ -4,12 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { ListSubheader, MenuItem } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import type { OneAnswerer } from '@/shared/types/chatPage';
 import { problemOf, type ChatProblem } from '../../store';
 import { useChatActions } from '../../store/react';
 import { Trouble } from '../Trouble';
 
-export type Answerer = ChatSetup['answerer'];
+export type Answerer = OneAnswerer;
 
 /** The AIs and agents that can be chosen, read once for all fields that offer them. */
 export function useAnswerers() {

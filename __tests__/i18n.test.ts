@@ -6,7 +6,7 @@ import { chatMessageRows } from '@/frontend/i18n/catalogs/chat';
 import { fleetMessageRows } from '@/frontend/i18n/catalogs/fleet';
 import { fleetProblemMessageRows } from '@/frontend/i18n/catalogs/fleetProblems';
 import { fleetReachMessageRows } from '@/frontend/i18n/catalogs/fleetReach';
-import { meetingsMessageRows } from '@/frontend/i18n/catalogs/meetings';
+import { chatMeetingMessageRows } from '@/frontend/i18n/catalogs/chatMeeting';
 import { tourMessageRows } from '@/frontend/i18n/catalogs/tour';
 import { userAccountsMessageRows } from '@/frontend/i18n/catalogs/userAccounts';
 import { worldMessageRows } from '@/frontend/i18n/catalogs/world';
@@ -96,7 +96,7 @@ describe('screens that used to be English-only (#1563)', () => {
     fleet: fleetMessageRows,
     fleetProblems: fleetProblemMessageRows,
     fleetReach: fleetReachMessageRows,
-    meetings: meetingsMessageRows,
+    meetings: chatMeetingMessageRows,
     tour: tourMessageRows,
     userAccounts: userAccountsMessageRows,
     world: worldMessageRows,

@@ -8,9 +8,10 @@ import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { answererOfAi, isAi, isSomebody, NOBODY, type Answerer } from './answerers';
+import { answererOfAi, isAi, isMeeting, isSomebody, MEETING, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { readLastSetup, rememberSetup } from './lastSetup';
+import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
 import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
@@ -48,6 +49,7 @@ function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
  * first agent where every chat needs one.
  */
 async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer, needsAgent: boolean): Promise<Answerer> {
+  if (isMeeting(chosen)) return chosen;
   const isIt = ({ id }: { id: string }) => id === chosen.id;
   if (chosen.kind === 'agent' || chosen.kind === 'memory') {
     const same = (await (chosen.kind === 'agent' ? agents() : agentsWithMemory())).find(isIt);
@@ -98,10 +100,12 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   isLooking: boolean;
   /** The next new chat starts like this one. */
   rememberSetup(): void;
+  /** Several answer from now on: this one with somebody else, or those of the last meeting. */
+  beginMeeting(withWhom?: Answerer): void;
 } {
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
-  const { changeDraft, getState, setupOf } = useChatActions();
+  const { ask, changeDraft, getState, setupOf } = useChatActions();
   const own = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)?.setup);
   const listIsRead = useChatStore(({ list }) => list.loaded);
   const [last, setLast] = useState(readLastSetup);
@@ -139,14 +143,26 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
     return true;
   }, [changeDraft, getState, first, asItIsNow]);
 
+  const beginMeeting = useCallback((withWhom?: Answerer) => {
+    const now = isMeeting(setup.answerer) ? first.answerer : setup.answerer;
+    void change({ answerer: MEETING });
+    void ask(() => everybody(services)).then(known => {
+      const { meeting = first.meeting ?? EMPTY_PLAN } = getState().drafts.get(NEW_CHAT)?.setup ?? {};
+      const plan = withWhom ? { ...meeting, participants: [memberOf(withWhom)] } : meeting;
+      return change({ meeting: readyPlan(plan, known, now) });
+    }, () => undefined);
+  }, [ask, change, first, getState, services, setup.answerer]);
+
   return {
     setup,
     change,
     saveAsAgent: (creationId, name) => services.saveAsAgent(creationId, name, setup),
     isWorking: false,
     isLooking: !isSomebody(setup.answerer) && answerer === undefined,
+    beginMeeting,
     rememberSetup: () => {
-      rememberSetup({ answerer: setup.answerer, level: setup.level });
+      if (isMeeting(setup.answerer)) rememberSetup({ meeting: setup.meeting });
+      else rememberSetup({ answerer: setup.answerer, level: setup.level });
       if (place) rememberSetup({ folder: place.project });
       else rememberFolder(services, setup.folder);
     },
@@ -163,7 +179,7 @@ export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefi
   const change = useCallback(async (next: SetupChange) => {
     const now = chatId === undefined ? undefined : getState().chats.get(chatId)?.setup;
     if (chatId === undefined || !now || !await changeSetup(chatId, withChange(now, next))) return false;
-    if (next.answerer) rememberSetup({ answerer: next.answerer });
+    if (next.answerer && !isMeeting(next.answerer)) rememberSetup({ answerer: next.answerer });
     if ('folder' in next) rememberFolder(services, next.folder);
     return true;
   }, [services, changeSetup, getState, chatId]);

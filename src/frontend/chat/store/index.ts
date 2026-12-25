@@ -337,6 +337,12 @@ export function createChatStore(
     actOnSecondOpinion: talk.actOnSecondOpinion,
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,
+    goOnWithMeeting: talk.goOnWithMeeting,
+    askMeeting: talk.askMeeting,
+    notesOfMeeting: api.notesOfMeeting,
+    noteInMeeting: api.noteInMeeting,
+    teamsOfMeeting: api.teamsOfMeeting,
+    startTeamInMeeting: api.startTeamInMeeting,
 
     setAppContext: sending.setAppContext,
     startChat: sending.start,

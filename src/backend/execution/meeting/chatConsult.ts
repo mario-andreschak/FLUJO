@@ -52,12 +52,12 @@ function messagesUpTo(messages: FlujoChatMessage[], messageId: string | undefine
   return messages.slice(0, chosen + 1);
 }
 
-/** The messages the guests read: none that is disabled, no step of an agent inside, no notice of FLUJO, no tool result. */
+/** The messages the guests read: none that is disabled, no step of an agent inside, no notice of FLUJO, no tool result, nothing that was only for some. */
 function messagesForGuests(messages: FlujoChatMessage[]): FlujoChatMessage[] {
   const isAnyDisabled = messages.some((message) => message.disabled);
   return withoutDisabledMessages(messages).filter((message) =>
     (message.role === 'user' || message.role === 'assistant')
-    && !(message.depth && message.depth > 0) && !message.flujoNotice
+    && !(message.depth && message.depth > 0) && !message.flujoNotice && !message.notForAll
     // A saved summary retells earlier messages without saying which, so with any message disabled it stays out too.
     && !(isAnyDisabled && textFromMessage(message).startsWith(COMPACTION_SUMMARY_MARKER)));
 }

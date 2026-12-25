@@ -49,7 +49,6 @@ export const morePlaces: Place[] = [
 ];
 
 const otherPages: Page[] = [
-  { name: 'meetings.title', path: '/meetings' },
   { name: 'frame.world', path: '/world' },
 ];
 

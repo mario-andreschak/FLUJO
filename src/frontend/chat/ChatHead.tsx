@@ -32,7 +32,8 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
   /** Whether the last try to make a file of the chat did not work. */
   onNotExported: (isSo: boolean) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const store = useChatActions();
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
@@ -50,7 +51,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
     if (isExporting.current) return;
     isExporting.current = true;
     onNotExported(false);
-    const blob = await writtenTalk(chatId, row.title, store, { t, formatDate }).catch(() => undefined);
+    const blob = await writtenTalk(chatId, row.title, store, i18n).catch(() => undefined);
     if (blob) saveFile({ blob, filename: fileNameOf(row.title) });
     onNotExported(!blob);
     isExporting.current = false;

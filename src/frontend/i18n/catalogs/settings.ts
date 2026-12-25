@@ -134,7 +134,7 @@ export const settingsMessageRows = {
   'settings.storageUsage.chats': ['Chats', 'Chats', 'Chats', 'Chats', 'Chat', 'Chats', '聊天'],
   'settings.storageUsage.results': ['Results and files of chats', 'Resultados y archivos de los chats', 'Ergebnisse und Dateien der Chats', 'Résultats et fichiers des chats', 'Risultati e file delle chat', 'Resultados e arquivos dos chats', '聊天的结果和文件'],
   'settings.storageUsage.agentMemory': ['Agents with memory', 'Agentes con memoria', 'Agenten mit Gedächtnis', 'Agents avec mémoire', 'Agenti con memoria', 'Agentes com memória', '有记忆的智能体'],
-  'settings.storageUsage.helpers': ['Helpers, AI teams and meetings', 'Ayudantes, equipos de IA y reuniones', 'Helfer, KI-Teams und Meetings', 'Assistants, équipes d’IA et réunions', 'Aiutanti, team di IA e riunioni', 'Ajudantes, equipes de IA e reuniões', '助手、AI 团队和会议'],
+  'settings.storageUsage.helpers': ['Helpers, AI teams and meetings', 'Ayudantes, equipos de IA y reuniones', 'Helfer, KI-Teams und Besprechungen', 'Assistants, équipes d’IA et réunions', 'Aiutanti, team di IA e riunioni', 'Ajudantes, equipes de IA e reuniões', '助手、AI 团队和会议'],
   'settings.storageUsage.automations': ['Automations', 'Automatizaciones', 'Automationen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'settings.storageUsage.statistics': ['Usage', 'Uso', 'Verbrauch', 'Consommation', 'Utilizzo', 'Uso', '用量'],
   'settings.storageUsage.versions': ['Earlier versions and recently deleted', 'Versiones anteriores y eliminados recientemente', 'Frühere Versionen und kürzlich Gelöschtes', 'Versions précédentes et éléments supprimés récemment', 'Versioni precedenti ed eliminati di recente', 'Versões anteriores e excluídos recentemente', '早期版本和最近删除的内容'],

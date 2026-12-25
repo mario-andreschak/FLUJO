@@ -5,7 +5,7 @@ import { participantsDenied, refusedMeetingAction } from '@/app/v1/meetings/_acc
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
-  listMeetings,
+  shownMeetings,
   meetingsOfChat,
   isPersonaScopedMeeting,
   summarizeMeeting,
@@ -24,7 +24,7 @@ async function GET_handler(request: NextRequest) {
   if (locked) return locked;
   try {
     const originConversationId = new URL(request.url).searchParams.get('originConversationId');
-    const meetings = originConversationId ? await meetingsOfChat(originConversationId) : await listMeetings();
+    const meetings = originConversationId ? await meetingsOfChat(originConversationId) : await shownMeetings();
     const hasPersonaMeetings = meetings.some(isPersonaScopedMeeting);
     let visible = meetings;
     if (hasPersonaMeetings) {

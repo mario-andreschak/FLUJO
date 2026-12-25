@@ -238,11 +238,32 @@ function chatSteps(seeded, baseUrl) {
     return { reached, waitMs };
   };
   const atFirstMessage = (page) => page.evaluate(chatBeginsWith, [MESSAGES, seeded.words.first]);
+  const atItsEnd = async (page) => {
+    const waitMs = await untilTalk(page);
+    const { fromEnd } = await page.evaluate(scrollMessages);
+    return { reached: fromEnd < 60, waitMs, note: `${Math.round(fromEnd)} px from the end` };
+  };
   return [
-    { name: 'open the longest chat at its end', route: longest, async work(page) {
-      const waitMs = await untilTalk(page);
-      const { fromEnd } = await page.evaluate(scrollMessages);
-      return { reached: fromEnd < 60, waitMs, note: `${Math.round(fromEnd)} px from the end` };
+    { name: 'open the longest chat at its end', route: longest, work: atItsEnd },
+    { name: 'open the longest meeting at its end', route: `/chat?conversation=${seeded.chats.longestMeeting}`, work: atItsEnd },
+    { name: 'see who takes part in the longest meeting', route: `/chat?conversation=${seeded.chats.longestMeeting}`, async work(page) {
+      await untilTalk(page);
+      const asked = Date.now();
+      await page.getByRole('button', { name: 'Details', exact: true }).click();
+      const people = page.getByRole('heading', { name: /^Who takes part/ });
+      await people.waitFor({ timeout: PATIENCE_MS });
+      return { reached: true, waitMs: Date.now() - asked, note: await people.innerText() };
+    } },
+    { name: 'show all meetings', route: '/', async work(page) {
+      await untilQuiet(page);
+      const more = visible(page.getByRole('button', { name: 'More for the chat list' }));
+      if (!(await more.isVisible())) await visible(page.getByRole('button', { name: /^Open the menu/ })).click({ timeout: 5_000 });
+      await more.click();
+      const asked = Date.now();
+      await page.getByRole('menuitem', { name: 'All meetings' }).click();
+      const found = page.getByText(/^Meetings · [\d,]+ chats/);
+      await found.waitFor({ timeout: PATIENCE_MS });
+      return { reached: true, waitMs: Date.now() - asked, note: await found.innerText() };
     } },
     { name: 'jump to its start', route: longest, async work(page) {
       await untilTalk(page);
