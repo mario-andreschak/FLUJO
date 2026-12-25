@@ -21,7 +21,9 @@ import { isRecord } from '@/shared/utils/records';
 import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError } from './errors';
-import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, settingContent, type MachineChange, type PersonaParts } from './machineChanges';
+import {
+  contentOf, forgetMachineChanges, getMachineChange, keepOnlyFiles, machineChangeView, settingContent, type MachineChange, type PersonaParts,
+} from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
 
@@ -237,14 +239,12 @@ async function undoSetting(change: MachineChange): Promise<void> {
   else await saveItem(key, (change.before as { value: unknown }).value);
 }
 
-async function undoFiles(change: MachineChange): Promise<void> {
-  const snapshot = String(change.before);
-  const files = new Set(change.files?.map(file => file.path));
-  if (!await shadowRepoService.revert(change.itemId, snapshot, [...files])) {
+async function undoFiles(change: MachineChange): Promise<string[]> {
+  const putBack = await shadowRepoService.revert(change.itemId, String(change.before), change.files?.map(file => file.path));
+  if (!putBack) {
     throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored, or the folder cannot be reached.');
   }
-  const left = (await shadowRepoService.files(change.itemId, snapshot)).map(file => file.path).filter(file => files.has(file));
-  if (left.length > 0) throw refused(`Some files in "${change.name}"`, `Another program may have them open: ${left.join(', ')}.`);
+  return putBack.left;
 }
 
 const TRASH_KINDS: Partial<Record<MachineChange['kind'], FleetRemoveKind>> = { agent: 'flow', model: 'model', app: 'mcp-server' };
@@ -255,20 +255,26 @@ async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
   if (newest) await discardTrashItem(newest.id);
 }
 
-/** Puts the item back to how it was before the first change; saving it settles the change. */
-export async function undoMachineChange(id: string): Promise<void> {
+/**
+ * Puts the item back to how it was before the first change; saving it settles the change. Returns the files that could
+ * not be put back: the change goes on with only these, so another try leaves the others alone.
+ */
+export async function undoMachineChange(id: string): Promise<string[]> {
   const change = await getMachineChange(id);
   if (!change) throw gone();
+  let filesLeft: string[] = [];
   switch (change.kind) {
     case 'agent': await undoAgent(change); break;
     case 'model': await undoModel(change); break;
     case 'app': await undoApp(change); break;
     case 'persona': await undoPersona(change); break;
-    case 'files': await undoFiles(change); break;
+    case 'files': filesLeft = await undoFiles(change); break;
     case 'setting': await undoSetting(change); break;
   }
   if (change.deleted) await leaveTrash(change);
-  await forgetMachineChanges(change.kind, [change.itemId]);
+  if (filesLeft.length > 0) await keepOnlyFiles(id, filesLeft);
+  else await forgetMachineChanges(change.kind, [change.itemId]);
+  return filesLeft;
 }
 
 /** The person looked at the change and leaves it as it is. */

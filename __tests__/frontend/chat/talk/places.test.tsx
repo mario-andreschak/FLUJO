@@ -349,6 +349,26 @@ describe('a place in the talk', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
   });
 
+  it('names the files another program holds, and "Try again" does only these', async () => {
+    const { server, network } = await openTalk(four, on => {
+      on.changedFiles = [{ path: 'plan.docx', status: 'M' }, { path: 'notes.md', status: 'M' }];
+      on.heldFiles = ['plan.docx'];
+    });
+    await click('Go back', await goBackTo('3'));
+    const said = 'These files could not be put back: plan.docx. Another program has them open, or they are write-protected.';
+    expect(screen.getByText(said)).toBeTruthy();
+    expect(screen.getByText('You went back.')).toBeTruthy();
+    await click('Try again');
+    expect(screen.getByText(said)).toBeTruthy();
+    network.refuseNext('putFilesBack', 500, 'Disk full');
+    await click('Try again');
+    expect(screen.getByText('That did not work. Try again.')).toBeTruthy();
+    server.heldFiles = [];
+    await click('Try again');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(server.filesTriedAgain).toEqual([['plan.docx'], ['plan.docx']]);
+  });
+
   it('gives back the files of a message as well, and takes exactly them out again', async () => {
     const image = 'data:image/png;base64,AAAA';
     const { store } = await openTalk([

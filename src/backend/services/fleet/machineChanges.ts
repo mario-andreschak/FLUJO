@@ -215,6 +215,15 @@ export async function itemChangedBy(kind: MachineChangeKind, itemId: string): Pr
   return change?.by.at(-1) ?? null;
 }
 
+/** The other files of a change are settled. */
+export async function keepOnlyFiles(id: string, paths: readonly string[]): Promise<void> {
+  await inChangeQueue(async () => {
+    const change = await readChange(id);
+    const files = change?.files?.filter(file => paths.includes(file.path));
+    if (change) await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, files });
+  });
+}
+
 /** Forgets changes: the person saw them, or the items are erased for good. */
 export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: readonly string[]): Promise<void> {
   await inChangeQueue(async () => {

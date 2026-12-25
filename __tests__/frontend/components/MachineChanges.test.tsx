@@ -24,7 +24,7 @@ let post: jest.Mock;
 beforeEach(() => {
   changes = [change()];
   shown = detail();
-  post = jest.fn(() => ({ status: 200, body: { ok: true } }));
+  post = jest.fn(() => ({ status: 200, body: { filesLeft: [] } }));
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const { status, body } = init?.method === 'POST' ? post(url, JSON.parse(String(init.body)))
       : { status: 200, body: String(url).endsWith('/changes') ? { changes } : shown };
@@ -97,6 +97,23 @@ describe('the list on the Fleet page', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('"site" stays as it is.'));
+  });
+
+  it('names the files that could not be put back, and tries them again', async () => {
+    const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
+    changes = [folder];
+    shown = { ...folder, values: [], canUndo: true, patch: '-old\n+new' };
+    const onNotice = jest.fn();
+    show(<MachineChangesList onNotice={onNotice} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Files in "site"/ }));
+    await screen.findByText('-old');
+    post.mockReturnValueOnce({ status: 200, body: { filesLeft: ['plan.docx'] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/^These files could not be put back: plan\.docx\. Another program/)).toBeInTheDocument();
+    expect(onNotice).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('"site" is back to how it was.'));
+    expect(post).toHaveBeenCalledTimes(2);
   });
 
   it('draws a very long difference in few pieces and says what else an undo of files takes back', async () => {

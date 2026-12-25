@@ -35,6 +35,7 @@ import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+import { holdFile } from '../helpers/heldFile';
 
 const STUDIO = 'm_abcdefghijklmnopqrstuvwxyz';
 const LAPTOP = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -335,6 +336,26 @@ describe('files in a project folder', () => {
     expect(await read('old.txt')).toContain('recognised');
     expect([await read('moved.txt'), await read('added.txt')]).toEqual([null, null]);
     expect(await read('person.txt')).toBe('two\n');
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
+  it('that another program holds are named, and another try does only these', inProject(async () => {
+    await fs.mkdir(path.join(folder, 'held'));
+    await write('held/a.txt', 'mine\n');
+    await write('b.txt', 'mine\n');
+    await asStudio(() => call(async () => { await write('held/a.txt', 'theirs\n'); await write('b.txt', 'theirs\n'); }));
+    const [change] = await listMachineChanges();
+    const letGo = await holdFile(path.join(folder, 'held', 'a.txt'));
+    try {
+      expect(await undoMachineChange(change.id)).toEqual(['held/a.txt']);
+    } finally {
+      await letGo();
+    }
+    expect([await read('held/a.txt'), await read('b.txt')]).toEqual(['theirs\n', 'mine\n']);
+    expect((await describeMachineChange(change.id)).patch).not.toContain('b.txt');
+    await write('b.txt', 'the person went on\n');
+    expect(await undoMachineChange(change.id)).toEqual([]);
+    expect([await read('held/a.txt'), await read('b.txt')]).toEqual(['mine\n', 'the person went on\n']);
     expect(await listMachineChanges()).toEqual([]);
   }));
 

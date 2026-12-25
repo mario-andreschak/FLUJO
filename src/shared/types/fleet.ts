@@ -600,6 +600,11 @@ export interface MachineChangeActionRequest {
   action: 'undo' | 'keep';
 }
 
+export interface MachineChangeActionAnswer {
+  /** Files another program holds: they are as before, and the change goes on with only these. */
+  filesLeft: string[];
+}
+
 export interface FleetOverview {
   thisMachine: FleetMachineView;
   machines: FleetMachineView[];

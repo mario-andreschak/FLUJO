@@ -1141,7 +1141,11 @@ export interface SharedState extends DebuggerStateView {
         mode?: 'chat-and-files' | 'files-only' | 'chat-only';
         root?: string;
         snapshotId?: string;
+        /** The saved state the files went back to; `snapshotId` is the one from just before that. */
+        startSnapshotId?: string;
         paths?: string[];
+        /** Files another program held, so they did not go back. */
+        filesLeft?: string[];
         /** Projection ids before/after a suffix restore; content stays in the log. */
         chatHeadMessageIds?: string[];
         chatTailMessageIds?: string[];
