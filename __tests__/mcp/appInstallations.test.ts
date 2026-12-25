@@ -9,8 +9,11 @@ import { DELETE as END, GET as LOG, POST as START } from '@/app/api/mcp/servers/
 import { GET as STATUS } from '@/app/api/mcp/status/route';
 import { mcpService } from '@/backend/services/mcp';
 import { inTurn } from '@/backend/services/mcp/repositoryFolder';
-import { forgetInstallation, pauseInstallations, resumeInterruptedInstallations } from '@/backend/services/mcp/appInstallations';
+import { pauseInstallations, resumeInterruptedInstallations } from '@/backend/services/mcp/appInstallations';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
+import { retiringServerConfig } from '@/backend/services/mcp/retiringServers';
+import { deleteMcpServerAndMoveUses } from '@/backend/services/mcp/serverDeletion';
+import { clearExpiredTrash, deleteTrashItemForGood, readTrashItems, TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { waitUntil } from '../helpers/waitFor';
@@ -22,6 +25,7 @@ let made: string;
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
 const folder = (...parts: string[]) => path.join(fixture.root, 'workspaces', 'default-workspace', 'mcp-servers', 'acme-notes', ...parts);
+const isThere = (...parts: string[]) => fs.access(folder(...parts)).then(() => true, () => false);
 const read = (...parts: string[]) => fs.readFile(folder(...parts), 'utf8').catch(() => undefined);
 
 /** An app whose tool has the name of its version, which only its installation writes down. */
@@ -346,9 +350,7 @@ it('lets a person change, switch off and delete the app meanwhile', async () => 
   await start('update');
   await installing();
   await mcpService.deleteServerConfig('notes');
-  await waitUntil(async () => await read('version') === 'second');
-  await forgetInstallation('mcp-servers/acme-notes');
-  expect(await read('installed')).toBe('second');
+  await waitUntil(async () => !await isThere());
 }, 90_000);
 
 it('keeps what the person had changed, and says where', async () => {
@@ -361,6 +363,70 @@ it('keeps what the person had changed, and says where', async () => {
   expect([state, git(folder(), 'show', `${keptAs}:README.md`)]).toEqual(['finished', 'mine']);
   await END(request('/', 'DELETE'), app());
   expect(await installation()).toBeUndefined();
+}, 90_000);
+
+const remove = async (name = 'notes') => {
+  const outcome = await deleteMcpServerAndMoveUses(name, null, null);
+  if (outcome.status !== 'deleted') throw new Error(JSON.stringify(outcome));
+  await waitUntil(() => !mcpService.getClient(name) && !retiringServerConfig(name));
+  return (await readTrashItems({ kind: 'mcp-server', itemId: name }))[0];
+};
+
+it('deletes what it downloaded with the last app that needs it, and not while the app can come back', async () => {
+  await installed();
+  await publishLater();
+  await start('update');
+  await ended();
+  expect((await add('/tree/main/later')).status).toBe(202);
+  await ended('later');
+  expect(await tools('later')).toEqual(['later']);
+
+  const later = await remove('later');
+  await deleteTrashItemForGood(later.id);
+  expect(await isThere()).toBe(true);
+  expect(await tools()).toBeDefined();
+  const { deletedAt } = await remove();
+  await clearExpiredTrash({ now: deletedAt + TRASH_RETENTION_MS - 1 });
+  expect(await isThere('app.js')).toBe(true);
+  await clearExpiredTrash({ now: deletedAt + TRASH_RETENTION_MS });
+  expect(await fs.readdir(folder('..'))).toEqual(['mcpb']);
+  expect(await fs.readdir(folder('..', 'mcpb'))).toEqual([]);
+}, 90_000);
+
+it.each([
+  ['changed a file', () => fs.appendFile(folder('app.js'), '// mine')],
+  ['added a file', () => fs.writeFile(folder('mine.txt'), 'mine')],
+  ['added a file Git does not look at', () => fs.writeFile(folder('.env'), 'KEY=mine')],
+  ['has work in a branch', async () => { git(folder(), 'checkout', '-qb', 'mine'); }],
+])('leaves the files of a deleted app where the person %s', async (_, change) => {
+  await fs.writeFile(path.join(made, '.gitignore'), '.env');
+  await installed();
+  await change();
+  await deleteTrashItemForGood((await remove()).id);
+  expect(await isThere('app.js')).toBe(true);
+}, 90_000);
+
+it('leaves a repository the person downloaded, also when a link leads there', async () => {
+  await publish('first');
+  await fs.mkdir(folder('..'), { recursive: true });
+  git(folder('..'), 'clone', '-q', made, 'acme-notes');
+  git(folder(), 'remote', 'set-url', 'origin', 'https://github.com/acme/notes.git');
+  expect((await add('')).status).toBe(202);
+  await ended();
+  await deleteTrashItemForGood((await remove()).id);
+  expect(await isThere('app.js')).toBe(true);
+}, 90_000);
+
+it('leaves a folder outside its own, and removes an empty one inside', async () => {
+  const outside = path.join(fixture.root, 'outside');
+  await fs.mkdir(outside);
+  await fs.mkdir(folder('..', 'empty'), { recursive: true });
+  for (const [name, rootPath] of [['outside', outside], ['empty', 'mcp-servers/empty']]) {
+    await mcpService.updateServerConfig(name, { name, transport: 'stdio', command: 'node', args: ['-e', '0'], rootPath, disabled: true } as never);
+    await deleteTrashItemForGood((await remove(name)).id);
+  }
+  expect(await fs.readdir(outside)).toEqual([]);
+  expect(await isThere('..', 'empty')).toBe(false);
 }, 90_000);
 
 it('refuses what is no link to a repository, and an app that is not there', async () => {

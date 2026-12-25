@@ -13,6 +13,8 @@ import { mcpService } from '@/backend/services/mcp';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
 import type { UnfinishedApp } from './appInstallations';
 import type { McpArgTemplate } from '@/shared/types/package';
+import { createLogger } from '@/utils/logger';
+import { isAsBrought, rememberAsBrought } from './repositoryFolder';
 import { canonicalRealpath } from '@/utils/realpath';
 import { PastedSourceError } from '@/utils/mcp/pastedSource';
 
@@ -49,6 +51,7 @@ export interface PreparedGithubServerRuntime extends GithubInstallResult {
 }
 
 
+const log = createLogger('backend/services/mcp/githubInstall');
 const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 const OUTPUT_TAIL_LIMIT = 8_000;
 
@@ -298,12 +301,14 @@ function applyArgumentTemplates(entry: string, templates: McpArgTemplate[] = [])
 const quietGit = (options: Partial<SimpleGitOptions> = {}) =>
   simpleGit({ ...options, allowEnvironment: ['GIT_TERMINAL_PROMPT'] }).env({ ...createMcpInstallerEnvironment(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' });
 
+/** Tells whether FLUJO downloaded the repository and nobody changed it. */
 async function prepareRepository(
   repositoryUrl: string,
   ref: string | undefined,
   repoPath: string,
-): Promise<void> {
+): Promise<boolean> {
   const alreadyCloned = await pathExists(path.join(repoPath, '.git'));
+  const isBrought = !alreadyCloned || await isAsBrought(repoPath);
   if (!alreadyCloned) {
     let contents: string[] = [];
     try {
@@ -336,6 +341,7 @@ async function prepareRepository(
     await assertBundledFlujoWorkloadEffectCurrent();
     await git.raw(['checkout', '--detach', 'FETCH_HEAD']);
   }
+  return isBrought;
 }
 
 /**
@@ -384,10 +390,11 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
     source,
   };
 
+  let isBrought = false;
   try {
     await assertBundledFlujoWorkloadEffectCurrent();
     await fs.mkdir(cloneRoot, { recursive: true });
-    await prepareRepository(parsed.repositoryUrl, parsed.ref, repoPath);
+    isBrought = await prepareRepository(parsed.repositoryUrl, parsed.ref, repoPath);
     const workingDirectory = await resolveWorkingDirectory(repoPath, subfolder);
 
     const packageJsonPath = path.join(workingDirectory, 'package.json');
@@ -441,6 +448,8 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
         ...(input.buildCommand === undefined ? {} : { _buildCommand: input.buildCommand }),
       },
     };
+  } finally {
+    if (isBrought) await rememberAsBrought(repoPath).catch((error) => log.warn('The files of an app stay when it is deleted', { repoPath, error }));
   }
 }
 

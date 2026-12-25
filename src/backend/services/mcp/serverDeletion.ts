@@ -1,5 +1,6 @@
 import { mcpService } from '@/backend/services/mcp';
 import { forgetInstallation } from '@/backend/services/mcp/appInstallations';
+import { removeDownload } from '@/backend/services/mcp/downloadedFolder';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
 import { rootsOfDeletedServers } from '@/backend/services/mcp/retiringServers';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
@@ -362,12 +363,16 @@ export async function deleteMcpServerAndMoveUses(
   return { ...outcome, summary };
 }
 
-/** Removes the unpacked files of a deleted MCP bundle (#1230) once no saved, deleted or still running app needs them. */
-export async function releaseServerFiles(deleted: MCPServerConfig, exceptTrashId?: string): Promise<void> {
-  const configs = await mcpService.loadServerConfigs();
-  if (!Array.isArray(configs)) throw new Error(configs.error);
-  const needed = [...configs.map(({ rootPath }) => rootPath), ...await rootsOfDeletedServers(exceptTrashId)];
-  if (needed.includes(deleted.rootPath)) return;
-  if (deleted.rootPath) await forgetInstallation(deleted.rootPath);
-  if (deleted.source?.type === 'mcpb' && deleted.rootPath) await removeMcpbServerFiles(deleted.rootPath);
+/** Removes the files FLUJO unpacked or downloaded for a deleted app once no saved, deleted or still running app needs them. */
+export async function releaseServerFiles({ rootPath, source }: MCPServerConfig, exceptTrashId?: string): Promise<void> {
+  if (!rootPath) return;
+  const foldersInUse = async () => {
+    const configs = await mcpService.loadServerConfigs();
+    if (!Array.isArray(configs)) throw new Error(configs.error);
+    return [...configs.flatMap((config) => config.rootPath ?? []), ...await rootsOfDeletedServers(exceptTrashId)];
+  };
+  if ((await foldersInUse()).includes(rootPath)) return;
+  await forgetInstallation(rootPath);
+  if (source?.type === 'mcpb') await removeMcpbServerFiles(rootPath);
+  else await removeDownload(rootPath, foldersInUse).catch((error) => log.warn('The folder of a deleted app stays', { rootPath, error }));
 }

@@ -31,7 +31,7 @@ import { peekRuntime, waitUntilUnused } from './lifecycleCoordinator';
 import { unpackMcpbArchive } from './mcpb/archive';
 import { mcpbRoot, moveDir, pathExists, removeTree } from './mcpb/files';
 import { prepareMcpbBundle, removeOldMcpbVersion, type McpbInstallInput, type PreparedMcpbBundle } from './mcpb/install';
-import { downloadNews, downloadRepository, inTurn, isFlujoAppRepo, placeOfFolder, putNewsInPlace, resolveRepoRoot } from './repositoryFolder';
+import { downloadNews, downloadRepository, inTurn, isAsBrought, isFlujoAppRepo, placeOfFolder, putNewsInPlace, rememberAsBrought, resolveRepoRoot } from './repositoryFolder';
 import { letAppsRest } from './restingApps';
 
 const log = createLogger('backend/services/mcp/appInstallations');
@@ -52,6 +52,8 @@ interface Installation extends AppInstallation, LastingJob {
   news?: string;
   /** The folder whose files change: of the app, or of the whole repository. From then on the apps in there rest. */
   changing?: string;
+  /** FLUJO downloaded the files, and nobody else had changed them before this began. */
+  isAsBrought?: boolean;
   /** What runs right now. */
   command?: StartedProgram;
   /** It did not work or was stopped. What is left to do is to put the version before back. */
@@ -329,6 +331,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
           }
           if (job.step === 'download' && job.bundle) await useBundle(job, job.bundle);
           else if (job.step === 'download') {
+            await report({ isAsBrought: await isAsBrought(area) });
             await removeLeftOver(area);
             const hasCopy = Boolean(job.news) && (job.isNew || !job.needsInstall) && await keepCopy(area, signal);
             if (!hasCopy) await report({ needsInstall: true });
@@ -376,6 +379,9 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
     letGo();
   }
 
+  if (job.isAsBrought && job.changing && !goesOnLater(signal)) {
+    await rememberAsBrought(job.changing).catch(error => log.warn('The files of an app stay when it is deleted', { folder: job.folder, error }));
+  }
   const isOn = await startApps(job.changing ?? await placeOfFolder(job.folder));
   if (goesOnLater(signal)) return;
   if (job.before) await startApps(job.before).then(() => removeOldMcpbVersion(job.before!));
