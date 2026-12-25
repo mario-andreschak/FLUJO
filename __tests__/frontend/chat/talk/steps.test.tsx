@@ -3,7 +3,7 @@ import { act, screen, within } from '@testing-library/react';
 import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
-import { standInSetup } from '../standInServer';
+import { standInSetup, type StandInServer } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
 import { answers, asks, calls, results } from './talkFixtures';
 
@@ -45,6 +45,53 @@ describe('a step of the talk', () => {
     expect(screen.getByText(/1,200.*Office|Office.*1,200/)).toBeTruthy();
     expect(screen.getByText('read_file · files · Office')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Try this tool' })).toBeNull();
+  });
+});
+
+describe('helpers that count their tools from the same number', () => {
+  const helper = (id: string, file: string) => ({
+    id, title: id, source: 'subflow' as const, parentConversationId: 'chat', rootConversationId: 'chat',
+    messages: [asks('1'), calls('2', 'c', 'read_file', { path: file }), results('3', 'c', `the words of ${file}`)],
+  });
+  const prepare = (server: StandInServer) => {
+    server.addChat(helper('one', 'one.ts'));
+    server.addChat(helper('two', 'two.ts'));
+  };
+
+  it('each show what their own tool answered, while they work and afterwards', async () => {
+    const asked = [asks('1'), calls('2', 'c', 'call_subflow_tester', {})];
+    const opensOnlyTheFirst = async () => {
+      await click(/helper one/i);
+      await click(/^Read one\.ts/);
+      expect(screen.getByText('the words of one.ts')).toBeTruthy();
+      expect(screen.queryByText('the words of two.ts')).toBeNull();
+    };
+    const working = await openTalk(asked, prepare);
+    working.server.startRun('chat');
+    working.server.event('chat', { type: 'tool:call', toolCallId: 'c', name: 'call_subflow_tester', args: '{}' });
+    ['one', 'two'].forEach((id, laneIndex) => working.server.event('chat', {
+      type: 'subflow:start', subflowId: 'tester', depth: 1, laneRun: 'c', laneIndex, laneConversationId: id, laneTitle: id,
+    }));
+    await wait();
+    await opensOnlyTheFirst();
+    working.unmount();
+    const lanes = ['one', 'two'].map(id => ({ conversationId: id, laneTitle: id }));
+    await openTalk([...asked, results('3', 'c', JSON.stringify({ lanes })), answers('4')], prepare);
+    await click(/1 step/);
+    await opensOnlyTheFirst();
+  });
+
+  it('leave a step of the chat above in the talk while one of them asks for its own', async () => {
+    const { server } = await openTalk([asks('1'), calls('2', 'c')], on => {
+      prepare(on);
+      on.startRun('chat');
+    });
+    server.ask('chat', 'one~c', { kind: 'approval', helper: 'one', options: { tool: 'read_file' }, actions: ['approve', 'reject'] });
+    await wait();
+    expect(screen.getByText(/^Reading a\.ts/)).toBeTruthy();
+    server.ask('chat', 'chat~c', { kind: 'approval', options: { tool: 'read_file' }, actions: ['approve', 'reject'] });
+    await wait();
+    expect(screen.queryByText(/^Reading a\.ts/)).toBeNull();
   });
 });
 

@@ -27,6 +27,7 @@ function show(props: Partial<ReadingColumnProps>) {
   const column = (more: Partial<ReadingColumnProps> = {}) => (
     <I18nProvider>
       <ReadingColumn
+        chatId="chat"
         pages={pagesOf(worked)}
         unfolded={new Set()}
         onReadBefore={() => {}}

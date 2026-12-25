@@ -41,7 +41,7 @@ const marks = {
 const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   const { t } = useI18n();
   const { folder, unfolded, renderStep, onUnfold } = useTalk();
-  const id = `step:${step.id}`;
+  const id = ['step', step.chat, step.id].filter(Boolean).join(':');
   const canOpen = step.helpers.length > 0 || renderStep !== undefined;
   const isOpen = canOpen && unfolded.has(id);
   const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);

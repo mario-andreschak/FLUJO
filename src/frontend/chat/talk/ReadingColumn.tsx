@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBatchedCallback, useInterval } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { MessagePage } from '@/shared/types/chatPage';
+import type { ChatRun, Matter, MessagePage } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
 import { Announcer } from './Announcer';
 import { GapMark } from './GapMark';
@@ -28,7 +28,7 @@ const TELL_EVERY = 250;
 
 function createTurnKeeper() {
   let turns: TalkTurn[] = [];
-  return (pages: readonly MessagePage[], { run, matters }: Pick<ReadingColumnProps, 'run' | 'matters'>) => {
+  return (pages: readonly MessagePage[], run?: ChatRun, matters?: readonly Matter[]) => {
     turns = turnsOf(pages, run, turns, matters);
     return turns;
   };
@@ -71,7 +71,7 @@ function DayMark({ at, today }: { at: number; today: string }) {
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
-    ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
+    ref, chatId, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
     editor, readAloud, copied, onlyForward, meeting, end, renderSlot, renderStep, onReadHelper, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
@@ -80,7 +80,10 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const scroll = useRef<TalkScroll>(undefined);
 
   const [keepTurns] = useState(createTurnKeeper);
-  const loaded = useMemo(() => keepTurns(pages, { run, matters }), [keepTurns, pages, run, matters]);
+  const loaded = useMemo(
+    () => keepTurns(pages, run, matters?.filter(({ helper, chat }) => (helper ?? chat) === chatId)),
+    [keepTurns, pages, run, matters, chatId],
+  );
   const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
   const spokeBefore = useMemo(() => spokeBeforeEach(turns), [turns]);
   const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;

@@ -212,8 +212,9 @@ function createWork(isLive: boolean, done: number) {
 
   /** What the server said while it happened. That something failed is said here first and may be lost in the result. */
   const addFact = ({ helperChat, helperName, ...fact }: StepLine, isMessageLoaded: () => boolean) => {
-    const known = steps.get(fact.id)
-      ?? (helperChat && withHelpers.find(step => step.helpers.some(({ chat }) => chat === helperChat)));
+    const known = helperChat
+      ? withHelpers.find(step => step.helpers.some(({ chat }) => chat === helperChat))
+      : steps.get(fact.id);
     if (known) {
       known.startedAt = Math.min(known.startedAt, fact.startedAt);
       if (!known.result || fact.state === 'failed') Object.assign(known, { state: fact.state, endedAt: fact.endedAt, said: fact.said });
@@ -320,7 +321,8 @@ function isSameStretch({ messages, ...stretch }: Stretch, { messages: others, ..
 
 /**
  * Makes turns of the loaded messages. `run` is the work going on: it belongs to the last turn. A turn that did not
- * change is the same object as in `previous`, so nothing that shows it is painted again. `matters` stand below it.
+ * change is the same object as in `previous`, so nothing that shows it is painted again. `matters` is what this chat
+ * asks itself: a step of it can have the same id as one of a helper that asks.
  */
 export function turnsOf(
   pages: readonly MessagePage[],
