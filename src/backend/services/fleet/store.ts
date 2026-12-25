@@ -5,6 +5,7 @@ import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { FleetError, fleetProblem } from './errors';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/fleet/store');
 
@@ -56,17 +57,8 @@ export function installState<T>(name: string, create: () => T): T {
 }
 
 /** Runs `task` after every earlier task for the same file in this process. */
-export function inFleetQueue<T>(name: string, task: () => Promise<T>): Promise<T> {
-  const key = fleetFile(name);
-  const chains = shared().chains;
-  const previous = chains.get(key) ?? Promise.resolve();
-  const run = previous.catch(() => undefined).then(task);
-  chains.set(key, run);
-  void run.catch(() => undefined).finally(() => {
-    if (chains.get(key) === run) chains.delete(key);
-  });
-  return run;
-}
+export const inFleetQueue = <T>(name: string, task: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(shared().chains, fleetFile(name), task);
 
 /** Resolves once every fleet save queued so far has finished, for example before an install's folder is removed. */
 export async function fleetSavesSettled(): Promise<void> {

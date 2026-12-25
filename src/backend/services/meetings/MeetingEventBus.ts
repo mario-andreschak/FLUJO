@@ -15,6 +15,7 @@ import {
   MeetingEventAppendError,
   readMeetingEvents,
 } from './eventLog';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/meetings/MeetingEventBus');
 const DEFAULT_RING_BUFFER_SIZE = 1_000;
@@ -70,16 +71,7 @@ export class MeetingEventBus {
   }
 
   private enqueueEmit<T>(meetingId: string, task: () => Promise<T>): Promise<T> {
-    const key = this.key(meetingId);
-    const previous = this.emitChains.get(key) ?? Promise.resolve();
-    const run = previous
-      .catch(() => { /* one failed persistence attempt must not wedge the bus */ })
-      .then(task);
-    this.emitChains.set(key, run);
-    void run.catch(() => { /* surfaced to emit's caller */ }).finally(() => {
-      if (this.emitChains.get(key) === run) this.emitChains.delete(key);
-    });
-    return run;
+    return oneAfterTheOther(this.emitChains, this.key(meetingId), task);
   }
 
   private publish(meetingId: string, events: readonly MeetingEvent[]): void {

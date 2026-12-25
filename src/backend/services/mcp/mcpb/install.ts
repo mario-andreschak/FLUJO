@@ -63,6 +63,7 @@ import {
 import { rootsOfDeletedServers } from '../retiringServers';
 import { signatureProblemText } from './signature';
 import { assertUserConfigPaths } from './userConfigPaths';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/mcp/mcpb/install');
 
@@ -306,16 +307,7 @@ export interface InstallMcpbInput {
 const installsInFlight = new Map<string, Promise<unknown>>();
 
 /** One install per bundle folder at a time; the next one waits its turn. */
-async function oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const previous = installsInFlight.get(key) ?? Promise.resolve();
-  const current = previous.catch(() => undefined).then(work);
-  installsInFlight.set(key, current);
-  try {
-    return await current;
-  } finally {
-    if (installsInFlight.get(key) === current) installsInFlight.delete(key);
-  }
-}
+const oneAtATime = <T>(key: string, work: () => Promise<T>): Promise<T> => oneAfterTheOther(installsInFlight, key, work);
 
 async function assertMayInstall(): Promise<void> {
   try {

@@ -20,6 +20,7 @@ import {
 
 import { getPersonaRuntimeClock } from './runtimeClock';
 import { withPersonaRuntimeLock } from './runtimeLock';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const runtimeClock = getPersonaRuntimeClock();
 
@@ -994,18 +995,8 @@ async function syncState(personaId: string): Promise<PersonaRuntimeEventLogState
   return state;
 }
 
-function enqueue<T>(personaId: string, task: () => Promise<T>): Promise<T> {
-  const key = cacheKey(personaId);
-  const previous = appendChains.get(key) ?? Promise.resolve();
-  const run = previous
-    .catch(() => { /* a prior append failure must not wedge the log */ })
-    .then(task);
-  appendChains.set(key, run);
-  void run.catch(() => { /* surfaced to the caller */ }).finally(() => {
-    if (appendChains.get(key) === run) appendChains.delete(key);
-  });
-  return run;
-}
+const enqueue = <T>(personaId: string, task: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(appendChains, cacheKey(personaId), task);
 
 async function appendRecord(
   personaId: string,

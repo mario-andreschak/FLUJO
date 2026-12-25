@@ -7,6 +7,7 @@ import type { FleetPrincipal } from './internalAuth';
 import { getLink, updateLink } from './links';
 import { type CodexLogin, envelopeOf, loginFromEnvelope, readCodexLogin, writeCodexLogin } from './codexLogin';
 import { lookRegularly } from './regularLook';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { readFleetState, updateFleetState } from './stateFile';
 
 /**
@@ -72,12 +73,8 @@ export async function readRoamingState(): Promise<CodexRoamingState | undefined>
 }
 
 /** Serialises every roaming step in this process: a push received while the watcher sends never interleaves. */
-let chain: Promise<unknown> = Promise.resolve();
-function serial<T>(task: () => Promise<T>): Promise<T> {
-  const next = chain.catch(() => undefined).then(task);
-  chain = next;
-  return next;
-}
+const steps = new Map<string, Promise<unknown>>();
+const serial = <T>(task: () => Promise<T>): Promise<T> => oneAfterTheOther(steps, STATE, task);
 
 async function changeState<R>(change: (state: CodexRoamingState) => { state: CodexRoamingState; result: R }): Promise<R> {
   return updateFleetState<LoginsState, R>(STATE, EMPTY, current => {

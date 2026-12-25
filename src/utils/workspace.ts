@@ -9,6 +9,7 @@ import { replaceFileWithRetry, retryTransientFileOperation } from './transientFi
 import { SharedFreshChecks } from './sharedFreshCheck';
 import { forgetCachedWorkspace } from './workspaceCaches';
 import { canonicalRealpath } from './realpath';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 /**
  * Workspaces (#406) — a logical namespace *beneath* the existing FLUJO data root.
@@ -468,8 +469,7 @@ export async function updateWorkspaceMetadata(
   mutate: (current: WorkspaceMetadata) => WorkspaceMetadata,
 ): Promise<WorkspaceMetadata> {
   const name = assertValidWorkspaceName(workspace);
-  const previous = metadataWrites.get(name) ?? Promise.resolve();
-  const write = previous.catch(() => undefined).then(async () => {
+  return oneAfterTheOther(metadataWrites, name, async () => {
     const { withWorkspaceMutation } = await import('@/backend/services/workspace/workspaceMutationGate');
     return withWorkspaceMutation(async () => {
       const dir = await resolveManagedWorkspace(name);
@@ -490,12 +490,6 @@ export async function updateWorkspaceMetadata(
       return next;
     }, name);
   });
-  metadataWrites.set(name, write);
-  try {
-    return await write;
-  } finally {
-    if (metadataWrites.get(name) === write) metadataWrites.delete(name);
-  }
 }
 
 /** Read the workspace-level folders inherited by every MCP server at runtime. */

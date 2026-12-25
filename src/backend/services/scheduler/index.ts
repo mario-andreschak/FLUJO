@@ -138,6 +138,7 @@ import {
   inspectWorkerRecovery, observeWorkerOccurrence, recordWorkerLocalCreation,
   recordWorkerTerminalObservation, reconcileWorkerTerminalObservation,
 } from './workerLocalRecovery';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/scheduler/index');
 
@@ -582,13 +583,7 @@ export class SchedulerService {
   }
 
   private withScheduleState<T>(id: string, task: () => Promise<T>): Promise<T> {
-    const pending = (this.scheduleStateChains.get(id) ?? Promise.resolve())
-      .catch(() => undefined).then(task);
-    this.scheduleStateChains.set(id, pending);
-    void pending.finally(() => {
-      if (this.scheduleStateChains.get(id) === pending) this.scheduleStateChains.delete(id);
-    }).catch(() => undefined);
-    return pending;
+    return oneAfterTheOther(this.scheduleStateChains, id, task);
   }
 
   private initializeSchedule(execution: PlannedExecution, armedAt: number): Promise<void> {

@@ -145,6 +145,10 @@ describe('workspace copies of shipped application packages', () => {
       await fs.writeFile(path.join(fixture, 'realpath.mjs'), ts.transpileModule(realpathSource, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
       }).outputText);
+      const orderSource = await fs.readFile(path.join(process.cwd(), 'src/utils/oneAfterTheOther.ts'), 'utf8');
+      await fs.writeFile(path.join(fixture, 'oneAfterTheOther.mjs'), ts.transpileModule(orderSource, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      }).outputText);
       await fs.writeFile(path.join(fixture, 'logger.mjs'),
         'export function createLogger() { const quiet = () => {}; return { debug: quiet, info: quiet, warn: quiet, error: quiet }; }');
       await fs.writeFile(path.join(fixture, 'shippedServers.mjs'),
@@ -155,6 +159,7 @@ describe('workspace copies of shipped application packages', () => {
             '../security/bundledConsentDiagnostic': path.join(fixture, 'bundledConsentDiagnostic.mjs'),
             '@/shared/testSetting': path.join(fixture, 'testSetting.mjs'),
             '@/utils/logger': path.join(fixture, 'logger.mjs'),
+            '@/utils/oneAfterTheOther': path.join(fixture, 'oneAfterTheOther.mjs'),
             '@/utils/realpath': path.join(fixture, 'realpath.mjs'),
             '../../../utils/realpath': path.join(fixture, 'realpath.mjs'),
             '@/utils/transientFileRetry': path.join(fixture, 'transientFileRetry.mjs') } },

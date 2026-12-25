@@ -24,6 +24,7 @@ import {
   InstallAuditEntry,
 } from '@/utils/mcp/autoInstallConsent';
 import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/mcp/autoInstall');
 
@@ -83,16 +84,6 @@ export async function appendInstallAudit(entry: InstallAuditEntry): Promise<void
     await packEntries(auditPagesDir(), records.slice(0, AUDIT_RECORDS_PER_PAGE), auditIdOf);
     await saveItem(AUDIT_KEY, records.slice(AUDIT_RECORDS_PER_PAGE));
   });
-  const run = (appendChains.get(workspace) ?? Promise.resolve())
-    .catch(() => { /* prior append's error already logged */ })
-    .then(append)
-    .catch((error) => {
-      log.error('Failed to append MCP install audit entry', error);
-    });
-  appendChains.set(workspace, run);
-  try {
-    await run;
-  } finally {
-    if (appendChains.get(workspace) === run) appendChains.delete(workspace);
-  }
+  await oneAfterTheOther(appendChains, workspace, append)
+    .catch((error) => log.error('Failed to append MCP install audit entry', error));
 }
