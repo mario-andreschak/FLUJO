@@ -50,7 +50,7 @@ export default function PackageInstallWizard({ packageId, packageName, version, 
           </Alert>
         )}
         <ChooseAis inside={inside} install={install} />
-        <NeededValues inside={inside} install={install} />
+        <NeededValues install={install} />
         <Box>
           {agents.length > 0 && (
             <Fold title={tp('agents.package.flows', agents.length)}>

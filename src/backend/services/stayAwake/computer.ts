@@ -22,6 +22,7 @@ export interface Program {
 
 /** SetThreadExecutionState counts for as long as the thread that asked for it lives. */
 const windowsScript = (pid: number, onlyPluggedIn: boolean): string => `
+$env:PSModulePath = "$PSHOME\\Modules"
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace Flujo -Name Power -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct Status { public byte OnMains, Battery, Percent, Saver; public int Left, Full; }

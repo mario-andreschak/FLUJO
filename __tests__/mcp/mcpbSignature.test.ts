@@ -12,10 +12,12 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import JSZip from 'jszip';
 import { X509Certificate } from 'crypto';
+import { buffer } from 'stream/consumers';
+import { blobZipInput } from '@/backend/utils/zip/zipReader';
 import {
   checkMcpbSignature,
   signatureProblemText,
-  signedParts,
+  signedBytes,
   splitMcpbSignature,
   type SignatureCheckOptions,
 } from '@/backend/services/mcp/mcpb/signature';
@@ -42,8 +44,11 @@ async function zip(text = 'console.log("hello from the bundle")'): Promise<Buffe
   return archive.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
 }
 
-function check(bytes: Buffer, roots: X509Certificate[] = [root.x509], options: SignatureCheckOptions = {}) {
-  return checkMcpbSignature(bytes, splitMcpbSignature(bytes), { trustedRoots: async () => roots, ...options });
+const inFile = (bytes: Buffer) => blobZipInput(new Blob([new Uint8Array(bytes)]));
+
+async function check(bytes: Buffer, roots: X509Certificate[] = [root.x509], options: SignatureCheckOptions = {}) {
+  const file = inFile(bytes);
+  return checkMcpbSignature(file, await splitMcpbSignature(file), { trustedRoots: async () => roots, ...options });
 }
 
 function withBlock(zipBytes: Buffer, pkcs7: Buffer): Buffer {
@@ -89,8 +94,9 @@ describe('a valid signature', () => {
     const plain = await zip();
     for (const keepCommentLength of [true, false]) {
       const signed = signBundle(plain, leaf, { chain: [signingCa], keepCommentLength });
-      const split = splitMcpbSignature(signed);
-      expect(Buffer.concat(signedParts(signed, split.content.length)).equals(plain)).toBe(true);
+      const file = inFile(signed);
+      const { contentLength } = await splitMcpbSignature(file);
+      expect((await buffer(signedBytes(file, contentLength))).equals(plain)).toBe(true);
       expect((await check(signed)).status).toBe('signed');
     }
   });
@@ -169,7 +175,7 @@ describe('a signature that does not hold up', () => {
 describe('no trusted signature', () => {
   it('calls a bundle without a block unsigned', async () => {
     const plain = await zip();
-    expect(splitMcpbSignature(plain)).toEqual({ content: plain, damaged: false });
+    expect(await splitMcpbSignature(inFile(plain))).toEqual({ contentLength: plain.length, damaged: false });
     expect(await check(plain)).toEqual({ status: 'unsigned' });
   });
 
@@ -198,7 +204,7 @@ it('also trusts the authorities given to Node in NODE_EXTRA_CA_CERTS', async () 
     worker.once('message', (pems) => { process.stdout.write(JSON.stringify(pems)); void worker.terminate(); });
   `;
   const { stdout } = await promisify(execFile)(process.execPath, ['-e', readInWorker, TRUSTED_ROOTS_WORKER_SOURCE], {
-    env: { ...process.env, NODE_EXTRA_CA_CERTS: rootFile },
+    env: { ...process.env, NODE_EXTRA_CA_CERTS: rootFile }, maxBuffer: Infinity,
   });
   const fingerprints = (JSON.parse(stdout) as string[]).map((pem) => new X509Certificate(pem).fingerprint256);
   expect(fingerprints).toContain(new X509Certificate(await fs.readFile(rootFile)).fingerprint256);

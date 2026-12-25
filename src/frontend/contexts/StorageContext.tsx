@@ -6,6 +6,7 @@ import {
   StorageKey,
 } from '@/utils/storage';
 import { isSecretEnvVar } from '@/utils/shared/common';
+import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
@@ -338,24 +339,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       
       // Use the server-side API to securely store environment variables
-      const response = await fetch('/api/env', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'setAll',
-          variables: vars,
-          remove: removed,
-          renames,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        log.error('setGlobalEnvVars: Failed to set environment variables:', errorData.error);
-        throw new Error(errorData.error || `Saving global variables failed (${response.status})`);
-      }
+      await changeSharedValues({ action: 'setAll', variables: vars, remove: removed, renames });
 
       // Secrets show as asterisks. Variables left out of `vars` (unchanged secrets) stay as they were.
       const displayVars: Record<string, { value: string, metadata: { isSecret: boolean } }> = {};

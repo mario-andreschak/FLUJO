@@ -1,17 +1,17 @@
 /**
- * Install an MCP bundle (.mcpb) as a local MCP server (#1230).
+ * An MCP bundle (.mcpb) as a local MCP server (#1230).
  *
  * Two steps, so nothing runs before the person agrees:
  * 1. {@link reviewMcpbBundle} reads the file and answers what it is, who made
  *    it, what it will run, which settings it needs and whether it fits this
  *    computer. Nothing is written.
- * 2. {@link installMcpbBundle} receives the same file again with the digest
- *    from the review and the settings. A file that changed is refused, and so
- *    is a file whose signature does not hold up (see ./signature.ts). The
- *    bundle is unpacked into `mcp-servers/mcpb/<name>` and saved as a local
- *    (stdio) server through the normal MCP service, so the usual start rules
- *    apply: host access in multi-user mode and owner approval in protected
- *    setups. Installing the same bundle again upgrades it in place.
+ * 2. {@link prepareMcpbBundle} receives the same file again with the digest
+ *    from the review and the settings, and answers the settings of the app. A
+ *    file that changed is refused, and so is a file whose signature does not
+ *    hold up (see ./signature.ts). FLUJO then installs it like any other app
+ *    (see ../appInstallations.ts), each version into a folder of its own in
+ *    `mcp-servers/mcpb`, so an app goes on with what it has until the new
+ *    version is there.
  */
 import { freeName } from '@/shared/apiNames';
 import path from 'path';
@@ -19,33 +19,16 @@ import fs from 'fs/promises';
 import { mcpService } from '@/backend/services/mcp';
 import { assertMcpHostInstallationAllowed, McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
 import { HostAccessRequiredError, mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { createLogger } from '@/utils/logger';
-import type { EnvVarValue, MCPServerConfig, MCPServerSource } from '@/shared/types/mcp';
+import type { EnvVarValue, MCPServerConfig, MCPServerSource, MCPStdioConfig } from '@/shared/types/mcp';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import type {
-  McpbInstallResult,
   McpbReview,
   McpbReviewWarning,
   McpbUserConfigField,
   McpbUserConfigValue,
 } from '@/shared/types/mcp/mcpb';
-import {
-  assertFreeSpace,
-  mcpbLimits,
-  openMcpbArchive,
-  unpackMcpbArchive,
-  type McpbLimits,
-  type OpenedMcpbArchive,
-} from './archive';
-import {
-  isMcpbServerDir,
-  mcpbInstallDir,
-  mcpbRoot,
-  moveDir,
-  pathExists,
-  removeTree,
-  siblingDir,
-  sweepMcpbLeftovers,
-} from './files';
+import { assertFreeSpace, openMcpbArchive, type OpenedMcpbArchive } from './archive';
+import { isMcpbServerDir, mcpbInstallDir, mcpbRoot, removeMcpbServerFiles } from './files';
 import {
   buildLaunchPlan,
   checkUserConfig,
@@ -61,11 +44,9 @@ import {
   type McpbManifest,
 } from './manifest';
 import { rootsOfDeletedServers } from '../retiringServers';
+import { resolveEnvForSave } from '../serverConfigSave';
 import { signatureProblemText } from './signature';
 import { assertUserConfigPaths } from './userConfigPaths';
-import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
-
-const log = createLogger('backend/services/mcp/mcpb/install');
 
 export const MCPB_SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const RUNTIME_COMMANDS = new Set(['node', 'python', 'python3', 'uv', 'uvx']);
@@ -78,8 +59,8 @@ interface InspectedBundle {
   manifest: McpbManifest;
 }
 
-async function inspect(bytes: Buffer, limits: McpbLimits): Promise<InspectedBundle> {
-  const archive = await openMcpbArchive(bytes, limits);
+async function inspect(file: string): Promise<InspectedBundle> {
+  const archive = await openMcpbArchive(file);
   return { archive, manifest: parseMcpbManifest(archive.manifestText) };
 }
 
@@ -234,8 +215,8 @@ function previewValues(fields: McpbUserConfigField[]): Record<string, McpbUserCo
 }
 
 /** Read a bundle and describe it. Writes nothing and starts nothing. */
-export async function reviewMcpbBundle(bytes: Buffer, limits: McpbLimits = mcpbLimits()): Promise<McpbReview> {
-  const { archive, manifest } = await inspect(bytes, limits);
+export async function reviewMcpbBundle(file: string): Promise<McpbReview> {
+  const { archive, manifest } = await inspect(file);
   const configs = await loadConfigs();
   const suggestion = suggestServerName(manifest, configs);
   const installDir = mcpbInstallDir(suggestion.name);
@@ -297,17 +278,13 @@ export async function reviewMcpbBundle(bytes: Buffer, limits: McpbLimits = mcpbL
   };
 }
 
-export interface InstallMcpbInput {
-  bytes: Buffer;
+export interface McpbInstallInput {
+  /** Where the bundle lies on this computer. */
+  file: string;
   reviewedDigest: string;
   serverName: string;
   userConfig: Record<string, unknown>;
 }
-
-const installsInFlight = new Map<string, Promise<unknown>>();
-
-/** One install per bundle folder at a time; the next one waits its turn. */
-const oneAtATime = <T>(key: string, work: () => Promise<T>): Promise<T> => oneAfterTheOther(installsInFlight, key, work);
 
 async function assertMayInstall(): Promise<void> {
   try {
@@ -340,87 +317,41 @@ function persistedEnv(
   return env;
 }
 
-async function reconnect(serverName: string): Promise<void> {
-  await mcpService.connectServer(serverName).catch((error: unknown) => log.warn(`Could not restart ${serverName}`, error));
-}
-
-interface PreparedInstall {
-  serverName: string;
-  installDir: string;
-  archive: OpenedMcpbArchive;
-  manifest: McpbManifest;
+export interface PreparedMcpbBundle {
+  askedName: string;
+  /** The installed app this file is another version of. */
   existing?: MCPServerConfig;
-  bundledFile?: string;
-  config: Partial<MCPServerConfig>;
+  installDir: string;
+  /** The program in the bundle that starts, when it brings its own. */
+  program?: string;
+  config: Partial<MCPServerConfig> & Pick<MCPStdioConfig, 'command' | 'args'>;
 }
 
-/**
- * Put the unpacked files in place: unpack into `.staging-…`, move an old
- * version to `.old-…`, move the new one in. Returns how to undo it.
- */
-async function placeFiles(prepared: PreparedInstall, limits: McpbLimits, staging: string, previous: string): Promise<{ rollback: () => Promise<void>; hadPrevious: boolean }> {
-  const { serverName, installDir, existing, bundledFile } = prepared;
-  try {
-    await unpackMcpbArchive(prepared.archive, staging, limits);
-    if (bundledFile && process.platform !== 'win32') await fs.chmod(path.join(staging, ...bundledFile.split('/')), 0o755);
-  } catch (error) {
-    await removeTree(staging).catch((cleanupError: unknown) => log.warn('Could not remove a half-unpacked bundle; it is removed later.', cleanupError));
-    throw error;
-  }
+const spelled = (folder: string) => path.resolve(folder).toLowerCase();
 
-  if (existing) await mcpService.disconnectServer(serverName).catch((error: unknown) => log.warn(`Could not stop ${serverName} before upgrading`, error));
-  const hadPrevious = await pathExists(installDir);
-  try {
-    if (hadPrevious) await moveDir(installDir, previous);
-  } catch (error) {
-    await removeTree(staging).catch(() => undefined);
-    if (existing) await reconnect(serverName);
-    log.warn(`Could not move the old files of ${serverName}`, error);
-    throw new McpbError('The installed version is still in use by another program. Close it and try again.', 'in-use', 409);
-  }
-  const rollback = async () => {
-    await removeTree(installDir).catch(() => undefined);
-    if (hadPrevious) await moveDir(previous, installDir).catch((error: unknown) => log.warn(`Could not restore the old files of ${serverName}`, error));
-    if (existing) await reconnect(serverName);
-  };
-  try {
-    await moveDir(staging, installDir);
-  } catch (error) {
-    await removeTree(staging).catch(() => undefined);
-    await rollback();
-    throw error;
-  }
-  return { rollback, hadPrevious };
+/** A folder no app needs, saved, deleted, still at work or on its way. */
+async function freeInstallDir(serverName: string, configs: readonly MCPServerConfig[], onTheirWay: readonly string[]): Promise<string> {
+  const there = await fs.readdir(mcpbRoot()).catch(() => []);
+  const taken = new Set([
+    ...configs.flatMap(({ rootPath }) => rootPath ?? []), ...await rootsOfDeletedServers(), ...there.map(mcpbInstallDir), ...onTheirWay,
+  ].map(spelled));
+  return mcpbInstallDir(freeName(serverName, (name) => taken.has(spelled(mcpbInstallDir(name)))));
 }
 
-/** Save the server through the MCP service (which starts it); undo the files when that fails. */
-async function register(prepared: PreparedInstall, askedName: string, rollback: () => Promise<void>): Promise<string> {
-  let saved: Awaited<ReturnType<typeof mcpService.updateServerConfig>>;
-  try {
-    saved = prepared.existing
-      ? await mcpService.updateServerConfig(prepared.serverName, prepared.config)
-      : await mcpService.updateServerConfig(askedName, { ...prepared.config, name: askedName }, { addBeside: true });
-  } catch (error) {
-    await rollback();
-    throw error;
-  }
-  if (!Array.isArray(saved) && 'success' in saved && saved.success === false) {
-    await rollback();
-    throw new Error(saved.error ?? 'Saving the server failed.');
-  }
-  return 'transport' in saved ? saved.name : prepared.serverName;
+/** Removes the files of a version nothing needs any more. */
+export async function removeOldMcpbVersion(folder: string): Promise<void> {
+  const needed = [...(await loadConfigs()).flatMap(({ rootPath }) => rootPath ?? []), ...await rootsOfDeletedServers()];
+  if (isMcpbServerDir(folder) && !needed.map(spelled).includes(spelled(folder))) await removeMcpbServerFiles(folder);
 }
 
-/** The folder of the installed version, or the next one that no other app needs, saved, deleted or still at work. */
-async function freeInstallDir(serverName: string, configs: readonly MCPServerConfig[], existing: MCPServerConfig | undefined): Promise<string> {
-  const others = configs.filter((config) => config !== existing).flatMap(({ rootPath }) => rootPath ?? []);
-  const needed = new Set([...others, ...await rootsOfDeletedServers()].map((root) => path.resolve(root).toLowerCase()));
-  const folder = freeName(serverName, (name) => needed.has(path.resolve(mcpbInstallDir(name)).toLowerCase()));
-  return mcpbInstallDir(folder);
-}
-
-async function prepareInstall(input: InstallMcpbInput, askedName: string, limits: McpbLimits): Promise<PreparedInstall> {
-  const { archive, manifest } = await inspect(input.bytes, limits);
+/** Checks a reviewed bundle and the settings given for it, and says what the app starts with. `onTheirWay` are folders others install into. */
+export async function prepareMcpbBundle(input: McpbInstallInput, onTheirWay: readonly string[]): Promise<PreparedMcpbBundle> {
+  const askedName = input.serverName.trim();
+  if (!MCPB_SERVER_NAME.test(askedName)) {
+    throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
+  }
+  await assertMayInstall();
+  const { archive, manifest } = await inspect(input.file);
   if (archive.digest !== input.reviewedDigest) {
     throw new McpbError('This file is not the one you reviewed. Review it again before installing.', 'changed-since-review', 409);
   }
@@ -430,16 +361,14 @@ async function prepareInstall(input: InstallMcpbInput, askedName: string, limits
   }
   const configs = await loadConfigs();
   const existing = configs.find((config) =>
-    (config.givenName ?? config.name) === askedName && mcpbSource(config)?.bundleName === manifest.name);
-  const taken = new Set(configs.map((config) => config.name.toLowerCase()));
-  const serverName = existing?.name ?? freeName(askedName, (name) => taken.has(name.toLowerCase()));
+    [config.givenName, config.name].includes(askedName) && mcpbSource(config)?.bundleName === manifest.name);
 
   const fields = userConfigFields(manifest);
   const checked = checkUserConfig(fields, input.userConfig, savedSecretKeys(existing));
   await assertUserConfigPaths(fields, checked.values);
   const keptSecrets = new Set(checked.keptSecrets);
   const sensitiveKeys = new Set(fields.filter((field) => field.sensitive).map((field) => field.key));
-  const installDir = await freeInstallDir(serverName, configs, existing);
+  const installDir = await freeInstallDir(askedName, configs, onTheirWay);
   const plan = buildLaunchPlan(manifest, { dirname: installDir, values: checked.values, sensitiveKeys, keptSecrets });
   const { command, bundledFile } = resolveCommand(plan, installDir, archive, process.platform);
   assertEntryPoint(manifest, plan, installDir, archive, bundledFile);
@@ -455,50 +384,16 @@ async function prepareInstall(input: InstallMcpbInput, askedName: string, limits
     ...(Object.keys(plan.secretEnv).length ? { secretEnv: plan.secretEnv } : {}),
     ...(signer ? { signer } : {}),
   };
+  await assertFreeSpace(getWorkspaceDataDir(), archive.unpackedBytes);
   const config = {
-    name: serverName,
-    transport: 'stdio',
+    transport: 'stdio' as const,
     command,
     args: plan.args,
-    env: persistedEnv(plan, keptSecrets, existing),
+    env: await resolveEnvForSave(persistedEnv(plan, keptSecrets, existing), existing?.env),
     rootPath: installDir,
-    disabled: false,
     _buildCommand: '',
     _installCommand: '',
     source,
-  } satisfies Partial<MCPServerConfig>;
-  return { serverName, installDir, archive, manifest, config, ...(existing ? { existing } : {}), ...(bundledFile ? { bundledFile } : {}) };
-}
-
-/** Unpack and register a reviewed bundle. */
-export async function installMcpbBundle(input: InstallMcpbInput, limits: McpbLimits = mcpbLimits()): Promise<McpbInstallResult> {
-  const askedName = input.serverName.trim();
-  if (!MCPB_SERVER_NAME.test(askedName)) {
-    throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
-  }
-  await assertMayInstall();
-  return oneAtATime(mcpbRoot().toLowerCase(), async () => {
-    const prepared = await prepareInstall(input, askedName, limits);
-    const { serverName } = prepared;
-    await fs.mkdir(mcpbRoot(), { recursive: true });
-    await sweepMcpbLeftovers();
-    await assertFreeSpace(mcpbRoot(), prepared.archive.unpackedBytes);
-
-    const staging = siblingDir('.staging-', serverName);
-    const previous = siblingDir('.old-', serverName);
-    try {
-      const { rollback, hadPrevious } = await placeFiles(prepared, limits, staging.dir, previous.dir);
-      const savedAs = await register(prepared, askedName, rollback);
-      if (hadPrevious) await removeTree(previous.dir).catch((error: unknown) => log.warn('The old bundle files are removed later.', error));
-      const oldRoot = prepared.existing?.rootPath;
-      if (oldRoot && isMcpbServerDir(oldRoot) && path.resolve(oldRoot) !== path.resolve(prepared.installDir)
-          && !(await rootsOfDeletedServers()).includes(oldRoot)) {
-        await removeTree(path.resolve(oldRoot)).catch((error: unknown) => log.warn('The old bundle folder is removed later.', error));
-      }
-      return { installed: true, serverName: savedAs, upgraded: Boolean(prepared.existing), version: prepared.manifest.version };
-    } finally {
-      staging.release();
-      previous.release();
-    }
-  });
+  };
+  return { askedName, installDir, config, ...(existing ? { existing } : {}), ...(bundledFile ? { program: bundledFile } : {}) };
 }

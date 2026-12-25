@@ -1,51 +1,34 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
 import type { NextRequest } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { mcpService } from '@/backend/services/mcp';
-import { newSkillPages } from '@/backend/services/mcp/skillPages';
+import { decodeSkillPlaces, encodeSkillPlaces, firstSkillPlaces, readSkillPages } from '@/backend/services/mcp/standaloneSkillPages';
 import {
   decodeStandaloneSkillResource,
   rewriteMcpSkillEntryForStandalone,
-  servesStandaloneSkillCatalog,
 } from '@/backend/services/mcp/standaloneSkills';
 import { json } from '@/app/api/mcp/_helpers';
 import { McpListSkillsResultSchema } from '@/shared/types/mcp';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
-async function GET_handler() {
+async function GET_handler(request: NextRequest) {
   const lock = await assertUnlocked();
   if (lock) return lock;
 
-  await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
-  const configs = await mcpService.loadServerConfigs();
-  if (!Array.isArray(configs)) {
-    return json({ error: configs.error || 'Failed to load MCP server configurations.' }, 500);
-  }
-
-  const skills = [];
-  for (const config of configs) {
-    if (config.disabled || !mcpSkillsEnabled(config) || servesStandaloneSkillCatalog(config)) continue;
-
-    await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
-    for await (const result of newSkillPages(config.name)) {
-      await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
-      if (result.availability === 'unsupported') break;
-      if (result.error) return json({ error: result.error }, 502);
-
-      for (const entry of result.skills) {
-        skills.push(rewriteMcpSkillEntryForStandalone(config.name, entry));
-      }
-    }
-  }
-
+  const allow = () => assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
   try {
-    await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
-    return json(
-      McpListSkillsResultSchema.parse({ resultType: 'complete', skills }),
-      200,
-    );
+    await allow();
+    const cursor = request.nextUrl.searchParams.get('cursor');
+    const places = cursor ? decodeSkillPlaces(cursor) : await firstSkillPlaces();
+    if (!places) return json({ error: 'Unknown cursor.' }, 400);
+    const { skills, next } = await readSkillPages(places, request.signal);
+    await allow();
+    return json(McpListSkillsResultSchema.parse({
+      resultType: 'complete',
+      skills,
+      ...(next.length > 0 ? { nextCursor: encodeSkillPlaces(next) } : {}),
+    }), 200);
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError) return error.response;
     return json(
