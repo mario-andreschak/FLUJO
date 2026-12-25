@@ -1,5 +1,3 @@
-'use client';
-
 import { MCPServerConfig } from "@/shared/types/mcp";
 import { ParsedServerConfig } from "./types";
 import { processPathLikeArgument } from "./processPathLikeArgument";
