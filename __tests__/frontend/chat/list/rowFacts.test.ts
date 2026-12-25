@@ -56,12 +56,12 @@ describe('what a row says', () => {
     expect(say(more, nothing)).toBe('Could not finish');
   });
 
-  it('says what is asked, then on which machine, and since when nothing was heard of it', () => {
+  it('says on which machine, then what is asked, and since when nothing was heard of it', () => {
     const more = { waitingFor: 'question', waitingText: 'Which day?' } as const;
     const elsewhere = { id: 'm', name: 'Studio' };
-    expect(say({ ...more, elsewhere })).toBe('Asks: Which day? · Studio');
-    expect(say({ ...more, elsewhere: { ...elsewhere, knownAt: now } })).toMatch(/^Asks: Which day\? · Studio, as of 3:00\sPM$/);
-    expect(say({ ...more, elsewhere: { ...elsewhere, knownAt: now - 24 * 60 * 60 * 1000 } }, nothing, 'de')).toMatch(/ · Studio, Stand 22\. Dez\., 15:00$/);
+    expect(say({ ...more, elsewhere })).toBe('Studio · Asks: Which day?');
+    expect(say({ ...more, elsewhere: { ...elsewhere, knownAt: now } })).toMatch(/^Studio, as of 3:00\sPM · Asks: Which day\?$/);
+    expect(say({ ...more, elsewhere: { ...elsewhere, knownAt: now - 24 * 60 * 60 * 1000 } }, nothing, 'de')).toMatch(/^Studio, Stand 22\. Dez\., 15:00 · /);
     expect(say({ elsewhere: { ...elsewhere, knownAt: now, isAnswered: true } })).toBe('Your answer goes to Studio as soon as it is back.');
     expect(say({ elsewhere: { ...elsewhere, knownAt: now, isAsleep: true, isAnswered: true } })).toBe('Your answer is on its way to Studio.');
   });
