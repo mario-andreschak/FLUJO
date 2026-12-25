@@ -439,19 +439,34 @@ describe('a meeting that goes on after it was stopped', () => {
     expect(names()).toEqual(['Ben']);
   });
 
-  it('goes on right after a restart, as soon as the run from before lets go of the meeting', async () => {
-    const chat = newChat();
-    holdBack(({ name }) => name === 'Ben');
-    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
-    await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
-    const restarted = await afterPowerLoss(chat, `${dataDir}-later`);
-    const cutOff = (await getMeeting(chat))!;
-    await saveMeeting({ ...cutOff, personaReservationIntent: { ...cutOff.personaReservationIntent!, expiresAt: Date.now() + 500 } });
-    turns = [];
-    answer = ({ name }) => ({ text: `${name} is back` });
-    await restarted.resume(chat);
-    expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
-    expect(names()).toEqual(['Ben']);
+  describe('right after a restart, while the run from before still holds the meeting', () => {
+    async function justRestarted(chat: string) {
+      holdBack(({ name }) => name === 'Ben');
+      await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+      await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
+      const restarted = await afterPowerLoss(chat, `${dataDir}-later`);
+      const cutOff = (await getMeeting(chat))!;
+      await saveMeeting({ ...cutOff, personaReservationIntent: { ...cutOff.personaReservationIntent!, expiresAt: Date.now() + 500 } });
+      turns = [];
+      answer = ({ name }) => ({ text: `${name} is back` });
+      return restarted;
+    }
+
+    it('goes on as soon as the meeting is free', async () => {
+      const chat = newChat();
+      const restarted = await justRestarted(chat);
+      await restarted.resume(chat);
+      expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
+      expect(names()).toEqual(['Ben']);
+    });
+
+    it('answers what the person writes', async () => {
+      const chat = newChat();
+      const restarted = await justRestarted(chat);
+      await restarted.hear(chat, { message: { id: 'later', content: 'And a short one?' } });
+      expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed' });
+      expect(names().sort()).toEqual(['Ada', 'Ben']);
+    });
   });
 
   it('says each time why somebody could not answer', async () => {

@@ -8,6 +8,13 @@ export const cutOff = (page: Page): Promise<string[]> => page.evaluate(() => {
     && !node.matches('input, textarea')
     && node.textContent?.trim() !== '';
   const cut = [...document.querySelectorAll<HTMLElement>('main *, [role="dialog"] *')].filter(isCut).map(node => node.textContent ?? '');
+  const pen = document.createElement('canvas').getContext('2d')!;
+  for (const field of document.querySelectorAll<HTMLInputElement>('main input, [role="dialog"] input')) {
+    const { font, paddingLeft, paddingRight } = getComputedStyle(field);
+    pen.font = font;
+    const room = field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+    if (!field.value && room > 1 && pen.measureText(field.placeholder).width > room) cut.push(field.placeholder);
+  }
   const { scrollWidth, clientWidth } = document.documentElement;
   return [...cut, ...(scrollWidth > clientWidth ? [`page ${scrollWidth} > ${clientWidth}`] : [])];
 });
