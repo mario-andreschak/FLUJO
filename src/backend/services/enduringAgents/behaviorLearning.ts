@@ -803,7 +803,7 @@ async function revisionForProposal(proposal: BehaviorProposal, persona: Persona)
   if (proposal.slotKey === 'primary') {
     const flowRef = authoredCoreFlowRef(persona);
     if (flowRef) {
-      const authoredFlow = await flowService.getFlow(flowRef);
+      const authoredFlow = (await flowService.readFlowExecutionSnapshot(flowRef))?.flow;
       if (!authoredFlow) {
         throw new PersonaCoreResolutionError(
           `Persona Core Flow ${JSON.stringify(flowRef)} no longer exists.`,

@@ -1,16 +1,21 @@
 /**
- * FLUJO 3.51 saved a step that calls another agent without a session scope and
- * kept accepted improvements and chosen earlier versions by the hash of that
- * agent. Writing the scope down after the update is not an edit.
+ * FLUJO 3.51 saved a step that calls another agent without a session scope, and
+ * "one after the other" as a switch of its own. It kept accepted improvements
+ * and chosen earlier versions by the hash of that agent. Reading the agent in
+ * today's form after the update is not an edit.
  */
-let mockScopesAreWrittenDown = true;
+let mockReadsTodaysForm = true;
 jest.mock('@/shared/utils/subflowSessions', () => {
   const actual = jest.requireActual('@/shared/utils/subflowSessions');
   return {
     ...actual,
-    withSavedSessionScopes: (flow: unknown) => mockScopesAreWrittenDown ? actual.withSavedSessionScopes(flow) : flow,
+    withSavedSessionScopes: (flow: unknown) => mockReadsTodaysForm ? actual.withSavedSessionScopes(flow) : flow,
   };
 });
+jest.mock('@/shared/utils/savedAgentForm', () => ({
+  inTodaysForm: (flow: unknown) => mockReadsTodaysForm
+    ? jest.requireActual('@/shared/utils/savedAgentForm').inTodaysForm(flow) : flow,
+}));
 
 import { createHash } from 'node:crypto';
 import {
@@ -36,6 +41,7 @@ import {
   assertBehaviorRevisionIntegrity,
   createBehaviorRevision,
   getBehaviorRevision,
+  getPersona,
   listBehaviorRevisions,
 } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
@@ -59,11 +65,14 @@ async function save(flow: Flow): Promise<void> {
   expect(await flowService.saveFlow(flow)).toMatchObject({ success: true });
 }
 
-async function updateFlujo(): Promise<void> {
-  mockScopesAreWrittenDown = true;
+async function updateFlujo(personaId?: string): Promise<void> {
+  mockReadsTodaysForm = true;
   Object.assign(global, { __flujo_flowsCache: null, __flujo_flowsCacheByWorkspace: undefined });
   expect((await flowService.getFlow(HELPER))!.nodes.find((node) => node.type === 'subflow')!.data.properties!.sessionScope)
     .toBe('per-visit');
+  if (!personaId) return;
+  const core = (await flowService.getFlow(authoredCoreFlowRef((await getPersona(personaId))!)!))!;
+  expect(core.nodes.find((node) => node.type === 'subflow')!.data.properties).toEqual(expect.objectContaining({ concurrencyLimit: 1 }));
 }
 
 async function agentSavedBy351() {
@@ -73,7 +82,7 @@ async function agentSavedBy351() {
   const plain = { ...copy(core), personaOwnership: undefined };
   await save({ ...copy(plain), id: HELPER_OF_HELPER, name: HELPER_OF_HELPER });
   await save({ ...copy(plain), id: HELPER, name: HELPER, nodes: [...copy(plain).nodes, callingStep(HELPER_OF_HELPER)] });
-  await save({ ...copy(core), nodes: [...copy(core).nodes, callingStep(HELPER)] });
+  await save({ ...copy(core), nodes: [...copy(core).nodes, callingStep(HELPER, { mapOverList: true, sequential: true })] });
   const base = await resolvePersonaCoreRevision(bundle.persona.id);
   return { personaId: bundle.persona.id, behaviorId: binding.id, base };
 }
@@ -94,14 +103,14 @@ async function acceptImprovement({ personaId, behaviorId, base }: Awaited<Return
 }
 
 let sequence = 0;
-beforeEach(() => { mockScopesAreWrittenDown = false; });
+beforeEach(() => { mockReadsTodaysForm = false; });
 const inWorkspace = (task: () => Promise<void>) => () => runWithWorkspace(`session-scope-versions-${process.pid}-${sequence += 1}`, task);
 
 it('keeps an accepted improvement', inWorkspace(async () => {
   const agent = await agentSavedBy351();
   const accepted = await acceptImprovement(agent);
   const before = (await listBehaviorRevisions(agent.personaId)).length;
-  await updateFlujo();
+  await updateFlujo(agent.personaId);
 
   const active = await resolvePersonaCoreRevision(agent.personaId);
   expect(active.id).toBe(accepted.activatedRevisionId);
@@ -113,13 +122,20 @@ it('keeps an earlier version a person went back to', inWorkspace(async () => {
   const agent = await agentSavedBy351();
   const accepted = await acceptImprovement(agent);
   const back = await rollbackBehaviorProposal(accepted.id, { actor: 'reviewer', reason: 'The old one was better.' });
-  await updateFlujo();
+  await updateFlujo(agent.personaId);
   expect((await resolvePersonaCoreRevision(agent.personaId)).id).toBe(back.rollbackRevisionId);
+}));
+
+it('keeps an improvement of an agent of that version accepted after the update', inWorkspace(async () => {
+  const agent = await agentSavedBy351();
+  await updateFlujo(agent.personaId);
+  const accepted = await acceptImprovement(agent);
+  expect((await resolvePersonaCoreRevision(agent.personaId)).id).toBe(accepted.activatedRevisionId);
 }));
 
 it('publishes nothing new for an agent that only follows its source', inWorkspace(async () => {
   const agent = await agentSavedBy351();
-  await updateFlujo();
+  await updateFlujo(agent.personaId);
   expect((await resolvePersonaCoreRevision(agent.personaId)).id).toBe(agent.base.id);
 }));
 
