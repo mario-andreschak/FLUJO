@@ -42,6 +42,8 @@ const slow = new Set<string>();
 const resetting = new Set<string>();
 const byOrigin = new Map<string, TestMachine>();
 let cloudRelayPosts = 0;
+/** How often a machine that is switched off was tried. */
+let triedInVain = 0;
 /** How far this test's clock runs ahead; it only ever grows, so no signed request looks older than an earlier one. */
 let clockAheadMs = 0;
 
@@ -73,7 +75,10 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
     if (body.includes('"relayTo"')) cloudRelayPosts += 1;
   }
   const target = byOrigin.get(url.origin);
-  if (!target || offline.has(url.origin)) notFound(url.origin);
+  if (!target || offline.has(url.origin)) {
+    triedInVain += 1;
+    notFound(url.origin);
+  }
   if (slow.has(url.origin) && url.pathname === RPC_PATH && request.method === 'POST') {
     return new Response('gateway timeout', { status: 504 });
   }
@@ -171,7 +176,10 @@ describe('a linked machine that is switched off', () => {
     expect(await readDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;
     offline.add(ADDRESS.desktop);
-    for (let read = 0; read < 4; read += 1) expect(await readDesktop()).toBe('PEER_UNREACHABLE');
+    expect(await readDesktop()).toBe('PEER_UNREACHABLE');
+    triedInVain = 0;
+    for (let read = 0; read < 3; read += 1) expect(await readDesktop()).toBe('PEER_UNREACHABLE');
+    expect(triedInVain).toBe(3);
     expect(awayLines(since)).toHaveLength(1);
     expect(awayLines(since)[0].text).toContain('cannot be reached right now');
     await fleetSavesSettled();
