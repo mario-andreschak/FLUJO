@@ -23,7 +23,7 @@ export default function BundlePage({ bundle, onAdded }: { bundle: WaitingBundle;
   const [wrong, setWrong] = useState<string[]>([]);
 
   const { file } = bundle;
-  const [share, setShare] = useState(0);
+  const [share, setShare] = useState<number>();
   const [attempt, setAttempt] = useState(0);
   const { run } = reading;
   useEffect(() => {
@@ -44,14 +44,17 @@ export default function BundlePage({ bundle, onAdded }: { bundle: WaitingBundle;
   }, [bundle, run, attempt]);
 
   if (!review) {
+    const isOnItsWay = share !== undefined && share < 1;
     return (
       <Stack spacing={2}>
         <Typography role="status" color="textSecondary">
-          {reading.failed !== undefined ? '' : share < 1
+          {reading.failed !== undefined ? '' : isOnItsWay
             ? t('apps.bundle.sending', { file: file.name, share: formatNumber(share, { style: 'percent', maximumFractionDigits: 0 }) })
             : t('apps.bundle.reading', { file: file.name })}
         </Typography>
-        {reading.failed === undefined && share < 1 && <LinearProgress variant="determinate" value={share * 100} aria-label={t('apps.bundle.progress')} />}
+        {reading.failed === undefined && (isOnItsWay
+          ? <LinearProgress variant="determinate" value={share * 100} aria-label={t('apps.bundle.progress')} />
+          : <LinearProgress aria-hidden />)}
         <AddFailed reason={reading.failed}>{t('apps.bundle.notRead')}</AddFailed>
         {reading.failed !== undefined && <QuietButton onClick={() => setAttempt(attempt + 1)} sx={{ alignSelf: 'flex-start' }}>{t('common.tryAgain')}</QuietButton>}
       </Stack>
