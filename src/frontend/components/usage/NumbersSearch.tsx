@@ -12,5 +12,5 @@ export default function NumbersSearch({ search, tables, onSearch }: {
   onSearch: (text: string) => void;
 }) {
   if (!search && !tables.some(({ rows, nextCursor }) => nextCursor || rows.length > MANY)) return null;
-  return <SearchField search={search} onSearch={onSearch} sx={{ width: '100%', maxWidth: 320 }} />;
+  return <SearchField search={search} onSearch={onSearch} sx={{ mt: 1.5, width: '100%', maxWidth: 320 }} />;
 }
