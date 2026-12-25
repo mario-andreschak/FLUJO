@@ -1,0 +1,67 @@
+'use client';
+
+import { useRef } from 'react';
+import { FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Flow } from '@/frontend/types/flow/flow';
+import type { TriggerConfig, TriggerType } from '@/shared/types/plannedExecution';
+import AddressStart from '../start/AddressStart';
+import AgentStart from '../start/AgentStart';
+import AppChangeStart from '../start/AppChangeStart';
+import AppEventStart from '../start/AppEventStart';
+import FileStart from '../start/FileStart';
+import HowOften from '../start/HowOften';
+import WebsiteStart from '../start/WebsiteStart';
+import { newStart, START_TYPES } from './automationDraft';
+
+interface WhenPartProps {
+  trigger: TriggerConfig;
+  onChange: (trigger: TriggerConfig) => void;
+  /** Missing until they are read. */
+  flows?: readonly Flow[];
+  automationId: string;
+  isSaved: boolean;
+  /** The person's own, when FLUJO runs in another one. */
+  timezone?: string;
+}
+
+function StartSettings({ trigger, onChange, flows, automationId, isSaved }: WhenPartProps) {
+  switch (trigger.type) {
+    case 'schedule': return (
+      <HowOften
+        cron={trigger.cron}
+        timezone={trigger.timezone}
+        onChange={next => onChange({ ...trigger, ...next })}
+        catchUp={trigger.catchUp}
+        onCatchUpChange={catchUp => onChange({ ...trigger, catchUp })}
+      />
+    );
+    case 'webhook': return <AddressStart config={trigger} onChange={onChange} executionId={automationId} saved={isSaved} />;
+    case 'file-watch': return <FileStart config={trigger} onChange={onChange} />;
+    case 'mcp-poll': return <AppChangeStart config={trigger} onChange={onChange} />;
+    case 'mcp-event': return <AppEventStart config={trigger} onChange={onChange} />;
+    case 'url-watch': return <WebsiteStart config={trigger} onChange={onChange} />;
+    case 'flow-event': return <AgentStart config={trigger} onChange={onChange} flows={flows} currentExecutionId={automationId} />;
+  }
+}
+
+/** Seven ways to start, and what the chosen one needs to know. */
+export default function WhenPart(props: WhenPartProps) {
+  const { t } = useI18n();
+  const { trigger, onChange, timezone } = props;
+  // Going back to a way to start brings back what was filled in there.
+  const filledIn = useRef(new Map<TriggerType, TriggerConfig>());
+  const choose = (type: TriggerType) => {
+    filledIn.current.set(trigger.type, trigger);
+    onChange(filledIn.current.get(type) ?? newStart(type, timezone));
+  };
+  return (
+    <Stack spacing={1.5}>
+      <Typography id="automation-when" component="h3" variant="h2">{t('automations.form.when')}</Typography>
+      <RadioGroup aria-labelledby="automation-when" value={trigger.type} onChange={(_event, type) => choose(type as TriggerType)}>
+        {START_TYPES.map(type => <FormControlLabel key={type} value={type} control={<Radio />} label={t(`automations.form.when.${type}`)} />)}
+      </RadioGroup>
+      <StartSettings key={trigger.type} {...props} />
+    </Stack>
+  );
+}

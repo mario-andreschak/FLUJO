@@ -45,6 +45,12 @@ async function readyUploadsDir(): Promise<string> {
   return directory;
 }
 
+/** Where a file that FLUJO makes itself may lie as long as it is on its way. */
+export async function newUploadPath(id: string): Promise<string> {
+  await readyUploadsDir();
+  return uploadPath(id);
+}
+
 async function freeBytes(directory: string): Promise<number> {
   const stats = await fs.statfs(directory);
   return stats.bavail * stats.bsize;

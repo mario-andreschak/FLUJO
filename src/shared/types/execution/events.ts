@@ -1,7 +1,9 @@
+import type { HeldToolCall } from '@/shared/types/approval';
 import OpenAI from 'openai';
 import type { AgentCapability } from '@/shared/agentPermissions';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
+import type { McpSkillSelection } from '@/shared/types/mcp';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import type { RecordedVariableSource } from '@/utils/shared/edgeConditions';
 
@@ -265,7 +267,7 @@ export interface RunPausedEvent extends ExecutionEventBase {
 }
 export interface RunAwaitingApprovalEvent extends ExecutionEventBase {
   type: 'run:awaiting_approval';
-  pendingToolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[];
+  pendingToolCalls: HeldToolCall[];
 }
 /** The run waits for the results of tools of the app that started it (#1975): these calls went to that app. */
 export interface RunAwaitingCallerToolsEvent extends ExecutionEventBase {
@@ -313,7 +315,12 @@ export interface QuestionPrompt {
    * FLUJO itself asks whether the agent may use this skill. The chat words the
    * question in the person's language; `options` stay "yes", then "no".
    */
-  skill?: { name: string; description: string };
+  skill?: {
+    name: string;
+    description: string;
+    /** The exact version the person decides on, so a yes also counts when the run ended meanwhile. */
+    version?: McpSkillSelection;
+  };
 }
 /**
  * A model asked the user a structured multiple-choice question mid-run via the

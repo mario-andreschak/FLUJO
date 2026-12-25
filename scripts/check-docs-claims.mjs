@@ -20,7 +20,6 @@ export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
 export const EXPERIMENTAL_CAPABILITIES = Object.freeze([
   { id: 'personas', name: 'Personas' },
   { id: 'meetings', name: 'Meetings' },
-  { id: 'waves', name: 'Waves' },
 ]);
 
 /** Ways of running FLUJO that are not supported yet. Each must be named as such in README and project status. */
@@ -36,7 +35,7 @@ export const DEFERRED_PROFILES = Object.freeze([
 /** Features the external audit graded (#563). Dropping one from the README is a scope cut nobody announced. */
 export const AUDITED_FEATURES = Object.freeze([
   { id: 'models', name: 'model connections', pattern: /model connections|AI models/i },
-  { id: 'mcp', name: 'MCP servers (Connected Apps)', pattern: /Connected Apps \(MCP\)/ },
+  { id: 'mcp', name: 'MCP servers (Apps)', pattern: /### Apps \(MCP\)/ },
   { id: 'agent-builder', name: 'visual agent builder', pattern: /Agent Builder/ },
   { id: 'debugger', name: 'debugger', pattern: /debugg/i },
   { id: 'approvals', name: 'tool approvals', pattern: /approval/i },

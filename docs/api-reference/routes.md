@@ -29,6 +29,9 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/avatar/world` | GET | [source](../../src/app/api/avatar/world/route.ts) |
 | `/api/avatar/{voiceAction}` | POST | [source](../../src/app/api/avatar/[voiceAction]/route.ts) |
 | `/api/backup` | POST | [source](../../src/app/api/backup/route.ts) |
+| `/api/backups` | GET, POST | [source](../../src/app/api/backups/route.ts) |
+| `/api/backups/{backupId}` | DELETE, POST | [source](../../src/app/api/backups/[backupId]/route.ts) |
+| `/api/backups/{backupId}/file` | GET | [source](../../src/app/api/backups/[backupId]/file/route.ts) |
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) |
 | `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) |
@@ -66,6 +69,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) |
 | `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
 | `/api/fleet/machines` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
+| `/api/fleet/machines/actions` | POST | [source](../../src/app/api/fleet/machines/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
 | `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |
@@ -122,6 +126,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |
 | `/api/init` | GET | [source](../../src/app/api/init/route.ts) |
+| `/api/keep-awake` | GET, PUT | [source](../../src/app/api/keep-awake/route.ts) |
 | `/api/local-models/capability` | GET | [source](../../src/app/api/local-models/capability/route.ts) |
 | `/api/local-models/pull` | POST | [source](../../src/app/api/local-models/pull/route.ts) |
 | `/api/local-models/suggest` | GET | [source](../../src/app/api/local-models/suggest/route.ts) |
@@ -144,6 +149,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/flujo/tools` | GET | [source](../../src/app/api/mcp/flujo/tools/route.ts) |
 | `/api/mcp/model-risk-assessment` | POST | [source](../../src/app/api/mcp/model-risk-assessment/route.ts) |
 | `/api/mcp/oauth-capability` | POST | [source](../../src/app/api/mcp/oauth-capability/route.ts) |
+| `/api/mcp/resolve` | POST | [source](../../src/app/api/mcp/resolve/route.ts) |
 | `/api/mcp/security-review` | POST | [source](../../src/app/api/mcp/security-review/route.ts) |
 | `/api/mcp/security-review/scanner` | GET, POST | [source](../../src/app/api/mcp/security-review/scanner/route.ts) |
 | `/api/mcp/servers` | GET, POST | [source](../../src/app/api/mcp/servers/route.ts) |
@@ -154,6 +160,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/servers/{name}/prompts/get` | POST | [source](../../src/app/api/mcp/servers/[name]/prompts/get/route.ts) |
 | `/api/mcp/servers/{name}/resources` | GET | [source](../../src/app/api/mcp/servers/[name]/resources/route.ts) |
 | `/api/mcp/servers/{name}/resources/read` | GET | [source](../../src/app/api/mcp/servers/[name]/resources/read/route.ts) |
+| `/api/mcp/servers/{name}/restart` | POST | [source](../../src/app/api/mcp/servers/[name]/restart/route.ts) |
 | `/api/mcp/servers/{name}/skills` | GET | [source](../../src/app/api/mcp/servers/[name]/skills/route.ts) |
 | `/api/mcp/servers/{name}/skills/approve` | POST | [source](../../src/app/api/mcp/servers/[name]/skills/approve/route.ts) |
 | `/api/mcp/servers/{name}/skills/get` | POST | [source](../../src/app/api/mcp/servers/[name]/skills/get/route.ts) |
@@ -164,8 +171,10 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/servers/{name}/tools` | GET | [source](../../src/app/api/mcp/servers/[name]/tools/route.ts) |
 | `/api/mcp/servers/{name}/tools/{toolName}` | POST | [source](../../src/app/api/mcp/servers/[name]/tools/[toolName]/route.ts) |
 | `/api/mcp/servers/{name}/tools/{toolName}/stream` | POST | [source](../../src/app/api/mcp/servers/[name]/tools/[toolName]/stream/route.ts) |
+| `/api/mcp/status` | GET | [source](../../src/app/api/mcp/status/route.ts) |
 | `/api/mcp/test-connection` | POST | [source](../../src/app/api/mcp/test-connection/route.ts) |
 | `/api/mcp/test-connection/stream` | POST | [source](../../src/app/api/mcp/test-connection/stream/route.ts) |
+| `/api/mcp/usage` | GET | [source](../../src/app/api/mcp/usage/route.ts) |
 | `/api/model` | GET, POST | [source](../../src/app/api/model/route.ts) |
 | `/api/model/allowance` | GET, POST | [source](../../src/app/api/model/allowance/route.ts) |
 | `/api/model/antigravity/sign-in` | POST | [source](../../src/app/api/model/antigravity/sign-in/route.ts) |
@@ -194,6 +203,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/packages/scan-targets` | POST | [source](../../src/app/api/packages/scan-targets/route.ts) |
 | `/api/packages/search` | GET | [source](../../src/app/api/packages/search/route.ts) |
 | `/api/packages/uninstall` | POST | [source](../../src/app/api/packages/uninstall/route.ts) |
+| `/api/permissions` | DELETE, GET, PUT | [source](../../src/app/api/permissions/route.ts) |
 | `/api/persona-recovery` | POST | [source](../../src/app/api/persona-recovery/route.ts) |
 | `/api/planned-executions` | GET, PATCH, POST | [source](../../src/app/api/planned-executions/route.ts) |
 | `/api/planned-executions/preview-schedule` | POST | [source](../../src/app/api/planned-executions/preview-schedule/route.ts) |
@@ -342,6 +352,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/export` | POST | [source](../../src/app/v1/personas/[personaId]/export/route.ts) |
 | `/v1/personas/{personaId}/export-preview` | POST | [source](../../src/app/v1/personas/[personaId]/export-preview/route.ts) |
 | `/v1/personas/{personaId}/goal-admissions/{admissionKey}` | GET, PUT | [source](../../src/app/v1/personas/[personaId]/goal-admissions/[admissionKey]/route.ts) |
+| `/v1/personas/{personaId}/history/{key}` | GET | [source](../../src/app/v1/personas/[personaId]/history/[key]/route.ts) |
 | `/v1/personas/{personaId}/improvements` | GET | [source](../../src/app/v1/personas/[personaId]/improvements/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/apply` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/apply/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/promote` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/promote/route.ts) |

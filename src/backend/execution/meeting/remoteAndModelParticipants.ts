@@ -251,7 +251,7 @@ export async function runModelParticipantTurn(params: {
       throw new Error(`${participant.a2a.peerName ?? participant.name} is no longer connected to FLUJO. Connect it again, then ask again.`);
     }
     throw new Error(participant.fleet
-      ? `"${participant.fleet.target}" of ${participant.fleet.machineName ?? 'the linked machine'} is no longer in the model list here. Use it again from the Fleet page, then ask again.`
+      ? `"${participant.fleet.target}" of ${participant.fleet.machineName ?? 'the connected machine'} is no longer in the model list here. Use it again on the page Machines, then ask again.`
       : `The model of ${participant.name} is no longer in the model list. Add it again on the Models page, or ask somebody else, then ask again.`);
   }
   const flow = await modelChatFlow(participant.conversationId, participant.modelId!);
@@ -282,7 +282,8 @@ export async function runModelParticipantTurn(params: {
     processNodeId: startNodeId,
     flujo: true,
     requireApproval: false,
-    onApprovalRequired: 'fail',
+    // The turn waits for the answer, as it does for a question of the participant.
+    approvalConversationId: participant.conversationId,
     debug: false,
     userTurn: true,
     source: 'meeting',

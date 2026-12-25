@@ -1,3 +1,5 @@
+import { refusalText } from '@/backend/services/approvals/refusalText';
+import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import OpenAI from 'openai';
@@ -688,15 +690,15 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // it first; a handler the SDK starts without asking (a permission mode, an
     // allow rule or a saved consent resolved the call) asks here before
     // anything runs, so no SDK default can skip the person.
-    const approvalDecisions = new Map<string, Promise<boolean>>();
+    const approvalDecisions = new Map<string, Promise<ToolDecision>>();
     const recordedDenials = new Set<string>();
     let toolAuthorityFailure: unknown;
-    const approvedByFlujo = async (callId: string, name: string, args: Record<string, unknown>): Promise<boolean> => {
-      if (!requestToolApproval) return true;
+    const decidedByFlujo = async (callId: string, name: string, offeredAs: string, args: Record<string, unknown>): Promise<ToolDecision> => {
+      if (!requestToolApproval) return { approved: true };
       try {
         let decision = approvalDecisions.get(callId);
         if (!decision) {
-          decision = requestToolApproval({ id: callId, name, args });
+          decision = requestToolApproval({ id: callId, name, offeredAs, args });
           approvalDecisions.set(callId, decision);
         }
         return await decision;
@@ -710,8 +712,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         throw error;
       }
     };
-    const deniedByFlujo = (callId: string, name: string, args: Record<string, unknown>, ui?: ToolUi): CallToolResult => {
-      const rejectionText = 'tool denied';
+    const deniedByFlujo = (callId: string, name: string, args: Record<string, unknown>, rejectionText: string, ui?: ToolUi): CallToolResult => {
       if (!recordedDenials.has(callId)) {
         recordedDenials.add(callId);
         if (!recordedToolCallIds.has(callId)) {
@@ -807,7 +808,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             // splitting work calls the same spawn tool once per brief, and
             // dropping the extras silently discarded its work.
             const toolStartedAt = Date.now();
-            if (!await approvedByFlujo(callId, fnName, args ?? {})) return deniedByFlujo(callId, fnName, args ?? {});
+            const { approved, said } = await decidedByFlujo(callId, fnName, fnName, args ?? {});
+            if (!approved) return deniedByFlujo(callId, fnName, args ?? {}, refusalText(said));
             abortController.signal.throwIfAborted();
             await beforeToolDispatch?.();
             abortController.signal.throwIfAborted();
@@ -851,7 +853,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           // names are already OpenAI-safe and the caller keys executors by them.
           return hostTool(fnName, description, schemaShape, async (args, callId, signal) => {
             log.debug('Claude subscription local tool call', { tool: fnName });
-            if (!await approvedByFlujo(callId, fnName, args ?? {})) return deniedByFlujo(callId, fnName, args ?? {});
+            const { approved, said } = await decidedByFlujo(callId, fnName, fnName, args ?? {});
+            if (!approved) return deniedByFlujo(callId, fnName, args ?? {}, refusalText(said));
             const toolStartedAt = Date.now();
             let resultContent: string;
             let localMedia: CallToolResult['content'] = [];
@@ -919,10 +922,11 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         });
         return hostTool(readableName, description, schemaShape, async (args, callId) => {
           log.debug('Claude subscription tool call', { server, tool: originalTool, exposedAs: readableName });
-          if (!await approvedByFlujo(callId, readableName, args ?? {})) {
+          const { approved, said } = await decidedByFlujo(callId, readableName, fnName, args ?? {});
+          if (!approved) {
             const uiLink = await resolveInvokedToolUiLink(server, originalTool, uiResourceUri, undefined, args ?? {});
-            return deniedByFlujo(callId, readableName, args ?? {},
-              uiLink ? { ...uiLink, cancelledReason: 'tool denied', isError: true } : undefined);
+            return deniedByFlujo(callId, readableName, args ?? {}, refusalText(said),
+              uiLink ? { ...uiLink, cancelledReason: refusalText(said), isError: true } : undefined);
           }
           const toolStartedAt = Date.now();
           // Same timeout policy as the OpenAI-path tool loop: the MCP node's
@@ -1314,7 +1318,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         // auto-allowed and BYPASS canUseTool, which would skip the approval gate.
         // PreToolUse always enforces node/broker authority and binds tool ids.
         // canUseTool supplies human decisions after that mandatory gate, and
-        // each tool handler checks that decision again (approvedByFlujo).
+        // each tool handler checks that decision again (decidedByFlujo).
         ...(mcpServers ? { mcpServers } : {}),
         hooks: {
           PreToolUse: [{ hooks: [async (hook, _id, options) => {
@@ -1357,18 +1361,18 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             const linkedTool = mcpToolUiByReadableName.get(readableName);
             let decision = approvalDecisions.get(opts.toolUseID);
             if (!decision) {
-              decision = requestToolApproval({ id: opts.toolUseID, name: readableName, args,
+              decision = requestToolApproval({ id: opts.toolUseID, name: readableName, offeredAs: linkedTool?.functionName ?? readableName, args,
                 ...(opts.decisionReason ? { decisionReason: opts.decisionReason } : {}),
               });
               approvalDecisions.set(opts.toolUseID, decision);
             }
-            const approved = await decision;
+            const { approved, said } = await decision;
             const stillCurrent = await prepareToolAuthority(toolName, input, opts);
             if (stillCurrent.behavior === 'deny') return stillCurrent;
             if (approved) {
               return { behavior: 'allow', updatedInput: input };
             }
-            const rejectionText = 'tool denied';
+            const rejectionText = refusalText(said);
             if (recordedDenials.has(opts.toolUseID)) return { behavior: 'deny', message: rejectionText };
             recordedDenials.add(opts.toolUseID);
             if (!recordedToolCallIds.has(opts.toolUseID)) {

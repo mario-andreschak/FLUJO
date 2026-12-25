@@ -8,6 +8,7 @@ import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
+import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -77,6 +78,7 @@ declare global {
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_go_on_cron: Cron | undefined;
+  var __flujo_backup_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
   var __flujo_meeting_cron: Cron | undefined;
@@ -292,6 +294,15 @@ function armRetentionSweep(): void {
     void sweepChats(true);
     log.info('Armed sweep of chats that were cut off (every minute)');
   }
+  if (!global.__flujo_backup_cron) {
+    const sweepBackups = () => sweepEveryWorkspace('backup', async () => {
+      const { resumeInterruptedBackups } = await import('@/backend/services/backups');
+      return resumeInterruptedBackups();
+    });
+    global.__flujo_backup_cron = new Cron('* * * * *', { unref: true }, () => { void sweepBackups(); });
+    void sweepBackups();
+    log.info('Armed backup sweep (every minute)');
+  }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
   // itself, replaying its finished helpers from the run log. Once now, then every minute.
   if (!global.__flujo_workflow_cron) {
@@ -338,6 +349,7 @@ function armRetentionSweep(): void {
       // Usage records make room only when removing leftovers was not enough.
       void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
         .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+      void sweepSnapshotFolders();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
     });
@@ -461,6 +473,11 @@ export function ensureBackendInitialized(): Promise<void> {
   });
   setMemo('init', promise);
   return promise;
+}
+
+/** For a page that shows what is known already: it starts what waits for the start, and does not wait for it. */
+export function startBackendInBackground(): void {
+  void ensureBackendInitialized().catch(error => log.warn('The start failed and is tried again with the next request:', error));
 }
 
 /**

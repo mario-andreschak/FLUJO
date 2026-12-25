@@ -220,7 +220,7 @@ describe('a linked machine that is switched off', () => {
     await restartEveryFlujo();
     offline.add(ADDRESS.desktop);
     const error = await home.run(() => fleetJson(ids.desktop, '/v1/models', { background: true, timeoutMs: 2000 })).catch((caught: unknown) => caught);
-    expect((error as FleetError).problem.detail).toContain('it is not linked with the machine the call is for');
+    expect((error as FleetError).problem.detail).toContain('it is not connected with the machine the call is for');
   });
 });
 

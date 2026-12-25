@@ -1,3 +1,4 @@
+import type { ApprovalLevel, HeldToolCall } from '@/shared/types/approval';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { DecisionRule, FlowDecision } from '@/utils/shared/decisionRules';
 import type { EdgeConditionTarget, RecordedVariableSource } from '@/utils/shared/edgeConditions';
@@ -767,6 +768,8 @@ export interface HumanTaskDecision {
     decidedAt: string;
     /** Where the answer came from. `expiry` is the deadline, never a person. */
     channel: 'chat' | 'api' | 'approvals' | 'mcp' | 'expiry' | 'evaluation';
+    /** The linked machine the answer came from. */
+    answeredOn?: string;
     idempotencyKey?: string;
 }
 
@@ -1301,7 +1304,7 @@ export interface SharedState extends DebuggerStateView {
     /** A Human step that waits for a person, or whose answer the node has not applied yet. */
     humanTask?: HumanTaskState;
     /** The latest Human step answers of this conversation, newest last, for the record. */
-    humanTaskLog?: Array<Pick<HumanTaskDecision, 'decisionId' | 'outcome' | 'decidedAt' | 'channel' | 'valueDigest'> & {
+    humanTaskLog?: Array<Pick<HumanTaskDecision, 'decisionId' | 'outcome' | 'decidedAt' | 'channel' | 'valueDigest' | 'answeredOn'> & {
       requestId: string;
       nodeId: string;
       candidateDigest: string;
@@ -1460,8 +1463,10 @@ export interface SharedState extends DebuggerStateView {
     wasClosed?: true;
     // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
     allowedCalls?: Array<{ name: string; arguments: string }>;
+    // What a person did not allow this chat's agent, with the run they said it in: that run does not ask again.
+    declinedPermissions?: Partial<Record<import('@/shared/agentPermissions').AgentCapability, string>>;
     // Tool calls awaiting user approval
-    pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
+    pendingToolCalls?: HeldToolCall[];
     // Flag to indicate if cancellation was requested
     isCancelled?: boolean;
     // --- Added fields for UI listing ---
@@ -1480,11 +1485,8 @@ export interface SharedState extends DebuggerStateView {
     debugMode?: boolean;
     /** Stores the sequence of steps taken during execution for debugging. */
     executionTrace?: DebugStep[];
-    /** Whether tool calls require user approval for this conversation. A single
-     *  persisted per-conversation setting: the chat UI's "Require Tool Approval"
-     *  checkbox writes it immediately (PATCH) and every run/resume reads it live.
-     *  Read by the chat loop (OpenAI path) and by self-orchestrating adapters
-     *  (Claude subscription) to gate tool calls. */
+    /** Whether this chat asks before a tool runs; `chosen.level` says when it only
+     *  asks where it matters. Read and written through approvalSetting.ts. */
     requireApproval?: boolean;
     /** Unattended execution (issue #218/#339), derived for this run solely from
      *  its invocation source. When true, a Process node that ends its turn on
@@ -1687,12 +1689,9 @@ export interface SharedState extends DebuggerStateView {
     chainDepth?: number;
 
     /**
-     * Headless approval policy (issue #115): what a run with no interactive
-     * approver does when it reaches a tool that needs approval. 'auto' runs the
-     * tool (legacy behavior), 'fail' ends the run with a structured
-     * approval-required error, 'pause' parks the run (awaiting_tool_approval)
-     * for later resume via /api/approvals. Only consulted when requireApproval
-     * is true. Threaded in from FlowRunInput.onApprovalRequired and persisted so
+     * What a call that needs a person does in this run (issue #115): 'auto' and
+     * 'pause' wait for the answer, 'fail' ends the run with a structured
+     * approval-required error. Threaded in from FlowRunInput.onApprovalRequired and persisted so
      * a resumed 'pause' run keeps re-pausing on later tool calls. Default 'auto'.
      */
     onApprovalRequired?: 'auto' | 'fail' | 'pause';
@@ -1845,9 +1844,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     conversationId?: string;
     /** Metadata-only logical run id for model/tool attribution. */
     runId?: string;
-    /** Whether tool calls require user approval (mirrors the run's requireApproval).
-     *  Self-orchestrating adapters (Claude subscription) consult this in canUseTool. */
-    requireToolApproval?: boolean;
+    /** When this run asks before a tool runs. */
+    approvalLevel?: ApprovalLevel;
     /** Approval behavior forwarded to adapters which execute their own tool loop. */
     onApprovalRequired?: 'auto' | 'fail' | 'pause';
     /** A sub-flow's approval card shows in this conversation. */
@@ -1931,13 +1929,13 @@ export interface RunRecord {
     messages(): void;
     /**
      * The messages so far, and that these calls begin now, have ended with the results the chat holds, or failed so that
-     * nobody knows what they did. It is on disk when this returns.
+     * nobody knows what they did. It is on disk when this returns. False when the calls only read, so nothing is kept of them.
      */
     toolCalls(
         calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
         phase: 'before' | 'completed' | 'unknown',
         options?: { effects?: RecoveryToolEffect[]; durability?: 'logged'; remembers?: StepMemory },
-    ): Promise<void>;
+    ): Promise<boolean>;
 }
 
 // SubflowNode prep result
@@ -1968,8 +1966,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     chainDepth?: number;
     /** Parent conversation id, for nesting provenance. */
     parentRunId?: string;
-    /** The parent run's approval setting; a child uses the same gate (#1284). */
-    requireApproval?: boolean;
+    /** The level of the parent run; a child asks through the same gate (#1284). */
+    requireApproval?: ApprovalLevel;
     /** Where the child asks for approval live: the conversation the person views. */
     approvalConversationId?: string;
     /** The parent run's no-approver outcome, passed unchanged to the child. */

@@ -15,6 +15,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 
 jest.mock('@/backend/init', () => ({
   ensureBackendInitialized: (...args: unknown[]) => ensureBackendInitializedMock(...args),
+  startBackendInBackground: () => ensureBackendInitializedMock(),
 }));
 
 jest.mock('@/backend/services/scheduler', () => ({

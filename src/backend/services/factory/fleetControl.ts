@@ -49,7 +49,7 @@ export function checkFleetRequest(input: unknown): CheckedFleetRequest {
       body.why = line(fields.why, 'why', 300);
       break;
     case 'resize':
-      if (!Number.isSafeInteger(fields.machines) || (fields.machines as number) < 1 || (fields.machines as number) > 256) refuse('INVALID_FIELD', 'machines: a whole number from 1 to 256.');
+      if (!Number.isSafeInteger(fields.machines) || (fields.machines as number) < 1) refuse('INVALID_FIELD', 'machines: a whole number from 1.');
       body.machines = fields.machines;
       break;
     case 'rollout':
@@ -97,7 +97,7 @@ function requestOf(raw: unknown): FactoryFleetRequest | null {
     id: raw.id.slice(0, 80), kind: typeof raw.kind === 'string' ? raw.kind.slice(0, 40) : '',
     by: typeof raw.by === 'string' ? raw.by.slice(0, 80) : null, requestedAt: typeof raw.requestedAt === 'string' ? raw.requestedAt.slice(0, 40) : null,
     status: STATUSES.includes(raw.status as FactoryFleetRequestStatus) ? raw.status as FactoryFleetRequestStatus : 'waiting',
-    text: typeof raw.text === 'string' ? raw.text.slice(0, 600) : '',
+    text: typeof raw.text === 'string' ? raw.text : '',
   };
 }
 
@@ -113,7 +113,7 @@ function doorOf(config: FactoryFleetsConfig | null): { base: string; token: stri
 function doorError(status: number, body: unknown): FleetRequestError {
   const error = isObject(body) && isObject(body.error) ? body.error : {};
   const code = typeof error.code === 'string' ? error.code.slice(0, 60) : 'FACTORY_REFUSED';
-  const message = typeof error.message === 'string' ? error.message.slice(0, 400) : `The fleet server answered ${status}.`;
+  const message = typeof error.message === 'string' ? error.message : `The fleet server answered ${status}.`;
   return new FleetRequestError(status >= 500 ? 502 : status === 401 || status === 403 ? 502 : status, code, message);
 }
 
@@ -122,7 +122,7 @@ export async function fileFleetRequest(config: FactoryFleetsConfig | null, reque
   const door = doorOf(config);
   const { status, body } = await fetchFleetJson(`${door.base}/${encodeURIComponent(request.fleet)}/requests`, door.token, fetcher, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...request.body, by: door.by }),
-  }, 64_000).catch(() => { throw new FleetRequestError(502, 'FACTORY_UNAVAILABLE', 'The fleet server does not answer.'); });
+  }).catch(() => { throw new FleetRequestError(502, 'FACTORY_UNAVAILABLE', 'The fleet server does not answer.'); });
   if (status !== 200 && status !== 202) throw doorError(status, body);
   const filed = isObject(body) ? requestOf(body.request) : null;
   if (!filed) throw new FleetRequestError(502, 'FACTORY_SOURCE_INVALID', 'The fleet server gave no request back.');
@@ -133,7 +133,7 @@ export async function fileFleetRequest(config: FactoryFleetsConfig | null, reque
 export async function readFleetRequest(config: FactoryFleetsConfig | null, fleet: string, id: string, fetcher: typeof fetch = fetch): Promise<FactoryFleetRequest> {
   if (!FLEET_NAME.test(fleet) || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) throw new FleetRequestError(400, 'INVALID_FIELD', 'fleet and request: the fleet\'s name and the request id.');
   const door = doorOf(config);
-  const { status, body } = await fetchFleetJson(`${door.base}/${encodeURIComponent(fleet)}/requests/${encodeURIComponent(id)}`, door.token, fetcher, {}, 64_000)
+  const { status, body } = await fetchFleetJson(`${door.base}/${encodeURIComponent(fleet)}/requests/${encodeURIComponent(id)}`, door.token, fetcher)
     .catch(() => { throw new FleetRequestError(502, 'FACTORY_UNAVAILABLE', 'The fleet server does not answer.'); });
   if (status !== 200) throw doorError(status, body);
   const request = isObject(body) ? requestOf(body.request) : null;

@@ -4,7 +4,8 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
-import { ensureBackendInitialized } from '@/backend/init';
+import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
+import { startBackendInBackground } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { unattributedAutomationsNeedSomeone } from '@/backend/services/accounts/automationStarter';
@@ -16,10 +17,11 @@ const log = createLogger('app/api/planned-executions/route');
 /**
  * GET /api/planned-executions
  * List all planned executions with live trigger status and last run.
- * Response: { paused, executions: [{ execution, status, lastRun, needsStarter?, missing? }] }
+ * Response: { paused, timezone, executions: [{ execution, status, lastRun, needsStarter?, missing? }] }
  * `needsStarter` marks an automation of a team that nobody is recorded for:
  * it still acts for the team's owners until somebody takes it over. `missing`
- * (`agent` or `app`) marks one whose agent or app was deleted.
+ * (`agent` or `app`) marks one whose agent or app was deleted. While FLUJO is
+ * starting, the answer has `status.notArmedReason` `starting`; the page hears when that changes.
  */
 async function GET_handler(request: Request) {
   const _lock = await assertUnlocked();
@@ -28,43 +30,22 @@ async function GET_handler(request: Request) {
   try {
     const scheduler = getSchedulerService();
     const markUnattributed = await unattributedAutomationsNeedSomeone();
-    const marked = async (entries: Awaited<ReturnType<typeof scheduler.list>>) => {
-      const missing = await missingTargets(entries.map(({ execution }) => execution));
-      return entries.map(entry => ({
+    const [paused, all] = await Promise.all([scheduler.isPaused(), scheduler.list()]);
+    // Public callers never see Persona-targeted work, nor arm it by starting the backend.
+    const ownWork = all.filter(entry => !isPersonaControlledPlannedExecution(entry.execution));
+    const entries = ownWork.length < all.length && assertLocalRequest(request, { strictLoopback: true }) ? ownWork : all;
+    if (entries === all) startBackendInBackground();
+    const missing = await missingTargets(entries.map(({ execution }) => execution));
+    return json({
+      paused,
+      timezone: OWN_ZONE,
+      executions: entries.map(entry => ({
         ...entry,
         ...(markUnattributed && !entry.execution.startedBy && !entry.execution.personaRetired && !entry.execution.personaArchived
           ? { needsStarter: true } : {}),
         ...(missing.has(entry.execution.id) ? { missing: missing.get(entry.execution.id) } : {}),
-      }));
-    };
-    // Inspect persisted targets before backend initialization: initialization
-    // may reconcile and arm triggers, which is itself a Persona control-plane
-    // action. Public callers retain the legacy list but never see or arm
-    // Persona-targeted work through this route.
-    const preflight = await scheduler.list();
-    const hasPersonaTargets = preflight.some(entry => (
-      isPersonaControlledPlannedExecution(entry.execution)
-    ));
-    if (hasPersonaTargets) {
-      const notLocal = assertLocalRequest(request, { strictLoopback: true });
-      if (notLocal) {
-        const paused = await scheduler.isPaused();
-        return json({
-          paused,
-          executions: await marked(preflight.filter(entry => (
-            !isPersonaControlledPlannedExecution(entry.execution)
-          ))),
-        }, 200);
-      }
-    }
-    // Make sure the scheduler singleton is booted (idempotent) so the status
-    // fields reflect reality even if this route is hit right after startup.
-    await ensureBackendInitialized().catch(() => { /* surfaced at startup */ });
-    const [paused, executions] = await Promise.all([
-      scheduler.isPaused(),
-      scheduler.list(),
-    ]);
-    return json({ paused, executions: await marked(executions) }, 200);
+      })),
+    }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);
@@ -88,7 +69,8 @@ async function POST_handler(request: NextRequest) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    const result = await getSchedulerService().create(body);
+    const scheduler = getSchedulerService();
+    const result = await scheduler.create(body);
     if (result.error || !result.execution) {
       // A client-supplied id that collides with an existing execution is a
       // conflict, not a bad request — mirror POST /api/flow's 409 so package
@@ -97,7 +79,7 @@ async function POST_handler(request: NextRequest) {
       return json({ error: result.error ?? 'Failed to create planned execution' }, status);
     }
     const validation = await validateFlowAdvisory(result.execution.flowId);
-    return json({ execution: result.execution, validation }, 201);
+    return json({ execution: result.execution, status: scheduler.getStatus(result.execution), validation }, 201);
   } catch (error) {
     log.error('Error handling POST request', error);
     return json({ error: 'Internal server error' }, 500);

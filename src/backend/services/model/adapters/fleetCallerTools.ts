@@ -1,3 +1,4 @@
+import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { resolveInvokedToolUiLink, toolCancellationReason } from '@/backend/mcpApps/toolUi';
 import { mcpService } from '@/backend/services/mcp';
@@ -56,7 +57,6 @@ export interface CallerToolOutcome {
   handoff?: { name: string; args: Record<string, unknown> };
 }
 
-const DENIED = 'tool denied';
 const refusal = (text: string) => ({ output: text, recorded: text, failed: true as const });
 
 function argumentsOf(call: CallerToolCall): Record<string, unknown> | string {
@@ -84,8 +84,9 @@ function outputOf(result: CallToolResult): Pick<CallerToolOutcome, 'output' | 'r
   return { output: images.length ? [{ type: 'input_text', text }, ...images] : text, recorded, ...failure };
 }
 
-async function approved(input: CompletionInput, call: CallerToolCall, args: Record<string, unknown>): Promise<boolean> {
-  return input.requestToolApproval ? input.requestToolApproval({ id: call.callId, name: call.name, args }) : true;
+async function refusalOf(input: CompletionInput, call: CallerToolCall, args: Record<string, unknown>): Promise<string | undefined> {
+  const decision = await input.requestToolApproval?.({ id: call.callId, name: call.name, offeredAs: call.name, args });
+  return decision && !decision.approved ? refusalText(decision.said) : undefined;
 }
 
 async function runServerTool(input: CompletionInput, call: CallerToolCall, args: Record<string, unknown>, signal: AbortSignal): Promise<CallerToolOutcome> {
@@ -93,9 +94,10 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
   const { server, tool, timeout, nodeId: callerNodeId, uiResourceUri, presetArgs, context } = decoded;
   const destination = { serverName: server, toolName: tool };
   if (input.executionExtensionContext) await assertExecutionModelTool(input.executionExtensionContext, call.name, decoded);
-  if (!await approved(input, call, args)) {
+  const refused = await refusalOf(input, call, args);
+  if (refused) {
     const link = await resolveInvokedToolUiLink(server, tool, uiResourceUri, undefined, args);
-    return { ...refusal(DENIED), destination, ...(link ? { ui: { ...link, cancelledReason: DENIED, isError: true } } : {}) };
+    return { ...refusal(refused), destination, ...(link ? { ui: { ...link, cancelledReason: refused, isError: true } } : {}) };
   }
   const effectiveArgs = await applyPresetArguments(args, presetArgs, context);
   signal.throwIfAborted();
@@ -131,7 +133,8 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
   if (ownTool && typeof args === 'string') return refusal(`Error: ${args}`);
   const parsed = args as Record<string, unknown>;
   if (executor) {
-    if (!await approved(input, call, parsed)) return refusal(DENIED);
+    const refused = await refusalOf(input, call, parsed);
+    if (refused) return refusal(refused);
     signal.throwIfAborted();
     await input.beforeToolDispatch?.(call.callId);
     try {
@@ -145,7 +148,8 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
     }
   }
   if (isHandoffName(call.name)) {
-    if (!await approved(input, call, parsed)) return refusal(DENIED);
+    const refused = await refusalOf(input, call, parsed);
+    if (refused) return refusal(refused);
     await input.beforeToolDispatch?.();
     return { output: 'Handing off.', recorded: 'Handing off.', handoff: { name: call.name, args: parsed } };
   }

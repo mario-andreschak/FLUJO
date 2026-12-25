@@ -50,17 +50,12 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 export const EnduringAgentIdSchema = z.string().regex(ENDURING_AGENT_SAFE_ID_PATTERN);
 export const BehaviorSlotKeySchema = z.string().regex(ENDURING_AGENT_SLOT_KEY_PATTERN);
 const TimestampSchema = z.number().int().nonnegative();
-/** Longest name the server accepts for a Persona, Role, Behavior and similar records. */
-export const NAME_MAX_LENGTH = 160;
-/** Longest purpose, description or instruction text the server accepts. */
-export const LONG_TEXT_MAX_LENGTH = 20_000;
-/** Longest picture link the server accepts. */
-export const LINK_MAX_LENGTH = 2_048;
-
+/** What a person or an AI writes: as long as it needs to be. */
+const WrittenText = z.string().trim().min(1);
 const NonEmptyText = (max: number) => z.string().trim().min(1).max(max);
 const UniqueIdsSchema = z.array(EnduringAgentIdSchema)
   .refine((ids) => new Set(ids).size === ids.length, 'IDs must be unique.');
-const UniqueImpactIdsSchema = z.array(EnduringAgentIdSchema).max(10_000)
+const UniqueImpactIdsSchema = z.array(EnduringAgentIdSchema)
   .refine((ids) => new Set(ids).size === ids.length, 'IDs must be unique.');
 const RoleDefinitionRecordVersionSchema = z.union([
   z.literal(ENDURING_AGENT_SCHEMA_VERSION),
@@ -91,9 +86,9 @@ const FlowNodeSchema = z.object({
     y: z.number().finite(),
   }).passthrough(),
   data: z.object({
-    label: z.string().max(500),
+    label: z.string(),
     type: z.string().min(1).max(64),
-    description: z.string().max(10_000).optional(),
+    description: z.string().optional(),
     properties: z.record(z.string(), z.unknown()).optional(),
   }).passthrough(),
 }).passthrough();
@@ -113,17 +108,17 @@ const FlowEdgeSchema = z.object({
 /** Structural Flow validation while preserving every authored extension field. */
 const FlowSnapshotInputSchema = z.object({
   id: z.string().min(1).max(256),
-  name: NonEmptyText(500),
-  description: z.string().max(100_000).optional(),
-  folder: z.string().max(500).optional(),
+  name: WrittenText,
+  description: z.string().optional(),
+  folder: z.string().optional(),
   favorite: z.boolean().optional(),
   createdAt: TimestampSchema.optional(),
   updatedAt: TimestampSchema.optional(),
-  behaviorRules: z.array(BehaviorRuleSchema).max(10_000).optional(),
-  permissionRules: z.array(BehaviorRuleSchema).max(10_000).optional(),
-  allowedModels: z.array(z.string().min(1).max(512)).max(1_000).optional(),
-  nodes: z.array(FlowNodeSchema).max(10_000),
-  edges: z.array(FlowEdgeSchema).max(50_000),
+  behaviorRules: z.array(BehaviorRuleSchema).optional(),
+  permissionRules: z.array(BehaviorRuleSchema).optional(),
+  allowedModels: z.array(z.string().min(1).max(512)).optional(),
+  nodes: z.array(FlowNodeSchema),
+  edges: z.array(FlowEdgeSchema),
   input: z.string().max(64).optional(),
 }).passthrough()
   .superRefine((value, context) => {
@@ -162,23 +157,23 @@ export const PersonaInstructionContextSchema = z.object({
   behaviorSlotKey: BehaviorSlotKeySchema,
   rootFlowId: z.string().min(1).max(256),
   roleVersionId: EnduringAgentIdSchema,
-  personaName: NonEmptyText(NAME_MAX_LENGTH),
-  personaMission: z.string().trim().min(1).max(LONG_TEXT_MAX_LENGTH).optional(),
-  roleName: NonEmptyText(NAME_MAX_LENGTH),
-  roleMission: NonEmptyText(20_000),
+  personaName: WrittenText,
+  personaMission: z.string().trim().min(1).optional(),
+  roleName: WrittenText,
+  roleMission: WrittenText,
   coreMemoryItemIds: UniqueIdsSchema.optional(),
   coreMemoryDigest: z.string().regex(SHA256_PATTERN).optional(),
-  instruction: z.string().min(1).max(64_000),
+  instruction: z.string().min(1),
 }).strict();
 
 export const PersonaPresentationSchema = z.object({
-  avatarUrl: z.string().trim().max(LINK_MAX_LENGTH).optional(),
+  avatarUrl: z.string().trim().optional(),
   voice: z.string().trim().max(128).optional(),
   language: z.string().trim().max(64).optional(),
 }).strict();
 
 const EditablePersonaPresentationSchema = z.object({
-  avatarUrl: z.string().trim().max(LINK_MAX_LENGTH).optional(),
+  avatarUrl: z.string().trim().optional(),
   language: z.string().trim().max(64).optional(),
 }).strict();
 
@@ -191,8 +186,8 @@ export const PersonaAppRefSchema = z.string().min(1).max(200).refine(
 
 export const PersonaRoleCompositionSchema = z.object({
   ref: EnduringAgentIdSchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  prompt: NonEmptyText(20_000),
+  name: WrittenText,
+  prompt: WrittenText,
   suggestedAppRefs: z.array(PersonaAppRefSchema)
     .refine((refs) => new Set(refs).size === refs.length, 'App references must be unique.'),
 }).strict();
@@ -212,8 +207,8 @@ export const PersonaFlowBindingSchema = z.discriminatedUnion('mode', [
 export const PersonaBehaviorCompositionSchema = z.object({
   ref: EnduringAgentIdSchema,
   slotKey: BehaviorSlotKeySchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
   order: z.number().int().min(0).optional(),
   binding: PersonaFlowBindingSchema.optional(),
   sourceFlowRef: WorkspaceFlowRefSchema.optional(),
@@ -235,13 +230,13 @@ export const PersonaFlowCardSchema = z.object({
 export const PersonaBehaviorFlowCardSchema = PersonaFlowCardSchema.extend({
   ref: EnduringAgentIdSchema,
   slotKey: BehaviorSlotKeySchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
   order: z.number().int().min(0),
 }).strict();
 
 export const PersonaCompositionPreferencesSchema = z.object({
-  description: z.string().trim().max(10_000).optional(),
+  description: z.string().trim().optional(),
   role: PersonaRoleCompositionSchema.optional(),
   coreFlowRef: WorkspaceFlowRefSchema.optional(),
   coreBinding: PersonaFlowBindingSchema.optional(),
@@ -262,8 +257,8 @@ export const PersonaCompositionPreferencesSchema = z.object({
 export const RoleDefinitionSchema = z.object({
   schemaVersion: RoleDefinitionRecordVersionSchema,
   id: EnduringAgentIdSchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
   currentVersionId: EnduringAgentIdSchema.optional(),
   archivedAt: TimestampSchema.optional(),
   createdAt: TimestampSchema,
@@ -275,8 +270,8 @@ export const RoleDefinitionSchema = z.object({
 
 export const CreateRoleDefinitionInputSchema = z.object({
   id: EnduringAgentIdSchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
 }).strict();
 
 export const RoleSuggestedAppReferenceSchema = z.object({
@@ -293,15 +288,15 @@ const RoleSuggestedAppsSchema = z.array(RoleSuggestedAppReferenceSchema).refine(
 
 export const CreatePublicRoleInputSchema = z.object({
   id: EnduringAgentIdSchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  prompt: NonEmptyText(20_000),
+  name: WrittenText,
+  prompt: WrittenText,
   suggestedApps: RoleSuggestedAppsSchema.optional(),
 }).strict();
 
 export const UpdatePublicRoleInputSchema = z.object({
   expectedCurrentVersionId: EnduringAgentIdSchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH).optional(),
-  prompt: NonEmptyText(20_000).optional(),
+  name: WrittenText.optional(),
+  prompt: WrittenText.optional(),
   suggestedApps: RoleSuggestedAppsSchema.optional(),
 }).strict().refine(
   (input) => input.name !== undefined || input.prompt !== undefined || input.suggestedApps !== undefined,
@@ -309,7 +304,7 @@ export const UpdatePublicRoleInputSchema = z.object({
 );
 
 export const DuplicatePublicRoleInputSchema = z.object({
-  name: NonEmptyText(NAME_MAX_LENGTH).optional(),
+  name: WrittenText.optional(),
 }).strict();
 
 export const RollbackPublicRoleInputSchema = z.object({
@@ -332,14 +327,14 @@ export const PublicRoleSuggestedAppSchema = RoleSuggestedAppReferenceSchema.exte
 
 export const PublicRoleBehaviorSchema = z.object({
   key: BehaviorSlotKeySchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(20_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
 }).strict();
 
 export const PublicRoleSchema = z.object({
   id: EnduringAgentIdSchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  prompt: NonEmptyText(20_000),
+  name: WrittenText,
+  prompt: WrittenText,
   suggestedApps: z.array(PublicRoleSuggestedAppSchema),
   behaviors: z.array(PublicRoleBehaviorSchema).min(1),
   archived: z.boolean(),
@@ -351,9 +346,9 @@ export const PublicRoleSchema = z.object({
 export const PublicRoleVersionSchema = z.object({
   id: EnduringAgentIdSchema,
   roleId: EnduringAgentIdSchema,
-  version: z.number().int().positive().max(1_000_000),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  prompt: NonEmptyText(20_000),
+  version: z.number().int().positive(),
+  name: WrittenText,
+  prompt: WrittenText,
   suggestedApps: z.array(PublicRoleSuggestedAppSchema),
   behaviors: z.array(PublicRoleBehaviorSchema).min(1),
   createdAt: TimestampSchema,
@@ -363,21 +358,21 @@ export const PublicRoleVersionSchema = z.object({
 export const RoleImpactPreviewSchema = z.object({
   roleId: EnduringAgentIdSchema,
   personaIds: UniqueImpactIdsSchema,
-  personaCount: z.number().int().nonnegative().max(10_000),
+  personaCount: z.number().int().nonnegative(),
   pinnedRoleVersionIds: UniqueImpactIdsSchema,
 }).strict();
 
 export const RoleBehaviorSlotSchema = z.object({
   key: BehaviorSlotKeySchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
   requiredCapabilities: z.array(z.string().regex(CAPABILITY_PATTERN)).max(128).optional(),
   flowTemplate: FlowSnapshotSchema,
 }).strict();
 
 export const RoleCapabilityRequirementsSchema = z.object({
   semantic: z.array(z.string().regex(CAPABILITY_PATTERN)).max(128),
-  preferredMcpServers: z.array(NonEmptyText(NAME_MAX_LENGTH)).optional(),
+  preferredMcpServers: z.array(WrittenText).optional(),
 }).strict();
 
 export const RoleDefaultsSchema = z.object({
@@ -394,9 +389,9 @@ export const RoleVersionSchema = z.object({
   schemaVersion: RoleVersionRecordVersionSchema,
   id: EnduringAgentIdSchema,
   roleDefinitionId: EnduringAgentIdSchema,
-  version: z.number().int().positive().max(1_000_000),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  mission: NonEmptyText(20_000),
+  version: z.number().int().positive(),
+  name: WrittenText,
+  mission: WrittenText,
   suggestedApps: RoleSuggestedAppsSchema.optional(),
   /** Optional immutable template used to create the Persona-owned Core Flow. */
   coreFlowTemplate: FlowSnapshotSchema.optional(),
@@ -405,7 +400,7 @@ export const RoleVersionSchema = z.object({
   behaviorSlots: z.array(RoleBehaviorSlotSchema).min(1),
   capabilityRequirements: RoleCapabilityRequirementsSchema.optional(),
   defaults: RoleDefaultsSchema.optional(),
-  migrationNotes: z.string().trim().max(20_000).optional(),
+  migrationNotes: z.string().trim().optional(),
   createdAt: TimestampSchema,
 }).strict().refine(
   (record) => new Set(record.behaviorSlots.map((slot) => slot.key)).size === record.behaviorSlots.length,
@@ -415,25 +410,25 @@ export const RoleVersionSchema = z.object({
 export const CreateRoleVersionInputSchema = z.object({
   id: EnduringAgentIdSchema.optional(),
   roleDefinitionId: EnduringAgentIdSchema,
-  version: z.number().int().positive().max(1_000_000),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  mission: NonEmptyText(20_000),
+  version: z.number().int().positive(),
+  name: WrittenText,
+  mission: WrittenText,
   suggestedApps: RoleSuggestedAppsSchema.optional(),
   coreFlowTemplate: FlowSnapshotSchema.optional(),
   defaultModelId: z.string().trim().min(1).max(256).optional(),
   behaviorSlots: z.array(RoleBehaviorSlotSchema).min(1),
   capabilityRequirements: RoleCapabilityRequirementsSchema.optional(),
   defaults: RoleDefaultsSchema.optional(),
-  migrationNotes: z.string().trim().max(20_000).optional(),
+  migrationNotes: z.string().trim().optional(),
 }).strict();
 
 export const PersonaSchema = z.object({
   schemaVersion: PersonaRecordVersionSchema,
   id: EnduringAgentIdSchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
+  name: WrittenText,
   roleVersionId: EnduringAgentIdSchema,
   lifecycleState: z.enum(PERSONA_LIFECYCLE_STATES),
-  mission: z.string().trim().max(LONG_TEXT_MAX_LENGTH).optional(),
+  mission: z.string().trim().optional(),
   presentation: PersonaPresentationSchema.optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS),
   interruptionPolicy: z.enum(PERSONA_INTERRUPTION_POLICIES),
@@ -462,17 +457,17 @@ export const MemorySourceRefSchema = z.object({
 }).strict();
 
 export const InitialPersonaMemoryInputSchema = z.object({
-  content: NonEmptyText(100_000),
+  content: WrittenText,
   kind: z.enum(['semantic', 'episodic']).optional(),
   scope: z.enum(MEMORY_SCOPES).optional(),
   confidence: z.number().min(0).max(1).optional(),
   importance: z.number().min(0).max(1).optional(),
-  sourceRefs: z.array(MemorySourceRefSchema).min(1).max(100).optional(),
+  sourceRefs: z.array(MemorySourceRefSchema).min(1).optional(),
 }).strict();
 
 export const CreatePersonaInputSchema = z.object({
   id: EnduringAgentIdSchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH),
+  name: WrittenText,
   coreFlowRef: WorkspaceFlowRefSchema.optional(),
   roleVersionId: EnduringAgentIdSchema,
   appRefs: z.array(PersonaAppRefSchema)
@@ -481,12 +476,12 @@ export const CreatePersonaInputSchema = z.object({
   behaviorFlowRefs: z.array(WorkspaceFlowRefSchema)
     .refine((refs) => new Set(refs).size === refs.length, 'Behavior Flow references must be unique.')
     .optional(),
-  mission: z.string().trim().max(LONG_TEXT_MAX_LENGTH).optional(),
+  mission: z.string().trim().optional(),
   presentation: EditablePersonaPresentationSchema.optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS).optional(),
   interruptionPolicy: z.enum(PERSONA_INTERRUPTION_POLICIES).optional(),
   idempotencyKey: z.string().min(1).max(512).optional(),
-  initialMemories: z.array(InitialPersonaMemoryInputSchema).max(100).optional(),
+  initialMemories: z.array(InitialPersonaMemoryInputSchema).optional(),
 }).strict().superRefine((input, ctx) => {
   if (input.coreFlowRef && input.behaviorFlowRefs?.includes(input.coreFlowRef)) {
     ctx.addIssue({
@@ -502,9 +497,9 @@ const EmptyOrWorkspaceFlowRefSchema = z.union([z.literal(''), WorkspaceFlowRefSc
 
 export const PersonaCreationDraftPayloadSchema = z.object({
   step: z.number().int().min(0).max(6),
-  name: z.string().max(NAME_MAX_LENGTH),
-  mission: z.string().max(LONG_TEXT_MAX_LENGTH),
-  avatarUrl: z.string().max(LINK_MAX_LENGTH).refine((value) => {
+  name: z.string(),
+  mission: z.string(),
+  avatarUrl: z.string().refine((value) => {
     if (!value.trim()) return true;
     try {
       const url = new URL(value);
@@ -520,7 +515,7 @@ export const PersonaCreationDraftPayloadSchema = z.object({
   appRefs: z.array(PersonaAppRefSchema)
     .refine((refs) => new Set(refs).size === refs.length, 'App references must be unique.'),
   appsEdited: z.boolean(),
-  memories: z.array(z.string().max(100_000)).max(100),
+  memories: z.array(z.string()),
   idempotencyKey: z.string().min(1).max(512),
 }).strict().superRefine((payload, ctx) => {
   if (payload.coreFlowRef && payload.behaviorFlowRefs.includes(payload.coreFlowRef)) {
@@ -558,11 +553,11 @@ export const UpdatePersonaCreationDraftInputSchema = z.object({
 }).strict();
 
 export const UpdatePersonaInputSchema = z.object({
-  name: NonEmptyText(NAME_MAX_LENGTH).optional(),
+  name: WrittenText.optional(),
   roleVersionId: EnduringAgentIdSchema.optional(),
-  mission: z.string().trim().max(LONG_TEXT_MAX_LENGTH).nullable().optional(),
+  mission: z.string().trim().nullable().optional(),
   presentation: z.object({
-    avatarUrl: z.string().trim().max(LINK_MAX_LENGTH).nullable().optional(),
+    avatarUrl: z.string().trim().nullable().optional(),
     language: z.string().trim().max(64).nullable().optional(),
   }).strict().optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS).optional(),
@@ -574,13 +569,13 @@ export const UpdatePersonaInputSchema = z.object({
 export const PersonaCompositionMemorySchema = z.object({
   ref: EnduringAgentIdSchema,
   kind: z.enum(MEMORY_KINDS),
-  content: NonEmptyText(100_000),
+  content: WrittenText,
 }).strict();
 
 export const PersonaCompositionSchema = z.object({
   personaRef: EnduringAgentIdSchema,
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000),
+  name: WrittenText,
+  description: z.string().trim(),
   role: PersonaRoleCompositionSchema,
   coreFlowRef: WorkspaceFlowRefSchema.optional(),
   core: PersonaFlowCardSchema.optional(),
@@ -598,8 +593,8 @@ export const PersonaCompositionSchema = z.object({
 export const UpdatePersonaBehaviorCompositionSchema = z.object({
   ref: EnduringAgentIdSchema,
   slotKey: BehaviorSlotKeySchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH),
-  description: z.string().trim().max(10_000).optional(),
+  name: WrittenText,
+  description: z.string().trim().optional(),
   order: z.number().int().min(0).optional(),
   binding: PersonaFlowBindingSchema.optional(),
   sourceFlowRef: WorkspaceFlowRefSchema.optional(),
@@ -633,7 +628,7 @@ export const CopyPersonaFlowInputSchema = z.object({
 export const UpdatePersonaCompositionInputSchema = z.object({
   /** The state the lists were taken from, so what others changed meanwhile stays. */
   expectedUpdatedAt: TimestampSchema.optional(),
-  name: NonEmptyText(NAME_MAX_LENGTH).optional(),
+  name: WrittenText.optional(),
   coreFlowRef: WorkspaceFlowRefSchema.nullable().optional(),
   coreBinding: PersonaFlowBindingSchema.optional(),
   memoryRefs: UniqueIdsSchema.optional(),
@@ -653,7 +648,7 @@ export const BehaviorRevisionSourceSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('persona_override'),
     parentRevisionId: EnduringAgentIdSchema.optional(),
-    evidenceRefs: z.array(NonEmptyText(2048)).max(100).optional(),
+    evidenceRefs: z.array(NonEmptyText(2048)).optional(),
     sourceFlowRef: WorkspaceFlowRefSchema.optional(),
     overrideFlowRef: WorkspaceFlowRefSchema.optional(),
     workspaceId: NonEmptyText(256).optional(),
@@ -677,7 +672,7 @@ export const BehaviorRevisionSchema = z.object({
   behaviorId: EnduringAgentIdSchema,
   personaId: EnduringAgentIdSchema,
   slotKey: BehaviorSlotKeySchema,
-  revision: z.number().int().positive().max(1_000_000),
+  revision: z.number().int().positive(),
   contentHash: z.string().regex(SHA256_PATTERN),
   flowSnapshot: FlowSnapshotSchema,
   source: BehaviorRevisionSourceSchema,
@@ -781,8 +776,8 @@ export const PersonaActivityOutcomeSchema = z.object({
   schemaVersion: z.literal(PERSONA_ACTIVITY_OUTCOME_SCHEMA_VERSION),
   resolution: z.enum(PERSONA_ACTIVITY_OUTCOME_RESOLUTIONS),
   blockerKind: z.enum(PERSONA_ACTIVITY_BLOCKER_KINDS).optional(),
-  summary: NonEmptyText(2_000).optional(),
-  nextAction: NonEmptyText(2_000).optional(),
+  summary: WrittenText.optional(),
+  nextAction: WrittenText.optional(),
   goalAchieved: z.boolean().optional(),
   retryAfterMs: z.number().int().min(0).max(7 * 24 * 60 * 60 * 1_000).optional(),
   decisionSource: z.enum(PERSONA_ACTIVITY_OUTCOME_DECISION_SOURCES),
@@ -821,11 +816,11 @@ export const PersonaActivitySchema = z.object({
   conversationId: EnduringAgentIdSchema.optional(),
   runId: EnduringAgentIdSchema.optional(),
   meetingId: EnduringAgentIdSchema.optional(),
-  resourceRefs: z.array(NonEmptyText(4096)).max(1_000).optional(),
+  resourceRefs: z.array(NonEmptyText(4096)).optional(),
   outcome: PersonaActivityOutcomeSchema.optional(),
   reportedOutcome: PersonaActivityOutcomeSchema.optional(),
   outcomeRef: z.string().max(4096).optional(),
-  error: z.string().max(20_000).optional(),
+  error: z.string().optional(),
   interruptionRequestedAt: TimestampSchema.optional(),
   interruptionRequestedByMailboxItemId: EnduringAgentIdSchema.optional(),
   createdAt: TimestampSchema,
@@ -1171,7 +1166,7 @@ export const BehaviorMaintenanceRunSchema = z.object({
 });
 
 export const PersonaGoalConfigSchema = z.object({
-  successCriteria: NonEmptyText(20_000),
+  successCriteria: WrittenText,
   completionPolicy: z.enum(['until_stopped', 'success_criteria']).optional(),
   continuationIntervalMs: z.number().int().min(10_000).max(7 * 24 * 60 * 60 * 1_000).optional(),
   maxConsecutiveFailures: z.number().int().min(1).max(10).optional(),
@@ -1190,14 +1185,14 @@ export const PersonaGoalStateSchema = PersonaGoalConfigSchema.extend({
   dailyWindowStartedAt: TimestampSchema,
   roundsInWindow: z.number().int().nonnegative(),
   recoveryCount: z.number().int().nonnegative().optional(),
-  recoveryNotes: z.array(z.string().max(2_000)).max(10).optional(),
+  recoveryNotes: z.array(z.string()).optional(),
   lastProgressAt: TimestampSchema.optional(),
-  progressSummary: z.string().trim().max(20_000).optional(),
-  interventionReason: z.string().trim().max(20_000).optional(),
+  progressSummary: z.string().trim().optional(),
+  interventionReason: z.string().trim().optional(),
   lastActivityId: EnduringAgentIdSchema.optional(),
   pendingTaskId: EnduringAgentIdSchema.optional(),
   pendingAttemptKey: EnduringAgentIdSchema.optional(),
-  pendingPrompt: z.string().max(100_000).optional(),
+  pendingPrompt: z.string().optional(),
   pendingPriority: z.enum(PERSONA_PRIORITIES).optional(),
   pendingDispatchId: EnduringAgentIdSchema.optional(),
   pendingRoundCause: z.enum(['autonomous', 'manual_retry']).optional(),
@@ -1208,7 +1203,7 @@ export const PersonaGoalStateSchema = PersonaGoalConfigSchema.extend({
   pendingControlToState: z.enum(['active', 'paused', 'needs_input', 'completed', 'stopped']).optional(),
   pendingControlRequestedAt: TimestampSchema.optional(),
   pendingControlAppliedAt: TimestampSchema.optional(),
-  pendingControlDispatchIds: z.array(EnduringAgentIdSchema).max(10_000).optional(),
+  pendingControlDispatchIds: z.array(EnduringAgentIdSchema).optional(),
 }).strict().superRefine((goal, ctx) => {
   const fields = [
     goal.pendingControlId,
@@ -1242,15 +1237,15 @@ export const PersonaWorkItemSchema = z.object({
   schemaVersion: z.literal(ENDURING_AGENT_SCHEMA_VERSION),
   id: EnduringAgentIdSchema,
   personaId: EnduringAgentIdSchema,
-  title: NonEmptyText(500),
-  description: z.string().trim().max(100_000).optional(),
+  title: WrittenText,
+  description: z.string().trim().optional(),
   parentGoalId: EnduringAgentIdSchema.optional(),
   goal: PersonaGoalStateSchema.optional(),
   goalCreateRequestDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   status: z.enum(PERSONA_WORK_ITEM_STATUSES),
   priority: z.enum(PERSONA_PRIORITIES),
   dependencyIds: UniqueIdsSchema,
-  nextAction: z.string().trim().max(20_000).optional(),
+  nextAction: z.string().trim().optional(),
   deadline: TimestampSchema.optional(),
   deferredUntil: TimestampSchema.optional(),
   revokedGoalDispatchId: EnduringAgentIdSchema.optional(),
@@ -1258,7 +1253,7 @@ export const PersonaWorkItemSchema = z.object({
   afterInterruption: z.enum(['retry', 'restart']).optional(),
   createdByActivityId: EnduringAgentIdSchema.optional(),
   behaviorRevisionId: EnduringAgentIdSchema.optional(),
-  sourceRefs: z.array(MemorySourceRefSchema).max(100).optional(),
+  sourceRefs: z.array(MemorySourceRefSchema).optional(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
   completedAt: TimestampSchema.optional(),
@@ -1313,25 +1308,25 @@ export const PersonaWorkItemSchema = z.object({
 export const CreatePersonaWorkItemInputSchema = z.object({
   id: EnduringAgentIdSchema.optional(),
   personaId: EnduringAgentIdSchema,
-  title: NonEmptyText(500),
-  description: z.string().trim().max(100_000).optional(),
+  title: WrittenText,
+  description: z.string().trim().optional(),
   parentGoalId: EnduringAgentIdSchema.optional(),
   goal: PersonaGoalConfigSchema.optional(),
   priority: z.enum(PERSONA_PRIORITIES).optional(),
   dependencyIds: UniqueIdsSchema.optional(),
-  nextAction: z.string().trim().max(20_000).optional(),
+  nextAction: z.string().trim().optional(),
   deadline: TimestampSchema.optional(),
   createdByActivityId: EnduringAgentIdSchema.optional(),
-  sourceRefs: z.array(MemorySourceRefSchema).max(100).optional(),
+  sourceRefs: z.array(MemorySourceRefSchema).optional(),
 }).strict();
 
 export const UpdatePersonaWorkItemInputSchema = z.object({
-  title: NonEmptyText(500).optional(),
-  description: z.string().trim().max(100_000).nullable().optional(),
+  title: WrittenText.optional(),
+  description: z.string().trim().nullable().optional(),
   status: z.enum(PERSONA_WORK_ITEM_STATUSES).optional(),
   priority: z.enum(PERSONA_PRIORITIES).optional(),
   dependencyIds: UniqueIdsSchema.optional(),
-  nextAction: z.string().trim().max(20_000).nullable().optional(),
+  nextAction: z.string().trim().nullable().optional(),
   deadline: TimestampSchema.nullable().optional(),
   goal: PersonaGoalConfigSchema.partial().extend({ maxRounds: z.number().int().positive().nullable().optional() }).strict().optional(),
   expectedUpdatedAt: TimestampSchema.optional(),
@@ -1344,7 +1339,7 @@ export const AssignPersonaWorkItemInputSchema = z.object({
 
 export const MemoryBackfillMergeSchema = z.object({
   version: z.literal(1),
-  memberIds: z.array(EnduringAgentIdSchema).min(2).max(100_000)
+  memberIds: z.array(EnduringAgentIdSchema).min(2)
     .refine((ids) => new Set(ids).size === ids.length, 'IDs must be unique.'),
   mergedAt: TimestampSchema,
 }).strict();
@@ -1357,7 +1352,7 @@ export const ConflictResolutionAuditSchema = z.object({
   winnerId: EnduringAgentIdSchema.optional(),
   actor: z.enum(['user', 'system']),
   authority: z.literal('manual_api'),
-  reason: NonEmptyText(10_000),
+  reason: WrittenText,
   resolvedAt: TimestampSchema,
   before: z.object({
     status: z.enum(['candidate', 'active']),
@@ -1381,7 +1376,7 @@ export const ConflictResolutionAuditSchema = z.object({
 export const ResolveMemoryConflictInputSchema = z.object({
   counterpartId: EnduringAgentIdSchema,
   action: z.enum(MEMORY_CONFLICT_RESOLUTION_ACTIONS),
-  reason: NonEmptyText(10_000),
+  reason: WrittenText,
   resolutionId: EnduringAgentIdSchema.optional(),
 }).strict();
 
@@ -1394,16 +1389,16 @@ export const MemoryItemSchema = z.object({
   kind: z.enum(MEMORY_KINDS),
   scope: z.enum(MEMORY_SCOPES),
   status: z.enum(MEMORY_STATUSES),
-  content: NonEmptyText(100_000),
+  content: WrittenText,
   confidence: z.number().min(0).max(1),
   importance: z.number().min(0).max(1),
-  sourceRefs: z.array(MemorySourceRefSchema).min(1).max(100),
+  sourceRefs: z.array(MemorySourceRefSchema).min(1),
   trust: z.enum(MEMORY_TRUST_LEVELS),
   validFrom: TimestampSchema.optional(),
   validUntil: TimestampSchema.optional(),
   supersedes: UniqueIdsSchema.optional(),
   conflictsWith: UniqueIdsSchema.optional(),
-  conflictResolutions: z.array(ConflictResolutionAuditSchema).max(256).optional(),
+  conflictResolutions: z.array(ConflictResolutionAuditSchema).optional(),
   reviewedAt: TimestampSchema.optional(),
   lastRecalledAt: TimestampSchema.optional(),
   expiresAt: TimestampSchema.optional(),
@@ -1506,10 +1501,10 @@ export const CreateMemoryItemInputSchema = z.object({
   kind: z.enum(MEMORY_KINDS),
   scope: z.enum(MEMORY_SCOPES),
   status: z.enum(['candidate', 'active']).optional(),
-  content: NonEmptyText(100_000),
+  content: WrittenText,
   confidence: z.number().min(0).max(1),
   importance: z.number().min(0).max(1),
-  sourceRefs: z.array(MemorySourceRefSchema).min(1).max(100),
+  sourceRefs: z.array(MemorySourceRefSchema).min(1),
   trust: z.enum(MEMORY_TRUST_LEVELS),
   validFrom: TimestampSchema.optional(),
   validUntil: TimestampSchema.optional(),
@@ -1562,7 +1557,7 @@ export const PersonaMailboxItemSchema = z.object({
   deliveryStatus: z.enum(PERSONA_MAILBOX_DELIVERY_STATUSES).optional(),
   deliveredAt: TimestampSchema.optional(),
   interruptedActivityId: EnduringAgentIdSchema.optional(),
-  summary: z.string().trim().max(20_000).optional(),
+  summary: z.string().trim().optional(),
   payloadRef: z.string().trim().max(4096).optional(),
   notBefore: TimestampSchema.optional(),
   claimedActivityId: EnduringAgentIdSchema.optional(),
@@ -1774,7 +1769,7 @@ export const CreatePersonaMailboxItemInputSchema = z.object({
   behaviorSlotKey: BehaviorSlotKeySchema.optional(),
   relationKey: z.string().trim().max(512).optional(),
   relatedAction: z.enum(PERSONA_MAILBOX_RELATED_ACTIONS).optional(),
-  summary: z.string().trim().max(20_000).optional(),
+  summary: z.string().trim().optional(),
   payloadRef: z.string().trim().max(4096).optional(),
   notBefore: TimestampSchema.optional(),
 }).strict().superRefine((record, ctx) => {

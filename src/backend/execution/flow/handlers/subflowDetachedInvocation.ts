@@ -32,7 +32,6 @@ import { backgroundPlaceDiagnostics } from '../backgroundPlaces';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { loadConversationState } from '../loadConversationState';
 import { stopChat } from '../stopChat';
-import { requireApprovalOf } from '../toolApprovalGate';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';
@@ -148,7 +147,7 @@ async function runDetachedJob(
           // Continue the stalled child where it stopped; it gets no new input.
           const outcome = await runFlow({
             conversationId: task.childConversationId, mode: 'conversation', source: 'subflow', flujo: true,
-            requireApproval: requireApprovalOf(prep.requireApproval), userTurn: false,
+            requireApproval: prep.requireApproval, userTurn: false,
             depth: prep.depth, chainDepth: prep.chainDepth, parentRunId: prep.parentRunId, abortSignal: attempt.signal,
             emit: watched(executionEventBus.emitterFor(task.childConversationId)),
             ...(prep.executionAuthority ? { executionAuthority: prep.executionAuthority } : {}),

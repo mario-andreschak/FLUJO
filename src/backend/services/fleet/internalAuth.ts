@@ -186,7 +186,7 @@ export async function fleetAccountPrincipal(principal: FleetPrincipal): Promise<
   const state = await loadAccountsState();
   if (state.mode === 'off') return { multiUser: false };
   if (state.mode !== 'on') {
-    throw FleetError.of('PEER_REFUSED', 'The accounts file of this FLUJO is damaged, so linked machines cannot act here.', {
+    throw FleetError.of('PEER_REFUSED', 'The accounts file of this FLUJO is damaged, so connected machines cannot act here.', {
       action: 'Open FLUJO on that machine and repair or restore its accounts.',
     });
   }
@@ -194,7 +194,7 @@ export async function fleetAccountPrincipal(principal: FleetPrincipal): Promise<
     .filter(user => user.role === 'admin' && !user.disabled)
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))[0];
   if (!admin) {
-    throw FleetError.of('PEER_REFUSED', 'This FLUJO has accounts switched on but no active admin, so linked machines cannot act here.', {
+    throw FleetError.of('PEER_REFUSED', 'This FLUJO has accounts switched on but no active admin, so connected machines cannot act here.', {
       action: 'Make one person an admin again in Settings, People.',
     });
   }

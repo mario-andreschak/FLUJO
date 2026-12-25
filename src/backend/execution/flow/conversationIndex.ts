@@ -18,7 +18,8 @@ import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
-import { chatFolderOf, lineOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
+import { lineOf } from '@/shared/utils/lineOf';
+import { chatFolderOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/conversationIndex');
@@ -514,6 +515,15 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       });
       break;
   }
+}
+
+/** When the chats of every workspace that stand still until an AI takes work again go on. */
+export function pausedChatsGoOnAt(): number[] {
+  const times: number[] = [];
+  for (const { entries } of host.__flujoConversationIndexes?.values() ?? []) {
+    for (const { summary: { resumesAt } } of entries.values()) if (resumesAt !== undefined) times.push(resumesAt);
+  }
+  return times;
 }
 
 /** Loads the list and compares it with the chat files, without anybody waiting for it. */

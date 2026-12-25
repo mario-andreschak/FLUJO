@@ -27,6 +27,7 @@ function roundOf(play: (input: Parameters<typeof ModelHandler.processToolCalls>[
       toolCalls: async (ended, phase, { effects = [] } = {}) => {
         const goOn = effects.flatMap(({ goesOn, toolCallId }) => goesOn ? [`, ${toolCallId} goes on`] : []).join('');
         written.push(`${phase} ${ended.map(({ id }) => id).join('')} with ${talk() || 'nothing'}${goOn}`);
+        return true;
       },
     },
   };
@@ -81,7 +82,7 @@ it('goes on when the end of one call cannot be written down yet: the end of the 
   const { toolCalls } = round.record;
   round.record.toolCalls = async (ended, phase, options) => {
     if (options?.durability) throw new Error('ENOSPC');
-    await toolCalls(ended, phase, options);
+    return toolCalls(ended, phase, options);
   };
   expect(await runToolRound(round, input)).toMatchObject({ success: true });
   expect(written.at(-1)).toBe('completed abc with abc');

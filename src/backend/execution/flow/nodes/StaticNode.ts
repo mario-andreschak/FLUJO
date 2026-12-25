@@ -1,4 +1,8 @@
 // Local implementation of PocketFlow for debugging
+import { levelForBatch } from '@/backend/execution/flow/approvalSetting';
+import { askedAboutAction } from '@/backend/services/approvals/askedCall';
+import { actionOfApp } from '@/backend/services/approvals/toolAction';
+import type { AskedCall } from '@/shared/types/approval';
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
 import { SharedState, StaticEntry, StaticNodeParams, ToolAnnotations, ERROR_ACTION, ErrorDetails, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION } from '../types';
@@ -40,24 +44,25 @@ const log = createLogger('backend/flow/execution/nodes/StaticNode');
 const ERROR_LEAD = 'Error: ';
 
 /**
- * A real call follows the same approval rules as a call a model makes: the run's own
- * setting, the node's rule and the entry's flag. FLUJO's internal memory commit is not
+ * A real call follows the same approval rules as a call a model makes: the level of the
+ * chat, the node's rule and the entry's flag. FLUJO's internal memory commit is not
  * a connected tool and has its own authority, so it is not asked about. A server that
  * cannot say a tool is read-only is treated as if it could change data.
  */
-async function callNeedsPerson(
+async function askedBefore(
   entry: { requireApproval?: boolean },
   toolName: string,
   serverName: string,
+  args: Record<string, unknown>,
   sharedState: SharedState,
   node_params: StaticNodeParams | undefined,
-): Promise<boolean> {
-  if (serverName === PERSONA_MEMORY_GATEWAY_SERVER) return false;
-  const properties = node_params?.properties;
-  if (entry.requireApproval === true || sharedState.requireApproval === true
-    || properties?.requireApprovalFor?.includes(toolName)) return true;
-  if (properties?.requireApprovalForWrites !== true) return false;
-  return (await toolHints(serverName, toolName))?.readOnlyHint !== true;
+): Promise<AskedCall | undefined> {
+  if (serverName === PERSONA_MEMORY_GATEWAY_SERVER) return undefined;
+  const { requireApprovalFor, requireApprovalForWrites } = node_params?.properties ?? {};
+  const isNamed = entry.requireApproval === true || requireApprovalFor?.includes(toolName) === true;
+  const actionNow = () => actionOfApp(serverName, toolName, args);
+  const isStepRule = isNamed || (requireApprovalForWrites === true && !(await actionNow()).action.readOnly);
+  return askedAboutAction(actionNow, levelForBatch(sharedState), sharedState, isStepRule);
 }
 
 /** What a server says about its tool. Nothing when it cannot be asked: the tool counts as one that may change something. */
@@ -256,13 +261,14 @@ export class StaticNode extends BaseNode<
         entryIndex: number,
         toolCall: FlujoFunctionToolCall,
         mcpCall?: { serverName: string; toolName: string },
+        asks?: AskedCall,
       ): string => {
         addToolCall(toolCall, mcpCall);
         giveMessages();
         sharedState.staticHold = {
           nodeId, entryIndex, toolCallId: toolCall.id, argumentsJson: toolCall.function.arguments,
         };
-        sharedState.pendingToolCalls = [toolCall];
+        sharedState.pendingToolCalls = [{ ...toolCall, asks }];
         log.info('Waiting for a person', { nodeId, entryIndex });
         return HUMAN_APPROVAL_ACTION;
       };
@@ -423,10 +429,10 @@ export class StaticNode extends BaseNode<
           if (entry.resultFormat !== undefined && entry.resultFormat !== 'text' && entry.resultFormat !== 'json') {
             throw new Error(`Static node ${nodeId}: resultFormat must be text or json.`);
           }
-          if (heldHere || (executionMode === 'real' && !getHarnessExecution()
-            && await callNeedsPerson(entry, toolName, serverName, sharedState, node_params))) {
+          const asks = !heldHere && executionMode === 'real' ? await askedBefore(entry, toolName, serverName, args, sharedState, node_params) : undefined;
+          if (heldHere || asks) {
             if (!heldHere) {
-              return holdForPerson(entryIndex, toolCall, serverName ? { serverName, toolName } : undefined);
+              return holdForPerson(entryIndex, toolCall, serverName ? { serverName, toolName } : undefined, asks);
             }
             if (heldHere.decision === 'rejected') {
               answerHold(toolCallId, heldHere.began ? cutOffResult('reject').toolResult : HUMAN_GATE_REJECTED_RESULT);

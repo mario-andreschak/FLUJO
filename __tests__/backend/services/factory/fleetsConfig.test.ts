@@ -9,7 +9,7 @@ jest.mock('@/utils/encryption', () => ({
   decryptApiKey: jest.fn(async (value: string) => value.startsWith('encrypted:') ? Buffer.from(value.slice(10), 'base64').toString() : '********'),
 }));
 
-import { fleetsConfigured, readFleetSettings, resolveFleetsConfig, saveFleetSettings } from '@/backend/services/factory/fleetsConfig';
+import { readFleetSettings, resolveFleetsConfig, saveFleetSettings } from '@/backend/services/factory/fleetsConfig';
 
 const VIEWER = 'fleetview0123456789abcdefABCDEF_-fleetview';
 const CONTROL = 'fleetcontrol0123456789abcdefABCDEF_-control';
@@ -19,9 +19,7 @@ beforeEach(() => store.clear());
 
 test('without a setting, the environment as before (and the control token from it)', async () => {
   expect(await resolveFleetsConfig({})).toBeNull();
-  expect(await fleetsConfigured({})).toBe(false);
   const env = { FACTORY_FLEETS_URL: URL_A, FACTORY_FLEETS_TOKEN: VIEWER, FACTORY_FLEETS_CONTROL_TOKEN: CONTROL, FACTORY_FLEETS_BY: 'Mario' };
-  expect(await fleetsConfigured(env)).toBe(true);
   expect(await resolveFleetsConfig(env)).toMatchObject({ source: 'environment', viewerToken: VIEWER, controlToken: CONTROL, by: 'Mario' });
   expect(await readFleetSettings(env)).toEqual({ source: 'environment', url: URL_A, hasViewerToken: true, hasControlToken: true, by: 'Mario', fleets: {} });
   await expect(resolveFleetsConfig({ ...env, FACTORY_FLEETS_URL: 'http://example.com:4344/v1/fleets' })).rejects.toThrow('FACTORY_CONFIG_INVALID');

@@ -2,6 +2,7 @@ import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FleetErrorCode } from '@/shared/types/fleet';
+import { toolCallOfApprovalRequest } from '@/shared/openaiResponses/fleetSteps';
 import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import type { Model } from '@/shared/types/model';
 import { LOCKED_ERROR_CODE } from '@/utils/encryption/lockGate';
@@ -17,7 +18,7 @@ import {
   type FleetRunInfo,
   type FleetRunNotice,
 } from '@/shared/fleetModels';
-import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import { folderToTell } from '@/backend/execution/flow/workingFolder';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
@@ -53,7 +54,7 @@ import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type C
 export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'directCompletion'>): FleetModelError | null {
   const peer = linkedMachineCaller();
   if (peer) {
-    return new FleetModelError(`The linked machine ${peer} started this work, and a model that runs on another machine `
+    return new FleetModelError(`The connected machine ${peer} started this work, and a model that runs on another machine `
       + 'of this FLUJO\'s fleet is only for the person on this machine. Use the model on the machine it runs on, or '
       + 'choose a model of this machine.', { code: 'not-for-linked-work' }, 403, 'fleet_model_not_for_linked_work');
   }
@@ -179,7 +180,7 @@ const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-
   [LOCKED_ERROR_CODE, 'locked'],
 ]);
 
-function refusalText({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
+function errorTextOf({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
   if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, said };
   const known = REFUSAL_TEXTS.get(code);
   return known ? { code: known, machineName } : { code: 'refused', machineName, ...(said ? { said } : {}) };
@@ -189,11 +190,12 @@ function refusalText({ said, code, fleetProblem }: Refusal, machineName: string)
 const SEND_WHOLE_TURN = new Set(['previous_response_not_found', 'previous_response_id_not_supported']);
 
 /**
- * Whether the run on the other machine should ask before each tool: the "Require tool approvals" setting of this
- * conversation, read when the turn starts. The approvals it asks for are answered in this chat.
+ * When the run on the other machine asks: the level of this conversation, read when the turn starts. The approvals it
+ * asks for are answered in this chat. A machine that does not know `approvalLevel` yet asks before everything instead.
  */
-function asksBeforeTools(input: Pick<CompletionInput, 'requestToolApproval' | 'conversationId'>): boolean {
-  return Boolean(input.requestToolApproval) && approvalSettingNow(input.conversationId, true);
+function levelThere(input: Pick<CompletionInput, 'approvalLevel' | 'conversationId'>): Json {
+  const level = approvalLevelNow(input.conversationId, input.approvalLevel ?? 'never');
+  return { requireApproval: level === 'never' ? 'false' : 'true', ...(level === 'matters' ? { approvalLevel: level } : {}) };
 }
 
 /** What the chat says under an answer whose run did not simply finish on the other machine. */
@@ -340,11 +342,11 @@ export class FleetAdapter implements CompletionAdapter {
     if (refused) throw refused;
     const machineId = fleetMachineOf(model);
     if (!machineId) {
-      throw new FleetModelError('This model does not say which machine it runs on. Use it again from the Fleet page.', { code: 'no-machine' }, 400);
+      throw new FleetModelError('This model does not say which machine it runs on. Use it again on the page Machines.', { code: 'no-machine' }, 400);
     }
     const machine = await machineNameOf(machineId);
     if (!machine) {
-      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the Fleet page, then use the model again.', { code: 'not-linked' }, 403, 'NOT_LINKED');
+      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the page Machines, then use the model again.', { code: 'not-linked' }, 403, 'NOT_LINKED');
     }
     assertEveryToolCanRun(input);
     const machineName = machine.name;
@@ -353,7 +355,7 @@ export class FleetAdapter implements CompletionAdapter {
       model: model.fleet?.callAs ?? model.name,
       ...(tools.length ? { tools, parallel_tool_calls: true } : {}),
       stream: true,
-      metadata: { [FLEET_AGENT_METADATA]: 'true', requireApproval: asksBeforeTools(input) ? 'true' : 'false' },
+      metadata: { [FLEET_AGENT_METADATA]: 'true', ...levelThere(input) },
     };
     const history = fleetInput(input.messages, input.ephemeralTailCount);
     // An agent on an older machine runs without the tools this chat offers: stop as soon as its answer begins.
@@ -418,7 +420,7 @@ export class FleetAdapter implements CompletionAdapter {
         }
         if (outcome.approvals.length && input.requestToolApproval && mark) {
           waitingThere = outcome.responseId;
-          const answers = await this.askApprovals(input, outcome.approvals, machineName);
+          const answers = await this.askApprovals(input, outcome.approvals, { id: machineId, name: machineName });
           if (!answers) {
             waitingThere = undefined;
             break;
@@ -501,36 +503,41 @@ export class FleetAdapter implements CompletionAdapter {
 
   /**
    * Asks a person in this chat for each approval the run on the other machine waits for. Only a person answers
-   * these: this chat's own "Require tool approvals" setting covers the tools that run here, never the other
+   * these: the level of this chat covers the tools that run here, never the other
    * machine's. Null when nobody here can be asked: the run there keeps waiting, and its own chat can answer.
    */
-  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machineName: string): Promise<Json[] | null> {
+  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machine: { id: string; name: string }): Promise<Json[] | null> {
     const answers: Json[] = [];
     for (const request of requests) {
-      const asked = { id: request.stepId ?? request.id, name: `${request.name} · ${machineName}`, args: argumentsOf(request.arguments), needsPerson: true };
-      const approve = await input.requestToolApproval!(asked).catch((error: unknown) => {
+      const name = `${request.name} · ${machine.name}`;
+      const toolCallId = toolCallOfApprovalRequest(request.id);
+      const decision = await input.requestToolApproval!({
+        id: request.stepId ?? request.id, name, offeredAs: name, args: argumentsOf(request.arguments),
+        asks: { tool: request.name, reason: 'machine', about: machine.name },
+        ...(toolCallId ? { standsFor: { machineId: machine.id, toolCallId } } : {}),
+      }).catch((error: unknown) => {
         if (error instanceof ToolApprovalUnavailableError) return null;
         throw error;
       });
-      if (approve === null) return null;
-      answers.push({ type: 'mcp_approval_response', approval_request_id: request.id, approve });
+      if (decision === null) return null;
+      answers.push({ type: 'mcp_approval_response', approval_request_id: request.id, approve: decision.approved, ...(decision.said ? { reason: decision.said } : {}) });
     }
     return answers;
   }
 
   /** An older machine that cannot run the tools this chat offers says so, instead of answering without them. */
   private needsUpdate(machine: { name: string }, status?: number): FleetModelError {
-    return new FleetModelError(`${machine.name} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
+    return new FleetModelError(`${machine.name} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the page Machines.`,
       { code: 'needs-update', machineName: machine.name, version: FLEET_CALLER_TOOLS_SINCE }, status, 'fleet_machine_needs_update_for_tools');
   }
 
   private refusal(status: number, refusal: Refusal, machine: { name: string; flujoVersion?: string }, offeredTools: boolean): FleetModelError {
     if (refusal.code === OLDER_MACHINE_TOOL_REFUSAL && offeredTools) return this.needsUpdate(machine, status);
     if (status === 404 && !refusal.code) {
-      return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the Fleet page.`,
+      return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the page Machines.`,
         { code: 'too-old', machineName: machine.name }, status, 'fleet_machine_too_old');
     }
-    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, refusalText(refusal, machine.name), status, refusal.code);
+    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, errorTextOf(refusal, machine.name), status, refusal.code);
   }
 
   private failed(outcome: FleetResponseOutcome, machineName: string): FleetModelError {

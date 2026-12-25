@@ -103,6 +103,12 @@ describe('what others bring', () => {
       id, content: `${id} for ${chat}`, agentMessage: { senderConversationId: 'reader', senderName: 'Reader', recipientConversationId: chat, kind },
     });
   const waiting = async () => (await flujo.api().openChat(chat, {})).outbox.map(({ clientId, state }) => `${clientId} ${state}`);
+  const isNoMessageOfThePerson = async (id: string) => {
+    expect(await waiting()).toEqual([]);
+    expect(await texts()).not.toContain(`${id} for ${chat}`);
+    await expect(flujo.api().patchMessage(chat, id, { text: 'Other words' })).rejects.toMatchObject({ status: 404 });
+    await expect(flujo.api().deleteMessage(chat, id)).rejects.toMatchObject({ status: 404 });
+  };
 
   it('waits in a chat the person stopped until they go on', async () => {
     await flujo.api().stopChat(chat, { messages: ['task'] });
@@ -110,10 +116,10 @@ describe('what others bring', () => {
     await bring('result', 'completion');
     await bring('question', 'message');
     await flujo.rest();
-    expect(await waiting()).toEqual(['result waiting', 'question waiting']);
+    await isNoMessageOfThePerson('result');
     await flujo.restart();
     await flujo.rest();
-    expect(await waiting()).toEqual(['result waiting', 'question waiting']);
+    await isNoMessageOfThePerson('question');
     await flujo.api().sendMessage(chat, { clientId: 'go-on', text: `go on ${chat}`, when: 'after' });
     flujo.ai.finishAll();
     await hears(`question for ${chat}`);
@@ -129,7 +135,7 @@ describe('what others bring', () => {
     await flujo.rest();
     await bring('result', 'completion');
     await flujo.rest();
-    expect(await waiting()).toEqual(['result waiting']);
+    await isNoMessageOfThePerson('result');
     await bring('order', 'message');
     await isThinkingAbout(`order for ${chat}`);
     flujo.ai.finishAll();

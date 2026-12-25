@@ -1,14 +1,36 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { SNAPSHOT_ENCRYPTION } from './snapshotTransfer';
+import { getDataDir } from '@/utils/paths';
+import { processAlive } from '@/utils/process/processAlive';
+import type { ZipInput } from '@/backend/utils/zip/zipReader';
+import { ANY_SIZE_VERSION, SNAPSHOT_ENCRYPTION } from './snapshotTransfer';
+import { namedEnvelopeVersion, openSnapshotBlocks } from './snapshotEnvelope';
 
 const BLOCK = 64 * 1024;
 const fields = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink'] as const;
 const same = (a: BigIntStats, b: BigIntStats) => fields.every(field => a[field] === b[field]);
 const invalid = () => new Error('Worker snapshot is unsafe or changed while being read.');
+
+const workFolder = () => path.join(getDataDir(), 'snapshots-in-progress');
+
+/** A private folder on the data disk, which has room for a copy where the folder for temporary files may be small or in memory. */
+export async function createSnapshotFolder(purpose: string): Promise<string> {
+  await fs.mkdir(workFolder(), { recursive: true, mode: 0o700 });
+  const folder = await fs.mkdtemp(path.join(workFolder(), `${purpose}-${process.pid}-`));
+  await fs.chmod(folder, 0o700);
+  return folder;
+}
+
+/** Removes what a FLUJO that was stopped in the middle of a snapshot left behind. */
+export async function sweepSnapshotFolders(): Promise<void> {
+  const names = await fs.readdir(workFolder()).catch(() => []);
+  for (const name of names) {
+    const owner = Number(/-(\d+)-[^-]+$/.exec(name)?.[1]);
+    if (owner && !processAlive(owner)) await fs.rm(path.join(workFolder(), name), { recursive: true, force: true });
+  }
+}
 
 async function writeAll(file: FileHandle, bytes: Buffer) {
   for (let offset = 0; offset < bytes.length;) {
@@ -33,8 +55,7 @@ export class SnapshotInput {
   size = 0;
   private readonly key = randomBytes(32);
   private pending = Buffer.alloc(0);
-  private readonly blocks: Array<{ offset: number; length: number }> = [];
-  private diskSize = 0;
+  private blocks = 0;
   private cache?: { index: number; bytes: Buffer };
   // These buffers never leave the reader. Reusing ciphertext storage avoids
   // allocator growth proportional to the number of streamed archive blocks.
@@ -42,9 +63,8 @@ export class SnapshotInput {
   private readTail: Promise<void> = Promise.resolve();
   private constructor(private readonly root: string, private readonly file: FileHandle) {}
   static async create() {
-    const root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-snapshot-input-'));
+    const root = await createSnapshotFolder('flujo-snapshot-input');
     try {
-      await fs.chmod(root, 0o700);
       return new SnapshotInput(root, await fs.open(path.join(root, 'ciphertext'), 'wx+', 0o600));
     } catch (error) { await fs.rm(root, { recursive: true, force: true }); throw error; }
   }
@@ -60,7 +80,7 @@ export class SnapshotInput {
   private async seal(bytes: Buffer) {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.key, iv);
-    cipher.setAAD(Buffer.from(`${this.blocks.length}:${bytes.length}`));
+    cipher.setAAD(Buffer.from(`${this.blocks}:${bytes.length}`));
     const encrypted = cipher.update(bytes);
     const final = cipher.final();
     iv.copy(this.sealed);
@@ -68,8 +88,7 @@ export class SnapshotInput {
     encrypted.copy(this.sealed, 28);
     final.copy(this.sealed, 28 + encrypted.length);
     await writeAll(this.file, this.sealed.subarray(0, bytes.length + 28));
-    this.blocks.push({ offset: this.diskSize, length: bytes.length });
-    this.diskSize += bytes.length + 28;
+    this.blocks++;
   }
   async finish() {
     if (this.pending.length) await this.seal(this.pending);
@@ -89,20 +108,20 @@ export class SnapshotInput {
     const result = Buffer.alloc(length);
     for (let offset = 0; offset < length;) {
       const index = Math.floor((position + offset) / BLOCK);
-      const block = this.blocks[index];
-      if (!block) throw invalid();
+      if (index >= this.blocks) throw invalid();
+      const blockLength = Math.min(BLOCK, this.size - index * BLOCK);
       if (this.cache?.index !== index) {
         this.cache?.bytes.fill(0);
-        const sealed = await readExact(this.file, block.offset, block.length + 28, this.sealed);
+        const sealed = await readExact(this.file, index * (BLOCK + 28), blockLength + 28, this.sealed);
         const decipher = createDecipheriv('aes-256-gcm', this.key, sealed.subarray(0, 12));
-        decipher.setAAD(Buffer.from(`${index}:${block.length}`));
+        decipher.setAAD(Buffer.from(`${index}:${blockLength}`));
         decipher.setAuthTag(sealed.subarray(12, 28));
         const plaintext = decipher.update(sealed.subarray(28));
         const final = decipher.final();
         this.cache = { index, bytes: final.length ? Buffer.concat([plaintext, final]) : plaintext };
       }
       const within = (position + offset) % BLOCK;
-      const amount = Math.min(length - offset, block.length - within);
+      const amount = Math.min(length - offset, blockLength - within);
       this.cache.bytes.copy(result, offset, within, within + amount);
       offset += amount;
     }
@@ -203,21 +222,33 @@ function decodeSmall(value: unknown, length: number) {
 }
 
 /** Decode order-independent v1 JSON incrementally, then authenticate before returning a ZIP reader. */
-export async function openSnapshotInput(filename: string, keyValue: string | undefined, maxBytes: number, expectedDigest: string) {
+export async function openSnapshotInput(filename: string, keyValue: string | undefined, maxBytes: number, expectedDigest: string): Promise<ZipInput & { close(): Promise<void> }> {
   const expected = await fs.lstat(filename, { bigint: true });
   const maxInput = keyValue === undefined ? maxBytes : 4 * Math.ceil(maxBytes / 3) + 4096;
-  if (!expected.isFile() || expected.isSymbolicLink() || expected.nlink !== BigInt(1) || expected.size > BigInt(maxInput)) throw invalid();
+  if (!expected.isFile() || expected.isSymbolicLink() || expected.nlink !== BigInt(1) || Number(expected.size) > maxInput) throw invalid();
   const source = await fs.open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   let ownedReader: SnapshotInput | undefined;
   let successful = false;
+  let readsSource = false;
   let envelopeVersion = 0;
   const wireHash = createHash('sha256');
   let spoolRoot: string | undefined; let ciphertext: FileHandle | undefined; let key: Buffer | undefined;
   try {
-    const reader = ownedReader = await SnapshotInput.create();
     if (!same(expected, await source.stat({ bigint: true })) || !same(expected, await fs.lstat(filename, { bigint: true }))) throw invalid();
     const inputBuffer = Buffer.alloc(BLOCK);
     for (let position = 0; position < Number(expected.size); position += BLOCK) wireHash.update(await readExact(source, position, Math.min(BLOCK, Number(expected.size) - position), inputBuffer));
+    const version = keyValue === undefined ? undefined : namedEnvelopeVersion(await readExact(source, 0, Math.min(256, Number(expected.size))));
+    if (version && version > ANY_SIZE_VERSION) throw new Error(`This snapshot was made by a newer FLUJO (format ${version}). Update FLUJO on this computer and start it again.`);
+    if (version === ANY_SIZE_VERSION) {
+      if (wireHash.digest('hex') !== expectedDigest) throw new Error('Worker snapshot SHA-256 mismatch.');
+      key = decodeSmall(keyValue, 32);
+      try {
+        const reader = await openSnapshotBlocks(source, Number(expected.size), key);
+        readsSource = true;
+        return reader;
+      } catch { throw new Error('Worker snapshot decryption failed. Check the encrypted archive and its key.'); }
+    }
+    const reader = ownedReader = await SnapshotInput.create();
     const hash = createHash('sha256');
     const accept = async (bytes: Buffer) => {
       if (reader.size + bytes.length > maxBytes) throw invalid();
@@ -226,8 +257,7 @@ export async function openSnapshotInput(filename: string, keyValue: string | und
     if (keyValue !== undefined) {
       try {
       key = decodeSmall(keyValue, 32);
-      spoolRoot = await fs.mkdtemp(path.join(tmpdir(), 'flujo-snapshot-envelope-'));
-      await fs.chmod(spoolRoot, 0o700);
+      spoolRoot = await createSnapshotFolder('flujo-snapshot-envelope');
       ciphertext = await fs.open(path.join(spoolRoot, 'ciphertext'), 'wx+', 0o600);
       const cursor = new Cursor(source, Number(expected.size));
       const values = new Map<string, unknown>(); let dataLength = -1;
@@ -261,7 +291,7 @@ export async function openSnapshotInput(filename: string, keyValue: string | und
   } catch (error) { await ownedReader?.close().catch(() => undefined); throw error; }
   finally {
     key?.fill(0);
-    const closed = await Promise.allSettled([source.close(), ...(ciphertext ? [ciphertext.close()] : [])]);
+    const closed = await Promise.allSettled([...(readsSource ? [] : [source.close()]), ...(ciphertext ? [ciphertext.close()] : [])]);
     const removed = await Promise.allSettled(spoolRoot ? [fs.rm(spoolRoot, { recursive: true, force: true })] : []);
     if (successful && [...closed, ...removed].some(result => result.status === 'rejected')) {
       await ownedReader?.close().catch(() => undefined);

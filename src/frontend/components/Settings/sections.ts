@@ -5,11 +5,13 @@ import AccessSettings from './AccessSettings';
 import AfterRestartSettings from './AfterRestartSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
 import AppearanceSettings from './AppearanceSettings';
+import ApprovalSettings from './ApprovalSettings';
 import AppsKeptReadySettings from './AppsKeptReadySettings';
 import CreateBackupSettings from './CreateBackupSettings';
 import EncryptionSettings from './EncryptionSettings';
 import FileStatesSettings from './FileStatesSettings';
 import GlobalEnvSettings from './GlobalEnvSettings';
+import KeepAwakeSettings from './KeepAwakeSettings';
 import LimitSettings from './LimitSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import NotificationSettings from './NotificationSettings';
@@ -83,6 +85,14 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.speech',
     words: ['settings.speech.enable', 'settings.speech.transcriptionModel', 'settings.speech.language', 'settings.words.speech'],
     Component: SpeechRecognitionSettings,
+  },
+  {
+    id: 'approvals',
+    group: 'access',
+    title: 'settings.section.approvals',
+    description: 'settings.section.approvalsDescription',
+    words: ['chat.box.level.ask', 'chat.box.level.matters', 'chat.box.level.never', 'chat.card.alwaysAllow', 'settings.words.approvals'],
+    Component: ApprovalSettings,
   },
   {
     id: 'folderAccess',
@@ -163,6 +173,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.afterRestart',
     words: ['settings.afterRestart.goOn', 'settings.words.afterRestart'],
     Component: AfterRestartSettings,
+  },
+  {
+    id: 'keepAwake',
+    group: 'running',
+    title: 'settings.section.keepAwake',
+    words: ['settings.keepAwake.label', 'settings.words.keepAwake'],
+    Component: KeepAwakeSettings,
   },
   {
     id: 'agentCapacity',

@@ -275,6 +275,50 @@ describe('a restart', () => {
     await finish('second');
     await isSaid('first', 'second');
   });
+
+  it.each([
+    ['a new message', () => send('third', { when: 'now' }), ['third', 'second']],
+    ['a waiting message sent now', () => flujo.api().patchMessage(chat, 'second', { when: 'now' }), ['second']],
+  ] as const)('after Stop brings %s, although the work on it had not begun', async (_what, goOn, brought) => {
+    flujo.ai.thinks = true;
+    await send('first');
+    await isWorkingOn('first');
+    await send('second');
+    await flujo.api().stopChat(chat, { messages: ['first'] });
+    await flujo.rest();
+    const { withConversationExecutionLock } = flujo.part<typeof import('@/backend/execution/flow/conversationExecutionLock')>(
+      'backend/execution/flow/conversationExecutionLock');
+    void withConversationExecutionLock(chat, () => new Promise(() => undefined));
+    await goOn();
+    await flujo.restart();
+    await isWorkingOn(brought[0]);
+    flujo.ai.finishAll();
+    await isSaid('first', ...brought);
+  });
+});
+
+describe('a damaged chat', () => {
+  const chatFile = () => flujo.inDb('conversations', `${chat}.json`);
+  const copies = async () => (await fs.readdir(flujo.inDb('conversations'))).filter(name => name.startsWith(`${chat}.json.corrupted.`));
+
+  it('is copied once, and what waits in it goes out when it is whole again and the person goes on', async () => {
+    flujo.ai.thinks = true;
+    await send('first');
+    await isWorkingOn('first');
+    await send('second');
+    const whole = await fs.readFile(chatFile());
+    await flujo.restart(() => fs.writeFile(chatFile(), whole.subarray(0, whole.length / 2)));
+    await flujo.rest();
+    await expect(send('third')).rejects.toBeDefined();
+    await flujo.rest();
+    expect(await copies()).toHaveLength(1);
+    expect(await fs.readFile(flujo.inDb('conversations', (await copies())[0]))).toEqual(whole.subarray(0, whole.length / 2));
+    await fs.writeFile(chatFile(), whole);
+    await send('third');
+    await isWorkingOn('second');
+    flujo.ai.finishAll();
+    await isSaid('first', 'second', 'third');
+  });
 });
 
 describe('a damaged file with what waits', () => {

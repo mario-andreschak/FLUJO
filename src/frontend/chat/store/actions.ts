@@ -227,9 +227,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
     async answerMatter(matterId: string, given: MatterAnswer) {
       const matter = core.server.matters().get(matterId);
       const saidIn = [matter?.chat, matter?.helper].filter(chat => chat !== undefined);
+      const answeredAt = Date.now();
       const answered = await changes.make({
         chats: new Set(),
-        hidesMatter: matter => matter.id === matterId,
+        matter: matter => {
+          if (matter.id !== matterId) return matter;
+          return matter.machine && { ...matter, answeredAt };
+        },
         lanes: [`matter:${matterId}`],
         request: () => api.answerMatter(matterId, given),
         about: 'matter',
@@ -238,8 +242,10 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.answerNotTaken',
         refusedWith: { 404: 'chat.page.nobodyWaits' },
       });
-      const { answer } = answered ?? {};
-      if (answer && !isEqual(answer, pick(JSON.parse(JSON.stringify(given)), Object.keys(answer)))) {
+      const { answer, by } = answered ?? {};
+      if (by) {
+        core.setProblem('matter', matterId, { key: 'chat.page.answeredOn', values: { machine: by }, chats: saidIn });
+      } else if (answer && !isEqual(answer, pick(JSON.parse(JSON.stringify(given)), Object.keys(answer)))) {
         core.setProblem('matter', matterId, { key: 'chat.page.answeredElsewhere', chats: saidIn });
       }
     },

@@ -51,16 +51,24 @@ async function navigate(page, name, log) {
   await settle(page, log);
 }
 
+/** Opens the files app from its row; its details are the answer. */
+async function openApp(page) {
+  await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).click();
+  const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
+  await app.waitFor({ timeout: WAIT });
+  return app;
+}
+
 async function closeTour(page) {
   const close = button(page, 'Close tour', true);
   if (await isShown(close)) await close.click();
 }
 
 async function openRunOptions(page) {
-  const approvals = page.getByRole('checkbox', { name: 'Require tool approvals' });
-  if (!(await isShown(visible(approvals)))) await button(page, 'Run options', true).click();
-  await visible(approvals).waitFor({ timeout: WAIT });
-  return approvals;
+  const whenItAsks = visible(page.getByRole('combobox', { name: 'When it asks you' }));
+  if (!(await isShown(whenItAsks))) await button(page, 'Run options', true).click();
+  await whenItAsks.waitFor({ timeout: WAIT });
+  return whenItAsks;
 }
 
 /**
@@ -191,24 +199,21 @@ export const TASKS = Object.freeze([
     limitSeconds: 180,
     expected: `The filesystem app may read only the practice folder, and its ${NAMES.readTool} tool returns the practice note.`,
     async run({ page, log, practice }) {
-      await navigate(page, 'Connected Apps', log);
-      await button(page, `Open ${NAMES.app}`, true).click();
+      await navigate(page, 'Apps', log);
+      const app = await openApp(page);
       await settle(page, log);
-      const details = visible(page.getByRole('dialog'));
-      await visible(details.getByRole('tab', { name: /^Environment Variables/ })).click();
-      await button(details, 'Add variable', true).click();
-      await details.getByRole('textbox', { name: 'Variable name' }).last().fill('FLUJO_FS_ROOTS');
-      await details.getByRole('textbox', { name: 'Value' }).last().fill(practice.folder);
-      await button(details, 'Save changes', true).click();
+      await button(app, 'Add a value', true).click();
+      const values = app.getByRole('form', { name: 'What the app needs to know' });
+      await values.getByRole('textbox', { name: 'Name', exact: true }).last().fill('FLUJO_FS_ROOTS');
+      await values.getByRole('textbox', { name: 'Value', exact: true }).last().fill(practice.folder);
+      await button(values, 'Save', true).click();
       await settle(page, log);
-      await visible(details.getByRole('tab', { name: /^Tools/ })).click();
-      await visible(details.getByRole('combobox', { name: /^Select tool/ })).click();
-      await visible(page.getByRole('option', { name: NAMES.readTool, exact: true })).click();
-      await visible(details.getByRole('textbox', { name: 'path', exact: true })).fill(practice.file);
-      await button(details, 'Test tool', true).click();
+      await button(app, /^Show all /).or(button(app, `Try: ${NAMES.readTool}`, true)).first().waitFor({ timeout: WAIT });
+      if (await isShown(button(app, /^Show all /))) await button(app, /^Show all /).click();
+      await button(app, `Try: ${NAMES.readTool}`, true).click();
+      await visible(app.getByRole('textbox', { name: 'path', exact: true })).fill(practice.file);
+      await button(app, 'Try', true).click();
       await seeText(page, PRACTICE_PHRASE);
-      await page.keyboard.press('Escape');
-      await details.waitFor({ state: 'hidden', timeout: WAIT });
     },
   },
   {
@@ -246,8 +251,7 @@ export const TASKS = Object.freeze([
     limitSeconds: 240,
     expected: 'With approvals on, the tool runs only after Approve, and nothing runs after Reject.',
     async run({ page, log, notes }) {
-      const approvals = await openRunOptions(page);
-      await visible(approvals).check();
+      await (await openRunOptions(page)).selectOption('ask');
       await page.keyboard.press('Escape');
       const answer = `${ANSWER_PREFIX} ${PRACTICE_PHRASE}`;
       const approve = button(page, 'Approve', true);
@@ -294,8 +298,7 @@ export const TASKS = Object.freeze([
     async run({ page, log, notes }) {
       // Start from a finished run, so the Debugger button arms the next one.
       await visible(page.getByRole('alert').filter({ hasText: 'Conversation completed' })).waitFor({ timeout: WAIT });
-      const approvals = await openRunOptions(page);
-      if (await visible(approvals).isChecked()) await visible(approvals).uncheck();
+      await (await openRunOptions(page)).selectOption('never');
       await button(page, /^(Debugger|Open the debugger)/).click();
       if (page.viewportSize().width >= DOCKED_DEBUGGER_MIN_WIDTH) {
         await seeText(page, 'Debugger armed').catch(async (error) => {
@@ -357,10 +360,10 @@ export const TASKS = Object.freeze([
     async run({ page, baseUrl, log, practice, notes }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'mcp'), log);
       await settle(page, log);
-      const card = page.locator(`[data-tutorial-server-name="${NAMES.app}"]`).first();
-      await visible(card.getByRole('button', { name: 'Show advanced options' })).click();
-      await visible(card.getByLabel('Expose to external apps')).check();
-      const address = (await visible(card.getByText(/\/mcp-proxy\//)).innerText({ timeout: WAIT })).trim();
+      const app = await openApp(page);
+      await button(app, 'Others may use it').click();
+      await app.getByRole('switch', { name: 'Let programs outside FLUJO use it' }).check();
+      const address = (await visible(app.getByText(/^http\S+\/mcp-proxy\//)).innerText({ timeout: WAIT })).trim();
       notes.proxyAddress = address;
       const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
       const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');

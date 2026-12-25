@@ -28,9 +28,9 @@ import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normal
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { saveApprovalSetting } from '@/backend/execution/flow/approvalSetting';
-import { changeAtRest, saveDuringRun } from '@/backend/execution/flow/conversationChange';
+import { approvalLevelOf, requestedLevel, saveApprovalSetting, savedLevel } from '@/backend/execution/flow/approvalSetting';
+import { changeAtRest, runningConversation, saveDuringRun } from '@/backend/execution/flow/conversationChange';
+import { isRequestedApproval, type RequestedApproval } from '@/shared/types/approval';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { approvalsOf, openCardsOf } from '@/backend/services/pendingInputs/openMatters';
@@ -43,6 +43,7 @@ import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { ChatSetupError } from '@/backend/execution/flow/chatSetup/types';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { jsonInPieces } from '@/utils/http/jsonInPieces';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/route');
 
@@ -131,7 +132,8 @@ async function GET_handler(
           ? { behaviorRevisionId: next.personaAttribution.behaviorRevisionId }
           : {}),
         ...(next.personaArchived ? { personaArchived: true as const } : {}),
-        requireApproval: requireApprovalOf(next.requireApproval), // Per-conversation tool-approval setting
+        requireApproval: next.requireApproval === true,
+        approvalLevel: approvalLevelOf(next),
         createdAt: sharedState.createdAt || 0,
         updatedAt: sharedState.updatedAt || Date.now(), // Use current time if missing
         status: shownStatus(sharedState),
@@ -184,13 +186,13 @@ async function GET_handler(
       // so the chat rebuilds its approval prompt from this: its own calls and its helpers'.
       const pendingToolCalls = sharedState.status === 'awaiting_tool_approval' && sharedState.pendingToolCalls?.length
         ? approvalsOf(conversationId, sharedState) : undefined;
-      return NextResponse.json({ ...conversationData, pendingToolCalls, pendingInputs: {
+      return jsonInPieces({ ...conversationData, pendingToolCalls, pendingInputs: {
         ...cards,
         ...(inputClosed ? { questions: [], elicitations: [] } : {}),
         // A team goes on asking after the chat's own run is over (#1965).
         ...(sharedState.personaArchived ? { toolCalls: undefined } : {}),
         nextSeq: executionEventBus.currentSeq(conversationId),
-      } }, { headers: { 'Cache-Control': 'private, no-store' } });
+      } }, { 'Cache-Control': 'private, no-store' });
     } else {
       // Use variable for logging
       log.warn(`Conversation state not found`, { requestId, conversationId });
@@ -243,6 +245,7 @@ async function PATCH_handler(
   // Build the set of allowed updates from whichever recognized fields are present
   // (flowId and/or requireApproval). Other fields are ignored.
   const allowedUpdates: Partial<SharedState> = {};
+  let approval: RequestedApproval | undefined;
   let requestedQuickChatModelId: string | undefined;
   let hasModelOverridesUpdate = false;
   let parsedModelOverrides: ConversationModelOverrides | undefined;
@@ -265,12 +268,13 @@ async function PATCH_handler(
     allowedUpdates.personaTargetId = updateData.personaTargetId;
   }
   if ('requireApproval' in updateData) {
-    if (typeof updateData.requireApproval !== 'boolean') {
+    if (!isRequestedApproval(updateData.requireApproval)) {
       log.warn('Invalid requireApproval in PATCH request body', { requestId, conversationId });
-      return NextResponse.json({ error: 'requireApproval must be a boolean' }, { status: 400 });
+      return NextResponse.json({ error: 'requireApproval must be true, false, "ask", "matters" or "never"' }, { status: 400 });
     }
-    allowedUpdates.requireApproval = updateData.requireApproval;
+    approval = updateData.requireApproval;
   }
+  const levelIn = (state: Pick<SharedState, 'requireApproval' | 'chosen'>) => approval === undefined ? {} : savedLevel(requestedLevel(approval, approvalLevelOf(state)), state);
   // Manual rename (issue #134, item 2). An empty title
   // after trimming is rejected so a conversation can't be renamed to blank.
   if ('title' in updateData) {
@@ -302,7 +306,7 @@ async function PATCH_handler(
     parsedModelOverrides = validated.value;
   }
   const hasQuickChatConfigUpdate = requestedQuickChatModelId !== undefined || hasModelOverridesUpdate;
-  if (Object.keys(allowedUpdates).length === 0 && !hasQuickChatConfigUpdate) {
+  if (Object.keys(allowedUpdates).length === 0 && approval === undefined && !hasQuickChatConfigUpdate) {
     log.warn('No updatable fields in PATCH request body', { requestId, conversationId, updateData: JSON.stringify(updateData) });
     return NextResponse.json({ error: 'No updatable fields provided (flowId, personaTargetId, requireApproval, title, quickChatModelId, modelOverrides)' }, { status: 400 });
   }
@@ -314,7 +318,7 @@ async function PATCH_handler(
   }
 
 
-  const { flowId, personaTargetId, requireApproval, title } = allowedUpdates;
+  const { flowId, personaTargetId, title } = allowedUpdates;
   const changesAnswerer = personaTargetId !== undefined || requestedQuickChatModelId !== undefined
     || (flowId !== undefined && !isQuickChatFlowId(flowId));
   const answererFor = (now: ChatSetup): ChatSetup['answerer'] => {
@@ -332,23 +336,23 @@ async function PATCH_handler(
       apps: staysAi ? now.apps : [],
       ...(staysAi && instructions ? { instructions } : {}),
       options: hasModelOverridesUpdate ? optionsOf(parsedModelOverrides) : staysAi ? options : undefined,
-      level: requireApproval === undefined ? now.level : !requireApproval ? 'never' : now.level === 'matters' ? 'matters' : 'ask',
+      level: approval === undefined ? now.level : requestedLevel(approval, now.level),
     };
   };
 
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const nowTheirOwnName = 'title' in allowedUpdates ? { firstWordsTitle: undefined } : {};
 
-  // The name and "Require tool approvals" are saved into a run that is going,
+  // The name and when the chat asks are saved into a run that is going,
   // not after it ends, so its next batch uses the setting (#1284, R8).
-  if (!hasQuickChatConfigUpdate && Object.keys(allowedUpdates).every(key => key === 'title' || key === 'requireApproval')
-    && hasRegisteredRun(conversationId)) {
+  if (!hasQuickChatConfigUpdate && Object.keys(allowedUpdates).every(key => key === 'title') && hasRegisteredRun(conversationId)) {
     try {
-      const save = () => saveDuringRun(conversationId, { ...allowedUpdates, ...nowTheirOwnName }, (state) => persistConversationState(storageKey, state));
-      const saved = await (requireApproval === undefined ? save() : saveApprovalSetting(conversationId, save));
+      const settings = { ...allowedUpdates, ...levelIn(runningConversation(conversationId) ?? {}), ...nowTheirOwnName };
+      const save = () => saveDuringRun(conversationId, settings, (state) => persistConversationState(storageKey, state));
+      const saved = await (approval === undefined ? save() : saveApprovalSetting(conversationId, save));
       if (saved) {
         log.info('Saved the change into the running conversation', { requestId, conversationId });
-        if (requireApproval !== undefined) {
+        if (approval !== undefined) {
           await (saved.nextSetup ? changeSetupOfChat(conversationId, withRequested) : tellSetup(conversationId));
         }
         return NextResponse.json({ ...conversationSummaryOf(conversationId, saved), at: { list: touchConversationsInIndex([]) } }, { status: 200 });
@@ -375,8 +379,8 @@ async function PATCH_handler(
       return NextResponse.json({ error: 'Choose an AI for this conversation to change how it answers.' }, { status: 409 });
     }
     let updated = chat;
-    if (changesAnswerer || hasModelOverridesUpdate || requireApproval !== undefined) {
-      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId), asksAtOnce: requireApproval !== undefined });
+    if (changesAnswerer || hasModelOverridesUpdate || approval !== undefined) {
+      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId) });
     }
     if (title !== undefined) {
       updated = await withConversationExecutionLock(conversationId, async () => {

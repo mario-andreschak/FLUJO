@@ -4,8 +4,8 @@ import { loadItem, saveItem } from '@/utils/storage/backend';
 import { decryptApiKey, encryptApiKey } from '@/utils/encryption';
 
 /**
- * Where the Waves FACTORY view finds the swarm fleets (#1817): FACTORY's fleet view server (`factory operator present`)
- * and its two tokens. A FLUJO setting (Waves → FACTORY → the fleets' connection), tokens encrypted like model keys;
+ * Where the page Machines finds the swarm fleets (#1817): FACTORY's fleet view server (`factory operator present`)
+ * and its two tokens. A FLUJO setting (Machines → FACTORY connection), tokens encrypted like model keys;
  * without one, the environment as before:
  *
  *   FACTORY_FLEETS_URL=http://127.0.0.1:4344/v1/fleets
@@ -64,7 +64,7 @@ const cleanBy = (value: unknown): string => typeof value === 'string' && value.t
 export function cleanFleetLinks(value: unknown): Record<string, FactoryFleetLinks> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const links: Record<string, FactoryFleetLinks> = {};
-  for (const [fleet, raw] of Object.entries(value as Record<string, unknown>).slice(0, 64)) {
+  for (const [fleet, raw] of Object.entries(value as Record<string, unknown>)) {
     if (!FLEET_NAME.test(fleet) || !raw || typeof raw !== 'object') continue;
     const { policy, repo } = raw as Record<string, unknown>;
     const entry: FactoryFleetLinks = {
@@ -102,12 +102,6 @@ export async function resolveFleetsConfig(env: Env = process.env): Promise<Facto
   const url = checkFleetsUrl(rawUrl);
   if (!url || !TOKEN.test(viewerToken) || (controlToken && !TOKEN.test(controlToken))) throw new Error('FACTORY_CONFIG_INVALID');
   return { source: 'environment', url, viewerToken, controlToken: controlToken || null, by: cleanBy(env.FACTORY_FLEETS_BY), fleets: {} };
-}
-
-/** Whether there is anything to show (a quick check for the view's status). */
-export async function fleetsConfigured(env: Env = process.env): Promise<boolean> {
-  if (await readStored().catch(() => null)) return true;
-  return Boolean(env.FACTORY_FLEETS_URL && env.FACTORY_FLEETS_TOKEN);
 }
 
 /** The settings form's view: never the tokens. */

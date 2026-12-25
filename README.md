@@ -19,13 +19,13 @@ FLUJO is an open-source, local-first AI workspace. Save your model and app conne
 
 Your workspace is stored on your computer. Cloud models and connected services receive the requests you send them. [Privacy and workspace controls](#privacy-and-workspace-controls).
 
-[![FLUJO dashboard with AI models, Connected Apps, Agents and Talk](githubpages/film/media/walkthrough/act1-dashboard.png)](githubpages/film/media/walkthrough/act1-dashboard.png)
+[![FLUJO dashboard with AI models, Apps, Agents and Talk](githubpages/film/media/walkthrough/act1-dashboard.png)](githubpages/film/media/walkthrough/act1-dashboard.png)
 
 *Connect your AI, create an agent, then use it. Walkthrough screenshots show real FLUJO 3.46.2 screens; select an image to view it at full size.*
 
 > FLUJO feels complicated, you're missing a feature, or you're stuck? [Join Discord](https://discord.gg/KPyrjTSSat) or [open a GitHub issue](https://github.com/mario-andreschak/FLUJO/issues). **We can only improve if we know what's wrong.**
 
-[AI models](#ai-models) · [Connected Apps](#connected-apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
+[AI models](#ai-models) · [Apps](#apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
 
 <a id="-quick-install-recommended"></a>
 
@@ -75,32 +75,34 @@ Open [localhost:4200](http://localhost:4200) and keep the FLUJO server running. 
 
 [Model connections and supported logins](docs/features/models/connecting.md) · [Model settings](docs/features/models/settings.md) · [Fallback behavior](docs/features/model-fallback-policies.md)
 
-### Connected Apps (MCP)
+<a id="connected-apps-mcp"></a>
+
+### Apps (MCP)
 
 Give agents access to files, browsers, APIs and other services through the **Model Context Protocol**.
 
-- **Connect your way:** curated apps, the [MCP Registry](https://registry.modelcontextprotocol.io), a remote URL, a GitHub repository or a local command. AI-assisted setup can help configure the connection.
+- **One field for every way:** say what you need, or paste an address, a GitHub link, a command or a config. FLUJO sees what it is, offers ready-made apps and searches the open [MCP Registry](https://registry.modelcontextprotocol.io) while you type. An AI can also find an app and set it up.
 - **More than tools:** browse tools, resources and reusable prompts; configure roots and opt-in model sampling where supported.
-- **Inspect before attaching:** call tools and inspect resources from the connected server's detail view. A saved connection and a successful operation are separate checks.
-- **Interactive MCP Apps:** compatible tools can return an interface inside chat. Enable Apps for the connection; support depends on the server's declared capabilities.
+- **Inspect before attaching:** open an app, press **Try** beside a tool, look at its files and views. A saved connection and a successful operation are separate checks.
+- **Interactive MCP Apps:** compatible tools can return an interface inside chat. Support depends on the server's declared capabilities.
 - **Reuse outside FLUJO:** explicitly expose a configured server through FLUJO's local MCP proxy for another compatible client.
 
-[![Connected Apps lists six configured MCP servers, including the newly connected Desktop Commander](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)
+[![The app list with six configured MCP servers (FLUJO 3.46.2), including the newly connected Desktop Commander](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)
 
 <details>
 <summary>GitHub setup and the tool inspector</summary>
 
-Import a repository, install and build its server, configure its run command, then test and save the connection.
+Paste the address of a repository. FLUJO downloads it, finds out how it starts, installs and builds it, and adds the app. What it cannot find out, you enter yourself. The two pictures show FLUJO 3.46.2.
 
 [![The GitHub connection form recognizes DesktopCommanderMCP and shows its clone destination](githubpages/film/media/walkthrough/act2-github-parsed.png)](githubpages/film/media/walkthrough/act2-github-parsed.png)
 
-The tool inspector lets you browse and call a connected server's capabilities directly:
+In the details of an app you browse and call its tools directly:
 
 ![MCP tool inspector with a server's available tools and inputs](githubpages/img/mcp-tool-tester.png)
 
 </details>
 
-[Connected Apps guide](docs/features/mcp/overview.md) · [GitHub setup](docs/features/mcp/github-servers.md) · [Interactive Apps and limits](docs/features/mcp/apps.md)
+[Guide to apps](docs/features/mcp/overview.md) · [GitHub setup](docs/features/mcp/github-servers.md) · [Interactive Apps and limits](docs/features/mcp/apps.md)
 
 ### Agent Builder
 
@@ -164,31 +166,28 @@ Drop in a **Subflow** node to call another flow. Choose what context it receives
 
 Run a saved agent on a schedule or when something happens. **The FLUJO server must stay running; the browser tab can be closed.**
 
-| Trigger | Example |
+| What starts it | Example |
 | --- | --- |
-| Schedule | Prepare a daily report or run on a custom cron schedule |
-| Webhook | Start work from an authenticated call by another service |
-| File changes | Process a file when it appears or changes in a watched folder |
-| Watch a tool | Poll an MCP tool and react to changed results or new items |
-| Website changes | React when fetched page content changes |
-| Another flow finishes | Chain work after a flow completes or fails |
+| At a set time | Prepare a daily report or run on a cron pattern of your own |
+| Another program asks for it | Start work from an authenticated call by another service |
+| Files change | Process a file when it appears or changes in a watched folder |
+| An app reports something | React to an event an MCP app sends |
+| Something is new in an app | Ask an MCP tool again and again and react to changed results or new items |
+| A website changes | React when fetched page content changes |
+| Another agent is done | Chain work after an agent completes or fails |
 
-[![The New trigger form offers schedule, webhook, file, tool, website and flow-event options](githubpages/film/media/walkthrough/act5-trigger-options.png)](githubpages/film/media/walkthrough/act5-trigger-options.png)
-
-*Choose what starts the work. Each saved trigger has its own run history and results.*
+The page shows automations as a list with their last runs, over a day, and on a map of what starts what. The day and the map show the plan; the last runs show what really ran.
 
 <details>
-<summary>Run history and the WhatsApp example</summary>
+<summary>The WhatsApp example</summary>
 
-![Automation trigger run details](githubpages/img/planned-execution-detail.png)
-
-Combine a **Watch a tool** trigger with a WhatsApp MCP server to build an auto-responder. Its operation depends on the connected server, account access and agent configuration.
+Combine **When something is new in an app** with a WhatsApp MCP server to build an auto-responder. Its operation depends on the connected server, account access and agent configuration.
 
 ![WhatsApp auto-reply example](githubpages/img/whatsapp-demo.png)
 
 </details>
 
-Failed tools, provider limits and approvals can need attention. Schedule catch-up can admit one missed occurrence; it does not replay every missed run. The Triggers page retains saved schedules during refresh errors and offers **Try again**. Pause changes wait for confirmation, failed deletions remain retryable, and stalled requests release the controls after 30 seconds.
+Failed tools, provider limits and approvals can need attention. Schedule catch-up can admit one missed occurrence; it does not replay every missed run. The page keeps what it last knew when FLUJO does not answer, and offers **Try again**.
 
 [Automation setup and recovery](docs/start-here/using-flujo.md#schedule-work-after-a-manual-run-succeeds) · [Scheduled occurrence accounting](docs/features/scheduled-occurrences.md)
 
@@ -214,12 +213,6 @@ A Persona is an ongoing helper with a name, a Role, memories, conversations and 
 [![Maya's Persona desk shows memory, conversations, tasks, activity history and recently finished work](githubpages/film/media/walkthrough/act5-maya-desk.png)](githubpages/film/media/walkthrough/act5-maya-desk.png)
 
 [Follow Maya's workshop example](docs/journeys/persona.md). Its three “days” are compressed demonstration sessions, with operator review and corrections; they do not establish unattended reliability over elapsed days.
-
-### Waves — experimental
-
-See flows and their relationships in one place, or explore planned timing in the Day view. The overview is read-only; forecasts are distinct from execution results.
-
-[![Waves shows the existing flows in a read-only workspace overview](githubpages/film/media/walkthrough/act5-waves-overview.png)](githubpages/film/media/walkthrough/act5-waves-overview.png)
 
 ### External tool integration
 
@@ -250,7 +243,7 @@ Open **/docs** in the running app for searchable HTTP documentation with example
 ## Getting started and examples
 
 1. Install FLUJO and open **AI models → Add an AI**. Connect one and test it.
-2. Add any tools your task needs under **Connected Apps**; test an operation before attaching them.
+2. Add any tools your task needs under **Apps**; try an operation before attaching them.
 3. Open **Agents → Start simple**, describe the steps, bind their models and tools, name the agent and **Save**.
 4. Choose **Try it** to talk to the agent. Return to its editor to change instructions or use the Expert graph.
 5. After a manual run succeeds, add an automation or connect an external client if your task needs it.
@@ -306,9 +299,9 @@ The default installation is for one trusted operator on localhost, without a sig
 | Model connections, chat and visual agents | Available, including branching, loops, subflows, debugging and tool approvals |
 | AI-assisted flow generation | Available; review the generated steps and tool access |
 | MCP connections and interactive Apps | Available within the server's capabilities and documented protocol limits |
-| Automation triggers | Available while the server runs; inspect results and recover failures |
+| Automations, as a list, over a day and as a map | Available while the server runs; inspect results and recover failures |
 | Workspaces and portable workers | Available within their data, authentication and credential-transfer boundaries |
-| Meetings, Personas, Roles, persistent goals and Waves | Experimental; supervision and recovery can be needed |
+| Meetings, Personas, Roles and persistent goals | Experimental; supervision and recovery can be needed |
 | MCP Skills, resumable subflow sessions and selected generators | Opt-in experiments; see their feature flags and guides |
 | Shared or team use (several users on one FLUJO) | Not supported yet: one owner per installation ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
 

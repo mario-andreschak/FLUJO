@@ -26,7 +26,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { normalizeSessionKey, normalizeSessionTurnCap } from '../sessionManagement';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { emptyBriefError } from '../handoffArgumentCheck';
-import { requireApprovalOf } from '../toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { addProblemReport } from './reportProblemTool';
 import { checklistFrom, linkHandedDownTodo, settleHandedDownTodo, unfinishedItems, withChecklist } from '../handedDownTodos';
 import { HANDED_DOWN_CHECKLIST_PROPERTIES } from '../handedDownTodoSchema';
@@ -273,7 +273,7 @@ export async function executeSubflowToolCall(
       personaAttribution: sharedState.personaAttribution,
       executionAuthority: subflowExecutionAuthority(sharedState.executionAuthority),
       parentFlowSnapshot: sharedState.flowSnapshot,
-      requireApproval: requireApprovalOf(sharedState.requireApproval),
+      requireApproval: approvalLevelOf(sharedState),
       approvalConversationId: sharedState.approvalConversationId ?? (sharedState.ephemeral ? undefined : conversationId),
       onApprovalRequired: sharedState.onApprovalRequired,
       toolCallId,

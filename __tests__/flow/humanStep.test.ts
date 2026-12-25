@@ -309,7 +309,7 @@ describe('a Human step', () => {
       const { view } = waitingCall(conversationId);
       const state = stateOf(conversationId);
       const first = decideHumanTask(state, {
-        requestId: view.requestId, accept: true, answer: { digest: view.digest, value: 'A', idempotencyKey: 'k1' }, channel: 'api',
+        requestId: view.requestId, accept: true, answer: { digest: view.digest, value: 'A', idempotencyKey: 'k1' }, channel: 'api', answeredOn: 'm_phone',
       });
       const again = decideHumanTask(state, {
         requestId: view.requestId, accept: true, answer: { digest: view.digest, value: 'A', idempotencyKey: 'k1' }, channel: 'api',
@@ -321,8 +321,9 @@ describe('a Human step', () => {
 
       expect(first.kind).toBe('recorded');
       expect(again).toEqual({ kind: 'repeat', receipt: first.kind === 'recorded' ? first.receipt : undefined });
-      expect(other).toMatchObject({ kind: 'refused', status: 409 });
-      expect(no).toMatchObject({ kind: 'refused', status: 409 });
+      const earlier = expect.objectContaining({ outcome: 'submitted', answeredOn: 'm_phone' });
+      expect(other).toMatchObject({ kind: 'refused', status: 409, earlier });
+      expect(no).toMatchObject({ kind: 'refused', status: 409, earlier });
     });
 
     it('cannot be unlocked by an answer to an earlier wait', async () => {

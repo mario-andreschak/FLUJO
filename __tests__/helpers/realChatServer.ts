@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import childProcess, { type ChildProcess } from 'node:child_process';
+import type { EventEmitter } from 'node:events';
 import { existsSync, readdirSync, promises as fs } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect, createServer as createLine, type AddressInfo, type Server as Line, type Socket } from 'node:net';
@@ -20,7 +23,8 @@ import { nextTurn, waitUntil } from './waitFor';
  */
 
 type Tools = Array<{ name: string; args: Record<string, unknown> }>;
-interface Asked { text: string; answer: (said: string | Tools) => void }
+type Said = string | Tools | { refusal: string };
+interface Asked { text: string; answer: (said: Said) => void }
 
 /** The AI behind the agents of the test. */
 export class PlayedAi {
@@ -42,7 +46,7 @@ export class PlayedAi {
 
   isThinkingAbout(text: string): boolean { return this.open.some(asked => asked.text.includes(text)); }
 
-  async goOn(text: string, said: string | Tools = 'Done.'): Promise<void> {
+  async goOn(text: string, said: Said = 'Done.'): Promise<void> {
     await waitUntil(() => this.isThinkingAbout(text), { waitingFor: `the AI to be asked about ${text}` });
     const asked = this.open.find(one => one.text.includes(text))!;
     this.open = this.open.filter(one => one !== asked);
@@ -57,14 +61,15 @@ export class PlayedAi {
       return;
     }
     this.told.push(text);
+    const answer = (said: Said) => {
+      if (typeof said === 'string' || Array.isArray(said)) speak(response, body.stream === true, said, this.told.length);
+      else response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
+    };
     if (this.refusesWith !== undefined) {
-      const message = this.refusesWith;
+      const refusal = this.refusesWith;
       this.refusesWith = undefined;
-      response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message } }));
-      return;
-    }
-    const answer = (said: string | Tools) => speak(response, body.stream === true, said, this.told.length);
-    if (this.thinks) this.open.push({ text, answer });
+      answer({ refusal });
+    } else if (this.thinks) this.open.push({ text, answer });
     else answer('Done.');
   }
 }
@@ -203,6 +208,108 @@ class Way {
   }
 }
 
+type Act = (...what: unknown[]) => unknown;
+const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
+
+/** The process of one FLUJO, although all of them run in this one: once it ended, its work gets no answer from the disk, the network or a timer, and its programs end. */
+class Life {
+  private static readonly ofWork = new AsyncLocalStorage<Life>();
+  private isOver = false;
+  private diskWork = 0;
+  private readonly files = new Set<fs.FileHandle>();
+  private readonly timers = new Set<NodeJS.Timeout>();
+  private readonly programs = new Set<ChildProcess>();
+
+  static ofThisWork(): Life | undefined { return Life.ofWork.getStore(); }
+
+  /** Everything this work starts, now or later, belongs to this FLUJO. */
+  serve<Result>(work: () => Result): Result { return Life.ofWork.run(this, work); }
+
+  /** What the disk was told is still done, then the files are closed, as a computer does it when a process ends. */
+  async end(): Promise<void> {
+    this.isOver = true;
+    for (const timer of this.timers) clearTimeout(timer);
+    for (const program of this.programs) program.kill('SIGKILL');
+    await waitUntil(() => this.diskWork === 0, { waitingFor: 'the disk to finish what it was told' });
+    await Promise.all([...this.files].map(file => file.close()));
+  }
+
+  /** An answer from outside, for as long as somebody is there to hear it. */
+  hear<Answer>(ask: () => Promise<Answer>): Promise<Answer> {
+    return new Promise((resolve, reject) => {
+      if (this.isOver) return;
+      ask().then(answer => { if (!this.isOver) resolve(answer); }, error => { if (!this.isOver) reject(error); });
+    });
+  }
+
+  static watchDisk(): () => void {
+    const real = { ...fs };
+    const disk = fs as unknown as Record<string, Act>;
+    for (const [name, act] of Object.entries(real)) {
+      if (typeof act !== 'function' || name === 'watch') continue;
+      disk[name] = (...what) => {
+        const go = () => (act as Act)(...what) as Promise<unknown>;
+        return Life.ofThisWork()?.useDisk(go) ?? go();
+      };
+    }
+    return () => { Object.assign(fs, real); };
+  }
+
+  static watchTimers(): () => void {
+    const real = { setTimeout: globalThis.setTimeout, setInterval: globalThis.setInterval };
+    const watched = (start: typeof setTimeout, isOnce: boolean) => Object.defineProperties((work: Act, ms?: number, ...what: unknown[]) => {
+      const life = Life.ofThisWork();
+      if (!life) return start(work, ms, ...what);
+      const timer = start(() => {
+        if (isOnce) life.timers.delete(timer);
+        if (!life.isOver) work(...what);
+      }, ms);
+      if (life.isOver) clearTimeout(timer);
+      else life.timers.add(timer);
+      return timer;
+    }, Object.getOwnPropertyDescriptors(start));
+    Object.assign(globalThis, { setTimeout: watched(real.setTimeout, true), setInterval: watched(real.setInterval as typeof setTimeout, false) });
+    return () => { Object.assign(globalThis, real); };
+  }
+
+  static watchPrograms(): () => void {
+    const { spawn } = childProcess;
+    childProcess.spawn = ((...what: Parameters<typeof spawn>) => {
+      const program = spawn(...what);
+      const life = Life.ofThisWork();
+      if (life?.isOver) program.kill('SIGKILL');
+      life?.programs.add(program);
+      program.once('exit', () => life?.programs.delete(program));
+      return program;
+    }) as typeof spawn;
+    return () => { childProcess.spawn = spawn; };
+  }
+
+  private useDisk(act: () => Promise<unknown>): Promise<unknown> {
+    return this.hear(async () => {
+      this.diskWork += 1;
+      try {
+        const answer = await act();
+        if (typeof (answer as fs.FileHandle | undefined)?.datasync === 'function') this.hold(answer as fs.FileHandle);
+        return answer;
+      } finally {
+        this.diskWork -= 1;
+      }
+    });
+  }
+
+  private hold(file: fs.FileHandle): void {
+    this.files.add(file);
+    (file as unknown as EventEmitter).once('close', () => this.files.delete(file));
+    const acts = file as unknown as Record<string, Act>;
+    for (const name of FILE_ACTS) {
+      const act = acts[name].bind(file);
+      const go = (what: unknown[]) => act(...what) as Promise<unknown>;
+      acts[name] = (...what) => (Life.ofThisWork() === this ? this.useDisk(() => go(what)) : go(what));
+    }
+  }
+}
+
 const listen = async (server: Server): Promise<number> => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return (server.address() as AddressInfo).port;
@@ -228,6 +335,9 @@ export const realSetup: ChatSetup = { answerer: { kind: 'agent', id: 'agent', na
 
 type Memory = Record<string, unknown>;
 
+/** A killed FLUJO starts again after a minute: until then an agent with memory keeps its place for the work that ended. */
+const OFF_MS = 60_000;
+
 export class RealChatServer {
   readonly ai = new PlayedAi();
   /** Set, the data of this FLUJO is private, and its person unlocks it at every start. */
@@ -236,23 +346,27 @@ export class RealChatServer {
   private server!: Server;
   private port = 0;
   private readonly killed: Server[] = [];
-  private stopTimers = () => {};
+  private life = new Life();
+  private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchPrograms()];
   private busy = 0;
   readonly way = new Way(() => this.port);
   private address = '';
   private folder = '';
-  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, folder: process.env.FLUJO_DATA_DIR };
+  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, folder: process.env.FLUJO_DATA_DIR, leaseIdle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
 
   static async start(): Promise<RealChatServer> {
     const server = new RealChatServer();
     server.folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-real-chats-'));
     process.env.FLUJO_DATA_DIR = server.folder;
+    delete process.env.FLUJO_WRITER_LEASE_IDLE_MS;
     await fs.mkdir(server.inDb(), { recursive: true });
     const provider = await listen(server.provider);
     server.address = await server.way.open();
     const { fetch } = globalThis;
-    globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) =>
-      fetch(typeof input === 'string' ? new URL(input, server.address) : input, options)) as typeof fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) => {
+      const ask = () => fetch(typeof input === 'string' ? new URL(input, server.address) : input, options);
+      return Life.ofThisWork()?.hear(ask) ?? ask();
+    }) as typeof fetch;
     globalThis.EventSource = class extends EventSource {
       constructor(url: string) { super(new URL(url, server.address)); }
     } as unknown as typeof globalThis.EventSource;
@@ -279,13 +393,16 @@ export class RealChatServer {
   part<Module>(name: string): Module { return require(`@/${name}`) as Module; }
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
-  async restart(): Promise<void> {
+  async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
     this.way.breakAll();
-    this.stopTimers();
     await waitUntil(() => this.busy === 0, { waitingFor: 'the requests under way to end' });
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     this.killed.push(this.server);
     this.ai.forgetOpen();
+    await this.life.end();
+    this.provider.closeAllConnections();
+    await this.removeLocks();
+    await meanwhile();
     await this.boot();
   }
 
@@ -306,33 +423,20 @@ export class RealChatServer {
     await this.part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>('backend/services/enduringAgents/behaviorMaintenance')
       .reconcileBehaviorMaintenanceRuns();
     await this.way.close();
+    await this.life.end();
     for (const server of [this.server, ...this.killed, this.provider]) await shut(server);
     Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource });
     this.forget();
     process.env.FLUJO_DATA_DIR = this.before.folder;
+    process.env.FLUJO_WRITER_LEASE_IDLE_MS = this.before.leaseIdle;
+    for (const stop of this.stopWatching) stop();
     await fs.rm(this.folder, { recursive: true, force: true, maxRetries: 10 });
   }
 
-  /** Nobody renews the right to work of an agent with memory after its FLUJO was killed. */
-  private keepTimers(): () => void {
-    const timers = new Set<NodeJS.Timeout>();
-    let isKilled = false;
-    this.part<typeof import('@/backend/services/enduringAgents/runtimeClock')>('backend/services/enduringAgents/runtimeClock')
-      ._setPersonaRuntimeClockForTests({
-        now: () => Date.now(),
-        monotonicNow: () => performance.now(),
-        // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the real clock of FLUJO, which only forgets its timers
-        sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
-        setTimer: (done, ms) => {
-          const timer = isKilled ? undefined : setTimeout(done, ms);
-          if (timer) timers.add(timer);
-          return { clear: () => clearTimeout(timer), unref: () => { timer?.unref(); } };
-        },
-      });
-    return () => {
-      isKilled = true;
-      for (const timer of timers) clearTimeout(timer);
-    };
+  /** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
+  private async removeLocks(): Promise<void> {
+    const names = await fs.readdir(this.inDb(), { recursive: true });
+    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(this.inDb(name), { force: true })));
   }
 
   private forget(): void {
@@ -340,20 +444,34 @@ export class RealChatServer {
     for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
       clearTimeout(index.saveTimer);
     }
-    for (const name of Object.keys(memory)) if (/^__flujo(?!_workspace)/i.test(name)) delete memory[name];
+    for (const name of Object.keys(memory)) {
+      if (!/^__flujo(?!_workspace_als$)/i.test(name)) continue;
+      // Node hands every one of them on with every promise, for as long as it is switched on.
+      const kept = memory[name];
+      for (const one of [kept, ...(kept && typeof kept === 'object' ? Object.values(kept) : [])]) if (one instanceof AsyncLocalStorage) one.disable();
+      delete memory[name];
+    }
     jest.resetModules();
   }
 
-  private async boot(prepare: () => Promise<void> = async () => undefined): Promise<void> {
+  private boot(prepare: () => Promise<void> = async () => undefined): Promise<void> {
     this.forget();
     globalThis.__flujoRunOwner = goneProcess(this.killed.length);
-    this.stopTimers = this.keepTimers();
+    this.life = new Life();
+    return this.life.serve(() => this.begin(this.life, prepare));
+  }
+
+  private async begin(life: Life, prepare: () => Promise<void>): Promise<void> {
+    const { getPersonaFilesystemClock, _setPersonaRuntimeClockForTests } = this.part<typeof import('@/backend/services/enduringAgents/runtimeClock')>(
+      'backend/services/enduringAgents/runtimeClock');
+    const clock = getPersonaFilesystemClock();
+    _setPersonaRuntimeClockForTests({ ...clock, now: () => clock.now() + this.killed.length * OFF_MS });
     this.part<typeof import('@/backend/services/workspace/layoutReadiness')>('backend/services/workspace/layoutReadiness')
       .setWorkspaceLayoutPreparation(Promise.resolve());
     await prepare();
     this.server = createServer((incoming, outgoing) => {
       this.busy += 1;
-      void answerRequest(incoming, outgoing).catch(error => {
+      void life.serve(() => answerRequest(incoming, outgoing)).catch(error => {
         if (outgoing.headersSent) outgoing.destroy();
         else outgoing.writeHead(500, { Connection: 'close' }).end(JSON.stringify({ error: String(error) }));
       }).finally(() => { this.busy -= 1; });

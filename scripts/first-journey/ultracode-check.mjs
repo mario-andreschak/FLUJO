@@ -156,9 +156,9 @@ export const STAGES = [
       await page.getByRole('option', { name: `Stand-in AI ${run}` }).click();
       await dialog.getByRole('button', { name: 'Start conversation' }).click();
       await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
-      const approvals = visible(page.getByRole('checkbox', { name: 'Require tool approvals' }));
-      await approvals.waitFor({ timeout: WAIT });
-      if (!(await approvals.isChecked())) await approvals.check();
+      const whenItAsks = visible(page.getByRole('combobox', { name: 'When it asks you' }));
+      await whenItAsks.waitFor({ timeout: WAIT });
+      await whenItAsks.selectOption('ask');
     },
   },
   {

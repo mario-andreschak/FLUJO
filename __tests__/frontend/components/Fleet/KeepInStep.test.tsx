@@ -6,6 +6,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import KeepInStep from '@/frontend/components/Fleet/KeepInStep';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { translate } from '@/frontend/i18n/core';
 import type { FleetMachineView, FleetScope } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { fixture, installFetch, mock, t } from '../../../fixtures/fleet/fleetPage';
@@ -16,6 +17,8 @@ const name = 'Travel laptop';
 const sent = () => mock.calls.filter((call) => call.path === PATH && call.method === 'PATCH').map((call) => call.body);
 const toggle = (label: string) => screen.getByRole('switch', { name: label });
 
+const openChoice = async () => fireEvent.click(await screen.findByRole('button', { name: t('machines.inStep.choose') }));
+
 async function show(options: FleetMockOptions = {}, scopesHeld?: FleetScope[]) {
   installFetch(options);
   const laptop = fixture.overview.machines.find((machine) => machine.machineId === IDS.laptop) as FleetMachineView;
@@ -25,7 +28,7 @@ async function show(options: FleetMockOptions = {}, scopesHeld?: FleetScope[]) {
 
 it('saves each choice at once and says that everything is up to date', async () => {
   await show();
-  await screen.findByRole('switch', { name: 'Agents' });
+  await openChoice();
   expect(screen.queryByRole('status')).toBeNull();
   fireEvent.click(toggle('Agents'));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(t('fleet.inStep.upToDate')));
@@ -37,7 +40,8 @@ it('saves each choice at once and says that everything is up to date', async () 
 
 it('sends keys along only after the person said yes', async () => {
   await show({ inStep: { kinds: ['model'] } });
-  const keys = await screen.findByRole('switch', { name: t('fleet.inStep.keys') });
+  await openChoice();
+  const keys = screen.getByRole('switch', { name: t('fleet.inStep.keys') });
   fireEvent.click(keys);
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('fleet.common.cancel') }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -89,7 +93,7 @@ it('gives the reason in the language of the person, with the exact words behind 
     } });
     expect(await screen.findByText('App „search“')).toBeInTheDocument();
     expect(screen.getByText('Dem anderen Rechner fehlt ein Programm, das diese App braucht.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Details zeigen' }));
+    fireEvent.click(screen.getByRole('button', { name: translate('de', 'ui.details') }));
     expect(screen.getByText(/does not have Python/)).toBeVisible();
   } finally {
     window.localStorage.removeItem('flujo.locale');
@@ -101,7 +105,7 @@ it('shows what a save came to although the page is refreshed meanwhile', async (
   const laptop = fixture.overview.machines.find((machine) => machine.machineId === IDS.laptop) as FleetMachineView;
   const panel = (machine: FleetMachineView) => <I18nProvider><KeepInStep machine={machine} /></I18nProvider>;
   const { rerender } = render(panel(laptop));
-  await screen.findByRole('switch', { name: 'Agents' });
+  await openChoice();
   const answers = global.fetch;
   let finish = () => {};
   const saved = new Promise<void>((resolve) => { finish = resolve; });

@@ -122,6 +122,7 @@ import { callPersonaCompositionTool } from '@/backend/services/mcp/personaCompos
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { flushConversationLog, readConversationLog, projectMessages } from '@/backend/execution/flow/conversationLog';
+import { setAtLeast } from '@/backend/services/approvals/permissions';
 
 const flows = flowService as unknown as {
   loadFlows: jest.Mock;
@@ -443,6 +444,18 @@ describe('execute_flow', () => {
     expect(text(r)).toContain(input.conversationId!);
     expect(text(r)).toContain('/api/human-tasks/req-1');
     expect(text(r)).not.toContain('comes to this chat by itself');
+  });
+
+  it('runs every flow saved where this computer asks in every chat, so that its question can wait', async () => {
+    flows.loadFlows.mockResolvedValue([{ id: 'f1', name: 'My Flow' }]);
+    runFlowMock.mockResolvedValue({ status: 'completed', outputText: 'done' });
+    await setAtLeast('matters');
+    try {
+      await internalCallTool(makeService(), 'execute_flow', { flow: 'My Flow', input: 'hi' });
+    } finally {
+      await setAtLeast('never');
+    }
+    expect(runFlowMock).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'conversation', conversationId: expect.any(String), userTurn: true }));
   });
 
   it('errors for an unknown flow without running anything', async () => {

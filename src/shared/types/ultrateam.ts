@@ -1,4 +1,4 @@
-/** An Ultrateam as the chat's team card, the status tool and the Waves "FACTORY" view show it (#1706 step 5). */
+/** An Ultrateam as the chat's team card, the status tool and the page Machines show it (#1706 step 5). */
 
 export type UltrateamViewRole = 'lead' | 'builder' | 'reviewer';
 export type UltrateamViewStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';

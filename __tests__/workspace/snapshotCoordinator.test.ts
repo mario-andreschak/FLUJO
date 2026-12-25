@@ -11,12 +11,15 @@ import type {
 const mockCapture = jest.fn<Promise<CapturedWorkspaceSnapshot>, [string, number, { signal?: AbortSignal }?]>();
 const mockWriteArchive = jest.fn<Promise<WorkspaceArchiveResult>, [CapturedWorkspaceSnapshot, { signal?: AbortSignal }?]>();
 
+const mockCopyAhead = jest.fn();
+
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
   withWorkspaceProcessMutation: (task: () => Promise<unknown>) => task(),
   withWorkspaceProcessSnapshot: (task: () => Promise<unknown>) => task(),
 }));
 
 jest.mock('@/backend/services/workspace/snapshotArchive', () => ({
+  copyWorkspaceAhead: () => mockCopyAhead(),
   captureWorkspaceSnapshot: (...args: Parameters<typeof mockCapture>) => mockCapture(...args),
   writeWorkspaceSnapshotArchive: (...args: Parameters<typeof mockWriteArchive>) => mockWriteArchive(...args),
   SnapshotArchiveError: class extends Error {},
@@ -36,7 +39,7 @@ function deferred<T>() {
 }
 
 async function flushMicrotasks(): Promise<void> {
-  for (let count = 0; count < 16; count += 1) await Promise.resolve();
+  for (let count = 0; count < 48; count += 1) await Promise.resolve();
 }
 
 const captured = { files: 1, bytes: 7, manifest: {} } as CapturedWorkspaceSnapshot;
@@ -58,6 +61,7 @@ describe('snapshot coordinator cancellation and ownership', () => {
     jest.useFakeTimers();
     globalThis.__flujoWorkspaceSnapshotSessions?.clear();
     globalThis.__flujoWorkspaceMutationGates?.clear();
+    mockCopyAhead.mockReset().mockResolvedValue({ store: { close: jest.fn().mockResolvedValue(undefined) }, files: new Map() });
     mockCapture.mockReset().mockResolvedValue(captured);
     mockWriteArchive.mockReset().mockResolvedValue(archive('ready'));
     remove = jest.spyOn(fs, 'rm').mockResolvedValue(undefined);
@@ -119,21 +123,48 @@ describe('snapshot coordinator cancellation and ownership', () => {
     } finally { await realRemove(root, { recursive: true, force: true }); }
   });
 
-  it('reserves a workspace atomically for concurrent begin requests', async () => {
+  it('lets a second program wait for its turn instead of refusing it', async () => {
     const pendingCapture = deferred<CapturedWorkspaceSnapshot>();
-    mockCapture.mockReturnValue(pendingCapture.promise);
-    const results = await Promise.allSettled([
-      snapshotCoordinator.begin('concurrent-begin'),
-      snapshotCoordinator.begin('concurrent-begin'),
-    ]);
-    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected']);
-    expect(results[1]).toMatchObject({ reason: { code: 'SNAPSHOT_BUSY', status: 409 } });
-    const first = results[0];
-    if (first.status !== 'fulfilled') throw new Error('First begin unexpectedly failed.');
-    expect((await snapshotCoordinator.status(first.value.sessionId, 'concurrent-begin')).state).toBe('staging');
+    mockCapture.mockReturnValueOnce(pendingCapture.promise);
+    const first = await snapshotCoordinator.begin('concurrent-begin');
+    const second = await snapshotCoordinator.begin('concurrent-begin');
+    await flushMicrotasks();
+    expect((await snapshotCoordinator.status(first.sessionId, 'concurrent-begin')).state).toBe('staging');
+    expect((await snapshotCoordinator.status(second.sessionId, 'concurrent-begin')).state).toBe('beginning');
     pendingCapture.resolve(captured);
     await flushMicrotasks();
-    expect(mockWriteArchive).toHaveBeenCalledTimes(1);
+    expect((await snapshotCoordinator.status(first.sessionId, 'concurrent-begin')).state).toBe('ready');
+    expect((await snapshotCoordinator.status(second.sessionId, 'concurrent-begin')).state).toBe('ready');
+    expect(mockWriteArchive).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a session for as long as somebody asks for it', async () => {
+    process.env.FLUJO_SNAPSHOT_SESSION_TTL_MS = '100';
+    const pendingArchive = deferred<WorkspaceArchiveResult>();
+    mockWriteArchive.mockReturnValueOnce(pendingArchive.promise);
+    const session = await snapshotCoordinator.begin('long-copy');
+    for (let round = 0; round < 10; round++) {
+      await jest.advanceTimersByTimeAsync(80);
+      expect((await snapshotCoordinator.status(session.sessionId, 'long-copy')).state).toBe('staging');
+    }
+    pendingArchive.resolve(archive('long'));
+    await flushMicrotasks();
+    expect((await snapshotCoordinator.status(session.sessionId, 'long-copy')).state).toBe('ready');
+  });
+
+  it('goes on with a download where it broke off', async () => {
+    const wire = Buffer.from('0123456789');
+    const root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-download-resume-'));
+    const archivePath = path.join(root, 'snapshot');
+    await fs.writeFile(archivePath, wire);
+    mockWriteArchive.mockResolvedValueOnce({ ...archive('resume'), archivePath, stagingDir: root, size: wire.length });
+    try {
+      const { sessionId } = await snapshotCoordinator.begin('resume-download');
+      await flushMicrotasks();
+      const { content, start } = await snapshotCoordinator.readDownload(sessionId, 'resume-download', () => 6);
+      expect(start).toBe(6);
+      expect(await new Response(content).text()).toBe('6789');
+    } finally { await realRemove(root, { recursive: true, force: true }); }
   });
 
   it('aborts a pending capture and unblocks writers before the capture resolves', async () => {
@@ -188,43 +219,39 @@ describe('snapshot coordinator cancellation and ownership', () => {
     expect((await snapshotCoordinator.status(second.sessionId, 'expiry-cleanup')).state).toBe('ready');
   });
 
-  it('bounds the capture pause, reports timeout, and discards the late result', async () => {
-    process.env.FLUJO_SNAPSHOT_CAPTURE_TIMEOUT_MS = '25';
-    const pendingCapture = deferred<CapturedWorkspaceSnapshot>();
-    mockCapture.mockReturnValueOnce(pendingCapture.promise);
-    const session = await snapshotCoordinator.begin('capture-deadline');
-    const writer = withWorkspaceMutation(async () => undefined, 'capture-deadline');
-    await jest.advanceTimersByTimeAsync(25);
-    await writer;
-
-    expect(workspaceMutationStatus('capture-deadline').blocked).toBe(false);
-    expect(await snapshotCoordinator.status(session.sessionId, 'capture-deadline')).toMatchObject({
-      state: 'failed', errorCode: 'SNAPSHOT_TIMEOUT',
-    });
-    pendingCapture.resolve(captured);
+  it('lets writers go on when others do not come to an end, and gets its moment later', async () => {
+    process.env.FLUJO_SNAPSHOT_CAPTURE_TIMEOUT_MS = '1000';
+    const finishWriter = deferred<void>();
+    const writer = withWorkspaceMutation(() => finishWriter.promise, 'long-writer');
+    const session = await snapshotCoordinator.begin('long-writer');
     await flushMicrotasks();
-    expect(mockWriteArchive).not.toHaveBeenCalled();
-    expect((await snapshotCoordinator.status(session.sessionId, 'capture-deadline')).state).toBe('failed');
+    const waiting = withWorkspaceMutation(async () => 'written', 'long-writer');
+    await jest.advanceTimersByTimeAsync(1000);
+    await expect(waiting).resolves.toBe('written');
+    expect((await snapshotCoordinator.status(session.sessionId, 'long-writer')).state).toBe('staging');
+    finishWriter.resolve();
+    await writer;
+    await jest.advanceTimersByTimeAsync(5000);
+    await flushMicrotasks();
+    expect((await snapshotCoordinator.status(session.sessionId, 'long-writer')).state).toBe('ready');
   });
 
-  it('includes draining writers in the capture deadline and caps configuration at sixty seconds', async () => {
+  it('caps the configured wait for writers at sixty seconds', async () => {
     process.env.FLUJO_SNAPSHOT_CAPTURE_TIMEOUT_MS = '120000';
     const finishWriter = deferred<void>();
     const writer = withWorkspaceMutation(() => finishWriter.promise, 'drain-deadline');
-    const session = await snapshotCoordinator.begin('drain-deadline');
+    await snapshotCoordinator.begin('drain-deadline');
+    await flushMicrotasks();
     await jest.advanceTimersByTimeAsync(59_999);
     expect(workspaceMutationStatus('drain-deadline').blocked).toBe(true);
     await jest.advanceTimersByTimeAsync(1);
     expect(workspaceMutationStatus('drain-deadline').blocked).toBe(false);
-    expect(await snapshotCoordinator.status(session.sessionId, 'drain-deadline')).toMatchObject({
-      state: 'failed', errorCode: 'SNAPSHOT_TIMEOUT',
-    });
     expect(mockCapture).not.toHaveBeenCalled();
     finishWriter.resolve();
     await writer;
   });
 
-  it('releases the gate and clears the capture deadline before archive compression', async () => {
+  it('releases the gate before archive compression', async () => {
     process.env.FLUJO_SNAPSHOT_CAPTURE_TIMEOUT_MS = '25';
     const pendingArchive = deferred<WorkspaceArchiveResult>();
     mockWriteArchive.mockReturnValueOnce(pendingArchive.promise);

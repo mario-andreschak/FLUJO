@@ -24,8 +24,8 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: {
-    conversationStates: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>('@/backend/execution/flow/conversationStateRegistry')
-      .getConversationStates(),
+    conversationStates: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>(
+      '@/backend/execution/flow/conversationStateRegistry').getConversationStates(),
   },
 }));
 
@@ -107,6 +107,7 @@ const cancel = (conversationId = CONV_ID) =>
 beforeEach(() => {
   conversationStates.clear();
   persistMock.mockClear();
+  persistAtRestMock.mockClear();
   emitMock.mockClear();
   cancelPersonaFlowDispatchMock.mockReset();
 });
@@ -229,7 +230,7 @@ describe('cancel route', () => {
     const res = await cancel();
 
     expect(res.status).toBe(200);
-    expect(resolveMock).toHaveBeenCalledWith(false); // canUseTool unblocked with a rejection
+    expect(resolveMock).toHaveBeenCalledWith({ approved: false }); // canUseTool unblocked with a rejection
     expect(listPendingToolCalls(CONV_ID)).toHaveLength(0);
     expect(state.isCancelled).toBe(true);
     // The blocked request is still alive and owns the terminal transition.
@@ -248,30 +249,34 @@ describe('cancel route', () => {
     expect(body.success).toBe(true);
   });
 
-  it.each([
-    ['cancelled', 200, 'error', 1],
-    ['running', 202, 'awaiting_tool_approval', 0],
-  ] as const)('uses scoped dispatcher cancellation for an attributed conversation, and closes the chat when it is %s', async (dispatchState, status, chatStatus, saves) => {
-    persistAtRestMock.mockClear();
-    const state = seedState({
-      status: 'awaiting_tool_approval',
-      pendingToolCalls: [toolCall('call-1')],
-      messages: [{ id: 'm1', role: 'assistant', content: '', tool_calls: [toolCall('call-1')], timestamp: 1 }],
-      personaAttribution: {
-        personaId: 'persona_test',
-        activityId: 'activity_test',
-        behaviorRevisionId: 'revision_test',
-      },
-    });
-    cancelPersonaFlowDispatchMock.mockResolvedValue({
-      id: 'dispatch_test',
-      personaId: 'persona_test',
-      state: dispatchState,
-    });
+  const personaAttribution = {
+    personaId: 'persona_test',
+    activityId: 'activity_test',
+    behaviorRevisionId: 'revision_test',
+  };
+
+  it('leaves the chat of a Persona that works to its run', async () => {
+    const state = seedState({ status: 'running', personaAttribution });
+    let finishRun!: () => void;
+    const liveRun = withConversationExecutionLock(CONV_ID, () => new Promise<void>((resolve) => { finishRun = resolve; }));
+    cancelPersonaFlowDispatchMock.mockResolvedValue({ id: 'dispatch_test', personaId: 'persona_test', state: 'cancelled' });
+
+    const res = await cancel();
+    finishRun();
+    await liveRun;
+
+    expect(await res.json()).toMatchObject({ success: true, dispatch_id: 'dispatch_test', dispatch_state: 'cancelled' });
+    expect(state.status).toBe('running');
+    expect(persistAtRestMock).not.toHaveBeenCalled();
+  });
+
+  it('closes the chat of a Persona nobody works in at once, whatever its dispatcher still waits for', async () => {
+    const state = seedState({ status: 'paused_debug', debugPendingToolCalls: [toolCall('tc-1')], personaAttribution });
+    cancelPersonaFlowDispatchMock.mockReturnValue(new Promise(() => undefined));
 
     const res = await cancel();
 
-    expect(res.status).toBe(status);
+    expect(res.status).toBe(200);
     expect(cancelPersonaFlowDispatchMock).toHaveBeenCalledWith({
       personaId: 'persona_test',
       activityId: 'activity_test',
@@ -279,12 +284,11 @@ describe('cancel route', () => {
       conversationId: CONV_ID,
       reason: 'Execution was cancelled by the user.',
     }, { waitForCompletion: true });
-    expect(state.isCancelled).toBe(saves ? true : undefined);
-    expect(state.status).toBe(chatStatus);
-    expect(state.messages.filter(({ role }) => role === 'tool')).toHaveLength(saves);
+    expect(state).toMatchObject({ status: 'error', recovery: { classification: 'cancelled' } });
+    expect(state.debugPendingToolCalls).toBeUndefined();
+    expect(persistAtRestMock).toHaveBeenCalledTimes(1);
     expect(persistMock).not.toHaveBeenCalled();
-    expect(persistAtRestMock).toHaveBeenCalledTimes(saves);
-    expect(emitMock.mock.calls).toEqual(saves ? [[CONV_ID, { type: 'run:done', status: 'error' }]] : []);
+    expect(emitMock).not.toHaveBeenCalled();
   });
 
   it('403s a cross-origin (DNS-rebinding) request before touching state (#142/#143 DiD)', async () => {

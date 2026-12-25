@@ -29,6 +29,20 @@ A page may still ask on a timer while something it shows is running and has no e
 or a deletion changes the entry with the thing itself. The index is made from the files when it is first needed, and
 again when it is missing. The chats have their own: [Conversation list](./conversation-list-index.md).
 
+The same indexes keep FLUJO quick with much data: what looks one thing up asks for that one, and a page opens only the
+records it shows. Where files are read one after the other, `utils/readAhead.ts` reads a few at a time.
+
+## A page never waits for what it lists
+
+A page is answered with what FLUJO knows already. The start of FLUJO, an app, a machine or a provider that still has to
+say something is asked beside the answer, and `tellChange` tells the page when that made a difference:
+
+- Automations are listed from their file before they are armed; until then `status.notArmedReason` is `starting`.
+- `GET /api/mcp/status` gives the state of all apps in one answer and asks none of them.
+- `GET /api/fleet` gives what each machine said last. `?refresh=1` waits for all of them.
+- `GET /api/model/allowance` gives the known numbers. A window then has the old ones checked (`onlyOutdated`), and windows
+  that ask at the same moment share one check.
+
 ## Regular checks look at open work only
 
 Goals, workflows, teams and questions to people are checked every minute from these indexes, so finished ones cost
@@ -40,10 +54,14 @@ it ran last, and looks there once a day for what became too old meanwhile. The c
 rests for each Persona by itself, until one of its records is saved or the next one is old enough.
 
 All of this follows what FLUJO itself saves. When a second FLUJO works in the same folder, or somebody changes a file by
-hand, the regular checks of the first one see it after its next start.
+hand, the first one sees some of it only after its next start: its regular checks, the lists that come from an index,
+such as the tickets, and the settings with which it connects an app.
+
+What keeps the computer awake while something works (`services/stayAwake`) looks every ten seconds, but only into memory:
+at rest it reads no file and no program of it runs.
 
 A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
-which these are. Automations and the page of Waves wait for this step, so it must not grow with finished work.
+which these are. Automations and their page wait for this step, so it must not grow with finished work.
 
 ## One asks for all
 
@@ -51,6 +69,9 @@ Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/wa
 Fleet windows, only while one is open, and with pauses that grow from 30 seconds to 5 minutes while the answers stay the
 same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. What a
 person changes here, such as an account or a name, says `fleet` where it is saved.
+
+What waits for the person on linked machines is asked for by `services/fleet/askForMatters.ts` in the same way, only
+while a window shows the open matters.
 
 ## Checking it
 

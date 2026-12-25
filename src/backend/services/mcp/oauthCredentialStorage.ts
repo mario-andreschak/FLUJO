@@ -123,6 +123,13 @@ export async function readOAuthClientInformation(config: MCPStreamableConfig): P
   return client;
 }
 
+/** Whoever signs in again needs nothing of the old sign-in, so what cannot be read any more is left out. */
+export async function leaveOutUnreadableSignIn(config: MCPStreamableConfig): Promise<void> {
+  await assertOAuthCredentialsAvailable();
+  await readOAuthTokens(config).catch(() => { config.oauthTokens = undefined; });
+  await readOAuthClientInformation(config).catch(() => { config.oauthClientInformation = undefined; });
+}
+
 export async function readOAuthCodeVerifier(config: MCPStreamableConfig): Promise<string> {
   const value = await read('verifier', config.oauthCodeVerifier);
   validate('verifier', value);

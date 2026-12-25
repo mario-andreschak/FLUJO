@@ -6,7 +6,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
-import { questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
+import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun, takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -23,19 +23,24 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { markOwnRun } from '@/backend/execution/flow/runOwner';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { endStandingPersonaRun } from '@/backend/execution/flow/stopConversationRun';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { continueWorkOf } from '@/backend/services/accounts/context';
-import { resumePersonaFlowDispatch, type PersonaFlowDispatchIdentity } from '@/backend/services/enduringAgents/personaDispatcher';
-import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
+import { takePermissionAnswer } from '@/backend/services/agentPermissions';
+import { PersonaFlowDispatchStateError, resumePersonaFlowDispatch, type PersonaFlowDispatchIdentity } from '@/backend/services/enduringAgents/personaDispatcher';
+import { continueLinkedWork, linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { tellWhoWaited } from '@/backend/services/humanTasks/continueHumanTask';
 import { formResult } from '@/backend/services/mcp/elicitation';
+import { allowForGood } from '@/backend/services/approvals/permissions';
+import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
+import type { PermissionScope, ToolDecision } from '@/shared/types/approval';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
 } from '@/backend/services/mcp/elicitationRegistry';
 import {
-  declinePendingQuestion, hasPendingQuestion, InvalidQuestionAnswerError, resolvePendingQuestion, validateQuestionAnswers, type QuestionResolution,
+  declinePendingQuestion, hasPendingQuestion, InvalidQuestionAnswerError, resolvePendingQuestion, validateQuestionAnswers, type QuestionResolution, type QuestionSpec,
 } from '@/backend/services/questionRegistry';
 import { isUnattendedFlowInvocation, type FlowInvocationSource } from '@/shared/types/execution/invocation';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
@@ -47,8 +52,11 @@ const log = createLogger('backend/services/pendingInputs/answerPendingInput');
 export type PersonAnswer =
   | { kind: 'question'; resolution: QuestionResolution }
   | { kind: 'form'; result: ElicitResult }
-  /** `happened`: FLUJO was closed while the call ran, and the person saw that it was done. */
-  | { kind: 'approval'; approved: boolean; happened?: true }
+  /**
+   * `always`: what the person also allows for good, as FLUJO saved it with the question.
+   * `happened`: FLUJO was closed while the call ran, and the person saw that it was done.
+   */
+  | { kind: 'approval'; always?: PermissionScope; happened?: true } & ToolDecision
   /** Nobody said this: the time came at which the AI takes work again. */
   | { kind: 'pause' };
 
@@ -82,19 +90,22 @@ async function askingChat(conversationId: string, inputId: string): Promise<Shar
 
 /** What the answer means for the open call. `programIsGone`: the AI program or tool that asked ended before the answer came. */
 function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput, answer: PersonAnswer, programIsGone: boolean): PendingInputResolution {
+  const from = linkedMachineAtWork();
+  const answeredOn = from ? { answeredOn: from } : {};
   if (input.kind === 'question' && answer.kind === 'question') {
     if (answer.resolution.action === 'answer') validateQuestionAnswers(input.questions, answer.resolution.answers);
-    return questionResult(input.questions, answer.resolution);
+    return { ...questionResult(input.questions, answer.resolution, programIsGone), ...answeredOn };
   }
   if (input.kind === 'form' && answer.kind === 'form') {
     const checked = validateElicitationResponse(input.mode === 'url'
       ? { conversationId, message: input.text, mode: 'url', url: input.url ?? '' }
       : { conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
-    return formResult(checked, programIsGone);
+    return { ...formResult(checked, programIsGone), ...answeredOn };
   }
   if (input.kind === 'approval' && answer.kind === 'approval') {
-    if (!input.cutOff) return approvalResult(answer.approved, input, programIsGone);
-    return cutOffResult(answer.happened ? 'happened' : answer.approved ? 'approve' : 'reject');
+    const result = input.cutOff
+      ? cutOffResult(answer.happened ? 'happened' : answer.approved ? 'approve' : 'reject') : approvalResult(answer, input, programIsGone);
+    return { ...result, ...answeredOn };
   }
   if (input.kind === 'pause' && answer.kind === 'pause') return { action: 'answer', toolResult: '' };
   throw new InvalidQuestionAnswerError();
@@ -107,7 +118,7 @@ function isLive(chats: string[], inputId: string): boolean {
 
 /** Hands the answer to the run that waits for it in this process. */
 function answerLive(chats: string[], inputId: string, answer: PersonAnswer): boolean {
-  if (answer.kind === 'approval') return chats.some((chat) => resolvePendingApproval(chat, inputId, answer.approved));
+  if (answer.kind === 'approval') return chats.some((chat) => resolvePendingApproval(chat, inputId, answer));
   if (answer.kind === 'form') return chats.some((chat) => resolveConversationElicitation(chat, inputId, answer.result));
   if (answer.kind === 'pause') return false;
   const { resolution } = answer;
@@ -122,6 +133,19 @@ function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunc
   return name ? { ...call, function: { ...call.function, name } } : undefined;
 }
 
+/** What is allowed for good counts from the next call of the AI on, so it is kept before the AI goes on. */
+async function keepForGood(conversationId: string, answer: PersonAnswer): Promise<void> {
+  if (answer.kind !== 'approval' || !answer.always) return;
+  await allowForGood(answer.always).catch((error) => log.warn('A permission could not be kept; the next call asks again', { conversationId, error }));
+}
+
+/** The run that asked for a permission or a skill is gone, so its yes is kept here for the call the AI makes again. */
+async function keepPermission(state: SharedState, question: QuestionSpec, resolution: QuestionResolution): Promise<void> {
+  const { permission, skill } = question;
+  if (permission) await takePermissionAnswer({ ...question, permission }, state, resolution);
+  if (skill?.version && isAllowed(question, resolution)) await approveMcpSkill({ conversationId: state.conversationId!, ...skill.version });
+}
+
 /**
  * Gives the answer to the open call of a chat whose program is gone. An approved call runs now, once.
  * When its start cannot be saved it does not run, and the person is asked again. Every other save that
@@ -131,6 +155,8 @@ async function answerParkedChat(
   state: SharedState, input: PendingInput, answer: PersonAnswer, onToolStart: (answer: PendingInputAnswer) => void,
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
+  if (input.kind === 'question' && answer.kind === 'question') await keepPermission(state, input.questions[0], answer.resolution);
+  await keepForGood(state.conversationId!, answer);
   if (state.status === 'running') parkWaitingChat(state);
   if (answer.kind !== 'pause') state.unattended = false;
   const { answer: receipt, changed, takeBack } = settlePendingInput(state, input.id, resolution)!;
@@ -143,7 +169,7 @@ async function answerParkedChat(
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
     try {
-      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart(receipt));
+      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart(receipt), answer.kind === 'approval' ? answer.said : undefined);
     } catch (error) {
       if (state.pendingToolCalls?.includes(call)) {
         takeBack();
@@ -224,7 +250,7 @@ async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): 
       onStart();
       if (!hasAllAnswers(state)) return;
       await continueWorkOf(state, () => continueLinkedWork(state, () => runFlow({
-        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: requireApprovalOf(state.requireApproval), userTurn: false, source: sourceOf(state),
+        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: approvalLevelOf(state), userTurn: false, source: sourceOf(state),
       })));
     }));
   }
@@ -250,19 +276,24 @@ export function workOfPersona({ conversationId, personaAttribution }: SharedStat
   return { personaId, activityId, behaviorRevisionId, conversationId: conversationId! };
 }
 
-/** A Persona's chat takes answers and goes on only through its dispatcher. `first` happens under its authority. */
+/** A Persona's chat takes answers and goes on only through its dispatcher. `first` happens under its authority. Stop can come before its run begins. */
 async function continueThroughPersona(
   root: SharedState, first: (install: (state: SharedState) => void) => Promise<SharedState | undefined> = async () => root,
 ): Promise<void> {
-  await resumePersonaFlowDispatch({
-    ...workOfPersona(root), reason: 'approval',
-    flowInputPatch: { requireApproval: requireApprovalOf(root.requireApproval), debug: root.debugMode ?? false, continueDebug: false, userTurn: false },
+  const work = workOfPersona(root);
+  const { state } = await resumePersonaFlowDispatch({
+    ...work, reason: 'approval',
+    flowInputPatch: { requireApproval: approvalLevelOf(root), debug: root.debugMode ?? false, continueDebug: false, userTurn: false },
     prepare: async ({ installExecutionAuthority }) => {
       installExecutionAuthority(root);
       const chat = await first(installExecutionAuthority);
       return chat && hasAllAnswers(chat) ? 'resume' : 'yield';
     },
+  }).catch((error) => {
+    if (error instanceof PersonaFlowDispatchStateError) return error;
+    throw error;
   });
+  if (state === 'cancelled') await endStandingPersonaRun(work.conversationId!, work.activityId);
 }
 
 /** An agent with memory may have other work first, so nobody waits for the end of this. */
@@ -318,11 +349,13 @@ export async function answerPendingInput(conversationId: string, inputId: string
     if (isLive(chats, inputId)) {
       const complete = async () => {
         const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
+        if (settled?.first !== false) await keepForGood(chat, answer);
         if (settled) await saveChats(settled.changed);
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';
-      const done = persona && agrees ? await state?.executionAuthority?.commitWhileCurrent?.(complete) : await complete();
+      if (persona && agrees) await state?.executionAuthority?.assertCurrent();
+      const done = await complete();
       return done ? { outcome: 'answered', conversationId: chat, ...done } : { outcome: 'not_waiting' };
     }
 
@@ -350,7 +383,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
           resolve({ answer: answered });
           return root;
         });
-        return { answer: answered };
+        return answered && { answer: answered };
       }).then((given) => {
         resolve(given);
         if (given && !throughPersona) goOn(root);

@@ -225,7 +225,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         chat: translated.chat as ChatCompletionRequest,
         peerId: fleetPeer,
         ingress,
-        requireApproval: metadata.requireApproval === 'true' ? true : metadata.requireApproval === 'false' ? false : undefined,
+        requireApproval: metadata.requireApproval === 'true' ? (metadata.approvalLevel === 'matters' ? 'matters' : true) : metadata.requireApproval === 'false' ? false : undefined,
         ...(waiting ? { waiting } : {}),
         approvals: translated.approvalResponses,
         onAnswerEnd: seq => { end.seq = seq; },
@@ -238,7 +238,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       }, previousResponseId));
     }
     if (translated.approvalResponses.length) {
-      throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a linked machine for; this request has none to answer.', 'input');
+      throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a connected machine for; this request has none to answer.', 'input');
     }
 
     const parsed = parsedChatRequest(translated);

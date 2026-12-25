@@ -45,6 +45,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/avatar/work-model': 'workspace',
   '/api/avatar/world': 'workspace',
   '/api/backup': 'workspace',
+  '/api/backups': 'workspace',
+  '/api/backups/[backupId]': 'workspace',
+  '/api/backups/[backupId]/file': 'workspace',
   '/api/browse': 'host', // lists folders on the server machine
   '/api/bugs/enhance': 'workspace',
   '/api/chat/attachments': 'workspace',
@@ -83,6 +86,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/logins/codex': 'protocol', // a linked machine sends a refreshed Codex login; the fleet principal is checked (#1887)
   '/api/fleet/machines': 'admin', // makes cloud machines that cost money (#1885)
   '/api/fleet/machines/[machineId]/actions': 'admin',
+  '/api/fleet/machines/actions': 'admin', // the same for several of the person's machines at once
   '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
   '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
   '/api/fleet/machines/[machineId]/in-step': 'admin', // what is kept in step on another machine, with keys when chosen (#1892)
@@ -138,6 +142,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/human-tasks': 'workspace',
   '/api/human-tasks/[requestId]': 'workspace',
   '/api/init': 'workspace',
+  '/api/keep-awake': 'admin', // whether the computer FLUJO runs on may fall asleep while agents work
   '/api/local-models/capability': 'workspace',
   '/api/local-models/pull': 'host', // downloads a model onto the server
   '/api/local-models/suggest': 'workspace',
@@ -160,6 +165,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/flujo/tools': 'workspace',
   '/api/mcp/model-risk-assessment': 'workspace',
   '/api/mcp/oauth-capability': 'workspace',
+  '/api/mcp/resolve': 'workspace',
   '/api/mcp/security-review': 'workspace',
   '/api/mcp/security-review/scanner': 'host', // builds the checking program with Docker on the server
   '/api/mcp/servers': 'workspace',
@@ -170,6 +176,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]/prompts/get': 'workspace',
   '/api/mcp/servers/[name]/resources': 'workspace',
   '/api/mcp/servers/[name]/resources/read': 'workspace',
+  '/api/mcp/servers/[name]/restart': 'workspace',
   '/api/mcp/servers/[name]/skills': 'workspace',
   '/api/mcp/servers/[name]/skills/approve': 'workspace',
   '/api/mcp/servers/[name]/skills/get': 'workspace',
@@ -180,8 +187,10 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]/tools': 'workspace',
   '/api/mcp/servers/[name]/tools/[toolName]': 'workspace',
   '/api/mcp/servers/[name]/tools/[toolName]/stream': 'workspace',
+  '/api/mcp/status': 'workspace',
   '/api/mcp/test-connection': 'workspace',
   '/api/mcp/test-connection/stream': 'workspace',
+  '/api/mcp/usage': 'workspace',
   '/api/model': 'workspace',
   '/api/model/[id]': 'workspace',
   '/api/model/allowance': 'workspace',
@@ -210,6 +219,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/scan-targets': 'workspace',
   '/api/packages/search': 'workspace',
   '/api/packages/uninstall': 'workspace',
+  '/api/permissions': 'workspace', // what the signed-in person allowed for good; how often the computer asks is checked in the route
   '/api/persona-recovery': 'workspace',
   '/api/planned-executions': 'workspace',
   '/api/planned-executions/[id]': 'workspace',
@@ -356,6 +366,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/export': 'workspace',
   '/v1/personas/[personaId]/export-preview': 'workspace',
   '/v1/personas/[personaId]/goal-admissions/[admissionKey]': 'workspace',
+  '/v1/personas/[personaId]/history/[key]': 'workspace',
   '/v1/personas/[personaId]/improvements': 'workspace',
   '/v1/personas/[personaId]/improvements/[proposalId]/apply': 'workspace',
   '/v1/personas/[personaId]/improvements/[proposalId]/promote': 'workspace',
@@ -409,6 +420,8 @@ export const SIGNED_OUT_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern
  */
 export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern>([
   '/api/backup',
+  '/api/backups',
+  '/api/backups/[backupId]',
   '/api/credential-migration',
   '/api/credential-transfer',
   '/api/credential-transfer/restore',
@@ -423,6 +436,8 @@ export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePa
  */
 // The handlers call `workspaceAdminStepRefused` (accounts/workspaceAdminStep.ts); `teamMatrix.test.ts` checks each step.
 export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern; readonly step: string }> = Object.freeze([
+  { route: '/api/backups', step: 'GET (lists the backups, with what they left out)' },
+  { route: '/api/backups/[backupId]/file', step: 'GET (the backup holds everything of the workspace)' },
   { route: '/api/encryption/secure', step: 'POST with action initialize or change_password (sets the workspace password; initialize_default never replaces a setup and stays open)' },
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },

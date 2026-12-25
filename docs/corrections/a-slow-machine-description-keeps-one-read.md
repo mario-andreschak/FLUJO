@@ -12,4 +12,4 @@ Enforced by:
 - `describeThisMachine` in `src/backend/services/fleet/overview.ts`
 - `__tests__/fleet/fleetDescribe.test.ts`
 - `__tests__/fleet/overviewControls.test.ts`
-- `__tests__/frontend/components/Fleet/MachinePanel.test.tsx`
+- `__tests__/frontend/components/Fleet/MachineDetails.test.tsx`

@@ -1,11 +1,12 @@
 [
-  { "do": "click", "role": "button", "name": "Invite to this FLUJO" },
-  { "do": "wait-for", "role": "dialog", "name": "Add a machine" },
-  { "do": "wait-for", "role": "textbox", "name": "Invite link", "within": { "role": "dialog", "name": "Add a machine" } },
-  { "do": "expect-text", "text": "The other FLUJO will show these four words. They must match." },
+  { "do": "click", "role": "button", "name": "Add a machine" },
+  { "do": "click", "role": "button", "name": "Invite another computer", "within": { "role": "dialog", "name": "Add a machine" } },
+  { "do": "wait-for", "role": "dialog", "name": "Invite another computer" },
+  { "do": "wait-for", "role": "textbox", "name": "Invite link", "within": { "role": "dialog", "name": "Invite another computer" } },
+  { "do": "expect-text", "text": "Check that both screens show the same four words." },
   { "do": "expect-text", "text": "Works for" },
-  { "do": "expect-text", "text": "This link can’t find this FLUJO yet" },
-  { "do": "wait-for", "role": "button", "name": "Let FLUJOs on my network reach this one", "within": { "role": "dialog", "name": "Add a machine" } },
+  { "do": "expect-text", "text": "This link does not find this computer yet" },
+  { "do": "wait-for", "role": "button", "name": "In the home network", "within": { "role": "dialog", "name": "Invite another computer" } },
   { "do": "shot", "out": "fleet/invite.png" },
   { "do": "aria", "out": "fleet/invite.yml" }
 ]

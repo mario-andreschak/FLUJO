@@ -41,7 +41,7 @@ export type SelfOrchestratedToolContext = {
   emit?: EmitFn;
   durableContext: FlowDurableMutationContext;
   modelContextWindow?: number;
-  requestToolApproval: ReturnType<typeof createLiveToolApproval>;
+  requestToolApproval: ReturnType<typeof createLiveToolApproval> | undefined;
 };
 
 /**

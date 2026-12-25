@@ -62,7 +62,7 @@ const dismissLabels = {
   ai: 'Dismiss Connect your AI card',
   assistant: 'Dismiss Create an agent card',
   talk: 'Dismiss Talk to your agent card',
-  connectedApps: 'Dismiss connected apps notice',
+  connectedApps: 'Dismiss apps notice',
 };
 
 const lastDismissedCards = () => {
@@ -267,7 +267,7 @@ describe('setup-first home journey', () => {
 
     fireEvent.click(screen.getByRole('button', { name: dismissLabels.connectedApps }));
 
-    expect(screen.queryByText('Connected Apps are optional')).not.toBeInTheDocument();
+    expect(screen.queryByText('Apps are optional')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Getting started' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: dismissLabels.ai })).toBeInTheDocument();
     expect(lastDismissedCards()).toEqual(['connectedApps']);
@@ -296,7 +296,7 @@ describe('setup-first home journey', () => {
 
     expect(screen.getByRole('button', { name: dismissLabels.ai })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: dismissLabels.talk })).not.toBeInTheDocument();
-    expect(screen.queryByText('Connected Apps are optional')).not.toBeInTheDocument();
+    expect(screen.queryByText('Apps are optional')).not.toBeInTheDocument();
   });
 
   it('lets the person close the optional password hint, and it stays closed (#1510)', async () => {
@@ -327,7 +327,7 @@ describe('setup-first home journey', () => {
 
     render(<HomePage />);
 
-    await waitFor(() => expect(screen.getByText('Connected Apps are optional')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Apps are optional')).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
   });
 
@@ -342,7 +342,7 @@ describe('setup-first home journey', () => {
 
     render(<HomePage />);
 
-    await waitFor(() => expect(screen.getByText('Connected Apps are optional')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Apps are optional')).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: dismissLabels.connectedApps }));

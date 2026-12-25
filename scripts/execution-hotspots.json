@@ -3,7 +3,7 @@
   "hotspots": [
     {
       "file": "src/backend/execution/flow/runFlow.ts",
-      "maxLines": 1855,
+      "maxLines": 1838,
       "modules": [
         "src/backend/execution/flow/runFlowContract.ts",
         "src/backend/execution/flow/runFlowEvents.ts",
@@ -33,7 +33,7 @@
     },
     {
       "file": "src/backend/execution/flow/handlers/ModelHandler.ts",
-      "maxLines": 1485,
+      "maxLines": 1477,
       "modules": [
         "src/backend/execution/flow/handlers/toolCallProcessing.ts",
         "src/backend/execution/flow/handlers/modelMedia.ts",
@@ -57,11 +57,13 @@
     },
     {
       "file": "src/backend/services/mcp/index.ts",
-      "maxLines": 2393,
+      "maxLines": 2337,
       "modules": [
         "src/backend/services/mcp/serviceRegistries.ts",
         "src/backend/services/mcp/serverConfigSave.ts",
         "src/backend/services/mcp/serverStatus.ts",
+        "src/backend/services/mcp/appStatuses.ts",
+        "src/backend/services/mcp/toolCounts.ts",
         "src/backend/services/mcp/serviceSkills.ts",
         "src/backend/services/mcp/transportInspection.ts",
         "src/backend/services/mcp/headerAuthScopes.ts",

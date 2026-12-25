@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -19,7 +19,7 @@ function isFinished(conversationId: string, status: SharedState['status']): bool
 }
 
 /** A finished chat shows the agent as its last run used it; an open one goes on with the agent of today. */
-async function shownAgent(conversationId: string, state: Readonly<SharedState>): Promise<Flow | null> {
+async function shownAgent(conversationId: string, state: Omit<SharedState, 'messages'>): Promise<Flow | null> {
   return !state.flowSnapshot && state.flowId && isFinished(conversationId, state.status)
     ? flowService.getFlowAsOf(state.flowId, state.updatedAt)
     : agentOfChat(state);
@@ -36,7 +36,7 @@ async function GET_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  const state = await loadConversationStateReadOnly(conversationId, undefined, { throwOnReadError: true });
+  const state = await loadConversationMetadataReadOnly(conversationId, { throwOnReadError: true });
   if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   if (isPersonaOwnedConversationState(state)) {
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });

@@ -5,7 +5,7 @@ import { createLogger } from "@/utils/logger";
 import { MCPServerConfig, MCPStreamableConfig, MCPServiceResponse, MCPStdioOAuthStatus } from "@/shared/types/mcp";
 import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
-import { getExternalAuthorizationStatus, serverSupportsExternalAuthorization } from "./externalAuthorization";
+import { serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
 import { missingRequiredValues } from '@/utils/mcp/values';
 
@@ -23,6 +23,8 @@ export type ServerStatusHost = {
   stderrLogs(): Map<string, string[]>;
   lastConnectionError(): Map<string, string>;
   connectingServers(): Set<string>;
+  /** Whether a running app is signed in where it has to be; nothing when that is not known yet. */
+  externalAuthorization(client: Client | undefined, serverName: string): Promise<MCPStdioOAuthStatus | undefined>;
 };
 
 /**
@@ -71,7 +73,8 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
       streamableConfig.oauthScopes.length > 0
     ) {
       // This server requires OAuth authentication
-      const tokens = await readOAuthTokens(streamableConfig);
+      // A sign-in nobody can read any more, such as one from the backup of another computer, is like none.
+      const tokens = await readOAuthTokens(streamableConfig).catch(() => undefined);
       if (
         !tokens ||
         !hasOAuthIssuer(tokens) ||
@@ -125,8 +128,8 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     const client = host.getClient(serverName);
     if (serverSupportsExternalAuthorization(client)) {
       try {
-        stdioOAuth = await getExternalAuthorizationStatus(client, serverName);
-        if (stdioOAuth.blockingAuthorization) {
+        stdioOAuth = await host.externalAuthorization(client, serverName);
+        if (stdioOAuth?.blockingAuthorization) {
           const requiredAuthorization = stdioOAuth.blockingAuthorization;
           return {
             status: "requires_authentication",
@@ -146,6 +149,7 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
         return {
           status: "error",
           message: `Connected, but the mcp-stdio-oauth readiness check failed: ${detail}`,
+          errorCode: 'sign_in_check',
           stderrOutput: stderrOutput || undefined,
         };
       }
@@ -243,6 +247,7 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     return {
       status: "error",
       message: `Server ${serverName} is configured but not connected. The server process may have crashed or been terminated.`,
+      errorCode: 'stopped',
       stderrOutput: undefined,
     };
   }

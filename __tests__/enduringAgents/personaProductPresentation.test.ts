@@ -54,6 +54,10 @@ describe('Persona product Task ordering', () => {
     const presentation = projectPersonaPresentation(bundle);
     expect(presentation.history[0].outcome).toBe('progress');
     expect(presentation.conversations[0].outcome).toBe('progress');
+    const upkeep = { ...bundle.activities[0], id: 'upkeep', kind: 'maintenance' as const, source: { kind: 'maintenance' as const }, conversationId: 'upkeep-conversation' };
+    const withUpkeep = projectPersonaPresentation({ ...bundle, activities: [...bundle.activities, upkeep] });
+    expect(withUpkeep.history).toHaveLength(2);
+    expect(withUpkeep.conversations.map(({ conversationId }) => conversationId)).toEqual(['progress-conversation']);
     // A later owner Stop must not rewrite a past round as failed or completed.
     bundle.workItems[0].goal!.state = 'stopped';
     expect(projectPersonaPresentation(bundle).history[0].outcome).toBe('progress');

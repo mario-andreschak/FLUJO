@@ -1,7 +1,11 @@
 'use client';
 
-import { MessageState } from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/types';
 import { MCPServerConfig } from '@/shared/types/mcp/mcp';
+
+export interface ParseMessage {
+  type: 'success' | 'error' | 'warning';
+  text: string;
+}
 
 /**
  * Result of parsing configuration from a repository
@@ -14,7 +18,7 @@ export interface ConfigParseResult {
   runCommand?: string;
   args?: string[];
   env?: Record<string, string>;
-  message?: MessageState;
+  message?: ParseMessage;
   config?: Partial<MCPServerConfig>;
   /** True when the config came from an explicit config block in the README */
   foundExplicitConfig?: boolean;

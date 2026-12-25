@@ -29,7 +29,7 @@ jest.mock('@/backend/services/fleet/swarms', () => ({
 }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [{ id: 'gpt', name: 'gpt', displayName: 'GPT' }] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [], getAllServerStatuses: async () => ({}) } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: () => mockSummaries() }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: () => mockMeetings() }));
@@ -272,6 +272,20 @@ it('counts as working when the team records cannot be read', async () => {
   expect((await machine.run(describeThisMachine)).busy).toBe(true);
 });
 
+it('does not count a chat that waits for a person as working', async () => {
+  mockSummaries.mockResolvedValue([
+    { id: 'c1', title: 'Works', updatedAt: 1, status: 'running' },
+    { id: 'c2', title: 'Asks', updatedAt: 2, status: 'running', waitingFor: 'question' },
+    { id: 'c3', title: 'Wants', updatedAt: 3, status: 'awaiting_tool_approval' },
+  ]);
+  const described = await machine.run(async () => {
+    for (const [id, status] of [['c1', 'running'], ['c2', 'running'], ['c3', 'awaiting_tool_approval']]) getConversationStates().set(id, { status } as SharedState);
+    noteDescriptionChanged();
+    return describeThisMachine();
+  });
+  expect(described.counts.runningChats).toBe(1);
+});
+
 it('sees a running chat although the chat list is held up', async () => {
   holdTime();
   expect((await machine.run(describeThisMachine)).busy).toBe(false);
@@ -323,6 +337,13 @@ it('names every description part that takes more than three seconds', async () =
   slow.resolve([team('finished')]);
   await reading;
   expect(mockLog.info).toHaveBeenCalledWith('Fleet: a machine description part was slow', { part: 'swarms', ms: 3_001 });
+});
+
+it('says how much memory the machine has and how much of it is free', async () => {
+  const { memory } = (await machine.run(describeThisMachine)).resources;
+  expect(memory!.total).toBeGreaterThan(0);
+  expect(memory!.free).toBeGreaterThan(0);
+  expect(memory!.free).toBeLessThanOrEqual(memory!.total);
 });
 
 it('never keeps a read that started before the machine changed', async () => {

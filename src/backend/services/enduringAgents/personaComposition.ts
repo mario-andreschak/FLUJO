@@ -151,7 +151,7 @@ export async function assertBindingOwnership(
 }
 
 /**
- * Connected Apps the Persona lists that are gone or turned off. Reading a
+ * Apps the Persona lists that are gone or turned off. Reading a
  * Persona never fails because of them (#1389): they are reported so the page
  * can say so plainly. When the app list cannot be read, nothing is reported.
  */
@@ -563,8 +563,8 @@ export async function addPersonaCompositionBehavior(
           ...persona.composition,
           behaviors: [...behaviors.map((behavior, order) => ({ ...behavior, order })), {
             ref: durableBinding.id, slotKey: durableBinding.slotKey,
-            name: source.name.slice(0, 160),
-            ...(source.description ? { description: source.description.slice(0, 10_000) } : {}),
+            name: source.name,
+            ...(source.description ? { description: source.description } : {}),
             order: behaviors.length, binding,
           }],
         },

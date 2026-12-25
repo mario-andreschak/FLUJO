@@ -76,3 +76,25 @@ describe('global variable saves that succeed (#1509)', () => {
     expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME']);
   });
 });
+
+describe('a page that opens while FLUJO is starting', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+    storage = null;
+  });
+
+  it('shows the saved variables and settings before the start is done', async () => {
+    global.fetch = jest.fn((input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url === '/api/init') return new Promise<Response>(() => {});
+      if (url === '/api/encryption/secure') return Promise.resolve(response({ initialized: true }));
+      if (url === '/api/env?includeSecrets=false') return Promise.resolve(response({ variables: { CITY: { value: 'Bern', metadata: { isSecret: false } } } }));
+      return Promise.resolve(response({ value: null }));
+    }) as typeof fetch;
+    render(<StorageProvider><Probe /></StorageProvider>);
+    await waitFor(() => expect(storage?.settingsHydrated).toBe(true));
+    expect(Object.keys(storage!.globalEnvVars)).toEqual(['CITY']);
+    expect(storage!.isLoading).toBe(false);
+  });
+});

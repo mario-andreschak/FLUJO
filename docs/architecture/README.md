@@ -16,7 +16,7 @@ Routes live under `src/app`; reusable components, hooks, services, contexts, and
 
 ## Integration Architecture
 
-Cloud model adapters send selected context to configured providers. MCP integrations may execute local code or call remote services. Tool approvals mediate requested actions, while process/network permissions remain the host operator's responsibility. See [Connected Apps](../features/mcp/overview.md) and [project status](../project-status.md) for supported and experimental scope.
+Cloud model adapters send selected context to configured providers. MCP integrations may execute local code or call remote services. Tool approvals mediate requested actions, while process/network permissions remain the host operator's responsibility. See [Apps](../features/mcp/overview.md) and [project status](../project-status.md) for supported and experimental scope.
 
 The [MCP container integration](../security/mcp-isolation-integration-v1.md)
 wires approved isolated stdio profiles into the application's transports.
@@ -59,6 +59,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 - [Persona run context contract](./persona-run-contract.md):
   Attributed instruction/snapshot decisions, caller ownership and ordered
   source-regression traces for incremental execution simplification (#571).
+- [When a person has to say yes](./approval-levels.md): the three levels, the one
+  decision for every AI, what "Always allow here" keeps and what it is not.
 - [Human step node](./human-step-node.md): a flow step that waits for a
   person's approval, typed answers or edit, bound to a digest of what they saw,
   saved across restarts and ended by a deadline (#1095).

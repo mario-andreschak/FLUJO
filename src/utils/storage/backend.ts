@@ -3,6 +3,7 @@ import { constants, promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { readAhead } from '@/utils/readAhead';
 import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
@@ -20,6 +21,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
+import { SharedFreshChecks } from '../sharedFreshCheck';
 
 const log = createLogger('utils/storage/backend');
 
@@ -381,6 +383,33 @@ export async function loadItemForBackup<T>(key: StorageKey, defaultValue: T): Pr
   return JSON.parse(content) as T;
 }
 
+/** A saved file that holds no valid JSON any more. Reading it again changes nothing. */
+export class DamagedFileError extends Error {
+  constructor(filePath: string, copy: string, cause: SyntaxError) {
+    super(`Failed to parse JSON from ${filePath}. A backup has been created at ${copy}. Original error: ${cause.message}`, { cause });
+    this.name = 'DamagedFileError';
+  }
+}
+
+/** Reads what a file holds. A damaged file is copied before anybody writes it anew, once however often it is read. */
+async function parseStored<T>(filePath: string, content: string): Promise<T> {
+  try {
+    return JSON.parse(content) as T;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    log.error(`CRITICAL: Failed to parse JSON from ${filePath}:`, error);
+    const changedAt = (await statIfThere(filePath))?.mtimeMs ?? Date.now();
+    const copy = `${filePath}.corrupted.${changedAt}.bak`;
+    try {
+      const isKept = (await statIfThere(copy))?.size === BigInt(Buffer.byteLength(content));
+      if (!isKept) await fs.writeFile(copy, content);
+    } catch (copyError) {
+      log.error(`Failed to create backup of corrupted file:`, copyError);
+    }
+    throw new DamagedFileError(filePath, copy, error);
+  }
+}
+
 export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> {
   // Returned conversation values become caller-owned once this read scope ends.
   if (key.startsWith('conversations/')) {
@@ -402,27 +431,9 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
       return defaultValue;
     }
 
-    try {
-      const parsedContent = JSON.parse(content);
-      log.verbose(`Successfully loaded item from: ${filePath}`);
-      return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) : parsedContent;
-    } catch (error) {
-      // If JSON parsing fails, this is a critical error - don't return default
-      const parseError = error as Error;
-      log.error(`CRITICAL: Failed to parse JSON from ${filePath}:`, parseError);
-      
-      // Create a backup of the corrupted file before throwing
-      const backupPath = `${filePath}.corrupted.${Date.now()}.bak`;
-      try {
-        await fs.writeFile(backupPath, content);
-        log.info(`Created backup of corrupted file at: ${backupPath}`);
-      } catch (backupError) {
-        log.error(`Failed to create backup of corrupted file:`, backupError);
-      }
-      
-      // Throw a more descriptive error
-      throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${parseError.message}`);
-    }
+    const parsedContent = await parseStored<T>(filePath, content);
+    log.verbose(`Successfully loaded item from: ${filePath}`);
+    return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) as T : parsedContent;
   } catch (error) {
     // Only return default if the file doesn't exist (ENOENT)
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -467,16 +478,7 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
       return { replacedBy: now };
     }
     if (!content.trim()) return { value: await consume(undefined) };
-    let state: T;
-    try { state = JSON.parse(content) as T; }
-    catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      const backupPath = `${filePath}.corrupted.${Date.now()}.bak`;
-      try { await fs.writeFile(backupPath, content); }
-      catch (backupError) { log.error('Failed to back up corrupted conversation snapshot:', backupError); }
-      throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${error.message}`);
-    }
-    return { value: await consume(state) };
+    return { value: await consume(await parseStored<T>(filePath, content)) };
   });
   for (let file = await statIfThere(filePath); file;) {
     const read = await readOf(file);
@@ -600,7 +602,17 @@ async function lstatOrNull(filePath: string): Promise<import('fs').Stats | null>
   }
 }
 
+const shardChecks = new SharedFreshChecks<string | null>();
+
 async function assertLinkFreeDirectory(
+  collection: PersonaShardedCollection,
+  personaId: string,
+  create: boolean,
+): Promise<string | null> {
+  return shardChecks.run(JSON.stringify([getCollectionDir(collection), personaId, create]), () => checkShard(collection, personaId, create));
+}
+
+async function checkShard(
   collection: PersonaShardedCollection,
   personaId: string,
   create: boolean,
@@ -1029,21 +1041,7 @@ export async function loadCollectionItem<T>(collection: string, id: string, defa
       return defaultValue;
     }
 
-    try {
-      return JSON.parse(content) as T;
-    } catch (error) {
-      const parseError = error as Error;
-      log.error(`CRITICAL: Failed to parse JSON from ${filePath}:`, parseError);
-      // Back up ONLY this item (the blast-radius win over one big array file).
-      const backupPath = `${filePath}.corrupted.${Date.now()}.bak`;
-      try {
-        await fs.writeFile(backupPath, content);
-        log.info(`Created backup of corrupted file at: ${backupPath}`);
-      } catch (backupError) {
-        log.error(`Failed to create backup of corrupted file:`, backupError);
-      }
-      throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${parseError.message}`);
-    }
+    return await parseStored<T>(filePath, content);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       log.verbose(`Collection item "${collection}/${id}" not found at ${filePath}, returning default.`);
@@ -1104,25 +1102,20 @@ export async function* readCollectionItems<T>(
   collection: string,
   ids?: readonly string[],
 ): AsyncGenerator<{ id: string; item?: T; error?: unknown }> {
-  for (const id of ids ?? await listCollectionItemIds(collection)) {
-    const filePath = path.join(getCollectionDir(collection), `${id}.json`);
+  const dirPath = getCollectionDir(collection);
+  yield* readAhead(ids ?? await listCollectionItemIds(collection), async (id) => {
+    const filePath = path.join(dirPath, `${id}.json`);
     try {
       const content = await readStoredText(filePath);
-      if (content.trim().length === 0) {
-        log.warn(`Collection item file ${filePath} is empty; skipping.`);
-        yield { id };
-      } else {
-        yield { id, item: JSON.parse(content) as T };
-      }
+      if (content.trim().length > 0) return { id, item: JSON.parse(content) as T };
+      log.warn(`Collection item file ${filePath} is empty; skipping.`);
+      return { id };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        yield { id };
-        continue;
-      }
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { id };
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
-      yield { id, error };
+      return { id, error };
     }
-  }
+  });
 }
 
 export async function listCollectionItems<T>(collection: string): Promise<T[]> {
@@ -1137,44 +1130,30 @@ export async function listCollectionItems<T>(collection: string): Promise<T[]> {
  * Fail-closed collection scan for records that participate in runtime
  * uniqueness, ordering, or fencing. Unlike the tolerant UI/listing helper, a
  * malformed, empty, unreadable, or filename-mismatched JSON item aborts the
- * whole authoritative read.
+ * whole authoritative read. `concerns` leaves out items by their id, unopened.
  */
 export async function listCollectionItemEntriesStrict<T>(
   collection: string,
+  concerns: (id: string) => boolean = () => true,
 ): Promise<Array<{ id: string; item: T }>> {
   const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-
+  const ids = await listCollectionItemIds(collection);
+  ids.forEach(assertSafeCollectionId);
   const items: Array<{ id: string; item: T }> = [];
-  for (const entry of entries.sort()) {
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) {
-      continue;
-    }
-    const id = entry.slice(0, -'.json'.length);
-    assertSafeCollectionId(id);
-    const filePath = path.join(dirPath, entry);
-    const content = await readStoredText(filePath);
+  for await (const read of readAhead(ids.filter(concerns), async (id) => {
+    const content = await readStoredText(path.join(dirPath, `${id}.json`));
     if (content.trim().length === 0) {
       throw new Error(`Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is empty.`);
     }
-    let item: T;
     try {
-      item = JSON.parse(content) as T;
+      return { id, item: JSON.parse(content) as T };
     } catch (error) {
       throw new Error(
         `Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is invalid JSON: `
         + `${(error as Error).message}`,
       );
     }
-    items.push({ id, item });
-  }
+  })) items.push(read);
   return items;
 }
 
@@ -1188,40 +1167,20 @@ export async function listCollectionItemsWithStats<T>(
   collection: string,
 ): Promise<Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }>> {
   const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-
   const results: Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }> = [];
-  for (const entry of entries) {
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) continue;
-    const filePath = path.join(dirPath, entry);
+  for await (const read of readAhead(await listCollectionItemIds(collection), async (id) => {
+    const filePath = path.join(dirPath, `${id}.json`);
     try {
-      const [content, stats] = await Promise.all([
-        readStoredText(filePath),
-        fs.stat(filePath),
-      ]);
-      if (content.trim().length === 0) {
-        log.warn(`Collection item file ${filePath} is empty; skipping.`);
-        continue;
+      const [content, stats] = await Promise.all([readStoredText(filePath), fs.stat(filePath)]);
+      if (content.trim().length > 0) {
+        return { id, item: JSON.parse(content) as T, mtimeMs: stats.mtimeMs, sizeBytes: stats.size };
       }
-      results.push({
-        id: entry.slice(0, -'.json'.length),
-        item: JSON.parse(content) as T,
-        mtimeMs: stats.mtimeMs,
-        sizeBytes: stats.size,
-      });
+      log.warn(`Collection item file ${filePath} is empty; skipping.`);
     } catch (error) {
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
     }
-  }
+    return undefined;
+  })) if (read) results.push(read);
   return results;
 }
 

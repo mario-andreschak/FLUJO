@@ -16,8 +16,9 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { decideHumanTask, findDelegatedHumanTask, type HumanTaskReceipt } from '@/backend/execution/flow/humanTask';
+import { decideHumanTask, findDelegatedHumanTask, receiptOf, type HumanTaskReceipt } from '@/backend/execution/flow/humanTask';
 import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/types';
+import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { isAcceptingOutcome, type HumanAnswer } from '@/utils/shared/humanStep';
 import { continueHumanTask, type HumanTaskContinuation } from './continueHumanTask';
 import { getHumanTaskEntry, syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
@@ -51,7 +52,7 @@ export type HumanTaskAnswerResult =
     /** Set when the answer was used before this returned (a Persona's run). */
     continued?: HumanTaskContinuation;
   }
-  | { kind: 'refused'; status: 403 | 404 | 409 | 410 | 422; error: string; fieldErrors?: Record<string, string>; code?: string };
+  | { kind: 'refused'; status: 403 | 404 | 409 | 410 | 422; error: string; fieldErrors?: Record<string, string>; code?: string; earlier?: HumanTaskReceipt };
 
 const notLocal = (): HumanTaskAnswerResult => ({
   kind: 'refused', status: 403, error: 'Forbidden: this endpoint only accepts local requests.',
@@ -84,14 +85,12 @@ export async function findHumanTaskOwner(requestId: string, hint?: string): Prom
 function appliedRepeat(state: SharedState, conversationId: string, input: HumanTaskAnswerInput): HumanTaskAnswerResult | undefined {
   const applied = state.humanTaskLog?.find((record) => record.requestId === input.requestId);
   if (!applied) return undefined;
+  const receipt = receiptOf(input, applied);
   // The step already used its answer. A client that lost the reply gets the receipt
   // back when it asks for the same thing; a different answer is too late.
   return isAcceptingOutcome(applied.outcome) === input.accept
-    ? {
-      kind: 'saved', conversationId, repeat: true, status: 'applied',
-      receipt: { requestId: input.requestId, decisionId: applied.decisionId, outcome: applied.outcome, decidedAt: applied.decidedAt },
-    }
-    : { kind: 'refused', status: 409, error: 'This step already has a different answer.' };
+    ? { kind: 'saved', conversationId, repeat: true, status: 'applied', receipt }
+    : { kind: 'refused', status: 409, error: 'This step already has a different answer.', ...(applied.outcome === 'timed_out' ? {} : { earlier: receipt }) };
 }
 
 function guard(state: SharedState, input: HumanTaskAnswerInput): HumanTaskAnswerResult | undefined {
@@ -109,7 +108,7 @@ async function answerThroughDispatcher(conversationId: string, input: HumanTaskA
   try {
     continued = await continueHumanTask(conversationId, {
       requestId: input.requestId,
-      answer: { accept: input.accept, answer: input.answer, channel: input.channel },
+      answer: { accept: input.accept, answer: input.answer, channel: input.channel, answeredOn: linkedMachineAtWork() },
     });
   } catch (error) {
     log.warn('A Persona did not take a Human step answer', { conversationId, requestId: input.requestId, error });
@@ -119,8 +118,7 @@ async function answerThroughDispatcher(conversationId: string, input: HumanTaskA
     };
   }
   if (continued.status === 'refused') {
-    const { status, error, fieldErrors } = continued.refusal;
-    return { kind: 'refused', status, error, ...(fieldErrors ? { fieldErrors } : {}) };
+    return continued.refusal;
   }
   if (continued.status === 'blocked') return { kind: 'refused', status: 409, error: continued.reason };
   const state = await loadConversationState(conversationId).catch(() => undefined);
@@ -156,11 +154,11 @@ export async function answerHumanTask(input: HumanTaskAnswerInput): Promise<Huma
     const refused = guard(state, input);
     if (refused) return refused;
     const result = decideHumanTask(state, {
-      requestId: input.requestId, accept: input.accept, answer: input.answer, channel: input.channel,
+      requestId: input.requestId, accept: input.accept, answer: input.answer, channel: input.channel, answeredOn: linkedMachineAtWork(),
     });
     if (result.kind === 'refused') {
       if (result.status === 404) return appliedRepeat(state, conversationId, input) ?? notWaiting(input.requestId);
-      return { kind: 'refused', status: result.status, error: result.error, ...(result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) };
+      return result;
     }
     if (result.kind === 'recorded') {
       FlowExecutor.conversationStates.set(conversationId, state);

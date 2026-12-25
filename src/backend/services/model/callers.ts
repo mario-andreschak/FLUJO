@@ -39,7 +39,7 @@ export function callerMayUseModel(caller: ModelCaller, model: Model, models: rea
 export const FLEET_MODEL_NOT_FOR_OUTSIDE_APPS = 'fleet_model_not_for_outside_apps';
 
 const RUNS_ON_ANOTHER_MACHINE = 'runs on another machine of this FLUJO\'s fleet, with that machine\'s tools. Only '
-  + 'this FLUJO\'s own chats and agents may use it: other apps and linked machines cannot reach that machine through '
+  + 'this FLUJO\'s own chats and agents may use it: other apps and connected machines cannot reach that machine through '
   + 'this one.';
 
 export const A2A_MODEL_NOT_FOR_OUTSIDE_APPS = 'a2a_model_not_for_outside_apps';

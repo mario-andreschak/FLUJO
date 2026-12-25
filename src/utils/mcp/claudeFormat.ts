@@ -159,6 +159,8 @@ export interface ImportResult {
   servers: MCPServerConfig[];
   /** Per-server problems that prevented import (keyed by the offending name). */
   errors: string[];
+  /** The names of the entries that could not be imported. */
+  skipped: string[];
 }
 
 /** Map a Claude `type` (or FLUJO `transport`) value to a FLUJO transport. */
@@ -167,8 +169,9 @@ function resolveTransport(entry: ClaudeServerEntry): MCPServerConfig['transport'
   const raw = (entry.transport || entry.type || '').toString().toLowerCase().trim();
 
   if (!raw) {
-    // No type given: Claude treats this as stdio (it expects command/args).
-    return 'stdio';
+    const url = entry.websocketUrl || entry.url || entry.serverUrl;
+    if (entry.command || !url) return 'stdio';
+    return /^wss?:/i.test(url) ? 'websocket' : 'streamable';
   }
   switch (raw) {
     case 'stdio':
@@ -191,27 +194,33 @@ function resolveTransport(entry: ClaudeServerEntry): MCPServerConfig['transport'
 /**
  * Parse a Claude-format JSON string (or already-parsed object) into FLUJO
  * server configs. Tolerates: a top-level `{ mcpServers: {...} }` wrapper or a
- * bare `{ "name": {...} }` map; missing `type` (stdio); the `http`,
+ * bare `{ "name": {...} }` map; missing `type` (stdio, or remote when there is only a URL); the `http`,
  * `streamable-http`, `sse`, `ws`/`websocket` type aliases; and FLUJO-native
  * fields when re-importing an earlier export.
  */
 export function fromClaudeFormat(input: string | object): ImportResult {
   const errors: string[] = [];
+  const skipped: string[] = [];
   const servers: MCPServerConfig[] = [];
+
+  const skip = (name: string, reason: string) => {
+    skipped.push(name);
+    errors.push(reason);
+  };
 
   let parsed: unknown;
   if (typeof input === 'string') {
     try {
       parsed = JSON.parse(input);
     } catch (e) {
-      return { servers, errors: [`Invalid JSON: ${(e as Error).message}`] };
+      return { servers, skipped, errors: [`Invalid JSON: ${(e as Error).message}`] };
     }
   } else {
     parsed = input;
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    return { servers, errors: ['Expected a JSON object.'] };
+    return { servers, skipped, errors: ['Expected a JSON object.'] };
   }
 
   // Accept either { mcpServers: {...} } or a bare { name: {...} } map.
@@ -221,18 +230,18 @@ export function fromClaudeFormat(input: string | object): ImportResult {
     : root) as Record<string, ClaudeServerEntry>;
 
   if (Object.keys(serverMap).length === 0) {
-    return { servers, errors: ['No servers found. Expected an "mcpServers" object.'] };
+    return { servers, skipped, errors: ['No servers found. Expected an "mcpServers" object.'] };
   }
 
   for (const [name, rawEntry] of Object.entries(serverMap)) {
     if (!rawEntry || typeof rawEntry !== 'object') {
-      errors.push(`"${name}": entry is not an object.`);
+      skip(name, `"${name}": entry is not an object.`);
       continue;
     }
     const entry = rawEntry as ClaudeServerEntry;
     const transport = resolveTransport(entry);
     if (!transport) {
-      errors.push(`"${name}": unknown transport type "${entry.type || entry.transport}".`);
+      skip(name, `"${name}": unknown transport type "${entry.type || entry.transport}".`);
       continue;
     }
 
@@ -256,7 +265,7 @@ export function fromClaudeFormat(input: string | object): ImportResult {
 
     if (transport === 'stdio') {
       if (!entry.command || typeof entry.command !== 'string') {
-        errors.push(`"${name}": stdio server is missing a "command".`);
+        skip(name, `"${name}": stdio server is missing a "command".`);
         continue;
       }
       servers.push({
@@ -268,7 +277,7 @@ export function fromClaudeFormat(input: string | object): ImportResult {
     } else if (transport === 'websocket') {
       const url = entry.url || entry.websocketUrl;
       if (!url) {
-        errors.push(`"${name}": websocket server is missing a "url".`);
+        skip(name, `"${name}": websocket server is missing a "url".`);
         continue;
       }
       servers.push({
@@ -280,7 +289,7 @@ export function fromClaudeFormat(input: string | object): ImportResult {
       // streamable | sse
       const url = entry.url || entry.serverUrl;
       if (!url) {
-        errors.push(`"${name}": ${transport} server is missing a "url".`);
+        skip(name, `"${name}": ${transport} server is missing a "url".`);
         continue;
       }
       const headers =
@@ -294,5 +303,5 @@ export function fromClaudeFormat(input: string | object): ImportResult {
     }
   }
 
-  return { servers, errors };
+  return { servers, errors, skipped };
 }

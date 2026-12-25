@@ -74,6 +74,8 @@ export interface TeamChatMessage {
   content: string;
 }
 
+export type TestAnswer = 'yes' | 'no' | 'nobody to ask';
+
 export interface UltrateamRecord {
   teamId: string;
   conversationId: string;
@@ -99,6 +101,8 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
+  /** What the person said to the tests of the team, by hand-in and test, and how often each was asked. */
+  testAnswers?: Record<string, { answer?: TestAnswer; asked: number }>;
   /** Who from outside the team made a change of a task (taskChanges.ts), by task and change. */
   taskChangeMakers?: Record<string, UltrateamChangeMaker>;
   /** What the Fleet map shows of an ended team, so its board is never opened for that again. */

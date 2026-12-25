@@ -85,6 +85,10 @@ interface LiveTeam {
   ended: Map<string, Promise<void>>;
   /** Members whose turn is running right now: how to end each turn, and the machine it runs on. */
   busy: Map<string, RunningTurn>;
+  /** Members that go on by themselves although none of their turns runs here: before the next try, with work left undone, or as a program of its own. */
+  goesOn: Set<string>;
+  /** As of the last look at the saved team. */
+  isPaused: boolean;
   /** Open tasks of members who left that the lead was already told about. */
   toldAboutRetired: Set<string>;
   /** Each member's board tools, registered when its loop first starts (also for members added later). */
@@ -298,6 +302,7 @@ async function markFailed(live: LiveTeam, name: string, error: string): Promise<
   }));
   const member = record?.members.find((candidate) => candidate.name === name);
   if (!record || !member) return;
+  live.goesOn.add(name);
   log.warn('An Ultrateam member rests after failing again and again; the rest of the team goes on', { teamId: live.teamId, member: name, rests: member.rests, error });
   if ((member.rests ?? 1) > 1) return;
   await deliverTeamMessageToChat(record, {
@@ -331,6 +336,11 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const now = handle.pending();
     return now.actions.length && !now.done ? { ...now, reason: 'work' } : undefined;
   };
+  const thenGoesOn = async <T>(wait: Promise<T>): Promise<T> => {
+    live.goesOn.add(name);
+    try { return await wait; } finally { live.goesOn.delete(name); }
+  };
+  const waitForWork = () => handle.waitForWork({ signal, nudgeMs: NUDGE_MS });
   const holdWhilePaused = async () => {
     await Promise.race([live.resume.promise, sleep(60_000, signal)]);
     again = stillWaiting();
@@ -340,7 +350,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
   let unreachableSince: number | undefined;
   let toldUnreachable = false;
   while (!signal.aborted) {
-    const wait = again ?? await handle.waitForWork({ signal, nudgeMs: NUDGE_MS });
+    const wait = again ?? await (stillWaiting() ? thenGoesOn(waitForWork()) : waitForWork());
     again = undefined;
     if (wait.reason === 'aborted' || signal.aborted) return;
     if (wait.reason === 'done') return;
@@ -375,7 +385,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
         members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId ? { ...candidate, lastError: waiting } : candidate),
       }));
       log.info('An Ultrateam member\'s machine could not be reached; its turn waits for it', { teamId: live.teamId, member: name, pauseMs: pause });
-      await sleep(pause, signal);
+      await thenGoesOn(sleep(pause, signal));
       again = stillWaiting();
       continue;
     }
@@ -437,14 +447,22 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
       }
       const pause = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (failures - 1));
       log.warn('An Ultrateam member\'s turn failed; it is tried again after a pause', { teamId: live.teamId, member: name, pauseMs: pause, error });
-      await sleep(pause, signal);
+      await thenGoesOn(sleep(pause, signal));
       again = stillWaiting();
     }
   }
 }
 
+function noteGoesOn(live: LiveTeam, name: string, goesOn: boolean): void {
+  if (goesOn) live.goesOn.add(name);
+  else live.goesOn.delete(name);
+}
+
 function startLoop(live: LiveTeam, member: UltrateamMemberRecord): void {
-  if (live.loops.has(member.name) || member.stopped || member.outside || member.retired || member.failed) return;
+  if (live.loops.has(member.name) || member.outside) return;
+  const isGone = Boolean(member.stopped || member.retired);
+  noteGoesOn(live, member.name, !isGone && Boolean(member.failed));
+  if (isGone || member.failed) return;
   ensureMemberToolSet(live, member.name);
   const controller = new AbortController();
   live.loops.set(member.name, controller);
@@ -654,7 +672,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   if (!live) {
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId), { cwd: path.join(ultrateamDirectory(record.teamId), 'work') });
     live = {
-      teamId: record.teamId, conversationId: record.conversationId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
+      teamId: record.teamId, conversationId: record.conversationId, team, loops: new Map(), ended: new Map(), busy: new Map(), goesOn: new Set(), isPaused: false, toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
       gates: new TeamGates(record.teamId, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
       startedByMachine: record.startedByMachine,
     };
@@ -675,6 +693,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     if (goal?.changedAt) await keepUltrateamGoal(record.teamId, goal.problem);
     if (goal?.status === 'accepted') { await finish(current); return; }
   }
+  live.isPaused = record.status === 'paused';
   if (record.status === 'working') {
     const current = await healFailedMembers(record);
     for (const member of current.members) startLoop(live, member);
@@ -713,10 +732,14 @@ async function tellLeadAboutRetiredWork(live: LiveTeam, record: UltrateamRecord)
 
 async function startOutsideMembers(live: LiveTeam, record: UltrateamRecord): Promise<void> {
   const root = live.team.supervisor();
-  const running = new Set((((await root.call('factory_workers', { lines: 1 }).catch(() => ({ workers: [] }))).workers ?? []) as Array<{ agentId: string; state: string }>)
-    .filter((worker) => ['starting', 'running', 'waiting'].includes(worker.state)).map((worker) => worker.agentId));
+  const workers = ((await root.call('factory_workers', { lines: 1 }).catch(() => ({ workers: [] }))).workers ?? []) as Array<{ agentId: string; state: string }>;
+  const inState = (...states: string[]) => new Set(workers.filter((worker) => states.includes(worker.state)).map((worker) => worker.agentId));
+  const atWork = inState('starting', 'running');
+  const running = inState('starting', 'running', 'waiting');
   for (const member of record.members) {
-    if (!member.outside || member.stopped || member.retired || running.has(member.name)) continue;
+    if (!member.outside) continue;
+    noteGoesOn(live, member.name, atWork.has(member.name));
+    if (member.stopped || member.retired || running.has(member.name)) continue;
     try {
       const refusal = hostedCustomerOutsideWorkersRefusal();
       if (refusal) throw new Error(refusal);
@@ -726,6 +749,7 @@ async function startOutsideMembers(live: LiveTeam, record: UltrateamRecord): Pro
         ...(member.instructions ? { instructions: member.instructions } : {}),
         ...(member.model ? { model: member.model } : {}),
       });
+      noteGoesOn(live, member.name, true);
     } catch (error) {
       await mutateUltrateam(record.teamId, (current) => ({ ...current, members: current.members.map((candidate) => candidate.name === member.name ? { ...candidate, lastError: error instanceof Error ? error.message : String(error) } : candidate) }));
     }
@@ -858,7 +882,7 @@ export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | n
   return record;
 }
 
-/** The latest board events, for the team card and the Waves view: kept while the team runs, read from its board after. */
+/** The latest board events, for the team card and the page Machines: kept while the team runs, read from its board after. */
 export async function recentUltrateamEvents(teamId: string): Promise<TeamEvent[]> {
   const live = liveTeam(teamId);
   if (live) return [...live.recent];
@@ -896,6 +920,12 @@ export async function withUltrateamBoard<T>(teamId: string, read: (team: Factory
   if (live) return read(live.team);
   const team = new FactoryTeam(ultrateamBoardPath(teamId), { cwd: path.join(ultrateamDirectory(teamId), 'work') });
   try { return await read(team); } finally { team.close(); }
+}
+
+/** Whether any team of this FLUJO works in a way that no run here shows: on another machine, with its tests, or soon again by itself. */
+export function isAnyTeamAtWork(): boolean {
+  return [...liveTeams().values()].some(({ busy, gates, goesOn, isPaused }) =>
+    [...busy.values()].some(({ machineId }) => machineId !== undefined) || gates.isAtWork() || (!isPaused && goesOn.size > 0));
 }
 
 export function isUltrateamLive(teamId: string): boolean {

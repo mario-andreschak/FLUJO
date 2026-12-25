@@ -83,8 +83,8 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     const beginning = calls.get(toolCallId);
     if (!beginning || beginning.began) return;
     beginning.began = true;
-    await record?.toolCalls([beginning.call], 'before', toolsAreSaved ? { durability: 'logged' } : {});
-    toolsAreSaved = true;
+    const isWritten = await record?.toolCalls([beginning.call], 'before', toolsAreSaved ? { durability: 'logged' } : {});
+    toolsAreSaved ||= isWritten === true;
   };
   const onTranscriptMessage = emit
     ? (message: FlujoChatMessage) => {

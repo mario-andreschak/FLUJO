@@ -67,12 +67,17 @@ export function stopWaitingRuns(conversationId: string): void {
   }
 }
 
-/** Whether nothing goes on in this run any more: each of its open calls waits for a person, and so does each helper of it. */
-function onlyWaits(state: SharedState): boolean {
-  if (state.status !== 'running' || !mayLetGo(state) || !isWaitingForPerson(state)) return false;
+/** Each open call of this chat waits for a person. What its helpers do is not looked at. */
+export function everyCallWaits(state: SharedState): boolean {
+  if (!isWaitingForPerson(state)) return false;
   const waiting = parkedToolCallIds(state);
   for (const message of state.messages) if (message.role === 'tool') waiting.add(message.tool_call_id);
-  if (state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => !waiting.has(call.id)))) return false;
+  return !state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => !waiting.has(call.id)));
+}
+
+/** Whether nothing goes on in this run any more: each of its open calls waits for a person, and so does each helper of it. */
+function onlyWaits(state: SharedState): boolean {
+  if (state.status !== 'running' || !mayLetGo(state) || !everyCallWaits(state)) return false;
   return helpersOf(state.conversationId!).every((helper) => helper.status !== 'running' || isWaitingForPerson(helper));
 }
 

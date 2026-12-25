@@ -6,7 +6,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Choose the AI that fits the job.** Save cloud API connections, supported subscription logins or local Ollama models. Reuse them across agents. Ordered fallback policies can try a backup for selected limits or outages, before output or tool activity begins. Providers still determine availability, supported inputs, allowance and charges. [Model choices](../features/models/connecting.md) · [Fallback policies](../features/model-fallback-policies.md).
 
-**Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Connected Apps](../features/mcp/overview.md).
+**Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Apps](../features/mcp/overview.md).
 
 **Build at your own pace.** Start in the Simple editor with plain-language steps. Use the Expert graph when you need branches, loops, handoffs or reusable subflows. AI can help draft a flow; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
 
@@ -14,7 +14,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Talk, inspect and adjust.** Watch steps and tool results in chat, inspect model usage, and use optional approvals or the visual debugger. Edit a message or branch a conversation to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
 
-**Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The Apps dashboard discovers interfaces published by enabled connections. [Apps support](../features/mcp/apps.md).
+**Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The details of an app list its views under “What it can do”. [Apps support](../features/mcp/apps.md).
 
 **Put agents together.** Use subflows to reuse a helper inside another agent, or bring multiple agents into an experimental Meeting. Each model and tool still needs the right connection and access.
 
@@ -32,7 +32,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Give a Persona continuing context — experimental.** A Persona has a name, instructions, memory and goals across conversations. You can review its activity and memories, adjust its tools and model, and pause or stop ongoing goals. Try [Maya's workshop example](../journeys/persona.md). Short demonstrations and controlled tests do not establish indefinite unattended reliability.
 
-**Explore planned work in Waves — experimental.** The Day and Playground views visualize planned executions and relationships between flows and automations. Forecasts help you inspect a plan; check run history for what actually executed.
+**See planned work on a day and on a map.** The tabs Day and Map of the page Automations show what starts when, and which agents start each other. They show the plan; the last runs of an automation show what really ran.
 
 ## Maturity at a glance
 
@@ -43,7 +43,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 | Workspaces, backups and integration endpoints | Available within their documented local/transfer boundaries |
 | Schedules and triggers | Available while the server runs; successful execution must be checked |
 | Personas, Roles and persistent goals | Experimental; owner supervision and recovery can be needed |
-| Meetings and Waves | Experimental; a discussion or forecast is not a verified completed task |
+| Meetings | Experimental; a discussion is not a verified completed task |
 | MCP Skills, beta protocol features and selected generators | Opt-in experiments; availability depends on configuration |
 
 This page is a source-backed overview, not certification that every feature was tested on every platform. See [project status and acceptance evidence](../project-status.md), [privacy and costs](privacy.md), and [release notes](../../CHANGELOG.md).

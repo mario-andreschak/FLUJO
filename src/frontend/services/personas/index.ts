@@ -29,6 +29,7 @@ import type {
   PersonaNativeAbilityId,
   PersonaPresentationSummary,
   PersonaCreationDraft,
+  PersonaHistoryDetails,
   PersonaVersionPage,
   PersonaWorkItem,
   RoleDefinition,
@@ -163,20 +164,6 @@ export interface MemoryConflictSummary {
   updatedAt: number;
 }
 
-export interface MemorySearchResult {
-  item: MemoryItem;
-  score: number;
-  core: boolean;
-  conflicts?: MemoryConflictSummary[];
-}
-
-export interface PersonaMemoryQuery {
-  query?: string;
-  statuses?: MemoryItem['status'][];
-  order?: 'review';
-  limit?: number;
-}
-
 export interface ResolvePersonaMemoryConflictInput {
   counterpartId: string;
   action: MemoryConflictResolutionAction;
@@ -293,6 +280,10 @@ class PersonasService {
     return jsonRequest(personaPath(personaId), 'PATCH', input);
   }
 
+  historyDetails(personaId: string, key: string): Promise<PersonaHistoryDetails> {
+    return parse(fetch(withWorkspaceUrl(personaPath(personaId, `/history/${encodeURIComponent(key)}`))));
+  }
+
   /** What was there before each change of the agent, or of one of its tasks. */
   versions(personaId: string, { taskId, before }: { taskId?: string; before?: number } = {}): Promise<PersonaVersionPage> {
     const query = new URLSearchParams({
@@ -352,21 +343,6 @@ class PersonasService {
 
   startConversation(input: StartPersonaConversationInput): Promise<{ id: string }> {
     return jsonRequest('/v1/chat/conversations', 'POST', input);
-  }
-
-  memories(
-    personaId: string,
-    query?: string | PersonaMemoryQuery,
-  ): Promise<MemorySearchResult[]> {
-    const options: PersonaMemoryQuery = typeof query === 'string' ? { query } : query ?? {};
-    const statuses = options.statuses ?? ['candidate', 'active', 'superseded', 'forgotten'];
-    const params = new URLSearchParams({
-      status: statuses.join(','),
-      limit: String(options.limit ?? (options.order === 'review' ? 20 : 200)),
-    });
-    if (options.query?.trim()) params.set('q', options.query.trim());
-    if (options.order) params.set('order', options.order);
-    return parse(fetch(withWorkspaceUrl(`${personaPath(personaId, '/memories')}?${params}`)));
   }
 
   createMemory(

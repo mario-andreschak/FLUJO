@@ -7,6 +7,7 @@ import {
   readConversationMessagePage,
   type ConversationMessagePage,
   type ConversationMessagePageQuery,
+  type ConversationMetadata,
 } from './conversationFiles';
 import { flushConversationLogForRead, hasMessagesAfter, recoverConversationTranscript } from './conversationLog';
 import { withNamesOfMemoryAgents } from './chatSetup/memoryAgents';
@@ -16,6 +17,8 @@ import { loadConversationState } from './loadConversationState';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { displayedMessage, isInModelContext, tellsContextUsage } from './shownMessages';
 import type { SharedState } from './types';
+
+const MESSAGES_AT_ONCE = 200;
 
 /** A chat, or one page of it, as a person sees it. */
 export interface ConversationPage extends ConversationMessagePage {
@@ -43,11 +46,9 @@ async function readPage(conversationId: string, query?: ConversationMessagePageQ
   const live = getConversationStates().get(conversationId);
   if (live) return wholeConversation(live, true, query);
 
-  const saved = query && await loadConversationFileMetadata<SharedState>(conversationId);
-  if (query && saved?.coveredLogPosition && !mayFinishInterruptedRun(saved)) {
-    await flushConversationLogForRead(conversationId);
-    const page = await hasMessagesAfter(conversationId, saved.coveredLogPosition)
-      ? undefined : await readConversationMessagePage(conversationId, saved, query);
+  const saved = query && await completeFilesOf(conversationId);
+  if (query && saved) {
+    const page = await readConversationMessagePage(conversationId, saved, query);
     if (page) {
       return {
         ...page,
@@ -67,6 +68,33 @@ async function readPage(conversationId: string, query?: ConversationMessagePageQ
   if (!mayFinishInterruptedRun(state)) return wholeConversation(state, false, query);
   const settled = await loadConversationState(conversationId, { throwOnReadError: true }) ?? state;
   return wholeConversation(settled, getConversationStates().get(conversationId) === settled, query);
+}
+
+/** What a chat shows after one message, or from its beginning, the oldest first. A chat that has to be put together first is put together once. */
+export async function* readConversationForwards(conversationId: string, after?: string): AsyncGenerator<ConversationMessagePage & Pick<SharedState, 'memoryAgents'>> {
+  const saved = getConversationStates().has(conversationId) ? undefined : await completeFilesOf(conversationId);
+  let whole: ConversationPage | undefined;
+  const read = async (query: ConversationMessagePageQuery) => {
+    const page = saved && !whole && await readConversationMessagePage(conversationId, saved, query);
+    if (page) {
+      return { ...page, messages: await withNamesOfMemoryAgents(page.messages.map(displayedMessage), saved), memoryAgents: saved.memoryAgents };
+    }
+    whole ??= await readConversationPage(conversationId);
+    return whole && { ...pageConversationMessages(whole.messages, query), memoryAgents: whole.state.memoryAgents };
+  };
+  let page = await read({ limit: MESSAGES_AT_ONCE, ...(after === undefined ? { from: 0 } : { after }) });
+  while (page) {
+    yield page;
+    page = page.hasMoreAfter ? await read({ limit: MESSAGES_AT_ONCE, from: page.endIndex }) : undefined;
+  }
+}
+
+/** A saved chat whose files hold everything it shows. */
+async function completeFilesOf(conversationId: string): Promise<ConversationMetadata<SharedState> | undefined> {
+  const saved = await loadConversationFileMetadata<SharedState>(conversationId);
+  if (!saved?.coveredLogPosition || mayFinishInterruptedRun(saved)) return undefined;
+  await flushConversationLogForRead(conversationId);
+  return await hasMessagesAfter(conversationId, saved.coveredLogPosition) ? undefined : saved;
 }
 
 function mayFinishInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {

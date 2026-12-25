@@ -56,7 +56,7 @@ import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExec
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
-import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
+import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
@@ -660,7 +660,7 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string): 
   if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
 
   // A flow that may wait for a person runs saved, so it can stop and come back (#1095).
-  const conversationId = !getHarnessExecution() && await flowMayWaitForPerson(flow, (id) => resolveFlow(id))
+  const conversationId = !getHarnessExecution() && await runMayWaitForPerson(flow, (id) => resolveFlow(id))
     ? randomUUID() : undefined;
   return executeFlowChain.run(chain, async () => {
     await assertBundledFlujoWorkloadEffectCurrent();

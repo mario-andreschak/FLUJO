@@ -12,7 +12,7 @@ import { publishHelperThatWentOn } from '@/backend/execution/flow/subflowCommuni
 import { continueWorkOf } from '@/backend/services/accounts/context';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import {
-  approvalActionFor, decideHumanTask, delegatedHumanTasks, expireHumanTask, type HumanDecisionResult, type HumanTaskReceipt,
+  approvalActionFor, decideHumanTask, delegatedHumanTasks, expireHumanTask, receiptOf, type HumanDecisionResult, type HumanTaskReceipt,
 } from '@/backend/execution/flow/humanTask';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmission, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
@@ -22,7 +22,7 @@ import { getPendingApproval, putPendingApproval, removePendingApproval } from '@
 import { updateRunRecord } from '@/backend/services/scheduler/runHistory';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { isPastDeadline, type HumanAnswer } from '@/utils/shared/humanStep';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
@@ -52,6 +52,7 @@ export interface HumanTaskAnswerOption {
   accept: boolean;
   answer: HumanAnswer;
   channel: HumanTaskDecision['channel'];
+  answeredOn?: string;
 }
 
 function outputText(state: SharedState | undefined): string | undefined {
@@ -126,11 +127,10 @@ async function childCanGoOn(conversationId: string, depth = 0): Promise<boolean>
   return false;
 }
 
-function receiptOf(state: SharedState | undefined, requestId: string): HumanTaskReceipt | undefined {
-  const decision = state?.humanTask?.requestId === requestId ? state.humanTask.decision : undefined;
-  if (decision) return { requestId, decisionId: decision.decisionId, outcome: decision.outcome, decidedAt: decision.decidedAt };
-  const applied = state?.humanTaskLog?.find((record) => record.requestId === requestId);
-  return applied ? { requestId, decisionId: applied.decisionId, outcome: applied.outcome, decidedAt: applied.decidedAt } : undefined;
+function receiptIn(state: SharedState | undefined, requestId: string): HumanTaskReceipt | undefined {
+  const decision = (state?.humanTask?.requestId === requestId && state.humanTask.decision)
+    || state?.humanTaskLog?.find((record) => record.requestId === requestId);
+  return decision && receiptOf({ requestId }, decision);
 }
 
 /** Record a time-out that is due, then hand the saved answer to the waiting call and save. */
@@ -171,7 +171,7 @@ async function consumeSavedAnswer(
 function dryRun(state: SharedState, requestId: string, answer: HumanTaskAnswerOption): Refusal | undefined {
   if (state.humanTask?.requestId !== requestId) return undefined;
   const result = decideHumanTask({ humanTask: structuredClone(state.humanTask) }, {
-    requestId, accept: answer.accept, answer: answer.answer, channel: answer.channel,
+    requestId, ...answer,
   });
   return result.kind === 'refused' ? result : undefined;
 }
@@ -179,7 +179,7 @@ function dryRun(state: SharedState, requestId: string, answer: HumanTaskAnswerOp
 /** Record the answer for real inside the dispatcher's preparation; the dry run already passed. */
 function recordAnswer(state: SharedState, requestId: string, answer: HumanTaskAnswerOption | undefined): void {
   if (!answer || state.humanTask?.requestId !== requestId) return;
-  const result = decideHumanTask(state, { requestId, accept: answer.accept, answer: answer.answer, channel: answer.channel });
+  const result = decideHumanTask(state, { requestId, ...answer });
   if (result.kind === 'refused') throw new Error(result.error);
 }
 
@@ -224,7 +224,7 @@ export async function continueWaitingParent(
         conversationId: rootId,
         reason: 'approval',
         flowInputPatch: {
-          requireApproval: requireApprovalOf(parent.requireApproval),
+          requireApproval: approvalLevelOf(parent),
           debug: parent.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -254,7 +254,7 @@ export async function continueWaitingParent(
         conversationId: rootId,
         mode: 'conversation',
         flujo: true,
-        requireApproval: requireApprovalOf(parent.requireApproval),
+        requireApproval: approvalLevelOf(parent),
         superExclusive: parent.superExclusive,
         userTurn: false,
         source: options.source ?? 'chat',
@@ -349,7 +349,7 @@ export async function continueHumanTask(
         conversationId,
         reason: 'approval',
         flowInputPatch: {
-          requireApproval: requireApprovalOf(state.requireApproval),
+          requireApproval: approvalLevelOf(state),
           debug: state.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -380,7 +380,7 @@ export async function continueHumanTask(
         conversationId,
         mode: 'conversation',
         flujo: true,
-        requireApproval: requireApprovalOf(state.requireApproval),
+        requireApproval: approvalLevelOf(state),
         superExclusive: state.superExclusive,
         userTurn: false,
         source,
@@ -392,6 +392,6 @@ export async function continueHumanTask(
 
   const continued = handOff ? await continueWaitingParent(root, handOff) : result;
   if (!options.answer || continued.status === 'refused' || !requestId) return continued;
-  const receipt = receiptOf(await loadConversationState(conversationId).catch(() => undefined), requestId);
+  const receipt = receiptIn(await loadConversationState(conversationId).catch(() => undefined), requestId);
   return continued.status === 'continued' || continued.status === 'dispatched' ? { ...continued, receipt } : continued;
 }

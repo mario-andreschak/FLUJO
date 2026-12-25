@@ -10,14 +10,20 @@ jest.mock('@/backend/services/humanTasks/answerHumanTask', () => ({
   answerHumanTask: (...args: unknown[]) => mockAnswerTask(...args), continueAnsweredHumanTask: jest.fn(),
 }));
 
+jest.mock('@/backend/services/fleet/shownServerName', () => ({ shownAppNames: async () => new Map([['files', 'Shop files']]) }));
+
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { getThisMachine } from '@/backend/services/fleet/identity';
+import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import type { StorageKey } from '@/shared/types/storage';
+import { runWithWorkspace } from '@/utils/workspace';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MattersAnswer } from '@/shared/types/chatPage';
 import { installOwnerFixture } from '../utils/ownerFixture';
@@ -63,6 +69,7 @@ const question = { ...asked, id: 'question-1', kind: 'question', toolCallId: 'ca
   questions: [{ prompt: 'Which day?', options: ['Monday'], custom: false }] };
 const form = { ...asked, id: 'form-1', kind: 'form', toolCallId: 'call-form', askedAt: 20, text: 'Contact details', mode: 'form', serverName: 'crm',
   requestedSchema: { type: 'object', properties: { email: { type: 'string' } } } };
+const always = { app: 'mail', tool: 'send_email', reason: 'appSend', place: { folder: '/home/anna/shop' }, definition: 'now' } as const;
 const approval = { ...asked, id: 'call-approval', kind: 'approval', toolCallId: 'call-approval', askedAt: 10, text: 'send_email', toolCall: call('call-approval', 'send_email') };
 
 describe('GET /api/needs-you', () => {
@@ -92,9 +99,27 @@ describe('GET /api/needs-you', () => {
     expect(listed[1]).toMatchObject({ options: { tool: 'send_email', arguments: '{"to":"Ada"}' }, actions: ['approve', 'reject'] });
     expect(listed[2]).toMatchObject({ schema: form.requestedSchema, options: { app: 'crm' }, actions: ['submit', 'decline', 'cancel'], askedAt: 20 });
     expect(listed[3]).toMatchObject({ title: 'Plan launch', text: 'Which day?', options: question.questions, actions: ['answer', 'decline'] });
-    expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'files' } });
+    expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'Shop files' } });
     expect(await matters()).toEqual(listed);
   });
+});
+
+it('names the chat, also when one of its helpers asks', async () => {
+  await save('chat-1', { title: 'Letter', status: 'running' });
+  await save('helper-1', { title: 'Review', status: 'running', source: 'subflow', parentConversationId: 'chat-1', rootConversationId: 'chat-1', pendingInputs: [question] });
+  expect(await matters()).toEqual([expect.objectContaining({ chat: 'chat-1', title: 'Review', chatTitle: 'Letter' })]);
+});
+
+it('lists every workspace for who may use them all, and answers in the one that asks', async () => {
+  await fs.mkdir(path.join(dataDir, 'workspaces', 'shop', 'db'), { recursive: true });
+  await save('chat-1', { status: 'running', pendingInputs: [question] });
+  await runWithWorkspace('shop', () => save('chat-2', { title: 'Prices', status: 'running', pendingInputs: [approval] }));
+  const response = await GET(new Request('http://localhost/api/needs-you?machines=none&workspaces=all', { headers }) as never);
+  const listed = (await response.json() as MattersAnswer).matters;
+  expect(listed.map(({ id, workspace }) => ({ id, workspace }))).toEqual([
+    { id: 'chat-1~question-1', workspace: undefined }, { id: 'chat-2~call-approval', workspace: 'shop' },
+  ]);
+  expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);
 });
 
 describe('from a phone in the same network', () => {
@@ -155,6 +180,7 @@ describe('POST /api/needs-you/{id}', () => {
     ['form-1', { action: 'decline' }, { kind: 'form', result: { action: 'decline' } }],
     ['call-approval', { action: 'approve' }, { kind: 'approval', approved: true }],
     ['call-approval', { action: 'reject' }, { kind: 'approval', approved: false }],
+    ['call-approval', { action: 'reject', reason: ' Ask Anna first. ' }, { kind: 'approval', approved: false, said: 'Ask Anna first.' }],
   ])('gives the answer to %s %j to its chat and says that it counts', async (input, body, given) => {
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: given.kind, answeredAt: 7 } });
     expect(await post(`chat-1~${input}`, body)).toEqual(reply(body));
@@ -171,6 +197,36 @@ describe('POST /api/needs-you/{id}', () => {
   ])('gives the earlier answer back when %s gets %j after %j', async (input, body, earlier, counts) => {
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { ...earlier, answeredAt: 7 }, repeat: true });
     expect(await post(`chat-1~${input}`, body)).toEqual(reply(counts));
+  });
+
+  it('allows for good exactly what FLUJO saved with the question, whatever the request says', async () => {
+    const asks = { tool: 'send_email', app: 'mail', reason: 'appSend', always };
+    await save('mail', { status: 'awaiting_tool_approval', pendingInputs: [{ ...approval, toolCall: { ...approval.toolCall, asks } }] });
+    expect((await matters()).find(({ chat }) => chat === 'mail')).toMatchObject({ actions: ['approve', 'always', 'reject'], takesReason: true, options: { tool: 'send_email', app: 'mail', asks } });
+    mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'mail', answer: { action: 'approve', answeredAt: 7 } });
+    expect((await post('mail~call-approval', { action: 'always', always: { ...always, tool: 'delete_all' }, tool: 'delete_all' })).status).toBe(200);
+    expect(mockAnswerInput).toHaveBeenCalledWith('mail', 'call-approval', { kind: 'approval', approved: true, always });
+  });
+
+  it('allows nothing for good that is asked every time', async () => {
+    await save('pay', { status: 'awaiting_tool_approval', pendingInputs: [{ ...approval, toolCall: { ...approval.toolCall, asks: { tool: 'pay', reason: 'appPay' } } }] });
+    expect((await matters()).find(({ chat }) => chat === 'pay')).toMatchObject({ actions: ['approve', 'reject'] });
+    expect((await post('pay~call-approval', { action: 'always' })).status).toBe(400);
+    expect(mockAnswerInput).not.toHaveBeenCalled();
+  });
+
+  it('names the machine on which the earlier answer was given, to everybody but that machine', async () => {
+    const { card } = await getThisMachine();
+    const phone = `m_${'p'.repeat(26)}`;
+    await mutateLinks(() => ({ links: [{ machineId: phone, card: { ...card, machineId: phone, name: 'Phone' }, scopesGranted: ['chat'], scopesHeld: [], pairedAt: 'x' }], result: undefined }));
+    const twice = async (answeredOn: string | undefined, asks: string | undefined) => {
+      mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: 'decline', answeredAt: 7, answeredOn }, repeat: true });
+      return (await runForLinkedMachine(asks, () => post('chat-1~question-1', { action: 'decline' }))).body.by;
+    };
+    expect(await twice(phone, undefined)).toBe('Phone');
+    expect(await twice(undefined, phone)).toBe(card.name);
+    expect(await twice(undefined, undefined)).toBeUndefined();
+    expect(await twice(phone, phone)).toBeUndefined();
   });
 
   it('says from which version of the list the answer is in', async () => {
@@ -194,6 +250,12 @@ describe('POST /api/needs-you/{id}', () => {
     mockAnswerTask.mockResolvedValue({ kind: 'saved', receipt: { decidedAt: '1970-01-01T00:00:00.009Z', outcome: 'accepted' } });
     expect(await post('step~task-1', { action: 'submit', digest: 'd', value: { ok: true } })).toEqual(reply({ action: 'submit', digest: 'd', value: { ok: true } }));
     expect(mockAnswerTask).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'task-1', conversationId: 'step', accept: true, answer: expect.objectContaining({ digest: 'd', value: { ok: true } }) }));
+  });
+
+  it('gives the earlier answer of a Human step back when a different one comes', async () => {
+    await save('step', { status: 'awaiting_tool_approval', humanTask: { requestId: 'task-1', toolCallId: 't', mode: 'approval', title: '', prompt: '', digest: 'd', createdAt: '' } });
+    mockAnswerTask.mockResolvedValue({ kind: 'refused', status: 409, error: 'This step already has a different answer.', earlier: { requestId: 'task-1', decisionId: '1', outcome: 'rejected', decidedAt: '' } });
+    expect(await post('step~task-1', { action: 'approve', digest: 'd' })).toEqual(reply({ action: 'reject' }));
   });
 
   it.each([

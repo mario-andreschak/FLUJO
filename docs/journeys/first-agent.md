@@ -28,7 +28,7 @@ The recorded connection is **Workshop AI**, using OpenRouter's `google/gemini-3-
 
 ## 2. Install the web-reading app from GitHub
 
-In the recorded **FLUJO 3.46.2** interface, open **Connected Apps → Connect App → I have connection details → In a GitHub repository**. Paste this into **GitHub URL**:
+Open **Apps → Add an app** and paste this:
 
 ```text
 https://github.com/zcaceres/fetch-mcp
@@ -36,19 +36,18 @@ https://github.com/zcaceres/fetch-mcp
 
 Review the repository owner and setup instructions. This is an external server whose install/build commands run on the FLUJO host. Its source build uses **Bun**, an additional prerequisite; [install Bun](https://bun.sh/docs/installation) on the machine running FLUJO before building. [Fetch server documentation](https://github.com/zcaceres/fetch-mcp).
 
-Choose **1) Parse**, then **2) Clone repository**.
-
+Choose **Get this app from GitHub**, then **Download and set up**. The pictures of this chapter show FLUJO 3.46.2, where each step had a button of its own.
 [![The Fetch repository URL is parsed, with Parse and Clone repository controls visible](../../githubpages/assets/journeys/03-github-url.png)](../../githubpages/assets/journeys/03-github-url.png)
 
-The recorded setup needs one correction: automatic detection fills **Install command** with `npm install -g mcp-fetch-server`. Replace it with:
+This app needs one correction: its instructions name `npm install -g mcp-fetch-server`, which installs another copy instead of this one. If FLUJO says that it could not make the app ready by itself, choose **Enter the rest myself**, press **Add**, and enter under **Technical details → Install and update** as the command that installs it:
 
 ```bash
 npm install --include=dev
 ```
 
-That installs the dependencies in the cloned repository, including what its source build needs. Keep **Build command** as `npm run build`. Choose **1) Install dependencies**, then **2) Build server**. This is the corrected setup used in the recording; automatic detection did not complete it unchanged. If a command fails, read its error before continuing or retrying.
+That installs the dependencies in the cloned repository, including what its source build needs. The command that builds it stays `npm run build`. Press **Install again**. If a command fails, read its error before you try again.
 
-Under **Third, define how to run your server**, select **Standard IO**, set **Run command** to `node`, and add `dist/index.js` under **Arguments**. It runs from the cloned repository directory. [Inspect the saved run settings](../../githubpages/assets/journeys/04b-mcp-run-config.png); this supplementary capture reopened the saved configuration, then canceled without changes. Keep **Bun** available for the build step; it is separate from the standard FLUJO prerequisites. Choose **3) Test run**. Cloning already created the configuration in this recorded path, so choose **Update server** to save the corrected settings.
+Under **Technical details**, the **Command** is `node` and the **Arguments** are `dist/index.js`. It starts in the downloaded folder. [Inspect the saved run settings](../../githubpages/assets/journeys/04b-mcp-run-config.png); this supplementary capture reopened the saved configuration, then canceled without changes. Keep **Bun** available for the build step; it is separate from the standard FLUJO prerequisites. Press **Save and restart** after a change; the app then says **Works**.
 
 [![Corrected install and build commands beside the successful connection test and Update server button](../../githubpages/assets/journeys/04-mcp-test.png)](../../githubpages/assets/journeys/04-mcp-test.png)
 
@@ -56,7 +55,7 @@ This test discovered six tools. It confirms that the server starts and connects;
 
 ## 3. Test one real page
 
-Open the connected app's detail view and select **fetch_readable**. Use the National Coffee Association's public pour-over guide:
+Open the app and press **Try** beside **fetch_readable**. Use the National Coffee Association's public pour-over guide:
 
 ```json
 {

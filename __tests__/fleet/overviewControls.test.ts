@@ -13,6 +13,7 @@ const mockFleetJson = jest.fn();
 const mockCardAnswers = jest.fn();
 jest.mock('@/backend/services/fleet/machines', () => ({
   describeManaged: async () => ({ state: mockManagedState }),
+  recentState: () => mockManagedState,
 }));
 jest.mock('@/backend/services/fleet/client', () => ({
   ...jest.requireActual('@/backend/services/fleet/client'),
@@ -22,7 +23,7 @@ jest.mock('@/backend/services/fleet/client', () => ({
 jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [], isAnyUltrateamWorking: async () => false }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [], getAllServerStatuses: async () => ({}) } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: async () => [] }));
 
@@ -154,16 +155,20 @@ describe('a machine whose description runs out of time', () => {
   });
 });
 
-it('says that a machine still reads part of what it shows, without calling it a problem', async () => {
+it.each([
+  ['swarms', true],
+  ['tools of the apps', undefined],
+])('says that a machine still reads what works there, and not that it still counts its things: %s', async (part, stillReading) => {
   mockManagedState = 'online';
   const link = runpodLink('network-volume', ['read']);
   mockFleetJson.mockResolvedValue({
-    card: link.card, signature: 's', busy: true, swarms: [], stillReading: ['swarms'],
+    card: link.card, signature: 's', busy: true, swarms: [], stillReading: [part],
     counts: { models: 0, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 },
     resources: { models: [], agents: [], tools: [], chats: [], personas: [] },
   } satisfies FleetLocalDescription);
   const view = await machine.run(() => machineView(link, 'my-key', { force: true }));
-  expect(view).toMatchObject({ state: 'online', stillReading: true });
+  expect(view.state).toBe('online');
+  expect(view.stillReading).toBe(stillReading);
   expect(view.problem).toBeUndefined();
 });
 

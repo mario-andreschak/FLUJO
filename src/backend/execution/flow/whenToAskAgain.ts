@@ -13,10 +13,13 @@ import type { Model } from '@/shared/types/model';
 /** A run whose AI takes no work for longer than this lets go of its place. */
 const LONGEST_WAIT_OF_A_RUN_MS = 5 * 60_000;
 
-/** Work of a meeting, of another program or in the debugger goes on there, or not at all. */
+/**
+ * Work of a meeting, of another program or in the debugger goes on there, or not at all. The upkeep of a memory ends, so
+ * that it does not keep its agent from the person, and is begun again later.
+ */
 export function isLedElsewhere(state: SharedState): boolean {
   return Boolean(state.debugMode || state.personaArchived || state.executionExtensionOwned || state.meetingParticipant)
-    || state.modelCaller === 'outside-app' || isWorkerMode();
+    || Boolean(state.executionAuthority?.commitPersonaMemoryMaintenance) || state.modelCaller === 'outside-app' || isWorkerMode();
 }
 
 /** The person chose another AI for this work while it goes on. */

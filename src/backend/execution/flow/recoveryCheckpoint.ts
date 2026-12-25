@@ -289,12 +289,12 @@ export async function commitToolCheckpoint(
   emit?: EmitFn,
   { effects: tools = describeToolEffects(state, toolCalls), durability, remembers, giveMessages }:
     NonNullable<Parameters<RunRecord['toolCalls']>[2]> & { giveMessages?: () => void } = {},
-): Promise<void> {
+): Promise<boolean> {
   if (phase === 'before' && (!state.ephemeral || tools.some((tool) => !tool.idempotent))) await keepHelperChat(state);
   // In one go with the checkpoint, so that after a crash the log has both or none.
   giveMessages?.();
   // Read-only tools can be retried safely and do not need an effect checkpoint.
-  if (!tools.some((tool) => !tool.readOnly)) return;
+  if (!tools.some((tool) => !tool.readOnly)) return false;
   // A cancelled request can return a tool result after the remote write has
   // committed. Finishing that batch does not establish its effects, so Stop
   // must not advance the safe replay boundary or clear the reconciliation warning.
@@ -308,6 +308,7 @@ export async function commitToolCheckpoint(
     durability,
     remembers,
   }, emit);
+  return true;
 }
 
 export function setRecoveryTransition(

@@ -1,3 +1,5 @@
+import { approvalLevelOf } from './approvalSetting';
+import { refusalText } from '@/backend/services/approvals/refusalText';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
@@ -171,6 +173,7 @@ export async function applyApprovalDecision(
   action: 'approve' | 'reject' | 'happened',
   human?: HumanDecisionContext,
   onToolStart?: () => void,
+  said?: string,
 ): Promise<ApprovalDecisionOutcome> {
   const pending = sharedState.pendingToolCalls ?? [];
   const toolCallToProcess = pending.find(tc => tc.id === toolCallId);
@@ -227,7 +230,7 @@ export async function applyApprovalDecision(
         toolCatalog: sharedState.stepToolCatalog,
         markToolsLoaded: (names) => addLoadedDeferredTools(sharedState, names),
         registerLearnedTools: (server, tools) => addLearnedTools(sharedState, server, tools),
-        requireToolApproval: sharedState.requireApproval,
+        approvalLevel: approvalLevelOf(sharedState),
         onApprovalRequired: sharedState.onApprovalRequired,
         approvalConversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
         // The same store, run owner and size limit as a call that needed no approval (#1226).
@@ -294,7 +297,7 @@ export async function applyApprovalDecision(
   } else {
     // action === 'reject'
     log.info(`Rejecting tool call ${toolCallId} (${toolCallToProcess.function.name})`);
-    const rejectionReason = 'tool denied';
+    const rejectionReason = refusalText(said);
     const ui = await cancelledUiForToolCall(
       sharedState,
       toolCallToProcess,

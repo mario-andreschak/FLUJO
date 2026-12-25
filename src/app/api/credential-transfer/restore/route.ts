@@ -1,11 +1,16 @@
+import { promises as fs } from 'node:fs';
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { readBoundedBody } from '@/utils/http/boundedBody';
-import { MAX_TRANSFER_BYTES } from '@/utils/encryption/recipientTransfer';
 import { restoreCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
+import { discardUpload, isUploadId, uploadPath } from '@/backend/services/uploads';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 
+async function takeUpload(id: string): Promise<Buffer> {
+  try { return await fs.readFile(uploadPath(id)); } finally { await discardUpload(id); }
+}
+
+/** The transfer comes as `file`, or in parts through /api/uploads and is then named by `uploadId`. */
 async function POST_handler(request: NextRequest) {
   const local = assertLocalRequest(request, { strictLoopback: true });
   if (local) return local;
@@ -13,17 +18,15 @@ async function POST_handler(request: NextRequest) {
   // Owner admission is separate from unlocking an existing workspace. Restore
   // creates an unused namespace with its own explicitly supplied private key.
   try {
-    const bytes = await readBoundedBody(request, MAX_TRANSFER_BYTES + 16 * 1024);
-    let form: FormData;
-    try { form = await new Response(new Uint8Array(bytes), { headers: { 'Content-Type': request.headers.get('content-type') ?? '' } }).formData(); }
-    finally { bytes.fill(0); }
+    const form = await request.formData();
     const file = form.get('file');
+    const uploadId = form.get('uploadId');
     const transferPassphrase = form.get('recipientPassphrase');
     const localPassphrase = form.get('localPassphrase');
     const workspace = form.get('workspace');
-    if (!(file instanceof File) || typeof transferPassphrase !== 'string' || typeof localPassphrase !== 'string'
+    if (!(file instanceof File) && !isUploadId(uploadId) || typeof transferPassphrase !== 'string' || typeof localPassphrase !== 'string'
         || typeof workspace !== 'string' || form.get('confirmCredentialTransfer') !== 'true') throw new Error();
-    const envelope = Buffer.from(await file.arrayBuffer());
+    const envelope = file instanceof File ? Buffer.from(await file.arrayBuffer()) : await takeUpload(String(uploadId));
     try {
       const restored = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, { signal: request.signal });
       return NextResponse.json({ success: true, workspace: restored, encryptionProtection: 'passphrase' }, { headers: { 'Cache-Control': 'no-store' } });

@@ -8,7 +8,7 @@ import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
 import { keepFiles } from './chatFiles';
-import { changeOutbox, entryOf, holdMessages, openOutbox, outboxOf } from './chatOutbox';
+import { changeOutbox, entryOf, holdMessages, openOutbox, outboxOf, type Outbox } from './chatOutbox';
 import { inOutboxLane, type WaitingMessage } from './chatOutboxStore';
 import { ChatRequestError } from './chatRequestError';
 import { createChat } from './chatSetup/createChat';
@@ -156,11 +156,15 @@ export function messagePatchOf(value: unknown): MessagePatch {
   return { ...(text === undefined ? {} : { text }), ...(when === undefined ? {} : { when }) };
 }
 
+/** A message of the person that waits. What an agent wrote is not theirs to change. */
+const ownMessage = (outbox: Outbox, clientId: string): WaitingMessage | undefined =>
+  outbox.messages.find(message => message.clientId === clientId && !message.from);
+
 /** Changes a message that waits, or sends one that failed again. */
 export async function patchMessage(chat: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer> {
   const change = async () => {
     const outbox = await openOutbox(chat);
-    const waiting = outbox.messages.find(message => message.clientId === clientId);
+    const waiting = ownMessage(outbox, clientId);
     const state = await livingChat(chat);
     if (!state) throw noSuchChat();
     const isRewritten = patch.text !== undefined && patch.text !== waiting?.text;
@@ -191,7 +195,7 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
 export async function deleteMessage(chat: string, clientId: string): Promise<ChangeAnswer> {
   const takeBack = async () => {
     const outbox = await openOutbox(chat);
-    const waiting = outbox.messages.find(message => message.clientId === clientId);
+    const waiting = ownMessage(outbox, clientId);
     const state = await livingChat(chat);
     if (!state) throw noSuchChat();
     if (!outbox.takenBack.includes(clientId)) {

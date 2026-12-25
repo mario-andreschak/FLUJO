@@ -28,7 +28,7 @@ import {
   resumePersonaFlowDispatch,
   type PersonaFlowDispatchRecord,
 } from '@/backend/services/enduringAgents/personaDispatcher';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { answerPendingInput, type PersonAnswer } from '@/backend/services/pendingInputs/answerPendingInput';
 import { approvalsOf } from '@/backend/services/pendingInputs/openMatters';
@@ -77,7 +77,7 @@ const isElicitationAction = (action: string): action is ElicitationAction =>
   (ELICITATION_ACTIONS as readonly string[]).includes(action);
 
 type RespondRequestBody =
-  | { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer }
+  | { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer; reason?: string }
   | { action: 'elicitation-submit'; elicitationId: string; content: Record<string, string | number | boolean | string[]> }
   | { action: 'elicitation-cancel' | 'elicitation-decline' | 'elicitation-done'; elicitationId: string }
   | { action: 'question-answer'; questionId: string; answers: string[][] }
@@ -94,7 +94,7 @@ function personAnswerOf(body: RespondRequestBody): { inputId: string; answer: Pe
     case 'elicitation-decline': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'decline' } } };
     case 'elicitation-cancel': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'cancel' } } };
     case 'approve':
-    case 'reject': return { inputId: body.toolCallId, answer: { kind: 'approval', approved: body.action === 'approve' } };
+    case 'reject': return { inputId: body.toolCallId, answer: { kind: 'approval', approved: body.action === 'approve', ...(body.reason?.trim() ? { said: body.reason.trim() } : {}) } };
     default: return undefined;
   }
 }
@@ -148,6 +148,9 @@ async function POST_handler(
     if ((requestBody.action === 'approve' || requestBody.action === 'reject') && requestBody.human !== undefined
       && (!requestBody.human || typeof requestBody.human !== 'object' || Array.isArray(requestBody.human))) {
       throw new Error('human must be an object with the digest and the answer');
+    }
+    if ((requestBody.action === 'approve' || requestBody.action === 'reject') && requestBody.reason !== undefined && typeof requestBody.reason !== 'string') {
+      throw new Error('reason must be a text');
     }
     if (requestBody.action === 'question-answer' && (!Array.isArray(requestBody.answers)
       || requestBody.answers.some(answer => !Array.isArray(answer) || answer.some(value => typeof value !== 'string')))) {
@@ -208,6 +211,7 @@ async function POST_handler(
   if (given.answer.kind !== 'approval') return NextResponse.json({ error: 'This chat no longer waits for this answer.' }, { status: 404 });
 
   const { action, toolCallId, human } = requestBody as { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer };
+  const { said } = given.answer;
   const humanContext = { answer: human, channel: 'chat' as const };
   log.info(`Processing response action`, { requestId, conversationId, action, toolCallId });
 
@@ -285,7 +289,7 @@ async function POST_handler(
         conversationId,
         reason: 'approval',
         flowInputPatch: {
-          requireApproval: requireApprovalOf(sharedState.requireApproval),
+          requireApproval: approvalLevelOf(sharedState),
           debug: sharedState.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -297,6 +301,8 @@ async function POST_handler(
             toolCallId,
             action,
             humanContext,
+            undefined,
+            said,
           );
           if (decision.outcome === 'tool_not_found') {
             throw new Error(`Pending tool call with ID ${toolCallId} disappeared during resume.`);
@@ -321,7 +327,7 @@ async function POST_handler(
     // flip back to 'running' when done). Shared with the headless approval
     // inbox (POST /api/approvals/:id) via applyApprovalDecision so both paths
     // behave identically (issue #115).
-    const decision = await applyApprovalDecision(sharedState, toolCallId, action, humanContext);
+    const decision = await applyApprovalDecision(sharedState, toolCallId, action, humanContext, undefined, said);
     if (decision.outcome === 'tool_not_found') {
       log.warn(`Pending tool call not found`, { requestId, conversationId, toolCallId });
       return NextResponse.json({ error: `Pending tool call with ID ${toolCallId} not found` }, { status: 404 });
@@ -382,7 +388,7 @@ async function POST_handler(
       simulatedRequestData,
       true, // flujo
       // The conversation's saved setting decides later batches; missing is off (#1284).
-      requireApprovalOf(sharedState.requireApproval),
+      approvalLevelOf(sharedState),
       false, // flujodebug param ignored on resume (debugMode already in state)
       conversationId
     ));

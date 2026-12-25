@@ -1,3 +1,5 @@
+import { refusalText } from '@/backend/services/approvals/refusalText';
+import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import OpenAI from 'openai';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
@@ -399,23 +401,24 @@ export class CodexAdapter implements CompletionAdapter {
     const gate = async (
       callId: string,
       name: string,
+      offeredAs: string,
       args: Record<string, unknown>,
       resolveRejectedUi?: (reason: string) => Promise<ToolUi | undefined>,
       requestSignal?: AbortSignal,
     ): Promise<CallToolResult | null> => {
       requestSignal?.throwIfAborted();
       if (!requestToolApproval) return null;
-      let approved: boolean;
+      let decision: ToolDecision;
       try {
-        approved = await requestToolApproval({ id: callId, name, args, programSignal: requestSignal });
+        decision = await requestToolApproval({ id: callId, name, offeredAs, args, programSignal: requestSignal });
         requestSignal?.throwIfAborted();
       } catch (error) {
         if (requestSignal?.aborted) recordToolResult({ id: callId,
           failed: true, resultContent: 'The user input request ended before approval; no answer was submitted.' });
         throw error;
       }
-      if (approved) return null;
-      const rejectionText = 'tool denied';
+      if (decision.approved) return null;
+      const rejectionText = refusalText(decision.said);
       const ui = await resolveRejectedUi?.(rejectionText);
       recordToolResult({
         id: callId,
@@ -525,7 +528,7 @@ export class CodexAdapter implements CompletionAdapter {
                 // so the existing UI renders a live pending tool card whose
                 // arguments stream in (#337) instead of appearing all at once.
                 await streamToolCall({ id: callId, name: fnName, argsJson }, requestSignal);
-                const denied = await gate(callId, fnName, args ?? {}, undefined, requestSignal);
+                const denied = await gate(callId, fnName, fnName, args ?? {}, undefined, requestSignal);
                 if (denied) return denied;
                 await beforeToolDispatch?.(callId);
                 requestSignal?.throwIfAborted();
@@ -611,6 +614,7 @@ export class CodexAdapter implements CompletionAdapter {
             const denied = await gate(
               callId,
               readableName,
+              fnName,
               args ?? {},
               async (reason) => {
                 const link = await resolveInvokedToolUiLink(

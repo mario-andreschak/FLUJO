@@ -41,9 +41,9 @@ Buttons on the card pause or resume the whole team, stop it, or stop one member.
 Each member is a real conversation of its own. You find them in **Chain Chat**,
 named after the member and its role (for example "ana · Ultrateam builder").
 
-The **Waves** page's **FACTORY** view lists every chat team of the workspace,
-live, with a link back to its chat. It shows FACTORY's cloud swarm fleets the same
-way (see [FACTORY in the Wave Observatory](./factory-wave-observatory.md)).
+The page **Machines** lists every team under **Teams at work**, live, wherever it
+works, with its board and a link back to its chat. FACTORY's own teams on rented
+machines stand in the same list (see [FACTORY teams](./factory-wave-observatory.md)).
 
 ## Tests
 
@@ -97,7 +97,7 @@ FLUJO says so.
 Tests are commands an AI chose, and they run with FLUJO's rights on your computer.
 So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
 
-- the chat's **Require tool approvals** is on, or
+- the chat asks first ("When it asks you"), or
 - the chat's agent cannot run commands itself, or its step asks before it runs one, or
 - the lead marked the test as one for publishing, a release or a live system.
 

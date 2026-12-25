@@ -7,7 +7,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readChatTeams, UltrateamRequestError } from '@/frontend/components/Ultrateam/api';
-import { UltrateamTeamDialog, teamStatusColor, teamStatusText } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { teamStatusColor, teamStatusText } from '@/frontend/components/Ultrateam/teamText';
+import { UltrateamTeamDialog } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 
 /** How often a working team is read again while its chat is on screen. */
 const WORKING_REFRESH_MS = 3_000;
@@ -98,7 +99,7 @@ const UltrateamCard: React.FC<{ conversationId: string; refreshKey: string; onPr
       setFollowingFinish(justFinished);
     }, (error) => {
       if (id !== request.current) return;
-      // Teams live on the computer running FLUJO; elsewhere the chat simply shows none (the Waves view says why).
+      // Teams live on the computer running FLUJO; elsewhere the chat simply shows none ("Teams at work" on the page Automations says why).
       if (error instanceof UltrateamRequestError && error.status === 403) { setTeams({ conversationId, teams: [] }); setProblem(null); return; }
       setProblem({ conversationId, message: errorText(error) });
     });

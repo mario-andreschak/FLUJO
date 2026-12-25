@@ -15,15 +15,17 @@ interface ItemRowContent {
   /** Stands beside the clickable part, so it may hold buttons, a menu or a switch of its own. */
   trailing?: React.ReactNode;
   selected?: boolean;
+  /** Set while several can be chosen: the row itself is the checkbox. */
+  checked?: boolean;
 }
 
 /**
- * With both, a plain click selects and the address is for a new tab.
+ * With both, a plain click selects and the address is for a new tab, so nothing is fetched ahead for it.
  * With neither, nothing opens: the row is text, with its buttons in `trailing`.
  */
 export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
 
-export default function ItemRow({ primary, secondary, leading, state, trailing, roomy = false, selected = false, onSelect, href }: ItemRowProps) {
+export default function ItemRow({ primary, secondary, leading, state, trailing, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
   const opens = Boolean(href || onSelect);
   const gap = roomy ? 1.5 : 1;
   const text = (
@@ -51,12 +53,12 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
     >
       {opens ? (
         <ListItemButton
-          {...(href ? { component: Link, href, onClick: onSelect && ((event: React.MouseEvent) => {
+          {...(href ? { component: Link, href, prefetch: onSelect ? false : undefined, onClick: onSelect && ((event: React.MouseEvent) => {
             if (event.ctrlKey || event.metaKey || event.shiftKey) return;
             event.preventDefault();
             onSelect();
           }) } : { component: 'button', type: 'button', onClick: onSelect })}
-          aria-current={selected ? 'true' : undefined}
+          {...(checked === undefined ? { 'aria-current': selected ? 'true' : undefined } : { role: 'checkbox', 'aria-checked': checked })}
           sx={{ minWidth: 0, gap, ...(roomy ? { p: 1.5 } : {}), textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
         >
           {text}

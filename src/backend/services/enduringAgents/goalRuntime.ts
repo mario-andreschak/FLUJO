@@ -153,7 +153,7 @@ export function projectPersonaGoalOutcome(
     consecutiveFailures: recovering ? 0 : failures,
     recoveryCount: (original.recoveryCount ?? 0) + (recovering ? 1 : 0),
     recoveryNotes: progress ? original.recoveryNotes : [...(original.recoveryNotes ?? []),
-      `${outcome?.resolution ?? activity.status}: ${outcome?.summary ?? activity.error ?? 'No structured progress reported.'} ${outcome?.nextAction ?? ''}`.slice(0, 2_000)].slice(-10),
+      `${outcome?.resolution ?? activity.status}: ${outcome?.summary ?? activity.error ?? 'No structured progress reported.'} ${outcome?.nextAction ?? ''}`].slice(-KEPT_NOTES),
     ...(progress ? { lastProgressAt: now } : {}),
     progressSummary: (outcome?.decisionSource === 'engine' ? undefined : outcome?.summary) ?? original.progressSummary,
     interventionReason: humanBlocker ? reason : undefined,
@@ -174,6 +174,13 @@ export function projectPersonaGoalOutcome(
       ? { taskDeferredUntil: now + taskRetryDelay } : {}),
   };
 }
+
+/** Notes in the goal's own record, which every round loads. work_item_list with attempts_of reads all attempts there ever were. */
+const KEPT_NOTES = 10;
+const SHOWN_TASKS = 40;
+
+const shortened = (text: string, chars: number) => text.length <= chars ? text
+  : `${text.slice(0, chars)}… (${text.length - chars} more characters: work_item_list has the whole text)`;
 
 /** The round limits that can stop this goal, so the Persona plans to them (#1701). */
 interface RoundLimits { round: number; maxRounds?: number; today: number; perDay: number }
@@ -197,29 +204,31 @@ function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, listed: Perso
     `Goal ID: ${root.id}`,
     `Goal: ${root.title}`,
     `Round ${limits.round}${limits.maxRounds !== undefined ? ` of ${limits.maxRounds}` : ''}; round ${limits.today} of ${limits.perDay} allowed today.`,
-    root.description ? `Goal details: ${root.description.slice(0, 10_000)}` : '',
+    root.description ? `Goal details: ${shortened(root.description, 10_000)}` : '',
     `Success criteria: ${root.goal!.successCriteria}`,
     root.goal!.completionPolicy === 'until_stopped'
       ? 'Completion policy: keep this responsibility active until its owner stops it. Report achieved milestones as round progress; never declare this ongoing responsibility complete.'
       : 'Completion policy: finish only when all success criteria have been verified.',
     `Current assigned Task ID: ${task.id}`,
-    task.id !== root.id ? `Task: ${task.title}\n${task.description?.slice(0, 10_000) ?? ''}` : 'This is a goal planning/execution round. Choose the most useful next action and execute it.',
+    task.id !== root.id ? `Task: ${task.title}\n${shortened(task.description ?? '', 10_000)}` : 'This is a goal planning/execution round. Choose the most useful next action and execute it.',
     `Last progress: ${root.goal!.progressSummary ?? 'No previous progress recorded.'}`,
-    ...(root.goal!.recoveryNotes?.length ? ['Previous failed approaches (inspect the evidence and choose alternatives):', ...root.goal!.recoveryNotes.slice(-5)] : []),
-    `Next step: ${(task.nextAction ?? root.nextAction ?? 'Inspect existing work, then choose and execute the next useful action.').slice(0, 2_000)}`,
+    ...(root.goal!.recoveryNotes?.length ? ['Previous failed approaches (inspect the evidence and choose alternatives):', ...root.goal!.recoveryNotes,
+      `Older attempts and what came of them: work_item_list with attempts_of "${root.id}".`] : []),
+    `Next step: ${(task.nextAction ?? root.nextAction ?? 'Inspect existing work, then choose and execute the next useful action.')}`,
     task.afterInterruption ? `The last run of this Task was interrupted, and what it had already done is not certain. ${task.afterInterruption === 'restart'
       ? 'Its owner asked to do the work again from the beginning; the interrupted run may have left something behind, so look first and replace or remove it.'
       : 'Its owner asked to go on: look at what is already there before doing anything a second time, then do the rest.'}` : '',
-    'Existing goal tasks (reuse these IDs; do not duplicate existing commitments):',
-    ...listed.map((item) => (
-      `- ${item.id} [${item.status}${interrupted.has(item.id) ? '; interrupted' : ''}${item.goalControlState ? `; owner ${item.goalControlState}` : ''}${item.deferredUntil ? `; retry after ${new Date(item.deferredUntil).toISOString()}` : ''}] ${item.title}; next: ${item.nextAction?.slice(0, 500) ?? ''}`
+    `Existing goal tasks${listed.length > SHOWN_TASKS
+      ? `, ${SHOWN_TASKS} of ${listed.length}, unfinished ones first (work_item_list with parent_goal_id "${root.id}" lists all)` : ''} (reuse these IDs; do not duplicate existing commitments):`,
+    ...listed.toSorted((a, b) => Number(TERMINAL_TASKS.has(a.status)) - Number(TERMINAL_TASKS.has(b.status))).slice(0, SHOWN_TASKS).map((item) => (
+      `- ${item.id} [${item.status}${interrupted.has(item.id) ? '; interrupted' : ''}${item.goalControlState ? `; owner ${item.goalControlState}` : ''}${item.deferredUntil ? `; retry after ${new Date(item.deferredUntil).toISOString()}` : ''}] ${item.title}; next: ${shortened(item.nextAction ?? '', 500)}`
     )),
     'When available, use work_item_list to inspect the complete backlog and any shortened task details. New tasks you create inherit this goal and will run automatically after this Activity.',
     'Respect owner-paused and owner-stopped Tasks. Do not reopen them or create replacement Tasks to bypass that choice; continue independent work instead.',
     interrupted.size > 0 ? `Interrupted: ${[...interrupted].join(', ')}. What was already done there is not certain, and its owner decides how it goes on. Do not do that work here and do not reopen or replace it.` : '',
     'Resolve ordinary blockers yourself and try alternatives. Ask for human input only when required information, authorization, or an external decision is genuinely unavailable; keep independent work moving.',
     'Before repeating an interrupted or failed operation, inspect persisted artifacts and external state to avoid duplicate side effects.',
-  ].filter(Boolean).join('\n').slice(0, 100_000);
+  ].filter(Boolean).join('\n');
 }
 
 interface GoalWorkspaceRuntime {
@@ -465,7 +474,7 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
           pendingTaskId: task.id,
           pendingAttemptKey: attemptKey,
           pendingDispatchId: personaFlowDispatchId(personaId, attemptKey),
-          pendingPrompt: roundPrompt(root, task, listed.slice(0, 40), interrupted,
+          pendingPrompt: roundPrompt(root, task, listed, interrupted,
             { round, maxRounds: goal.maxRounds, today: goal.roundsInWindow + 1, perDay: goal.maxRoundsPerDay },
             await personaGuidanceIsLight(personaId)),
           pendingPriority: task.priority,
@@ -529,7 +538,7 @@ async function advanceReservedGoal(root: PersonaWorkItem): Promise<void> {
       summary: `Ongoing goal ${root.id}`,
       flowInput: { messages: [{ role: 'user', content: intent.pendingPrompt! }], mode: 'conversation',
         title: `Ongoing goal ${root.id}`, source: 'internal', userTurn: true,
-        requireApproval: false, onApprovalRequired: 'fail' },
+        requireApproval: false },
     }, {
       waitForCompletion: false,
       validateAdmission: async () => {
@@ -581,7 +590,7 @@ async function recordGoalAdmissionFailure(personaId: string, root: PersonaWorkIt
         ...(clearPending ? clearPersonaGoalPending(current.goal) : current.goal),
         consecutiveFailures: failures,
         nextRunAt: now + Math.min(6 * 60 * 60 * 1_000, current.goal.continuationIntervalMs * 2 ** Math.min(failures - 1, 10)),
-        recoveryNotes: [...(current.goal.recoveryNotes ?? []), message.slice(0, 2_000)].slice(-10),
+        recoveryNotes: [...(current.goal.recoveryNotes ?? []), message].slice(-KEPT_NOTES),
       },
     });
   });

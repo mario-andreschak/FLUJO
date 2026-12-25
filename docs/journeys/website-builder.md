@@ -39,31 +39,30 @@ If a test fails, check the saved credential, provider access and model selection
 
 Desktop Commander supplies tools for editing files and running commands. These let a website agent create pages and start a local preview.
 
-Open **Connected Apps → Connect App → I have connection details → In a GitHub repository**. Enter:
+Open **Apps → Add an app** and paste:
 
 ```text
 https://github.com/wonderwhy-er/DesktopCommanderMCP
 ```
 
-Choose **1) Parse**, note the destination folder, then **2) Clone repository**. Use the destination shown on your computer; the `/workspace/...` path in the recording belongs to the demo.
+Choose **Get this app from GitHub**, then **Download and set up**. FLUJO downloads, installs and builds it on the machine running FLUJO. The pictures show FLUJO 3.46.2, where each step had a button of its own.
 
 [![FLUJO recognizes DesktopCommanderMCP and shows its clone destination and Clone repository control](../../githubpages/film/media/walkthrough/act2-github-parsed.png)](../../githubpages/film/media/walkthrough/act2-github-parsed.png)
 
-In **Configure & Test**, set **Install command** to `npm install --include=dev` and **Build command** to `npm run build`. Choose **1) Install dependencies**, then **2) Build server**. These commands prepare the repository on the machine running FLUJO.
-
-Use these launch settings:
+If FLUJO cannot make it ready by itself, choose **Enter the rest myself** and use these settings:
 
 | Setting | Value |
 | --- | --- |
-| Server name | `DesktopCommanderMCP` |
-| MCP server root path | The destination folder containing the built clone |
-| Transport type | `Standard IO` |
-| Run command | `node` |
-| Arguments, as separate entries | `dist/index.js` and `--no-onboarding` |
+| Name | `DesktopCommanderMCP` |
+| Command | `node` |
+| Arguments, one per line | `dist/index.js` and `--no-onboarding` |
+| Folder it starts in | The downloaded folder |
+| Command that installs it (**Technical details → Install and update**) | `npm install --include=dev` |
+| Command that builds it | `npm run build` |
 
-Choose **3) Test run**, then **Update server** to save the GitHub configuration. The recorded test connected successfully and discovered **26 tools**. Confirm **DesktopCommanderMCP** appears as **Connected** in the app list. The recording's final connection used the recovery steps below.
+Check that **DesktopCommanderMCP** says **Works** in the list. The recorded app brought **26 tools**. The recording used the recovery steps below.
 
-[![DesktopCommanderMCP appears as an enabled, connected server in Connected Apps](../../githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)](../../githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)
+[![DesktopCommanderMCP appears as an enabled, connected server in the app list of FLUJO 3.46.2](../../githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)](../../githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)
 
 <details>
 <summary>Tool setup troubleshooting and recording notes</summary>
@@ -153,7 +152,7 @@ Open **More** to explore other ways to use your agents. Some entries are marked 
 | **Meetings** — experimental | Bring several agents into a discussion around a shared brief |
 | **Automations** | Run a saved agent on a schedule or event, then check its run history; keep the FLUJO server running |
 | **Personas** — experimental | Give an ongoing helper context, memory and goals; review its work and pause it when needed |
-| **Waves** — experimental | Explore planned work and timing; forecasts do not establish what actually ran |
+| **Automations → Day and Map** | See planned work and its timing; the last runs of an automation show what really ran |
 
 [Capabilities and limits](../start-here/capabilities.md) · [Everyday automation](../start-here/using-flujo.md#schedule-work-after-a-manual-run-succeeds) · [Maya's Persona example](persona.md)
 

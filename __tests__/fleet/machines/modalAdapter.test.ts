@@ -16,6 +16,7 @@ const mockModal = {
   created: [] as Array<{ params: Record<string, unknown>; sandbox: FakeSandbox }>,
   sandboxes: new Map<string, FakeSandbox>(),
   volumesDeleted: [] as string[],
+  volumesMissing: [] as string[],
   volumeVersions: [] as Array<number | undefined>,
   secrets: [] as Array<Record<string, string>>,
   closed: 0,
@@ -41,7 +42,11 @@ jest.mock('modal', () => ({
     apps = { fromName: async (name: string) => ({ appId: `ap-${name}`, name }) };
     images = { fromRegistry: (tag: string) => ({ tag }) };
     volumes = {
-      fromName: async (name: string, params?: { version?: number }) => { mockModal.volumeVersions.push(params?.version); return { name }; },
+      fromName: async (name: string, params?: { version?: number }) => {
+        if (mockModal.volumesMissing.includes(name)) throw new MockNotFoundError(`Volume ${name} not found`);
+        mockModal.volumeVersions.push(params?.version);
+        return { name };
+      },
       delete: async (name: string) => { mockModal.volumesDeleted.push(name); },
     };
     secrets = { fromObject: async (values: Record<string, string>) => { mockModal.secrets.push(values); return { secretId: 'st-1' }; } };
@@ -76,6 +81,7 @@ beforeEach(() => {
   mockModal.created = [];
   mockModal.sandboxes.clear();
   mockModal.volumesDeleted = [];
+  mockModal.volumesMissing = [];
   mockModal.volumeVersions = [];
   mockModal.secrets = [];
   mockModal.tokenInfo.mockReset();
@@ -212,4 +218,10 @@ test('costs follow Modal\'s per-second prices', () => {
   const [small] = modalAdapter.sizes();
   expect(small.cost.perHourUsd).toBeGreaterThan(0);
   expect(small.cost.sleepingPerMonthUsd).toBe(0);
+});
+
+test('an account has a machine as long as its data volume is there, also while no sandbox runs', async () => {
+  expect(await modalAdapter.holds?.(account, 'mkey123456', { sandbox: 'sb-ended' })).toBe(true);
+  mockModal.volumesMissing = ['flujo-fleet-mkey123456'];
+  expect(await modalAdapter.holds?.(account, 'mkey123456', { sandbox: 'sb-ended' })).toBe(false);
 });

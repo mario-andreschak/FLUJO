@@ -189,7 +189,7 @@ describe('armFlowEvent', () => {
 
     publish({ chainDepth: 100 });
     expect(deps.onFire).toHaveBeenCalledTimes(1);
-    expect(deps.onSkip).toHaveBeenCalledWith(expect.stringContaining('depth limit (100)'));
+    expect(deps.onSkip).toHaveBeenCalledWith(expect.stringContaining('depth limit (100)'), { kind: 'chain-limit', limit: 100 });
 
     trigger.dispose();
   });
@@ -353,7 +353,7 @@ describe('armFlowEvent topic source (issue #117)', () => {
 
     publishSignal({ topic: 't', chainDepth: 100 });
     expect(deps.onFire).toHaveBeenCalledTimes(1);
-    expect(deps.onSkip).toHaveBeenCalledWith(expect.stringContaining('depth limit (100)'));
+    expect(deps.onSkip).toHaveBeenCalledWith(expect.stringContaining('depth limit (100)'), { kind: 'chain-limit', limit: 100 });
 
     trigger.dispose();
   });

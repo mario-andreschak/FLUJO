@@ -73,6 +73,14 @@ export function formatDate(
   return formatterOf(Intl.DateTimeFormat, locale, options).format(date);
 }
 
+export function formatRelative(
+  locale: SupportedLocale,
+  value: number,
+  unit: Intl.RelativeTimeFormatUnit,
+): string {
+  return formatterOf(Intl.RelativeTimeFormat, locale, { numeric: 'auto' } as const).format(value, unit);
+}
+
 export function formatList(
   locale: SupportedLocale,
   values: Iterable<string>,

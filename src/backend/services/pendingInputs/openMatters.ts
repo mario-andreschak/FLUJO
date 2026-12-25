@@ -11,6 +11,7 @@ import { isPersonaOwnedConversationState } from '@/backend/execution/flow/person
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -24,10 +25,12 @@ type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
 /** A pause asks nobody anything. */
 type AskedInput = Exclude<PendingInput, PendingPause>;
 const isAsked = (input: PendingInput): input is AskedInput => input.kind !== 'pause';
+type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
 
+/** The chat of a matter, or the linked machine it waits on. */
 export const chatOfMatter = (id: string): string => id.slice(0, id.indexOf('~'));
 
 /** The cards a chat shows: what it saved, and what a run asks that saves no chat of its own. */
@@ -81,16 +84,20 @@ function sourceOf(state: WaitingChat): Matter['source'] {
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: AskedInput, state: WaitingChat | undefined): Pick<Matter, 'kind' | 'text' | 'actions' | 'options' | 'schema'> {
+function detailsOf(input: AskedInput, state: WaitingChat | undefined, appNames: AppNames): Pick<Matter, 'kind' | 'text' | 'actions' | 'options' | 'schema' | 'takesReason'> {
   const { kind, text } = input;
   if (input.kind === 'question') return { kind, text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
-    const { name, arguments: args } = input.toolCall.function;
-    const { server: app, tool = name } = state?.toolNameMap?.[name] ?? {};
-    const request = { tool, app, arguments: args } satisfies MatterOptions['approval'];
-    if (!input.cutOff) return { kind, text: tool, options: request, actions: ['approve', 'reject'] };
-    return {
+    const { function: { name, arguments: args }, asks } = input.toolCall;
+    const known = state?.toolNameMap?.[name];
+    const { tool, app } = asks ?? { tool: known?.tool ?? name, app: known?.server };
+    const request = { tool, app: app && (appNames.get(app) ?? app), arguments: args };
+    if (input.cutOff) return {
       kind: 'decision', text, options: { ...request, startedAt: input.cutOff.startedAt } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
+    };
+    return {
+      kind, text: tool, options: { ...request, asks } satisfies MatterOptions['approval'],
+      actions: ['approve', ...(asks?.always ? ['always'] : []), 'reject'], takesReason: true,
     };
   }
   const options = { app: input.serverName, url: input.url } satisfies MatterOptions['form'];
@@ -99,8 +106,8 @@ function detailsOf(input: AskedInput, state: WaitingChat | undefined): Pick<Matt
     : { kind, text, options, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
-function matterOf(conversationId: string, state: WaitingChat | undefined, input: AskedInput): Matter {
-  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), askedAt: input.askedAt, ...detailsOf(input, state) };
+function matterOf(conversationId: string, state: WaitingChat | undefined, input: AskedInput, appNames: AppNames): Matter {
+  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), askedAt: input.askedAt, ...detailsOf(input, state, appNames) };
 }
 
 function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<Matter, 'source' | 'chat' | 'title' | 'helper'> {
@@ -108,8 +115,8 @@ function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<M
   return { source: state ? sourceOf(state) : 'chat', chat, title: state?.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}) };
 }
 
-function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: number): Matter[] {
-  const matters = [...(state.pendingInputs ?? []).filter(isAsked), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input));
+function mattersOf(conversationId: string, state: WaitingChat, waitingSince: number | undefined, appNames: AppNames): Matter[] {
+  const matters = [...(state.pendingInputs ?? []).filter(isAsked), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input, appNames));
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
   if (!task) return matters;
   return [...matters, {
@@ -157,17 +164,27 @@ export async function chatsThatAsk(): Promise<Set<string>> {
   ]);
 }
 
-/** What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as all that a Persona asks. */
-export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean }> {
-  const row = (await openConversationIndex()).get(id);
+/**
+ * What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as
+ * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
+ */
+export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
+  const [chats, appNames] = await Promise.all([openConversationIndex(), shownAppNames()]);
+  const row = chats.get(id);
   const live = liveInputs(id);
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
   const state = await waitingChat(id);
-  const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince) : [];
+  const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince, appNames) : [];
   const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
+  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.filter(isAsked).find((known) => known.id === input.id) ?? input, appNames))];
   return {
-    matters: [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.filter(isAsked).find((known) => known.id === input.id) ?? input))],
+    matters: matters.map((matter) => {
+      const chatTitle = chats.get(matter.chat)?.title;
+      return chatTitle && chatTitle !== matter.title ? { ...matter, chatTitle } : matter;
+    }),
     onlyHere: !state || isPersonaOwnedConversationState(state),
+    standsFor: state?.pendingInputs?.flatMap((input) =>
+      input.kind === 'approval' && input.standsFor && !input.helper ? [matterId(input.standsFor.machineId, input.standsFor.toolCallId)] : []),
   };
 }
 
@@ -198,9 +215,10 @@ async function stopInstead(state: SharedState, asked: PendingInput): Promise<Ans
 }
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
+const DECISIONS = new Set(['approve', 'always', 'reject']);
 
-function personAnswerFor(input: AskedInput | undefined, { action, answers, content }: MatterAnswer): PersonAnswer | undefined {
-  const kind = input?.kind ?? (action === 'answer' ? 'question' : action === 'approve' || action === 'reject' ? 'approval' : 'form');
+function personAnswerFor(input: AskedInput | undefined, { action, answers, content, reason }: MatterAnswer): PersonAnswer | undefined {
+  const kind = input?.kind ?? (action === 'answer' ? 'question' : DECISIONS.has(action) ? 'approval' : 'form');
   if (kind === 'question') {
     if (action === 'decline') return { kind, resolution: { action } };
     return action === 'answer' && answers ? { kind, resolution: { action, answers } } : undefined;
@@ -209,7 +227,12 @@ function personAnswerFor(input: AskedInput | undefined, { action, answers, conte
     if (action === 'happened') return { kind, approved: false, happened: true };
     return action === 'again' ? { kind, approved: true } : undefined;
   }
-  if (kind === 'approval') return action === 'approve' || action === 'reject' ? { kind, approved: action === 'approve' } : undefined;
+  if (kind === 'approval') {
+    if (action === 'reject') return { kind, approved: false, ...(reason?.trim() ? { said: reason.trim() } : {}) };
+    if (action !== 'always' || !input) return DECISIONS.has(action) ? { kind, approved: true } : undefined;
+    const always = input.kind === 'approval' ? input.toolCall.asks?.always : undefined;
+    return always && { kind, approved: true, always };
+  }
   if (action === 'submit') return content ? { kind, result: { action: 'accept', content: content as ElicitResult['content'] } } : undefined;
   if (action === 'done') return { kind, result: { action: 'accept' } };
   return action === 'decline' || action === 'cancel' ? { kind, result: { action } } : undefined;
@@ -238,7 +261,7 @@ export async function answerMatter(
     const held = heldApprovals(state);
     if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
   }
-  const asked = state?.pendingInputs?.filter(isAsked).find((input) => input.id === inputId);
+  const asked = [...(state?.pendingInputs ?? []).filter(isAsked), ...liveInputs(conversationId)].find((input) => input.id === inputId);
   if (state && asked?.kind === 'approval' && asked.cutOff && answer.action === 'stop') return { input: await stopInstead(state, asked) };
   const given = personAnswerFor(asked, answer);
   return given && { input: await answerPendingInput(conversationId, inputId, given) };

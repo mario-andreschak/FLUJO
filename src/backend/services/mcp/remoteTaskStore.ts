@@ -156,7 +156,7 @@ export function requestFingerprint(): string {
 export async function resolveServerIdentity(serverName: string): Promise<string> {
   try {
     const { mcpService } = await import('@/backend/services/mcp');
-    const configs = await mcpService.loadServerConfigs();
+    const configs = await mcpService.loadServerConfigs(serverName);
     const config = Array.isArray(configs) ? serverConfigInUse(configs, serverName) : undefined;
     return serverIdentityFingerprint(config);
   } catch (error) {

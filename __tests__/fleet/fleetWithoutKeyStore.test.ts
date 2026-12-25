@@ -14,7 +14,7 @@ jest.mock('@/backend/services/fleet/machines', () => ({ describeManaged: async (
 jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [], isAnyUltrateamWorking: async () => false }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [], getAllServerStatuses: async () => ({}) } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: async () => [] }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: async () => [] }));
@@ -370,7 +370,7 @@ it('says the private secret file cannot be read, instead of using basic protecti
   const refused = await machine.run(() => sealFleetSecret('x')).catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(FleetKeysWaitingError);
   expect((refused as FleetKeysWaitingError).problem).toMatchObject({
-    code: 'KEY_SECRET_MISSING', message: 'Fleet cannot read the private secret file FLUJO was started with.',
+    code: 'KEY_SECRET_MISSING', message: 'FLUJO cannot read the private secret file it was started with.',
   });
   expect(await machine.run(fleetSecretsView)).toMatchObject({ protection: 'operator-file', problem: { code: 'KEY_SECRET_MISSING' } });
   await expect(fs.stat(keyFile(machine))).rejects.toMatchObject({ code: 'ENOENT' });

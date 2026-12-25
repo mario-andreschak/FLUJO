@@ -3,7 +3,7 @@ import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 import type { Model } from '@/shared/types/model/model';
 import { allowanceLevel, modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
-import { allowanceAccountKey, readAllowanceSnapshot, recordAllowanceSnapshot, recordAllowanceFailure, allowanceRefreshFailure } from './store';
+import { allowanceAccountKey, readAllowanceSnapshot, recordAllowanceSnapshot, recordAllowanceFailure, allowanceRefreshFailure, isReadingDue } from './store';
 import { projectModelAllowance, applyAllowanceFailure, allowancePlanProvider } from './projection';
 import { allowanceEntityModels } from './entities';
 import { collectCodexAllowance, readCodexAllowanceAccountKey } from './codex';
@@ -58,8 +58,12 @@ export async function isPlanNearlyUsedUp(model: Model): Promise<boolean> {
   return left !== null && allowanceLevel(left) === 'critical';
 }
 
-/** Explicit refresh is account telemetry only, never a model test or completion. */
-export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?: string[]): Promise<WorkspaceAllowance> {
+/**
+ * Account telemetry only, never a model test or completion. A check goes on when the page that asked for it is
+ * closed, because the other pages wait for the same one. `onlyOutdated` is what a page asks for by itself: an
+ * account another page has just asked about is left alone.
+ */
+export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?: string[], { onlyOutdated = false } = {}): Promise<WorkspaceAllowance> {
   const catalogue = await savedModels();
   const requested = new Set<string>();
   const expand = (ids: string[]) => {
@@ -80,12 +84,12 @@ export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?:
     const credential = await resolveAndDecryptApiKey(encrypted).catch(() => null);
     if (!credential) continue;
     const key = allowanceAccountKey('claude', credential);
-    tasks.set(key, async () => { recordAllowanceSnapshot(key, await collectClaudeAccountAllowance(credential, { signal })); });
+    tasks.set(key, async () => { recordAllowanceSnapshot(key, await collectClaudeAccountAllowance(credential)); });
   }
   if (models.some(model => !model.fallbackPolicy && resolveModelAdapter(model.provider, model.adapter) === 'codex-cli' && !model.ApiKey)) {
     const key = await readCodexAllowanceAccountKey().catch(() => undefined);
     if (key) tasks.set(key, async () => {
-      const result = await collectCodexAllowance({ signal });
+      const result = await collectCodexAllowance();
       recordAllowanceSnapshot(result.accountKey, result.snapshot);
     });
   }
@@ -96,6 +100,7 @@ export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?:
     for (let task = queue.shift(); task; task = queue.shift()) {
       if (signal?.aborted) break;
       const [key, collect] = task;
+      if (onlyOutdated && !isReadingDue(key)) continue;
       // Only a provider's own rate-limit deadline blocks a check; a usage-permission
       // recheck time paces automatic checks in the UI, never an explicit one.
       const failure = allowanceRefreshFailure(key);
@@ -103,7 +108,7 @@ export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?:
       let pending = refreshes.get(key);
       if (!pending) {
         pending = collect().catch(error => {
-          if (!signal?.aborted) recordAllowanceFailure(key, error instanceof ClaudeAllowanceError ? error.reason : 'collection-failed', error instanceof ClaudeAllowanceError ? error.retryAt : undefined);
+          recordAllowanceFailure(key, error instanceof ClaudeAllowanceError ? error.reason : 'collection-failed', error instanceof ClaudeAllowanceError ? error.retryAt : undefined);
         })
           .finally(() => refreshes.delete(key));
         refreshes.set(key, pending);

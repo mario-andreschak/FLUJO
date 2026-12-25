@@ -37,7 +37,7 @@ async function itemsOf(kind: NamedKind): Promise<NamedItem[]> {
 /** The item called `wanted` (its id, or a name in any case). Says what there is when nothing or too much fits. */
 export async function itemByName(kind: FleetCopyItemKind, wanted: string): Promise<NamedItem> {
   if (!Object.hasOwn(KIND_WORDS, kind)) {
-    throw FleetError.of('INVALID_REQUEST', `An agent cannot copy a ${kind} on its own.`, { action: 'Ask the person to copy it on the Fleet page.' });
+    throw FleetError.of('INVALID_REQUEST', `An agent cannot copy a ${kind} on its own.`, { action: 'Ask the person to copy it on the page Machines.' });
   }
   const word = KIND_WORDS[kind as NamedKind];
   const items = await itemsOf(kind as NamedKind);

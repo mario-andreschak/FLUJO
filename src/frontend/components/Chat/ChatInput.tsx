@@ -20,8 +20,6 @@ import {
   DialogActions,
   Button,
   Typography,
-  FormControlLabel, // Added for checkbox
-  Checkbox, // Added for checkbox
   Chip,
   Drawer,
   alpha,
@@ -38,6 +36,7 @@ import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CheckIcon from '@mui/icons-material/Check';
 import TuneIcon from '@mui/icons-material/Tune';
 import BugReportIcon from '@mui/icons-material/BugReport';
+import ApprovalLevelChoice from './ApprovalLevelChoice';
 import FlowNodePicker from './FlowNodePicker';
 import { v4 as uuidv4 } from 'uuid';
 import type { Attachment } from '@/shared/chatAttachments/apiContent';
@@ -45,6 +44,7 @@ import { filesToAttachments, pendingAttachment, resolveIntakeLimits } from './at
 import { attachmentStatusText } from './attachmentStatus';
 import { discardUpload } from '@/frontend/utils/uploadInParts';
 import { isNameOnlyNote } from '@/shared/chatAttachments/limits';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import GlobalReferenceEditor, { GlobalReferenceEditorRef } from '@/frontend/components/shared/GlobalReferenceEditor';
 import { mcpService } from '@/frontend/services/mcp';
 import {
@@ -110,11 +110,10 @@ interface ChatInputProps {
   resizeContainerRef?: React.RefObject<HTMLElement | null>;
   disabled?: boolean;
   placeholder?: string;
-  // Add callback and state for the approval toggle
-  requireApproval?: boolean;
-  onRequireApprovalChange?: (checked: boolean) => void;
+  approvalLevel?: ApprovalLevel;
+  onApprovalLevelChange?: (level: ApprovalLevel) => void;
   /**
-   * Whether "Require tool approvals" can be changed. Defaults to `disabled`.
+   * Whether `approvalLevel` can be changed. Defaults to `disabled`.
    * The chat keeps it usable while a card waits or the debugger pauses: a
    * change then applies to the next batch (#1284).
    */
@@ -175,8 +174,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
   resizeContainerRef,
   disabled = false,
   placeholder,
-  requireApproval = false,
-  onRequireApprovalChange,
+  approvalLevel = 'never',
+  onApprovalLevelChange,
   approvalSettingDisabled,
   debuggerOpen = false,
   onToggleDebugger,
@@ -337,8 +336,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
     availableNodes.find(n => n.id === id)?.label
     || (id ? `${id.substring(0, 6)}...` : t('chat.input.startNode'));
   const currentNodeLabel = nodeLabelFor(pickerSelectedId);
-  const hasRunOptions = !!projectControl || !!modelControl || !!onRequireApprovalChange || !!onToggleDebugger || ((!!onSelectNode || isEditing) && availableNodes.length > 0);
-  const hasActiveRunOption = requireApproval || debuggerOpen || nodeOverrideActive || modelControlActive;
+  const hasRunOptions = !!projectControl || !!modelControl || !!onApprovalLevelChange || !!onToggleDebugger || ((!!onSelectNode || isEditing) && availableNodes.length > 0);
+  const hasActiveRunOption = approvalLevel !== 'never' || debuggerOpen || nodeOverrideActive || modelControlActive;
   const handlePickNode = (nodeId: string | null) => {
     if (isEditing) onEditingNodeChange?.(nodeId);
     else onSelectNode?.(nodeId);
@@ -1397,9 +1396,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
               gap: 0.75,
               '& .MuiChip-root': { height: 22, fontSize: '0.72rem' },
               '& .MuiChip-icon': { fontSize: 14 },
-              '& .MuiFormControlLabel-root': { ml: 0 },
-              '& .MuiCheckbox-root': { p: 0.25, mr: 0.5 },
-              '& .MuiCheckbox-root .MuiSvgIcon-root': { fontSize: 16 },
             }}
           >
             {/* Where this chat's agents work: project folder, branch, worktree. */}
@@ -1435,19 +1431,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
                 />
               </>
             )}
-            {onRequireApprovalChange && (
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={requireApproval}
-                  onChange={(e) => onRequireApprovalChange(e.target.checked)}
-                  size="small"
-                  disabled={approvalSettingDisabled ?? disabled}
-                />
-              }
-              label={<Typography variant="caption">{t('chat.input.requireApprovals')}</Typography>}
-              sx={{ mr: 'auto' }} // Push to the left
-            />
+            {onApprovalLevelChange && (
+              <ApprovalLevelChoice isInline level={approvalLevel} onChange={onApprovalLevelChange} disabled={approvalSettingDisabled ?? disabled} />
             )}
             {/* THE Debugger button (replaces the old checkbox + the live-run
                 "attach debugger" floater). Never disabled by `disabled`: the
@@ -1468,7 +1453,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
               </Tooltip>
             )}
           </Box>
-        )} {/* End of Checkboxes Box */}
+        )}
       </Paper> {/* End of main Paper component */}
 
       {/* Phone-only run settings: keep the composer to one row while preserving
@@ -1533,17 +1518,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
           </>
         )}
 
-        {onRequireApprovalChange && (
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={requireApproval}
-                onChange={(e) => onRequireApprovalChange(e.target.checked)}
-                disabled={approvalSettingDisabled ?? disabled}
-              />
-            }
-            label={t('chat.input.requireApprovals')}
-          />
+        {onApprovalLevelChange && (
+          <ApprovalLevelChoice level={approvalLevel} onChange={onApprovalLevelChange} disabled={approvalSettingDisabled ?? disabled} />
         )}
         {onToggleDebugger && (
           <Chip

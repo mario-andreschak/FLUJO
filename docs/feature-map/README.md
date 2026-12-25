@@ -97,7 +97,7 @@ mid-run and the loading stage fails with `ERR_CONNECTION_REFUSED`.
 
 ## Tool approval journey
 
-`npm run journey:tool-approval` checks "Require tool approvals" (#1284) the way a
+`npm run journey:tool-approval` checks when a chat asks before it uses a tool (#1284) the way a
 person uses it, with a local stand-in model and a local stand-in for Anthropic's
 service: off and on, mixed decisions on one card, each chat's own box, unticking
 while a call waits, reload and double click, Stop, a failed save, a sub-flow's
@@ -181,12 +181,11 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 
 - [Home](home.md): the three first steps (connect an AI, create an agent, talk to it).
 - [AI models](ai-setup.md): connect and manage the AI models every agent uses.
-- [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
+- [Apps](connected-apps.md): add apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
-- [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
-- [Automations](automations.md): triggers that run agents on their own (also at `/executions`).
-- [Waves](waves.md): a read-only picture of what automations will run and how they connect.
+- [Machines](fleet.md): every computer FLUJO works with, what it does and what it has; add computers, rent machines, watch the AI teams.
+- [Automations](automations.md): agents that work by themselves, as a list, over a day and as a map (also at `/executions` and `/waves`).
 - [Meetings](meetings.md): several agents discussing a question in rounds.
 - [Personas](personas.md): long-lived AI teammates built from a Role.
 - [Roles](roles.md): reusable job descriptions that Personas start from.

@@ -28,7 +28,7 @@ import { buildFlowToolDescription } from '@/backend/execution/flow/buildHandoffD
 import { randomUUID } from 'node:crypto';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
+import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
 import { ElicitResultV2Schema, type InputRequestsV2, type InputResponsesV2 } from '@modelcontextprotocol/ext-tasks/core/v2';
@@ -154,7 +154,7 @@ export async function runFlowTool(
     });
   }
   // A flow that may wait for a person runs saved, so its wait survives a restart.
-  const saved = !getHarnessExecution() && await flowMayWaitForPerson(flows.find((flow) => flow.id === flowId),
+  const saved = !getHarnessExecution() && await runMayWaitForPerson(flows.find((flow) => flow.id === flowId),
     async (id) => flows.find((flow) => flow.id === id));
   const conversationId = saved ? randomUUID() : undefined;
 

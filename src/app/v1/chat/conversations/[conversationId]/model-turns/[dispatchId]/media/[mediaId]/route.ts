@@ -1,5 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readModelTurnMedia } from '@/backend/execution/flow/modelTurnArchive';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -16,7 +16,7 @@ async function GET_handler(
   if (notLocal) return notLocal;
 
   const { conversationId, dispatchId, mediaId } = await params;
-  if (!(await loadConversationStateReadOnly(conversationId))) {
+  if (!(await loadConversationMetadataReadOnly(conversationId))) {
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }
   const media = await readModelTurnMedia(conversationId, dispatchId, mediaId, request.signal);

@@ -1,0 +1,386 @@
+/** The page Machines (#1888) against recorded answers of every fleet route: its list, its address and its notices. */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { chatAddress } from '@/frontend/chat/addresses';
+import { IDS } from '../../../fixtures/fleet/fleetFixture';
+import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+
+const names = () => screen.getAllByRole('link', { hidden: true })
+  .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
+  .map((link) => link.querySelector('span')?.textContent);
+
+const pick = async (part: string) => {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: t('ui.list.show') }));
+  fireEvent.click(await screen.findByRole('option', { name: part }));
+};
+
+describe('the list', () => {
+  it('names this computer first, then the machines that need a look, the others by name, the teams at work and the agents of other programs', async () => {
+    showPage();
+    await row('Paper reader');
+    expect(names()).toEqual([
+      'This computer', 'RunPod GPU', 'Docker sandbox', 'Fly backup', 'Fly edge', 'Home server', 'Modal worker', 'Travel laptop',
+      'Website relaunch', 'Nightly checks', 'Docs translation', 'Paper reader',
+    ]);
+    expect(screen.getByRole('heading', { name: t('machines.section.teams') })).toBeInTheDocument();
+  });
+
+  it('says in each row what it is and what it does or why it does not answer', async () => {
+    showPage();
+    expect(await row('This computer')).toHaveTextContent('Studio PC · Windows · FLUJO 3.51.0');
+    expect(await row('This computer')).toHaveTextContent('1 chat working');
+    expect(await row('Home server')).toHaveTextContent('Linux · Server · FLUJO 3.50.3Ready');
+    expect(await row('Fly backup')).toHaveTextContent('Rented at Fly.io · sleeps when nothing is to do');
+    expect(await row('Fly backup')).toHaveTextContent('Asleep, $0.75 a month');
+    expect(await row('RunPod GPU')).toHaveTextContent('balance is too low');
+    expect(await row('Website relaunch')).toHaveTextContent('Team of 5 on this computer, Travel laptop, Docker sandbox, and Fly edge');
+    expect(await row('Website relaunch')).toHaveTextContent('11 of 22 tasks');
+    expect(await row('Docs translation')).toHaveTextContent('Paused');
+  });
+
+  it('says on which machines something waits for the person, and leads to the chat where it is answered', async () => {
+    const matter = (id: string, text: string, machine?: { id: string; name: string }) => ({
+      id, chat: machine ? `${machine.id}~trip` : 'shop', kind: 'question', source: 'chat', title: 'Trip planner', chatTitle: 'Trip', text, actions: ['answer'], askedAt: 1, machine,
+    });
+    const home = { id: IDS.home, name: 'Home server' };
+    const matters = [
+      matter('a', 'Which shop?'), matter('b', 'Which day?', home),
+      { ...matter('c', 'send_email', home), kind: 'approval' }, { ...matter('d', 'Which place?', home), answeredAt: 2 },
+    ];
+    answerAlways('GET /api/needs-you', () => ({ status: 200, body: { version: 1, matters } }));
+    showPage();
+    await waitFor(async () => expect(await row('Home server')).toHaveTextContent('Needs you: 2'));
+    expect(await row('This computer')).toHaveTextContent('Needs you: 1');
+    expect(await row('Fly backup')).not.toHaveTextContent('Needs you');
+    const part = await openRow('Home server');
+    expect(within(part).getByRole('heading', { name: 'Needs you' })).toBeInTheDocument();
+    expect(within(part).getByRole('link', { name: /Trip.*Asks: Which day\?/ })).toHaveAttribute('href', chatAddress(`${IDS.home}~trip`));
+    expect(within(part).getByRole('link', { name: /Trip.*Wants to use send email/ })).toBeInTheDocument();
+    expect(within(part).queryByText(/Which place/)).not.toBeInTheDocument();
+  });
+
+  it('names only the day for a machine that has been away for longer', async () => {
+    showPage({ prepare: ({ overview }) => { Object.assign(overview.machines[1], { state: 'offline', lastSeenAt: '2026-05-13T00:00:00.000Z', problem: undefined }); } });
+    expect(await row('Home server')).toHaveTextContent(/since May 1[23], 2026$/);
+  });
+
+  it('does not call a machine ready while it still reads what works there', async () => {
+    showPage({ prepare: ({ overview }) => { overview.machines[1].stillReading = true; } });
+    expect(await row('Home server')).toHaveTextContent(t('machines.state.asking'));
+  });
+
+  it('finds by name, by what it is and by a member of a team, and says when nothing fits', async () => {
+    showPage();
+    await row('Paper reader');
+    const search = screen.getByRole('searchbox', { name: t('ui.list.search') });
+    fireEvent.change(search, { target: { value: 'fly' } });
+    expect(names()).toEqual(['Fly backup', 'Fly edge']);
+    fireEvent.change(search, { target: { value: 'lingua' } });
+    expect(names()).toEqual(['Docs translation']);
+    fireEvent.change(search, { target: { value: 'nowhere' } });
+    expect(screen.getByText(t('ui.list.nothingFound'))).toBeInTheDocument();
+  });
+
+  it('shows one kind when asked, the finished teams too, and remembers it', async () => {
+    const page = showPage({ prepare: ({ overview }) => { overview.swarms[2].status = 'done'; } });
+    await row('Paper reader');
+    expect(noRow('Docs translation')).toBeNull();
+    await pick(t('machines.show.teams'));
+    expect(names()).toEqual(['Website relaunch', 'Nightly checks', 'Docs translation']);
+    expect(screen.getByRole('heading', { name: t('machines.section.endedTeams') })).toBeInTheDocument();
+    page.unmount();
+    showPage();
+    await row('Website relaunch');
+    expect(names()).not.toContain('Home server');
+  });
+
+  it('asks for the teams that finished long ago only when somebody looks for them', async () => {
+    showPage();
+    await row('Paper reader');
+    const asked = () => mock.calls.filter((call) => call.path === '/api/ultrateam' && call.method === 'GET').length;
+    expect(asked()).toBe(0);
+    await pick(t('machines.show.teams'));
+    await waitFor(() => expect(asked()).toBe(1));
+  });
+
+  it('draws a part of 2,000 machines and finds the last one', async () => {
+    showPage({
+      prepare: ({ overview }) => {
+        const [first] = overview.machines;
+        overview.machines = Array.from({ length: 2_000 }, (_, index) => ({ ...first, machineId: `fm-${index}`, name: `Machine ${String(index).padStart(4, '0')}` }));
+      },
+    });
+    await row('Machine 0000');
+    expect(names().length).toBeLessThan(200);
+    fireEvent.change(screen.getByRole('searchbox', { name: t('ui.list.search') }), { target: { value: '1999' } });
+    expect(names()).toEqual(['Machine 1999']);
+  });
+});
+
+describe('with nothing but this computer', () => {
+  it('says one sentence and offers one button, which opens the three ways', async () => {
+    showPage({ empty: true });
+    expect(await screen.findByText(t('machines.page.alone'))).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: t('machines.page.add') })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: t('machines.page.add') }));
+    const sheet = await screen.findByRole('dialog', { name: t('machines.page.add') });
+    for (const key of ['machines.add.invite', 'machines.add.paste', 'machines.add.cloud'] as const) {
+      expect(within(sheet).getByRole('button', { name: new RegExp(`^${t(key)}`) })).toBeInTheDocument();
+    }
+    expect(openedAt()).toBe('?add=choose');
+  });
+
+  it('offers the button on the map too', async () => {
+    showPage({ empty: true, at: '?view=map' });
+    fireEvent.click(await screen.findByRole('button', { name: t('machines.page.add') }));
+    expect(await screen.findByRole('dialog', { name: t('machines.page.add') })).toBeInTheDocument();
+  });
+});
+
+describe('the address', () => {
+  it('names what is open, and Back closes it', async () => {
+    showPage();
+    await openRow('Travel laptop');
+    expect(openedAt()).toBe(`?machine=${IDS.laptop}`);
+    expect(await row('Travel laptop')).toHaveAttribute('aria-current', 'true');
+    act(() => window.history.back());
+    await waitFor(() => expect(openedAt()).toBe(''));
+    expect(await row('Travel laptop')).not.toHaveAttribute('aria-current');
+  });
+
+  it('names the machine of a team that works elsewhere', async () => {
+    showPage();
+    await openRow('Docs translation');
+    expect(openedAt()).toBe(`?team=team-docs&on=${IDS.laptop}`);
+    await openRow('Website relaunch');
+    expect(openedAt()).toBe('?team=team-relaunch');
+  });
+
+  it('opens what a link leads to', async () => {
+    showPage({ at: `?machine=${IDS.home}` });
+    expect(await details('Home server')).toBeVisible();
+  });
+
+  const map = () => screen.findByRole('region', { name: t('fleet.map.label') });
+  const back = async () => { fireEvent.click(await screen.findByRole('button', { name: t('ui.back') })); };
+
+  it.each([
+    ['the map in its menu', () => choose(screen.getByRole('region', { name: 'Travel laptop' }), 'Travel laptop', t('machines.showOnMap'))],
+    ['the tab with the map', async () => { fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') })); }],
+  ])('shows the map with the open machine marked, not its details, after a click on %s', async (_what, showMap) => {
+    showPage();
+    await openRow('Travel laptop');
+    await showMap();
+    const place = within(await map()).getByRole('link', { name: startsWith('Travel laptop') });
+    expect(await map()).toBeVisible();
+    expect(place).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByRole('region', { name: 'Travel laptop' })).toBeNull();
+    fireEvent.click(place);
+    expect(await details('Travel laptop')).toBeVisible();
+    await back();
+    await waitFor(async () => expect(await map()).toBeVisible());
+    fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.list') }));
+    expect(await row('Travel laptop')).toBeVisible();
+  });
+
+  it('closes the details after somebody left "Add a machine" with the Back of the browser', async () => {
+    showPage();
+    await openRow('Travel laptop');
+    fireEvent.click(screen.getByRole('button', { name: t('machines.page.add') }));
+    await screen.findByRole('dialog', { name: t('machines.page.add') });
+    act(() => window.history.back());
+    await waitFor(() => expect(openedAt()).toBe(`?machine=${IDS.laptop}`));
+    await back();
+    await waitFor(() => expect(openedAt()).toBe(''));
+    expect(await row('Travel laptop')).toBeVisible();
+  });
+
+  it('stays on the map when the open machine is disconnected there', async () => {
+    showPage();
+    await openRow('Travel laptop');
+    fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') }));
+    fireEvent.click(within(await map()).getByRole('link', { name: startsWith('Travel laptop') }));
+    await choose(await details('Travel laptop'), 'Travel laptop', t('fleet.control.unlink'));
+    expect(openedAt()).toBe('?view=map');
+    expect(await map()).toBeVisible();
+    expect(screen.queryByText(t('magicLink.notFound'))).toBeNull();
+  });
+
+  it('says when what a link leads to is gone, and shows the list', async () => {
+    showPage({ at: '?machine=fm-long-gone' });
+    expect(await screen.findByText(t('magicLink.notFound'))).toBeInTheDocument();
+    expect(await row('Home server')).toBeVisible();
+  });
+});
+
+describe('when the machines cannot be read again', () => {
+  it('keeps what it knows and says from when it is', async () => {
+    showPage({ failRefresh: true });
+    await row('Home server');
+    FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
+    expect(await screen.findByText(/^Could not ask again/, undefined, { timeout: 4_000 })).toBeInTheDocument();
+    expect(await row('Home server')).toBeInTheDocument();
+  });
+
+  it('asks the machines again after a copy, so what it says is current', async () => {
+    showPage();
+    await row('Home server');
+    const fresh = () => mock.calls.filter((call) => call.method === 'GET' && call.path === '/api/fleet' && call.search === '?refresh=1');
+    expect(fresh()).toHaveLength(0);
+    FakeEventSource.push({ id: 'copy-1', at: new Date().toISOString(), kind: 'copy', toMachineId: IDS.laptop, text: 'Copied 1 item to Travel laptop.' });
+    await waitFor(() => expect(fresh()).toHaveLength(1), { timeout: 3_000 });
+  });
+});
+
+describe('what this computer says', () => {
+  const at = `?machine=${IDS.studio}`;
+
+  it('shows its free memory, what works here and what others may use', async () => {
+    showPage({ at });
+    const here = await details('This computer');
+    expect(await within(here).findByText(/9 of 32 GB memory free/)).toBeInTheDocument();
+    const working = await within(here).findByRole('region', { name: t('machines.workingHere') });
+    expect(within(working).getByRole('link', { name: /Pricing table for the new site/ })).toHaveAttribute('href', '/chat?conversation=c1');
+    expect(within(working).getByRole('link', { name: /Weekly planning/ })).toHaveAttribute('href', '/meetings?meeting=mt-1');
+    expect(within(working).getByRole('button', { name: /Website relaunch/ })).toBeInTheDocument();
+    expect(within(here).getByText('9 AI models, 14 agents, and 11 apps')).toBeInTheDocument();
+  });
+
+  it('is renamed in place', async () => {
+    showPage({ at });
+    await details('This computer');
+    fireEvent.click(screen.getByRole('button', { name: t('machines.more', { name: 'This computer' }) }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('fleet.control.rename') }));
+    fireEvent.change(screen.getByRole('textbox', { name: t('fleet.panel.newName') }), { target: { value: 'Desk' } });
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.common.save') }));
+    expect(await within(await details('This computer')).findByText(/^Desk · Windows/)).toBeInTheDocument();
+    expect(writes('/api/fleet/this')[0]).toMatchObject({ method: 'PATCH', body: { name: 'Desk' }, ownerHeader: true });
+  });
+
+  it('counts what other machines changed here and takes one change back', async () => {
+    showPage({ at });
+    expect(await row('This computer')).toHaveTextContent('2 changes by other machines');
+    fireEvent.click(await screen.findByRole('button', { name: /Trip planner/ }));
+    const sheet = await screen.findByRole('dialog', { name: /Trip planner/ });
+    fireEvent.click(await within(sheet).findByRole('button', { name: t('machineChange.undo') }));
+    await waitFor(() => expect(writes('/api/fleet/changes/change-planner')).toEqual([expect.objectContaining({ body: { action: 'undo' }, ownerHeader: true })]));
+    await waitFor(async () => expect(await row('This computer')).toHaveTextContent('1 change by another machine'));
+  });
+
+  it('tells the newest five things that happened, more on request, and leads to the machine', async () => {
+    showPage({ at });
+    const happened = await within(await details('This computer')).findByRole('region', { name: t('machines.happened.title') });
+    expect(within(happened).getAllByRole('listitem')).toHaveLength(5);
+    fireEvent.click(within(happened).getByRole('button', { name: t('machines.happened.more') }));
+    expect(within(happened).getAllByRole('listitem')).toHaveLength(7);
+    fireEvent.click(within(happened).getAllByRole('button', { name: 'Home server' })[0]);
+    expect(await details('Home server')).toBeInTheDocument();
+  });
+
+  it('says how other machines reach it when a link leads there', async () => {
+    showPage({ at: `${at}&show=reach` });
+    expect(await screen.findByRole('switch', { name: t('fleet.reach.tailscale.label') })).toBeInTheDocument();
+  });
+});
+
+describe('in another language', () => {
+  it('says problems and what happened in Spanish, with the words of the server behind the details', async () => {
+    const es = speak('es');
+    showPage({ at: `?machine=${IDS.runpod}` });
+    const runpod = await details('RunPod GPU');
+    const { message = '' } = fixture.overview.machines.find((machine) => machine.machineId === IDS.runpod)?.problem ?? {};
+    expect(within(runpod).getAllByText(es('fleet.problemCode.PROVIDER_BALANCE_LOW'))[0]).toBeInTheDocument();
+    expect(screen.queryByText(message, { exact: false })).toBeNull();
+    fireEvent.click(within(runpod).getByRole('button', { name: es('ui.details') }));
+    expect(await within(runpod).findByText(message, { exact: false })).toBeInTheDocument();
+    fireEvent.click(await row('Travel laptop'));
+    const happened = await within(await details('Travel laptop')).findByRole('region', { name: es('machines.happened.title') });
+    expect(happened).toHaveTextContent(es('fleet.activity.swarm', { name: 'Travel laptop' }));
+  });
+
+  it('says why a machine cannot be opened in German', async () => {
+    const de = speak('de');
+    showPage({ at: `?machine=${IDS.runpod}` });
+    expect(await within(await details('RunPod GPU')).findByText(de('fleet.control.why.notRunning'))).toBeInTheDocument();
+  });
+});
+
+describe('a computer without a key store (#1936, #1937)', () => {
+  const locked = {
+    code: 'KEY_STORE_LOCKED' as const,
+    message: 'The keys are kept by the system key store, which did not answer just now.',
+    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key.',
+    at: new Date().toISOString(),
+  };
+
+  it('opens, says plainly that the keys have basic protection, and still makes an invitation', async () => {
+    showPage({ empty: true, secrets: { protection: 'basic' } });
+    const notice = await screen.findByTestId('fleet-secrets-basic');
+    expect(notice).toHaveTextContent(t('fleet.secrets.basicTitle'));
+    expect(notice).toHaveTextContent(t('fleet.secrets.basicText'));
+    fireEvent.click(screen.getByRole('button', { name: t('machines.page.add') }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${t('machines.add.invite')}`) }));
+    await waitFor(() => expect(writes('/api/fleet/invites')).toHaveLength(1));
+  });
+
+  it('says it in the language of the person', async () => {
+    const de = speak('de');
+    showPage({ empty: true, secrets: { protection: 'basic' } });
+    expect(await screen.findByTestId('fleet-secrets-basic')).toHaveTextContent(de('fleet.secrets.basicText'));
+  });
+
+  it('names a locked keyring instead of a missing key store', async () => {
+    showPage({ empty: true, secrets: { protection: 'basic', keyStore: 'not-answering' } });
+    expect(await screen.findByTestId('fleet-secrets-basic')).toHaveTextContent(t('fleet.secrets.basicTextNotAnswering'));
+    expect(t('fleet.secrets.basicTextNotAnswering')).toMatch(/Unlock the keyring/);
+  });
+
+  it.each(['system-key', 'operator-file', 'environment'] as const)('says nothing when the keys are protected by %s', async (protection) => {
+    showPage({ empty: true, secrets: { protection } });
+    expect(await screen.findByText(t('machines.page.alone'))).toBeInTheDocument();
+    expect(screen.queryByTestId('fleet-secrets-basic')).toBeNull();
+    expect(screen.queryByText(t('fleet.secrets.problemTitle'))).toBeNull();
+  });
+
+  it('shows a key store that does not answer as a warning while everything goes on', async () => {
+    showPage({ empty: true, secrets: { protection: 'system-key', problem: locked } });
+    expect(await screen.findByText(t('fleet.secrets.problemTitle'))).toBeInTheDocument();
+    expect(screen.getByText(locked.message)).toBeInTheDocument();
+    expect(screen.getByText(t('machines.page.alone'))).toBeInTheDocument();
+  });
+
+  it('gives the real advice for locked keys also when the page cannot open', async () => {
+    const de = speak('de');
+    showPage({ failOverview: locked });
+    expect(await screen.findByText(de('fleet.page.loadFailed'))).toBeInTheDocument();
+    expect(screen.getByText(de('fleet.problemCode.KEY_STORE_LOCKED.action'))).toBeInTheDocument();
+    expect(de('fleet.problemCode.KEY_STORE_LOCKED.action')).toMatch(/Wiederherstellungsschlüssel/);
+  });
+
+  it('says that FLUJO was started without the secret that protects the keys', async () => {
+    const fr = speak('fr');
+    showPage({ empty: true, secrets: { protection: 'environment', problem: { code: 'KEY_SECRET_MISSING', message: 'FLUJO was started without its secret.', at: new Date().toISOString() } } });
+    expect(await screen.findByText(fr('fleet.problemCode.KEY_SECRET_MISSING'))).toBeInTheDocument();
+  });
+});
+
+describe('disconnecting', () => {
+  it('happens at once, tells the other machine only when Undo is gone, and Undo brings it back', async () => {
+    showPage({ at: `?machine=${IDS.laptop}` });
+    const disconnect = async () => {
+      await details('Travel laptop');
+      fireEvent.click(screen.getByRole('button', { name: t('machines.more', { name: 'Travel laptop' }) }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: t('fleet.control.unlink') }));
+      expect(await screen.findByText(t('machines.unlinked', { name: 'Travel laptop' }))).toBeInTheDocument();
+    };
+    await disconnect();
+    expect(noRow('Travel laptop')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: t('ui.undo') }));
+    await openRow('Travel laptop');
+    expect(writes(`/api/fleet/links/${IDS.laptop}`)).toHaveLength(0);
+
+    await disconnect();
+    await closeToast();
+    await waitFor(() => expect(writes(`/api/fleet/links/${IDS.laptop}`)).toEqual([expect.objectContaining({ method: 'DELETE', ownerHeader: true })]));
+    expect(noRow('Travel laptop')).toBeNull();
+  });
+});

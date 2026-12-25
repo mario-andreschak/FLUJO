@@ -30,6 +30,7 @@ jest.mock('@/backend/services/trash', () => ({
 }));
 jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
+    getStatus: () => ({ armed: true, running: false }),
     create: (...args: unknown[]) => createMock(...args),
     get: (...args: unknown[]) => getMock(...args),
     update: (...args: unknown[]) => updateMock(...args),
@@ -45,6 +46,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 
 jest.mock('@/backend/init', () => ({
   ensureBackendInitialized: (...args: unknown[]) => ensureBackendInitializedMock(...args),
+  startBackendInBackground: () => ensureBackendInitializedMock(),
 }));
 
 jest.mock('@/backend/services/scheduler/runHistory', () => ({
@@ -135,6 +137,7 @@ describe('planned execution Persona trust boundary', () => {
     const response = await createExecution(request('/api/planned-executions', body));
 
     expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: { armed: true } });
     expect(assertLocalRequestMock).not.toHaveBeenCalled();
     expect(createMock).toHaveBeenCalledWith(body);
   });

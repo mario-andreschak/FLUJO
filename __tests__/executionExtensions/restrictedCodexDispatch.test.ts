@@ -70,7 +70,7 @@ describe('private Codex profile cannot borrow native/local capabilities or stale
 
   test('missing profile, forged capability, API credential and approval request fail before SDK initialization', async () => {
     for (const options of [{}, { executionExtensionContext: {} }, { apiKey: 'fixture-api-key' },
-      { requestToolApproval: async () => true }]) {
+      { requestToolApproval: async () => ({ approved: true }) }]) {
       const request = input(fixtureRun(), options as Partial<CompletionInput>, Object.keys(options).length > 0);
       await expect(new CodexAdapter().createCompletion(request)).rejects.toThrow();
       restore();

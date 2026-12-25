@@ -61,6 +61,7 @@ import {
 } from '@/backend/services/enduringAgents/activityRuntime';
 import { _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
 import { beginWorkspaceSnapshotBoundary, withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { saveIndexedCollectionItems } from '@/backend/services/enduringAgents/indexing';
 import {
   getPersona,
   getPersonaActivity,
@@ -73,6 +74,8 @@ import type { PersonaActivity, PersonaActivityOutcome, PersonaGoalConfig, Person
 import type { SubmitPersonaFlowDispatchInput, PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import { runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { listGoalAttempts } from '@/backend/services/enduringAgents/goalAttempts';
+import { putAwayWholeRecords } from '@/backend/services/enduringAgents/wholeRecords';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 import { flowService } from '@/backend/services/flow';
@@ -120,7 +123,7 @@ async function finish(task: PersonaWorkItem, outcome: Partial<PersonaActivityOut
     schemaVersion: 1, id: dispatch.activityId!, personaId: task.personaId,
     kind: 'assignment', status, source: { kind: 'assignment', sourceId: root.goal!.pendingTaskId },
     entryPointPayloadRef: dispatch.id,
-    createdAt: now, updatedAt: now, completedAt: now,
+    createdAt: now, startedAt: now, updatedAt: now, completedAt: now,
     outcome: { schemaVersion: 1, resolution: 'partial', summary: `Concrete progress ${dispatch.activityId}`,
       nextAction: 'Execute the next verified deliverable.', decisionSource: 'persona_claim', evidenceRefs: [], decidedAt: now, ...outcome },
   };
@@ -368,7 +371,8 @@ describe('ongoing Persona goal runtime', () => {
       const { task } = await goal();
       await Promise.all([reconcilePersonaGoals(task.personaId), reconcilePersonaGoals(task.personaId)]);
       expect(submitMock).toHaveBeenCalledTimes(1);
-      expect(submitMock.mock.calls[0][0].flowInput).toMatchObject({ requireApproval: false, onApprovalRequired: 'fail' });
+      expect(submitMock.mock.calls[0][0].flowInput).toMatchObject({ requireApproval: false });
+      expect(submitMock.mock.calls[0][0].flowInput).not.toHaveProperty('onApprovalRequired');
       // The round tells the Persona the limits that can stop it (#1701).
       expect(submitMock.mock.calls[0][0].flowInput.messages[0].content).toMatch(/^Round 1(?: of \d+)?; round 1 of \d+ allowed today\.$/m);
       await finish(task);
@@ -490,6 +494,63 @@ describe('ongoing Persona goal runtime', () => {
       expect(prompt).toContain(action === 'retry' ? 'look at what is already there before doing anything a second time' : 'again from the beginning');
       expect(prompt.includes('Six steps are done.')).toBe(action === 'retry');
       expect(prompt.includes('Step seven')).toBe(action === 'retry');
+    });
+  });
+
+  it('tells the next round every kept attempt uncut, all of a long next step, and how to read older attempts', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      const blocked = (round: number) => ({ resolution: 'blocked' as const, blockerKind: 'external' as const,
+        summary: `Way ${round} ${'a'.repeat(1_800)} end-of-summary-${round}`, nextAction: `Then ${'b'.repeat(1_800)} end-of-step-${round}` });
+      for (let round = 1; round <= 12; round++) {
+        await savePersonaActivity(await finish(task, blocked(round)));
+        now = (await current(task)).goal!.nextRunAt!;
+        await reconcilePersonaGoals(task.personaId);
+      }
+      const prompt = (await current(task)).goal!.pendingPrompt!;
+      for (let round = 3; round <= 12; round++) {
+        expect(prompt.includes(`end-of-summary-${round}`)).toBe(true);
+        expect(prompt.includes(`end-of-step-${round}`)).toBe(true);
+      }
+      expect(prompt).toContain(`work_item_list with attempts_of "${task.id}"`);
+      const older = await listGoalAttempts(task.personaId, task.id, { offset: 10, limit: 10 });
+      expect(older.total).toBe(12);
+      expect(older.items.map(({ summary }) => summary?.slice(0, 5))).toEqual(['Way 2', 'Way 1']);
+    });
+  }, 60_000);
+
+  it('gives a prompt beyond 100,000 characters whole, and says how many tasks it lists and what is shortened', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await savePersonaWorkItem({ ...await current(task), nextAction: `${'n'.repeat(15_000)} end-of-next-step`, updatedAt: now + 1,
+        goal: { ...(await current(task)).goal!, successCriteria: `${'c'.repeat(15_000)} end-of-criteria`,
+          recoveryNotes: Array.from({ length: 10 }, (_, index) => `${'f'.repeat(9_000)} end-of-note-${index}`) } });
+      const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Child', nextAction: 'x'.repeat(600) });
+      await saveIndexedCollectionItems('persona-work-items', task.personaId, Array.from({ length: 60 }, (_, index) => ({
+        ...child, id: index ? `${child.id}_${index}` : child.id, title: `Child ${index}`,
+        ...(index < 50 ? { status: 'completed', completedAt: child.updatedAt } : { status: 'blocked' }),
+      })));
+      await reconcilePersonaGoals(task.personaId);
+      const prompt = (await current(task)).goal!.pendingPrompt!;
+      expect(prompt.length).toBeGreaterThan(100_000);
+      for (const end of ['end-of-next-step', 'end-of-criteria', 'end-of-note-9', 'inspect persisted artifacts']) expect(prompt.includes(end)).toBe(true);
+      expect(prompt).toContain('Existing goal tasks, 40 of 60, unfinished ones first');
+      expect(prompt.match(/^- .*\[blocked\] Child/gm)).toHaveLength(10);
+      expect(prompt).toContain('… (100 more characters: work_item_list has the whole text)');
+    });
+  }, 60_000);
+
+  it('reads the problem of an old attempt from where its details were put away', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      const whole = { ...await finish(task, {}, 'error'), outcome: undefined, error: 'The disk was full at step 7.' };
+      const compactedAt = now + 1;
+      await putAwayWholeRecords(task.personaId, 'activities', [{ record: whole, at: compactedAt }]);
+      await savePersonaActivity({ ...whole, error: undefined, entryPointPayloadRef: undefined, compactedAt });
+      const { items } = await listGoalAttempts(task.personaId, task.id, { offset: 0, limit: 10 });
+      expect(items).toMatchObject([{ status: 'error', problem: 'The disk was full at step 7.' }]);
     });
   });
 

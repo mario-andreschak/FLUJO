@@ -4,6 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
+import { refusalText } from '@/backend/services/approvals/refusalText';
+import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import type { NodeRef } from '@/shared/types/execution/events';
@@ -50,10 +52,17 @@ export interface PendingFormInput extends PendingInputBase {
   serverName?: string;
 }
 
+export interface CallOnMachine {
+  machineId: string;
+  toolCallId: string;
+}
+
 export interface PendingApprovalInput extends PendingInputBase {
   kind: 'approval';
   /** The call a person decides on. A tool that calls other tools asks for each of them, so its id can differ from `toolCallId`. */
-  toolCall: OpenAI.ChatCompletionMessageFunctionToolCall;
+  toolCall: HeldToolCall;
+  /** The call of an agent on a linked machine. That machine asks for the same approval. */
+  standsFor?: CallOnMachine;
   /** FLUJO was closed while this call ran, since `startedAt`. Only the person can find out whether it happened. */
   cutOff?: { startedAt: number };
 }
@@ -83,9 +92,11 @@ export interface PendingInputAnswer {
   /** With this answer the tool did not do its work. */
   toolFailed?: true;
   answeredAt: number;
+  /** The linked machine the answer came from. */
+  answeredOn?: string;
 }
 
-export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed'>;
+export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed' | 'answeredOn'>;
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);
@@ -306,17 +317,18 @@ export function answerOpenCall(state: SharedState, toolCallId: string | undefine
 
 /** What a decision means for the open call. Once the program is gone, only the AI can make an allowed call again. */
 export function approvalResult(
-  approved: boolean, { toolCall, toolCallId }: Pick<PendingApprovalInput, 'toolCall' | 'toolCallId'>, programIsGone = false,
+  { approved, said }: ToolDecision, { toolCall, toolCallId }: Pick<PendingApprovalInput, 'toolCall' | 'toolCallId'>, programIsGone = false,
 ): PendingInputResolution {
   const { name } = toolCall.function;
   const action = approved ? 'approve' : 'reject';
-  if (!approved && toolCall.id === toolCallId) return { action, toolResult: 'tool denied', toolFailed: true };
-  if (!programIsGone) return { action, toolResult: `The person ${approved ? 'allowed' : 'did not allow'} ${name}.`, toolGoesOn: true };
+  if (!approved && toolCall.id === toolCallId) return { action, toolResult: refusalText(said), toolFailed: true };
+  const theySaid = !approved && said ? ` They said: ${said}` : '';
+  if (!programIsGone) return { action, toolResult: `The person ${approved ? 'allowed' : 'did not allow'} ${name}.${theySaid}`, toolGoesOn: true };
   return {
     action, toolFailed: true,
     toolResult: approved
       ? `The person allowed ${name}, but it did not run because FLUJO had to end this call while it waited. Make the same call again: nobody is asked a second time.`
-      : `The person did not allow ${name}, so it did not run, and FLUJO had to end this call while it waited. Check what it already did before you call it again.`,
+      : `The person did not allow ${name}, so it did not run, and FLUJO had to end this call while it waited. Check what it already did before you call it again.${theySaid}`,
   };
 }
 
