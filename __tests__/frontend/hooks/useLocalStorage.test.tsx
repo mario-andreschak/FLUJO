@@ -15,16 +15,16 @@ it('keeps what was chosen while the stored value was still on its way', async ()
     init?.method === 'POST' ? Promise.resolve(answer(null)) : stored
   )) as unknown as typeof fetch;
 
-  const { result } = renderHook(() => useLocalStorage<string | null>(StorageKey.CURRENT_CONVERSATION_ID, null));
-  await act(async () => { result.current[1]('chat-from-the-link'); });
+  const { result } = renderHook(() => useLocalStorage<string | null>(StorageKey.THEME, null));
+  await act(async () => { result.current[1]('chosen'); });
   await act(async () => { arrive(answer(null)); });
 
   await waitFor(() => expect(result.current[2]).toBe(false));
-  expect(result.current[0]).toBe('chat-from-the-link');
+  expect(result.current[0]).toBe('chosen');
 });
 
 it('shows the stored value when nothing was chosen', async () => {
-  global.fetch = jest.fn(async () => answer('last-chat')) as unknown as typeof fetch;
-  const { result } = renderHook(() => useLocalStorage<string | null>(StorageKey.CURRENT_CONVERSATION_ID, null));
-  await waitFor(() => expect(result.current[0]).toBe('last-chat'));
+  global.fetch = jest.fn(async () => answer('stored')) as unknown as typeof fetch;
+  const { result } = renderHook(() => useLocalStorage<string | null>(StorageKey.THEME, null));
+  await waitFor(() => expect(result.current[0]).toBe('stored'));
 });

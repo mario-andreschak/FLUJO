@@ -499,7 +499,7 @@ function buildRemoteConfig(server: RegistryServer, remote: RegistryRemote): Part
 
   // Remote servers get a dedicated per-server folder as their root dir, matching the
   // stdio convention (mcp-servers/<name>) — never '/' (issue 52): rootPath feeds the
-  // folder pickers, ServerCard actions and the git-update route, so a filesystem root
+  // folder pickers, actions on its folder and the git-update route, so a filesystem root
   // would be an overly wide default scope.
   const base = baseConfig(server);
   return {

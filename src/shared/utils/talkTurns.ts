@@ -1,8 +1,8 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MessagePage, TurnBegin, TurnPart } from '@/shared/types/chatPage';
 
-export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): boolean {
-  return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice;
+export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice, meetingEvent }: FlujoChatMessage): boolean {
+  return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice && !meetingEvent;
 }
 
 /** An agent, an automation or a goal starts a turn as well, unless it speaks into the work. */

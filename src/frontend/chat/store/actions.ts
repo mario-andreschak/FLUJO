@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid';
 import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
@@ -10,6 +11,7 @@ import {
   chatNewsAt,
   isInChatList,
   isUnread,
+  type ChangeAnswer,
   type ChatListQuery,
   type ChatMarks,
   type ChatRun,
@@ -73,6 +75,19 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       byItself,
     });
     return answer ? [] : chatIds;
+  };
+
+  const throwAway = async (chatIds: readonly string[], request: () => Promise<ChangeAnswer>) => {
+    const answer = await changes.make({
+      chats: new Set(chatIds),
+      row: () => undefined,
+      lanes: chatIds.map(lifeLane),
+      request,
+      about: 'delete',
+      id: '',
+      refused: 'chat.page.notDeleted',
+    });
+    if (answer) list.copy.reset();
   };
 
   return {
@@ -151,24 +166,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       }
     },
     /** Deletes the deleted chats that fit for good, also those that are not loaded here. */
-    async emptyTrash(query: ChatListQuery) {
+    emptyTrash(query: ChatListQuery) {
       const fits = (row: ConversationListItem) => isInChatList(row, { ...query, view: 'deleted' });
       const deleted = [...core.state.getState().rows.values()].filter(fits).map(row => row.id);
-      const answer = await changes.make({
-        chats: new Set(deleted),
-        row: () => undefined,
-        lanes: deleted.map(lifeLane),
-        request: () => api.emptyTrash(query),
-        about: 'delete',
-        id: '',
-        refused: 'chat.page.notDeleted',
-      });
-      if (answer) list.copy.reset();
+      return throwAway(deleted, () => api.emptyTrash(query));
     },
-    /**
-     * Makes a chat with the same talk and returns its id. The server is asked once: a second request makes a second
-     * copy.
-     */
+    deleteForGood: (chatIds: readonly string[]) => throwAway(chatIds, () => api.deleteForGood(chatIds)),
+    /** Makes a chat with the same talk and returns its id. */
     async copyChat(chatId: string, title: string): Promise<string | undefined> {
       const say = (key?: TranslationKey, error?: unknown) =>
         core.setProblem('copy', chatId, key ? { key, detail: detailOf(error) } : undefined);
@@ -177,12 +181,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       core.addChange(copying);
       core.publish();
       try {
-        const { messages } = await asking.until(() => api.messages(chatId, { limit: 1 }), {
+        const waiting = {
           isFinal: isRefusal,
-          onTrouble: error => say(error ? 'chat.page.messagesNotLoadedYet' : undefined, error),
-        });
-        const last = messages.at(-1);
-        if (last) return (await api.copyChat(chatId, last.id, title)).conversationId;
+          onTrouble: (error?: unknown) => say(error ? 'chat.page.messagesNotLoadedYet' : undefined, error),
+        };
+        const last = (await asking.until(() => api.messages(chatId, { limit: 1 }), waiting)).messages.at(-1);
+        const id = uuid();
+        if (last) return await asking.until(() => api.branchChat(chatId, last.id, title, id), waiting);
         say('chat.page.nothingToCopy');
       } catch (error) {
         say('chat.page.notCopied', error);

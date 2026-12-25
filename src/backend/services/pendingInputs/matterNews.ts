@@ -162,6 +162,8 @@ async function openNews(): Promise<MatterNews> {
 const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: string) =>
   machineInId(id) ? machines : personas || !news.onlyHere.has(id);
 
+const longestWaitingFirst = (a: Matter, b: Matter) => a.askedAt - b.askedAt || a.id.localeCompare(b.id);
+
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
 export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnswer> {
   const news = currentNews();
@@ -169,7 +171,7 @@ export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnsw
   const isSeen = seenBy(news, viewer);
   return {
     version: news.version,
-    matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)),
+    matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort(longestWaitingFirst),
   };
 }
 
@@ -215,7 +217,7 @@ export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
   return {
     get version() { return news.version; },
     of: chat => [...news.matters.values()].filter(matter => isSeen(matter.id) && (matter.chat === chat || matter.helper === chat))
-      .sort((a, b) => a.askedAt - b.askedAt),
+      .sort(longestWaitingFirst),
     since(from) {
       if (from < news.firstVersion || from > news.version) return undefined;
       const changed = [...news.changedAt].flatMap(([id, at]) => at > from ? [id] : []);

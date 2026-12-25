@@ -379,7 +379,7 @@ export async function startUltrateamTeam(input: unknown, options: { motionId?: s
     if (!await loadConversationState(raw.conversationId).catch(() => undefined)) throw new UltrateamActionError('There is no such chat.', 404);
     conversationId = raw.conversationId;
   } else {
-    if (!await isQuickChatEnabled()) throw new UltrateamActionError('Quick Chat is switched off here, so the team cannot get a chat of its own. Give the conversationId of an existing chat.', 409);
+    if (!await isQuickChatEnabled()) throw new UltrateamActionError('AIs without an agent are switched off here, so the team cannot get a chat of its own. Give the conversationId of an existing chat.', 409);
     const lead = team.members.find((member) => member.role === 'lead')!;
     const wanted = lead.model ?? team.members.find((member) => member.model && !member.machineId)?.model;
     const model = await resolveTeamModel(wanted);

@@ -4,13 +4,15 @@ import { useCallback, useMemo, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
-import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
-import { NEW_CHAT_SETUP } from '../store/newChatSetup';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { answererOfAi, isSomebody, NOBODY, type Answerer } from './answerers';
+import { answererOfAi, isAi, isMeeting, isSomebody, MEETING, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
+import { readLastSetup, rememberSetup } from './lastSetup';
+import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
+import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
 import { useWhenAisChange } from './useWhenAisChange';
@@ -27,38 +29,33 @@ export interface SetupInHand {
   problem?: ChatProblem;
 }
 
-type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level'>>;
-
-const readLastSetup = () => readWorkspaceUiPreference<LastSetup>(NEW_CHAT_SETUP, {});
-
-/** The next new chat starts with this: with the newest version of an agent, and on the branch its folder is on then. */
-function remember(news: LastSetup): void {
-  const { answerer, folder, level } = { ...readLastSetup(), ...news };
-  writeWorkspaceUiPreference<LastSetup>(NEW_CHAT_SETUP, {
-    answerer: answerer && omit(answerer, 'version'),
-    folder: folder && omit(folder, 'branch'),
-    level,
-  });
-}
-
 /** The message box keeps only what the person chose. The rest is as in the last new chat. */
 function completed(chosen: Partial<ChatSetup> | undefined, first: ChatSetup): ChatSetup {
   const { answerer, apps, level } = chosen ?? {};
   return answerer && apps && level ? { ...chosen, answerer, apps, level } : { ...first, ...chosen };
 }
 
-/** Another AI has other levels, and another agent other steps. */
+/** Another AI takes over how it should answer, as far as it knows these settings. Another agent has steps of its own. */
 function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
-  const isAnother = change.answerer !== undefined && change.answerer.id !== setup.answerer.id;
-  return { ...setup, ...(isAnother ? { options: undefined, newerVersion: undefined } : {}), ...change };
+  const { answerer } = change;
+  if (!answerer || answerer.id === setup.answerer.id) return { ...setup, ...change };
+  return { ...setup, newerVersion: undefined, options: isAi(answerer) && isAi(setup.answerer) ? setup.options : undefined, ...change };
 }
 
-/** Somebody as this installation knows them now. When they are gone, or nobody was chosen: the AI for new chats. */
-async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer): Promise<Answerer> {
+/**
+ * Somebody as this installation knows them now. When they are gone, or nobody was chosen: the AI for new chats, or the
+ * first agent where every chat needs one.
+ */
+async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer, needsAgent: boolean): Promise<Answerer> {
+  if (isMeeting(chosen)) return chosen;
   const isIt = ({ id }: { id: string }) => id === chosen.id;
   if (chosen.kind === 'agent' || chosen.kind === 'memory') {
     const same = (await (chosen.kind === 'agent' ? agents() : agentsWithMemory())).find(isIt);
     if (same) return { ...chosen, name: same.name };
+  }
+  if (needsAgent) {
+    const [first] = await agents();
+    return first ? { kind: 'agent', id: first.id, name: first.name } : NOBODY;
   }
   const connected = await ais();
   const answers = connected.find(isIt) ?? connected[0];
@@ -84,8 +81,8 @@ async function placeNow({ projects }: SetupServices, chosen: Folder): Promise<{ 
 }
 
 function rememberFolder(services: SetupServices, folder: Folder | undefined): void {
-  if (folder) placeNow(services, folder).then(place => remember({ folder: place?.project }), () => undefined);
-  else remember({ folder: undefined });
+  if (folder) placeNow(services, folder).then(place => rememberSetup({ folder: place?.project }), () => undefined);
+  else rememberSetup({ folder: undefined });
 }
 
 /** The chat this person started or used last. */
@@ -95,22 +92,27 @@ const lastOwnChat = (rows: Iterable<ConversationListItem>) => maxBy(
   chatTimeOf,
 );
 
-export function useSetupOfNewChat(): SetupInHand & {
+/** While it is not wanted nothing is asked, and afterwards it begins with what the last new chat left. */
+export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   /** Whether an AI is connected is not known yet. */
   isLooking: boolean;
   /** The next new chat starts like this one. */
   rememberSetup(): void;
+  /** Several answer from now on: this one with somebody else, or those of the last meeting. */
+  beginMeeting(withWhom?: Answerer): void;
 } {
   const services = useSetupServices();
-  const { changeDraft, getState, setupOf } = useChatActions();
+  const needsAgent = useNeedsAgent();
+  const { ask, changeDraft, getState, setupOf } = useChatActions();
   const own = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)?.setup);
   const listIsRead = useChatStore(({ list }) => list.loaded);
-  const [last] = useState(readLastSetup);
+  const [last, setLast] = useState(readLastSetup);
+  useKeyChange(isWanted, () => setLast(readLastSetup()));
 
   const usualLevel = useLoaded(useCallback(async () => {
     const chat = lastOwnChat(getState().rows.values());
     return chat ? (await setupOf(chat.id)).level : 'matters';
-  }, [getState, setupOf]), listIsRead && !last.level ? 'level' : null).value ?? 'matters';
+  }, [getState, setupOf]), isWanted && listIsRead && !last.level ? 'level' : null).value ?? 'matters';
   const first = useMemo(
     (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
     [last, usualLevel],
@@ -118,13 +120,13 @@ export function useSetupOfNewChat(): SetupInHand & {
   const chosen = useMemo(() => completed(own, first), [own, first]);
 
   const { value: answerer, readAgain: lookAgain } = useLoaded(
-    useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer), [services]),
-    JSON.stringify(chosen.answerer),
+    useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer, needsAgent), [services, needsAgent]),
+    isWanted ? JSON.stringify(chosen.answerer) : null,
   );
-  useWhenAisChange(lookAgain, answerer !== undefined && !isSomebody(answerer));
+  useWhenAisChange(lookAgain, isWanted && answerer !== undefined && !isSomebody(answerer));
   const place = useLoaded(
     useCallback((known: string) => placeNow(services, JSON.parse(known) as Folder), [services]),
-    chosen.folder ? JSON.stringify(chosen.folder) : null,
+    isWanted && chosen.folder ? JSON.stringify(chosen.folder) : null,
   ).value;
 
   const asItIsNow = useCallback((setup: ChatSetup) => withChange(setup, {
@@ -134,34 +136,47 @@ export function useSetupOfNewChat(): SetupInHand & {
   const setup = useMemo(() => asItIsNow(chosen), [asItIsNow, chosen]);
   const change = useCallback(async (next: SetupChange) => {
     const newest = completed(getState().drafts.get(NEW_CHAT)?.setup, first);
-    changeDraft(NEW_CHAT, { setup: withChange(asItIsNow(newest), next) });
+    const changed = withChange(asItIsNow(newest), next);
+    changeDraft(NEW_CHAT, { setup: isSomebody(changed.answerer) ? changed : omit(changed, 'answerer') });
     return true;
   }, [changeDraft, getState, first, asItIsNow]);
+
+  const beginMeeting = useCallback((withWhom?: Answerer) => {
+    const now = isMeeting(setup.answerer) ? first.answerer : setup.answerer;
+    void change({ answerer: MEETING });
+    void ask(() => everybody(services)).then(known => {
+      const { meeting = first.meeting ?? EMPTY_PLAN } = getState().drafts.get(NEW_CHAT)?.setup ?? {};
+      const plan = withWhom ? { ...meeting, participants: [memberOf(withWhom)] } : meeting;
+      return change({ meeting: readyPlan(plan, known, now) });
+    }, () => undefined);
+  }, [ask, change, first, getState, services, setup.answerer]);
 
   return {
     setup,
     change,
     isWorking: false,
     isLooking: !isSomebody(setup.answerer) && answerer === undefined,
+    beginMeeting,
     rememberSetup: () => {
-      remember({ answerer: setup.answerer, level: setup.level });
-      if (place) remember({ folder: place.project });
+      if (isMeeting(setup.answerer)) rememberSetup({ meeting: setup.meeting });
+      else rememberSetup({ answerer: setup.answerer, level: setup.level });
+      if (place) rememberSetup({ folder: place.project });
       else rememberFolder(services, setup.folder);
     },
   };
 }
 
 /** `undefined` while the chat is not loaded. */
-export function useSetupOfChat(chatId: string): SetupInHand | undefined {
+export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefined {
   const services = useSetupServices();
   const { changeSetup, getState } = useChatActions();
-  const setup = useChatStore(({ chats }) => chats.get(chatId)?.setup);
-  const isWorking = useChatStore(({ chats }) => chats.get(chatId)?.run !== undefined);
-  const problem = useChatStore(({ problems }) => problems.get(problemId('setup', chatId)));
+  const setup = useChatStore(({ chats }) => chats.get(chatId ?? '')?.setup);
+  const isWorking = useChatStore(({ chats }) => chats.get(chatId ?? '')?.run !== undefined);
+  const problem = useChatStore(({ problems }) => problems.get(problemId('setup', chatId ?? '')));
   const change = useCallback(async (next: SetupChange) => {
-    const now = getState().chats.get(chatId)?.setup;
-    if (!now || !await changeSetup(chatId, withChange(now, next))) return false;
-    if (next.answerer) remember({ answerer: next.answerer });
+    const now = chatId === undefined ? undefined : getState().chats.get(chatId)?.setup;
+    if (chatId === undefined || !now || !await changeSetup(chatId, withChange(now, next))) return false;
+    if (next.answerer && !isMeeting(next.answerer)) rememberSetup({ answerer: next.answerer });
     if ('folder' in next) rememberFolder(services, next.folder);
     return true;
   }, [services, changeSetup, getState, chatId]);

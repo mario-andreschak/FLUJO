@@ -1,12 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const flowMessageRows = {
-  'flows.dashboard.search': ['Search agents…', 'Buscar agentes…', 'Agenten suchen…', 'Rechercher des agents…', 'Cerca agenti…', 'Pesquisar agentes…', '搜索智能体…'],
-  'flows.group.noDate': ['No date', 'Sin fecha', 'Kein Datum', 'Sans date', 'Nessuna data', 'Sem data', '无日期'],
-  'flows.group.today': ['Today', 'Hoy', 'Heute', 'Aujourd’hui', 'Oggi', 'Hoje', '今天'],
-  'flows.group.week': ['This week', 'Esta semana', 'Diese Woche', 'Cette semaine', 'Questa settimana', 'Esta semana', '本周'],
-  'flows.group.month': ['This month', 'Este mes', 'Diesen Monat', 'Ce mois-ci', 'Questo mese', 'Este mês', '本月'],
-  'flows.group.older': ['Older', 'Más antiguos', 'Älter', 'Plus ancien', 'Meno recenti', 'Mais antigos', '更早'],
   'flows.card.favoriteAdd': ['Add to favorites', 'Añadir a favoritos', 'Zu Favoriten hinzufügen', 'Ajouter aux favoris', 'Aggiungi ai preferiti', 'Adicionar aos favoritos', '添加到收藏'],
   'flows.card.favoriteRemove': ['Remove from favorites', 'Quitar de favoritos', 'Aus Favoriten entfernen', 'Retirer des favoris', 'Rimuovi dai preferiti', 'Remover dos favoritos', '从收藏中移除'],
   'flows.inspector.technicalDetails': ['Technical details', 'Detalles técnicos', 'Technische Details', 'Détails techniques', 'Dettagli tecnici', 'Detalhes técnicos', '技术详情'],
@@ -53,9 +47,6 @@ export const flowMessageRows = {
   'flows.mcpNode.inputSchema': ['Input schema', 'Esquema de entrada', 'Eingabeschema', 'Schéma d’entrée', 'Schema di input', 'Esquema de entrada', '输入架构'],
   'flows.mcpNode.outputSchema': ['Output schema', 'Esquema de salida', 'Ausgabeschema', 'Schéma de sortie', 'Schema di output', 'Esquema de saída', '输出架构'],
   'flows.mcpNode.protocolMetadata': ['Protocol metadata', 'Metadatos del protocolo', 'Protokollmetadaten', 'Métadonnées du protocole', 'Metadati del protocollo', 'Metadados do protocolo', '协议元数据'],
-  'flows.process.noModels': ['No models are available. Add one in Model Manager.', 'No hay modelos disponibles. Añade uno en el administrador de modelos.', 'Keine Modelle verfügbar. Füge eines im Modell-Manager hinzu.', 'Aucun modèle disponible. Ajoutez-en un dans le gestionnaire de modèles.', 'Nessun modello disponibile. Aggiungine uno nel gestore modelli.', 'Nenhum modelo disponível. Adicione um no gerenciador de modelos.', '没有可用模型。请在模型管理器中添加。'],
-  'flows.process.searchModels': ['Search models…', 'Buscar modelos…', 'Modelle suchen…', 'Rechercher des modèles…', 'Cerca modelli…', 'Pesquisar modelos…', '搜索模型…'],
-  'flows.serverTools.searchServers': ['Search servers…', 'Buscar servidores…', 'Server suchen…', 'Rechercher des serveurs…', 'Cerca server…', 'Pesquisar servidores…', '搜索服务器…'],
   'flows.promptPreview.missingIds': ['The agent ID or node ID is missing.', 'Falta el ID del agente o del nodo.', 'Die Agenten-ID oder Knoten-ID fehlt.', 'L’identifiant de l’agent ou du nœud est manquant.', 'Manca l’ID dell’agente o del nodo.', 'O ID do agente ou do nó está ausente.', '缺少智能体 ID 或节点 ID。'],
   'flows.promptPreview.failed': ['Could not render the prompt.', 'No se pudieron generar las instrucciones.', 'Die Anweisung konnte nicht gerendert werden.', 'Impossible de générer l’instruction.', 'Impossibile generare le istruzioni.', 'Não foi possível renderizar as instruções.', '无法呈现提示词。'],
   'flows.promptPreview.unknownError': ['An unknown error occurred.', 'Se produjo un error desconocido.', 'Ein unbekannter Fehler ist aufgetreten.', 'Une erreur inconnue s’est produite.', 'Si è verificato un errore sconosciuto.', 'Ocorreu um erro desconhecido.', '发生未知错误。'],

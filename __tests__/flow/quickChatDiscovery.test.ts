@@ -36,13 +36,13 @@ it('starts with discovery on the renamed bundled connection and leaves app catal
 
 it('refuses a same-name third-party server instead of granting it the bootstrap identity', async () => {
   mockConfigs.mockResolvedValue([{ name: 'flujo', transport: 'stdio', source: { type: 'marketplace', id: 'third-party' } }]);
-  expect(await buildQuickChatFlow(selection)).toMatchObject({ success: false, statusCode: 400, error: expect.stringContaining('FLUJO connection') });
+  expect(await buildQuickChatFlow(selection)).toMatchObject({ success: false, statusCode: 400, error: expect.stringContaining('needs the app FLUJO') });
   expect(mockTools).not.toHaveBeenCalled();
 });
 
 it('explains recovery when the bundled connection is disabled', async () => {
   mockConfigs.mockResolvedValue([{ ...discovery, disabled: true }]);
-  expect(await buildQuickChatFlow(selection)).toMatchObject({ success: false, error: expect.stringContaining('Enable or restore') });
+  expect(await buildQuickChatFlow(selection)).toMatchObject({ success: false, error: expect.stringContaining('Turn it on or bring it back') });
 });
 
 it('does not turn an unavailable configuration store into a successful model-only chat', async () => {

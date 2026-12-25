@@ -20,27 +20,3 @@ export const isSecretEnvVar = (key: string): boolean =>
  */
 export const isSecretHeaderKey = (key: string): boolean =>
   isSecretEnvVar(key) || key.trim().toLowerCase() === 'authorization';
-
-
-/**
- * Friendly display name for a model-facing tool function name, for both the
- * current `mcp_<slug>_<hash>` scheme (#16) and the legacy `_-_-_SERVER_-_-_TOOL`
- * scheme used by older conversations. Falls back to the raw name when neither
- * pattern matches (e.g. handoff or external tools).
- */
-export const displayToolName = (fnName: string): string => {
-  if (!fnName) return fnName;
-  if (fnName.includes('_-_-_')) {
-    const parts = fnName.split('_-_-_');
-    return parts.length === 3 ? parts[2] : fnName;
-  }
-  const match = /^mcp_(.+)_[0-9a-z]+$/.exec(fnName);
-  if (match && match[1]) return match[1];
-  // Claude adapter / canonical readable scheme: `server__tool` -> show the tool part.
-  // Split on the FIRST `__` (server has no `__`); tool may contain `__`.
-  const sep = fnName.indexOf('__');
-  if (sep > 0 && sep + 2 < fnName.length) {
-    return fnName.slice(sep + 2);
-  }
-  return fnName;
-};

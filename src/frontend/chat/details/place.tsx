@@ -1,18 +1,22 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useChatStore } from '../store/react';
 
 export type DetailsPart = 'progress' | 'files' | 'apps' | 'steps' | 'ai' | 'test';
-export type ProgressSection = 'goal' | 'todos' | 'team' | 'workflows' | 'helpers';
+export type ProgressSection = 'goal' | 'todos' | 'team' | 'workflows' | 'helpers' | 'people';
 
 /** Something opened inside a part. `title` stands beside the way back. */
 export interface DetailsItem {
   kind: 'chat' | 'team' | 'workflow' | 'map' | 'file' | 'request';
   id: string;
   title: string;
+  /** The chat it belongs to, when that is another one than the opened one. */
+  chat?: string;
 }
 
 export interface DetailsPlace {
@@ -54,9 +58,17 @@ interface Call {
   count: number;
 }
 
+/** Here the panel hides the talk, so it opens only when somebody asks for it. */
+export const COVERS_TALK = '(max-width: 599.95px)';
+const isClosedAtFirst = () => typeof window === 'undefined' || window.matchMedia(COVERS_TALK).matches;
+
 const DEVICE_KEY = 'flujo-chat-details';
 const WINDOW_KEY = 'flujo-chat-details-place';
 const closed: OnThisDevice = { isOpen: false, width: 380, part: 'progress' };
+
+const everyPart: readonly DetailsPart[] = ['progress', 'files', 'apps', 'steps', 'ai', 'test'];
+/** Those who take part in a meeting have chats of their own, with the steps and the AI of each. */
+const partsOfMeeting: ReadonlySet<DetailsPart> = new Set(['progress', 'files', 'apps']);
 
 const nothingOpened: InThisWindow = { path: [], apps: [] };
 
@@ -78,25 +90,32 @@ function writeWindow(chatId: string, place: InThisWindow): void {
 
 function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
   const hydrated = useHydrated();
-  const [device, setDevice] = useState<OnThisDevice>(() => ({
-    ...closed,
-    ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}),
-    ...(startsAt ? { isOpen: true, part: startsAt } : {}),
-  }));
-  const [saved, setSaved] = useState(() => readWindow()[chatId] ?? nothingOpened);
+  const first = useMemo(() => {
+    const device = {
+      ...closed,
+      ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}),
+      ...(startsAt ? { isOpen: true, part: startsAt } : {}),
+    };
+    return {
+      device: { ...device, isOpen: device.isOpen && !isClosedAtFirst() },
+      saved: readWindow()[chatId] ?? nothingOpened,
+    };
+  }, [chatId, startsAt]);
+  const [device, setDevice] = useKeyedState<OnThisDevice>(chatId, first.device);
+  const [saved, setSaved] = useKeyedState<InThisWindow>(chatId, first.saved);
   /** Somebody asked for a place, so the keyboard goes there. */
-  const [call, setCall] = useState<Call>();
+  const [call, setCall] = useKeyedState<Call | undefined>(chatId, undefined);
   const here = hydrated ? saved : nothingOpened;
 
   const changeDevice = useCallback((change: Partial<OnThisDevice>) => {
     setDevice(before => ({ ...before, ...change }));
     writeUiPreference(DEVICE_KEY, { ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}), ...change });
-  }, []);
+  }, [setDevice]);
   const changeHere = useCallback((change: (before: InThisWindow) => Partial<InThisWindow>) => setSaved(before => {
     const next = { ...before, ...change(before) };
     writeWindow(chatId, next);
     return next;
-  }), [chatId]);
+  }), [chatId, setSaved]);
 
   const close = useCallback(() => changeDevice({ isOpen: false }), [changeDevice]);
   /** The talk of this chat stands beside the panel already, so the way to it leads out of the panel. */
@@ -133,20 +152,28 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     /** Keeps what somebody writes until it is saved or given up. */
     writeGoal: (goalText: string | undefined) => changeHere(() => ({ goalText })),
     setWidth: (width: number) => changeDevice({ width }),
-  }), [changeDevice, changeHere, close, isThisTalk]);
+  }), [changeDevice, changeHere, close, isThisTalk, setCall]);
 
-  const part = device.part === 'apps' && !here.apps.length ? 'progress' : device.part;
+  const isMeeting = useChatStore(({ chats }) => chats.get(chatId)?.setup?.answerer.kind === 'meeting');
+  const hasApps = here.apps.length > 0;
+  const parts = useMemo(
+    () => everyPart.filter(part => (part !== 'apps' || hasApps) && (!isMeeting || partsOfMeeting.has(part))),
+    [hasApps, isMeeting],
+  );
+  const part = parts.includes(device.part) ? device.part : 'progress';
   return useMemo(() => ({
     ...actions,
     isOpen: hydrated && device.isOpen,
     width: device.width,
+    isMeeting,
+    parts,
     part,
     path: here.path,
     apps: here.apps,
     shownApp: here.shownApp,
     goalText: here.goalText,
     call,
-  }), [actions, hydrated, device.isOpen, device.width, part, here, call]);
+  }), [actions, hydrated, device.isOpen, device.width, isMeeting, parts, part, here, call]);
 }
 
 export type DetailsControls = ReturnType<typeof usePlace>;
@@ -156,6 +183,7 @@ const DetailsContext = createContext<DetailsControls | undefined>(undefined);
 /**
  * Remembers where the panel is: whether it is open, how wide and with which part on this device, and what is opened
  * in it in this window. `startsAt` opens it for this chat without changing what the device remembers.
+ * On a phone every chat starts with its talk.
  */
 export function DetailsProvider({ chatId, startsAt, children }: {
   chatId: string;

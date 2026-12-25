@@ -1,7 +1,7 @@
-# A Fleet model asks as often as its chat, and in that chat
+# An AI of another machine asks as often as its chat, and in that chat
 
-The chat asked before every tool ("Ask first") under a Fleet model, but the run on
-the other machine started with approvals off and its file and shell tools ran
+The chat asked before every tool ("Ask first") with an AI of another machine, but the
+run there started with approvals off and its file and shell tools ran
 without asking (review of #1954). The Fleet model now sends the chat's
 setting with every turn, and the other machine waits for each tool approval
 while it is on.

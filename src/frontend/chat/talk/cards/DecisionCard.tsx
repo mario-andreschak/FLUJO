@@ -1,6 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
+import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -21,16 +24,21 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
+  const [isCopied, setIsCopied] = useState(false);
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
   const { error, ai, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const kind = error?.errorClass;
+  const machine = fleetErrorWords(error?.fleet, t, locale);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
-  const details = error && [error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`].filter(Boolean).join('\n');
+  const details = error && [
+    machine?.details ?? error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`,
+    error.details && JSON.stringify(error.details, null, 2),
+  ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
   const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
   const [first, ...others] = matter.actions;
@@ -39,8 +47,8 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     <AskCard
       from={from}
       tone={error ? 'failed' : 'needs-you'}
-      title={kind ? t(`chat.card.error.${kind}`) : matter.text}
-      why={kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
+      title={machine?.message ?? (kind ? t(`chat.card.error.${kind}`) : matter.text)}
+      why={machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
       problem={problem}
       buttons={!choice && (
         <>
@@ -63,6 +71,9 @@ export function DecisionCard({ matter }: { matter: Matter }) {
         <div>
           <LineCard id={`details:${matter.id}`} mark={<Mark icon={InfoOutlined} />} words={t('chat.page.errorDetails')}>
             <pre className={styles.code}>{details}</pre>
+            <QuietButton onClick={() => void copyText(details).then(setIsCopied)}>
+              {t(isCopied ? 'chat.talk.copied' : 'chat.talk.copy')}
+            </QuietButton>
           </LineCard>
         </div>
       )}

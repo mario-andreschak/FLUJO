@@ -79,7 +79,7 @@ every flow has been written. Re-running with no legacy file is a no-op.
 legacy serialized key `permissionRules` is accepted at read/import boundaries,
 but conflicting dual-key payloads fail closed and all new writes emit only
 `behaviorRules`. Equivalent legacy and canonical payloads are normalized before
-snapshot hashing. This policy does not participate in ChatInput `requireApproval`
+snapshot hashing. This policy does not participate in `requireApproval` of the chat
 and is never exposed in the Flow editor.
 
 ### Node and Edge Management

@@ -13,6 +13,7 @@ import { detailOf, isRefusal, statusOf, type Asking } from './asking';
 import type { Core, LoadedList } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import { createNumberedCopy } from './numberedCopy';
+import { createSaid } from './said';
 
 const PAGE_SIZE = 60;
 /** The server is asked for a search when the person stops typing for a moment. */
@@ -174,8 +175,20 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
   };
 
   const readShown = () => {
-    if (!lists.get(keyOf(query))?.loaded && copy.position() !== undefined) void readPage();
+    if (copy.position() === undefined) return;
+    if (!lists.get(keyOf(query))?.loaded) void readPage();
+    void said.read();
   };
+
+  /** A row that came with something else than the list. */
+  const offerRow = (row: ConversationListItem, version: number) => {
+    if (server.row(row.id) && !oldRows.has(row.id) && version < (copy.position() ?? 0)) return;
+    server.setRow(row.id, row);
+    if (version < readAt) oldRows.add(row.id);
+    else oldRows.delete(row.id);
+  };
+
+  const said = createSaid({ api, asking, core, onRow: row => offerRow(row, 0) });
 
   const copy = createNumberedCopy<ListWord, AnswerFor[]>({
     asking,
@@ -189,7 +202,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       oldRows.clear();
       for (const id of server.rowIds()) {
         if (rows.has(id)) continue;
-        if (id === openedChat()) oldRows.add(id);
+        if (id === openedChat() || said.has(id)) oldRows.add(id);
         else if (!server.row(id)?.parentConversationId) server.setRow(id, undefined);
       }
       for (const [id, row] of rows) server.setRow(id, row);
@@ -197,6 +210,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       show();
       clearTimeout(typing);
       if (!lists.has(keyOf(query))) void readPage();
+      void said.read();
       onReadAgain(new Set(rows.keys()));
       return readAt;
     },
@@ -235,17 +249,23 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     /** Shows the chats that fit. What the page knows shows at once, the rest when the server has answered. */
     showList(next: ChatListQuery) {
       query = next;
+      said.lookFor(next);
       show();
       clearTimeout(typing);
       if (next.q) typing = setTimeout(readShown, TYPING_PAUSE_MS);
       else readShown();
     },
     showMore() {
-      const before = core.state.getState().list.order.length;
-      return readOn(() => core.state.getState().list.order.length > before);
+      const { list } = core.state.getState();
+      if (!list.more) return said.readOn();
+      return readOn(() => core.state.getState().list.order.length > list.order.length);
     },
     /** Shows the whole list, however long it is. */
-    showAll: () => readOn(() => false),
+    async showAll() {
+      await readOn(() => false);
+      await said.readAll();
+      core.publish();
+    },
     readHelpers,
     /** Asks for the helpers of a chat until they come. Nothing when the server said no. */
     async helpersOf(chatId: string): Promise<ChatHelper[] | undefined> {
@@ -263,13 +283,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
         return undefined;
       }
     },
-    /** A row that came with something else than the list. */
-    offerRow(row: ConversationListItem, version: number) {
-      if (server.row(row.id) && !oldRows.has(row.id) && version < (copy.position() ?? 0)) return;
-      server.setRow(row.id, row);
-      if (version < readAt) oldRows.add(row.id);
-      else oldRows.delete(row.id);
-    },
+    offerRow,
     /** The row is from before the list was read, and the list did not have this chat. */
     isRowOld: (chatId: string) => oldRows.has(chatId),
   };

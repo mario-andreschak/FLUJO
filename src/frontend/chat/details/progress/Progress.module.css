@@ -28,6 +28,16 @@
   padding: 4px 0;
 }
 
+.branch > ul {
+  margin-left: 7px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+}
+
+.branch[aria-current] > div {
+  border-color: var(--accent);
+}
+
 .over {
   color: var(--text-3);
 }

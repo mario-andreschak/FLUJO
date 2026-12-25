@@ -1031,6 +1031,18 @@ export interface SharedState extends DebuggerStateView {
         role: 'participant' | 'moderator';
         controlsMode?: 'full' | 'none';
         ultracode?: 'off' | 'on';
+        /** The chat this one is shown under: the one of the meeting, or the one that asked for a second opinion. */
+        belongsTo?: string;
+    };
+    /** This is the chat of the meeting with the same id. */
+    meetingRoom?: {
+        /** Everything up to and with this event of the meeting stands here. */
+        heardUpTo: number;
+        /** How the meeting is to go, until it begins with the first message. */
+        plan?: import('@/shared/types/meeting').MeetingPlan;
+        /** Somebody who takes part is an agent with memory, so this chat is only for the person at this machine. */
+        withMemory?: true;
+        from?: import('@/shared/types/conversationSummary').MeetingOrigin;
     };
     /** Fresh, coordinator-owned action buffer for the current barrier round. */
     meetingTurn?: {

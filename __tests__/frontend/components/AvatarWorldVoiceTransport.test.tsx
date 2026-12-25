@@ -39,7 +39,7 @@ import type { AvatarWorldSnapshot } from '@/shared/types/avatar';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 const snapshot: AvatarWorldSnapshot = { checkedAt: 1, workModel: { modelId: 'model', label: 'My AI', verifiedAt: 1, ready: true },
-  objects: [], unavailable: [], truncated: [] };
+  objects: [], counts: { flow: 0, app: 0, persona: 0, automation: 0, meeting: 0, artifact: 0, package: 0 }, unavailable: [] };
 const response = (value: unknown) => ({ ok: true, status: 200, json: async () => value }) as Response;
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

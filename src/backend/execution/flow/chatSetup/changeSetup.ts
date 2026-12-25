@@ -11,13 +11,13 @@ import { hasRegisteredRun } from '../cancellationCoordinator';
 import { changeAndSave, changeAtRest } from '../conversationChange';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { getConversationStates } from '../conversationStateRegistry';
-import { executionEventBus } from '../engine/ExecutionEventBus';
 import { loadConversationState, mayRepairSavedState } from '../loadConversationState';
 import { persistConversationState } from '../persistConversationState';
 import type { FlowRunResult } from '../runFlowContract';
 import type { SharedState } from '../types';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
+import { changeSetupOfRoom } from './setupOfRoom';
 import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
 import { tellSetup } from './tellSetup';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
@@ -144,13 +144,17 @@ export function changeSetupOfChat(
     if (isExecutionProtectedState(chat)) throw new ChatSetupError('This conversation is managed by its owner.', 409, 'protected');
     const now = await setupOfChat(conversationId, chat);
     const wanted = change(now);
+    if (chat.meetingRoom) {
+      const room = await changeSetupOfRoom(conversationId, chat, now, wanted);
+      await tellSetup(conversationId);
+      return room;
+    }
     const staysInFolder = isSameFolder(now.folder, wanted.folder);
     const folder = staysInFolder ? chat.nextSetup?.folder : wanted.folder ? await placeInFolder(wanted.folder.path) : null;
     const changed = await keep(conversationId, {
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
     });
-    await executionEventBus.announce(conversationId, { type: 'setup:changed' });
     await tellSetup(conversationId);
     return changed;
   });

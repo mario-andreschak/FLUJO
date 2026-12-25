@@ -5,22 +5,16 @@ import { ReadingColumn } from '@/frontend/chat/talk/ReadingColumn';
 import type { ReadingColumnProps, TalkHandle, TalkSlot, TalkStep } from '@/frontend/chat/talk/types';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
-import type { Matter } from '@/shared/types/chatPage';
+import type { ChatRun, Matter } from '@/shared/types/chatPage';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 const markdown = jest.fn(({ children }: { children: string }) => children);
 jest.mock('react-markdown', () => ({ __esModule: true, default: (props: { children: string }) => markdown(props) }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-beforeAll(() => {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  global.CSS = { escape: (text: string) => text } as typeof CSS;
-});
+beforeAll(letTheBrowserMeasure);
 
 const worked = [
   asks('1', 'Look at it'), calls('2', 'a', 'bash__run', { command: 'npm test' }, 'I run the tests.'), results('3', 'a'),
@@ -69,6 +63,63 @@ describe('ReadingColumn', () => {
     expect(line.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('I run the tests.')).toBeTruthy();
     expect(screen.getByText('Ran npm test')).toBeTruthy();
+  });
+
+  it('shows only the answer, or the work at once, to whoever wants that', () => {
+    const { onUnfold, change } = show({ shownWork: 'answer' });
+    expect(screen.getByText('All is well')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /1 step/ })).toBeNull();
+    change({ unfolded: new Set(['1']) });
+    expect(screen.getByText('Ran npm test')).toBeTruthy();
+
+    change({ shownWork: 'everything' });
+    expect(screen.getByText('Ran npm test')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /1 step/, expanded: true }));
+    expect(onUnfold).toHaveBeenLastCalledWith('closed:1', true);
+    change({ shownWork: 'everything', unfolded: new Set(['closed:1']) });
+    expect(screen.queryByText('Ran npm test')).toBeNull();
+  });
+
+  it('says in plain words what FLUJO told the AI, not the words written for the AI', () => {
+    const note = asks('4', 'SYSTEM NOTICE', { flujoNotice: 'turn_limit', injected: true });
+    show({ pages: pagesOf([...worked.slice(0, 3), note, answers('5')]), shownWork: 'everything' });
+    expect(screen.getByText('The AI has taken as many steps as this agent allows. FLUJO asked it to sum up.')).toBeTruthy();
+    expect(screen.queryByText(/SYSTEM NOTICE/)).toBeNull();
+  });
+
+  it.each([
+    ['cutOff', 'The answer was cut off because it hit the length limit. Ask it to continue.', 'It goes'],
+    ['noAnswer', 'The AI finished without writing an answer. Ask again.', ''],
+  ])('says under an answer what is wrong with it: %s', (fact, remark, words) => {
+    show({ pages: pagesOf([asks('1'), answers('2', words, { [fact]: true })]) });
+    expect(screen.getByText(remark)).toBeTruthy();
+  });
+
+  it('says when the AI is asked again, with the day when that is not today', () => {
+    const retryAt = Date.now() + 3 * 24 * 60 * 60_000;
+    show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], retryAt } });
+    const day = new Date(retryAt).toLocaleDateString('en', { dateStyle: 'medium' });
+    expect(screen.getByText(text => text.startsWith('The AI does not answer. Next try: ') && text.includes(day))).toBeTruthy();
+  });
+
+  it.each<[NonNullable<ChatRun['waitsFor']>, string]>([
+    ['app', 'Mail is being updated. The chat goes on by itself when that is done.'],
+    ['test', 'Paused before the next step. You let it go on in “Details” under “Test”.'],
+  ])('says what holds the work (%s)', (waitsFor, says) => {
+    show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], waitsFor, app: 'Mail' } });
+    expect(screen.getAllByText(says)).not.toHaveLength(0);
+  });
+
+  it('says in one line what goes on now to whoever wants only the answer', () => {
+    const pages = pagesOf([
+      asks('1', 'Look at it'), calls('2', 'a', 'bash__run', { command: 'npm test' }), results('3', 'a'),
+      calls('4', 'b', 'bash__run', { command: 'npm run lint' }),
+    ]);
+    const { change } = show({ pages, run: { id: 'run', startedAt: 1, steps: [] }, shownWork: 'answer' });
+    expect(screen.getByText(/npm run lint/)).toBeTruthy();
+    expect(screen.queryByText(/npm test/)).toBeNull();
+    change({ shownWork: 'normal' });
+    expect(screen.getByText(/npm test/)).toBeTruthy();
   });
 
   it('gives every card its place', () => {
@@ -127,7 +178,7 @@ describe('ReadingColumn', () => {
       helpers: new Map([['h', [asks('1'), calls('2', 'x', 'bash__run', { command: 'npm test' })]]]),
       unfolded: new Set(['step:a']),
     });
-    const step = screen.getByText('Ran npm test').closest('li')!;
+    const step = screen.getByText('Running npm test').closest('li')!;
     expect(within(step).getByText('still working')).toBeTruthy();
     expect(screen.queryByText('stopped')).toBeNull();
   });
@@ -143,8 +194,10 @@ describe('ReadingColumn', () => {
     expect(within(message).getByText('Sending')).toBeTruthy();
     fireEvent.click(within(message).getByRole('button', { name: 'Take back' }));
     expect(onAction.mock.calls.splice(0)).toEqual([['take-back', 'mine']]);
-    change({ own: [own('failed', { key: 'chat.page.messageRefused' } as OwnMessage['problem'])] });
+    change({ own: [own('failed', { key: 'chat.page.messageRefused', detail: 'The disk is full.' } as OwnMessage['problem'])] });
     expect(message.isConnected).toBe(true);
+    expect(within(message).getByText('The disk is full.')).toBeTruthy();
+    expect(within(message).getByText('Details').closest('details')!.open).toBe(false);
     fireEvent.click(within(message).getByRole('button', { name: 'Try again' }));
     fireEvent.click(within(message).getByRole('button', { name: 'Edit' }));
     expect(onAction.mock.calls).toEqual([['try-again', 'mine'], ['edit', 'mine']]);

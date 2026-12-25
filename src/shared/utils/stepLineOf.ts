@@ -21,9 +21,16 @@ export interface StepSentence {
   values?: Record<string, string>;
 }
 
-/** A step in the language of the person, or in the words of the program that works. */
-export function sayStep(step: StepSentence | string, t: (key: StepSentence['key'], values?: StepSentence['values']) => string) {
-  return typeof step === 'string' ? step : t(step.key, step.values);
+type Word = StepSentence['key'] extends `chat.step.${infer Name}` ? Name : never;
+
+/** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
+export function sayStep(
+  step: StepSentence | string,
+  t: (key: StepSentence['key'] | `chat.step.now.${Word}`, values?: StepSentence['values']) => string,
+  isNow: boolean,
+) {
+  if (typeof step === 'string') return step;
+  return t(isNow ? `chat.step.now.${step.key.slice('chat.step.'.length) as Word}` : step.key, step.values);
 }
 
 type Kind =
@@ -48,7 +55,7 @@ const toolsOfKind: Record<Kind, string> = {
   web: 'web_search search_web google_web_search',
   page: 'web_fetch fetch read_url_content open_url browser_open browser_navigate',
   todo: 'todo todo_write todo_read update_plan',
-  ask: 'question ask_user ask_question ask_user_question request_user_input',
+  ask: 'question ask_user ask_question ask_user_question request_user_input human_step',
   helper: 'subflow task agent spawn_agent',
   workflow: 'run_workflow workflow',
   team: 'team_start',
@@ -77,7 +84,7 @@ function snake(name: string): string {
 }
 
 /** `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`. */
-function nameOf({ toolName, app }: StepFacts): { tool: string; app?: string } {
+export function toolAndAppOf({ toolName, app }: StepFacts): { tool: string; app?: string } {
   const parts = toolName.replace(/^mcp__/, '').split('__');
   if (parts.length === 1) return { tool: toolName, app };
   return { tool: parts.at(-1)!, app: app ?? parts.at(-2) };
@@ -174,7 +181,7 @@ function withTarget(
  * their tools differently. The talk, the list and the details all say it with this sentence.
  */
 export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
-  const { tool, app } = nameOf(facts);
+  const { tool, app } = toolAndAppOf(facts);
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 

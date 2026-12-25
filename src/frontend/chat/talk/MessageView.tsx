@@ -2,42 +2,30 @@
 
 import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
-import { QuietButton } from '@/frontend/components/ui';
+import { Face, QuietButton } from '@/frontend/components/ui';
+import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { OwnMessage } from '../store';
 import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
-import { mediaOf, remarkOf, textOf } from './messageContent';
+import { mediaOf, noteOf, remarkOf, textOf } from './messageContent';
+import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
-import { TalkText } from './TalkText';
 import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
+  const note = noteOf(message);
   const remark = remarkOf(message);
   return (
     <>
-      <TalkText text={textOf(message)} />
+      <RichText text={note ? t(note) : textOf(message)} />
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{t(remark)}</p>}
     </>
   );
-}
-
-/** Who speaks when it is neither the person nor the AI that answers here. */
-function useSpeaker({ agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): string | undefined {
-  const { t } = useI18n();
-  if (agentMessage) {
-    const sender = agentMessage.senderName ?? t('chat.messages.agent');
-    return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });
-  }
-  if (triggerEvent) {
-    return t('chat.messages.triggerEvent', { server: triggerEvent.executionName ?? triggerEvent.serverName });
-  }
-  if (goalTurn) return t('chat.messages.goalTurn', { round: goalTurn.round });
-  return flujoNotice && t('chat.messages.flujoNotice');
 }
 
 function useMessageTime(timestamp: number): { time: string; when: string } {
@@ -51,10 +39,11 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
 function SendingState({ own }: { own: OwnMessage }) {
   const { t, formatNumber } = useI18n();
   const { onAction } = useTalk();
-  const { clientId, state, problem, uploaded } = own;
+  const { clientId, state, why, problem, uploaded } = own;
   if (state === 'delivered') return <div className={styles.below} />;
   const isFailed = state === 'failed';
   const isOverSoon = !isFailed && !problem && uploaded === undefined;
+  const reason = isFailed && (why ?? problem?.detail);
   const words = () => {
     if (problem) return t(problem.key as TranslationKey);
     if (isFailed) return t('chat.page.messageRefused');
@@ -73,6 +62,7 @@ function SendingState({ own }: { own: OwnMessage }) {
         <QuietButton onClick={() => onAction('edit', clientId)}>{t('chat.talk.edit')}</QuietButton>
         {!isFailed && <QuietButton onClick={() => onAction('take-back', clientId)}>{t('chat.box.takeBack')}</QuietButton>}
       </span>
+      {reason && <details className={styles.reason}><summary>{t('chat.page.errorDetails')}</summary>{reason}</details>}
     </div>
   );
 }
@@ -88,12 +78,13 @@ interface MessageViewProps {
 
 export const MessageView = memo(function MessageView({ message, as, isOpen, own }: MessageViewProps) {
   const { t } = useI18n();
-  const { editor } = useTalk();
+  const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
-  const speaker = useSpeaker(message);
+  const speaker = speakerOf(message, t);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
+  const isVoice = message.agentMessage?.kind === 'voice';
   const hasActions = as !== 'words' && !isOpen && !own;
 
   const comeWithMouse = ({ pointerType }: PointerEvent<HTMLElement>) => {
@@ -117,7 +108,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
       tabIndex={0}
       data-message={message.id}
       className={[
-        styles.message, isMine ? styles.mine : styles[as === 'request' ? 'said' : as],
+        styles.message, isMine ? styles.mine : styles[isVoice ? 'voice' : as === 'request' ? 'said' : as],
         message.disabled ? styles.leftOut : '',
       ].join(' ')}
       onPointerEnter={comeWithMouse}
@@ -127,8 +118,14 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
       onClick={takeFocus}
     >
       <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
-      {speaker && <p className={styles.speaker} aria-hidden="true">{speaker}</p>}
+      {speaker && (
+        <p className={styles.speaker} aria-hidden="true">
+          {isVoice && <Face name={speaker} picture={meeting?.pictureOf(speaker)} size={24} />}
+          {speaker}
+        </p>
+      )}
       <div className={styles.body}><Content message={message} /></div>
+      {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} />}
       {hasActions && (

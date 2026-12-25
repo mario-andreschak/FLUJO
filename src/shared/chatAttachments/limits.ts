@@ -45,12 +45,6 @@ export function resolveChatAttachmentLimits(
   };
 }
 
-/** Used until the server answers, and if it cannot: the smallest machine default. */
-export const FALLBACK_CHAT_ATTACHMENT_LIMITS: ChatAttachmentLimits = {
-  maxInlineBytes: inlineBytesForRunInputLimit(64 * MiB),
-  maxTextCharacters: DEFAULT_TEXT_CHARACTERS,
-};
-
 /** What a chip says about one attachment; `code` picks the translated sentence. */
 export type AttachmentNoteCode =
   | 'text'

@@ -1,3 +1,5 @@
+import mapValues from 'lodash/mapValues';
+import pick from 'lodash/pick';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -6,6 +8,7 @@ import {
   compareChats,
   groupChats,
   isInChatList,
+  type ChatFilterChoices,
   type ChatGroup,
   type ChatHelper,
   type ChatListAnswer,
@@ -20,15 +23,13 @@ import { loadConversationMarks, newestMarks, type PersonMarks } from './conversa
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
-import { hasAllAnswers } from './pendingInputs';
+import { hasAllAnswers, plainToolName } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
 import { shortTurn } from '@/utils/shortTurn';
-import { conversationSidebarTitle, savedWaitOf } from './summarizeConversation';
-import { listLiveApprovals } from './toolApprovalRegistry';
-
-type Waiting = Pick<ConversationListItem, 'waitingFor' | 'waitingSince' | 'waitingText'>;
+import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
@@ -49,8 +50,8 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const answered = live !== undefined && hasAllAnswers(live);
   const runIsGone = saved === 'running' && !hasRunHere(summary.id)
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
-  const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
-  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
+  const { lastError, waitingFor, waitingSince, waitingText, waitingAbout, finishedAt, ...rest } = summary;
+  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText, waitingAbout } : savedWaitOf(live);
   const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
@@ -63,7 +64,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     lastUserMessageAt: live?.lastUserMessageAt ?? summary.lastUserMessageAt ?? null,
     source: live?.source ?? summary.source ?? null,
     plannedExecutionId: live?.plannedExecutionId ?? summary.plannedExecutionId ?? null,
-    parentConversationId: live?.parentConversationId ?? summary.parentConversationId ?? null,
+    parentConversationId: (live && chatAboveOf(live)) ?? summary.parentConversationId ?? null,
     rootConversationId: live?.rootConversationId ?? summary.rootConversationId ?? null,
     sessionKey: live?.subflowLane?.sessionKey ?? summary.sessionKey,
     sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,
@@ -157,23 +158,28 @@ export function helpersBelow(chats: Pick<Chats, 'get' | 'helpersOf'>, ids: Itera
 }
 
 /** What is asked right now, from the places that hold the open questions. The one that waits longest stands in the list. */
-function openQuestions(): Map<string, Waiting> {
-  const found = new Map<string, Waiting & { waitingSince: number }>();
-  const add = (id: string, waitingFor: NonNullable<Waiting['waitingFor']>, waitingSince: number, text: unknown) => {
+function openQuestions(): Map<string, ChatWait> {
+  const found = new Map<string, ChatWait & { waitingSince: number }>();
+  const add = (
+    id: string, waitingFor: NonNullable<ChatWait['waitingFor']>, waitingSince: number, asks: Omit<ChatWait, 'waitingFor' | 'waitingSince'>,
+  ) => {
     const known = found.get(id);
-    if (known && known.waitingSince <= waitingSince) return;
-    const waitingText = lineOf(text);
-    found.set(id, { waitingFor, waitingSince, ...(waitingText ? { waitingText } : {}) });
+    if (!known || known.waitingSince > waitingSince) found.set(id, { waitingFor, waitingSince, ...asks });
   };
-  for (const question of listAllPendingQuestions()) {
-    add(question.conversationId, 'question', question.createdAt, question.questions[0]?.prompt);
+  const saying = (text: unknown) => {
+    const waitingText = lineOf(text);
+    return waitingText ? { waitingText } : {};
+  };
+  for (const { conversationId, createdAt, questions } of listAllPendingQuestions()) {
+    add(conversationId, 'question', createdAt, questions.length ? waitOfQuestions(questions) : {});
   }
   for (const form of listAllPendingElicitations()) {
     const asked = listPendingElicitations(form.conversationId).find(item => item.elicitationId === form.elicitationId);
-    add(form.conversationId, 'form', form.createdAt, asked?.message);
+    add(form.conversationId, 'form', form.createdAt, saying(asked?.message));
   }
-  for (const approval of listLiveApprovals()) {
-    add(approval.conversationId, 'approval', approval.createdAt, approval.toolCall.name);
+  for (const { conversationId, createdAt, toolCall } of listLiveApprovals()) {
+    const held = listPendingToolCalls(conversationId).find(({ id }) => id === toolCall.id);
+    add(conversationId, 'approval', createdAt, saying(held && plainToolName(getConversationStates().get(conversationId), held)));
   }
   return found;
 }
@@ -187,17 +193,22 @@ function shownSource(source: ConversationSummary['source']): ConversationListIte
   }
 }
 
-/** The rows of chats at rest. There is nothing in them but the summary and the person's marks, and both are replaced when they change. */
-const restingRows = new WeakMap<ConversationSummary, { mark: PersonMarks['marks'][string] | undefined; since: number; row: ConversationListItem }>();
+/** The rows of chats at rest. There is nothing in them but the summary, the person's marks and the name of where a meeting began. */
+const restingRows = new WeakMap<
+  ConversationSummary,
+  { mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; row: ConversationListItem }
+>();
 
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
 export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => ConversationListItem {
   const marks = newestMarks(loaded);
   const questions = openQuestions();
+  const beganIn = ({ meetingFrom: from }: ConversationSummary) =>
+    from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
   const now = (id: string) => {
     const chat = conversationNow(chats.get(id)!);
     const waiting = questions.get(id)
-      ?? (chat.waitingFor && { waitingFor: chat.waitingFor, waitingSince: chat.waitingSince, waitingText: chat.waitingText });
+      ?? (chat.waitingFor && pick(chat, 'waitingFor', 'waitingSince', 'waitingText', 'waitingAbout'));
     return { chat, waiting };
   };
   const rowOf = (id: string): ConversationListItem => {
@@ -211,6 +222,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const activity = chat.status === 'running' ? conversationActivity(id) : undefined;
     const mark = marks.marks[id];
     const run = chatRunOf(id);
+    const from = beganIn(chat);
     return {
       id,
       title: chat.title,
@@ -242,6 +254,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.ai ? { ai: chat.ai } : {}),
       ...(chat.agentName ? { agentName: chat.agentName } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
+      ...(from ? { from } : {}),
       ...(mark?.pinned ? { pinned: true } : {}),
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
       seenAt: mark?.seenAt ?? marks.since,
@@ -253,9 +266,10 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const summary = chats.get(id)!;
     if (!isAtRest(id, summary)) return rowOf(id);
     const mark = marks.marks[id];
+    const from = beganIn(summary);
     let known = restingRows.get(summary);
-    if (!known || known.mark !== mark || known.since !== marks.since) {
-      known = { mark, since: marks.since, row: rowOf(id) };
+    if (!known || known.mark !== mark || known.since !== marks.since || known.from !== from) {
+      known = { mark, since: marks.since, from, row: rowOf(id) };
       restingRows.set(summary, known);
     }
     return known.row;
@@ -330,6 +344,23 @@ export async function readChatList(
   };
 }
 
+/** Everything the chats can be filtered by, also of those in the archive and in the trash. */
+export async function readChatFilterChoices(personas: boolean): Promise<ChatFilterChoices> {
+  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas)]);
+  const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
+  for (const chats of [live, deleted]) {
+    for (const id of chats.ids()) {
+      if (rootOf(chats, id) !== id) continue;
+      const { agentName, ai, folder, machine } = chats.get(id)!;
+      if (agentName) found.agent.set(agentName, agentName);
+      if (ai) found.ai.set(ai, ai);
+      if (folder) found.folder.set(folder.path, folder.name);
+      if (machine) found.machine.set(machine, machine);
+    }
+  }
+  return mapValues(found, choices => [...choices].map(([value, name]) => ({ value, name })));
+}
+
 export async function readChatHelpers(id: string, personas: boolean): Promise<ChatHelper[]> {
   const [chats, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const rowOf = rowMaker(chats, marks);
@@ -345,6 +376,7 @@ const CHOICES = {
   view: ['active', 'archived', 'all', 'deleted'],
   state: ['needs-you', 'working', 'paused', 'done', 'failed'],
   source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
+  only: ['with-helpers'],
 } as const;
 const TEXTS = ['agent', 'ai', 'folder', 'machine', 'q'];
 const TIMES = ['from', 'to'];

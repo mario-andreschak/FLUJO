@@ -436,7 +436,7 @@ function mediaArtifactSummary(media: ModelMediaPart[]): string {
   return ['[Available generated artifacts]', ...lines].join('\n');
 }
 
-function userContentWithMedia(
+export function userContentWithMedia(
   content: OpenAI.ChatCompletionUserMessageParam['content'],
   media: ModelMediaPart[],
 ): WireUserContentPart[] {

@@ -940,3 +940,15 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
     uiBad('const view = <TextField placeholder="Search your chats" />;', 'fromCatalog'),
   ],
 });
+
+tester.run('wheel-stop-through-listener', rules['wheel-stop-through-listener'], {
+  valid: [
+    ui('const view = <div onWheel={stay} />;'),
+    ui('const stay = () => hold(); const view = <div onWheel={stay} />;'),
+    ui('const view = <form onSubmit={event => event.preventDefault()} />;'),
+  ],
+  invalid: [
+    uiBad('const view = <div onWheel={event => { event.preventDefault(); zoom(event); }} />;', 'passive'),
+    uiBad('function View() { const zoom = event => event.preventDefault(); return <div onWheel={zoom} />; }', 'passive'),
+  ],
+});

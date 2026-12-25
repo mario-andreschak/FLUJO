@@ -22,19 +22,21 @@ interface WaitingMessageProps {
 function WaitingMessage({ chatId, message, onEdit, onTakeBack, onGone }: WaitingMessageProps) {
   const { t, tp, formatNumber } = useI18n();
   const store = useChatActions();
-  const { clientId, files, when, state, problem, uploaded } = message;
+  const { clientId, files, when, state, why, problem, uploaded } = message;
   const { text } = withNames(message.text);
   const words = text.replace(/\s+/g, ' ').trim() || (files ?? []).map(file => file.name).join(', ');
   const isFailed = state === 'failed';
   const remark = problem
     ? t(problem.key as TranslationKey)
     : isFailed ? t('chat.page.messageRefused') : undefined;
+  const reason = isFailed && (why ?? problem?.detail);
   const share = uploaded !== undefined && formatNumber(uploaded, { style: 'percent', maximumFractionDigits: 0 });
   return (
     <li className={styles.waiting}>
       <span className={styles.words}>
         <CutText component="span" variant="inherit" lines={2}>{words}</CutText>
         {remark && <span className={styles.remark} role="status">{remark}</span>}
+        {reason && <details className={styles.quiet}><summary>{t('chat.page.errorDetails')}</summary>{reason}</details>}
         {!remark && (share || when === 'now') && (
           <span className={styles.quiet}>{share ? t('chat.talk.uploading', { share }) : t('chat.box.waitsForGoodMoment')}</span>
         )}

@@ -26,6 +26,10 @@ export interface ProjectInfo {
   git: ProjectGitInfo | null;
   /** The folder has Git, but it could not be read this time. */
   gitFailed?: true;
+  /** The folder cannot be found: deleted, renamed or on a drive that is not connected. */
+  missing?: boolean;
+  /** False when folder restrictions keep the agents out of this folder. */
+  agentsCanWork?: boolean;
 }
 
 export interface ChatProjectInfo {
@@ -79,17 +83,6 @@ export function switchableBranches(git: ProjectGitInfo | null): string[] {
   const names = new Set(git.branches);
   for (const remote of git.remoteBranches) names.add(remote.slice(remote.indexOf('/') + 1));
   return [...names].sort((a, b) => a.localeCompare(b));
-}
-
-/** Goes up each time a project, or the folder of a chat, was changed in this window. */
-export function useProjectChanges(): number {
-  const [changes, setChanges] = useState(0);
-  useEffect(() => {
-    const onChanged = () => setChanges((count) => count + 1);
-    window.addEventListener(CHANGED_EVENT, onChanged);
-    return () => window.removeEventListener(CHANGED_EVENT, onChanged);
-  }, []);
-  return changes;
 }
 
 /**

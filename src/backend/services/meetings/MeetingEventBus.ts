@@ -41,6 +41,7 @@ interface MeetingChannel {
 export class MeetingEventBus {
   private readonly channels = new Map<string, MeetingChannel>();
   private readonly emitChains = new Map<string, Promise<unknown>>();
+  private readonly readers = new Map<string, (meetingId: string) => void>();
 
   constructor(private readonly ringBufferSize = DEFAULT_RING_BUFFER_SIZE) {
     if (!Number.isSafeInteger(ringBufferSize) || ringBufferSize < 1) {
@@ -87,6 +88,12 @@ export class MeetingEventBus {
       if (channel.buffer.length > this.ringBufferSize) channel.buffer.shift();
       channel.emitter.emit('event', event);
     }
+    for (const read of this.readers.values()) read(meetingId);
+  }
+
+  /** Calls `read` whenever something new was saved in any meeting. A name has one reader. */
+  tellNews(name: string, read: (meetingId: string) => void): void {
+    this.readers.set(name, read);
   }
 
   private async publishDurableEventIds(

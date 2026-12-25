@@ -5,12 +5,15 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 11 adds what the chat list shows (waiting, finished, folder, agent). Sidecars of
+ * Version 12 adds the meeting a chat belongs to. Sidecars of
  * other versions are shown until their chat has been read again.
  */
-export const CONVERSATION_SUMMARY_VERSION = 11;
+export const CONVERSATION_SUMMARY_VERSION = 12;
 
 export type ConversationStatus = ChatRunStatus;
+
+/** Where a meeting began: the id of the chat or the meeting, or the name of the machine. */
+export type MeetingOrigin = { chat: string } | { machine: string };
 
 export interface ConversationSummary {
   id: string;
@@ -37,11 +40,15 @@ export interface ConversationSummary {
   waitingFor?: ConversationListItem['waitingFor'];
   waitingSince?: number;
   waitingText?: string;
+  waitingAbout?: ConversationListItem['waitingAbout'];
   finishedAt?: number;
   folder?: ConversationListItem['folder'];
   ai?: string;
   agentName?: string;
   machine?: string;
+  /** The chat of a meeting: up to which of its events it stands here. */
+  meetingHeardUpTo?: number;
+  meetingFrom?: MeetingOrigin;
   lastError?: {
     message: string;
     code?: string;

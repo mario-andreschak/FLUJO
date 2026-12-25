@@ -5,6 +5,7 @@ import {
   ChatListQueryError,
   chatListQueryOf,
   chatsInList,
+  deletedRowMaker,
   helpersBelow,
   openChats,
 } from '@/backend/execution/flow/conversationList';
@@ -15,7 +16,17 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
-/** Deletes chats by their ids, or all chats of a list, and their helpers. The list of deleted chats is emptied for good. */
+/** Deletes chats that are in the trash already, with their helpers. */
+async function deleteForGood(chats: Parameters<typeof helpersBelow>[0], ids: readonly string[]) {
+  const gone = new Set([...ids, ...helpersBelow(chats, ids)]);
+  await emptyConversationTrash(summary => gone.has(summary.id));
+  return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
+}
+
+/**
+ * Deletes chats by their ids, or all chats of a list, and their helpers. The list of deleted chats is emptied for good,
+ * and `forGood` does the same with single chats of it.
+ */
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
@@ -24,10 +35,14 @@ async function POST_handler(request: NextRequest) {
   const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
   const json = await readJsonBody(request);
   if (!json.ok) return json.response;
-  const { ids, filter } = json.value as { ids?: unknown; filter?: unknown };
+  const { ids, filter, forGood } = json.value as { ids?: unknown; filter?: unknown; forGood?: unknown };
 
   let chosen: string[];
   if (areConversationIds(ids) && ids.length > 0 && filter === undefined) {
+    if (forGood === true) {
+      const { chats } = await deletedRowMaker(personas);
+      return deleteForGood(chats, ids.filter(id => chats.get(id)));
+    }
     chosen = ids;
   } else {
     try {
@@ -36,11 +51,7 @@ async function POST_handler(request: NextRequest) {
       if (!query.view) throw new ChatListQueryError('Say which list the filter is meant for.');
       const { chats, rows } = await chatsInList(query, personas);
       chosen = rows.map(row => row.id);
-      if (query.view === 'deleted') {
-        const gone = new Set([...chosen, ...helpersBelow(chats, chosen)]);
-        await emptyConversationTrash(summary => gone.has(summary.id));
-        return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
-      }
+      if (query.view === 'deleted') return await deleteForGood(chats, chosen);
     } catch (error) {
       if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
       throw error;

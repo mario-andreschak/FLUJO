@@ -1,7 +1,9 @@
 import memoize from 'lodash/memoize';
 import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
-import type { ChatPageApi, RestoreMode, RevertPreview, WorkflowAction } from '@/frontend/chat/api';
+import type {
+  AgentState, AskedForOpinion, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
+} from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
@@ -14,7 +16,8 @@ import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { findMessage, messageBeside, placeMessage } from './messagePages';
 import { draftFileOf, workLane, type SendingMessages } from './sending';
-import type { ChatProblem, NewWords, WentBack } from './state';
+import type { ChatProblem, NewWords, UndoOffer, WrittenBefore } from './state';
+import type { Undos } from './undo';
 import type { ChatWorkReader } from './work';
 
 interface Options {
@@ -28,13 +31,22 @@ interface Options {
   sending: SendingMessages;
   actions: ReturnType<typeof createActions>;
   work: ChatWorkReader;
+  undos: Undos;
+}
+
+/** The person went back in this chat. */
+interface WentBack {
+  chat: string;
+  operationId: string;
+  /** What went from the talk into the message box. */
+  written?: WrittenBefore;
 }
 
 /** A branch says so when the server did not take the AI the person chose for it. */
 export const OTHER_NOT_TAKEN = 'chat.branch.otherNotTaken';
 
 /** What a person does with one place of a talk: leave a message out, go back to it, go on from it in another chat. */
-export function createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work }: Options) {
+export function createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work, undos }: Options) {
   const beside = async (
     chatId: string, messageId: string, side: 'before' | 'after', fits: (message: FlujoChatMessage) => boolean,
   ): Promise<string | undefined> => {
@@ -60,13 +72,6 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
   const goBackSays = (operationId: string, chat: string, problem?: ChatProblem) =>
     core.setProblem('go-back', operationId, problem && { ...problem, chats: [chat] });
 
-  const setWentBack = (change: (all: Map<string, WentBack>) => void) => {
-    const all = new Map(core.state.getState().wentBack);
-    change(all);
-    core.setLocal({ wentBack: all });
-    core.publish();
-  };
-
   const askToUndo = (chat: string, operationId: string, onTrouble?: Waiting['onTrouble']) =>
     asking.until(() => api.undoGoBack(chat, operationId), { isFinal: isRefusal, onTrouble });
 
@@ -74,11 +79,25 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
   const notUndone = (wentBack: WentBack, error: unknown) => {
     const { chat, operationId } = wentBack;
     const wentOn = statusOf(error) === 410;
-    setWentBack(all => { if (wentOn) all.delete(operationId); else all.set(operationId, wentBack); });
-    goBackSays(operationId, chat, wentOn
-      ? { key: 'chat.goBack.cannotUndo', detail: detailOf(error) }
-      : problemOf(error));
+    goBackSays(operationId, chat, wentOn ? { key: 'chat.goBack.cannotUndo', detail: detailOf(error) } : undefined);
+    if (!wentOn) undos.offer({ ...undoOf(wentBack), says: ({ t }) => t(problemOf(error).key) });
   };
+
+  const undoOf = (wentBack: WentBack): UndoOffer => ({
+    says: ({ t }) => t('chat.goBack.done'),
+    async undo() {
+      const { chat, operationId, written } = wentBack;
+      goBackSays(operationId, chat);
+      try {
+        await lanes.run([workLane(chat)], () => askToUndo(chat, operationId, error => goBackSays(operationId, chat, error
+          ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
+          : undefined)));
+        if (written) drafts.takeFromFront(chat, written);
+      } catch (error) {
+        notUndone(wentBack, error);
+      }
+    },
+  });
 
   return {
     async leaveOut(chatId: string, messageId: string, disabled: boolean) {
@@ -130,7 +149,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
           await asking.until(
             () => api.goBack(chat, messageId, previewId, mode, operationId), { isFinal: isRefusal, onTrouble, signal },
           );
-          if (!signal?.aborted) setWentBack(all => all.set(operationId, { chat, operationId, written }));
+          if (!signal?.aborted) undos.offer(undoOf({ chat, operationId, written }));
         } catch (error) {
           takeWordsAway();
           if (!signal?.aborted) throw error;
@@ -142,23 +161,6 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       });
       signal?.throwIfAborted();
     },
-    async undoGoBack(operationId: string) {
-      const wentBack = core.state.getState().wentBack.get(operationId)!;
-      const { chat, written } = wentBack;
-      goBackSays(operationId, chat);
-      try {
-        await lanes.run([workLane(chat)], () => askToUndo(chat, operationId, error => goBackSays(operationId, chat, error
-          ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
-          : undefined)));
-      } catch (error) {
-        notUndone(wentBack, error);
-        return;
-      }
-      if (written) drafts.takeFromFront(chat, written);
-      setWentBack(all => all.delete(operationId));
-    },
-    /** The person does not want to undo it. */
-    keepGoneBack: (operationId: string) => setWentBack(all => all.delete(operationId)),
     /** With another `answerer` the branch says itself when the server did not take them. */
     async branchChat(
       chatId: string,
@@ -185,12 +187,15 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       sending.sendBeside(branch, { ...message, when: 'now' });
       return branch;
     },
-    async askAnotherAi(chatId: string, messageId: string) {
-      await api.askAnotherAi(chatId, messageId);
+    stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),
+    stateOfAgent: (agentId: string) => api.stateOfAgent(agentId),
+    wakeAgent: (agentId: string, state: AgentState) => api.wakeAgent(agentId, state),
+    async askAnotherAi(chatId: string, messageId: string, asked: AskedForOpinion) {
+      await api.askAnotherAi(chatId, messageId, asked);
       await work.look(chatId, 'opinions');
     },
-    async stopSecondOpinion(chatId: string, id: string) {
-      await api.stopSecondOpinion(id);
+    async actOnSecondOpinion(chatId: string, id: string, action: OpinionAction) {
+      await api.actOnSecondOpinion(id, action);
       await work.look(chatId, 'opinions');
     },
     async actOnWorkflow(chatId: string, runId: string, action: WorkflowAction) {
@@ -200,6 +205,14 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     async actOnTeam(chatId: string, teamId: string, action: UltrateamAction) {
       await api.actOnTeam(teamId, action);
       await work.look(chatId, 'teams');
+    },
+    async goOnWithMeeting(chatId: string, rounds?: number) {
+      await api.goOnWithMeeting(chatId, rounds);
+      await work.look(chatId, 'meeting');
+    },
+    async askMeeting(chatId: string, wish: MeetingWish) {
+      await api.askMeeting(chatId, wish);
+      await work.look(chatId, 'meeting');
     },
   };
 }

@@ -20,11 +20,19 @@ Connecting a server and getting a successful tool result are separate checks. At
 
 ## Build, talk and inspect
 
-Open **Agents → New agent**. Describe what it should do and let an AI build it, or start with an empty agent and write its steps yourself. Choose an AI for each step and add the apps it needs. Everything saves by itself; **Try it** opens a chat beside the steps. Use **Chat** in the list of agents to talk to it later.
+Open **Agents → New agent**. Describe what it should do and let an AI build it, or start with an empty agent and write its steps yourself. Choose an AI for each step and add the apps it needs. Everything saves by itself; **Try it** opens a chat beside the steps. To talk to it later, use **Chat** in the list of agents, or open **New chat** and choose it below the text of the message box.
 
-The **Map** shows the steps as boxes for branching, loops and handoffs, and an agent can ask another one for help. In chat, optional tool approvals and the debugger help you see what is happening. You can inspect steps and model usage, edit messages, branch conversations, and add supported file or audio inputs. Experimental Meetings bring multiple agents into a shared conversation.
+The **Map** shows the steps as boxes for branching, loops and handoffs, and an agent can ask another one for help. In a chat, **Ask first** makes the agent ask before each action, and **Details** shows its progress, files, steps and requests to the AI, and can hold the work before each step. You can edit messages, branch from any message, and add files, pictures or speech. In a **Meeting** several agents and AIs talk something over with you.
 
 [Build flows](../features/flows/README.md) · [Run and debug](../features/flows/running-flows.md)
+
+## Let several talk it over
+
+Choose **New chat**, press the name of the AI in the message box, then **Meeting**. Two AIs take part already: write what it is about and press **Start the meeting**. **Add somebody** brings in agents, agents with memory, other AIs and those of your other machines; **More** says who leads and how they decide.
+
+A meeting is a chat like any other. Everybody speaks once in a round, and you can write at any time, to **Everybody** or to one of them. Somebody who cannot answer does not hold the others up. **Details** shows who takes part, votes, small groups and your own notes, and changes them while the meeting runs. At the end, **One more round** goes on and **New meeting about this** begins the next one.
+
+Find all of them with **More for the chat list → All meetings**. What they agree on is a discussion, not checked work.
 
 ## Schedule work after a manual run succeeds
 

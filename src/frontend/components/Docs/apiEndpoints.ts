@@ -255,8 +255,8 @@ const CURATED_GROUPS: ApiGroup[] = [
         params: [
           { name: 'id', type: 'string', required: true, description: 'Client-generated conversation id.' },
           { name: 'title', type: 'string', required: true, description: 'Display title.' },
-          { name: 'flowId', type: 'string', required: true, description: 'Flow bound to this conversation. The id of a Quick Chat (`quickchat-<conversation id>`) without `flowSnapshot` copies that chat\'s model, instructions, apps and settings.' },
-          { name: 'flowSnapshot', type: 'Flow', description: 'The flow of a Quick Chat, as POST /api/flow/quick-chat returned it. A saved agent needs none.' },
+          { name: 'flowId', type: 'string', required: true, description: 'Agent of this conversation. The id `quickchat-<conversation id>` without `flowSnapshot` copies the model, instructions, apps and settings of that chat with an AI.' },
+          { name: 'flowSnapshot', type: 'Flow', description: 'What POST /api/flow/quick-chat returned, for a chat with an AI without a saved agent.' },
           { name: 'createdAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
           { name: 'updatedAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
         ],
@@ -264,7 +264,7 @@ const CURATED_GROUPS: ApiGroup[] = [
       {
         method: 'POST',
         path: '/api/flow/quick-chat',
-        summary: 'Build the agent of a Quick Chat from one AI and the apps it may use. It neither saves nor runs anything: create the conversation with the returned flow, choose its folder, then send messages.',
+        summary: 'Prepare a chat with one AI and the apps it may use, without a saved agent. It neither saves nor runs anything: create the conversation with the returned flow, choose its folder, then send messages.',
         paramsLabel: 'Body',
         params: [
           { name: 'modelId', type: 'string', required: true, description: 'Id of a saved AI, as listed by GET /api/model.' },
@@ -272,7 +272,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'systemPrompt', type: 'string', description: 'Instructions for the AI. The folder does not belong here: every message tells it.' },
           { name: 'conversationId', type: 'string', description: 'Id of the conversation to create; a new one when left out.' },
         ],
-        response: '{ conversationId, flow } · 400 unknown model or app · 403 Quick Chat is off in this workspace · 503 an app does not answer',
+        response: '{ conversationId, flow } · 400 unknown model or app · 403 chats with an AI without an agent are off in this workspace · 503 an app does not answer',
         details: CHAT_IN_FOLDER_EXAMPLE,
       },
       {
@@ -325,7 +325,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         path: '/v1/chat/conversations/{conversationId}/flow',
         summary:
-          'The agent a conversation works with: its own copy when it has one (Quick Chats, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
+          'The agent a conversation works with: its own copy when it has one (chats with an AI, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
         response: 'Flow · 404 unknown conversation or deleted agent',
       },
       {

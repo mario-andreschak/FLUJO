@@ -1,4 +1,5 @@
 import { deleteWorkflowRunsOf } from '@/backend/execution/flow/ultracode/workflowRunLog';
+import { deleteMeeting } from '@/backend/services/meetings/store';
 import { deleteRemoteTasksOf } from '@/backend/services/mcp/remoteTaskStore';
 import { deleteRunResources } from '@/backend/services/runResources';
 import { deleteTasksOf } from '@/backend/services/subflowTasks';
@@ -22,7 +23,10 @@ export async function deleteChatRecords(chats: ReadonlySet<string>): Promise<Set
       log.warn('Could not remove a record of a deleted chat; it is tried again', { conversationId, error });
     }
   };
-  for (const conversationId of chats) await remove(conversationId, () => deleteRunResources(conversationId));
+  for (const conversationId of chats) {
+    await remove(conversationId, () => deleteRunResources(conversationId));
+    await remove(conversationId, () => deleteMeeting(conversationId));
+  }
   await deleteTasksOf(chats, remove);
   await deleteWorkflowRunsOf(chats, remove);
   await deleteRemoteTasksOf(chats, remove);

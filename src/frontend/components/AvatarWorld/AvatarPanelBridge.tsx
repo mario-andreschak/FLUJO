@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 
 export const AVATAR_PANEL_PROTOCOL = 'flujo-avatar-panel-v1';
-const ROUTES = ['/models', '/mcp', '/flows', '/personas', '/roles', '/meetings', '/automation', '/executions', '/waves', '/packages', '/chat', '/settings', '/statistics', '/docs'];
+const ROUTES = ['/', '/models', '/mcp', '/flows', '/personas', '/roles', '/meetings', '/automation', '/executions', '/waves', '/packages', '/chat', '/settings', '/statistics', '/docs'];
 
 export function panelRoute(path: unknown, origin: string, workspace: string): string | null {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.length > 2048 || /[\\\u0000-\u001f]/.test(path)) return null;

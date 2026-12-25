@@ -19,12 +19,10 @@ import styles from './ChatList.module.css';
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
-  /** Whether the chats stand in the column. Beside a page with a list of its own they do not. */
-  withChats: boolean;
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
-export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
+export function ChatColumn({ view, ...place }: ChatColumnProps) {
   const { t } = useI18n();
   const frame = useFrame();
   const pointer = usePointerIsHere();
@@ -60,29 +58,30 @@ export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
     if (title !== undefined) actions.rename(id, title);
   }, [actions]);
   const { list } = shown;
+  const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
 
   return (
     <>
       <Sidebar
         workspace={<WorkspaceMenu onSwitch={frame?.done} />}
-        isSearching={withChats && view.text !== undefined}
+        isSearching={view.text !== undefined}
         head={narrow => narrow ? (
           <ListRail
             newChat={newChat}
-            onSearch={withChats ? () => {
+            onSearch={() => {
               frame?.setNarrow(false);
               view.setText('');
-            } : undefined}
+            }}
           />
-        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} withChats={withChats} />}
-        below={withChats && (
+        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} />}
+        below={(
           <>
             <ListProblems />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>
         )}
       >
-        {withChats ? scroller => (
+        {scroller => (
           <section
             className={styles.region}
             aria-label={t('chat.list.name')}
@@ -90,7 +89,7 @@ export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
             {...focus.handlers}
           >
             <FoundNote view={view} />
-            {!list.order.length && (list.loaded
+            {!shown.entries.length && (list.loaded && !isLooking
               ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : 'chat.list.nothingFound')}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
@@ -98,9 +97,9 @@ export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
               scroller={scroller}
               openedChat={place.openedChat}
               addressOf={place.addressOf}
-              onOpen={id => {
+              onOpen={(id, message) => {
                 frame?.done();
-                place.onOpen(id);
+                place.onOpen(id, message);
               }}
               choosing={choosing}
               menu={menu}
@@ -114,7 +113,7 @@ export function ChatColumn({ view, withChats, ...place }: ChatColumnProps) {
               hasFocus={focus.isHere}
             />
           </section>
-        ) : undefined}
+        )}
       </Sidebar>
       <div {...focus.handlers}>
         {menu && (

@@ -4,27 +4,31 @@ import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 import type { ChatHelper } from '@/shared/types/chatPage';
 import { aWhile } from '../../chat/chatWindow';
-import { StandInApiError } from '../../chat/standInServer';
+import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
+  __esModule: true, default: ({ toolResultContent }: { toolResultContent: string }) => <p>{`App shows ${toolResultContent}`}</p>,
+}));
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
   __esModule: true,
-  default: ({ isHosted, onStep, onCancel, breakpoints }: {
-    isHosted: boolean; onStep: () => void; onCancel: () => void; breakpoints: string[];
+  default: ({ onStep, onCancel, isLoading, breakpoints, executionEvents }: {
+    onStep: () => void; onCancel: () => void; isLoading: boolean; breakpoints: string[]; executionEvents: readonly { type: string }[];
   }) => (
     <>
-      <button onClick={onStep}>{`Debugger ${isHosted ? 'without a frame' : ''} ${breakpoints.join()}`}</button>
+      <button onClick={onStep} disabled={isLoading}>{`Debugger ${breakpoints.join()} ${executionEvents.map(({ type }) => type).join()}`}</button>
       <button onClick={onCancel}>Stop the held work</button>
     </>
   ),
 }));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
   __esModule: true,
-  default: ({ flowId, executedNodeIds, onClose }: { flowId: string; executedNodeIds: string[]; onClose?: () => void }) => (
-    <p>{`Path of ${flowId}: ${executedNodeIds.join()}${onClose ? ' with a frame' : ''}`}</p>
+  default: ({ flowId, executedNodeIds, workingNodeId }: { flowId: string; executedNodeIds: string[]; workingNodeId?: string }) => (
+    <p>{`Path of ${flowId}: ${executedNodeIds.join()}${workingNodeId ? `, now ${workingNodeId}` : ''}`}</p>
   ),
 }));
 
@@ -32,17 +36,17 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   window.matchMedia = (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
-  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  letTheBrowserMeasure();
 });
 
 const section = (name: string | RegExp) => within(screen.getByRole('region', { name }));
 const press = (name: string | RegExp, inside: Pick<typeof screen, 'getByRole'> = screen) =>
   click(inside.getByRole('button', { name }));
 
-async function openedAt(part: DetailsPart, prepare: (chat: ReturnType<typeof chatWithDetails>) => void) {
+async function openedAt(part: DetailsPart, prepare?: (chat: ReturnType<typeof chatWithDetails>) => void) {
   const chat = chatWithDetails();
   chat.reads.give('goal', { goal: null });
-  prepare(chat);
+  prepare?.(chat);
   const page = await chat.show();
   await doing(() => page.details().open({ part }));
   return { ...chat, page };
@@ -64,7 +68,33 @@ function slowly<Answer>(answer: () => Answer) {
 
 const fails = () => { throw new StandInApiError('It broke', 500); };
 
+describe('Apps', () => {
+  it('an open app goes back too when the chat goes back, and says when nothing of it is left', async () => {
+    const drawn = (id: string, content: string) =>
+      ({ id, role: 'tool' as const, content, timestamp: Number(id.slice(1)), ui: { serverName: 'maps', uri: 'ui://map' } });
+    const chat = await openedAt('apps', ({ server }) => {
+      server.addMessage('a', drawn('m1', 'Rome'));
+      server.addMessage('a', drawn('m2', 'Milan'));
+    });
+    await doing(() => chat.page.details().openApp({ serverName: 'maps', uri: 'ui://map', messageId: 'm2' }));
+    expect(await screen.findByText('App shows Milan')).toBeVisible();
+    await doing(() => chat.server.goBack('a', 1));
+    expect(await screen.findByText('App shows Rome')).toBeVisible();
+    await doing(() => chat.server.goBack('a', 1));
+    expect(await screen.findByText('This is no longer there.')).toBeVisible();
+    expect(screen.queryByText(/App shows/)).toBeNull();
+  });
+});
+
 describe('Progress', () => {
+  it('leads from a chat with an agent with memory to the goals of the agent', async () => {
+    await openedAt('progress', ({ server }) => {
+      server.changeSetup('a', { ...standInSetup, answerer: { kind: 'memory', id: 'mia', name: 'Mia' } });
+    });
+    expect(await screen.findByRole('link', { name: 'Open its goals' })).toHaveAttribute('href', expect.stringMatching(/^\/personas\/mia\?area=tasks/));
+    expect(screen.queryByRole('button', { name: 'Set a goal' })).toBeNull();
+  });
+
   it('shows the goal, takes a change of it, and reads it again only when it is another one', async () => {
     const goal = { id: 'g', conversationId: 'a', text: 'Make it fast', state: 'active', rounds: 2, createdAt: 1, updatedAt: 1, quietRounds: 0, failedRounds: 0 };
     let now: Partial<typeof goal> | null = goal;
@@ -181,8 +211,7 @@ describe('Progress', () => {
   it('shows the to-do list while the rest is still on its way, and leads nobody away once all of it is there', async () => {
     const goal = slowly(() => ({ goal: null }));
     goal.isSlow = true;
-    Element.prototype.scrollIntoView = jest.fn();
-    const chat = await openedAt('progress', ({ server, reads }) => {
+      const chat = await openedAt('progress', ({ server, reads }) => {
       server.event('a', { type: 'todo:update', todos: [{ id: '1', content: 'Measure', status: 'pending', createdAt: 1, updatedAt: 1 }] });
       reads.give('goal', goal.answers);
     });
@@ -233,14 +262,14 @@ describe('Progress', () => {
       server.addChat(helper('done', {}));
       server.addChat(helper('busy', {}));
       server.startRun('busy');
-      server.addChat(helper('asks', { status: 'awaiting_tool_approval', waitingText: 'Wants to run npm' }));
+      server.addChat(helper('asks', { status: 'awaiting_tool_approval', waitingFor: 'approval', waitingText: 'files__run_npm' }));
     });
     const helpers = await waitFor(() => section('Helpers · 3'));
     expect(helpers.getAllByRole('listitem').map(item => within(item).getAllByText(/^Helper /)[0].textContent)).toEqual(['Helper asks', 'Helper busy', 'Helper done']);
-    expect(helpers.getByRole('button', { name: /Helper asks.*Wants to run npm/ })).toBeVisible();
+    expect(helpers.getByRole('button', { name: /Helper asks.*Wants to use files run npm/ })).toBeVisible();
     const busy = within(helpers.getAllByRole('listitem')[1]);
     await doing(() => chat.server.changeRow('busy', { activity: { key: 'chat.step.read', values: { target: 'a.ts' } } }));
-    expect(busy.getByRole('button', { name: /Helper busy.*Read a\.ts/ })).toBeVisible();
+    expect(busy.getByRole('button', { name: /Helper busy.*Reading a\.ts/ })).toBeVisible();
     await press('Stop', busy);
     expect(chat.server.row('busy').status).not.toBe('running');
     await press(/Helper done/, helpers);
@@ -286,52 +315,59 @@ describe('Progress', () => {
   });
 });
 
-describe('The map of all chats that belong together', () => {
+describe('The chats that belong together', () => {
   /** The opened chat is a helper of another one, and has a helper itself. */
-  async function openedMap() {
-    const family = ['top', 'a', 'one'];
-    const chat = await openedAt('progress', ({ server, reads }) => {
+  async function openedFamily() {
+    const chat = await openedAt('progress', ({ server }) => {
       server.addChat({ id: 'top', title: 'The first chat', helpers: { total: 2, working: 0, waiting: 0 } });
       server.changeRow('a', { parentConversationId: 'top', rootConversationId: 'top' });
       server.addChat({ id: 'one', title: 'Helper one', parentConversationId: 'a', rootConversationId: 'top' });
-      reads.give('/v1/chat/conversation-chains', () => ({ chains: [{
-        rootId: 'top',
-        nodes: family.map(id => server.row(id)).map(({ parentConversationId = null, rootConversationId = null, ...row }) => ({
-          ...row, parentConversationId, rootConversationId, active: row.status === 'running', lastMessage: null,
-        })),
-      }] }));
     });
-    await press('Open the whole map');
-    return { ...chat, family };
+    await press('Show all of them');
+    return chat;
   }
-  const card = (title: string) => screen.getByRole('button', { name: `Open conversation: ${title}` });
+  const row = (title: string) => screen.getByRole('button', { name: new RegExp(title) }).closest('li')!;
 
-  it('leads from the card of the opened chat back to its talk, and shows the others in the panel', async () => {
-    const chat = await openedMap();
-    await waitFor(() => card('My chat'));
-    await click(card('My chat'));
+  it('stand as one list, each with its helpers below it, and say which one is open', async () => {
+    await openedFamily();
+    await waitFor(() => row('The first chat'));
+    expect(row('The first chat').textContent).toContain('Main chat');
+    expect(row('The first chat').contains(row('My chat'))).toBe(true);
+    expect(row('My chat').getAttribute('aria-current')).toBe('true');
+    expect(row('My chat').textContent).toContain('This chat');
+    expect(row('My chat').contains(row('Helper one'))).toBe(true);
+  });
+
+  it('lead from the opened chat back to its talk, and show the others in the panel', async () => {
+    const chat = await openedFamily();
+    await waitFor(() => row('My chat'));
+    await press(/My chat/);
     expect(screen.queryByText('Talk of a')).toBeNull();
     expect(chat.page.details().isOpen).toBe(false);
     await doing(() => chat.page.details().open());
-    await click(card('The first chat'));
+    await press(/The first chat/);
     expect(await screen.findByText('Talk of top')).toBeVisible();
   });
 
-  it('shows helpers that start and finish in the background', async () => {
-    const { server, family } = await openedMap();
-    await waitFor(() => card('Helper one'));
+  it('follow helpers that start and finish in the background', async () => {
+    const { server } = await openedFamily();
+    await waitFor(() => row('Helper one'));
     await doing(() => {
       server.addChat({ id: 'two', title: 'Helper two', status: 'running', parentConversationId: 'top', rootConversationId: 'top' });
-      family.push('two');
       server.changeRow('top', { helpers: { total: 3, working: 1, waiting: 0 } });
     });
-    const two = () => card('Helper two').closest('[data-branch-active]')!;
-    expect(two().getAttribute('data-branch-active')).toBe('true');
+    expect(row('Helper two').textContent).toContain('Working');
     await doing(() => {
       server.changeRow('two', { status: 'completed' });
       server.changeRow('top', { helpers: { total: 3, working: 0, waiting: 0 } });
     });
-    expect(two().getAttribute('data-branch-active')).toBe('false');
+    expect(row('Helper two').textContent).toContain('Done');
+  });
+
+  it('are named only where there are some', async () => {
+    await openedAt('progress');
+    expect(await screen.findByText(/you see them here/)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Connected chats' })).toBeNull();
   });
 });
 
@@ -422,7 +458,7 @@ describe('Files', () => {
     await waitFor(() => expect(goBack.queryByText('Make it blue')).toBeNull());
     expect(goBack.getByText('Make a page')).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(chat.page.store.getState().wentBack.size).toBe(1);
+    expect(chat.page.store.getState().undos.size).toBe(1);
   });
 });
 
@@ -500,11 +536,14 @@ describe('Steps', () => {
 
   it('shows the path through an agent, but not for a chat with an AI', async () => {
     const agent = { kind: 'agent', id: 'web', name: 'Web pages' } as const;
-    await openedAt('steps', ({ server }) => {
+    const chat = await openedAt('steps', ({ server }) => {
       server.changeSetup('a', { ...server.openChat('a', {}).setup, answerer: agent });
       server.addMessage('a', { id: '1', role: 'assistant', content: 'Done', processNodeId: 'work' });
     });
     expect(await screen.findByText('Path of web: work')).toBeVisible();
+    await doing(() => chat.server.startRun('a'));
+    await says(chat, { type: 'node:enter', node: { nodeId: 'check' } });
+    expect(screen.getByText('Path of web: work, now check')).toBeVisible();
   });
 });
 
@@ -559,15 +598,40 @@ describe('Test', () => {
     const chat = await openedAt('test', ({ reads }) => {
       reads.give('debug/state', () => state);
       reads.give('POST debug/attach', () => { state = { ...state, debugState: { debugPauseRequested: true } }; return { paused: false }; });
-      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; return {}; });
+      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; chat.server.finishRun('a'); return {}; });
     });
     await click(await screen.findByRole('button', { name: 'Pause at my next message' }));
     expect(await screen.findByText('When you send your next message, the work stops before its first step.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
     state = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    await doing(() => chat.server.startRun('a'));
+    await says(chat, { type: 'subflow:start', subflowId: 'helper', depth: 1 });
     await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
-    await click(await screen.findByRole('button', { name: 'Debugger without a frame work' }));
+    await click(await screen.findByRole('button', { name: 'Debugger work run:start,subflow:start,breakpoint:hit' }));
     expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
+  });
+});
+
+describe('the next step', () => {
+  it('waits until it is known where the work stands now, and Stop does not', async () => {
+    const held = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    let state: object = held;
+    let finishStep: (value: object) => void = () => undefined;
+    const chat = await openedAt('test', ({ server, reads }) => {
+      server.startRun('a');
+      reads.give('debug/state', () => state);
+      reads.give('POST debug/step', () => new Promise<object>(resolve => { finishStep = resolve; }));
+    });
+    const next = await screen.findByRole('button', { name: /^Debugger work/ });
+    await click(next);
+    state = { ...held, status: 'running' };
+    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
+    expect(next).toBeInTheDocument();
+    expect(next).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop the held work' })).toBeEnabled();
+    state = { ...held, breakpoints: ['check'] };
+    await doing(() => finishStep({}));
+    expect(await screen.findByRole('button', { name: /^Debugger check/ })).toBeEnabled();
   });
 });
 

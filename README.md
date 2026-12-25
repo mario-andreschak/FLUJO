@@ -25,7 +25,7 @@ Your workspace is stored on your computer. Cloud models and connected services r
 
 > FLUJO feels complicated, you're missing a feature, or you're stuck? [Join Discord](https://discord.gg/KPyrjTSSat) or [open a GitHub issue](https://github.com/mario-andreschak/FLUJO/issues). **We can only improve if we know what's wrong.**
 
-[AI models](#ai-models) · [Apps](#apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Agents with memory](#agents-with-memory) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
+[AI models](#ai-models) · [Apps](#apps-mcp) · [Agent Builder](#agent-builder) · [Chats](#chats) · [Automations](#automations) · [Meetings](#meetings) · [Agents with memory](#agents-with-memory) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
 
 <a id="-quick-install-recommended"></a>
 
@@ -150,17 +150,17 @@ Drop in a **Subflow** node to call another flow. Choose what context it receives
 
 [Node reference](docs/features/flows/README.md) · [Context and output modes](docs/features/README.md#process-node-vs-subflow-node-inputoutput-modes)
 
-### Talk and debugging
+### Chats
 
-- **One place for every agent:** select a saved agent in **Chats**, then start or resume a conversation.
-- **Live execution view:** follow steps and tool results, with model usage and a context-window meter.
-- **Visual debugger:** set breakpoints, step through nodes, and inspect state before and after execution.
-- **Optional tool approvals:** review tool calls before they run. Approvals control actions; they do not sandbox local programs.
-- **Files, audio and revisions:** attach supported files or audio, edit a message, or branch the conversation to try a different direction.
+- **One place for every AI and agent:** write a message, choose who answers, and change it in the middle of a chat. All chats stand in the left column of every page, those that need you first.
+- **See the work:** a chat shows what it did in one line, and every step and tool result when you open it. **Details** has its goal, helpers, changed files, apps, steps and requests to the AI.
+- **You decide how much it may do on its own:** ask first, or don't ask. Questions stand in the chat and on Start and wait as long as you need. This controls actions; it does not sandbox local programs.
+- **Step by step:** hold the work before each step, look at everything, and let it go on one step at a time.
+- **Files, pictures, speech and second thoughts:** add files or speak, edit a message, go back with Undo, branch the chat to try a different direction, or ask another AI about an answer.
 
-![Talk with agent handoffs](docs/images/readme/chat-handoff.png)
+![A chat with the work it did, its answer and the details beside it](docs/images/readme/chat-handoff.png)
 
-![Visual debugger with step-by-step execution](githubpages/img/chat-debugger.png)
+![A chat whose work is held before each step](githubpages/img/chat-debugger.png)
 
 [Run and debug agents](docs/features/flows/running-flows.md) · [Chat commands and dynamic references](docs/features/dynamic-references.md)
 
@@ -193,20 +193,11 @@ Failed tools, provider limits and approvals can need attention. Schedule catch-u
 
 [Automation setup and recovery](docs/start-here/using-flujo.md#schedule-work-after-a-manual-run-succeeds) · [Scheduled occurrence accounting](docs/features/scheduled-occurrences.md)
 
-### Meetings — experimental
+### Meetings
 
-Bring multiple agents into a shared conversation around a topic. Open **All meetings** in the **…** menu at the top of the left column, then choose participants and facilitation.
+Let several agents and AIs talk something over in one chat, and join in whenever you like. Choose **New chat**, press the name of the AI in the message box and choose **Meeting**: two take part already, so one sentence is enough to start. Everybody speaks in turns; somebody who cannot answer does not hold the others up.
 
-[![The meeting wizard shows Topic, Participants, Facilitation and Review](githubpages/film/media/walkthrough/act5-meeting-setup.png)](githubpages/film/media/walkthrough/act5-meeting-setup.png)
-
-*The walkthrough previews this setup without creating or running a meeting.*
-
-<details>
-<summary>Earlier multi-agent meeting example</summary>
-
-![Agents participating in a shared meeting](https://github.com/user-attachments/assets/b70cf527-743e-4a71-a9a1-8ba9c36a2bf0)
-
-</details>
+[Let several talk it over](docs/start-here/using-flujo.md#let-several-talk-it-over) · [Second opinions in a chat](docs/features/second-opinions.md)
 
 ### Agents with memory
 
@@ -304,7 +295,8 @@ The default installation is for one trusted operator on localhost, without a sig
 | MCP connections and interactive Apps | Available within the server's capabilities and documented protocol limits |
 | Automations, as a list, over a day and as a map | Available while the server runs; inspect results and recover failures |
 | Workspaces and portable workers | Available within their data, authentication and credential-transfer boundaries |
-| Meetings, agents with memory and their own goals | Experimental; supervision and recovery can be needed |
+| Meetings | Available; a discussion is not checked work |
+| Agents with memory and their own goals | Experimental; supervision and recovery can be needed |
 | MCP Skills, resumable subflow sessions and selected generators | Opt-in experiments; see their feature flags and guides |
 | Shared or team use (several users on one FLUJO) | Not supported yet: one owner per installation ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
 

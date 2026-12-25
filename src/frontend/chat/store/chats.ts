@@ -55,7 +55,9 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     }
   };
   const tell = (chatId: string, word?: ChatWord) => {
-    for (const hear of [...listeners.get(chatId) ?? []]) hear(word);
+    const hearing = [...listeners.get(chatId) ?? []];
+    if (hearing.length && !word) core.publish();
+    for (const hear of hearing) hear(word);
   };
   const tellOthers = (chatIds: Iterable<string>) => {
     for (const id of chatIds) if (id !== core.openedChat()) tell(id);

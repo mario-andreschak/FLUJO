@@ -20,7 +20,10 @@ type Call = NonNullable<Extract<FlujoChatMessage, { role: 'assistant' }>['tool_c
 export function toolOf({ mcpToolCalls }: FlujoChatMessage, call: Call) {
   const target = mcpToolCalls?.[call.id];
   return {
-    toolName: target?.toolName ?? call.function.name, app: target?.serverName, arguments: call.function.arguments,
+    toolName: target?.toolName ?? call.function.name,
+    app: target?.serverName,
+    machine: target?.machine,
+    arguments: call.function.arguments,
   };
 }
 

@@ -1,12 +1,11 @@
 # Chat page state contract
 
-The new chat page is built beside the current page in `src/frontend/chat` and
-opens at `/chat/new`, not at `/chat` yet. Its list stands in the left column of
-every page (`ChatFrame.tsx`). `/chat` still has a list of its own:
-`isTodaysChatPage` in `addresses.ts` is the one place that says so, and goes away
-with that page. This page says how the new page, its parts and the server agree
-on what is shown. How the server keeps its
-side is in [Sending a message](./chat-sending.md).
+The chat page is in `src/frontend/chat`. It opens at `/` (Start, or a new chat)
+and at `/chat?conversation=…` (one chat), and its list stands in the left column
+of every page (`ChatFrame.tsx`). `src/frontend/utils/chatAddresses.ts` makes and
+reads its addresses. This page says how the parts of the chat page and the server
+agree on what is shown. How the server keeps its side is in
+[Sending a message](./chat-sending.md).
 
 ## Owners
 
@@ -377,8 +376,8 @@ to focus it and how to send. So "Use and send" is the box sending, with the
 words that stand in it then. The box keeps its place: what comes and goes on this
 page stands below it.
 
-`SetupServices` is all the setup asks the installation for. Tests and the test
-pages `/chat/new?demo=start|first|setup|agent` put a made-up one in its place.
+`SetupServices` is all the setup asks the installation for. Tests put a made-up
+one in its place.
 
 ## Why zustand
 

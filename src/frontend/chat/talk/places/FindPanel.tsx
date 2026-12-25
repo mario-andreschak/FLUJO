@@ -11,6 +11,7 @@ import styles from './Places.module.css';
 
 /** More hits are painted when somebody gets near the last one. */
 const PAINT_AT_ONCE = 50;
+const FIRST_PAINT = { from: 0, to: PAINT_AT_ONCE };
 
 const remarks = {
   reading: 'chat.find.partial', silent: 'chat.find.silent', loaded: 'chat.find.onlyLoaded',
@@ -29,7 +30,8 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
   const { t, tp, formatDate, formatNumber } = useI18n();
   const panel = useRef<HTMLDivElement>(null);
   const [chosen, setChosen] = useState<string>();
-  const [painted, setPainted] = useState(PAINT_AT_ONCE);
+  /** The part of a long list that is on the page: the places around the chosen one, and more as the person comes to them. */
+  const [painted, setPainted] = useState(FIRST_PAINT);
   /** Enter was pressed before the answer was there: that is what the person wants from it. */
   const wish = useRef<1 | -1>(undefined);
 
@@ -37,7 +39,10 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
     const hit = among.at(index % among.length);
     if (!hit) return;
     setChosen(hit.messageId);
-    setPainted(before => Math.max(before, among.indexOf(hit) + PAINT_AT_ONCE));
+    const place = among.indexOf(hit);
+    setPainted(({ from, to }) => place >= from && place <= to
+      ? { from, to: Math.max(to, place + PAINT_AT_ONCE) }
+      : { from: Math.max(0, place - PAINT_AT_ONCE), to: place + PAINT_AT_ONCE });
     onGoTo(hit.messageId);
   };
   const { found, isSearching } = useHits(chatId, words, answer => {
@@ -87,7 +92,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
           onChange={event => {
             wish.current = undefined;
             setChosen(undefined);
-            setPainted(PAINT_AT_ONCE);
+            setPainted(FIRST_PAINT);
             onWords(event.target.value);
           }}
         />
@@ -106,16 +111,23 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
           className={styles.hits}
           aria-label={t(found!.words ? 'chat.find.places' : 'chat.find.yourMessages')}
           onScroll={({ currentTarget: { scrollTop, scrollHeight, clientHeight } }) => {
-            if (scrollHeight - scrollTop <= 3 * clientHeight) setPainted(before => Math.min(hits.length, before + PAINT_AT_ONCE));
+            const isNearStart = painted.from > 0 && scrollTop <= 2 * clientHeight;
+            const isNearEnd = painted.to < hits.length && scrollHeight - scrollTop <= 3 * clientHeight;
+            if (isNearStart || isNearEnd) {
+              setPainted(({ from, to }) => ({
+                from: isNearStart ? Math.max(0, from - PAINT_AT_ONCE) : from,
+                to: isNearEnd ? to + PAINT_AT_ONCE : to,
+              }));
+            }
           }}
         >
-          {hits.slice(0, painted).map((hit, index) => (
+          {hits.slice(painted.from, painted.to).map((hit, index) => (
             <li key={hit.messageId}>
               <button
                 type="button"
                 className={styles.hit}
                 aria-current={hit.messageId === chosen || undefined}
-                onClick={() => choose(hits, index)}
+                onClick={() => choose(hits, painted.from + index)}
               >
                 <span className={styles.hitText} dir="auto">{hit.text}</span>
                 <span className={styles.when}>

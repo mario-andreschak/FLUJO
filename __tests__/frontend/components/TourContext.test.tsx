@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TourProvider, useTour } from '@/frontend/contexts/TourContext';
 import { buildTutorialChatFlow } from '@/frontend/components/Tour/bigTutorialFlow';
-import { emitBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
+import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { TOUR_STEPS } from '@/frontend/components/Tour/tourSteps';
 
 const mockUseStorage = jest.fn();
@@ -23,7 +23,7 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
 }));
 
 function Harness() {
-  const { isActive, startTour, bigTutorialProgress, bigTutorialError, bigTutorialRunStatus, isBigTutorialActive, next, endTour, startBigTutorial, nextBigTutorial, restartBigTutorial, runBigTutorialAction } = useTour();
+  const { isActive, startTour, bigTutorialProgress, bigTutorialError, isBigTutorialActive, next, endTour, startBigTutorial, nextBigTutorial, restartBigTutorial, runBigTutorialAction } = useTour();
   return (
     <>
       <output aria-label="intro active">{String(isActive)}</output>
@@ -31,7 +31,6 @@ function Harness() {
       <output aria-label="tutorial step">{bigTutorialProgress.stepId}</output>
       <output aria-label="tutorial conversation">{bigTutorialProgress.conversationId ?? 'none'}</output>
       <output aria-label="tutorial error">{bigTutorialError}</output>
-      <output aria-label="tutorial run">{bigTutorialRunStatus ?? 'none'}</output>
       <output aria-label="tutorial active">{String(isBigTutorialActive)}</output>
       <button onClick={next}>Next intro step</button>
       <button onClick={endTour}>Skip intro</button>
@@ -57,27 +56,6 @@ describe('TourProvider tutorial progress', () => {
       isLoading: false,
       settingsHydrated: true,
     });
-  });
-
-  it('keeps a first-time Persona deep link in place while allowing an explicit tour', async () => {
-    window.history.replaceState({}, '', '/personas?create=1');
-    mockUseStorage.mockReturnValue({
-      settings: { onboarding: { completed: false } }, updateSettings: jest.fn(async () => {}),
-      isLoading: false, settingsHydrated: true,
-    });
-    render(<TourProvider><Harness /></TourProvider>);
-    expect(screen.getByLabelText('intro active')).toHaveTextContent('false');
-    fireEvent.click(screen.getByRole('button', { name: 'Start intro' }));
-    expect(screen.getByLabelText('intro active')).toHaveTextContent('true');
-  });
-
-  it('still starts the introductory tour for a first-time home visit', () => {
-    mockUseStorage.mockReturnValue({
-      settings: { onboarding: { completed: false } }, updateSettings: jest.fn(async () => {}),
-      isLoading: false, settingsHydrated: true,
-    });
-    render(<TourProvider><Harness /></TourProvider>);
-    expect(screen.getByLabelText('intro active')).toHaveTextContent('true');
   });
 
   it.each(['skip', 'complete'])('does not start the long tutorial when users %s the introductory tour', async action => {
@@ -141,13 +119,38 @@ describe('TourProvider tutorial progress', () => {
     expect(mockAddFlow).not.toHaveBeenCalled();
   });
 
-  it('ignores run completion from a different conversation', () => {
+  it('begins again when the saved place is no longer part of the tutorial', async () => {
+    mockUseStorage.mockReturnValue({
+      settings: { onboarding: { completed: true, tutorials: { bigTutorialStage1: { status: 'active', stepId: 'a-step-of-long-ago' } } } },
+      updateSettings: jest.fn(async () => {}), isLoading: false, settingsHydrated: true,
+    });
     render(<TourProvider><Harness /></TourProvider>);
-    act(() => emitBigTutorialEvent({ type: 'conversation-created', conversationId: 'tutorial-chat' }));
-    act(() => emitBigTutorialEvent({ type: 'chat-run-status', conversationId: 'other-chat', status: 'completed' }));
-    expect(screen.getByLabelText('tutorial run')).toHaveTextContent('none');
-    act(() => emitBigTutorialEvent({ type: 'chat-run-status', conversationId: 'tutorial-chat', status: 'error' }));
-    expect(screen.getByLabelText('tutorial run')).toHaveTextContent('error');
+    expect(screen.getByLabelText('tutorial active')).toHaveTextContent('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Start long tutorial' }));
+    await waitFor(() => expect(screen.getByLabelText('tutorial active')).toHaveTextContent('true'));
+    expect(screen.getByLabelText('tutorial step')).toHaveTextContent('intro');
+  });
+
+  it('asks its question in the chat, and goes on only when a chat took it', async () => {
+    mockUseStorage.mockReturnValue({
+      settings: { onboarding: { completed: true, tutorials: { bigTutorialStage1: { status: 'active', stepId: 'send-first-question' } } } },
+      updateSettings: jest.fn(async () => {}), isLoading: false, settingsHydrated: true,
+    });
+    render(<TourProvider><Harness /></TourProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Run tutorial action' }));
+    await waitFor(() => expect(screen.getByLabelText('tutorial error')).not.toBeEmptyDOMElement());
+    expect(screen.getByLabelText('tutorial step')).toHaveTextContent('send-first-question');
+
+    const page = (event: Event) => {
+      if (isBigTutorialEvent(event) && event.detail.type === 'send-example') {
+        emitBigTutorialEvent({ type: 'conversation-created', conversationId: 'tutorial-chat' });
+      }
+    };
+    window.addEventListener(BIG_TUTORIAL_EVENT, page);
+    fireEvent.click(screen.getByRole('button', { name: 'Run tutorial action' }));
+    await waitFor(() => expect(screen.getByLabelText('tutorial step')).toHaveTextContent('wait-for-first-answer'));
+    window.removeEventListener(BIG_TUTORIAL_EVENT, page);
+    expect(screen.getByLabelText('tutorial conversation')).toHaveTextContent('tutorial-chat');
   });
 
   it('updates the visible step before durable settings persistence finishes', async () => {

@@ -65,7 +65,8 @@ export interface MeetingPersonaReservation {
 
 export interface MeetingPersonaHeartbeat {
   authorityFor(participantId: string): FlowExecutionAuthority | undefined;
-  lost(): boolean;
+  /** This one is not reserved for the meeting any more: it was deleted, or its work was stopped. */
+  lost(participantId: string): boolean;
   stop(): Promise<void>;
 }
 
@@ -89,6 +90,7 @@ function isActivePersonaParticipant(
 ): participant is MeetingParticipant & { personaId: string } {
   return typeof participant.personaId === 'string'
     && participant.status !== 'left'
+    && participant.status !== 'error'
     && !participant.personaRetired
     && !participant.personaArchived;
 }
@@ -475,32 +477,29 @@ export async function cancelMeetingPersonaReservations(
     cancelMeetingPersonaReservationsWhileCoordinated(meeting, attemptId));
 }
 
-/** Keep every participant lease alive for the full meeting lifetime. */
+/** Keeps the reservations for as long as the meeting goes on. One that is lost ends only the work of its agent. */
 export function startMeetingPersonaHeartbeat(
   reservations: MeetingPersonaReservation[],
-  abortController: AbortController,
+  meeting: AbortSignal,
 ): MeetingPersonaHeartbeat {
-  let leaseLost = false;
-  const lose = (error: unknown) => {
-    leaseLost = true;
-    abortController.abort(error);
-  };
+  const gone = new Map(reservations.map((reservation) => [reservation.participantId, new AbortController()]));
+  const lose = ({ participantId }: MeetingPersonaReservation, error: unknown) => gone.get(participantId)!.abort(error);
   const heartbeats = reservations.map((reservation) => startReservationHeartbeat({
     holds: `the reservation of Persona ${reservation.personaId}`,
     intervalMs: Math.min(5_000, Math.floor(MEETING_PERSONA_LEASE_TTL_MS / 3)),
     ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
     renew: () => renewPersonaActivityLease({ ...reservation.fence, ttlMs: MEETING_PERSONA_LEASE_TTL_MS }),
     isLost: (error) => isPersonaActivityLost(error, reservation.fence),
-    onLost: lose,
+    onLost: (error) => lose(reservation, error),
   }));
   const whileReserved = async <T>(reservation: MeetingPersonaReservation, work: () => Promise<T>): Promise<T> => {
-    if (leaseLost || abortController.signal.aborted) {
+    if (gone.get(reservation.participantId)!.signal.aborted || meeting.aborted) {
       throw new Error('Meeting Persona execution authority was lost.');
     }
     try {
       return await work();
     } catch (error) {
-      if (isPersonaActivityLost(error, reservation.fence)) lose(error);
+      if (isPersonaActivityLost(error, reservation.fence)) lose(reservation, error);
       throw error;
     }
   };
@@ -510,7 +509,7 @@ export function startMeetingPersonaHeartbeat(
       const reservation = reservations.find((item) => item.participantId === participantId);
       if (!reservation) return undefined;
       return {
-        signal: abortController.signal,
+        signal: AbortSignal.any([meeting, gone.get(participantId)!.signal]),
         assertCurrent: () => whileReserved(reservation, async () => {
           await assertPersonaActivityLease(reservation.fence);
         }),
@@ -521,7 +520,7 @@ export function startMeetingPersonaHeartbeat(
         ): Promise<T> => whileReserved(reservation, () => commitPersonaActivityMutation(reservation.fence, task)),
       };
     },
-    lost: () => leaseLost,
+    lost: (participantId) => gone.get(participantId)?.signal.aborted ?? false,
     stop: async () => {
       await Promise.all(heartbeats.map((heartbeat) => heartbeat.stop()));
     },

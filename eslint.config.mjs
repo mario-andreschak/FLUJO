@@ -126,6 +126,7 @@ export default defineConfig([
       'flujo/action-icons-from-table': 'error',
       'flujo/no-literal-output-cap': 'error',
       'flujo/visually-hidden-from-mui': 'error',
+      'flujo/wheel-stop-through-listener': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,
@@ -266,7 +267,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/frontend/components/**/*.{ts,tsx}'],
+    files: ['src/frontend/{chat,components}/**/*.{ts,tsx}'],
     rules: {
       'flujo/address-through-helper': 'error',
     },
@@ -292,7 +293,6 @@ export default defineConfig([
     files: [
       'src/frontend/components/AvatarWorld/**/*.tsx',
       'src/frontend/components/HarnessLab/**/*.tsx',
-      'src/frontend/components/Meetings/**/*.tsx',
       'src/frontend/components/Tour/**/*.tsx',
       'src/frontend/components/Settings/**/*.tsx',
       'src/frontend/components/Help/**/*.tsx',

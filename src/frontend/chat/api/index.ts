@@ -1,18 +1,23 @@
 'use client';
 
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { Ask } from './ask';
+import { createMeetingsApi, type MeetingsApi } from './meetings';
 import { createTalkApi, type TalkApi } from './talk';
 import type {
   AnsweredMatter,
   ChangeAnswer,
   ChatHelper,
+  ChatFilterChoices,
   ChatListAnswer,
   ChatListQuery,
   ChatMarks,
   ChatPageStreamRequest,
   ChatPageWord,
+  ChatSearchAnswer,
   ChatSetup,
   ChatSnapshot,
   DeleteAnswer,
@@ -61,10 +66,14 @@ export interface ChatPageStreamHandlers {
   onLost(): void;
 }
 
+export type * from './meetings';
 export type * from './talk';
 
-export interface ChatPageApi extends TalkApi {
+export interface ChatPageApi extends TalkApi, MeetingsApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
+  /** Chats in which somebody said the words, or whose agent has them in its name. Not those with the words in their title. */
+  searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
+  filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
   messages(chatId: string, query: MessagePageQuery): Promise<MessagePageAnswer>;
@@ -79,10 +88,10 @@ export interface ChatPageApi extends TalkApi {
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  /** Deletes chats that are in the trash already. */
+  deleteForGood(chatIds: readonly string[]): Promise<ChangeAnswer>;
   /** Deletes the deleted chats that fit for good. */
   emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
-  /** Makes a chat with everything up to this message. */
-  copyChat(chatId: string, messageId: string, title: string): Promise<{ conversationId: string }>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
   /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
@@ -170,15 +179,14 @@ async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress 
 }
 
 export function createChatPageApi(): ChatPageApi {
-  const ask = async <Value>(
-    path: string, method = 'GET', body?: unknown, headers: HeadersInit = { 'Content-Type': 'application/json' },
-    signal?: AbortSignal,
-  ): Promise<Value> => answerOf<Value>(
+  const ask: Ask = async <Value>(
+    path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
+  ) => answerOf<Value>(
     await fetchAndKeep(withWorkspaceUrl(path), {
       method,
       cache: 'no-store',
       signal,
-      ...(body === undefined ? {} : { headers, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { headers: OWNER_ACTION_HEADERS, body: JSON.stringify(body) }),
     }),
   );
   const chats = '/v1/chat/conversations';
@@ -187,7 +195,10 @@ export function createChatPageApi(): ChatPageApi {
 
   return {
     ...createTalkApi(ask, chat),
+    ...createMeetingsApi(ask),
     list: query => ask(withQuery(`${chats}/list`, query)),
+    searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
+    filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),
     messages: (chatId, query) => ask(withQuery(`${chat(chatId)}/messages`, query)),
@@ -201,8 +212,8 @@ export function createChatPageApi(): ChatPageApi {
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
+    deleteForGood: ids => ask(`${chats}/delete`, 'POST', { ids, forGood: true }),
     emptyTrash: query => ask(`${chats}/delete`, 'POST', { filter: { ...query, view: 'deleted' } }),
-    copyChat: (chatId, messageId, title) => ask(`${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
     stream(request, handlers) {

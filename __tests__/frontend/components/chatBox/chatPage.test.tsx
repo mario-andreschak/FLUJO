@@ -18,15 +18,16 @@ beforeAll(() => {
 beforeEach(() => {
   completeWindow();
   window.localStorage.clear();
-  window.history.replaceState(null, '', '/chat/new');
+  window.history.replaceState(null, '', '/');
   answerRequests();
 });
 
-async function openPage(chatId?: string) {
+async function openPage(chatId?: string, prepare?: (server: StandInServer, network: StandInNetwork) => void) {
   const server = new StandInServer();
   const network = new StandInNetwork(server);
+  prepare?.(server, network);
   const store = createChatStore(network.api(), new StandInDevice().storage());
-  if (chatId) window.history.replaceState(null, '', `/chat/new?conversation=${chatId}`);
+  if (chatId) window.history.replaceState(null, '', `/chat?conversation=${chatId}`);
   render(<ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>);
   await act(async () => {});
   const setOnline = (isOnline: boolean) => act(async () => {
@@ -111,6 +112,36 @@ it('"Try again" at a refused message brings the cursor back into the text', asyn
 it('says that a chat is not there any more', async () => {
   await openPage('gone');
   expect(await screen.findByText(/^This chat was deleted/)).toBeInTheDocument();
+});
+
+describe('a chat that is opened by its link', () => {
+  const addGarden = (server: StandInServer) => server.addChat({
+    id: 'garden', title: 'Garden', messages: [{ id: 'g1', role: 'user', content: 'Plan the garden', timestamp: 10 }],
+  });
+  const saidIn = (server: StandInServer, chatId: string) => server.talk(chatId).messages.map(({ content }) => content);
+
+  it('gets what is written while it still loads, never the chat that is on top of the list', async () => {
+    const { server, network, send } = await openPage('garden', (stand, line) => {
+      addGarden(stand);
+      stand.addChat({ id: 'newest', title: 'Newest' });
+      line.held = [];
+    });
+    await send('For the garden');
+    act(() => network.release());
+    await waitFor(() => expect(saidIn(server, 'garden')).toEqual(['Plan the garden', 'For the garden']));
+    expect(saidIn(server, 'newest')).toEqual([]);
+  });
+
+  it('stands in the list at once, also when the list does not know it yet', async () => {
+    stubMatchMedia(query => query.includes('min-width: 1000px'));
+    const { server, network } = await openPage();
+    expect(await screen.findByText('Your chats appear here.')).toBeInTheDocument();
+    network.heldWords = [];
+    addGarden(server);
+    act(() => window.history.pushState(null, '', '/chat?conversation=garden'));
+    expect(await screen.findByRole('link', { current: 'page', name: /Garden/ })).toBeInTheDocument();
+    expect(screen.queryByText('Your chats appear here.')).not.toBeInTheDocument();
+  });
 });
 
 describe('a recording that is not finished when the first message makes the chat', () => {

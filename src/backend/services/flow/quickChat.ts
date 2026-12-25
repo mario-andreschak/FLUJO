@@ -74,7 +74,7 @@ export async function buildQuickChatFlow(
   if (!discovery && !elsewhere && !isDiscoveryOptional) {
     return {
       success: false,
-      error: 'Quick Chat needs the FLUJO connection. Enable or restore it on the Connected apps page and try again.',
+      error: 'A chat with an AI needs the app FLUJO. Turn it on or bring it back on the page Apps, then try again.',
       statusCode: 400,
       needsFlujoConnection: true,
     };
@@ -104,7 +104,7 @@ export async function buildQuickChatFlow(
 
   if (!result.flow) {
     log.info(`Quick-chat synthesis rejected: ${result.error}`);
-    return { success: false, error: result.error ?? 'Could not build quick chat', statusCode: 400 };
+    return { success: false, error: result.error ?? 'The chat with this AI could not be prepared.', statusCode: 400 };
   }
 
   log.info(

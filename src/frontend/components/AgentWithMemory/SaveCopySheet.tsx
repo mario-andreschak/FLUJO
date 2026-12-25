@@ -5,21 +5,11 @@ import { CircularProgress, Stack, Typography } from '@mui/material';
 import { Fold, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
+import { saveFile } from '@/frontend/utils/saveFile';
 import type { PersonaExportPreview } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
 
 const SCOPE = { scope: 'configuration_only' } as const;
-
-function download({ blob, filename }: { blob: Blob; filename: string }) {
-  const href = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = href;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(href);
-}
 
 function Content({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
@@ -41,7 +31,7 @@ function Content({ onClose }: { onClose: () => void }) {
   const save = async () => {
     setSaving(true);
     try {
-      download(await personaSettingsService.exportConfiguration(id, SCOPE));
+      saveFile(await personaSettingsService.exportConfiguration(id, SCOPE));
       onClose();
     } catch {
       setFailed(true);

@@ -1,9 +1,13 @@
 import type { UsageTotals } from './execution/events';
 import type { ModelMediaPart } from './model/media';
 import type { FleetRunInfo } from '../fleetModels';
+import type { FileReference } from './chatPage';
 
 /** Persisted schema version for the first multi-agent meeting runtime. */
 export const MEETING_SCHEMA_VERSION = 1 as const;
+
+/** One alone is no meeting. */
+export const MIN_MEETING_PARTICIPANTS = 2;
 export const ARCHIVED_MEETING_PARTICIPANT_NAME = 'Archived participant' as const;
 
 export type MeetingStatus =
@@ -61,7 +65,7 @@ export type MeetingMode = 'meeting' | 'consult';
 export const SECOND_OPINION_TITLE = 'Second opinion';
 
 /** What stands behind a saved English `error`, so the page can say it in the reader's language. */
-export type MeetingErrorCode = 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests';
+export type MeetingErrorCode = 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests' | 'gone' | 'switched-off';
 
 export interface MeetingParticipant {
   id: string;
@@ -76,6 +80,8 @@ export interface MeetingParticipant {
   fleet?: MeetingFleetParticipantTarget;
   /** The connected outside agent that answers, by its saved model (`modelId`). */
   a2a?: MeetingA2AParticipantTarget;
+  /** The picture of an agent that has one. The API adds it. */
+  picture?: string;
   /**
    * Nonidentifying tombstone for a participant whose Persona attribution was
    * erased. Archived participants are retained as meeting evidence but cannot
@@ -106,6 +112,8 @@ export interface MeetingParticipant {
   lastTurnId?: string;
   error?: string;
   errorCode?: MeetingErrorCode;
+  /** Its AI did not answer. From this time on it gets a turn again. */
+  triesAgainAt?: number;
   /** Its machine or program does not answer at the moment; FLUJO keeps trying. */
   unreachable?: true;
 }
@@ -116,7 +124,8 @@ export interface MeetingPolicy {
   roundMode: 'barrier';
   entryMode: 'start-each-round';
   maxRounds: number;
-  concurrencyLimit: number;
+  /** How many may answer at the same time. Without it, as many as the machine can do. */
+  concurrencyLimit?: number;
   errorStrategy: 'collect-all' | 'fail-fast';
   moderatorMode: MeetingModeratorMode;
   finishThreshold: 'majority' | 'unanimous';
@@ -131,7 +140,6 @@ export const DEFAULT_MEETING_POLICY: Readonly<MeetingPolicy> = Object.freeze({
   roundMode: 'barrier',
   entryMode: 'start-each-round',
   maxRounds: 6,
-  concurrencyLimit: 4,
   errorStrategy: 'collect-all',
   moderatorMode: 'none',
   finishThreshold: 'majority',
@@ -154,6 +162,8 @@ export interface MeetingRound {
   startedAt?: number;
   completedAt?: number;
   error?: string;
+  /** Some of them talk among themselves about this. Nobody else who takes part hears it. */
+  group?: { participantIds: string[]; topic: string };
 }
 
 /**
@@ -187,7 +197,8 @@ export interface MeetingMotion {
   kind: MeetingMotionKind;
   proposal?: string;
   reason?: string;
-  proposedByParticipantId: string;
+  /** Unset when the person at this machine asks for it. */
+  proposedByParticipantId?: string;
   roundId: string;
   status: MeetingMotionStatus;
   votes: MeetingVote[];
@@ -205,6 +216,10 @@ export interface MeetingRecord {
   openingPrompt: string;
   /** Optional files delivered with the opening brief on each participant's first turn. */
   openingMedia?: ModelMediaPart[];
+  /** The same for files the person added in the chat of this meeting. */
+  openingFiles?: FileReference[];
+  /** The message of the chat of this meeting that says what it is about. */
+  openingMessageId?: string;
   /** 'consult' for lightweight Talk second-opinion / meeting-chat sessions; default 'meeting'. */
   mode?: MeetingMode;
   /** Talk conversation this consult or meeting originated from. */
@@ -267,12 +282,23 @@ export interface CreateMeetingInput {
   title: string;
   openingPrompt: string;
   openingMedia?: ModelMediaPart[];
+  openingFiles?: FileReference[];
+  openingMessageId?: string;
   mode?: MeetingMode;
   origin?: MeetingChatOrigin;
   teamIds?: string[];
   participants: CreateMeetingParticipantInput[];
   moderatorParticipantId?: string;
   policy?: Partial<MeetingPolicy>;
+  parentMeetingId?: string;
+}
+
+/** Who takes part in a meeting and how it goes, as the person sets it up in the chat of the meeting. */
+export interface MeetingPlan {
+  participants: Array<CreateMeetingParticipantInput & { id: string }>;
+  moderatorParticipantId?: string;
+  policy?: Partial<Omit<MeetingPolicy, 'roundMode' | 'entryMode'>>;
+  /** The meeting this one goes on from. */
   parentMeetingId?: string;
 }
 
@@ -383,6 +409,10 @@ export interface MeetingResumedEvent extends MeetingEventBase {
   type: 'meeting:resumed';
   /** Optional human direction that starts the next continuation segment. */
   direction?: string;
+  /** The event beside this one says why the meeting goes on: what the person wrote or asked for, or who left. */
+  quiet?: true;
+  /** Only this participant is asked, for one answer. */
+  only?: string;
 }
 
 export interface MeetingPausedEvent extends MeetingEventBase {
@@ -398,6 +428,10 @@ export interface MeetingClosingEvent extends MeetingEventBase {
 export interface MeetingCompletedEvent extends MeetingEventBase {
   type: 'meeting:completed';
   reason?: string;
+  /** Only this participant was asked, and has answered. */
+  only?: string;
+  /** Set when neither a vote nor a person ended it: all rounds were held, or nobody had anything to add. */
+  endedBy?: 'rounds' | 'silence';
 }
 
 export interface MeetingCancelledEvent extends MeetingEventBase {
@@ -486,6 +520,13 @@ export interface MeetingPrivateNoteEvent extends MeetingEventBase {
 export interface MeetingModeratorInterventionEvent extends MeetingEventBase {
   type: 'moderator:intervention';
   content: string;
+  files?: FileReference[];
+  /** The message of the chat of this meeting that says it. */
+  messageId?: string;
+  /** The one participant who is to answer. Everybody reads it. */
+  to?: string;
+  /** Set when a team of the meeting wrote it, not the person. */
+  fromTeam?: { name: string; conversationId: string };
 }
 
 export interface MeetingMotionOpenedEvent extends MeetingEventBase {
@@ -510,7 +551,8 @@ export interface MeetingMotionResolvedEvent extends MeetingEventBase {
 
 export interface MeetingBreakoutQueuedEvent extends MeetingEventBase {
   type: 'breakout:queued';
-  requestParticipantId: string;
+  /** Unset when the person at this machine asks for it. */
+  requestParticipantId?: string;
   participantIds: string[];
   topic: string;
   maxRounds: number;
@@ -562,6 +604,16 @@ export type MeetingEvent =
   | MeetingBreakoutQueuedEvent
   | MeetingBreakoutStartedEvent
   | MeetingBreakoutCompletedEvent;
+
+/** An event as the chat of the meeting shows it, with the names of those it only knows by their ids. */
+export type MeetingNews = MeetingEvent & { names?: Record<string, string> };
+
+/** Something the person wrote down in a meeting. Nobody who takes part reads it. */
+export interface MeetingNote {
+  id: string;
+  content: string;
+  at: number;
+}
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

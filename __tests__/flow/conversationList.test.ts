@@ -62,7 +62,10 @@ describe('what needs the person', () => {
   });
 
   it('is a saved approval, also after a restart, since the time it was asked', async () => {
-    const parked = { status: 'awaiting_tool_approval' as const, pendingToolCalls: [call('c1', 'pay')] as never };
+    const parked = {
+      status: 'awaiting_tool_approval' as const, pendingToolCalls: [call('c1', 'mcp_pay_ab12cd')] as never,
+      toolNameMap: { mcp_pay_ab12cd: { server: 'bank', tool: 'pay' } },
+    };
     await saveChat(server, 'chat', { ...parked, updatedAt: 5_000 });
     await saveChat(server, 'chat', { ...parked, title: 'Renamed', updatedAt: 9_000 });
     await server.indexes.saveIndexesNow();
@@ -70,11 +73,18 @@ describe('what needs the person', () => {
     expect(await row('chat')).toMatchObject({ title: 'Renamed', waitingFor: 'approval', waitingSince: 5_000, waitingText: 'pay' });
   });
 
+  it('names the tool as its app calls it, also when only the call itself knows that', async () => {
+    const held = { ...call('c1', 'mcp_write_file_dhmuac'), asks: { tool: 'write_file', app: 'files', reason: 'every' } };
+    await saveChat(server, 'chat', { status: 'awaiting_tool_approval', pendingToolCalls: [held] as never });
+    expect(await row('chat')).toMatchObject({ waitingFor: 'approval', waitingText: 'write_file' });
+  });
+
   it('is a question a run asked before a restart ended it', async () => {
-    const asked = { kind: 'question', id: 'q1', askedAt: 5_000, askedBy: { kind: 'model' }, text: 'Red?', questions: [] };
+    const skill = { name: 'Colours', description: '' };
+    const asked = { kind: 'question', id: 'q1', askedAt: 5_000, askedBy: { kind: 'model' }, text: 'Red?', questions: [{ prompt: 'Red?', options: ['yes', 'no'], skill }] };
     await saveChat(server, 'chat', { status: 'running', pendingInputs: [asked] as never, updatedAt: 9_000 });
     server = startServer();
-    expect(await row('chat')).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'question', waitingSince: 5_000, waitingText: 'Red?' });
+    expect(await row('chat')).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'question', waitingSince: 5_000, waitingText: 'Red?', waitingAbout: { skill } });
     expect(chatStateOf(await row('chat'))).toBe('needs-you');
   });
 

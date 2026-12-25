@@ -47,6 +47,8 @@ async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
   let chats = await openChats(personas);
   if (!chats.get(chat) && !chats.isHidden(chat)) {
     await refreshConversationInIndex(chat);
+    const { bringToRoom } = await import('@/backend/execution/meeting/room/meetingRoom');
+    await bringToRoom(chat);
     chats = await openChats(personas);
   }
   if (chats.get(chat)) return chats;

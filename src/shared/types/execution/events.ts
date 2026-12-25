@@ -127,6 +127,7 @@ export interface RecoveryRecord {
  * a known position across runs and restarts (see conversationLog.allocateSeq).
  */
 export type ExecutionEventType =
+  | 'run:held'
   | 'run:start'
   | 'run:paused'
   | 'run:awaiting_approval'
@@ -163,9 +164,9 @@ export type ExecutionEventType =
   | 'resource:write'
   | 'todo:update'
   | 'workflow:update'
-  | 'setup:changed'
   | 'goal:update'
   | 'team:update'
+  | 'opinion:update'
   | 'breakpoint:hit'
   | 'error';
 
@@ -208,6 +209,11 @@ export interface ExecutionEventBase {
   laneRun?: string;
 }
 
+/** An automation that runs alone holds this chat back. `over`: nobody waits for it any more. */
+export interface RunHeldEvent extends ExecutionEventBase {
+  type: 'run:held';
+  over?: true;
+}
 export interface RunStartEvent extends ExecutionEventBase {
   type: 'run:start';
   flowId: string;
@@ -657,11 +663,6 @@ export interface WorkflowUpdateEvent extends ExecutionEventBase {
   helperCount?: number;
   error?: string;
 }
-/** Who or what answers next in this chat changed. Not kept in the log; whoever shows it reads the setup again. */
-export interface SetupChangedEvent extends ExecutionEventBase {
-  type: 'setup:changed';
-}
-
 /** The goal of this chat changed. Live-view only: whoever shows the goal reads it again. */
 export interface GoalUpdateEvent extends ExecutionEventBase {
   type: 'goal:update';
@@ -670,6 +671,10 @@ export interface GoalUpdateEvent extends ExecutionEventBase {
 export interface TeamUpdateEvent extends ExecutionEventBase {
   type: 'team:update';
   teamId: string;
+}
+/** An AI that was asked from this chat what it thinks began, went on or finished. Live-view only. */
+export interface OpinionUpdateEvent extends ExecutionEventBase {
+  type: 'opinion:update';
 }
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
@@ -680,6 +685,7 @@ export interface ErrorEvent extends ExecutionEventBase {
 }
 
 export type ExecutionEvent =
+  | RunHeldEvent
   | RunStartEvent
   | RunPausedEvent
   | RunAwaitingApprovalEvent
@@ -716,9 +722,9 @@ export type ExecutionEvent =
   | ResourceWriteEvent
   | TodoUpdateEvent
   | WorkflowUpdateEvent
-  | SetupChangedEvent
   | BreakpointHitEvent
   | GoalUpdateEvent
+  | OpinionUpdateEvent
   | TeamUpdateEvent
   | ErrorEvent;
 
