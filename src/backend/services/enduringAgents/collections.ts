@@ -25,8 +25,6 @@ export const ENDURING_AGENT_COLLECTIONS = Object.freeze({
   runtimeRecoveryReceipts: 'persona-runtime-recovery-receipts',
   leaseHistory: 'persona-lease-history',
   leases: 'persona-leases',
-  /** Which FLUJO works under a lease. Kept beside it, so an earlier FLUJO can still read the lease. */
-  leaseHolders: 'persona-lease-holders',
   deletionTombstones: 'persona-deletion-tombstones',
 } as const);
 
@@ -35,3 +33,6 @@ export type EnduringAgentCollection =
 
 /** Which Roles are deleted. Kept beside them, so an earlier FLUJO can still read them and shows them as archived. */
 export const DELETED_ROLES_COLLECTION = 'deleted-roles';
+
+/** Which FLUJO works under a lease. Kept beside it, so an earlier FLUJO can still read the lease. No backup of an agent needs it. */
+export const LEASE_HOLDERS_COLLECTION = 'persona-lease-holders';
