@@ -4,8 +4,9 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { InstallPreview, InstallSummary, PackageValueUse } from '@/shared/types/package/install';
 
 const installFromRegistry = jest.fn();
+const takeChange = jest.fn();
 jest.mock('@/frontend/services/packages', () => ({
-  packageService: { installFromRegistry: (...args: unknown[]) => installFromRegistry(...args) },
+  packageService: { installFromRegistry: (...args: unknown[]) => installFromRegistry(...args), takeChange: (...args: unknown[]) => takeChange(...args) },
 }));
 
 const NOTHING = { created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [] };
@@ -36,6 +37,29 @@ describe('PackageInstallWizard', () => {
     expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ version: '1.4.2', reviewDigest, consentGranted: true }));
     expect(onInstalled).toHaveBeenCalledTimes(1);
     expect(onShow).toHaveBeenCalledWith('writer');
+  });
+
+  it('says what stayed as the person had it, and takes the one of the package or gives it back', async () => {
+    installFromRegistry.mockResolvedValueOnce(looked()).mockResolvedValueOnce(installed({
+      package: { name: 'example', version: '2.0.0' },
+      kept: [
+        { type: 'plannedExecution', id: 'nightly', name: 'Nightly', changed: [['trigger', 'cron'], ['prompt']], unknown: [], canTake: true },
+        { type: 'server', id: 'notes', name: 'Notes', changed: [], unknown: [['env', 'REGION'], ['args', '1'], ['source', 'version']], canTake: true },
+      ],
+    }));
+    show();
+    await press();
+    const [nightly, notes] = within(await screen.findByRole('region', { name: 'Yours stays' })).getAllByRole('listitem');
+    expect(nightly).toHaveTextContent('You and the package both changed this: when it starts and what it says to the agent. What you set stays.');
+    expect(notes).toHaveTextContent('REGION and the version and how it starts. FLUJO does not know whether you changed it');
+
+    takeChange.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'HOST_ACCESS_REQUIRED' })).mockResolvedValue(undefined);
+    fireEvent.click(within(nightly).getByRole('button', { name: 'Take the package’s' }));
+    expect(await within(nightly).findByRole('alert')).toHaveTextContent('That could not be changed.');
+    fireEvent.click(within(nightly).getByRole('button', { name: 'Take the package’s' }));
+    fireEvent.click(await within(nightly).findByRole('button', { name: 'Undo' }));
+    await within(nightly).findByRole('button', { name: 'Take the package’s' });
+    expect(takeChange.mock.calls.map(([change]) => change)).toEqual(['package', 'package', 'mine'].map(whose => ({ packageName: 'example', type: 'plannedExecution', id: 'nightly', whose })));
   });
 
   it('shows the commands a package runs before it is installed', async () => {
