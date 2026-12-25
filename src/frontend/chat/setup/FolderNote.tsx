@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
+import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { folderTrouble, type Folder } from './folders';
 import { useSetupServices } from './services';
@@ -16,10 +16,7 @@ export function FolderNote({ className, folder: { path, name }, onChoose }: {
   const { t } = useI18n();
   const { folderState } = useSetupServices();
   const { value, readAgain } = useLoaded(folderState, path);
-  useEffect(() => {
-    window.addEventListener('focus', readAgain);
-    return () => window.removeEventListener('focus', readAgain);
-  }, [readAgain]);
+  useOnReturn(readAgain);
   const trouble = value && folderTrouble(value);
   return trouble && (
     <p className={className} role="status">

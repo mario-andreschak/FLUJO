@@ -10,6 +10,7 @@ import {
   isUiResourceUri,
 } from '@/shared/utils/mcpApps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
 /**
@@ -250,7 +251,6 @@ export function useMcpAppsDiscovery({
   const [error, setError] = useState<string | null>(null);
   const [discoveryId, setDiscoveryId] = useState(0);
   const requestIdRef = useRef(0);
-  const lastReturnRefreshAtRef = useRef(0);
 
   /** Runs discovery as request `requestId` and applies the result while it is still the newest. */
   const run = useCallback((requestId: number, refresh: boolean) => discoverMcpApps({
@@ -309,27 +309,7 @@ export function useMcpAppsDiscovery({
     return () => window.removeEventListener('flujo:mcp-server-config-changed', onServerConfigChanged);
   }, [active, discover]);
 
-  useEffect(() => {
-    if (!active) return;
-    const refreshOnReturn = () => {
-      const now = Date.now();
-      // Browsers commonly emit focus and visibilitychange together. Treat
-      // them as one return event while still refreshing after another window
-      // may have installed or changed an MCP server.
-      if (now - lastReturnRefreshAtRef.current < 250) return;
-      lastReturnRefreshAtRef.current = now;
-      void discover(true);
-    };
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') refreshOnReturn();
-    };
-    window.addEventListener('focus', refreshOnReturn);
-    document.addEventListener('visibilitychange', refreshWhenVisible);
-    return () => {
-      window.removeEventListener('focus', refreshOnReturn);
-      document.removeEventListener('visibilitychange', refreshWhenVisible);
-    };
-  }, [active, discover]);
+  useOnReturn(() => { if (active) void discover(true); });
 
   const apps = useMemo(() => servers.flatMap((server) => server.apps), [servers]);
   const serverErrors = useMemo(() => servers.filter((server) => server.error), [servers]);

@@ -8,6 +8,7 @@ import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices
 import { QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { ticketService } from '@/frontend/services/ticket';
 import { trashService } from '@/frontend/services/trash';
 import { deletedTicketsName } from '@/frontend/utils/ticketText';
@@ -40,16 +41,8 @@ export function TicketsSection({ onAsk }: Pick<TicketCardProps, 'onAsk'>) {
     .then((entries) => setHasDeleted(entries.length > 0))
     .catch((loadError) => log.warn('Failed to load tickets', loadError)), []);
 
-  useEffect(() => {
-    void load();
-    const refresh = () => void load();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useOnReturn(load);
 
   const change = (work: () => Promise<unknown>) => void work().then(load).catch((changeError) => {
     log.warn('Failed to change a ticket', changeError);

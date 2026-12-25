@@ -941,6 +941,15 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
   ],
 });
 
+tester.run('person-returns-through-helper', rules['person-returns-through-helper'], {
+  valid: [
+    'useOnReturn(load);',
+    "input.addEventListener('focus', select);",
+    "window.addEventListener('blur', leave);",
+  ],
+  invalid: [{ code: "window.addEventListener('focus', load);", errors: [{ messageId: 'ownListener' }] }],
+});
+
 tester.run('wheel-stop-through-listener', rules['wheel-stop-through-listener'], {
   valid: [
     ui('const view = <div onWheel={stay} />;'),

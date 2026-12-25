@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MainButton } from '@/frontend/components/ui';
 import type { AgentState } from '@/frontend/chat/api';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { onReturn } from '@/frontend/hooks/useOnReturn';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useChatActions, useChatStore } from '../../store/react';
 import { useDoing } from '../useDoing';
@@ -34,8 +35,7 @@ export function useAgentRests(chatId: string) {
   useEffect(() => {
     const lookAgain = () => { look().catch(() => undefined); };
     lookAgain();
-    window.addEventListener('focus', lookAgain);
-    return () => window.removeEventListener('focus', lookAgain);
+    return onReturn(lookAgain);
   }, [look, news]);
 
   const rests = agent && state && RESTS[state];
