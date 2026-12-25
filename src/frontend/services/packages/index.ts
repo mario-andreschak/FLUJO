@@ -15,7 +15,7 @@ import type {
 } from '@/shared/types/package/build';
 import type { PackageSecret } from '@/shared/types/package/secrets';
 import type { SecretProposal } from '@/shared/types/package/secretProposal';
-import type { InstallSummary } from '@/shared/types/package/install';
+import type { InstallSummary, KeptSettings } from '@/shared/types/package/install';
 import type { PackageGlobal } from '@/shared/types/package/package';
 import type { RegistryPackageSearchResult } from '@/shared/types/package/registry';
 
@@ -153,6 +153,18 @@ class PackageService {
       throw new Error(body?.error || `HTTP ${response.status}`);
     }
     return body as InstallSummary;
+  }
+
+  /** After an update kept a setting of the person: takes the one of the package instead, or brings the person's back. */
+  async takeChange(change: Pick<KeptSettings, 'type' | 'id'> & { packageName: string; whose: 'package' | 'mine' }): Promise<void> {
+    const response = await fetch('/api/packages/install/changes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
+    });
+    if (response.ok) return;
+    const { error, code } = await response.json().catch(() => ({})) as { error?: string; code?: string };
+    throw Object.assign(new Error(error ?? `HTTP ${response.status}`), { code });
   }
 
   /** Build the package manifest; returns the structured build result. */

@@ -14,6 +14,22 @@ export interface InstallEntityRef {
   note?: string;
 }
 
+/** Where a setting stands: its name, and the name or number inside it, such as `['trigger', 'cron']`. */
+export type SettingPath = [name: string, inner?: string];
+
+/** What the person had set and an update left as it is, although the package now says something else. */
+export interface KeptSettings {
+  type: Exclude<PackageEntityType, 'flow'>;
+  id: string;
+  name: string;
+  /** Changed by the person and by the package. */
+  changed: SettingPath[];
+  /** Nobody knows whether the person changed these, because an older FLUJO installed the package. */
+  unknown: SettingPath[];
+  /** False when only a new update can bring them, because they hold a key the person types. */
+  canTake: boolean;
+}
+
 export interface InstallServerResult {
   localName: string;
   source: string;
@@ -258,6 +274,8 @@ export interface InstallSummary {
   disabled: InstallEntityRef[];
   servers: InstallServerResult[];
   errors: string[];
+  /** What stayed as the person had it. */
+  kept?: KeptSettings[];
   /** `requiredGlobals` names that are still unset on this host after install. */
   missingGlobals: string[];
   /**

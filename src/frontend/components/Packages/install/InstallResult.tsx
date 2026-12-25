@@ -6,6 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { InstallSummary } from '@/frontend/services/packages';
 import type { InstallStep, InstallStepStatus } from '@/shared/types/package/install';
+import KeptChanges from './KeptChanges';
 
 const STATUS: Record<InstallStepStatus, TranslationKey> = {
   ok: 'packages.install.status.ok',
@@ -52,6 +53,7 @@ export default function InstallResult({ result, name, onShow, onAgain, onClose }
         ? <Alert severity={open.length > 0 ? 'warning' : 'success'}>{t(open.length > 0 ? 'packages.install.partial' : 'packages.install.success', { name })}</Alert>
         : <Alert severity="error">{t('packages.install.failed')}{result.errors.map(error => <div key={error}>{error}</div>)}</Alert>}
       <Steps steps={open} />
+      {result.package && result.kept && <KeptChanges packageName={result.package.name} kept={result.kept} />}
       {result.missingGlobals.length > 0 && <Alert severity="warning">{t('packages.install.missingGlobals', { names: formatList(result.missingGlobals) })}</Alert>}
       {steps.length > open.length && <Fold title={t('packages.install.stepsTitle')}><Stack spacing={1}><Steps steps={steps.filter(step => !open.includes(step))} /></Stack></Fold>}
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>

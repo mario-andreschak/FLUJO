@@ -81,6 +81,7 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { installPackage, getLastInstallSummary, inspectPackageUninstall, uninstallPackage } from '@/backend/services/packages/installPackage';
+import { takePackageChange } from '@/backend/services/packages/takePackageChange';
 
 // Independent fixed vectors for newly installed flows. Existing ledger IDs
 // deliberately keep their legacy strings in the compatibility cases below.
@@ -557,6 +558,35 @@ describe('installPackage — an update of an installed package', () => {
     expect(summary.disabled).toEqual([]);
   });
 
+  it('keeps the time and the words the person gave an automation, brings the rest, and hands out the one of the package on demand', async () => {
+    await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    const mine = {
+      ...schedulerCreateMock.mock.calls.at(-1)![0], name: 'Every morning', enabled: true, prompt: 'go, and say hello',
+      trigger: { type: 'schedule', cron: '0 7 * * *', timezone: 'Europe/Berlin' },
+    };
+    installed();
+    schedulerGetMock.mockResolvedValue(mine);
+    const next = manifest();
+    Object.assign(next.plannedExecutions[0], { overlapStrategy: 'queue', trigger: { type: 'schedule', cron: '0 3 * * *' } });
+    fetchPackageManifestMock.mockResolvedValue(next);
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true });
+    expect(schedulerUpdateMock).toHaveBeenLastCalledWith(nightly, expect.objectContaining({
+      name: 'Every morning', enabled: true, prompt: 'go, and say hello', trigger: mine.trigger, overlapStrategy: 'queue',
+    }));
+    expect(summary.kept).toEqual([{ type: 'plannedExecution', id: nightly, name: 'Every morning', changed: [['trigger', 'cron']], unknown: [], canTake: true }]);
+
+    const part = { type: 'plannedExecution', id: nightly } as const;
+    expect(await takePackageChange('my-pkg', part, 'package')).toEqual({ found: true });
+    expect(schedulerUpdateMock).toHaveBeenLastCalledWith(nightly, { trigger: { ...mine.trigger, cron: '0 3 * * *' } });
+    schedulerGetMock.mockResolvedValue({ ...mine, trigger: { ...mine.trigger, cron: '0 3 * * *' } });
+    await takePackageChange('my-pkg', part, 'mine');
+    expect(schedulerUpdateMock).toHaveBeenLastCalledWith(nightly, { trigger: mine.trigger });
+    expect(await takePackageChange('my-pkg', { ...part, id: 'gone' }, 'package')).toEqual({ found: false });
+
+    schedulerGetMock.mockResolvedValue(mine);
+    expect((await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true })).kept).toBeUndefined();
+  });
+
   it('still knows what it created, so uninstalling removes everything', async () => {
     installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web' });
     await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
@@ -589,7 +619,10 @@ describe('installPackage — an update that changes the apps of the package', ()
     return installPackage({ source: 'registry', packageId: 'acme/weather', consentGranted: true });
   };
   beforeEach(async () => {
-    installGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather' });
+    installGithubServerMock.mockImplementation(async () => {
+      loadServerConfigsMock.mockResolvedValue([{ ...installed, env: { API_TOKEN: key } }]);
+      return { installed: true, serverName: 'weather' };
+    });
     await update(app('1.0.0', github('v1')));
     updateServerConfigMock.mockClear();
     loadServerConfigsMock.mockResolvedValue([installed]);
@@ -623,6 +656,36 @@ describe('installPackage — an update that changes the apps of the package', ()
     await update(app('1.2.0', github('v3')));
     expect(prepareGithubServerMock).not.toHaveBeenCalled();
     expect(updateServerConfigMock.mock.calls.every(([, saved]) => !('args' in saved))).toBe(true);
+  });
+
+  it('keeps the arguments the person changed and brings the new program into them', async () => {
+    const withFolder = (version: string, folder: string) => ({ ...installed, args: [`${version}.js`, folder], source: { ...installed.source, ref: version } });
+    installGithubServerMock.mockImplementation(async () => {
+      loadServerConfigsMock.mockResolvedValue([withFolder('v1', '/home')]);
+      return { installed: true, serverName: 'weather' };
+    });
+    store.clear();
+    loadServerConfigsMock.mockResolvedValue([]);
+    await update(app('1.0.0', github('v1')));
+    loadServerConfigsMock.mockResolvedValue([withFolder('v1', '/work')]);
+    prepareGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather', config: withFolder('v2', '/home') });
+    const summary = await update(app('1.1.0', github('v2')));
+    expect(updateServerConfigMock.mock.calls.at(-1)![1]).toMatchObject({ args: ['v2.js', '/work'], source: { ref: 'v2' } });
+    expect(summary.kept).toBeUndefined();
+    expect(record().version).toBe('1.1.0');
+  });
+
+  it('leaves an app as it is when an older FLUJO installed it, says so, and goes on offering the update', async () => {
+    delete (record() as { packaged?: unknown }).packaged;
+    prepareGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather', config: { ...installed, args: ['v2.js'], env: {}, source: { ...installed.source, ref: 'v2' } } });
+    const summary = await update(app('1.1.0', github('v2')));
+    expect(updateServerConfigMock.mock.calls.at(-1)![1]).not.toHaveProperty('args');
+    expect(summary.kept).toEqual([{ type: 'server', id: 'weather', name: 'weather', changed: [], unknown: [['args', '0'], ['source', 'ref']], canTake: true }]);
+    expect(record().version).toBe('1.0.0');
+
+    await takePackageChange('weather-pkg', { type: 'server', id: 'weather' }, 'package');
+    expect(updateServerConfigMock).toHaveBeenLastCalledWith('weather', { args: ['v2.js'], source: { ...installed.source, ref: 'v2' } });
+    expect(record().version).toBe('1.1.0');
   });
 
   it('takes the newer version of an app from the public list', async () => {
@@ -1395,9 +1458,10 @@ describe('installPackage — public identity and credential boundary', () => {
     expect(addModelMock.mock.calls[1][0].ApiKey).toBe('synthetic-credential-second');
     expect(schedulerCreateMock.mock.calls[1][0].prompt).toBe('synthetic-credential-second');
     expect(schedulerCreateMock.mock.calls[1][0].flowId).toBe(expected);
-    const published = JSON.stringify({ first, second, ledger: store.get('package_installs') });
-    expect(published).not.toContain('synthetic-credential-');
-    expect(published).not.toContain('{{secret.');
+    const ledger = store.get('package_installs') as Record<string, { packaged: unknown }>;
+    expect(JSON.stringify({ first, second, ledger })).not.toContain('synthetic-credential-');
+    const { packaged: _asTheAuthorWroteIt, ...identities } = ledger['my-pkg'];
+    expect(JSON.stringify({ first, second, identities })).not.toContain('{{secret.');
   });
 
   it.each(['__proto__', 'constructor', 'toString'])('preserves own public key %s through references, renames and ledger round-trip', async key => {

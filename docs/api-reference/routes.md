@@ -201,6 +201,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/packages/build` | POST | [source](../../src/app/api/packages/build/route.ts) |
 | `/api/packages/derive-secrets` | POST | [source](../../src/app/api/packages/derive-secrets/route.ts) |
 | `/api/packages/install` | POST | [source](../../src/app/api/packages/install/route.ts) |
+| `/api/packages/install/changes` | POST | [source](../../src/app/api/packages/install/changes/route.ts) |
 | `/api/packages/install/status` | GET | [source](../../src/app/api/packages/install/status/route.ts) |
 | `/api/packages/installed` | GET | [source](../../src/app/api/packages/installed/route.ts) |
 | `/api/packages/resolve` | POST | [source](../../src/app/api/packages/resolve/route.ts) |
