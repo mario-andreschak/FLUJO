@@ -57,7 +57,7 @@ import { flowService } from '@/backend/services/flow';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
-import { getWorkspacePaths } from '@/utils/workspace';
+import { getWorkspaceDbDir } from '@/utils/workspace';
 import { goneProcess } from '../helpers/goneProcess';
 import { afterPowerLoss } from '../helpers/powerLoss';
 import { waitUntil } from '../helpers/waitFor';
@@ -447,7 +447,7 @@ describe('a meeting that goes on after it was stopped', () => {
     const chat = newChat();
     await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
     await isOver(chat);
-    const file = path.join(getWorkspacePaths().dbDir, 'conversations', `${chat}.json`);
+    const file = path.join(getWorkspaceDbDir(), 'conversations', `${chat}.json`);
     const room = JSON.parse(await fs.readFile(file, 'utf8')) as SharedState;
     Object.assign(room, { status: 'running', recovery: { ...room.recovery, classification: 'running', terminalAt: undefined, ownerId: 'gone', owner: goneProcess(1) } });
     await fs.writeFile(file, JSON.stringify(room));
