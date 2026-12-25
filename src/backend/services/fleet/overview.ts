@@ -8,6 +8,7 @@ import { compareVersions } from '../../../../bin/versions.mjs';
 import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { newestKnownVersion } from '@/backend/services/newVersions';
+import { measuredFreeMemoryBytes } from '@/utils/freeMemory';
 import { createLogger } from '@/utils/logger';
 import { inTurn } from '@/utils/shortTurn';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -287,7 +288,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     busy: await isWorking(teamsAtWork),
     counts,
     resources: {
-      memory: { free: process.availableMemory(), total: machineFacts().totalMemoryBytes },
+      memory: { free: await measuredFreeMemoryBytes(), total: machineFacts().totalMemoryBytes },
       models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
     },
     swarms: swarms.value,
