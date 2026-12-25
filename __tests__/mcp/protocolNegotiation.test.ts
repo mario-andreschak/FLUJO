@@ -37,7 +37,7 @@ jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
 
 import { MCPService } from '@/backend/services/mcp';
 import { negotiatedProtocolVersion } from '@/backend/services/mcp/negotiatingClient';
-import { forgetStdioNegotiationForTests } from '@/backend/services/mcp/stdioNegotiation';
+import { forgetVersionNegotiationForTests } from '@/backend/services/mcp/versionNegotiation';
 import { createRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import * as configModule from '@/backend/services/mcp/config';
 
@@ -66,7 +66,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-stdio-negotiation-'));
     pidFile = path.join(dir, 'pids.txt');
-    forgetStdioNegotiationForTests();
+    forgetVersionNegotiationForTests();
     service = new MCPService();
   });
 

@@ -89,7 +89,7 @@ import {
   getPrompt as getPromptFn,
 } from "./prompts";
 import { resolveRuntimeHomeIsolation } from "./runtimeHomeIsolation";
-import { noteStdioConnectFailure, takeClassicHandshakeRetry } from "./stdioNegotiation";
+import { noteConnectFailure, takeClassicHandshakeRetry } from "./versionNegotiation";
 import {
   MCPResource,
   MCPResourceTemplate,
@@ -1043,8 +1043,8 @@ export class MCPService {
       // failed. Never leave that browser route pointing at a dead/reused port.
       if (config.transport === 'stdio') {
         revokeMcpAppRuntimeBrokerForServer(config.name);
-        noteStdioConnectFailure(config, error);
       }
+      noteConnectFailure(config, error);
       const approvalFailure = executionApprovalFailure(error);
       if (approvalFailure) {
         this.clearRetryTimer(config.name);
