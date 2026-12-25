@@ -481,6 +481,7 @@ function take(id, inIndex) {
       if (sql('SELECT mark FROM chat WHERE number=?').get(number)?.mark !== mine) throw new Taken();
       return step();
     }),
+    giveUp: () => inIndex(() => sql('UPDATE chat SET mark=NULL WHERE number=? AND mark=?').run(number, mine)),
   };
 }
 
@@ -603,7 +604,7 @@ async function look(id, between) {
     } catch (error) {
       if (error instanceof NoIndex) throw error;
       if (!(error instanceof Taken)) {
-        taken.inChat(() => sql('UPDATE chat SET mark=NULL WHERE number=?').run(taken.number));
+        taken.giveUp();
         throw error;
       }
       await untilRead(id, inIndex, between);
