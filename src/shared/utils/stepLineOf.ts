@@ -84,7 +84,7 @@ function snake(name: string): string {
 }
 
 /** `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`. */
-function nameOf({ toolName, app }: StepFacts): { tool: string; app?: string } {
+export function toolAndAppOf({ toolName, app }: StepFacts): { tool: string; app?: string } {
   const parts = toolName.replace(/^mcp__/, '').split('__');
   if (parts.length === 1) return { tool: toolName, app };
   return { tool: parts.at(-1)!, app: app ?? parts.at(-2) };
@@ -181,7 +181,7 @@ function withTarget(
  * their tools differently. The talk, the list and the details all say it with this sentence.
  */
 export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
-  const { tool, app } = nameOf(facts);
+  const { tool, app } = toolAndAppOf(facts);
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 

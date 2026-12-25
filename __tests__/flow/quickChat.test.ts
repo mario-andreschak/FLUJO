@@ -134,7 +134,7 @@ describe('synthesizeQuickChatFlow', () => {
       context
     );
     expect(flow).toBeNull();
-    expect(error).toMatch(/model is required/i);
+    expect(error).toMatch(/^Choose an AI/);
   });
 
   it('attaches a selected server as an MCP node with all its tools when none are specified', () => {

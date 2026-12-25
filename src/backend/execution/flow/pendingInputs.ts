@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
+import { toolAndAppOf } from '@/shared/utils/stepLineOf';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { QuestionSpec } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
@@ -216,7 +217,8 @@ export async function savePendingInputAnswer(
 }
 
 /** The tool as its app calls it. An AI gets a name of its own for it. */
-export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, name: string): string => state?.toolNameMap?.[name]?.tool ?? name;
+export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, name: string): string =>
+  state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
 
 /** What an open tool call of a parked chat gets once the last thing it asked is answered. */
 export function answerOpenCall(state: SharedState, toolCallId: string | undefined): FlujoChatMessage[] {

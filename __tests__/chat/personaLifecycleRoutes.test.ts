@@ -253,8 +253,7 @@ describe('Persona-attributed conversation lifecycle routes', () => {
     Object.defineProperty(state, 'executionAuthority', {
       value: {
         signal: new AbortController().signal,
-        assertCurrent: jest.fn(async () => undefined),
-        async commitWhileCurrent(_task: () => Promise<unknown>) {
+        async assertCurrent() {
           checked();
           await expiry;
           throw new Error('Persona lease expired');
