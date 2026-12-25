@@ -17,8 +17,8 @@ export type Effect =
   | { kind: 'tellsLocal'; port: string }
   /** Fetches something from the internet. What nobody can read after that may be exactly this. */
   | { kind: 'downloads' }
-  /** `isNamed`: the program and its subcommand say everything there is to say, so they can be allowed for good. */
-  | { kind: 'asks'; reason: AskedKind; about?: string; isNamed?: boolean };
+  /** `canLast`: the program and its subcommand say everything there is to say, so they can be allowed for good. */
+  | { kind: 'asks'; reason: AskedKind; about?: string; canLast?: boolean };
 
 interface Call {
   program: string;
@@ -27,6 +27,8 @@ interface Call {
   fed?: PlainCommand['fed'];
   /** Whether the line sets a variable with it: `export NODE_ENV=test`. */
   isSetting?: boolean;
+  /** The files a `find` before it can have found, as patterns. */
+  found?: Word[];
 }
 
 type Rule = (call: Call) => Effect[];
@@ -59,7 +61,7 @@ function valuesOf(args: Word[], names: string): Word[] {
     const [, name, value] = /^(-[^=:]*)[=:](.*)$/.exec(word) ?? [];
     if (name && wanted.some((candidate) => isNamed(name, candidate))) return [value];
     if (wanted.some((candidate) => isNamed(word, candidate))) return index + 1 < args.length ? [args[index + 1]] : [];
-    const short = wanted.find((candidate) => /^-[a-zA-Z]$/.test(candidate) && word.startsWith(candidate) && word.length > 2);
+    const short = wanted.find((candidate) => isLetter(candidate) && word.startsWith(candidate) && word.length > 2);
     return short ? [word.slice(2)] : [];
   });
 }
@@ -68,9 +70,11 @@ function valuesOf(args: Word[], names: string): Word[] {
 const everyValue = (args: Word[], valued = ''): Word[] =>
   [...operands(args, valued), ...args.flatMap((word) => /^-[^=:]*[=:](.+)$/.exec(word ?? '')?.[1] ?? [])];
 
+const isLetter = (name: string) => /^-[a-zA-Z]$/.test(name);
+/** The value of a one-letter option may follow at once: `-XDELETE`. */
 const hasOption = (args: Word[], names: string) => {
   const wanted = names.split(' ');
-  return args.some((word) => word?.startsWith('-') && wanted.some((name) => isNamed(word.split('=')[0], name)));
+  return args.some((word) => word?.startsWith('-') && wanted.some((name) => isNamed(word.split('=')[0], name) || (isLetter(name) && word.startsWith(name))));
 };
 /** One-letter options may stand together: `-rf`. */
 const hasLetter = (args: Word[], letter: string) => args.some((word) => word !== undefined && /^-[a-zA-Z]+$/.test(word) && word.includes(letter));
@@ -80,7 +84,7 @@ const OUTSIDE = /(^|[\\/])\.\.([\\/]|$)|^(~([\\/]|$)|[\\/]|[a-z]:[\\/])/i;
 /** The folders and files outside this one that a program is pointed at. */
 const pointsAt = ({ args, grammar }: Pick<Call, 'args' | 'grammar'>): Effect[] => args.flatMap((word): Effect[] => {
   if (word === undefined) return [{ kind: 'runs', path: undefined }];
-  const value = /^(?:-[^=:]*[=:]|\w+=|-o)(.+)$/.exec(word)?.[1] ?? word;
+  const value = /^(?:-[^=:]*[=:]|\w+=|-[a-zA-Z](?=[\\/~]|\.\.))(.+)$/.exec(word)?.[1] ?? word;
   const isSwitch = grammar !== 'posix' && /^\/\w+(:|$)/.test(value);
   return !isSwitch && OUTSIDE.test(value) ? [{ kind: 'runs', path: value }] : [];
 });
@@ -92,11 +96,25 @@ const read = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'read', p
 /** What nobody can read before it runs. */
 const runsUnknown = ({ program }: Pick<Call, 'program'>): Effect => asks('unclear', program);
 
-const reads: Rule = ({ args }) => read(args.filter((word) => !isOption(word)));
+const reads: Rule = ({ args }) => read(everyValue(args));
+/** Shows names, sizes or single lines. A word nobody can read yet, or a whole folder, is no question here. */
+const looks: Rule = ({ args }) => read(everyValue(args).filter((word) => word !== undefined && !word.endsWith('**')));
+/** `grep what files`: the first word is no file, unless an option may already have said what to look for. */
+const searches = (plain: RegExp, valued = ''): Rule => (call) => {
+  const isSwitch = (word: Word) => isOption(word) || (call.grammar !== 'posix' && /^\/\w+(:.*)?$/.test(word ?? ''));
+  const isPlain = call.args.every((word) => !isSwitch(word) || plain.test(word!));
+  const words = everyValue(call.args, `-e --regexp -Pattern --exclude --exclude-dir -g --glob --include ${valued}`).filter((word) => !isSwitch(word) && !/^\d+$/.test(word ?? ''));
+  const only = valuesOf(call.args, '-g --glob --include').filter((word) => !word?.startsWith('!'));
+  return looks({ ...call, args: [...(isPlain ? words.slice(1) : words), ...only] });
+};
+const PLAIN_SEARCH = /^-([a-dg-zA-Z]+\d*|\d+|-(?!reg|fi?l?e?(=|$))[\w-]+(=.*)?)$/;
+const greps = searches(PLAIN_SEARCH);
 const nothing: Rule = () => [];
 const cannotTell: Rule = (call) => [runsUnknown(call)];
 const always = (reason: AskedKind): Rule => ({ program, args }) => [asks(reason, [program, operands(args)[0]].filter(Boolean).join(' '))];
 const changesAll: Rule = ({ args }) => change(everyValue(args));
+/** What they write holds what they read. */
+const rewrites: Rule = ({ args }) => [...read(everyValue(args)), ...change(everyValue(args))];
 
 const removesAll: Rule = (call) => {
   const paths = call.grammar === 'cmd' ? call.args.filter((word) => !word?.startsWith('/')) : everyValue(call.args, '-Include -Exclude -Filter -ErrorAction -EA');
@@ -106,10 +124,11 @@ const removesAll: Rule = (call) => {
 const COPY_OPTIONS = setOf('-Path -LiteralPath -Destination -Recurse -Force -Include -Exclude -Filter -Container -PassThru -ErrorAction -EA -t --target-directory');
 
 const copies: Rule = (call) => {
-  const isPlain = call.args.every((word) => !isOption(word) || COPY_OPTIONS.has(word!) || (call.grammar === 'posix' && !/^(--t|-[a-zA-Z]+t)/.test(word!)));
-  if (!isPlain) return change([...everyValue(call.args), ...valuesOf(call.args, '-t')]);
+  const isPlain = (call.program !== 'install' || !call.args.some(isOption)) && call.args.every((word) => !isOption(word) || COPY_OPTIONS.has(word!) || (call.grammar === 'posix' && !/^(--t|-[a-zA-Z]+t)/.test(word!)));
+  if (!isPlain) return [...rewrites(call), ...change(valuesOf(call.args, '-t'))];
   const target = valuesOf(call.args, '-t --target-directory -Destination');
-  const paths = operands(call.args, '-t --target-directory -Destination -Include -Exclude -Filter -m --mode -S --suffix').filter((word) => call.grammar !== 'cmd' || !word?.startsWith('/'));
+  const paths = operands(call.args, '-t --target-directory -Destination -Include -Exclude -Filter -m --mode -S --suffix').filter((word) => call.grammar !== 'cmd' || !word?.startsWith('/'))
+    .flatMap((word): Word[] => call.grammar === 'cmd' && word ? word.split('+') : [word]);
   if (paths.length < 2 && target.length === 0) return call.fed ? [runsUnknown(call)] : read(paths);
   return target.length > 0 ? [...read(paths), ...change(target)] : [...read(paths.slice(0, -1)), ...change(paths.slice(-1))];
 };
@@ -119,9 +138,12 @@ const moves: Rule = (call) => {
   return call.fed && paths.length === 0 ? [runsUnknown(call)] : [...read(paths), ...change(paths)];
 };
 
-/** A link inside the folder that points out of it would hide what the next command changes. */
-const links: Rule = ({ args }) => operands(args).map((path, index, all) =>
-  ({ kind: 'change', path: index < Math.max(1, all.length - 1) && path !== undefined && /(^|[\\/])\.\.([\\/]|$)/.test(path) ? undefined : path }));
+/** A link inside the folder that points out of it would hide what the next command changes or reads. */
+const links: Rule = ({ args }) => {
+  const paths = operands(args);
+  const sources = paths.slice(0, Math.max(1, paths.length - 1));
+  return [...read(sources), ...change(sources.map((path) => path !== undefined && /(^|[\\/])\.\.([\\/]|$)/.test(path) ? undefined : path)), ...change(paths.slice(sources.length))];
+};
 
 /** Windows PowerShell commands name what they write to; the text they write is no path. */
 const writesNamed = (names: string): Rule => (call) => {
@@ -196,8 +218,13 @@ function web(call: Call, options: WebOptions, isAlwaysNamed = false): Effect[] {
   const effects: Effect[] = change([...files, ...folders]);
   if (addresses.length === 0) return [...effects, asks('send', call.program)];
   for (const word of addresses) {
+    const file = /^file:(?:\/\/[^/]*)?(.*)$/i.exec(word ?? '')?.[1];
+    if (file !== undefined) {
+      effects.push(...read([/[{[%]/.test(file) ? undefined : file.replace(/^\/(?=[a-z]:)/i, '')]));
+      continue;
+    }
     const address = word === undefined ? undefined : addressOf(word);
-    if (!address) return [...effects, asks('send', call.program)];
+    if (!address || !/^(https?|ftp):$/.test(address.protocol)) return [...effects, asks('send', call.program)];
     const isLocal = LOCAL_HOST.test(address.hostname);
     const names = isNamedByAddress || (isAlwaysNamed && files.length === 0) ? [address.pathname.split('/').at(-1) || 'index.html'] : [];
     if (sends) effects.push(isLocal ? { kind: 'tellsLocal', port: address.port } : asks('send', address.host));
@@ -289,6 +316,7 @@ const nodePackages: Rule = (call) => {
   if (NODE_SIGNS_IN.has(sub)) return [asks('signIn', `${program} ${sub}`)];
   if (['exec', 'x', 'dlx'].includes(sub)) return [...placed, ...runsPackage({ ...call, args: args.slice(args.indexOf(sub) + 1) })];
   if (['create', 'init'].includes(sub)) return names.length > 0 ? [asks('download', names[0])] : placed;
+  if (names.some((name) => /auth|token|password/i.test(name)) && (sub === 'get' || names[0] === 'get')) return [asks('secret', `${program} ${about}`)];
   if (['config', 'set', 'c', 'get'].includes(sub)) return sub === 'get' || ['get', 'list', 'ls'].includes(names[0]) ? [] : [asks('system', `${program} ${sub}`)];
   if (NODE_ADDS.has(sub) && (names.length > 0 || hasOption(args, '--registry'))) return [asks('download', names.join(' ') || program)];
   if (['link', 'ln', 'patch', 'env', 'setup', 'self-update'].includes(sub)) return [asks('system', `${program} ${sub}`)];
@@ -300,9 +328,11 @@ const nodePackages: Rule = (call) => {
 
 const GIT_FREE = setOf('status log diff show branch tag remote fetch pull add commit checkout switch restore reset stash merge rebase cherry-pick revert clean init clone mv rm blame grep ls-files ls-tree ls-remote rev-parse rev-list describe shortlog reflog show-ref show-branch for-each-ref cat-file hash-object merge-base merge-tree name-rev diff-tree diff-index diff-files apply am notes count-objects gc prune fsck archive bundle format-patch range-diff whatchanged worktree sparse-checkout symbolic-ref update-index update-ref write-tree read-tree commit-tree var version help check-ignore check-attr check-ref-format repack pack-refs submodule bisect config stripspace interpret-trailers mktree');
 const GIT_LOOKS = setOf('status log diff show blame grep ls-files ls-tree ls-remote rev-parse rev-list describe shortlog reflog show-ref show-branch for-each-ref cat-file merge-base name-rev diff-tree diff-index diff-files count-objects var version help check-ignore check-attr check-ref-format range-diff whatchanged stripspace');
+/** Shows what a file holds or held. */
+const GIT_READS = setOf('show blame cat-file');
 const GIT_TALKS = setOf('fetch pull clone ls-remote remote submodule');
 /** Settings of a repository that only say how things look or who writes; others can name a program to run. */
-const GIT_SETTINGS = /^(user\.(name|email)|color\..+|core\.(autocrlf|eol|safecrlf|longpaths|filemode|ignorecase|quotepath|whitespace|abbrev)|(pull|branch\..+)\.(rebase|ff|merge|remote)|init\.defaultbranch|merge\.(conflictstyle|ff)|diff\.(algorithm|renames|colormoved)|(fetch|push)\.(prune|default|autosetupremote)|log\..+|status\..+|rerere\.enabled|commit\.gpgsign|advice\..+)$/i;
+const GIT_SETTINGS = /^(user\.(name|email)|color\..+|core\.(autocrlf|eol|safecrlf|longpaths|filemode|ignorecase|quotepath|whitespace|abbrev)|(pull|branch\..+)\.(rebase|ff|merge)|init\.defaultbranch|merge\.(conflictstyle|ff)|diff\.(algorithm|renames|colormoved)|(fetch|push)\.(prune|default|autosetupremote)|log\..+|status\..+|rerere\.enabled|commit\.gpgsign|advice\..+)$/i;
 
 const git: Rule = (call) => {
   const effects: Effect[] = [{ kind: 'open' }];
@@ -333,11 +363,16 @@ function gitCommand(call: Call, sub: string, args: Word[]): Effect[] {
     return hasOption(args, '--get --get-all --list -l --unset') || names.length < 2 || names[0] === 'get' || GIT_SETTINGS.test(name ?? '') ? [] : [runsUnknown({ ...call, program: 'git config' })];
   }
   if (GIT_TALKS.has(sub) && args.some((word) => word === undefined || /^(ext|fd)::/.test(word))) return [args.includes(undefined) ? asks('send', `git ${sub}`) : runsUnknown({ ...call, program: `git ${sub}` })];
+  // Where a push goes is decided here.
+  if (sub === 'remote' && ['add', 'set-url', 'rename'].includes(names[0] ?? '')) return [runsUnknown({ ...call, program: `git remote ${names[0]}` })];
+  if (sub === 'archive' && hasOption(args, '--remote')) return [asks('send', `git ${sub}`)];
   const files = [
-    ...(GIT_LOOKS.has(sub) ? read(args) : ['clone', 'init', 'worktree'].includes(sub) ? [] : change(['.'])),
-    ...change(valuesOf(args, '--output -o --output-directory --separate-git-dir')),
+    ...(sub === 'grep' ? greps({ ...call, args }) : GIT_READS.has(sub) ? read(args) : GIT_LOOKS.has(sub) ? looks({ ...call, args }) : ['clone', 'init', 'worktree'].includes(sub) ? [] : change(['.'])),
+    ...change(valuesOf(args, '--output -o --output-directory --separate-git-dir --directory')),
+    ...(GIT_TALKS.has(sub) ? read(names.filter((name) => /^[\\/]{2}/.test(name ?? ''))) : []),
+    ...(sub === 'clone' || (GIT_TALKS.has(sub) && (names.some((name) => /:\/\/|@.*:/.test(name ?? '')) || /^[\w.-]+:/.test(names[0] ?? ''))) ? [{ kind: 'downloads' } as const] : []),
   ];
-  if (sub === 'clone') return [...files, { kind: 'downloads' }, ...change(names.slice(1))];
+  if (sub === 'clone') return [...files, ...change(names.slice(1))];
   if (sub === 'worktree') return ['add', 'move', 'remove'].includes(names[0] ?? '') ? [...files, ...(names[0] === 'remove' ? remove(names.slice(1)) : change(names.slice(1, 2)))] : files;
   if (['init', 'mv', 'rm', 'bundle'].includes(sub)) return [...files, ...change(sub === 'bundle' ? names.slice(1, 2) : names)];
   return files;
@@ -358,7 +393,7 @@ const byWords = (lists: Subcommands, otherwise: AskedKind = 'unclear', valued = 
   const reason = MATTERS_FIRST.find((candidate) => isListed(lists[candidate]));
   if (reason) return [asks(reason, about)];
   if (isListed(lists.free)) return pointsAt(call);
-  return [{ kind: 'asks', reason: otherwise, about, isNamed: true }];
+  return [{ kind: 'asks', reason: otherwise, about, canLast: true }];
 };
 
 /** A tool that works on the project and runs what the project says. */
@@ -419,13 +454,28 @@ const awk: Rule = (call) => {
   return script === undefined || call.args.some((word) => isOption(word) && !/^-[Fv]/.test(word!)) || /system|getline|ENVIRON|\||>|@/.test(script) ? [runsUnknown(call)] : read(files);
 };
 
+/** Where `find` starts. */
+function rootsOf(words: Word[]): Word[] {
+  const at = words.findIndex((word) => /^[-(!]/.test(word ?? '') && !/^-[HLPDO]/.test(word!));
+  const starts = words.slice(0, at < 0 ? undefined : at).filter((word) => !isOption(word));
+  return starts.length > 0 ? starts : ['.'];
+}
+
+/** The files `find` can find, as patterns: `**` stands for any. */
+function foundBy(words: Word[]): Word[] {
+  const isOr = (word: Word) => /^(-o|-or|,)$/.test(word ?? '');
+  const branches = words.reduce<Word[][]>((all, word) => isOr(word) ? [...all, []] : [...all.slice(0, -1), [...all.at(-1)!, word]], [[]]);
+  const names = branches.map((tests) => tests.find((_word, index) => /^-i?name$/.test(tests[index - 1] ?? '') && !/^(!|-not)$/.test(tests[index - 2] ?? '')));
+  const isLimited = names.every((name) => name && !/[\\/]|^\*+$/.test(name)) && !words.some((word, index) => word === '(' && /^(!|-not)$/.test(words[index - 1] ?? ''));
+  return rootsOf(words).flatMap((root) => (isLimited ? names : ['**']).map((name) => root && `${root}/${name}`));
+}
+
 const find: Rule = (call) => {
   const { args } = call;
   if (args.includes(undefined)) return [runsUnknown(call)];
   const words = args as string[];
-  const firstTest = words.findIndex((word) => /^[-(!]/.test(word) && !/^-[HLPDO]/.test(word));
-  const starts = words.slice(0, firstTest < 0 ? undefined : firstTest).filter((word) => !word.startsWith('-'));
-  const roots = starts.length > 0 ? starts : ['.'];
+  const roots = rootsOf(words);
+  const found = foundBy(words);
   const written = valuesOf(args, '-fprint -fprint0 -fls -fprintf');
   const effects = [...change(written), ...(words.includes('-delete') ? roots.map((path): Effect => ({ kind: 'delete', path: `${path}/*` })) : [])];
   for (let at = 0; at < words.length; at++) {
@@ -433,7 +483,7 @@ const find: Rule = (call) => {
     const end = words.findIndex((word, index) => index > at && (word === ';' || word === '+'));
     if (end < 0 || words.includes('-L') || words.includes('-follow')) return [runsUnknown(call)];
     const inner = words.slice(at + 1, end);
-    effects.push(...roots.flatMap((root) => programEffects({ ...call, fed: undefined }, inner.map((word) => word === '{}' ? `${root}/*` : word.includes('{}') ? undefined : word))));
+    effects.push(...found.flatMap((file) => programEffects({ ...call, fed: undefined }, inner.map((word) => word === '{}' ? file : word.includes('{}') ? undefined : word))));
     at = end;
   }
   return effects;
@@ -445,7 +495,11 @@ const xargs: Rule = (call) => {
     if (/^-[nPILdasEJ]$|^--(max-args|max-procs|replace|delimiter|arg-file)$/.test(call.args[index]!)) index++;
   }
   const inner = call.args.slice(index).map((word) => word?.includes('{}') ? undefined : word);
-  return inner.length > 0 ? programEffects({ ...call, fed: undefined }, [...inner, undefined]) : [];
+  const effects = inner.length > 0 ? programEffects({ ...call, fed: undefined }, [...inner, undefined]) : [];
+  return [
+    ...read(valuesOf(call.args.slice(0, index), '-a --arg-file')),
+    ...effects.flatMap((effect) => effect.kind === 'read' && effect.path === undefined && call.found ? read(call.found) : [effect]),
+  ];
 };
 
 /** Programs that only start another one: `time npm test`. */
@@ -504,27 +558,41 @@ const goesTo: Rule = ({ args, grammar, program }) => {
 const archives: Rule = (call) => {
   const runsProgram = hasOption(call.args, '--to-command --checkpoint-action --use-compress-program --rsh-command --info-script --new-volume-script --absolute-names --unzip-command')
     || call.args.some((word, index) => word === undefined || /^-TT/.test(word) || (call.program === 'tar' && (index === 0 ? /^-?[a-zA-Z]*[IFP][a-zA-Z]*$/ : /^-[a-zA-Z]*[IFP]/).test(word)));
-  return runsProgram ? [runsUnknown(call)] : change([...everyValue(call.args), ...valuesOf(call.args, '-C -o -d')]);
+  return runsProgram ? [runsUnknown(call)] : [...rewrites(call), ...change(valuesOf(call.args, '-C -o -d'))];
 };
+
+/** A program that shows passwords and keys when its words match. */
+const mayShowSecrets = (shown: RegExp, rule: Rule): Rule => (call) =>
+  shown.test(call.args.map((word) => word ?? '').join(' ')) ? [asks('secret', [call.program, ...operands(call.args).slice(0, 2)].join(' '))] : rule(call);
 
 const listed: Record<string, Rule> = {};
 const define = (names: string, rule: Rule) => { for (const name of names.split(' ')) listed[name] = rule; };
 
-define('cat head tail more ls dir wc cut tr diff cmp comm stat file nl tac rev fold column od hexdump strings md5sum sha1sum sha224sum sha256sum sha384sum sha512sum shasum cksum grep egrep fgrep eza exa', reads);
+define('cat head tail more cut diff comm nl tac rev fold column od hexdump strings', reads);
+define('ls dir wc cmp stat file md5sum sha1sum sha224sum sha256sum sha384sum sha512sum shasum cksum du eza exa', looks);
+define('grep egrep fgrep', greps);
+define('sls select-string findstr', searches(/^(-(casesensitive|simplematch|allmatches|notmatch)|\/[belrsixvnmop]+)$/i));
 define('base64 tree', ({ args }) => [...read(operands(args)), ...change(valuesOf(args, '-o --output'))]);
-define('jq', (call) => call.args.some((word) => word !== undefined && /\$ENV|\benv\b/.test(word)) ? [asks('secret', 'jq')] : reads(call));
-define('bat ag ack', (call) => hasOption(call.args, '--pager') ? [runsUnknown(call)] : reads(call));
+define('jq', (call) => call.args.some((word) => word !== undefined && /\$ENV|\benv\b/.test(word)) ? [asks('secret', 'jq')] : greps(call));
+define('bat', (call) => hasOption(call.args, '--pager') ? [runsUnknown(call)] : reads(call));
+define('ag ack', (call) => hasOption(call.args, '--pager') ? [runsUnknown(call)] : greps(call));
 define('less', (call) => call.args.some((word) => /^(\+|--|-(?![RSNFXeiInEM]+$))/.test(word ?? '')) ? [runsUnknown(call)] : reads(call));
-define('gc get-content select-string sls get-childitem gci type findstr fc import-csv get-filehash format-hex', reads);
-define('pwd echo which where whereis whoami id groups uname uptime df du free ps basename dirname realpath readlink seq true false test [ ] sleep wait jobs bg fg disown expr nproc lsof ss netstat tput clear cls exit break continue shift unset : return ver title color pause get-alias tasklist systeminfo lscpu lsblk', nothing);
+define('gc get-content type fc import-csv format-hex', reads);
+define('get-childitem gci get-item gi get-itemproperty gp test-path resolve-path rvpa get-filehash get-acl', looks);
+define('get-process gps get-service gsv get-date get-location gl get-command gcm get-help get-member gm get-module get-host get-culture get-random get-unique gu get-psdrive get-volume get-disk get-netadapter get-netipaddress get-nettcpconnection get-computerinfo get-timezone get-uptime get-verb get-package get-executionpolicy split-path join-path convertto-json convertfrom-json convertto-csv convertfrom-csv convertto-html', nothing);
+define('get-clipboard gcb get-variable gv convertfrom-securestring pbpaste xclip xsel wl-paste', always('secret'));
+define('pwd echo which where whereis whoami id groups uname uptime df free tr basename dirname realpath readlink seq true false test [ ] sleep wait jobs bg fg disown expr nproc lsof ss netstat tput clear cls exit break continue shift unset : return ver title color pause get-alias tasklist systeminfo lscpu lsblk', nothing);
 define('printf read', ({ program, args }) => args.some((word) => word === undefined ? program === 'read' : changesWhatRuns(word)) ? [asks('unclear', program)] : []);
-define('set export declare typeset local readonly', ({ program, args, isSetting }) => args.includes(undefined) ? [asks('unclear', program)] : (args.length === 0 && !isSetting) || args[0] === '-p' ? [asks('secret', program)] : []);
+define('ps', ({ program, args, grammar }) => grammar === 'posix' && (hasLetter(args, 'E') || operands(args, '-o -p -u -U -C -t -g -O --sort').some((word) => /^[a-z]*e[a-z]*$/.test(word ?? ''))) ? [asks('secret', program)] : []);
+define('set', ({ program, args, grammar }) => args.length === 0 || grammar === 'cmd' ? [asks('secret', program)] : grammar === 'powershell' || args.includes(undefined) ? [asks('unclear', program)] : []);
+define('export declare typeset local readonly', ({ program, args, isSetting }) => args.includes(undefined) ? [asks('unclear', program)]
+  : (!isSetting && operands(args).length === 0) || hasLetter(args, 'p') ? [asks('secret', program)] : []);
 define('% foreach foreach-object', (call) => call.args.some((word) => word !== undefined && !isOption(word)) ? [runsUnknown(call)] : []);
 define('? where-object where select select-object sort-object measure measure-object group group-object ft fl format-table format-list format-wide out-string out-host out-null write-host write-output write-error write-warning write-verbose compare compare-object start-sleep tee-host', nothing);
 define('sort', ({ args }) => hasOption(args, '--compress-program') || args.some((word) => /^\/o/i.test(word ?? '')) ? [asks('unclear', 'sort')] : [...read(operands(args)), ...change(valuesOf(args, '-o --output'))]);
-define('uniq', ({ args }) => change(operands(args).slice(1)));
-define('rg', (call) => hasOption(call.args, '--pre --hostname-bin') ? [runsUnknown(call)] : reads(call));
-define('fd fdfind', (call) => hasOption(call.args, '--exec --exec-batch') || hasLetter(call.args, 'x') || hasLetter(call.args, 'X') ? [runsUnknown(call)] : reads(call));
+define('uniq', ({ args }) => [...read(operands(args).slice(0, 1)), ...change(operands(args).slice(1))]);
+define('rg', (call) => hasOption(call.args, '--pre --hostname-bin') ? [runsUnknown(call)] : searches(PLAIN_SEARCH, '-t --type -T --type-not')(call));
+define('fd fdfind', (call) => hasOption(call.args, '--exec --exec-batch') || hasLetter(call.args, 'x') || hasLetter(call.args, 'X') ? [runsUnknown(call)] : looks(call));
 define('date hostname', ({ program, args }) => operands(args).some((word) => !word?.startsWith('+')) || hasOption(args, '-s --set') ? [asks('system', program)] : []);
 define('ping nslookup dig host traceroute tracert test-netconnection resolve-dnsname', ({ program, args }) => args.includes(undefined) ? [asks('send', program)] : []);
 define('printenv', always('secret'));
@@ -534,15 +602,17 @@ define('cp copy copy-item cpi xcopy install', copies);
 define('robocopy', (call) => call.args.some((word) => /^\/(mov|(uni)?log|job)/i.test(word ?? '')) ? [runsUnknown(call)] : [...read(call.args.slice(0, 1)), ...change(call.args.slice(1, 2))]);
 define('mv move move-item mi ren rename rename-item rni', moves);
 define('ln mklink', links);
-define('touch mkdir md truncate tee chmod chgrp mkfifo split csplit gzip gunzip bzip2 bunzip2 xz unxz zstd dos2unix unix2dos chown icacls attrib takeown', changesAll);
+define('touch mkdir md truncate tee chmod chgrp mkfifo chown icacls attrib takeown', changesAll);
+define('split csplit gzip gunzip bzip2 bunzip2 xz unxz zstd dos2unix unix2dos', rewrites);
 define('tar zip unzip 7z 7za', archives);
 define('dd', ({ args }) => args.flatMap((word) => word === undefined ? [asks('unclear', 'dd')] : word.startsWith('of=') ? change([word.slice(3)]) : word.startsWith('if=') ? read([word.slice(3)]) : []));
 define('set-content add-content ac out-file tee-object export-csv epcsv export-clixml', writesNamed('-Path -LiteralPath -FilePath'));
-define('compress-archive expand-archive', ({ args }) => change(everyValue(args, '-Path -LiteralPath -CompressionLevel')));
+define('compress-archive expand-archive', ({ args }) => [...read(everyValue(args, '-CompressionLevel')), ...change(everyValue(args, '-Path -LiteralPath -CompressionLevel'))]);
 define('new-item ni', newItem);
 define('sed', sed);
 define('awk gawk mawk nawk', awk);
-define('find', find);
+// `find` of Windows searches in files.
+define('find', (call) => call.grammar === 'posix' ? find(call) : [...find(call), ...reads(call)]);
 define('xargs', xargs);
 define('time nohup builtin exec', passesOn(/^-p$/));
 define('command', (call) => /^-[vV]$/.test(call.args[0] ?? '') ? [] : passesOn(/^-p$/)(call));
@@ -585,12 +655,17 @@ define('wget', (call) => web(call, WGET, true));
 define('iwr invoke-webrequest irm invoke-restmethod', (call) => web(call, WEB_REQUEST));
 define('ssh scp sftp ftp rsync nc ncat netcat telnet socat ssh-copy-id http https httpie send-mailmessage start-bitstransfer mail sendmail', always('send'));
 const github = byWords({ free: 'pr view,pr list,pr status,pr diff,pr checks,pr checkout,issue view,issue list,issue status,repo view,repo list,repo clone,run view,run list,run watch,run download,release view,release list,release download,search *,workflow view,workflow list,label list,status,auth status,gist list,gist view,browse', secret: 'auth token', signIn: 'auth login,auth logout,auth refresh,auth setup-git' }, 'publish', '-R --repo');
-define('gh', (call) => call.args[0] === 'api' && !call.args.includes(undefined) && !hasOption(call.args, '-X --method -f --raw-field -F --field --input -H --header') ? [] : github(call));
+const PLAIN_GH_API = /^(-[iqtp]|--(jq|template|paginate|slurp|cache|include|verbose|silent|preview)(=.*)?)$/;
+define('gh', mayShowSecrets(/^auth status .*(-t|--show-token)/, (call) =>
+  call.args[0] === 'api' && call.args.every((word) => word !== undefined && (!isOption(word) || PLAIN_GH_API.test(word))) ? [] : github(call)));
 define('glab', byWords({ free: 'mr view,mr list,mr diff,issue view,issue list,repo view,ci status,ci view,ci list', signIn: 'auth login' }, 'publish', '-R --repo'));
-define('docker podman', byWords({ free: 'ps,images,logs,inspect,version,info,build,stats,top,port,history,compose ps,compose logs,compose build,compose config,compose images,image ls,container ls,volume ls,network ls,buildx build', publish: 'push,image push,compose push', signIn: 'login,logout', download: 'pull,compose pull,image pull', system: 'rm,rmi,prune,system prune,volume rm,volume prune,network rm,image prune,image rm,container rm,container prune,compose down,compose rm,stop,kill' }, 'unclear', '-f --file --context -H --host -p --project-name'));
-define('kubectl', byWords({ free: 'get,describe,logs,version,explain,top,api-resources,cluster-info,diff', secret: 'get secret,get secrets' }, 'publish', '-n --namespace --context --kubeconfig'));
+const DOCKER_VALUES = '-f --file --context -H --host -p --project-name';
+const docker = byWords({ free: 'ps,images,logs,version,info,build,stats,top,port,history,compose ps,compose logs,compose build,compose images,image ls,container ls,volume ls,network ls,buildx build', publish: 'push,image push,compose push', signIn: 'login,logout', download: 'pull,compose pull,image pull', system: 'rm,rmi,prune,system prune,volume rm,volume prune,network rm,image prune,image rm,container rm,container prune,compose down,compose rm,stop,kill' }, 'unclear', DOCKER_VALUES);
+define('docker podman', mayShowSecrets(/^(\S+ )?inspect\b|^compose\b.* config( |$)/, (call) =>
+  hasOption(call.args.slice(0, call.args.indexOf(operands(call.args, DOCKER_VALUES)[0])), '-H --host --context --url --connection') ? [asks('send', call.program)] : docker(call)));
+define('kubectl', mayShowSecrets(/\bget\b.*[ ,]secrets?([ /.,]|$)/i, byWords({ free: 'get,describe,logs,version,explain,top,api-resources,cluster-info,diff' }, 'publish', '-n --namespace --context --kubeconfig')));
 define('helm', byWords({ free: 'list,status,history,template,lint,show,search,get,version' }, 'publish'));
-define('terraform tofu pulumi', byWords({ free: 'plan,validate,fmt,show,output,version,providers,graph,preview', secret: 'login' }, 'publish'));
+define('terraform tofu pulumi', mayShowSecrets(/^(output|show)\b.* --?(json|raw)|^output( -\S+)* [^-]/, byWords({ free: 'plan,validate,fmt,show,output,version,providers,graph,preview', secret: 'login' }, 'publish')));
 define('aws gcloud az fly flyctl vercel netlify heroku firebase wrangler railway supabase doctl eb serverless sls cdk sam ansible ansible-playbook surge now', byWords({ free: 'version,--version,help,status,logs,apps list', signIn: 'login,logout,auth login,auth *,configure,sso login' }, 'publish'));
 
 define('sudo su doas runas gsudo apt apt-get aptitude dpkg yum dnf rpm zypper pacman apk port snap flatpak service sc net netsh reg regedit setx shutdown reboot halt poweroff init telinit crontab at schtasks useradd userdel usermod adduser deluser groupadd groupdel passwd chsh visudo mount umount mkfs fdisk parted diskpart format bcdedit iptables nft ufw firewall-cmd sysctl modprobe insmod rmmod defaults spctl csrutil dism sfc powercfg tzutil timedatectl hostnamectl localectl ldconfig update-alternatives launchctl nvm fnm volta corepack rustup pyenv rbenv sdk', always('system'));
@@ -601,7 +676,7 @@ define('choco winget scoop', byWords({ free: 'list,search,show,info,outdated' },
 define('systemctl', byWords({ free: 'status,list-units,list-unit-files,is-active,is-enabled,show,cat' }, 'system'));
 define('get-credential get-secret cmdkey security secret-tool pass gpg op bw vault', always('secret'));
 
-const RUNS_OTHER_CODE = /^(PATH|PATHEXT|CDPATH|PWD|OLDPWD|IFS|ENV|BASH_ENV|SHELLOPTS|PROMPT_COMMAND|PS4|HOME|USERPROFILE|COMSPEC|EDITOR|VISUAL|PAGER|MANPAGER|LESSOPEN|SHELL|LD_\w+|DYLD_\w+|GIT_\w+|SSH_ASKPASS|NODE_OPTIONS|NODE_PATH|PYTHON\w+|PERL\w+|RUBY\w+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|NPM_CONFIG_\w+|PSModulePath)$/i;
+const RUNS_OTHER_CODE = /^(PATH|PATHEXT|CDPATH|PWD|OLDPWD|IFS|ENV|BASH_ENV|SHELLOPTS|PROMPT_COMMAND|PS4|HOME|USERPROFILE|COMSPEC|EDITOR|VISUAL|PAGER|MANPAGER|LESSOPEN|SHELL|LD_\w+|DYLD_\w+|GIT_\w+|DOCKER_\w+|SSH_ASKPASS|NODE_OPTIONS|NODE_PATH|PYTHON\w+|PERL\w+|RUBY\w+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|NPM_CONFIG_\w+|PSModulePath)$/i;
 /** Whether a variable of this name decides which program or code runs. */
 export const changesWhatRuns = (name: string): boolean => RUNS_OTHER_CODE.test(name);
 
@@ -612,21 +687,21 @@ export function programName(word: string): string {
   return (word.split(/[\\/]/).at(-1) || word).replace(/\.(exe|cmd|bat|com|ps1)$/i, '').toLowerCase();
 }
 
-const READS_BY_NAME = /^(get|test|select|sort|measure|group|convertto|convertfrom|resolve|split|join|find|search|wait)-[a-z]+$/;
-
 function programEffects(call: Omit<Call, 'program' | 'args'>, words: Word[]): Effect[] {
   const [word, ...args] = words;
   if (word === undefined) return [runsUnknown({ ...call, program: '' })];
   const program = programName(word);
   const isPath = /[\\/]/.test(word);
-  const rule = Object.hasOwn(listed, program) ? listed[program] : undefined;
-  const known = rule ?? (READS_BY_NAME.test(program) ? reads : undefined);
+  const known = Object.hasOwn(listed, program) ? listed[program] : undefined;
   const inner: Call = { ...call, program, args };
-  if (!isPath) return known ? known(inner) : [{ kind: 'asks', reason: 'unclear', about: program, isNamed: true }];
+  if (!isPath) return known ? known(inner) : [{ kind: 'asks', reason: 'unclear', about: program, canLast: true }];
   // A file of the project is the project's own, also when it is called like a program of the system.
   const isSystem = /^(\/(usr|bin|sbin|opt)\/|[a-z]:[\\/](windows|program files))/i.test(word);
   return known ? [...(isSystem ? [] : runsFile(inner, word)), ...known(inner)] : runsFile(inner, word);
 }
+
+/** Passes on some of the lines it gets, and no others. */
+const KEEPS_LINES = setOf('grep egrep fgrep rg sort uniq head tail');
 
 /** Everything a line does, in the order it does it. */
 export function lineEffects(line: string, grammar: ShellGrammar): Effect[] {
@@ -634,27 +709,28 @@ export function lineEffects(line: string, grammar: ShellGrammar): Effect[] {
   if (!parts) return [asks('unclear')];
   const effects: Effect[] = [];
   const set = new Set<string>();
-  let hidesPath = false;
   let isAfterDownload = false;
+  let found: Word[] | undefined;
   for (const part of parts) {
     if (typeof part === 'string') {
       effects.push({ kind: part });
+      found = undefined;
       continue;
     }
     if (!part.isAfterSuccess) effects.push({ kind: 'goesOn' });
     for (const name of part.sets) if (changesWhatRuns(name)) effects.push(asks('unclear', name));
     for (const name of part.uses) if (SECRET_VARIABLE.test(name) && !set.has(name)) effects.push(asks('secret', name));
     for (const name of part.sets) set.add(name);
-    // The words a loop goes through are read below; what else a variable holds, nobody sees from here.
-    hidesPath ||= part.sets.length > 0 && part.reads.length === 0;
-    for (const effect of part.words.length > 0 ? programEffects({ grammar, fed: part.fed, isSetting: part.sets.length > 0 }, part.words) : []) {
-      const about = programName(part.words[0] ?? '');
+    const about = programName(part.words[0] ?? '');
+    const own = part.words.length > 0 ? programEffects({ grammar, fed: part.fed, isSetting: part.sets.length > 0, found }, part.words) : [];
+    if (about === 'find') found = foundBy(part.words.slice(1));
+    else if (part.fed !== 'pipe' || !KEEPS_LINES.has(about)) found = undefined;
+    for (const effect of [...own, ...read(part.reads), ...change(part.writes)]) {
       if (effect.kind === 'downloads') isAfterDownload = true;
       if (isAfterDownload && (effect.kind === 'runs' || effect.kind === 'runsPackage' || (effect.kind === 'asks' && effect.reason === 'unclear'))) effects.push(asks('download', about));
-      else if (effect.kind === 'read' && effect.path === undefined && hidesPath) effects.push(asks('unclear', about));
+      else if (effect.kind === 'read' && effect.path === undefined) effects.push(asks('unclear', about));
       else effects.push(effect);
     }
-    effects.push(...read(part.reads), ...change(part.writes));
   }
   return effects;
 }
@@ -666,7 +742,19 @@ const NO_SUBCOMMAND = setOf('curl wget iwr irm invoke-webrequest invoke-restmeth
 /** These can do everything, whatever stands behind them. */
 const NEVER_FOR_GOOD = setOf('sudo su doas runas gsudo bash sh zsh dash ash ksh fish pwsh powershell cmd eval source . iex invoke-expression invoke-command icm env xargs find command builtin exec time nohup timeout start start-process open');
 /** Programs without subcommands: their first word is a file. */
-const WHOLE_PROGRAMS = new Set<Rule>([reads, nothing, removesAll, copies, moves, changesAll]);
+const WHOLE_PROGRAMS = new Set<Rule>([reads, looks, greps, nothing, removesAll, copies, moves, changesAll, rewrites]);
+/** Options that say where something happens. */
+const SAYS_WHERE = '-C --git-dir --work-tree -R --repo --registry --context --kubeconfig --prefix --dir --cwd --host --hostname';
+const PLAIN_PUSH = /^(-[unqv]+|--(set-upstream|tags|follow-tags|quiet|verbose|progress|porcelain|dry-run))$/;
+
+/** A push to where this project lives, or to another remote by name. Overwriting and deleting there are asked about every time. */
+function pushPattern(args: Word[]): string | undefined {
+  const [remote = 'origin', ...branches] = operands(args);
+  const isPlain = args.every((word) => word !== undefined && (!isOption(word) || PLAIN_PUSH.test(word)));
+  if (!isPlain || !/^\w[\w.-]*$/.test(remote) || branches.some((branch) => /^[:+]/.test(branch!))) return undefined;
+  return remote === 'origin' ? 'git push' : `git push ${remote}`;
+}
+
 const SOMEWHERE_ELSE = /:\/\/|^[^/]*@[^/]*:|^[\\/~]|(^|[\\/])\.\.([\\/]|$)/;
 
 /**
@@ -680,13 +768,14 @@ export function lastingPattern(line: string, grammar: ShellGrammar): string | un
   const program = programName(only.words[0]);
   if (NEVER_FOR_GOOD.has(program) || (INTERPRETERS.has(program) && isOption(only.words[1]))) return undefined;
   if (WHOLE_PROGRAMS.has(listed[program])) return program;
-  const words = operands(only.words.slice(1), '-C --prefix --dir --cwd -R --repo -n --namespace');
+  if (hasOption(only.words, SAYS_WHERE)) return undefined;
+  const words = operands(only.words.slice(1), '-n --namespace');
+  if (program === 'git' && words[0] === 'push') return only.words[1] === 'push' ? pushPattern(only.words.slice(2)) : undefined;
   if (NO_SUBCOMMAND.has(program)) {
     const hosts = [...new Set(words.map((word) => word && /[.:]/.test(word) ? addressOf(word.replace(/^[^/@]*@/, ''))?.host : undefined).filter(Boolean))];
     return hosts.length === 1 ? `${program} ${hosts[0]}` : undefined;
   }
-  // "git push" is a push to where this project lives, not to an address in the line.
-  if (only.words.some((word) => word === undefined || SOMEWHERE_ELSE.test(/^-[^=]*=(.*)$/.exec(word)?.[1] ?? word)) || hasOption(only.words, '--receive-pack --upload-pack --exec')) return undefined;
+  if (only.words.some((word) => word === undefined || SOMEWHERE_ELSE.test(/^-[^=]*=(.*)$/.exec(word)?.[1] ?? word))) return undefined;
   const isName = (word: Word): word is string => word !== undefined && /^[\w:.@+-]+$/.test(word);
   if (!isName(words[0])) return words.length === 0 ? program : undefined;
   const isDeep = TWO_WORDS.has(program) || TWO_AFTER.has(words[0]);

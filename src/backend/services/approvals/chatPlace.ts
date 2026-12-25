@@ -54,7 +54,7 @@ export async function chatPlaceOf(conversationId: string | undefined, rootConver
   const share = real && shareOf(real);
   const kept = [...new Set([getDataDir(), getWorkspaceDataDir()])].flatMap((data) => ['db', 'keys', 'mcp-servers'].map((part) => path.join(data, part)));
   return {
-    folders: real ? [real] : [],
+    folder: real,
     keptByFlujo: await Promise.all(kept.map(async (folder) => await leadsTo(folder) ?? folder)),
     start: real ?? getWorkspaceDataDir(),
     home: os.homedir(),

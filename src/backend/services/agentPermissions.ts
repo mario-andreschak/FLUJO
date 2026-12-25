@@ -137,7 +137,7 @@ export async function takePermissionAnswer(
   }
   const everyone = resolution.action === 'answer' && resolution.answers[0][0] === PERMISSION_ANSWERS.everyone;
   await changePermission(capability, (now) => everyone ? { ...now, everyone } : {
-    everyone: now.everyone && everyoneBefore === false, agents: [...new Set([...now.agents, ...(state.flowId ? [state.flowId] : [])])],
+    everyone: now.everyone && !everyoneBefore, agents: [...new Set([...now.agents, ...(state.flowId ? [state.flowId] : [])])],
   });
   if (capability === 'browser') await turnOnBrowser();
   return 'allowed';

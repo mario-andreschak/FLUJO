@@ -133,12 +133,12 @@ const waiting: Matter[] = [
     ],
   }),
   matter('approval', 'approval', {
-    text: 'run', actions: ['approve', 'always', 'reject'], takesReason: true,
+    text: 'delete', actions: ['approve', 'always', 'reject'], takesReason: true,
     options: {
-      tool: 'run', app: 'bash', arguments: JSON.stringify({ command: 'rm -rf ../old-shop && npm run build -- --mode production' }),
+      tool: 'delete', app: 'filesystem', arguments: JSON.stringify({ path: '../old-shop' }),
       asks: {
-        tool: 'run', app: 'bash', reason: 'delete', about: '/home/anna/old-shop',
-        always: { tool: 'run', app: 'bash', reason: 'delete', only: '/home/anna', place: { folder: '/home/anna/shop' } },
+        tool: 'delete', app: 'filesystem', reason: 'delete', about: '/home/anna/old-shop',
+        always: { tool: 'delete', app: 'filesystem', reason: 'delete', only: '/home/anna/old-shop', place: { folder: '/home/anna/shop' } },
       },
     },
   }),

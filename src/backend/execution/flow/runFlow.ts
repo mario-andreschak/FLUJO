@@ -516,9 +516,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const holdForApproval = async (
     heldCalls: HeldToolCall[],
     batch: OpenAI.ChatCompletionMessageFunctionToolCall[],
-    isAskedByStep?: boolean,
   ): Promise<void> => {
-    const nobodyToAsk = whyNobodyCanAllow(sharedState, heldCalls, isAskedByStep);
+    const nobodyToAsk = whyNobodyCanAllow(sharedState, heldCalls);
     if (nobodyToAsk) {
       sharedState.status = 'error';
       sharedState.pendingToolCalls = heldCalls;
@@ -840,7 +839,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
           const asked = sharedState.pendingToolCalls ?? [];
-          await holdForApproval(asked, asked, true);
+          await holdForApproval(asked, asked);
           break;
         }
         if (currentAction !== ERROR_ACTION) {

@@ -48,6 +48,11 @@ it('shows what was allowed for good, where it counts, and takes it back', async 
   expect(screen.getByText('Taken back. The next time, you are asked again.')).toBeVisible();
 });
 
+it('says that a folder that may be deleted or changed counts with everything in it', async () => {
+  await opened({ permissions: [{ ...pushes, app: 'Files', tool: 'delete', reason: 'delete', only: '/home/anna/old' }] });
+  expect(within(allowed()).getByText('/home/anna/old and everything in it')).toBeVisible();
+});
+
 it('says so when it could not be taken back, and keeps it in the list', async () => {
   const server = await opened();
   server.isBroken = true;

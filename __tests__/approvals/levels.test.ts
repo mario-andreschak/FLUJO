@@ -3,6 +3,8 @@ import {
 } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
+import { actingAsPerson, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { APPROVAL_LEVELS } from '@/shared/types/approval';
 
 afterEach(() => getConversationStates().clear());
@@ -28,21 +30,35 @@ it('takes a yes of an outside program for the strictest level, unless the person
 });
 
 describe('the level a run starts with', () => {
+  const machine = `m_${'a'.repeat(26)}`;
+  const fromOutside = <T,>(work: () => T) => runForCallerOf(new Request('http://flujo.example/v1/chat/completions'), false, work);
+  const fromMachine = (mark: string) => <T,>(work: () => T) => runForLinkedMachine(mark, () => runForCallerOf(new Request('http://localhost/'), true, work));
+
   it('is the one of the chat when the request says nothing', () => {
-    for (const saved of APPROVAL_LEVELS) for (const outside of [true, false]) expect(levelForRun(undefined, saved, outside)).toBe(saved);
+    for (const saved of APPROVAL_LEVELS) {
+      expect(levelForRun(undefined, saved)).toBe(saved);
+      expect(fromOutside(() => levelForRun(undefined, saved))).toBe(saved);
+    }
   });
 
   it('can be made stricter by an outside program, never freer', () => {
-    expect(levelForRun(false, 'ask', true)).toBe('ask');
-    expect(levelForRun('never', 'matters', true)).toBe('matters');
-    expect(levelForRun('matters', 'ask', true)).toBe('ask');
-    expect(levelForRun(true, 'never', true)).toBe('ask');
-    expect(levelForRun('matters', 'never', true)).toBe('matters');
+    const level = (...args: Parameters<typeof levelForRun>) => fromOutside(() => levelForRun(...args));
+    expect(level(false, 'ask')).toBe('ask');
+    expect(level('never', 'matters')).toBe('matters');
+    expect(level('matters', 'ask')).toBe('ask');
+    expect(level(true, 'never')).toBe('ask');
+    expect(level('matters', 'never')).toBe('matters');
   });
 
   it('is what the person at this computer says', () => {
-    expect(levelForRun(false, 'ask', false)).toBe('never');
-    expect(levelForRun('matters', 'ask', false)).toBe('matters');
+    expect(levelForRun(false, 'ask')).toBe('never');
+    expect(levelForRun('matters', 'ask')).toBe('matters');
+  });
+
+  it.each([['acts as the person', actingAsPerson(machine)], ['may only do some things', machine]])('is what the chat of a linked machine says that %s', (_link, mark) => {
+    expect(fromMachine(mark)(() => levelForRun('never', 'ask'))).toBe('never');
+    expect(fromMachine(mark)(() => levelForRun('matters', 'ask'))).toBe('matters');
+    expect(fromMachine(mark)(() => levelForRun(true, 'never'))).toBe('ask');
   });
 });
 

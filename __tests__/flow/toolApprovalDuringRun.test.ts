@@ -33,8 +33,9 @@ jest.mock('@/backend/services/mcp', () => {
   return { mcpService: new Proxy(known, { get: (target, name: string) => target[name] ?? (async () => ({})) }) };
 });
 let mockBaseUrl = '';
+const mockFlows = new Map<string, Flow>();
 jest.mock('@/backend/services/flow', () => ({
-  flowService: { getFlow: async () => null, loadFlows: async () => [] },
+  flowService: { getFlow: async (id: string) => mockFlows.get(id) ?? null, loadFlows: async () => [...mockFlows.values()] },
 }));
 jest.mock('@/backend/services/model', () => ({
   modelService: {
@@ -60,6 +61,9 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { setAtLeast } from '@/backend/services/approvals/permissions';
+import { flowToolsCallTool } from '@/backend/services/mcp/flowTools';
+import { evaluateTriggerAiGate } from '@/backend/services/scheduler/triggers/llmGate';
 import { saveItem } from '@/utils/storage/backend';
 import { PATCH as patchConversation } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { GET as listApprovals } from '@/app/api/approvals/route';
@@ -106,6 +110,7 @@ describe('real runs', () => {
   let requests: Array<{ messages?: WireMessage[] }> = [];
   /** The tool calls the provider asks for after each user message, one batch per model turn; then it answers in words. */
   let rounds: string[][] = [];
+  let sentArguments = '{}';
   /** Runs before the provider answers turn `index` (0-based, counted from the last user message), as a person acting meanwhile. */
   let beforeTurn: (index: number) => Promise<void> = async () => {};
 
@@ -118,7 +123,7 @@ describe('real runs', () => {
 
   function answer(response: ServerResponse, body: Record<string, unknown>, index: number) {
     const calls = rounds[index];
-    const toolCalls = calls?.map((name, callIndex) => ({ id: `call_${index}_${callIndex}`, index: callIndex, type: 'function', function: { name, arguments: '{}' } }));
+    const toolCalls = calls?.map((name, callIndex) => ({ id: `call_${index}_${callIndex}`, index: callIndex, type: 'function', function: { name, arguments: sentArguments } }));
     const message = { role: 'assistant', content: toolCalls ? null : 'all done', refusal: null, ...(toolCalls ? { tool_calls: toolCalls } : {}) };
     const finishReason = toolCalls ? 'tool_calls' : 'stop';
     const completion = { id: 'c', object: 'chat.completion', created: 1, model: 'approval-fixture' };
@@ -160,6 +165,8 @@ describe('real runs', () => {
   beforeEach(() => {
     requests = [];
     rounds = [[READ_TOOL]];
+    sentArguments = '{}';
+    mockFlows.clear();
     beforeTurn = async () => {};
     callToolMock.mockReset().mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'done' }] } });
     FlowExecutor.clearFlowCache();
@@ -232,6 +239,38 @@ describe('real runs', () => {
     it('starts a new conversation with approval off when nothing is said', async () => {
       expect((await run('saved-setting-new')).status).toBe('completed');
       expect((await savedState('saved-setting-new'))?.requireApproval).toBe(false);
+    });
+  });
+
+  it.each([['null', 0], ['false', 1], ['0', 2], ['""', 3], ['[]', 4], ['', 5]])('asks also when the AI sends %j instead of arguments', async (text, index) => {
+    sentArguments = text;
+    expect((await run(`arguments-${index}`, { requireApproval: true })).status).toBe('awaiting_tool_approval');
+    expect(calledTools()).toEqual([]);
+  });
+
+  describe('where this computer asks in every chat', () => {
+    beforeEach(() => setAtLeast('ask'));
+    afterEach(() => setAtLeast('never'));
+
+    it('a run that is not saved ends with a clear answer instead of waiting where nobody sees it', async () => {
+      const result = await run('not-saved', { mode: 'ephemeral' });
+      expect(result.status).toBe('error');
+      expect(result.error?.message).toContain('this run is not saved');
+      expect(calledTools()).toEqual([]);
+    });
+
+    it('an agent another program starts as a tool is saved and waits for the person', async () => {
+      mockFlows.set('helper', { ...flowFor('helper'), name: 'Helper' });
+      const { structuredContent } = await flowToolsCallTool('helper', { input: 'Please work.' });
+      const saved = await savedState((structuredContent as { conversationId: string }).conversationId);
+      expect(saved).toMatchObject({ status: 'awaiting_tool_approval', pendingToolCalls: [{ function: { name: READ_TOOL }, asks: { reason: 'appUnknown', isDemanded: true } }] });
+      expect(calledTools()).toEqual([]);
+    });
+
+    it('the agent that checks a trigger says why it could not check', async () => {
+      mockFlows.set('checker', flowFor('checker'));
+      await expect(evaluateTriggerAiGate({}, { mode: 'flow-gate', flowId: 'checker', condition: 'there is something new' })).rejects.toThrow('this run is not saved');
+      expect(calledTools()).toEqual([]);
     });
   });
 

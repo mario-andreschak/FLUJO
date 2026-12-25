@@ -17,7 +17,7 @@ export const WHAT_MATTERS = [
 /** What a call does that asks: something that matters, or any call where a chat asks before everything. */
 export type AskedKind = typeof WHAT_MATTERS[number] | 'every';
 /** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
-export type AskReason = AskedKind | 'step' | 'changed' | 'machine' | 'test';
+export type AskReason = AskedKind | 'step' | 'changed' | 'computer' | 'machine' | 'test';
 
 /** What a person allows for good: one kind of action of one tool, in one folder or chat. */
 export interface PermissionScope {
@@ -39,6 +39,8 @@ export interface AskedCall {
   reason: AskReason;
   /** The path, address, program or name the reason is about. */
   about?: string;
+  /** This computer asks about it in every chat, so nobody can allow it for good. */
+  isDemanded?: boolean;
   always?: PermissionScope;
 }
 

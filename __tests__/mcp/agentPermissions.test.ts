@@ -18,7 +18,7 @@ jest.mock('@/backend/services/mcp/systemScreenshot', () => ({
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
-import { offerBrowser, setAgentPermission } from '@/backend/services/agentPermissions';
+import { offerBrowser, setAgentPermission, takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
@@ -161,6 +161,13 @@ describe('pictures of the screen', () => {
     resolvePendingQuestion('chat-b', ids[1], [[PERMISSION_ANSWERS.agent]]);
     await Promise.all(calls);
     expect(stored.get('agent_permissions')).toMatchObject({ screen: { everyone: true } });
+  });
+
+  it('keeps "Always allow" when "Allow for this agent" answers a question from before a restart', async () => {
+    await setAgentPermission('screen', { everyone: true, agents: [] });
+    const asked = { prompt: '', options: [], custom: false, permission: 'screen' } as const;
+    await takePermissionAnswer(asked as never, getConversationStates().get('chat-a')!, { action: 'answer', answers: [[PERMISSION_ANSWERS.agent]] } as never);
+    await expect(picture('chat-b')).resolves.toMatchObject({ data: { content: [{ text: 'picture' }] } });
   });
 
   it('is never for people from outside, even after "Always allow"', async () => {

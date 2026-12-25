@@ -7,6 +7,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { APPROVAL_LEVELS, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
 import { StorageKey } from '@/shared/types/storage';
+import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { realFolderOf } from './chatPlace';
 
@@ -56,14 +57,24 @@ export async function takePermissionBack(id: string): Promise<void> {
   await change((now) => ({ ...now, permissions: now.permissions.filter((given) => given.id !== id || given.person !== mine) }));
 }
 
+/** What was allowed for one chat ends with it. */
+export async function forgetPermissionsOf(chat: string): Promise<void> {
+  const isOfChat = ({ place }: Permission) => 'chat' in place && place.chat === chat;
+  if ((await read()).permissions.some(isOfChat)) await change((now) => ({ ...now, permissions: now.permissions.filter((given) => !isOfChat(given)) }));
+}
+
 /** How often this computer asks at least, whatever a chat says. */
 export const asksAtLeast = async (): Promise<ApprovalLevel> => (await read()).atLeast;
+
+/** Whether a run of this flow may stop for a person: the flow says so, or this computer asks in every chat. Such a run is saved. */
+export const runMayWaitForPerson = async (...flow: Parameters<typeof flowMayWaitForPerson>): Promise<boolean> =>
+  await asksAtLeast() !== 'never' || flowMayWaitForPerson(...flow);
 
 export async function setAtLeast(atLeast: ApprovalLevel): Promise<void> {
   await change((now) => ({ ...now, atLeast }));
 }
 
-/** The permissions of this person, newest first; with `chat` only the ones that count there. One for a chat ends with the chat. */
+/** The permissions of this person, newest first; with `chat` only the ones that count there. */
 export async function permissionsView(chat?: string): Promise<PermissionsAnswer> {
   const [{ permissions, atLeast }, chats, mayChangeAtLeast, names] = await Promise.all([
     read(), openConversationIndex(), mayStartHostProgram(), shownAppNames(),

@@ -18,9 +18,11 @@ import { CALL_TOOL_TOOL_NAME } from './toolLoading/deferredTools';
 
 const log = createLogger('backend/execution/flow/runToolApproval');
 
+/** The arguments as the tool gets them: what is no object counts as an empty one. `undefined`: nobody can read them. */
 function argumentsOf(call: OpenAI.ChatCompletionMessageFunctionToolCall): Record<string, unknown> | undefined {
   try {
-    return JSON.parse(call.function.arguments || '{}');
+    const args: unknown = JSON.parse(call.function.arguments || '{}');
+    return args && typeof args === 'object' ? args as Record<string, unknown> : {};
   } catch {
     return undefined;
   }
@@ -46,14 +48,11 @@ export async function heldForApproval(sharedState: SharedState, calls: OpenAI.Ch
 
 /**
  * A saved run can wait for a person. One that is not saved has nothing to come
- * back to, so what a step requires ends it there instead of being skipped (#115).
+ * back to and no chat that shows the question, so it ends there (#115).
  */
-export function whyNobodyCanAllow(
-  sharedState: SharedState, heldCalls: HeldToolCall[],
-  isAskedByStep = heldCalls.every(({ asks }) => asks?.reason === 'step'),
-): SharedState['lastResponse'] {
+export function whyNobodyCanAllow(sharedState: SharedState, heldCalls: HeldToolCall[]): SharedState['lastResponse'] {
   const refuses = sharedState.onApprovalRequired === 'fail';
-  if (!refuses && !(sharedState.ephemeral && isAskedByStep)) return undefined;
+  if (!refuses && !sharedState.ephemeral) return undefined;
   const name = heldCalls[0]?.function.name ?? 'unknown';
   const reason = refuses ? 'approvalPolicy: fail' : 'this run is not saved';
   const error = name === HUMAN_STEP_TOOL_NAME

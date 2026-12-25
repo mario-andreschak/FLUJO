@@ -39,7 +39,7 @@ export function AllowedForGood({ chatId, permissions, onChange }: {
     <>
       <LongList items={permissions} itemKey={({ id }) => id} label={t(chatId === undefined ? 'approvals.allowed' : 'approvals.allowedHere')}>
         {(given) => {
-          const what = whatIsAllowed(given, given.app);
+          const what = whatIsAllowed(t, given, given.app);
           const kind = t(`approvals.kind.${given.reason}`);
           return (
             <ItemRow

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { APPROVAL_LEVELS, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
 import { changesWhatRuns, lastingPattern, lineEffects, type Effect } from './commandRules';
-import type { ShellGrammar, Word } from './shellLine';
+import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
 
 /** What is about to happen, whichever AI or program asks for it. */
 export interface ToolAction {
@@ -19,8 +19,8 @@ export interface ToolAction {
 
 /** Where the chat works, on the computer the tool runs on. */
 export interface ChatPlace {
-  /** The folders the chat may change without a question, as the disk spells them. None: a chat without a folder. */
-  folders: string[];
+  /** The folder the chat may change without a question, as the disk spells it. */
+  folder?: string;
   /** Where FLUJO keeps its settings, these permissions and its own apps. */
   keptByFlujo: string[];
   /** Where relative paths begin. */
@@ -46,6 +46,8 @@ export interface Decision {
   question?: Question;
   /** The person allowed it for good, but the tool is another one now. */
   isChanged?: boolean;
+  /** This computer asks, whatever the chat says. */
+  isDemanded?: boolean;
 }
 
 /** The stricter of two levels. */
@@ -58,6 +60,8 @@ const NEVER_ASKED = new Set([
   'subflow_list', 'subflow_wait', 'subflow_task_get', 'team_status',
 ]);
 const SHELL_WAITS = new Set(['status', 'wait', 'sleep']);
+/** Looks at what the chat's own programs do, or ends one of them. */
+const SHELL_LOOKS = new Set(['shell_info', 'list_sessions', 'terminal_list', 'terminal_read', 'terminal_resize', 'terminal_close', 'kill', 'release_owner']);
 
 const SHELL_RUNS = new Set(['run', 'start', 'open_terminal']);
 const SHELL_TYPES = new Set(['write_stdin', 'terminal_write']);
@@ -74,17 +78,23 @@ const NAMED: Array<[AskedKind, RegExp]> = [
 ];
 const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/);
 
-const SECRET_FILE = /(^|[\\/:])(\.ssh([\\/](?!.*\.pub$)|$)|\.gnupg|\.aws|\.azure|\.kube|\.docker[\\/]config\.json|[._]netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.htpasswd|id_(rsa|dsa|ecdsa|ed25519)|\.env(\.(?!example|sample|template|dist|defaults|schema)[\w.-]+)?|(credentials|secrets?|passwords?)(\.(json|ya?ml|toml|ini|env|txt|csv|xml))?|[^\\/]+\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn|ppk)|shadow|login data|logins\.json|key[34]\.db|system-key\.json)$|(^|[\\/])\.(ssh|gnupg|aws|azure|kube)[\\/](?!.*\.pub$)|^env:|^\/proc\/[^/]+\/environ$/i;
-const SECRET_NAMES = ['.env', '.env.local', '.npmrc', '.netrc', '.ssh', '.aws', '.git-credentials', 'id_rsa', 'id_ed25519', 'credentials.json'];
+const SECRET_FILE = /(^|[\\/:])(\.ssh([\\/](?!.*\.pub$)|$)|\.gnupg|\.aws|\.azure|\.kube|\.docker[\\/]config\.json|[._]netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.htpasswd|id_(rsa|dsa|ecdsa|ed25519)|[^\\/]+\.env|\.envrc|\.env(\.(?!example|sample|template|dist|defaults|schema)[\w.-]+)?|(credentials|secrets?|passwords?)(\.(json|ya?ml|toml|ini|env|txt|csv|xml))?|[^\\/]+\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn|ppk)|shadow|login data|logins\.json|key[34]\.db|system-key\.json)$|(^|[\\/])\.(ssh|gnupg|aws|azure|kube)[\\/](?!.*\.pub$)|^env:|^\/proc\/[^/]+\/environ$/i;
+const SECRET_FOLDERS = ['.ssh', '.aws', '.gnupg', '.kube', '.azure'];
+const SECRET_NAMES = [...SECRET_FOLDERS, '.env', '.env.local', 'prod.env', '.npmrc', '.netrc', '.git-credentials', 'id_rsa', 'id_ed25519', 'credentials.json'];
 
 /** Whether a path, or a pattern such as `.e*`, reaches a file that holds passwords or keys. */
-function isSecret(file: string): boolean {
-  if (SECRET_FILE.test(file)) return true;
-  const last = file.split(/[\\/]/).at(-1)!;
-  if (!/[*?[]/.test(last) || /^\*+(\.\w+)?$/.test(last)) return false;
-  const pattern = new RegExp(`^${last.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`.replace(/\[(?![^\]]*\])/g, '\\['), 'i');
-  return SECRET_NAMES.some((name) => pattern.test(name));
+function isSecret(word: string): boolean {
+  const file = word.replaceAll(SOME_FOLDER, '');
+  if (SECRET_FILE.test(file) || /(^|[\\/])\*\*$/.test(file)) return true;
+  return file.split(/[\\/]/).some((step, index, steps) => {
+    if (!/[*?[]/.test(step) || /^\*+(\.\w+)?$/.test(step)) return false;
+    const pattern = new RegExp(`^${step.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`.replace(/\[(?![^\]]*\])/g, '\\['), 'i');
+    return (index < steps.length - 1 ? SECRET_FOLDERS : SECRET_NAMES).some((name) => pattern.test(name));
+  });
 }
+
+/** A repository keeps here where a push goes, and programs that git runs by itself. */
+const DECIDES_FOR_GIT = /[\\/]\.git[\\/](.*[\\/])?(config(\.worktree)?|hooks)([\\/]|$)/i;
 
 const NO_FILE = /^(\/dev\/(null|stdout|stderr|stdin|tty|fd\/\d)|nul|con|\$null|-)$/i;
 
@@ -118,7 +128,7 @@ class EffectReader {
           break;
         }
         case 'goTo': now = { ...now, folders: await this.enter(effect.path, now.folders) }; break;
-        case 'asks': this.ask(effect.reason, effect.about, effect.reason === 'unclear' && !effect.isNamed ? undefined : this.lasting); break;
+        case 'asks': this.ask(effect.reason, effect.about, effect.reason === 'unclear' && !effect.canLast ? undefined : this.lasting); break;
         case 'tellsLocal': if (effect.port === this.place.ownPort) this.ask('flujo', `localhost:${effect.port}`, undefined); break;
         case 'downloads': break;
         case 'runsPackage': for (const folder of now.folders) await this.runsPackage(effect.name, folder); break;
@@ -129,7 +139,7 @@ class EffectReader {
   }
 
   private ask(reason: AskedKind, about: string | undefined, lasting: Question['lasting']): void {
-    this.questions.push({ reason, ...(about ? { about: about.slice(0, 300) } : {}), ...(lasting && !EVERY_TIME.has(reason) ? { lasting } : {}) });
+    this.questions.push({ reason, ...(about ? { about: about.replaceAll(SOME_FOLDER, '').slice(0, 300) } : {}), ...(lasting && !EVERY_TIME.has(reason) ? { lasting } : {}) });
   }
 
   /** Several changes of folder that may each have failed leave more places than anybody can follow. */
@@ -140,7 +150,7 @@ class EffectReader {
 
   /** Where the path a word names really lies, or `undefined` when only the running program knows. */
   async really(word: Word, folder: string | undefined): Promise<string | undefined> {
-    if (word === undefined) return undefined;
+    if (word === undefined || word.includes(SOME_FOLDER) || /^~[^\\/]/.test(word)) return undefined;
     const { isWindows, home } = this.place;
     let file = isWindows ? word : word.replaceAll('\\', '/');
     if (/^~([\\/]|$)/.test(file)) file = this.path.join(home, file.slice(1));
@@ -167,6 +177,19 @@ class EffectReader {
     return real && this.path.join(real, name);
   }
 
+  private isInside(real: string): boolean {
+    return this.place.folder !== undefined && holds(this.path, this.place.folder, real);
+  }
+
+  /** What was deleted, or the folder a changed file lies in; never one that also holds the chat's own folder or the home folder. */
+  private allowable(kind: 'delete' | 'change', real: string): Question['lasting'] {
+    const { home, folder = home } = this.place;
+    const above = this.path.dirname(real);
+    const only = [...(kind === 'change' ? [above] : []), real]
+      .find((wanted) => this.path.dirname(wanted) !== wanted && !holds(this.path, wanted, home) && !holds(this.path, wanted, folder));
+    return only === undefined ? undefined : { only };
+  }
+
   async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: string | undefined): Promise<void> {
     if (kind !== 'runs' && word !== undefined && NO_FILE.test(word)) return;
     // Some shells find the folder above with `.*`.
@@ -174,22 +197,24 @@ class EffectReader {
     if (!real) return this.ask('unclear', word, undefined);
     if (this.place.keptByFlujo.some((kept) => holds(this.path, kept, real))) return this.ask('flujo', real, undefined);
     if (kind !== 'runs' && this.place.keptByFlujo.some((kept) => holds(this.path, real, kept))) return this.ask(kind, real, undefined);
-    const isFolder = this.place.folders.some((own) => this.path.relative(own, real) === '');
-    if (this.place.folders.some((own) => holds(this.path, own, real)) && !(isFolder && kind === 'delete')) return;
+    if (kind === 'change' && DECIDES_FOR_GIT.test(real)) return this.ask('unclear', real, undefined);
+    if (this.isInside(real) && !(kind === 'delete' && this.path.relative(this.place.folder!, real) === '')) return;
     if (kind === 'runs') this.ask('unclear', real, undefined);
-    else this.ask(kind, real, this.lasting && !this.lasting.only ? { only: this.path.dirname(real) } : undefined);
+    else this.ask(kind, real, this.lasting && !this.lasting.only ? this.allowable(kind, real) : undefined);
   }
 
   async reads(word: Word, folder: string | undefined): Promise<void> {
-    if (word === undefined) return;
-    const real = isSecret(word) ? undefined : await this.really(word, folder);
-    if (isSecret(word) || (real && isSecret(real))) return this.ask('secret', word, undefined);
+    if (word === undefined) return this.ask('unclear', undefined, undefined);
+    // Windows opens `.env. ` and `.env::$DATA` as `.env`.
+    const named = this.place.isWindows ? word.replace(/(::\$data|[. ])+$/i, '') : word;
+    const real = isSecret(named) ? undefined : await this.really(word, folder);
+    if (isSecret(named) || (real && isSecret(real))) return this.ask('secret', word, undefined);
     const otherComputer = this.place.isWindows && /^[\\/]{2}(?![?.][\\/])([^\\/]+)/.exec(real ?? '')?.[1];
-    if (otherComputer && !this.place.folders.some((own) => holds(this.path, own, real!))) this.ask('send', otherComputer, this.lasting);
+    if (otherComputer && !this.isInside(real!)) this.ask('send', otherComputer, this.lasting);
   }
 
   private async runsPackage(name: string, folder: string | undefined): Promise<void> {
-    for (let at = folder; at && this.place.folders.some((own) => holds(this.path, own, at!)); at = this.path.dirname(at)) {
+    for (let at = folder; at && this.isInside(at); at = this.path.dirname(at)) {
       if (await this.place.exists(this.path.join(at, 'node_modules', '.bin', name))) return;
     }
     this.ask('download', name, this.lasting);
@@ -207,7 +232,10 @@ function grammarsOf(shell: unknown, command: string, isWindows: boolean): ShellG
 
 const textOf = (value: unknown): Word => (typeof value === 'string' ? value : undefined);
 
-function lastingCommand({ args }: ToolAction, isWindows: boolean): Question['lasting'] {
+/** A command is allowed for good only where the chat's commands begin. */
+function lastingCommand({ args }: ToolAction, { isWindows, start }: ChatPlace): Question['lasting'] {
+  const paths = isWindows ? path.win32 : path.posix;
+  if (args.cwd !== undefined && paths.relative(start, paths.resolve(start, textOf(args.cwd) ?? '..')) !== '') return undefined;
   const command = textOf(args.command) ?? '';
   const only = lastingPattern(command, grammarsOf(args.shell, command, isWindows)[0]);
   return only ? { only } : undefined;
@@ -216,11 +244,12 @@ function lastingCommand({ args }: ToolAction, isWindows: boolean): Question['las
 async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Question[]> {
   const { tool, args } = action;
   if (SHELL_TYPES.has(tool)) return [{ reason: 'typing', about: textOf(args.data) ?? textOf(args.input) ?? textOf(args.text) }];
-  if (!SHELL_RUNS.has(tool)) return [];
+  if (SHELL_LOOKS.has(tool)) return [];
+  if (!SHELL_RUNS.has(tool)) return [{ reason: 'appUnknown', lasting: {} }];
   if (args.command !== undefined && textOf(args.command) === undefined) return [{ reason: 'unclear', about: 'command' }];
   const command = textOf(args.command) ?? '';
   const grammars = grammarsOf(args.shell, command, place.isWindows);
-  const reader = new EffectReader(place, lastingCommand(action, place.isWindows));
+  const reader = new EffectReader(place, lastingCommand(action, place));
   const start = [args.cwd === undefined ? place.start : await reader.really(textOf(args.cwd), place.start)];
   for (const name of args.env && typeof args.env === 'object' ? Object.keys(args.env) : []) {
     if (changesWhatRuns(name)) reader.questions.push({ reason: 'unclear', about: name });
@@ -265,10 +294,7 @@ async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Questi
   }
 }
 
-export interface KnownPermission extends Pick<PermissionScope, 'reason' | 'only' | 'definition'> {
-  /** What the tool is now. */
-  definitionNow?: string;
-}
+export type KnownPermission = Pick<PermissionScope, 'reason' | 'only' | 'definition'>;
 
 /** An allowed folder also holds what lies deeper in it; an allowed command is exactly that one. */
 function covers(only: string | undefined, { reason, lasting }: Question, isWindows: boolean): boolean {
@@ -278,22 +304,22 @@ function covers(only: string | undefined, { reason, lasting }: Question, isWindo
 
 /**
  * The one decision. `level` is the chat's own; `atLeast` is what this computer demands, which no permission takes away.
- * `permissions` are the ones this person gave for this tool in this place.
+ * `permissions` are the ones this person gave for this tool in this place, `definitionNow` is what the tool is now.
  */
 export async function needsApproval(
-  level: ApprovalLevel, action: ToolAction, place: ChatPlace, permissions: readonly KnownPermission[] = [], atLeast: ApprovalLevel = 'never',
+  level: ApprovalLevel, action: ToolAction, place: ChatPlace, permissions: readonly KnownPermission[] = [], atLeast: ApprovalLevel = 'never', definitionNow?: string,
 ): Promise<Decision> {
   const strictest = stricterLevel(level, atLeast);
   if (strictest === 'never' || (action.kind === 'own' && NEVER_ASKED.has(action.tool)) || (action.kind === 'shell' && SHELL_WAITS.has(action.tool))) return { ask: false };
   const matters = await questionsOf(action, place);
-  const every = (): Question => ({ reason: 'every', lasting: action.kind === 'shell' ? lastingCommand(action, place.isWindows) : {} });
+  const every = (): Question => ({ reason: 'every', lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
   const asked = (at: ApprovalLevel): Question[] => at === 'never' ? [] : matters.length > 0 || at === 'matters' ? matters : [every()];
   const [demanded] = asked(atLeast);
-  if (demanded) return { ask: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}) } };
+  if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}) } };
   let changed: Question | undefined;
   for (const question of asked(level)) {
     const given = question.lasting && permissions.filter(({ reason, only }) => reason === question.reason && covers(only, question, place.isWindows));
-    if (given?.some(({ definition, definitionNow }) => definition === definitionNow)) continue;
+    if (given?.some(({ definition }) => definition === definitionNow)) continue;
     if (!given?.length) return { ask: true, question };
     changed ??= question;
   }

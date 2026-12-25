@@ -11,6 +11,7 @@ import {
   waitForLiveToolDecision,
 } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 
 const call = (id: string, name = 'send_email'): OpenAI.ChatCompletionMessageFunctionToolCall => ({
@@ -69,6 +70,15 @@ describe('createLiveToolApproval', () => {
 
     await expect(gate({ id: 'c1', name: 'send_email', args: {} })).rejects.toThrow('approvalPolicy: fail');
     expect(listPendingToolCalls('c')).toEqual([]);
+  });
+
+  it('does not wait in a run that is not saved: no chat would show the card', async () => {
+    getConversationStates().set('unsaved', { conversationId: 'unsaved', ephemeral: true, messages: [] } as never);
+    const gate = createLiveToolApproval({ conversationId: 'unsaved', level: 'ask' });
+
+    await expect(gate({ id: 'c1', name: 'send_email', args: {} })).rejects.toThrow('this run is not saved');
+    expect(listPendingToolCalls('unsaved')).toEqual([]);
+    getConversationStates().delete('unsaved');
   });
 
   it('asks only for what a step rule covers when the chat itself never asks', async () => {

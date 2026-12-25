@@ -28,9 +28,11 @@ this chat, and waiting for a tool that still works.
 - **Approve** ("Allow" on the next chat page) runs it. **Reject** ("Don’t allow")
   does not, and you can tell the AI what to do instead.
 - **Always allow here** also allows every later action of this kind: for a command
-  the program with its subcommand ("git push"), for files the folder, for an app
-  that tool. "Here" is the folder of the chat, or this chat when it has none. The
-  card says which. It is not offered for passwords, signing in and paying.
+  the program with its subcommand ("git push"), for deleting the one file or
+  folder with everything in it, for changing the folder the file lies in, for an
+  app that tool. "Here" is the folder of the chat, or this chat when it has none.
+  The card says which. It is not offered for passwords, signing in, paying, a push
+  that overwrites or deletes, and where this computer asks in every chat.
 - What you allowed for good stands in the settings and in the details of the chat,
   each with **Take back**. If the app changes the tool later, FLUJO asks again.
 - **Several calls at once:** each call is decided on its own. The AI continues
@@ -58,10 +60,12 @@ The saved choice of the conversation is the only source:
   A value saves that choice for this run and the ones after it. **Left out, the
   saved one applies.** Any other value is refused with
   `400 invalid_require_approval`.
-- **A program from outside can make a chat ask more, never less.** Only a person
-  in FLUJO chooses less.
+- **With a message, a program from outside can make a chat ask more, never less.**
 - `PATCH /v1/chat/conversations/{id}` takes `requireApproval` as `true`, `false`,
-  `"ask"`, `"matters"` or `"never"`.
+  `"ask"`, `"matters"` or `"never"`. This and `PATCH /v1/chat/conversations/{id}/setup`
+  are how the page saves your click, and FLUJO takes them from every caller it lets
+  change chats. So a program you gave that right can also choose less. How often
+  this computer asks at least still counts then.
 - A run reads the choice each time it accepts a batch of tool calls, and an agent
   that runs its own tools reads it before each call, so a change saved mid-run
   applies from the next batch. While such a save is still being written, the next
@@ -129,7 +133,11 @@ that the conversation's saved choice decides.
 |---|---|
 | `approvalPolicy: pause` | Waits in the approval inbox (`GET /api/approvals`) |
 | `approvalPolicy: fail` | The run fails with `approval_required`. The tool does not run. |
-| Any other run that is not saved | The run fails with `approval_required`. The tool does not run. |
+| Any other run that is not saved, such as the agent that checks a trigger | The run fails with `approval_required`. The tool does not run. |
+
+Where this computer asks in every chat, an agent another program starts as a tool
+is saved first, so its question waits in its chat. An automation has no "Ask when it
+matters" of its own yet.
 
 `GET /api/approvals` lists each waiting batch with an `approvalId`. Send the
 decision to `POST /api/approvals/{approvalId}` with
@@ -195,7 +203,7 @@ read-only does not wait, because the hint comes from the server.
   the tool starts, in a form a rolled-back version also honours.
 - `__tests__/flow/toolApprovalDuringRun.test.ts`: real runs; the saved setting
   when a request says nothing, another choice mid-run, a sub-flow's wait
-  answered from the inbox.
+  answered from the inbox, runs that are not saved where this computer asks.
 - `__tests__/chat/requireApprovalMetadata.test.ts`: `metadata.requireApproval`.
 - `__tests__/chat/conversationPatchStatus.test.ts`: saving the choice during a run,
   the card after a reload.

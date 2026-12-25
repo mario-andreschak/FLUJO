@@ -1,3 +1,5 @@
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
+import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { stricterLevel } from '@/backend/services/approvals/needsApproval';
 import type { ApprovalLevel, RequestedApproval } from '@/shared/types/approval';
 import type { SharedState } from './types';
@@ -56,12 +58,12 @@ export function levelForBatch(sharedState: SavedLevel & Pick<SharedState, 'appro
 /**
  * The level a run starts with. A request that says nothing keeps the chat's; one that says something
  * saves it for this run and the ones after it. A program from outside never makes a chat ask less than
- * it does.
+ * it does; a linked machine works at the level of the chat it works for.
  */
-export function levelForRun(requested: RequestedApproval | undefined, saved: ApprovalLevel, isFromOutside: boolean): ApprovalLevel {
+export function levelForRun(requested: RequestedApproval | undefined, saved: ApprovalLevel): ApprovalLevel {
   if (requested === undefined) return saved;
   const wanted = requestedLevel(requested, saved);
-  return isFromOutside ? stricterLevel(wanted, saved) : wanted;
+  return calledFromOutside() && !linkedMachineAtWork() ? stricterLevel(wanted, saved) : wanted;
 }
 
 /** Saves this setting. The next batch asks meanwhile. */

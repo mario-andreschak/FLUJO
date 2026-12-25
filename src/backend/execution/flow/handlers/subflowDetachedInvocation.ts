@@ -30,7 +30,6 @@ import { runBackgroundChildJob, WAITING_FOR_A_PLACE } from '../backgroundChildJo
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { backgroundPlaceDiagnostics } from '../backgroundPlaces';
 import { agentCapacityNow } from '../agentCapacityNow';
-
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { outsideAntigravityRun } from '@/backend/services/model/adapters/antigravitySignIn';

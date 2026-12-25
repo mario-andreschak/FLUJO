@@ -179,7 +179,7 @@ const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-
   [LOCKED_ERROR_CODE, 'locked'],
 ]);
 
-function refusalText({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
+function errorTextOf({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
   if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, said };
   const known = REFUSAL_TEXTS.get(code);
   return known ? { code: known, machineName } : { code: 'refused', machineName, ...(said ? { said } : {}) };
@@ -534,7 +534,7 @@ export class FleetAdapter implements CompletionAdapter {
       return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the Fleet page.`,
         { code: 'too-old', machineName: machine.name }, status, 'fleet_machine_too_old');
     }
-    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, refusalText(refusal, machine.name), status, refusal.code);
+    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, errorTextOf(refusal, machine.name), status, refusal.code);
   }
 
   private failed(outcome: FleetResponseOutcome, machineName: string): FleetModelError {

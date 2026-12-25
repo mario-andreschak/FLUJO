@@ -1,4 +1,5 @@
 import { decodeToolName, type ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import type { ApprovalLevel, AskedCall, PermissionScope } from '@/shared/types/approval';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -31,17 +32,23 @@ export async function askedAboutAction(
   const { tool, app } = action;
   const here = await chatPlaceOf(run.conversationId, run.rootConversationId);
   const chat = run.approvalConversationId ?? run.conversationId;
-  const [folder] = here.folders;
-  const place: PermissionScope['place'] | undefined = folder ? { folder } : chat ? { chat } : undefined;
+  // What counts for one chat ends with it. A run that is no chat of the person has nobody who could take it back.
+  const isListed = !here.folder && chat !== undefined && (await openConversationIndex()).get(chat) !== undefined;
+  const place: PermissionScope['place'] | undefined = here.folder ? { folder: here.folder } : isListed ? { chat } : undefined;
   const { permissions, atLeast } = await permissionsFor({ app, tool, place: place ?? { chat: '' } });
   const definition = permissions.length > 0 ? await definitionNow?.() : undefined;
-  const { ask, question, isChanged } = await needsApproval(
-    level, action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here,
-    permissions.map((given) => ({ ...given, definitionNow: definition })), atLeast,
+  const { ask, question, isChanged, isDemanded } = await needsApproval(
+    level, action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here, permissions, atLeast, definition,
   );
   if (!ask || !question) return isStepRule ? { tool, app, reason: 'step' } : undefined;
   const { reason, about, lasting } = question;
-  const asked: AskedCall = { tool, ...(app ? { app } : {}), reason: isChanged && definition ? 'changed' : reason, ...(about ? { about } : {}) };
+  const asked: AskedCall = {
+    tool,
+    ...(app ? { app } : {}),
+    reason: isDemanded && reason === 'every' ? 'computer' : isChanged && definition ? 'changed' : reason,
+    ...(about ? { about } : {}),
+    ...(isDemanded && reason !== 'every' ? { isDemanded } : {}),
+  };
   if (!lasting || !place || isStepRule) return asked;
   const isNow = definitionNow && (definition ?? await definitionNow());
   if (definitionNow && !isNow) return asked;

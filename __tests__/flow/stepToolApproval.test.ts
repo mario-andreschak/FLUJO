@@ -53,6 +53,9 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveItem } from '@/utils/storage/backend';
 import { flowRequiresStepApproval } from '@/utils/shared/flowApproval';
+import { registerExecutionExtension } from '@/backend/execution/extensions';
+import { setAtLeast } from '@/backend/services/approvals/permissions';
+import { fixtureAdapter, mintFixture } from '../executionExtensions/fixtureAdapter';
 import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
 
@@ -405,13 +408,30 @@ describe('models that run their own tool loop', () => {
       toolNameMap: { [READ_TOOL]: { server: 'srv', tool: 'read_it' } },
       ...extra,
     } as never);
-    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: GateCall) => Promise<ToolDecision> } | undefined;
+    const options = generate.mock.lastCall?.[4] as { requestToolApproval?: (call: GateCall) => Promise<ToolDecision> } | undefined;
     return options?.requestToolApproval;
   };
 
   it('lets every call run when nothing asks for one', async () => {
     for (const run of [{}, { conversationId: 'adapter-headless', unattended: true }, { conversationId: 'adapter-policy', onApprovalRequired: 'pause' }]) {
       await expect((await offGate(run))!({ id: 'a', name: READ_TOOL, args: {} })).resolves.toEqual({ approved: true });
+    }
+  });
+
+  it('asks in a protected run what a step rule or this computer asks, and leaves its program alone where nothing can ask', async () => {
+    const owner = fixtureAdapter();
+    const restore = registerExecutionExtension(owner);
+    const guarded = { approvalLevel: 'never', onApprovalRequired: 'fail', executionExtensionContext: mintFixture(owner) };
+    const call = { id: 'a', name: READ_TOOL, args: {} };
+    try {
+      expect(await offGate(guarded)).toBeUndefined();
+      const byStep = await offGate({ ...guarded, toolNameMap: { [READ_TOOL]: { server: 'srv', tool: 'read_it', requiresApproval: true } } });
+      await expect(byStep!(call)).rejects.toThrow('requires approval');
+      await setAtLeast('ask');
+      await expect((await offGate(guarded))!(call)).rejects.toThrow('requires approval');
+    } finally {
+      await setAtLeast('never');
+      restore();
     }
   });
 

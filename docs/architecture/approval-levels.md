@@ -48,7 +48,9 @@ Work inside the folder of the chat goes on without a question. These ask:
 - changing the computer: installing for everybody, services, users, settings of the system,
 - publishing (`git push`, releases, packages), sending data to another computer,
 - running a program that has to be fetched first,
-- reading passwords and keys, signing in, paying (every time, "always" is not offered),
+- reading passwords and keys, signing in, paying (every time, "always" is not offered); also when a pattern may find them
+  (`cat *.env`), when they are copied, packed or linked inside the folder, or when another program prints them,
+- changing where a push of the repository goes or what git runs by itself (`git remote set-url`, `.git/hooks`),
 - typing into a program that already runs, clicking or typing on a web page,
 - changing FLUJO itself, starting an agent through FLUJO's own app,
 - a tool of an app by its name (deletes, sends, pays, invites), by its mark ("destructive"), or because the app does not
@@ -68,17 +70,25 @@ Bash by the line), the line is read both ways and both have to be harmless. A gr
 
 Existing readers were looked at first: `shell-quote` splits words only and drops what it does not know, `tree-sitter-bash`
 and `mvdan-sh` are exact for bash but bring a large binary and know neither PowerShell nor cmd. None says what a program
-does, which is most of the work. The own reader may be simpler than theirs because it may give up: giving up asks.
+does, which is most of the work. The own reader may be simpler than theirs because it may give up: giving up asks. When
+you change it, compare it with the real shell: random lines, run by bash with harmless stand-ins for the programs, or
+taken apart by PowerShell's own `Parser.ParseInput`, must not name a program or a word the reader did not see.
 
 Paths are followed to where they really lead, step by step (`link/../x` lies beside what the link leads to), before they
-are compared with the folder. Looking at `\\server\share` alone signs in to the other computer, so such a path is never
+are compared with the folder. A name behind a wildcard folder (`packages/*/dist`) may be a link that leads anywhere, so
+changing or deleting it asks. Looking at `\\server\share` alone signs in to the other computer, so such a path is never
 followed, only judged by its name.
 
 ## "Always allow here"
 
 A permission holds the person, the place, the app's id, the tool, the kind of action and, for a command, the program with
-its subcommand (`git push`), for a file outside the chat the folder. The place is the folder of the chat, or the chat
-itself when it has none. Names are never the key: two apps, agents or folders may have the same name.
+its subcommand, for a file outside the chat a path. The place is the folder of the chat, or the chat itself when it has
+none. Names are never the key: two apps, agents or folders may have the same name.
+
+- `git push` is allowed for the place it goes to (`git push` for the usual one, `git push backup`), only from the folder
+  the chat works in, and never with `--force`, `--mirror`, `--delete` or `:branch`: those ask each time.
+- Deleting is allowed for the one thing that was deleted and what is in it, changing for the folder the file lies in.
+  A whole disk, the home folder and a folder that holds the chat's own are never offered.
 
 - It also keeps what the tool was (`definition`: description, arguments and marks). When the app changes it, the next
   call asks again and says why.
@@ -93,11 +103,17 @@ it was removed in #438. This one is part of the one decision, holds ids and can 
 ## Nobody gets around it
 
 - **A helper** asks at the level of its chat, in that chat. It can start with nothing freer.
-- **A request** (`metadata.requireApproval`, `metadata.approvalLevel`) can make a chat ask more, not less. Only a person
-  at the page, or the machine a fleet chat belongs to, can choose less.
+- **A request** (`metadata.requireApproval`, `metadata.approvalLevel`) of a program outside this computer can make a chat
+  ask more, not less. Changing the choice itself (`PATCH /v1/chat/conversations/{id}`, `PATCH …/setup`) is the person's
+  click, and FLUJO cannot tell a click from another caller it accepts there: a program that may change chats may also
+  choose less. The machine a fleet chat belongs to chooses the level of that chat, whatever its link allows it here.
 - **Another machine** decides with its own `atLeast` on top of what the asking chat wants, and a step of an agent can say
   that certain tools always ask (`requireApprovalFor`, `requireApprovalForWrites`), at every level.
-- **`atLeast`** is asked first and no permission takes it away. Only an admin of the computer can change it.
+- **`atLeast`** is asked first and no permission takes it away. Only an admin of the computer can change it. The card
+  says when it is this computer that asks and not the chat.
+- **A run that is not saved** has no chat that could show the question, so it ends with `approval_required`. Where this
+  computer asks in every chat, agents that other programs start as tools (`/mcp`, `execute_flow`) are saved and wait.
+- **What an AI sends instead of arguments** (`null`, `false`, nothing) counts as no arguments; the call still asks.
 
 ## What it is not
 

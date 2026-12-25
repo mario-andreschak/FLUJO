@@ -272,14 +272,14 @@ export interface CompletionInput {
    * FLUJO drives the loop. Falls back to a sane default when unset.
    */
   maxTurns?: number;
+  /** The level the run started with; what `requestToolApproval` goes by. */
+  approvalLevel?: ApprovalLevel;
   /**
    * Optional human-in-the-loop gate for self-orchestrating adapters. When
    * provided, the adapter calls it before each tool runs and awaits what the
    * person decided. Built by the execution layer to bridge to
    * FLUJO's tool-approval UI; omitted means auto-approve.
    */
-  /** The level the run started with; what `requestToolApproval` goes by. */
-  approvalLevel?: ApprovalLevel;
   requestToolApproval?: (call: {
     id: string;
     name: string;

@@ -93,6 +93,16 @@ it('forgets the responses that wait for a caller in the chat', async () => {
   expect([await exists(mine), await exists(other)]).toEqual([false, true]);
 });
 
+it('takes back what was allowed for good in the chat', async () => {
+  await saveChat(server, 'chat');
+  const { allowForGood, permissionsView } = jest.requireActual<typeof import('@/backend/services/approvals/permissions')>('@/backend/services/approvals/permissions');
+  await allowForGood({ app: 'mail', tool: 'send', reason: 'appSend', place: { chat: 'chat' } });
+  expect((await permissionsView()).permissions).toHaveLength(1);
+  await remove('chat');
+  await restore('chat');
+  expect((await permissionsView()).permissions).toEqual([]);
+});
+
 it('answers the same request the same way again', async () => {
   await saveChat(server, 'chat');
   expect([...(await remove('chat')).deleted]).toEqual(['chat']);

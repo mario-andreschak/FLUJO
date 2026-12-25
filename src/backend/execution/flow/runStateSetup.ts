@@ -1,6 +1,4 @@
 // Opens the state object a run works on and installs this invocation's inputs on it.
-import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import type { RequestedApproval } from '@/shared/types/approval';
 import { recordVariableSource } from '@/utils/shared/edgeConditions';
 import { seedTodoItems } from './handlers/todoTool';
@@ -319,12 +317,12 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   }
 
   // The level of the conversation (single source of truth, #1284 R2): a request that says
-  // nothing keeps the saved one, one that names a level saves it. A linked machine works at
-  // the level of the chat it works for; what this computer demands at least counts on top.
+  // nothing keeps the saved one, one that names a level saves it. What this computer demands
+  // at least counts on top.
   // An answer that goes on after a pause brings what its chat said a moment ago; the
   // person can have changed it since.
   Object.assign(sharedState, savedLevel(
-    levelForRun(resumingPausedLogicalRun ? undefined : requireApproval, approvalLevelOf(sharedState), calledFromOutside() && !linkedMachineCaller()),
+    levelForRun(resumingPausedLogicalRun ? undefined : requireApproval, approvalLevelOf(sharedState)),
     sharedState,
   ));
 

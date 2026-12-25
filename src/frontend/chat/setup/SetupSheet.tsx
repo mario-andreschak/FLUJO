@@ -152,7 +152,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
             help={t(isAgent ? 'chat.setup.instructionsOfAgent' : 'chat.setup.instructionsHelp')}
             onSave={text => change({ instructions: text.trim() ? text : undefined })}
           />
-          <Part title={t('chat.setup.level')}>
+          <Part title={t('chat.box.level')}>
             <LevelChooser level={level} onChange={next => void change({ level: next })} />
           </Part>
           {isAi(answerer) && isSomebody(answerer) && (

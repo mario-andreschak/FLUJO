@@ -162,6 +162,9 @@ export function createLiveToolApproval(options: LiveToolApprovalOptions): (call:
     if (!options.conversationId) {
       throw new ToolApprovalUnavailableError(call.name, 'this run has no conversation to ask in');
     }
+    if (liveRunState({ conversationId: options.conversationId })?.ephemeral) {
+      throw new ToolApprovalUnavailableError(call.name, 'this run is not saved');
+    }
     const toolCall: HeldToolCall = {
       id: call.id,
       type: 'function',

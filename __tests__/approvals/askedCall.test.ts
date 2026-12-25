@@ -29,7 +29,7 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversatio
 
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { askedAbout, type AskingRun } from '@/backend/services/approvals/askedCall';
-import { allowForGood, permissionsView, setAtLeast, takePermissionBack } from '@/backend/services/approvals/permissions';
+import { allowForGood, forgetPermissionsOf, permissionsView, setAtLeast, takePermissionBack } from '@/backend/services/approvals/permissions';
 import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { getDataDir } from '@/utils/paths';
@@ -207,8 +207,29 @@ describe('"always allow this here"', () => {
     expect((await permissionsView()).permissions).toEqual([expect.objectContaining({ tool: 'tidy_up', place: { chat: 'chat', title: 'The shop' } })]);
     expect(await asks('mcp_shop_tidy_up')).toBeUndefined();
     expect(await asks('mcp_shop_tidy_up', {}, 'matters', { conversationId: 'other-chat' })).toMatchObject({ reason: 'appUnknown' });
-    mockChats.clear();
+    await forgetPermissionsOf('other-chat');
+    expect((await permissionsView()).permissions).toHaveLength(1);
+    await forgetPermissionsOf('chat');
     expect((await permissionsView()).permissions).toEqual([]);
+  });
+
+  it('is not offered in a run without a chat, where nobody could take it back', async () => {
+    mockFolders.clear();
+    mockChats.clear();
+    const asked = await asks('mcp_shop_tidy_up');
+    expect(asked).toMatchObject({ reason: 'appUnknown' });
+    expect(asked).not.toHaveProperty('always');
+  });
+
+  it('counts for the one thing that is deleted, and what is in it', async () => {
+    await fs.mkdir(path.join(outside, 'old'));
+    const remove = (...parts: string[]) => asks('mcp_files_delete', { path: path.join(outside, ...parts) });
+    const asked = await remove('old');
+    expect(asked?.always).toMatchObject({ reason: 'delete', only: path.join(outside, 'old') });
+    await allow(asked);
+    expect(await remove('old', 'deep')).toBeUndefined();
+    expect(await remove('older')).toMatchObject({ reason: 'delete' });
+    expect(await remove()).toMatchObject({ reason: 'delete' });
   });
 
   it('is listed in the chats where it counts', async () => {
@@ -234,11 +255,14 @@ describe('what this computer demands', () => {
     await allow(await asks('mcp_shop_tidy_up'));
     await setAtLeast('matters');
     const asked = await asks('mcp_shop_tidy_up', {}, 'never');
-    expect(asked).toMatchObject({ reason: 'appUnknown' });
+    expect(asked).toMatchObject({ reason: 'appUnknown', isDemanded: true });
     expect(asked).not.toHaveProperty('always');
     expect(await asks('mcp_files_write_file', { path: 'a.txt' }, 'never')).toBeUndefined();
+  });
+
+  it.each(['never', 'matters'] as const)('is the reason the card names in a chat at "%s"', async (level) => {
     await setAtLeast('ask');
-    expect(await asks('mcp_files_write_file', { path: 'a.txt' }, 'never')).toMatchObject({ reason: 'every' });
+    expect(await asks('mcp_files_write_file', { path: 'a.txt' }, level)).toEqual({ app: 'filesystem', tool: 'write_file', reason: 'computer' });
   });
 
   it('never makes a strict chat ask less', async () => {
