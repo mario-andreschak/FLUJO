@@ -12,7 +12,7 @@ import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
-import { formerNamesOf } from "./appNames";
+import { appCalled, formerNamesOf } from "./appNames";
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
@@ -49,10 +49,12 @@ export type ServerConfigUpdateHost = {
 };
 
 /**
- * `createOnly`: refuse a name already in use (409) instead of changing that server.
+ * A change is for a server that is there; only these add one.
+ * `add`: add the server when none has this name.
+ * `createOnly`: the same, but refuse a name already in use (409) instead of changing that server.
  * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
  */
-export type UpdateServerConfigOptions = { readonly createOnly?: boolean; readonly addBeside?: boolean };
+export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
 
 /** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
 function freeNames(asked: string, others: readonly MCPServerConfig[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
@@ -90,6 +92,7 @@ export async function updateServerConfig(
 
   const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
   if (!('updatedConfig' in saved)) return saved;
+  serverName = saved.config.name;
   const { config, updatedConfig, isRename, effectiveRootsChanged, startsAgainWithNewName } = saved;
   forgetRetiringServer(updatedConfig.name);
 
@@ -180,7 +183,13 @@ async function saveUpdate(
     Object.assign(updates, freeNames(updates.name, configs));
     serverName = updates.name;
   }
-  let config = configs.find((c) => c.name === serverName);
+  const mayAdd = Boolean(options.add || options.createOnly || options.addBeside);
+  let config = mayAdd ? configs.find((c) => c.name === serverName) : appCalled(configs, serverName);
+  if (config && config.name !== serverName) {
+    // It was renamed since. Only a third name in this change is a new one.
+    if (updates.name === serverName) delete updates.name;
+    serverName = config.name;
+  }
   const isNew = !config;
   if (options.createOnly && config) {
     return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
@@ -199,7 +208,7 @@ async function saveUpdate(
 
   if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!) });
 
-  if (!config && updates.name) {
+  if (!config && updates.name && mayAdd) {
     // New HTTP servers must not inherit the stdio launch surface.
     log.info(
       `updateServerConfig: Creating new server config for ${updates.name}`,
@@ -222,9 +231,8 @@ async function saveUpdate(
     config = created;
   } else if (!config) {
     log.warn(`updateServerConfig: Server ${serverName} not found`);
-    return { success: false, error: `Server ${serverName} not found` };
+    return { success: false, error: `Server ${serverName} not found`, statusCode: 404 };
   }
-  if (!config) return { success: false, error: `Server ${serverName} not found` };
 
   // Partial edits also inherit old headers when the field is omitted. Neither that
   // inheritance nor a masked-header restore may move saved secrets to a new endpoint.

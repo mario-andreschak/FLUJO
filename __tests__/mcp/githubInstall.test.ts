@@ -299,8 +299,7 @@ describe('installGithubServer', () => {
         },
         _installCommand: 'pnpm install --frozen-lockfile',
         _buildCommand: 'pnpm run compile',
-      }),
-    );
+      }), { add: true });
   });
 
   it('derives package-manager-specific commands for legacy manifests', async () => {

@@ -86,7 +86,7 @@ describe('install_mcp_server consent gate', () => {
         TOKEN: { value: secret, metadata: { isSecret: true } },
         OTHER: { value: 'synthetic-second-secret', metadata: { isSecret: true } },
       },
-    }));
+    }), { add: true });
     expect(JSON.stringify(appendInstallAuditMock.mock.calls)).not.toContain(secret);
     expect(JSON.stringify(result)).not.toContain(secret);
     expect(JSON.stringify(appendInstallAuditMock.mock.calls)).not.toContain('synthetic-second-secret');
@@ -126,7 +126,7 @@ describe('install_mcp_server consent gate', () => {
     const body = payload(result);
 
     expect(body.installed).toBe(true);
-    expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', expect.objectContaining({ command: 'npx' }));
+    expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', expect.objectContaining({ command: 'npx' }), { add: true });
     // resolve-only audit + post-install audit.
     expect(appendInstallAuditMock).toHaveBeenCalledTimes(2);
   });
@@ -137,7 +137,7 @@ describe('install_mcp_server consent gate', () => {
     const body = payload(result);
     expect(body.installed).toBe(true);
     expect(body.consentRequired).toBeUndefined();
-    expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', expect.objectContaining({ command: 'npx' }));
+    expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', expect.objectContaining({ command: 'npx' }), { add: true });
   });
 
   it('notes on the app which agent added it, in which chat and what for, but not on an app that was there before', async () => {
@@ -188,7 +188,7 @@ describe('install_mcp_server consent gate', () => {
       serverName: 'direct',
     }));
     expect(installed).toEqual(expect.objectContaining({ installed: true, sourceType: 'command' }));
-    expect(updateServerConfigMock).toHaveBeenCalledWith('direct', expect.objectContaining({ command: 'npx' }));
+    expect(updateServerConfigMock).toHaveBeenCalledWith('direct', expect.objectContaining({ command: 'npx' }), { add: true });
     expect(appendInstallAuditMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -571,7 +571,7 @@ export async function installRegistryServer(
   }
 
   log.info(`installRegistryServer: installing "${registryName}" as "${serverName}" (${config.transport})`);
-  const saved = await mcpService.updateServerConfig(serverName, config);
+  const saved = await mcpService.updateServerConfig(serverName, config, { add: true });
   if (!Array.isArray(saved) && saved && 'success' in saved && saved.success === false) {
     return { installed: false, error: `Saving the server failed: ${saved.error ?? 'unknown error'}` };
   }

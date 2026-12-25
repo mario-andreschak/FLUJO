@@ -4,6 +4,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
@@ -132,7 +133,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   if (_lock) return _lock;
 
   try {
-    const { name } = await params;
+    const name = await currentServerName((await params).name);
     const plan = parseDeletePlan(await readJsonBodyOr(request, null));
     if (plan === 'invalid') {
       return json({ success: false, error: 'The choices for deleting this app could not be read.' }, 400);

@@ -49,7 +49,7 @@ beforeEach(async () => {
   await fs.copyFile(path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs'), program());
   expect(await apps().updateServerConfig(app, {
     name: app, transport: 'stdio', command: process.execPath, args: [program()], rootPath: folder, env: { ECHO: 'first answer' }, disabled: false,
-  } as never)).toMatchObject({ name: app });
+  } as never, { add: true })).toMatchObject({ name: app });
   const node = (name: string, type: string, properties: object = {}) => ({ id: name, type, position: { x: 0, y: 0 }, data: { label: name, type, properties } });
   const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
   expect(await flowService.saveFlow({

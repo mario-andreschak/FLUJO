@@ -576,7 +576,7 @@ export async function reinstallWorkspaceMcpServers(plan: WorkspaceMcpTransferPla
       const prepared = existing ?? await prepareConfig(entry, original, plan);
       step = 'PREPARE_FAILED';
       const { config } = prepared;
-      const saved = await mcpService.updateServerConfig(entry.name, config);
+      const saved = await mcpService.updateServerConfig(entry.name, config, { add: true });
       if ('success' in saved && !saved.success) throw new Error('Could not save the restored MCP configuration.');
       // A completed build is durable even if its first handshake fails. Retry
       // connection independently so a transient server failure cannot replay installs.

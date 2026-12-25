@@ -174,7 +174,7 @@ describe('receiveItems', () => {
     });
     expect(mcpService.updateServerConfig).toHaveBeenCalledWith('gh', expect.objectContaining({
       env: { TOKEN: { value: 'encrypted:x', metadata: { isSecret: true } }, MODE: 'fast' },
-    }));
+    }), { add: true });
   });
 
   it('stores agents in the default workspace and renames one whose name is taken', async () => {

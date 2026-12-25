@@ -62,7 +62,7 @@ describe('saved MCP custom header destination', () => {
     mockLoadServerConfigs.mockResolvedValue([]);
     await service.updateServerConfig('new-private', {name:'new-private',transport,
       serverUrl:'http://127.0.0.1:12345/mcp',disabled:true,
-      headers:{Authorization:secret('SYNTHETIC_PRIVATE_HEADER')}});
+      headers:{Authorization:secret('SYNTHETIC_PRIVATE_HEADER')}}, { add: true });
     const saved=savedConfig();
     expect(saved.transport).toBe(transport);
     for(const key of ['command','args'])expect(saved).not.toHaveProperty(key);

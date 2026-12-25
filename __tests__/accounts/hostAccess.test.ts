@@ -115,8 +115,8 @@ describe('saving what a local app starts (#1970)', () => {
   const local = {
     name: 'files', transport: 'stdio', command: 'node', args: ['server.js'], env: { MODE: 'safe' }, cwd: 'tools', disabled: true, rootPath: '',
   } as unknown as MCPServerConfig;
-  const as = (userId: string, name: string, updates: Partial<MCPServerConfig>) =>
-    runWithAccountPrincipal(session(userId), () => service.updateServerConfig(name, updates));
+  const as = (userId: string, name: string, updates: Partial<MCPServerConfig>, options = {}) =>
+    runWithAccountPrincipal(session(userId), () => service.updateServerConfig(name, updates, options));
   const saved = async (name = 'files') => {
     const servers = await service.loadServerConfigs();
     return Array.isArray(servers) ? servers.find(server => server.name === name) : undefined;
@@ -126,7 +126,7 @@ describe('saving what a local app starts (#1970)', () => {
   beforeEach(async () => {
     ({ restore } = await useTemporaryDataDir());
     service = new MCPService();
-    await service.updateServerConfig('files', local);
+    await service.updateServerConfig('files', local, { add: true });
     await mutateAccounts(() => accounts());
   });
   afterEach(async () => restore());
@@ -146,15 +146,15 @@ describe('saving what a local app starts (#1970)', () => {
   });
 
   it('cannot add one, or turn a remote or contained app into one', async () => {
-    await expect(as(ids.anna, 'new', { ...local, name: 'new' } as MCPServerConfig)).resolves.toEqual(refusal);
+    await expect(as(ids.anna, 'new', { ...local, name: 'new' } as MCPServerConfig, { add: true })).resolves.toEqual(refusal);
     expect(await saved('new')).toBeUndefined();
 
     const remote = { name: 'notes', transport: 'streamable', serverUrl: 'https://notes.example/mcp', env: {}, disabled: true } as unknown as MCPServerConfig;
-    expect(await as(ids.anna, 'notes', remote)).not.toHaveProperty('error');
+    expect(await as(ids.anna, 'notes', remote, { add: true })).not.toHaveProperty('error');
     await expect(as(ids.anna, 'notes', { transport: 'stdio', command: 'sh', args: [] } as Partial<MCPServerConfig>)).resolves.toEqual(refusal);
 
     const isolation = { mode: 'container', image: 'registry.example/tool@sha256:abc' };
-    await as(ids.admin, 'boxed', { ...local, name: 'boxed', isolation } as unknown as MCPServerConfig);
+    await as(ids.admin, 'boxed', { ...local, name: 'boxed', isolation } as unknown as MCPServerConfig, { add: true });
     await expect(as(ids.anna, 'boxed', { isolation: undefined } as Partial<MCPServerConfig>)).resolves.toEqual(refusal);
   });
 
@@ -245,20 +245,20 @@ describe('saving what a local app starts (#1970)', () => {
       expect(await change({ action: 'delete', key: 'BEHIND' })).toMatchObject(refused);
       expect(await saved()).toEqual(before);
 
-      expect(await change({ action: 'set', key: 'BEHIND', value: 'two' }, ids.ben)).toEqual({ status: 200, success: true });
+      expect(await change({ action: 'set', key: 'BEHIND', value: 'two' }, ids.ben)).toMatchObject({ status: 200, success: true });
       expect((await saved()).BEHIND.value).toBe('two');
     });
 
     it('leaves every other value free, also what an app gets in its container and a name in an argument, which is never filled in', async () => {
-      expect(await set({ USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('two'), FREE: value('two'), NEW: value('one') })).toEqual({ status: 200, success: true });
-      expect(await set({ COPY: value('one') }, { renames: { COPY: 'USED' }, remove: ['FREE'] })).toEqual({ status: 200, success: true });
+      expect(await set({ USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('two'), FREE: value('two'), NEW: value('one') })).toMatchObject({ status: 200, success: true });
+      expect(await set({ COPY: value('one') }, { renames: { COPY: 'USED' }, remove: ['FREE'] })).toMatchObject({ status: 200, success: true });
       expect(Object.keys(await saved()).sort()).toEqual(['BEHIND', 'BOXED', 'COPY', 'NEW', 'USED']);
     });
 
     it('takes a value out of its secret form without calling that a change', async () => {
-      expect(await set({ BEHIND: value('one', true) })).toEqual({ status: 200, success: true });
+      expect(await set({ BEHIND: value('one', true) })).toMatchObject({ status: 200, success: true });
       expect((await saved()).BEHIND.value).toMatch(/^encrypted:/);
-      expect(await set({ BEHIND: value('one') })).toEqual({ status: 200, success: true });
+      expect(await set({ BEHIND: value('one') })).toMatchObject({ status: 200, success: true });
       expect(await set({ BEHIND: value('two', true) })).toMatchObject({ status: 403 });
     });
 
@@ -271,7 +271,7 @@ describe('saving what a local app starts (#1970)', () => {
 
     it('asks nothing while one person uses FLUJO', async () => {
       await mutateAccounts(current => ({ ...current!, enabled: false }));
-      expect(await set({ USED: value('two') }, { remove: ['BEHIND'] })).toEqual({ status: 200, success: true });
+      expect(await set({ USED: value('two') }, { remove: ['BEHIND'] })).toMatchObject({ status: 200, success: true });
     });
   });
 

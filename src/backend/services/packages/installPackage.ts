@@ -2016,7 +2016,7 @@ async function installServer(
       );
       return;
     }
-    const saved = await mcpService.updateServerConfig(server.name, config);
+    const saved = await mcpService.updateServerConfig(server.name, config, { add: true });
     const failed = !Array.isArray(saved) && saved && 'success' in saved && (saved as { success?: boolean }).success === false;
     if (failed) {
       const error = (saved as { error?: string }).error ?? 'unknown error';

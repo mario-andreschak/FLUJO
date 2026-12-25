@@ -20,7 +20,7 @@ const callOf = (name: string) => [{ name: names().encodeToolName(name, 'echo'), 
 
 const add = async (name: string, says: string) => expect(await apps().updateServerConfig(name, {
   name, transport: 'stdio', command: process.execPath, args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')], env: { ECHO: says }, disabled: false,
-} as never)).toMatchObject({ name });
+} as never, { add: true })).toMatchObject({ name });
 const rename = async (from: string, to: string) => expect(await apps().updateServerConfig(from, { name: to })).toMatchObject({ name: to });
 
 const node = (id: string, type: string, properties: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });

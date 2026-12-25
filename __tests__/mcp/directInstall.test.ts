@@ -165,7 +165,7 @@ describe('specific MCP source resolution', () => {
     expect(resolved.config).toEqual(expect.objectContaining({ command, args }));
     const result = await installResolvedDirectMcp(resolved, input);
     expect(result.installed).toBe(true);
-    expect(updateServerConfigMock).toHaveBeenCalledWith('exact-argv', expect.objectContaining({ transport: 'stdio', command, args }));
+    expect(updateServerConfigMock).toHaveBeenCalledWith('exact-argv', expect.objectContaining({ transport: 'stdio', command, args }), { add: true });
   });
 
   it('accepts a hosted URL and a GitHub repository as distinct plans', async () => {
@@ -289,7 +289,7 @@ describe('specific MCP source installation', () => {
         EXTRA: { value: 'synthetic-extra-secret', metadata: { isSecret: true } },
       },
       headers: { 'X-Custom': { value: 'synthetic-header-secret', metadata: { isSecret: true } } },
-    }));
+    }), { add: true });
     expect(JSON.stringify(resolved.plan)).not.toContain('synthetic-');
   });
 
@@ -316,7 +316,7 @@ describe('specific MCP source installation', () => {
       transport: 'stdio',
       command: 'npx',
       args: ['-y', '@acme/mcp'],
-    }));
+    }), { add: true });
   });
 
   it('rolls back a new config that starts with no tools', async () => {

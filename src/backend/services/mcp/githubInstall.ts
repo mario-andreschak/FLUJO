@@ -429,7 +429,7 @@ export async function installGithubServer(input: GithubInstallInput): Promise<Gi
     return { installed: false, ...(prepared.error ? { error: prepared.error } : {}) };
   }
   try {
-    const saved = await mcpService.updateServerConfig(input.name, prepared.config);
+    const saved = await mcpService.updateServerConfig(input.name, prepared.config, { add: true });
     if (!Array.isArray(saved) && saved && 'success' in saved && saved.success === false) {
       return { installed: false, error: saved.error ?? 'Saving the GitHub server failed' };
     }

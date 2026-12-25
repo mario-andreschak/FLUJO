@@ -35,7 +35,7 @@ beforeEach(async () => {
   _resetLifecycleForTests();
   global.__flujo_mcp_app_names = undefined;
   service = new MCPService();
-  await service.updateServerConfig('notes', { ...app('notes'), name: 'notes' });
+  await service.updateServerConfig('notes', { ...app('notes'), name: 'notes' }, { add: true });
 });
 afterEach(async () => {
   await service.disconnectAll('test');
@@ -88,7 +88,7 @@ it('is the same running app when it was renamed, deleted and brought back', asyn
 it('is never taken for a new app that gets its old name', async () => {
   const first = await answerOf('notes');
   await service.updateServerConfig('notes', { name: 'diary' });
-  await service.updateServerConfig('notes', { ...app('other'), name: 'notes' });
+  await service.updateServerConfig('notes', { ...app('other'), name: 'notes' }, { add: true });
   expect([await answerOf('notes')]).toEqual(await started('other'));
   expect(await answerOf('diary')).not.toBe(await answerOf('notes'));
   expect((await started('notes'))[0]).toBe(first);
@@ -120,7 +120,7 @@ it('goes on when a person renames it who may not start programs, in a workspace 
 
 it('keeps a sign-in that is renewed after the app was renamed', async () => {
   const remote = { name: 'mail', transport: 'streamable', serverUrl: 'https://mail.example/mcp', disabled: true, env: {}, oauthScopes: ['read'] } as unknown as MCPStreamableConfig;
-  await service.updateServerConfig('mail', remote);
+  await service.updateServerConfig('mail', remote, { add: true });
   const signIn = new MCPOAuthClientProvider(remote);
   await service.updateServerConfig('mail', { name: 'post' });
   await signIn.saveTokens({ access_token: 'fresh', token_type: 'Bearer' });

@@ -78,9 +78,9 @@ async function saveModelVersion(itemId: string, merged: object,
   return { item: await loadSharedItem('model', itemId), keyNeeded: result.keyNeeded };
 }
 
-async function saveMcpVersion(itemId: string, merged: object): Promise<unknown> {
+async function saveMcpVersion(itemId: string, merged: object, current: unknown): Promise<unknown> {
   const config: MCPServerConfig = { ...(merged as MCPServerConfig), name: itemId };
-  const result = await mcpService.updateServerConfig(itemId, config);
+  const result = await mcpService.updateServerConfig(itemId, config, { add: !current });
   if ('error' in result && result.error) throw failure('mcp-server', String(result.error), result.statusCode, result.errorCode);
   return loadSharedItem('mcp-server', itemId);
 }
@@ -111,7 +111,7 @@ export async function restoreHistoryEntry(editor: SharedEditor, kind: SharedItem
       ({ item, keyNeeded } = await saveModelVersion(itemId, merged, current));
       break;
     case 'mcp-server':
-      item = await saveMcpVersion(itemId, merged);
+      item = await saveMcpVersion(itemId, merged, current);
       break;
   }
   const recorded = await recordChange(editor, {

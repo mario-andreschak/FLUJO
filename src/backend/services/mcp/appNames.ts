@@ -49,11 +49,14 @@ export async function appNamesAsNow(names: readonly string[], at: number): Promi
   return names.map((name) => changed.get(name) ?? name);
 }
 
+/** The app with this name, or else the one that had it last. */
+export function appCalled<App extends NamedApp>(apps: readonly App[], asked: string): App | undefined {
+  return apps.find(({ name }) => name === asked) ?? apps
+    .flatMap((app) => (app.formerNames ?? []).filter(({ name }) => name === asked).map(({ until }) => ({ app, until })))
+    .sort((left, right) => right.until - left.until)[0]?.app;
+}
+
 /** Work that runs while an app is renamed still calls it by its old name; this is the app it means. */
 export async function currentServerName(asked: string): Promise<string> {
-  const saved = await savedApps();
-  if (retiringServerConfig(asked) || saved.some(({ name }) => name === asked)) return asked;
-  return saved
-    .flatMap(({ name: now, formerNames = [] }) => formerNames.filter(({ name }) => name === asked).map(({ until }) => ({ now, until })))
-    .sort((left, right) => right.until - left.until)[0]?.now ?? asked;
+  return retiringServerConfig(asked) ? asked : appCalled(await savedApps(), asked)?.name ?? asked;
 }
