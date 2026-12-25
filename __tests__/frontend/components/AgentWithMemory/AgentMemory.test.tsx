@@ -163,6 +163,7 @@ it('lets the person decide between two notes that contradict each other, and und
   const reopen = jest.spyOn(personasService, 'reopenMemoryConflict').mockResolvedValue(undefined as never);
   await openAgent('?area=memory');
   fireEvent.click((await screen.findAllByRole('button', { name: 'Decide' }))[0]);
+  expect(screen.getByText('Says the opposite: “Closed on Monday”')).toHaveStyle({ WebkitLineClamp: '4' });
   const sheet = await screen.findByRole('dialog', { name: 'Which note is right?' });
   fireEvent.click(within(sheet).getAllByRole('button', { name: 'Keep this one' })[0]);
   await waitFor(() => expect(resolve).toHaveBeenCalledWith('ada', 'a', { counterpartId: 'b', action: 'keep_left', reason: 'Keep this one', resolutionId: expect.any(String) }));

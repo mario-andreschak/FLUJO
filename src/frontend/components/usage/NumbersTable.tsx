@@ -8,14 +8,22 @@ import {
 } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { StatisticsDimension, StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
+import { ReadingBar, ReadingFailed } from './Reading';
 import { useKeptPlace, useReturnTo } from './useKeptPlace';
+import { useNumbers } from './useNumbers';
 import { useNumbersColumns, type NumbersColumn, type NumbersColumnName } from './useNumbersColumns';
 import { useOpenPages, type NumbersPage } from './useOpenPages';
-import { useRowNames } from './useRowNames';
+import { useOwnWords, useRowNames } from './useRowNames';
 
 /** Too narrow for its columns: every row becomes a small block with the name of each number before it. */
 const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 100}px)`;
+
+/** Between two letters a person writes. */
+const WRITING_PAUSE_MS = 250;
+
+interface WantedPage { cursor?: string; search?: string[] }
 
 export interface NumbersTableProps extends NumbersPage {
   /** What the rows are. */
@@ -25,20 +33,51 @@ export interface NumbersTableProps extends NumbersPage {
   nameLabel: string;
   columns: readonly NumbersColumnName[];
   hrefOf: (row: StatisticsRankingRow) => string;
-  /** The rows after a cursor. Give the table a `key` for each question, so rows of another one never stay. */
-  readMore: (cursor: string) => Promise<NumbersPage>;
+  /** More rows of the same question. Give the table a `key` for each question, so rows of another one never stay. */
+  read: (page: WantedPage, signal?: AbortSignal) => Promise<NumbersPage>;
+  /** Shows only the rows with these words in their name. */
+  search?: string;
   sort?: StatisticsSort;
   onSort?: (sort: StatisticsSort) => void;
 }
 
-export default function NumbersTable({
-  kind, label, nameLabel, columns, hrefOf, rows, nextCursor, readMore, sort, onSort,
-}: NumbersTableProps) {
+/** The best rows of a question, or those a search finds among all of them. */
+export default function NumbersTable({ search = '', ...table }: NumbersTableProps) {
+  const written = useDebouncedValue(search.trim(), WRITING_PAUSE_MS);
+  const words = search.trim() && written;
+  return words ? <FoundRows words={words} {...table} /> : <Rows {...table} />;
+}
+
+function FoundRows({ words, ...table }: { words: string } & Omit<NumbersTableProps, 'search'>) {
+  const ownWords = useOwnWords()[table.kind] ?? {};
+  const alsoCalled = Object.keys(ownWords).filter(id => ownWords[id].toLowerCase().includes(words.toLowerCase()));
+  const search = [words, ...alsoCalled];
+  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers(search, (wanted, signal) => table.read({ search: wanted }, signal));
+  return (
+    <div aria-busy={isWaiting}>
+      <ReadingBar isReading={isWaiting} />
+      {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
+      {shown && (
+        <Rows
+          key={shown.question.join('\n')}
+          {...table}
+          {...shown.answer}
+          empty="usage.table.notFound"
+          read={page => table.read({ ...page, search: shown.question })}
+        />
+      )}
+    </div>
+  );
+}
+
+function Rows({
+  kind, label, nameLabel, columns, hrefOf, rows, nextCursor, read, sort, onSort, empty = 'usage.table.empty',
+}: Omit<NumbersTableProps, 'search'> & { empty?: 'usage.table.empty' | 'usage.table.notFound' }) {
   const { t } = useI18n();
   const all: Record<NumbersColumnName, NumbersColumn> = useNumbersColumns();
   const page = usePathname();
   const place = useKeptPlace(kind);
-  const { rows: shown, pages, hasMore, hasFailed, isReading, showMore } = useOpenPages({ rows, nextCursor }, readMore, place.pages);
+  const { rows: shown, pages, hasMore, hasFailed, isReading, showMore } = useOpenPages({ rows, nextCursor }, cursor => read({ cursor }), place.pages);
   const table = useReturnTo(place.kept, !isReading);
   const names = useRowNames()(kind, shown);
   const headOf = (field: StatisticsSortField | undefined, text: string) => {
@@ -52,7 +91,7 @@ export default function NumbersTable({
     );
   };
 
-  if (shown.length === 0) return <Typography color="textSecondary" sx={{ py: 2 }}>{t('usage.table.empty')}</Typography>;
+  if (shown.length === 0) return <Typography color="textSecondary" sx={{ py: 2 }}>{t(empty)}</Typography>;
   return (
     <Box sx={{ containerType: 'inline-size' }}>
       <Table

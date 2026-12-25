@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { EmptyState, Field, Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { useShownSection } from '../useShownSection';
@@ -115,7 +116,7 @@ export default function Memory({ section }: { section?: string }) {
         note={opened}
         onClose={() => {
           setAdding(false);
-          if (opened) window.history.replaceState(null, '', hrefTo({ tab: 'memory' }));
+          if (opened) writeAddress('replaceState', hrefTo({ tab: 'memory' }));
         }}
       />
       <DecideSheet pair={pair} decide={actions.decide} onClose={() => setPair(null)} />

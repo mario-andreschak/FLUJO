@@ -33,6 +33,7 @@ const byOrigin = new Map<string, TestMachine>();
 const offline = new Set<string>();
 const checked: string[] = [];
 let whileRelayIsAsked: ((relay: string) => Promise<void>) | undefined;
+let whileDesktopIsAsked: (() => Promise<void>) | undefined;
 let desktopId: string;
 let ids: string[];
 
@@ -58,7 +59,8 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const target = byOrigin.get(url.origin);
   if (url.pathname === CARD_PATH) {
     checked.push(url.origin);
-    if (url.origin !== DESKTOP) await whileRelayIsAsked?.(url.origin);
+    if (url.origin === DESKTOP) await whileDesktopIsAsked?.();
+    else await whileRelayIsAsked?.(url.origin);
   }
   if (!target || offline.has(url.origin)) {
     throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.origin}`), { code: 'ENOTFOUND' }) });
@@ -128,6 +130,7 @@ it('asks no relay again that another look just missed, but asks the machine itse
   const [home] = machines;
   const links = await home.run(() => listLinks());
   allAway();
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
   checked.length = 0;
   whileRelayIsAsked = async relay => {
     whileRelayIsAsked = undefined;
@@ -137,3 +140,32 @@ it('asks no relay again that another look just missed, but asks the machine itse
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
   expect(checked.sort()).toEqual([...links.map(link => link.address!), DESKTOP].sort());
 }, 60_000);
+
+it('looks for all relays at the same time', async () => {
+  allAway();
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
+  offline.delete(LAST_AT_HOME);
+  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  offline.delete(relayAddress(RELAYS - 1));
+  const silent = new Set(Array.from({ length: RELAYS }, (_, index) => relayAddress(index)));
+  const allAsked = Promise.withResolvers<void>();
+  whileRelayIsAsked = relay => {
+    silent.delete(relay);
+    if (silent.size === 0) allAsked.resolve();
+    return allAsked.promise;
+  };
+  await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
+}, 30_000);
+
+it('looks for relays already while the machine itself is silent at an address that worked half an hour ago', async () => {
+  offline.clear();
+  whileRelayIsAsked = undefined;
+  const desktop = (await machines[0].run(() => listLinks())).find(({ machineId }) => machineId === desktopId)!;
+  await expect(machines[0].run(() => machineCardAnswers(desktop))).resolves.toBe(true);
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => performance.timeOrigin + performance.now() + 31 * 60_000);
+  const relayAsked = Promise.withResolvers<void>();
+  whileRelayIsAsked = async () => relayAsked.resolve();
+  whileDesktopIsAsked = () => relayAsked.promise;
+  await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
+  clock.mockRestore();
+}, 30_000);

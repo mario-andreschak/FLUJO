@@ -56,6 +56,7 @@ const chatDecisionProvider: DecisionProvider = {
         user: `The text to judge is between the two ${boundary} lines.\n${boundary}\n${request.state}\n${boundary}`,
         outputSchema: decisionOutputSchema(question),
         answerTokens: 400,
+        runId: sharedState.logicalRunId,
         shouldAbort: () => !!sharedState.isCancelled || !!sharedState.abortSignal?.aborted,
         onModelRouted: (modelId) => recordModelUsed(sharedState, modelId),
         durableContext: {

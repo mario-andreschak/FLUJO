@@ -834,6 +834,18 @@ tester.run('one-frame-around-pages', rules['one-frame-around-pages'], {
   ],
 });
 
+tester.run('address-through-helper', rules['address-through-helper'], {
+  valid: [
+    ui("writeAddress('pushState', '/settings?section=people');"),
+    ui("window.history.replaceState({ ...window.history.state, place }, '');"),
+    ui('stack.pushState(null, undefined, address);'),
+  ],
+  invalid: [
+    uiBad("window.history.pushState(null, '', addressOf(next));", 'direct'),
+    uiBad("history.replaceState(null, '', here);", 'direct'),
+  ],
+});
+
 tester.run('no-blur-or-slow-motion', rules['no-blur-or-slow-motion'], {
   valid: [
     ui("const style = { transition: 'color 150ms ease', filter: 'none', backdropFilter: 'none' };"),

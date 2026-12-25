@@ -1,4 +1,4 @@
-import { useSearchParams } from 'next/navigation';
+import { useSearchOf, writeAddress } from './useSearchOf';
 
 /** Names in an address and what they become; `null` takes one away. */
 export type AddressChanges = Record<string, string | null>;
@@ -9,7 +9,7 @@ const isOpenedHere = () => Boolean((window.history.state as Record<string, unkno
 
 /** What is open on a page stands in its address, so a link leads there and Back closes it. */
 export function usePageAddress(path: string) {
-  const params = useSearchParams();
+  const params = useSearchOf(path);
   const changed = (from: URLSearchParams | string, changes: AddressChanges) => {
     const next = new URLSearchParams(from);
     for (const [name, value] of Object.entries(changes)) {
@@ -21,7 +21,7 @@ export function usePageAddress(path: string) {
   };
   /** Does nothing once the person is on another page: an answer that comes late never changes the address of that one. */
   const write = (how: 'pushState' | 'replaceState', changes: AddressChanges, state: unknown = null) => {
-    if (window.location.pathname === path) window.history[how](state, '', changed(window.location.search, changes));
+    if (window.location.pathname === path) writeAddress(how, changed(window.location.search, changes), state);
   };
   const replace = (changes: AddressChanges) => write('replaceState', changes);
   return {

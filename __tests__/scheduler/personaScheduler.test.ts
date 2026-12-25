@@ -1,5 +1,5 @@
 import { SchedulerService } from '@/backend/services/scheduler';
-import { listTrash } from '@/backend/services/trash';
+import { listTrash, putInTrash } from '@/backend/services/trash';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { waitUntil } from '../helpers/waitFor';
 import { getFlowRunEventBus } from '@/backend/services/scheduler/flowRunEventBus';
@@ -548,6 +548,31 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect([...storage.keys()].filter(key => key.startsWith('scheduler-starts/'))).toEqual([]);
     expect(await listTrash()).toEqual([]);
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
+  });
+
+  it('lets the automations of an agent in the trash rest, and goes on with their starts when it is back', async () => {
+    const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID }));
+    await scheduler.start();
+    expect(scheduler.getStatus(execution!).armed).toBe(true);
+
+    const agent = await mockGetPersona(PERSONA_ID);
+    await putInTrash({ kind: 'persona', itemId: PERSONA_ID, label: 'Jim', payload: agent });
+    mockGetPersona.mockResolvedValue(null);
+    await scheduler.reconcile();
+    expect(scheduler.getStatus(execution!)).toMatchObject({ armed: false });
+    expect(await scheduler.get(execution!.id)).toMatchObject({ enabled: true });
+
+    const start = await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'New mail' });
+    await start.waits;
+    expect(scheduler.getStatus(execution!)).toMatchObject({ waitingStarts: 1 });
+    expect(scheduler.getStatus(execution!).lastTriggerError).toBeUndefined();
+    expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
+
+    mockGetPersona.mockResolvedValue(agent);
+    await scheduler.reconcile();
+    expect(await start.completion).toMatchObject({ status: 'completed', personaId: PERSONA_ID });
+    expect(scheduler.getStatus(execution!).armed).toBe(true);
+    await scheduler.setPaused(true);
   });
 
   it('retires exact Persona runtime before anonymizing only matching attribution', async () => {

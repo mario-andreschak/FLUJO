@@ -43,6 +43,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { describeFlowModelReach } from '@/backend/services/flow/modelReach';
+import { flushStatisticsEvents, readStatisticsEvents } from '@/backend/services/statistics';
 import { saveItem } from '@/utils/storage/backend';
 import type { DecisionRule } from '@/utils/shared/decisionRules';
 import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
@@ -173,6 +174,27 @@ describe('real runs', () => {
     });
   });
 
+  it('counts the check in Usage, as a part of its run', async () => {
+    await start('counted', checkedFlow('counted'));
+    await flushStatisticsEvents();
+    const events = await readStatisticsEvents(new Date().toISOString().slice(0, 10));
+    const { logicalRunId } = FlowExecutor.conversationStates.get('counted')!;
+
+    expect(events.flatMap((event) => (event.type === 'model.attempt' && event.runId === logicalRunId ? [event.model?.id] : [])))
+      .toEqual(['small-model', 'main-model']);
+  });
+
+  it.each<[string, FlowNode]>([
+    ['a decision', node('last', 'static', { entries: [check()] })],
+    ['a fixed text', node('last', 'static', { entries: [{ kind: 'message', role: 'assistant', content: 'Thank you.' }] })],
+    ['a signal', node('last', 'signal', { topic: 'over' })],
+    ['a resource', node('last', 'resource')],
+  ])('is done after %s with no Finish step behind it', async (_name, last) => {
+    const flow = { id: 'open-end', name: 'open-end', nodes: [node('start', 'start'), last], edges: [edge('a', 'start', 'last')] } as unknown as Flow;
+
+    expect((await start('open-end', flow)).status).toBe('completed');
+  });
+
   it('keeps a message away from the main model when the check says so', async () => {
     smallReply = JSON.stringify({ answer: 'needs_person', probability: 0.97, reason: 'Asks about a dose.' });
 
@@ -280,7 +302,7 @@ describe('real runs', () => {
 
   describe('when the model gives no usable answer', () => {
     const cases: Array<[string, () => void]> = [
-      ['the connection fails', () => { smallReply = { status: 500 }; }],
+      ['the AI refuses the request', () => { smallReply = { status: 401 }; }],
       ['the reply is not JSON', () => { smallReply = 'I think it is fine.'; }],
       ['the answer is not allowed', () => { smallReply = JSON.stringify({ answer: 'maybe', probability: 0.5, reason: 'x' }); }],
       ['the probability is missing', () => { smallReply = JSON.stringify({ answer: 'fine', reason: 'x' }); }],
@@ -309,7 +331,7 @@ describe('real runs', () => {
     });
 
     it('can assume an answer, still marked as failed', async () => {
-      smallReply = { status: 500 };
+      smallReply = { status: 401 };
       const rules: DecisionRule[] = [
         { id: 'person', when: { kind: 'equals', value: 'needs_person', variable: 'check.value' }, outcome: 'refuse', reason: 'assumed' },
         { id: 'ok', outcome: 'proceed' },

@@ -139,15 +139,16 @@ export function buildUsageUrl(range: StatisticsDashboardFilters['range'], by: St
   return `/api/statistics?${query.toString()}`;
 }
 
-/** The rows of one ranking that follow after a cursor. */
+/** The rows of one ranking, those after a cursor or those a search finds. */
 export function buildStatisticsRankingUrl(
   filters: StatisticsDashboardFilters,
-  options: { dimension: StatisticsDimension; cursor: string },
+  options: { dimension: StatisticsDimension; cursor?: string; search?: readonly string[] },
 ): string {
   const query = sortedQuery(filters);
   query.set('view', 'ranking');
   query.set('dimension', options.dimension);
-  query.set('cursor', options.cursor);
+  if (options.cursor) query.set('cursor', options.cursor);
+  options.search?.forEach(text => query.append('search', text));
   return `/api/statistics?${query.toString()}`;
 }
 
@@ -295,9 +296,10 @@ class StatisticsService {
 
   async getRanking(
     filters: StatisticsDashboardFilters,
-    options: { dimension: StatisticsDimension; cursor: string },
+    options: { dimension: StatisticsDimension; cursor?: string; search?: readonly string[] },
+    signal?: AbortSignal,
   ): Promise<StatisticsRankingResponse> {
-    return request(buildStatisticsRankingUrl(filters, options), isStatisticsRankingResponse);
+    return request(buildStatisticsRankingUrl(filters, options), isStatisticsRankingResponse, signal);
   }
 
   /** Metadata-only rows; never prompts, arguments, or results. */
