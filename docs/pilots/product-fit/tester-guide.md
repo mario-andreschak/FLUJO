@@ -87,8 +87,8 @@ agent with screenshots.
 
 ### Task 4: approve before the agent acts
 
-1. In the chat, click how much it may do on its own (below the text of the
-   message box) and choose **Ask first**.
+1. In the chat, click **When it asks you** (below the text of the message box)
+   and choose **Ask first**.
 2. Ask the same question again. FLUJO now stops before the tool runs and shows
    what the agent wants to do. Choose **Allow**.
 3. Ask once more and choose **Don't allow** this time.

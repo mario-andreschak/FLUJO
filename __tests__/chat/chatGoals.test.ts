@@ -43,7 +43,9 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
-import { checkChatGoal, scheduleChatGoalCheck, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { checkChatGoal, ensureChatGoalListener, scheduleChatGoalCheck, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { isAnythingAtWork } from '@/backend/services/stayAwake/atWork';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
@@ -76,7 +78,7 @@ type WireBody = { stream?: boolean; stream_options?: { include_usage?: boolean }
 const text = (content: unknown) => (typeof content === 'string' ? content : JSON.stringify(content ?? ''));
 
 /** The reply the stand-in model gives: to a goal turn (with its round) or to the person. */
-type Planner = (lastUser: string, round: number | undefined) => string | { status: number; message: string };
+type Planner = (lastUser: string, round: number | undefined) => string | { status: number; message: string; headers?: Record<string, string> };
 let planner: Planner = () => 'ok';
 /** While set, the model holds its answer until the promise settles. */
 let hold: Promise<void> | undefined;
@@ -89,7 +91,7 @@ async function answer(response: ServerResponse, body: WireBody) {
   if (hold) await hold;
   const planned = planner(userText, round ? Number(round) : undefined);
   if (typeof planned !== 'string') {
-    response.writeHead(planned.status, { 'Content-Type': 'application/json' });
+    response.writeHead(planned.status, { 'Content-Type': 'application/json', ...planned.headers });
     response.end(JSON.stringify({ error: { message: planned.message, type: 'invalid_request_error' } }));
     return;
   }
@@ -342,6 +344,39 @@ describe('goals in a chat with an agent', () => {
     expect(await checkChatGoal(id)).toBe('started');
     const goal = await waitFor(() => goalOf(id), (value) => value?.state === 'achieved', 'the retried goal to be reached');
     expect(goal).toMatchObject({ rounds: 2, failedRounds: 0 });
+  });
+
+  it('keeps the computer awake until its next try tonight, and no longer once the person paused it', async () => {
+    const id = 'goal-tonight';
+    agentFlow(id);
+    await startChat(id);
+    planner = () => ({ status: 400, message: 'no' });
+    const waitsUntil = (retryAt: number) => mutateChatGoal(id, () => ({ goal: {
+      id: 'goal_tonight', conversationId: id, text: 'Count the files', state: 'active', createdAt: 1, updatedAt: 1,
+      rounds: 1, quietRounds: 0, failedRounds: 1, retryAt,
+    } satisfies ChatGoal, result: undefined }));
+    ensureChatGoalListener();
+    expect(await isAnythingAtWork()).toBe(false);
+    await waitsUntil(Date.now() + 3 * 60 * 60_000);
+    expect(await isAnythingAtWork()).toBe(true);
+    await waitsUntil(Date.now() + 100 * 60 * 60_000);
+    expect(await isAnythingAtWork()).toBe(false);
+    await waitsUntil(Date.now() + 3 * 60 * 60_000);
+    await patchGoal(id, 'pause');
+    expect(await isAnythingAtWork()).toBe(false);
+  });
+
+  it('keeps the computer awake while a chat waits hours for its AI, whether its run goes on meanwhile or not', async () => {
+    const id = 'chat-tonight';
+    agentFlow(id);
+    planner = () => ({ status: 429, message: 'Too many requests', headers: { 'retry-after': '18000' } });
+    const turn = personTurn(id, 'Hello');
+    await waitUntil(() => chatRunOf(id)?.retryAt !== undefined, { waitingFor: 'the chat to wait for its AI' });
+    await Promise.race([turn, new Promise((resolve) => setTimeout(resolve, 500))]);
+    expect(await isAnythingAtWork()).toBe(true);
+    await CANCEL(makeLocalRequest({ body: {} }) as never, params(id));
+    await turn;
+    expect(await isAnythingAtWork()).toBe(false);
   });
 
   it('holds the goal when the person presses Stop, and goes on after their next message', async () => {

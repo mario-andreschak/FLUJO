@@ -2,7 +2,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import type { SharedState } from './types';
 
-type SettingsOfAChat = Partial<Pick<SharedState, 'requireApproval' | 'title' | 'firstWordsTitle'>>;
+type SettingsOfAChat = Partial<Pick<SharedState, 'requireApproval' | 'chosen' | 'title' | 'firstWordsTitle'>>;
 
 function stateOfRun(conversationId: string): SharedState | undefined {
   const live = isConversationExecutionLocked(conversationId) ? getConversationStates().get(conversationId) : undefined;

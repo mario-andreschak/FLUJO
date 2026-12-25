@@ -176,23 +176,23 @@ describe('before the first paint', () => {
       .style.getPropertyValue('--page-left');
 
   it('the page that is loading keeps the room that the column takes afterwards', async () => {
-    expect(widthAtStart()).toBe('clamp(208px, 264px, 50vw)');
+    expect(widthAtStart()).toBe('clamp(208px, 264px, 100vw - 736px)');
     const { view } = await openPage(threeChats());
     expect(widthOfFrame()).toBe(widthAtStart());
     fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowRight' });
-    expect(widthAtStart()).toBe('clamp(208px, 280px, 50vw)');
+    expect(widthAtStart()).toBe('clamp(208px, 280px, 100vw - 736px)');
     expect(widthOfFrame()).toBe(widthAtStart());
     fireEvent.click(screen.getByRole('button', { name: 'Make the column narrow' }));
     expect(widthAtStart()).toBe('57px');
     expect((view.container.querySelector('[style*="--page-left"]') as HTMLElement).style.getPropertyValue('--page-left'))
       .toBe('57px');
-    window.history.replaceState(null, '', '/world');
+    act(() => window.history.replaceState(null, '', '/world'));
     expect(widthAtStart()).toBe('57px');
   });
 
   it('a broken memory of this device leads to the usual width', () => {
     window.localStorage.setItem('flujo-ui:frame:width', '{');
-    expect(widthAtStart()).toBe('clamp(208px, 264px, 50vw)');
+    expect(widthAtStart()).toBe('clamp(208px, 264px, 100vw - 736px)');
   });
 });
 

@@ -26,7 +26,7 @@ const flowChat: ChatSlashContext = {
   runState: 'idle',
   nextNodeLabel: 'Draft',
   queuedCount: 0,
-  requireApproval: true,
+  approvalLevel: 'matters',
   usage: { promptTokens: 5000, completionTokens: 700 },
   contextInfo: { promptTokens: 3200, contextWindow: 128_000, modelDisplayName: 'Test model' },
 };
@@ -232,7 +232,7 @@ describe('chat slash commands (#1225)', () => {
       'Next step: Draft',
       '12 messages in this chat',
       '2 messages wait to be sent',
-      'Tools ask for your approval before they run.',
+      'When it asks you: Ask when it matters',
       'Ultracode is off: type "ultracode" in a message to ask for a workflow.',
     ]);
   });

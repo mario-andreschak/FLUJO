@@ -9,6 +9,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
+import { approvalLevelOf } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
@@ -154,9 +155,6 @@ export function setupParts(chat: SavedChat, models: Model[]) {
   return isQuickChatFlowId(chat.flowId) ? setupWithAi(chat, models) : setupWithAgent(chat, models);
 }
 
-export const levelOf = ({ requireApproval, chosen }: Pick<SharedState, 'requireApproval' | 'chosen'>): ChatSetup['level'] =>
-  requireApproval ? chosen?.level ?? 'ask' : 'never';
-
 /** Who and what gives the next answer of a chat. */
 export async function setupOfChat(conversationId: string, chat: SavedChat): Promise<ChatSetup> {
   const next = asNextAnswerFinds(chat);
@@ -173,7 +171,7 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
     ...(instructions ? { instructions } : {}),
     apps,
     ...(folder ? { folder } : {}),
-    level: levelOf(next),
+    level: approvalLevelOf(next),
     ...(options ? { options } : {}),
     ...(newerVersion ? { newerVersion } : {}),
     ...(gone ? { missing: { name, ...gone, ...(instead ? { instead } : {}) } } : {}),

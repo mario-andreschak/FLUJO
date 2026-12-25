@@ -15,7 +15,7 @@ import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/step/route');
 
@@ -86,7 +86,7 @@ async function POST_handler(
         reason: 'debug',
         flowInputPatch: {
           messages: sharedState.messages,
-          requireApproval: requireApprovalOf(sharedState.requireApproval),
+          requireApproval: approvalLevelOf(sharedState),
           debug: true,
           continueDebug: false,
           userTurn: false,
@@ -131,7 +131,7 @@ async function POST_handler(
     const response = await continueLinkedWork(sharedState, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo
-      requireApprovalOf(sharedState.requireApproval),
+      approvalLevelOf(sharedState),
       false, // flujodebug param ignored on resume (debugMode already set in state)
       conversationId,
       false // continueDebug: false → single step then pause

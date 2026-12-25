@@ -263,8 +263,8 @@ export function MessageBox({
               <Chooser
                 {...choice('level')}
                 className={styles.onlyWide}
-                label={t('chat.setup.level')}
-                value={t(`chat.setup.level.${setup.level}`)}
+                label={t('chat.box.level')}
+                value={t(`chat.box.level.${setup.level}`)}
                 icon={<ShieldOutlined />}
               />
             </>

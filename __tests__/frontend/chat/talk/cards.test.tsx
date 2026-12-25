@@ -45,11 +45,14 @@ describe('what waits for the person', () => {
 
   it('says what a tool wants to do, all of it, and lets the person say no with a word to the AI', async () => {
     const { given } = await withMatter({
-      kind: 'approval', text: 'bash__run', why: 'It deletes files.', actions: ['approve', 'reject'], takesReason: true,
-      options: { tool: 'bash__run', arguments: '{"cwd":"/shop","command":"rm -rf old"}' },
+      kind: 'approval', text: 'run', actions: ['approve', 'reject'], takesReason: true,
+      options: {
+        tool: 'run', app: 'bash', arguments: '{"cwd":"/shop","command":"rm -rf old"}',
+        asks: { tool: 'run', app: 'bash', reason: 'delete', about: '/shop/old' },
+      },
     });
     const card = screen.getByRole('region', { name: 'Run this command?' });
-    expect(within(card).getByText('It deletes files.')).toBeTruthy();
+    expect(within(card).getByText('This deletes /shop/old. It does not lie inside this chat’s folder and may be gone for good.')).toBeTruthy();
     expect(card.querySelector('pre')?.textContent).toBe('rm -rf old\ncwd: /shop');
     expect(within(card).queryByRole('button', { name: 'Always allow here' })).toBeNull();
     await click('Don’t allow');
@@ -138,6 +141,36 @@ describe('what waits for the person', () => {
     expect(screen.getByRole('region', { name: 'Use send in mail?' })).toBeTruthy();
     await click('Always allow here');
     expect(given()).toEqual({ action: 'always' });
+  });
+
+  it.each([
+    [{ reason: 'appUnknown', always: { reason: 'appUnknown', place: { chat: 'chat' } } }, 'Mail does not say whether send only reads or also changes something.',
+      '“Always allow here” means: Tools of an app that does not say whether they only read (send · Mail), in this chat. You can take it back in the settings.'],
+    [{ reason: 'publish', about: 'git push', always: { reason: 'publish', only: 'git push', place: { folder: '/shop' } } },
+      '“git push” puts something where other people see or use it, and that is hard to take back.',
+      '“Always allow here” means: Publishing something (git push), in the folder /shop. You can take it back in the settings.'],
+    [{ reason: 'delete', about: '/old', always: { reason: 'delete', only: '/old', place: { folder: '/shop' } } },
+      'This deletes /old. It does not lie inside this chat’s folder and may be gone for good.',
+      /^“Always allow here” means: .*\(\/old and everything in it\), in the folder \/shop\./],
+  ] as const)('says why it asks and what "always" would allow, with the name of the app people see', async (asks, why, always) => {
+    const call = { tool: 'send', app: 'mail-7f3a' };
+    await withMatter({
+      kind: 'approval', text: 'send', actions: ['approve', 'always', 'reject'],
+      options: { tool: 'send', app: 'Mail', asks: { ...call, ...asks, always: { ...call, ...asks.always } } },
+    });
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(screen.getByText(always)).toBeTruthy();
+  });
+
+  it.each([
+    [{ reason: 'publish', about: 'git push', isDemanded: true }, '“git push” puts something where other people see or use it, and that is hard to take back. This computer asks about it in every chat. That is set in Settings, under “Privacy and access”.'],
+    [{ reason: 'computer' }, 'This computer asks before every use of a tool, in every chat. That is set in Settings, under “Privacy and access”.'],
+  ] as const)('says when it is this computer that asks, not the chat', async (asks, why) => {
+    await withMatter({
+      kind: 'approval', text: 'run', actions: ['approve', 'reject'],
+      options: { tool: 'run', app: 'bash', asks: { tool: 'run', app: 'bash', ...asks } },
+    });
+    expect(screen.getByText(why)).toBeTruthy();
   });
 
   it('shows the form of an app and what is still missing in it', async () => {

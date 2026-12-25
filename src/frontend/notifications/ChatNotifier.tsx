@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
@@ -73,7 +74,7 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
       const note = new Notification(title, looks);
       note.onclick = () => {
         window.focus();
-        router.push(`/chat?conversation=${encodeURIComponent(chat)}`);
+        router.push(chatAddress(chat));
         note.close();
       };
     }

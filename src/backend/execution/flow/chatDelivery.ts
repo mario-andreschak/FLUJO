@@ -30,7 +30,7 @@ import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowR
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
 import { resultForChat } from './stepToolResults';
 import { savedWaitOf } from './summarizeConversation';
-import { requireApprovalOf } from './toolApprovalGate';
+import { approvalLevelOf } from './approvalSetting';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/chatDelivery');
@@ -136,7 +136,7 @@ function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatM
     messages: [message],
     resumeAsNewTurn: true,
     userTurn: !waiting.from,
-    requireApproval: requireApprovalOf(state.requireApproval),
+    requireApproval: approvalLevelOf(state),
     source: isWorkerMode() ? 'internal' as const : 'chat' as const,
     mcpAppContexts: waiting.appContexts && withNewAppContexts(state.mcpAppContexts, waiting.appContexts),
     mcpSkillSelections: skillSelectionsOf(waiting.skills),

@@ -6,7 +6,7 @@ import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegi
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
-import { workspaceCacheKey } from '@/utils/workspace';
+import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 
 const ACTIVE_FLOW_STATUSES = new Set([
   'running',
@@ -16,6 +16,7 @@ const ACTIVE_FLOW_STATUSES = new Set([
 
 interface CancellableRun {
   identity: string;
+  workspace: string;
   runId?: string;
   conversationId?: string;
   controller: AbortController;
@@ -102,6 +103,7 @@ export async function registerCancellableRun(input: {
       const controller = new AbortController();
       runs.set(identity, {
         identity,
+        workspace: getCurrentWorkspace(),
         runId: input.runId,
         conversationId: input.conversationId,
         controller,
@@ -125,6 +127,11 @@ export function hasRegisteredRun(conversationId: string): boolean {
     if (run.conversationId === conversationId) return true;
   }
   return false;
+}
+
+/** The runs that go on right now, in every workspace. */
+export function runsGoingOn(): Array<Pick<CancellableRun, 'workspace' | 'conversationId'>> {
+  return [...runRegistries.values()].flatMap((runs) => [...runs.values()]);
 }
 
 /** Ends the runs of one conversation that go on right now, with this reason. */

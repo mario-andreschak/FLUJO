@@ -158,11 +158,22 @@ describe('floating panel containing-block compensation', () => {
 });
 
 describe('MCP App canvas docking', () => {
+  /** jsdom lays nothing out: here everything is as large as its style wishes, up to `widest`. */
+  const drawAsStyled = (widest = Infinity) => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function draw(this: HTMLElement) {
+      const { width, height } = window.getComputedStyle(this);
+      const wish = (size: string) => Number(/\d+/.exec(size)?.[0] ?? 0);
+      return new DOMRect(0, 0, Math.min(widest, wish(width)), wish(height));
+    });
+  };
+
   beforeEach(() => {
+    drawAsStyled();
     window.localStorage.clear();
     window.localStorage.setItem('flujo-mcp-canvas-placement', 'left');
     window.localStorage.setItem('flujo-mcp-canvas-width', '520');
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it('exposes dock entries as keyboard-selectable tabs', () => {
     const onSelectTab = jest.fn();
@@ -217,17 +228,6 @@ describe('MCP App canvas docking', () => {
     const dock = screen.getByTestId('dev-canvas-dock');
     expect(dock).toHaveStyle({ position: 'absolute', left: '0px' });
 
-    jest.spyOn(dock, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      left: 0,
-      top: 0,
-      right: 520,
-      bottom: 600,
-      width: 520,
-      height: 600,
-      toJSON: () => ({}),
-    });
     fireEvent.pointerDown(screen.getByRole('separator', { name: 'Resize app canvas' }), {
       pointerId: 1,
       clientX: 520,
@@ -294,28 +294,6 @@ describe('MCP App canvas docking', () => {
     expect(separator).toHaveAttribute('aria-orientation', 'horizontal');
     expect(separator).toHaveStyle({ bottom: '0px', cursor: 'row-resize' });
 
-    jest.spyOn(dock, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      left: 0,
-      top: 0,
-      right: 800,
-      bottom: 440,
-      width: 800,
-      height: 440,
-      toJSON: () => ({}),
-    });
-    jest.spyOn(dock.parentElement!, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      left: 0,
-      top: 0,
-      right: 1200,
-      bottom: 900,
-      width: 1200,
-      height: 900,
-      toJSON: () => ({}),
-    });
     fireEvent.pointerDown(separator, { pointerId: 2, clientX: 400, clientY: 440 });
     fireEvent.pointerMove(window, { pointerId: 2, clientX: 400, clientY: 500 });
     await waitFor(() => expect(layouts.at(-1)?.reservedHeight).toBe(500));
@@ -370,6 +348,39 @@ describe('MCP App canvas docking', () => {
     expect(screen.getByTestId('dev-canvas-dock')).toBe(stableDock);
     expect(screen.getByTestId('mcp-app-frame')).toBe(stableFrame);
     expect(stableDock).toHaveStyle({ position: 'fixed', bottom: '0px' });
+  });
+
+  const renderBesidePage = () => {
+    window.localStorage.setItem('flujo-mcp-canvas-placement:app-shell', 'right');
+    const layouts: CanvasDockLayout[] = [];
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <DevCanvasDock
+          persistenceId="app-shell"
+          viewportDocked
+          entries={[entry]}
+          activeKey={entry.key}
+          onSelectTab={() => undefined}
+          onCloseTab={() => undefined}
+          onLayoutChange={(layout) => layouts.push(layout)}
+        />
+      </ThemeProvider>,
+    );
+    return () => layouts.at(-1)?.reservedWidth;
+  };
+
+  it('gets wider by its edge, however narrow the page beside it is', () => {
+    const reservedWidth = renderBesidePage();
+    expect(reservedWidth()).toBe(560);
+    fireEvent.pointerDown(screen.getByRole('separator', { name: 'Resize app canvas' }), { pointerId: 3, clientX: 720 });
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 660 });
+    expect(reservedWidth()).toBe(620);
+    fireEvent.pointerUp(window, { pointerId: 3 });
+  });
+
+  it('keeps as much room free as it takes, also when it wished for more', () => {
+    drawAsStyled(440);
+    expect(renderBesidePage()()).toBe(440);
   });
 
   it('reserves bottom-sheet height for a compact viewport dock', async () => {

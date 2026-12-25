@@ -124,12 +124,12 @@ mid-run and the loading stage fails with `ERR_CONNECTION_REFUSED`.
 
 ## Tool approval journey
 
-`npm run journey:tool-approval` checks "Ask first" and "Don't ask" (#1284) the way
-a person uses them, with a local stand-in model and a local stand-in for
-Anthropic's service: both of them, mixed decisions on several calls, each chat's
-own choice, "Don't ask" while a call waits, reload and double click, Stop, a
-failed save, a sub-flow's wait in the parent chat and in the approval inbox,
-keyboard use, a Claude
+`npm run journey:tool-approval` checks when a chat asks before it uses a tool (#1284) the way a
+person uses it, with a local stand-in model and a local stand-in for Anthropic's
+service: "Don't ask", "Ask first" and "Ask when it matters", mixed decisions on
+several calls, "Always allow here" and taking it back, each chat's own choice, a
+freer choice while a call waits, reload and double click, Stop, a failed save, a
+sub-flow's wait in the parent chat and in the approval inbox, keyboard use, a Claude
 subscription model and a paused automation. It always starts its own FLUJO from
 the production build and removes it afterwards. Evidence lands in
 `tool-approval-journey/`. The steps are listed in [Chats](talk.md)

@@ -2,6 +2,7 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
+import type { AskedCall } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
@@ -433,8 +434,8 @@ export interface MatterMachine {
 /** What a card reads from the `options` of a matter, by its kind. */
 export interface MatterOptions {
   question: QuestionPrompt[];
-  /** `app`: where the tool belongs, when its name does not say it. `arguments`: JSON as the AI wrote it. */
-  approval: { tool: string; app?: string; arguments?: string };
+  /** `app`: where the tool belongs, when its name does not say it. `arguments`: JSON as the AI wrote it. `asks`: why it asks, and what "always" would allow. */
+  approval: { tool: string; app?: string; arguments?: string; asks?: AskedCall };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   task: HumanTaskCallArguments;

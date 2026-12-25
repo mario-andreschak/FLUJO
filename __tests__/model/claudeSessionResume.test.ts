@@ -232,7 +232,7 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
     })());
     await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({ signal: controller.signal,
       tools: [{ type: 'function', function: { name: 'local', parameters: { type: 'object', properties: {} } } }],
-      localToolExecutors: { local: execute }, requestToolApproval: async () => { controller.abort(); return true; },
+      localToolExecutors: { local: execute }, requestToolApproval: async () => { controller.abort(); return { approved: true }; },
     }))).rejects.toThrow('cancelled');
     expect(execute).not.toHaveBeenCalled();
   });
@@ -261,7 +261,7 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
         requestToolApproval: async () => {
           if (failure === 'approval') throw new Error('Approval service failed');
           if (failure === 'post-approval-fence') current = false;
-          return true;
+          return { approved: true };
         },
         onSdkRequest: async () => 'authority-failure-dispatch',
         onSdkRequestResult: async result => { outcomes.push(result); },

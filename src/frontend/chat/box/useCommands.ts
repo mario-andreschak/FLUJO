@@ -88,7 +88,7 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
       messageCount: countOf(chat),
       runState: chat?.run ? 'running' : 'idle',
       queuedCount: waitingMessages(chat).length,
-      requireApproval: setup?.level !== 'never',
+      approvalLevel: setup?.level,
       workflowCommands,
       ...facts,
     }, {

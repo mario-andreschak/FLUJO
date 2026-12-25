@@ -61,6 +61,7 @@ describe('generic storage reserved keys', () => {
     'factory_fleets',
     'subscription_auto_setup',
     'agent_permissions',
+    'tool_permissions',
     'avatar_voice',
   ])(
     'refuses raw GET/POST/DELETE access to %s',

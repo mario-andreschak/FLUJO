@@ -141,7 +141,8 @@ test('goes with the work by itself, and asks for nothing while nothing changes',
   }
   await tab(page, 'Progress').click();
   await panel(page).getByRole('button', { name: /Faster start page/ }).click();
-  await expect(panel(page).getByRole('button', { name: 'Members (2)' })).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Members (2)' }).click();
+  await expect(panel(page).getByRole('listitem', { name: 'reviewer' })).toBeVisible();
   const before = seen.length;
   await page.clock.runFor(120_000);
   expect(seen.slice(before)).toEqual([]);
@@ -223,7 +224,8 @@ for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom:
       expect(await brokenWords()).toEqual([]);
     }
     await panel(page).getByRole('button', { name: /Faster start page/ }).click();
-    await expect(panel(page).getByRole('button', { name: /^(Members|Mitglieder) \(2\)/ })).toBeVisible();
+    for (const part of [/^(Members|Mitglieder) \(2\)$/, /^lead/, /^reviewer/, /^(Messages|Nachrichten) \(0\)$/]) await panel(page).getByRole('button', { name: part }).click();
+    await expect(panel(page).getByRole('combobox')).toHaveCount(4);
     expect(await reachesOut()).toEqual([]);
     expect(await brokenWords()).toEqual([]);
   });

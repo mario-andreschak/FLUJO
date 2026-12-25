@@ -8,6 +8,7 @@ import { Quiet, Section, sectionId } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { hasNothing } from '../useServerCopy';
+import { AllowedHere } from './AllowedHere';
 import { Goal, useGoal } from './Goal';
 import { Helpers } from './Helpers';
 import { Teams, useTeams } from './Teams';
@@ -52,6 +53,7 @@ export default function Progress({ chatId }: PartProps) {
           <Workflows copy={workflows} />
           <Helpers copy={helpers} />
           {!hasTodos && copies.every(hasNothing) && <Quiet>{t('chat.details.nothingYet')}</Quiet>}
+          <AllowedHere chatId={chatId} />
           {isConnected && <div className={styles.last}>
             <Section title={t('chat.details.connected')}>
               {parent && (

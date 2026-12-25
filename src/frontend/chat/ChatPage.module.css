@@ -119,9 +119,11 @@
   width: min(420px, calc(100% - 16px));
 }
 
-.chat[data-new] > .messages > * {
-  position: fixed;
+.chat[data-new] > .messages {
+  position: sticky;
   bottom: 8px;
+  order: 1;
+  margin-top: auto;
 }
 
 .cards {

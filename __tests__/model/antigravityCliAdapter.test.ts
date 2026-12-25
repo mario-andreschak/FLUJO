@@ -1,3 +1,4 @@
+import type { ToolDecision } from '@/shared/types/approval';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,16 +87,16 @@ test('a turn without usage stays without usage', async () => {
 
 test('Stop during pending approval returns without a late executor effect', async () => {
   const controller = new AbortController();
-  let entered!: () => void, approve!: (value: boolean) => void;
+  let entered!: () => void, approve!: (decision: ToolDecision) => void;
   const ready = new Promise<void>(resolve => { entered = resolve; });
-  const approval = jest.fn(() => { entered(); return new Promise<boolean>(resolve => { approve = resolve; }); });
+  const approval = jest.fn(() => { entered(); return new Promise<ToolDecision>(resolve => { approve = resolve; }); });
   const executor = jest.fn(async () => 'late');
   mockScript.mockImplementationOnce(async prompt => { void prompt.callTool('local').catch(() => {}); return untilCancelled(prompt); });
   const run = new AntigravityCliAdapter().createCompletion(input({ signal: controller.signal,
     tools: [fnTool('local')], localToolExecutors: { local: executor }, requestToolApproval: approval }));
   await ready; controller.abort();
   await expect(run).rejects.toMatchObject({ name: 'AbortError' });
-  approve(true); await Promise.resolve();
+  approve({ approved: true }); await Promise.resolve();
   expect(executor).not.toHaveBeenCalled();
   expect(lastLease().releases).toEqual([false]);
 });
@@ -233,7 +234,7 @@ test('approved bound MCP tools apply hidden presets, fences, timeout and owner/p
   const before = jest.fn(async () => {});
   const after = jest.fn(async () => {});
   const authorize = jest.fn(async () => {});
-  const approve = jest.fn(async () => true);
+  const approve = jest.fn(async () => ({ approved: true }));
   const progress = jest.fn();
   mockScript.mockImplementation(async prompt => {
     await prompt.callTool('server__read', { root: 'attempt' });
@@ -264,7 +265,7 @@ test('denied approval has no tool side effect and closes the pending tool card',
     expect(await prompt.callTool('local')).toMatchObject({ isError: true });
     return finish(prompt);
   });
-  const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('local')], localToolExecutors: { local: executor }, requestToolApproval: async () => false }));
+  const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('local')], localToolExecutors: { local: executor }, requestToolApproval: async () => ({ approved: false }) }));
   expect(executor).not.toHaveBeenCalled();
   expect(result.transcript![1]).toMatchObject({ role: 'tool', content: 'tool denied', toolFailed: true });
 });
@@ -773,7 +774,7 @@ describe('tools of whoever asked (#1975)', () => {
 
   test('a call of the caller\'s tool goes to the relay, skips FLUJO\'s approval card and continues the same turn', async () => {
     const relay = { call: jest.fn(async () => ({ content: [{ type: 'text' as const, text: 'sunny' }] })) };
-    const approval = jest.fn(async () => true);
+    const approval = jest.fn(async () => ({ approved: true }));
     mockScript.mockImplementationOnce(async prompt => {
       expect(await prompt.callTool('lookup', { city: 'Graz' })).toMatchObject({ content: [{ type: 'text', text: 'sunny' }] });
       return finish(prompt);

@@ -64,7 +64,7 @@ describe('sending', () => {
     rememberSetup({ answerer: { kind: 'ai', id: 'old', name: 'Old AI' }, level: 'never' });
     await openBox();
     expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'How much it may do on its own: Don’t ask' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'When it asks you: Don’t ask' })).toBeInTheDocument();
   });
 
   it('says that nobody is there who can answer, and keeps the words', async () => {

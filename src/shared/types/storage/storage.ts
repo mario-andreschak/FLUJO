@@ -34,6 +34,10 @@ export enum StorageKey {
   MCP_QUALITY_SETTINGS = 'mcp_quality_settings',
   /** Which agents may use the browser and see the screen of this computer. */
   AGENT_PERMISSIONS = 'agent_permissions',
+  /** What people allowed for good, and how often this computer asks at least. */
+  TOOL_PERMISSIONS = 'tool_permissions',
+  /** Skills a person allowed in a chat. */
+  MCP_SKILL_APPROVALS = 'mcp_skill_approvals',
   /** Per-app decisions used while the optional click-to-display policy is enabled. */
   MCP_APP_CONSENT = 'mcp_app_consent',
   RUN_RESOURCE_SETTINGS = 'run_resource_settings',
@@ -41,6 +45,8 @@ export enum StorageKey {
   SUBFLOW_TASK_SETTINGS = 'subflow_task_settings',
   /** How many runs, live views and helpers FLUJO handles at once (#1706); empty = grows with the machine. */
   AGENT_CAPACITY_SETTINGS = 'agent_capacity_settings',
+  /** When this computer is kept from falling asleep; it belongs to the computer, so it is never copied to another one. */
+  KEEP_AWAKE = 'keep_awake',
   // Bounds for the remote MCP Tasks lifecycle (issue #404): poll interval
   // clamps, requested TTL, retention and poll-concurrency limits. No secrets.
   MCP_REMOTE_TASK_SETTINGS = 'mcp_remote_task_settings',
@@ -132,6 +138,7 @@ export const StorageKeys = {
   MEMORY_SETTINGS: StorageKey.MEMORY_SETTINGS,
   SUBFLOW_TASK_SETTINGS: StorageKey.SUBFLOW_TASK_SETTINGS,
   AGENT_CAPACITY_SETTINGS: StorageKey.AGENT_CAPACITY_SETTINGS,
+  KEEP_AWAKE: StorageKey.KEEP_AWAKE,
   MCP_REMOTE_TASK_SETTINGS: StorageKey.MCP_REMOTE_TASK_SETTINGS,
   KV_STORE_SETTINGS: StorageKey.KV_STORE_SETTINGS,
   PENDING_APPROVALS: StorageKey.PENDING_APPROVALS,

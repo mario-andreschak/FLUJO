@@ -10,7 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import {
-  COLUMN_BESIDE_PAGE, columnWidth, FOLDED, FOLDED_IN_WORLD, NARROWEST, USUAL_WIDTH, WIDTH,
+  COLUMN_BESIDE_PAGE, columnWidth, FOLDED, FOLDED_IN_WORLD, NARROWEST, PAGE_KEEPS, USUAL_WIDTH, WIDTH,
 } from './columnWidth';
 import PageRoom from './PageRoom';
 import Sheet from './Sheet';
@@ -18,7 +18,7 @@ import styles from './AppFrame.module.css';
 
 const KEY_STEP = 16;
 
-const widest = () => Math.max(NARROWEST, Math.round(window.innerWidth / 2));
+const widest = () => Math.max(NARROWEST, window.innerWidth - PAGE_KEEPS);
 const fitting = (width: number) => Math.min(widest(), Math.max(NARROWEST, Math.round(width)));
 
 export interface Frame {

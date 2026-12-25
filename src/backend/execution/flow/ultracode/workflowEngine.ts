@@ -7,6 +7,7 @@ import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { createTask, getTask, patchTask } from '@/backend/services/subflowTasks';
 import { mcpService } from '@/backend/services/mcp';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { approvalLevelOf } from '../approvalSetting';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
@@ -18,6 +19,7 @@ import { invokeStepTool } from '../toolLoading/stepToolInvoker';
 import { liveSessionToolIdentities } from '../handlers/liveToolIdentities';
 import type { SessionToolIdentities } from '../handlers/toolNamespace';
 import { combineAbortSignals } from '../combineAbortSignals';
+import { createLiveToolApproval } from '../toolApprovalGate';
 import { MAX_TIMER_MS, usageLimitResetAt } from '../retryAfter';
 import type { StepToolsSnapshot } from '../toolSets';
 import { startHelper, type HelperRequest } from '../helperAgents/startHelper';
@@ -80,6 +82,8 @@ interface LiveRun {
   /** The script's app calls keep the step's tool map for the whole run; this brings a reconnected server's tools back. */
   toolIdentities?: SessionToolIdentities;
   approve?: ApproveFn;
+  /** Calls of apps by the script that go on right now; one that waits for a person's approval is not among them. */
+  appCallsAtWork: number;
   stopRequested: boolean;
   persist: { dirty: boolean; writing?: Promise<void> };
   /** The script ended and its result waits for the storage. */
@@ -358,16 +362,20 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
   const entry: WorkflowCallEntry = { position, key, kind: 'tool', label: name, state: 'running', startedAt: Date.now(), attempts: 1 };
   putEntry(run, entry);
   run.toolIdentities ??= liveSessionToolIdentities(run.stepTools.toolNameMap);
+  run.appCallsAtWork += 1;
   const outcome = await invokeStepTool({
     toolNameMap: run.stepTools.toolNameMap,
     identities: run.toolIdentities,
     allowedNames: allowedStepToolNames(run.stepTools),
-    approve: run.approve && ((call) => run.approve!({ ...call, background: { signal: run.controller.signal } })),
+    approve: run.approve && ((call) => {
+      run.appCallsAtWork -= 1;
+      return run.approve!({ ...call, id: `${run.record.runId}-${key.replace('#', '-')}`, background: { signal: run.controller.signal } }).finally(() => { run.appCallsAtWork += 1; });
+    }),
     service: mcpService,
     conversationId: run.record.conversationId,
     nodeId: run.record.nodeId,
     signal: run.controller.signal,
-  }, name, args);
+  }, name, args).finally(() => { run.appCallsAtWork -= 1; });
   entry.state = outcome.ok ? 'completed' : 'failed';
   entry.value = outcome.ok ? outcome.value : null;
   entry.error = outcome.ok ? undefined : outcome.error;
@@ -478,7 +486,7 @@ async function execute(run: LiveRun): Promise<void> {
   }
 }
 
-function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): LiveRun {
+function launch(record: WorkflowRunRecord, extras: Pick<LiveRun, 'stepTools' | 'approve' | 'toolIdentities'>): LiveRun {
   const run: LiveRun = {
     record,
     controller: new AbortController(),
@@ -490,6 +498,8 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
     visited: new Set(),
     ...(extras.stepTools ? { stepTools: extras.stepTools } : {}),
     ...(extras.approve ? { approve: extras.approve } : {}),
+    ...(extras.toolIdentities ? { toolIdentities: extras.toolIdentities } : {}),
+    appCallsAtWork: 0,
     stopRequested: false,
     persist: { dirty: false },
     unsavedEnd: false,
@@ -578,12 +588,21 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
     ownerId: await currentOwner(),
     executions: 0,
     ...(input.deliver === false ? { deliver: false } : {}),
+    ...(input.stepTools ? { toolNames: [...allowedStepToolNames(input.stepTools)] } : {}),
     createdAt: now,
     updatedAt: now,
   };
   await saveWorkflowRun(record);
   launch(record, { stepTools: input.stepTools, approve: input.approve });
   return { ok: true, run: workflowRunView(record) };
+}
+
+/** When the workflows of every workspace go on by themselves: now while a script uses an app, else at the end of a pause that has one. */
+export function workflowsGoOnAt(now = Date.now()): number[] {
+  return [...runs.values()].flatMap(({ appCallsAtWork, record: { status, pausedUntil = 0 } }) => {
+    if (appCallsAtWork > 0) return now;
+    return status === 'paused' && pausedUntil > now ? pausedUntil : [];
+  });
 }
 
 export async function getWorkflowRun(runId: string): Promise<WorkflowRunView | null> {
@@ -646,7 +665,34 @@ async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: Ste
     if (task) stored.taskId = task.taskId;
   }
   await saveWorkflowRun(stored);
-  return launch(stored, extras);
+  return launch(stored, extras.stepTools ? extras : await toolsOfChat(stored));
+}
+
+/** After a restart the script calls the apps of its chat's step as before, and asks the person in that chat again. */
+async function toolsOfChat({ conversationId, toolNames }: WorkflowRunRecord): Promise<Pick<LiveRun, 'stepTools' | 'approve' | 'toolIdentities'>> {
+  const chat = toolNames?.length ? getConversationStates().get(conversationId) ?? await loadConversationState(conversationId) : undefined;
+  const toolNameMap = chat?.toolNameMap;
+  if (!toolNameMap || isExecutionProtectedState(chat)) return {};
+  const identities = liveSessionToolIdentities(toolNameMap);
+  const found = new Set<string>();
+  return {
+    stepTools: { toolNameMap, offeredToolNames: toolNames },
+    toolIdentities: {
+      ...identities,
+      async check(name) {
+        // The chat's tools belong to connections from before the restart: the first check finds the same tool in the new one.
+        if (!found.has(name) && (await mcpService.connectServer(toolNameMap[name].server)).success) {
+          await identities.check(name);
+          found.add(name);
+        }
+        return identities.check(name);
+      },
+    },
+    approve: createLiveToolApproval({
+      conversationId: chat.approvalConversationId ?? conversationId, askedBy: { conversationId },
+      level: approvalLevelOf(chat), followSetting: !(chat.personaAttribution || chat.unattended), toolNameMap, onApprovalRequired: chat.onApprovalRequired,
+    }),
+  };
 }
 
 /** Stop everything: the script and every helper. The run log stays, so the run can be continued. */
