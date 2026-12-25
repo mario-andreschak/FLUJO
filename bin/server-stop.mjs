@@ -1,4 +1,4 @@
-import { ProcessTree } from './process-tree.mjs';
+import { ProcessTree, endWindowsListings } from './process-tree.mjs';
 
 /** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). Docker waits longer still (docker-compose.yml). */
 export const STOP_GRACE_MS = 25_000;
@@ -83,7 +83,7 @@ export function stopServerWithLauncher(child, { startedAt, hearsMessages, onStop
   return {
     /** The signal that ended the launcher, if one did. */
     askedBy: () => askedBy,
-    /** Settles once nothing of a server that had to be ended by force is left. */
-    ended: () => ending ?? Promise.resolve(),
+    /** Settles once nothing is left of a server that had to be ended by force, nor of the look at what it started. */
+    ended: async () => { await ending; await endWindowsListings(); },
   };
 }
