@@ -2762,6 +2762,7 @@ export class PersonaFlowDispatcher {
       const { isStillAsked } = await import('@/backend/execution/flow/chatDelivery');
       if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked.id))) {
         await this.requestCancellation(record, 'Somebody else answers in this chat now.');
+        control.rerunRequested = true;
       }
     }
 

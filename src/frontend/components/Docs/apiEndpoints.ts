@@ -1004,7 +1004,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         alsoMethods: ['POST'],
         path: '/api/update',
         summary: 'GET says which version runs, which newer one is known and how renewing goes; it asks nobody outside. POST { action } does something about it: look (look now), renew (fetch the newest version beside this one and start it), stop (stop fetching it), later (stay quiet for a week), back (start the version before), say with on (turn the daily look on or off).',
-        response: '{ currentVersion, kind, looks, saysNew, isFirst, lookedAt?, newest?, isLater, canRenew, command?, renewal?, working, asksPassword, problem?, before?, build }',
+        response: '{ currentVersion, kind, looks, saysNew, isFirst, lookedAt?, newest?, isLater, canRenew, command?, renewal?, working, stopping, asksPassword, problem?, before?, build }',
       },
     ],
   },

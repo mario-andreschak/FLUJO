@@ -7,7 +7,7 @@ import { installChangeStream } from '../../helpers/changeStream';
 const originalFetch = global.fetch;
 const nothingNew: VersionNews = {
   currentVersion: '3.51.4', kind: 'npx', looks: true, saysNew: true, isFirst: false, isLater: false, canRenew: false,
-  command: 'npx flujo-ai@latest', working: 0, asksPassword: false, build: '3.51.4 one', lookedAt: '2026-12-24T10:00:00.000Z',
+  command: 'npx flujo-ai@latest', working: 0, stopping: 0, asksPassword: false, build: '3.51.4 one', lookedAt: '2026-12-24T10:00:00.000Z',
 };
 const somethingNew: VersionNews = {
   ...nothingNew, canRenew: true,
@@ -134,6 +134,10 @@ describe('on the start page', () => {
     news = { ...news, working: 1, asksPassword: true };
     await act(async () => { stream.changed('chats'); await jest.advanceTimersByTimeAsync(2_500); });
     expect(screen.getByRole('status')).toHaveTextContent('The chat that is working goes on afterwards. FLUJO then asks for its password first.');
+    news = { ...news, working: 0, stopping: 1 };
+    await act(async () => { stream.changed('chats'); await jest.advanceTimersByTimeAsync(2_500); });
+    expect(screen.getByRole('status')).toHaveTextContent('The chat that is working stops then; a message lets it go on.');
+    expect(screen.getByRole('status')).not.toHaveTextContent('password');
     isAway = true;
     await hear({});
     expect(screen.getByRole('status')).toHaveTextContent('FLUJO starts again, as 3.52.0. This page comes back by itself.');

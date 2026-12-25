@@ -5,7 +5,7 @@ import { MCPHandler } from '../handlers/MCPHandler';
 import { encodeToolName, hashSchema } from '../handlers/toolNamespace';
 import { mcpService } from '@/backend/services/mcp';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
-import { SharedState, MCPNodeParams, MCPNodePrepResult, MCPNodeExecResult } from '../types';
+import { FINAL_RESPONSE_ACTION, SharedState, MCPNodeParams, MCPNodePrepResult, MCPNodeExecResult } from '../types';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { mayUseTool } from '@/shared/utils/enabledTools';
@@ -252,7 +252,7 @@ export class MCPNode extends BaseNode<MCPNodeParams, SharedState, MCPNodePrepRes
       return action;
     }
     
-    return "default"; // Default fallback
+    return FINAL_RESPONSE_ACTION;
   }
 
   _clone(): BaseNode {

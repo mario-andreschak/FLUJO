@@ -1597,6 +1597,21 @@ describe('an AI that takes no more work', () => {
     }
   });
 
+  it('goes on although the time of another chat came first and that one is held up', async () => {
+    refusals = { 1: emptyPlan, 2: emptyPlan };
+    for (const id of ['held-up', 'free']) await start(id, chatFlow(id, 'Ask main.'));
+    let letGo = () => {};
+    const held = flujo.withConversationExecutionLock('held-up', () => new Promise<void>((resolve) => { letGo = resolve; }));
+    later(3 * HOUR + 60_000);
+    void goOn();
+    await nextTurn();
+    await goOn();
+    expect(said(await finished('free'))).toEqual(['Ask main. is done']);
+    letGo();
+    await held;
+    expect(said(await finished('held-up'))).toEqual(['Ask main. is done']);
+  });
+
   it('waits longer each time the AI still says no', async () => {
     refusals = { 1: { status: 429, message: 'You have reached your usage limit. Try again in 3 hours.' }, 2: { status: 429, message: 'You have reached your usage limit.' } };
     await start('still-empty', chatFlow('still-empty', 'Ask main.'));

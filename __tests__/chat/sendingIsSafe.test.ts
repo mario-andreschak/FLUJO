@@ -242,6 +242,27 @@ describe('a restart', () => {
     expect(existsSync(flujo.inDb('chat-outbox', `${chat}.json`))).toBe(false);
   });
 
+  it('brings what waits in one chat also while another chat cannot be read', async () => {
+    flujo.ai.thinks = true;
+    const [stuck, other] = [chat, `${chat}-other`];
+    for (chat of [stuck, other]) {
+      await send('first');
+      await isWorkingOn('first');
+      await send('second');
+    }
+    jest.spyOn(flujo, 'goOnWithLeftWork').mockResolvedValueOnce(undefined);
+    await flujo.restart();
+    const { inOutboxLane } = flujo.part<typeof import('@/backend/execution/flow/chatOutboxStore')>('backend/execution/flow/chatOutboxStore');
+    let letGo = () => {};
+    void inOutboxLane(stuck, () => new Promise<void>(resolve => { letGo = resolve; }));
+    flujo.ai.finishAll();
+    await flujo.goOnWithLeftWork({ full: true });
+    await isSaid('first', 'second');
+    letGo();
+    chat = stuck;
+    await isSaid('first', 'second');
+  });
+
   it('between the talk and the list of what waits brings the message once', async () => {
     flujo.ai.thinks = true;
     await send('first');

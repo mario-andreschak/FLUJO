@@ -50,7 +50,8 @@ its last save, so both end at the same record.
 chats after the start and then once a minute, because another FLUJO that uses the same
 data can end at any time. It takes the one that has waited longest first. Runs get their
 places from the same line as every other run, so as many go on at a time as the computer
-takes.
+takes. A chat whose look takes long holds up only the look it is in: the next one, a minute
+later, leaves that chat alone and goes on with the others.
 
 1. A run belongs to the process that owns it. While that process lives, nobody else
    touches the run. When it is gone, one FLUJO takes the run over under a lock of the data

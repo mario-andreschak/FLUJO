@@ -228,7 +228,7 @@ describe('changing the setup', () => {
     expect((await answersOf('unsaved')).map(({ id }) => id)).toEqual(['one', 'one']);
   });
 
-  it('keeps no chat in memory that was only set up or renamed', async () => {
+  it('keeps no chat in memory that has its answer or was only set up or renamed', async () => {
     const inMemory = () => {
       const { entries, evictableEntries } = getConversationCacheDiagnostics();
       return entries - evictableEntries;
@@ -236,6 +236,8 @@ describe('changing the setup', () => {
     await chats.newChat('at-rest');
     await chats.setup('at-rest', { answerer: ai('one') });
     await chats.ask('at-rest', 'Hello');
+    expect((await loadConversationFile<SharedState | undefined>('at-rest', undefined))!.recovery!.owner).toMatchObject({ pid: process.pid });
+    expect(inMemory()).toBe(0);
     await chats.restart('at-rest');
     await chats.setup('at-rest', { level: 'ask' });
     expect(inMemory()).toBe(0);
@@ -273,6 +275,19 @@ describe('changing the setup', () => {
     expect((await chats.read('unknown')).setup).toEqual(before);
     expect((await chats.changeSetup('no-such-chat', { level: 'ask' })).status).toBe(404);
   });
+});
+
+it('ends well with an agent whose last step is an app', async () => {
+  const flow = await chats.saveAgent('app-at-the-end', 'one', 'You help.');
+  const [start] = flow.nodes;
+  await flowService.saveFlow({
+    ...flow, nodes: [start, { ...start, id: 'app', type: 'mcp', data: { ...start.data, type: 'mcp', properties: { boundServer: 'an-app' } } }],
+    edges: [{ ...flow.edges[0], target: 'app' }],
+  });
+  await chats.newChat('ends-at-app');
+  await chats.setup('ends-at-app', { answerer: agent('app-at-the-end') });
+  await chats.ask('ends-at-app', 'Hello');
+  expect((await loadConversationFile<SharedState | undefined>('ends-at-app', undefined))!.status).toBe('completed');
 });
 
 describe('an agent that was changed or deleted', () => {

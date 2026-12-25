@@ -15,7 +15,7 @@ import { isConversationDeleted } from './cancellation';
 import { talkMessageOf } from './chatFiles';
 import { readChatNews, type FollowedEvent } from './chatNews';
 import { changeOutbox, failMessage, openOutbox, outboxOf, type Outbox } from './chatOutbox';
-import { chatsWithOutbox, inOutboxLane, type WaitingMessage } from './chatOutboxStore';
+import { chatsWithOutbox, inOutboxLane, savedOutbox, type WaitingMessage } from './chatOutboxStore';
 import { chatForNextMessage } from './chatSetup/changeSetup';
 import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
 import { skillSelectionsOf } from './chatSkills';
@@ -290,10 +290,14 @@ async function askPersona(
   return isGiven;
 }
 
-/** An agent with memory finds this message in its inbox. After a restart somebody else can have been chosen for the chat. */
+/**
+ * An agent with memory finds this message in its inbox. After a restart somebody else can have been chosen for the chat. It
+ * stays out of the lane: whoever takes the message back holds that until the agent has let go of it.
+ */
 export async function isStillAsked(personaId: string, chat: string, messageId: string): Promise<boolean> {
-  const outbox = await inOutboxLane(chat, () => openOutbox(chat));
-  if (outbox.given.has(messageId) || outbox.messages.find(({ clientId }) => clientId === messageId)?.inboxOf !== personaId) return true;
+  if (outboxOf(chat)?.given.has(messageId)) return true;
+  const saved = await savedOutbox(chat).catch(() => undefined);
+  if (saved?.messages.find(({ clientId }) => clientId === messageId)?.inboxOf !== personaId) return true;
   const state = await loadConversationState(chat);
   return !state || memoryAgentOf(asNextAnswerFinds(state)) === personaId;
 }
@@ -387,7 +391,7 @@ readChatNews('delivery', (event: FollowedEvent) => {
   if (mayMatter && outboxOf(event.conversationId)?.messages.length) deliverSoon(event.conversationId);
 });
 
-/** Messages that wait and that no other FLUJO has go out, unless their chat was stopped or failed. */
+/** Messages that wait and that no other FLUJO has go out, unless their chat was stopped or failed. No chat waits for another one. */
 export async function startChatDelivery(): Promise<void> {
   const chats = await retryTransientFileOperation(chatsWithOutbox, {
     label: 'chat-outbox-list',
@@ -396,7 +400,8 @@ export async function startChatDelivery(): Promise<void> {
     onRetry: error => log.warn('Could not look for the messages that waited. It is tried again.', error),
   });
   for (const chat of chats) {
-    const outbox = await inOutboxLane(chat, () => openOutbox(chat)).catch(() => undefined);
-    if (!outbox || outbox.messages.length) deliverSoon(chat);
+    keepAt('chat-opening', chat, async () => {
+      if ((await inOutboxLane(chat, () => openOutbox(chat))).messages.length) deliverSoon(chat);
+    });
   }
 }

@@ -204,11 +204,11 @@ function isLiveOwned(state: SharedState | undefined): boolean {
   if (!state) return false;
   if (state.status && !TERMINAL_STATUSES.has(state.status)) return true;
   if (!state.status) return true; // unknown status: treat as live, never evict
-  const recovery = state.recovery as (NonNullable<SharedState['recovery']> & { owner?: unknown }) | undefined;
-  // ownerId/heartbeat remain on persisted terminal records. Only an unresolved
+  const { recovery } = state;
+  // The mark of the process that ran it remains on persisted terminal records. Only an unresolved
   // recovery boundary protects them; historical process identity alone must not
   // prevent completed conversations from leaving the cache.
-  if (recovery?.owner || recovery?.manualActionRequired || recovery?.classification === 'interrupted') return true;
+  if (recovery?.manualActionRequired || recovery?.classification === 'interrupted') return true;
   // Owner metadata is optional in older snapshots. An unfinished classification
   // still owns recovery even when its process identity was never recorded.
   if (recovery?.classification === 'running' || recovery?.classification === 'paused') return true;
