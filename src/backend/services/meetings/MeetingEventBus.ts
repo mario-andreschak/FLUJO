@@ -1,7 +1,6 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
 import type {
-  MeetingEmitFn,
   MeetingEvent,
   RawMeetingEvent,
 } from '@/shared/types/meeting';
@@ -13,7 +12,6 @@ import {
 import {
   appendMeetingEvent,
   appendMeetingEventBatch,
-  latestMeetingSequence,
   MeetingEventAppendError,
   readMeetingEvents,
 } from './eventLog';
@@ -175,35 +173,6 @@ export class MeetingEventBus {
         throw error;
       }
     });
-  }
-
-  /** Async emit function bound to both a meeting and the current workspace. */
-  emitterFor(meetingId: string): MeetingEmitFn {
-    return bindToCurrentWorkspace(async (raw: RawMeetingEvent) => {
-      try {
-        return await this.emit(meetingId, raw);
-      } catch (error) {
-        log.warn(`Failed to emit meeting event for ${meetingId}`, { error });
-        throw error;
-      }
-    });
-  }
-
-  /** Events retained in memory with seq >= the inclusive resume cursor. */
-  getBufferedSince(meetingId: string, fromSeq: number): MeetingEvent[] {
-    const channel = this.channels.get(this.key(meetingId));
-    if (!channel) return [];
-    return channel.buffer.filter((event) => event.seq >= fromSeq);
-  }
-
-  /** Next sequence observed in this process (zero before this bus emits). */
-  currentSeq(meetingId: string): number {
-    return this.channels.get(this.key(meetingId))?.seq ?? 0;
-  }
-
-  /** Durable high-water mark, including events written before this process. */
-  async latestSequence(meetingId: string): Promise<number> {
-    return latestMeetingSequence(meetingId);
   }
 
   /**

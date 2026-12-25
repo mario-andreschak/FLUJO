@@ -11,7 +11,6 @@ import type {
   BehaviorRevision,
   CopyPersonaFlowInput,
   CopyPersonaFlowResult,
-  CreatePersonaCreationDraftInput,
   CreatePersonaInput,
   CreatePersonaWorkItemInput,
   ConflictResolutionAudit,
@@ -22,9 +21,6 @@ import type {
   PersonaAppGrant,
   PersonaAppLaunchDescriptor,
   PersonaComposition,
-  PersonaFlowReadiness,
-  PersonaCreationReadiness,
-  PersonaCreationReadinessInput,
   PersonaMailboxItem,
   PersonaNativeAbilityId,
   PersonaPresentationSummary,
@@ -244,14 +240,6 @@ class PersonasService {
     return parse(fetch(withWorkspaceUrl(DRAFT_BASE)));
   }
 
-  getDraft(draftId: string): Promise<PersonaCreationDraft> {
-    return parse(fetch(withWorkspaceUrl(draftPath(draftId))));
-  }
-
-  createDraft(input: CreatePersonaCreationDraftInput): Promise<PersonaCreationDraft> {
-    return jsonRequest(DRAFT_BASE, 'POST', input);
-  }
-
   updateDraft(
     draftId: string,
     input: UpdatePersonaCreationDraftInput,
@@ -311,22 +299,6 @@ class PersonasService {
     input: CopyPersonaFlowInput,
   ): Promise<CopyPersonaFlowResult> {
     return jsonRequest(personaPath(personaId, '/composition/copy'), 'POST', input);
-  }
-
-  roles(signal?: AbortSignal): Promise<RolesResponse> {
-    return parse(fetch(withWorkspaceUrl('/v1/roles'), { signal }));
-  }
-
-  flowReadiness(
-    flowRef: string,
-    options: { allowModelFallback?: boolean } = {},
-  ): Promise<PersonaFlowReadiness> {
-    const params = new URLSearchParams();
-    if (options.allowModelFallback) params.set('allowModelFallback', '1');
-    const query = params.size > 0 ? `?${params.toString()}` : '';
-    return parse(fetch(withWorkspaceUrl(
-      `/v1/flows/${encodeURIComponent(flowRef)}/readiness${query}`,
-    )));
   }
 
   startConversation(input: StartPersonaConversationInput): Promise<{ id: string }> {
@@ -452,14 +424,6 @@ class PersonasService {
 
   listWorkItems(personaId: string): Promise<PersonaWorkItem[]> {
     return parse(fetch(withWorkspaceUrl(personaPath(personaId, '/work-items'))));
-  }
-
-  creationReadiness(input: PersonaCreationReadinessInput, signal?: AbortSignal): Promise<PersonaCreationReadiness> {
-    return parse(fetch(withWorkspaceUrl(`${BASE}/readiness`), {
-      method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }));
   }
 
   getWorkItem(personaId: string, workItemId: string): Promise<PersonaWorkItem> {

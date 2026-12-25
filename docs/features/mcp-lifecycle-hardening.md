@@ -231,9 +231,9 @@ adoption).
 
 All three subsystems expose bounded, payload-free snapshots:
 
-- `mcpService.getLifecycleReport()` — runtime states, generations, lease/pin
-  counts, idle duration, connect/handshake failures, forced kills, teardown
-  latency, plus pool counters (idle closures, capacity evictions) and limits.
+- `getLifecycleDiagnostics()` and `getPoolDiagnostics()` — runtime states,
+  generations, lease/pin counts, idle duration, connect/handshake failures,
+  forced kills, teardown latency, idle closures, capacity evictions and limits.
 - `bashSessionDiagnostics()` — sessions by owner/type/state/detached, with age and
   idle time. Never includes command output.
 - `getConversationCacheDiagnostics()` — entries, estimated bytes, hits, misses,

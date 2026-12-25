@@ -320,29 +320,6 @@ export class ModelService {
     }
   }
 
-  async updateModelApiKey(modelId: Model["id"], newApiKey: string): Promise<ModelResult> {
-    try {
-      const model = await this.getModel(modelId);
-      
-      if (!model) {
-        return {
-          success: false,
-          error: 'Model not found',
-        };
-      }
-
-      const result = await this.updateModel({...model,ApiKey:newApiKey});
-
-      return result;
-    } catch (error) {
-      log.error('Failed to update model API key', { modelId, error });
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to update API key',
-      };
-    }
-  }
-
   /**
    * Run a direct (no flow engine) connectivity test for a model. Pass an
    * existing model's id, or the fields of an unsaved draft. Returns the verbose

@@ -82,20 +82,9 @@ but conflicting dual-key payloads fail closed and all new writes emit only
 snapshot hashing. This policy does not participate in ChatInput `requireApproval`
 and is never exposed in the Flow editor.
 
-Operators may explicitly call `FlowService.migrateBehaviorRulesField()` after a
-workspace backup. It scans only `db/flows/<id>.json`, stores each original legacy
-record once in `db/flow-behavior-rules-backups/<id>.json`, rewrites through the
-atomic collection helper, and returns migrated/already-canonical/failed counts.
-Malformed or conflicting records are reported by id and left untouched. Repeated
-runs are no-ops once every record is canonical. Rollback consists of restoring a
-backed-up `flow` payload to its matching `db/flows/<id>.json` while the service is
-stopped, then restarting to rebuild caches.
-
 ### Node and Edge Management
 
 - `createNewFlow(name?)`: Create a new flow with a default Start node
-- `createHistoryEntry(nodes, edges)`: Create a history entry for undo/redo functionality
-- `generateSampleFlow(name?)`: Generate sample flow data for testing
 
 ## Flow Structure
 
@@ -160,12 +149,6 @@ const saveResult = await flowService.saveFlow(newFlow);
 
 // Delete a flow
 const deleteResult = await flowService.deleteFlow('flow-id');
-
-// Create a history entry for undo/redo
-const historyEntry = flowService.createHistoryEntry(flow.nodes, flow.edges);
-
-// Generate a sample flow
-const sampleFlow = flowService.generateSampleFlow('Sample Flow');
 ```
 
 ## Best Practices

@@ -1,11 +1,10 @@
 'use client';
 
 import { v4 as uuidv4 } from 'uuid';
-import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import { Flow, FlowNode } from '@/shared/types/flow';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
-import { Edge } from '@xyflow/react';
 import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
 import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
@@ -519,107 +518,6 @@ class FlowService {
       updatedAt: now,
       nodes: [this.createStartNode()],
       edges: [],
-    };
-  }
-
-  /**
-   * Create a history entry for undo/redo functionality
-   */
-  createHistoryEntry(nodes: FlowNode[], edges: Edge[]): HistoryEntry {
-    log.debug('createHistoryEntry: Entering method');
-    return {
-      nodes: [...nodes],
-      edges: [...edges]
-    };
-  }
-
-  /**
-   * Generate sample flow data for testing
-   */
-  generateSampleFlow(name: string = 'Sample Flow'): Flow {
-    log.debug('generateSampleFlow: Entering method', { name });
-    
-    // Call the API to generate a sample flow
-    // For client-side performance, we'll generate it locally instead of making an API call
-    const sampleNodes: FlowNode[] = [
-      {
-        id: '1',
-        type: 'start',
-        position: { x: 250, y: 50 },
-        data: { 
-          label: 'Start Node', 
-          type: 'start',
-          properties: {
-            prompt: 'Enter your query here',
-            systemMessage: 'You are a helpful assistant',
-            temperature: 0.0
-          }
-        }
-      },
-      {
-        id: '2',
-        type: 'process',
-        position: { x: 250, y: 200 },
-        data: { 
-          label: 'Process Node', 
-          type: 'process',
-          properties: {
-            operation: 'transform',
-            enabled: true
-          }
-        }
-      },
-      {
-        id: '3',
-        type: 'finish',
-        position: { x: 250, y: 350 },
-        data: { 
-          label: 'Finish Node', 
-          type: 'finish',
-          properties: {
-            format: 'json',
-            template: '{ "result": {{data}} }'
-          }
-        }
-      },
-      {
-        id: '4',
-        type: 'mcp',
-        position: { x: 450, y: 200 },
-        data: { 
-          label: 'MCP Node', 
-          type: 'mcp',
-          properties: {
-            channels: 2,
-            // NOTE: this `mode: 'parallel'` is unrelated demo scaffolding for an MCP
-            // sample node — it is NOT the SubflowNode fan-out feature (issue #102),
-            // which is controlled by SubflowNodeProperties.parallelSubflowIds.
-            mode: 'parallel'
-          }
-        }
-      }
-    ];
-    
-    const sampleEdges: Edge[] = [
-      {
-        id: 'e1-2',
-        source: '1',
-        target: '2',
-        type: 'custom'
-      },
-      {
-        id: 'e2-3',
-        source: '2',
-        target: '3',
-        type: 'custom'
-      }
-    ];
-    
-    return {
-      id: uuidv4(),
-      name,
-      nodes: sampleNodes,
-      edges: sampleEdges,
     };
   }
 }

@@ -57,8 +57,6 @@ The frontend service is responsible for:
 
 - `createNode(type, position)`: Create a new node of the specified type at the given position (client-side)
 - `createNewFlow(name?)`: Create a new flow with a default Start node (client-side)
-- `createHistoryEntry(nodes, edges)`: Create a history entry for undo/redo functionality (client-side)
-- `generateSampleFlow(name?)`: Generate sample flow data for testing (client-side)
 
 ## Usage Examples
 
@@ -84,12 +82,6 @@ const deleteResult = await flowService.deleteFlow('flow-id');
 
 // Create a new node
 const node = flowService.createNode('process', { x: 250, y: 150 });
-
-// Create a history entry for undo/redo
-const historyEntry = flowService.createHistoryEntry(flow.nodes, flow.edges);
-
-// Generate a sample flow
-const sampleFlow = flowService.generateSampleFlow('Sample Flow');
 ```
 
 ## Best Practices
