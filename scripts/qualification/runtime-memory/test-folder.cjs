@@ -10,7 +10,7 @@ after(() => { for (const folder of made) fs.rmSync(folder, { recursive: true, fo
 
 /** A folder for one test, removed after the file ends unless FLUJO_QUALIFICATION_TEST_EVIDENCE asks to keep it there. */
 exports.testFolder = (prefix) => {
-  const folder = fs.mkdtempSync(path.join(evidence ?? os.tmpdir(), prefix));
+  const folder = fs.mkdtempSync(path.join(evidence ?? fs.realpathSync(os.tmpdir()), prefix));
   if (!evidence) made.push(folder);
   return folder;
 };
