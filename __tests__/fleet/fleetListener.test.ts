@@ -544,7 +544,7 @@ describe('home-network addresses', () => {
   type Interfaces = NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>;
 
   it('offers the private IPv4 addresses of interfaces that are up, and nothing else', () => {
-    const addresses = networkAddresses(4210, {
+    const addresses = networkAddresses(4210, undefined, {
       lo: [entry('127.0.0.1', 'IPv4', true)],
       eth0: [entry('192.168.1.20', 'IPv4'), entry('fe80::1', 'IPv6')],
       wifi: [entry('10.0.0.7', 'IPv4')],
@@ -564,8 +564,14 @@ describe('home-network addresses', () => {
       WLAN: [entry('192.168.1.141', 'IPv4')],
       'VMware Network Adapter VMnet8': [entry('192.168.200.1', 'IPv4')],
     } as unknown as Interfaces;
-    expect(networkAddresses(4210, windows)).toEqual(['http://192.168.1.141:4210', 'http://10.10.0.4:4210']);
+    expect(networkAddresses(4210, undefined, windows)).toEqual(['http://192.168.1.141:4210', 'http://10.10.0.4:4210']);
     const onlyVirtual = { 'vEthernet (WSL)': [entry('192.168.96.1', 'IPv4')], docker0: [entry('172.17.0.1', 'IPv4')] } as unknown as Interfaces;
-    expect(networkAddresses(4210, onlyVirtual)).toEqual(['http://172.17.0.1:4210', 'http://192.168.96.1:4210']);
+    expect(networkAddresses(4210, undefined, onlyVirtual)).toEqual(['http://172.17.0.1:4210', 'http://192.168.96.1:4210']);
+  });
+
+  it('never offers an address inside a container', () => {
+    const container = { eth0: [entry('172.18.0.2', 'IPv4')], lan0: [entry('192.168.1.20', 'IPv4')] } as unknown as Interfaces;
+    expect(networkAddresses(4210, new Set(['eth0']), container)).toEqual(['http://192.168.1.20:4210']);
+    expect(networkAddresses(4210, new Set(['eth0', 'lan0']), container)).toEqual([]);
   });
 });
