@@ -7,6 +7,7 @@ import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/t
 import type { StorageKey } from '@/shared/types/storage';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from '../../flow/cancellation';
 import { hasRegisteredRun, registerCancellableRun } from '../../flow/cancellationCoordinator';
@@ -39,14 +40,8 @@ declare global {
 const lanes = globalThis.__flujoMeetingRooms ??= new Map();
 
 /** One change of a room after the other. While a meeting works its room is held, and nothing here waits for that. */
-function inLane<Value>(meetingId: string, work: () => Promise<Value>): Promise<Value> {
-  const key = workspaceCacheKey('meeting-room', meetingId);
-  const turn = (lanes.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => outsideConversationExecutionLock(work));
-  lanes.set(key, turn);
-  const leave = () => { if (lanes.get(key) === turn) lanes.delete(key); };
-  turn.then(leave, leave);
-  return turn;
-}
+const inLane = <Value>(meetingId: string, work: () => Promise<Value>): Promise<Value> =>
+  oneAfterTheOther(lanes, workspaceCacheKey('meeting-room', meetingId), () => outsideConversationExecutionLock(work));
 
 const roomOfWork = (meetingId: string): SharedState | undefined =>
   hasRegisteredRun(meetingId) ? getConversationStates().get(meetingId) : undefined;
