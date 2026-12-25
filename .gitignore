@@ -134,6 +134,9 @@ dist
 
 node_modules
 dist
+# The packed avatar SDK is shipped as it was released.
+!packages/avatar-sdk/dist
+!packages/avatar-sdk/*.tgz
 # Standalone MCP package sources/manifests are tracked; their compiled dist
 # directories remain covered by the generic dist rule above.
 # Runtime-installed MCP servers are user data. Keep every clone/install private

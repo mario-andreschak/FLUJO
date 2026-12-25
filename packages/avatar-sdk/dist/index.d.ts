@@ -9,3 +9,5 @@ export type { WorldSkyModel, WorldSkySelection, WorldSkyIntent, WorldSkyLayer } 
 export { createAcceptedTaskNarrationTransport } from './client/acceptedTaskNarrationTransport.js';
 export type { AcceptedTaskNarrationBinding, AcceptedTaskNarrationSelection } from './client/acceptedTaskNarrationTransport.js';
 export type { NativeVoiceTransport, AvatarVoiceEndpoint } from './client/nativeVoiceTransport.js';
+export { DuplexMultimodalClient } from './client/duplexMultimodalTransport.js';
+export type { DuplexFramePacket, DuplexClientCallbacks, DuplexClientConfig } from './client/duplexMultimodalTransport.js';

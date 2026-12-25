@@ -17,6 +17,14 @@ function localPath(member: string): string {
 }
 
 describe('vendored flujo-avatar copy', () => {
+  it('comes from one published release, like the packed SDK the World page runs', () => {
+    const { release } = JSON.parse(fs.readFileSync(path.join(VENDOR, 'PROVENANCE.json'), 'utf8')) as { release: string };
+    const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'avatar-sdk', 'package.json'), 'utf8')) as { version: string };
+    if (release !== `v${version}`) {
+      throw new Error(`src/vendor/avatar comes from ${release}, packages/avatar-sdk from v${version}. Check out the tag of one release in `
+        + 'flujo-avatar, run "npm run build", "npm run pack:sdk" and "npm run sync:flujo -- <FLUJO checkout>" there.');
+    }
+  });
   it('matches the hashes in PROVENANCE.json', () => {
     const provenance = JSON.parse(fs.readFileSync(path.join(VENDOR, 'PROVENANCE.json'), 'utf8')) as { files: Record<string, string> };
     const members = Object.entries(provenance.files);

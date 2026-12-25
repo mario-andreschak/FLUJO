@@ -22,9 +22,5 @@ export declare function speechSentences(text: string, minimum?: number): {
     pending: string;
 };
 export declare function splitSpeechText(text: string, maximum?: number): string[];
-export declare function boundedVoiceHistory<T extends {
-    role: 'user' | 'assistant';
-    content: string;
-}>(history: T[]): T[];
 export declare function base64Bytes(bytes: Uint8Array): string;
 export declare function readNdjson(response: Response, onEvent: (event: Record<string, unknown>) => void): Promise<void>;
