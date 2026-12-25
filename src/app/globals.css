@@ -49,8 +49,11 @@
   --font-section: 16px;
   --font-page-title: 21px;
   --page-left: 0px;
-  --page-top: 0px;
-  --page-height: 100dvh;
+  --strip-top: 0px;
+  --strip-bottom: 0px;
+  --page-top: calc(var(--strip-top) + var(--global-mcp-dock-top));
+  --page-bottom: calc(var(--strip-bottom) + var(--global-mcp-dock-bottom));
+  --page-height: calc(100dvh - var(--page-top) - var(--page-bottom));
   --global-mcp-dock-left: 0px;
   --global-mcp-dock-right: 0px;
   --global-mcp-dock-top: 0px;
@@ -98,6 +101,7 @@ html {
   color: var(--text);
   background: var(--page);
   scroll-behavior: auto;
+  scroll-padding-block: var(--page-top) var(--page-bottom);
 }
 
 body {

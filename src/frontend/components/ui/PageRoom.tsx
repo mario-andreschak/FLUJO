@@ -8,14 +8,16 @@ function Strip({ at, children }: { at: 'top' | 'bottom'; children: React.ReactNo
   const strip = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = strip.current;
-    const page = element?.parentElement;
-    if (!element || !page) return undefined;
-    const tell = () => page.style.setProperty(`--strip-${at}`, `${element.offsetHeight}px`);
+    if (!element) return undefined;
+    const { style } = document.documentElement;
+    const tell = () => style.setProperty(`--strip-${at}`, `${element.offsetHeight}px`);
     tell();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(tell);
-    observer.observe(element);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(tell);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+      style.removeProperty(`--strip-${at}`);
+    };
   }, [at]);
   return <div ref={strip} className={styles.strip} data-at={at}>{children}</div>;
 }

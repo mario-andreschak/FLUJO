@@ -237,6 +237,16 @@ test('with the keyboard alone: past the column to the page, and into the menu an
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/docs$/);
   await expect(menu).toHaveCount(0);
+
+  const above = page.getByRole('main').getByRole('textbox').first();
+  await expect(above).toBeEditable();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(above).not.toBeInViewport();
+  await above.focus();
+  await expect.poll(() => above.evaluate(element => {
+    const { left, top, width } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(left + width / 2, top + 1));
+  })).toBe(true);
 });
 
 test('the tour can be followed with the keyboard, also where the column is behind the menu button', async ({ page }) => {
