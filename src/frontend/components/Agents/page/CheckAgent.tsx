@@ -10,7 +10,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FlowValidationIssue } from '@/utils/shared/flowValidation';
 import { useAgentEditor } from '../steps/editor';
 import { stepName } from '../steps/stepWords';
-import { checkAgent } from './checkAgent';
+import { checkAgent } from './whatIsMissing';
 
 /** Says what keeps the agent from working, and opens the step it is about. */
 export default function CheckAgent({ onClose }: { onClose: () => void }) {

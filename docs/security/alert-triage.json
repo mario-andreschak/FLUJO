@@ -738,6 +738,28 @@
       "reason": "The flagged filename is a place on disk. The scan follows the server name in the arguments of FLUJO's own tool call_mcp_tool, which a fixed step or a model fills in. That name is only compared with the names of the saved apps (getServerConfig); an unknown name ends there. The program, its folder and its variables come from the saved app, which only the person changes. This helper only says whether a file is there, for the same check of an app the person approved.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 581,
+      "rule": "js/file-system-race",
+      "location": "src/utils/mcp/configparse/utils.ts",
+      "flagged": "fs.readFile(file, 'utf8')",
+      "decision": "false-positive",
+      "reviewed": "2026-12-25",
+      "revisitBy": "2027-06-23",
+      "reason": "The flagged fs.readFile(file, 'utf8') looks into a downloaded repository to find out how its app is started. The look before it only tells files from folders; it decides nothing about safety. If the file changes in between, the newer text is read; if it is gone, reading fails and the file counts as missing. Nothing is written or run here, and the person sees the start command before it is saved."
+    },
+    {
+      "source": "code-scanning",
+      "number": 582,
+      "rule": "js/regex/missing-regexp-anchor",
+      "location": "__tests__/frontend/components/AppsPage/appsPage.test.tsx",
+      "flagged": "/github\\.com\\/acme\\/notes/",
+      "decision": "false-positive",
+      "reviewed": "2026-12-25",
+      "revisitBy": "2027-06-23",
+      "reason": "Test code. The flagged pattern /github\\.com\\/acme\\/notes/ finds a button on the page of apps by the address a person reads on it. It checks no address and lets no request through, so a pattern that matches anywhere in the name cannot let a foreign host pass."
     }
   ]
 }
