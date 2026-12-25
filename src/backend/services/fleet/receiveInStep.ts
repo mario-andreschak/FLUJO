@@ -4,7 +4,7 @@ import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { actingAsPerson, linkedMachineMark, runForLinkedMachine } from './fleetCaller';
-import { fingerprintOf, isKeptKind, itemKey, losesKeys, readItem, sharedPart, unchangedSince, type KeptItem } from './inStepItems';
+import { fingerprintOf, isKeptKind, itemKey, losesKeys, readItem, sharedPart, unchangedSince, withKeysOf, withoutTypedHeaders, type KeptItem } from './inStepItems';
 import { changeInStep, findKept, fingerprintSalt, readInStep, receivedFrom, type Receipt } from './inStepStore';
 import type { FleetPrincipal } from './internalAuth';
 import { openDelivery, receiveOne, type Delivery } from './receive';
@@ -62,16 +62,38 @@ interface Arrival {
   receipt?: Receipt;
 }
 
+/** What the item here looks like when nobody touched it. A sender that never heard what it brought last has nothing to say about it. */
+function knownStates({ sent, receipt }: Arrival): FleetItemFingerprint[] {
+  const heardNothing = Boolean(receipt?.left && receipt.heard && sent.theirs
+    && receipt.heard.content === sent.theirs.content && receipt.heard.keys === sent.theirs.keys);
+  return [receipt?.left, receipt?.arriving, heardNothing ? undefined : sent.theirs].filter(state => state !== undefined);
+}
+
+/** The item here, also as it was before the person typed in the headers that a copy without keys leaves out. */
+async function statesHere({ sent, salt }: Arrival, current: KeptItem, before: FleetItemFingerprint): Promise<FleetItemFingerprint[]> {
+  if (current.kind !== 'mcp-server' || sent.carriesSecrets) return [before];
+  return [before, await fingerprintOf({ kind: current.kind, data: await withoutTypedHeaders(current.data) }, false, salt)];
+}
+
+/** The same choice "Replace there" as the last time: that was done, and what is here now came after it. */
+const isRepeatedChoice = ({ sent, receipt }: Arrival) => typeof sent.replace === 'string' && sent.replace === receipt?.replaced;
+
+async function wouldLoseKeys({ sent }: Arrival, current: KeptItem, agreed: readonly FleetItemFingerprint[]): Promise<boolean> {
+  if (sent.carriesSecrets) return !agreed.some(state => state.keys) && losesKeys(current, { kind: current.kind, data: sent.data });
+  return (current.kind === 'model' || current.kind === 'mcp-server') && (await withKeysOf(current, await replacing(current, sent))).losesKeys;
+}
+
 /** Why the item here stays as it is, or nothing when it is still as the sender left it. */
-async function reasonToLeave({ sent, arriving, receipt }: Arrival, current: KeptItem | null, before: FleetItemFingerprint | null): Promise<FleetLeftAloneReason | undefined> {
-  if (sent.replace) return undefined;
+async function reasonToLeave(arrival: Arrival, current: KeptItem | null, before: FleetItemFingerprint | null): Promise<FleetLeftAloneReason | undefined> {
+  const { sent, arriving, receipt } = arrival;
+  if (sent.replace && !isRepeatedChoice(arrival)) return undefined;
   if (!current || !before) return sent.theirs || receipt?.left ? 'deleted' : undefined;
-  const known = [receipt?.left, receipt?.arriving, sent.theirs].filter(state => state !== undefined);
+  const known = knownStates(arrival);
   const changed = known.length > 0 ? 'changed' : 'different';
-  const agreed = known.filter(state => unchangedSince(before, state));
+  const here = await statesHere(arrival, current, before);
+  const agreed = known.filter(state => here.some(now => unchangedSince(now, state)));
   if (agreed.length === 0 && (known.length > 0 || before.content !== arriving.content)) return changed;
-  const keysAgreed = !sent.carriesSecrets || agreed.some(state => state.keys);
-  return !keysAgreed && await losesKeys(current, { kind: current.kind, data: sent.data }) ? changed : undefined;
+  return await wouldLoseKeys(arrival, current, agreed) ? changed : undefined;
 }
 
 interface Settled {
@@ -107,7 +129,7 @@ async function noteSettled(peerId: string, workspace: string, arrivals: readonly
     arrivals.forEach(({ sent, receipt }, index) => {
       const key = itemKey(sent.item);
       const { now } = settled[index].result;
-      if (now) receipts[key] = { left: now };
+      if (now) receipts[key] = { left: now, ...(sent.theirs ? { heard: sent.theirs } : {}), ...(typeof sent.replace === 'string' ? { replaced: sent.replace } : {}) };
       else if (receipt) receipts[key] = receipt;
       else delete receipts[key];
       const here = mine[index];

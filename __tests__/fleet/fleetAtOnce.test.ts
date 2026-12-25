@@ -13,6 +13,7 @@ jest.mock('@/backend/services/fleet/links', () => ({ ...jest.requireActual('@/ba
 jest.mock('@/backend/services/fleet/machines', () => ({
   describeManaged: () => mockProvider(),
   recentState: () => mockRecent,
+  toldOf: () => undefined,
 }));
 jest.mock('@/backend/services/fleet/client', () => ({
   ...jest.requireActual('@/backend/services/fleet/client'),

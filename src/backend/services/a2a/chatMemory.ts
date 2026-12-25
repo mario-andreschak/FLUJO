@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
+import type { A2AFile } from '@/shared/types/a2a';
 import type { A2ATaskRef } from './client';
 
 const A2A_CHATS_COLLECTION = 'a2a_chats';
@@ -8,6 +9,7 @@ const A2A_CHATS_COLLECTION = 'a2a_chats';
 export interface A2AChatTurn {
   role: 'user' | 'assistant' | 'tool';
   text: string;
+  files?: readonly A2AFile[];
 }
 
 /** The first messages of a chat, so a changed or shortened history is noticed. */
@@ -37,7 +39,9 @@ const digestOf = (value: unknown) => createHash('sha256').update(JSON.stringify(
 const seatOf = ({ nodeId, modelId }: A2AChatOwner) => digestOf([nodeId, modelId]).slice(0, 40);
 
 export function chatStart(turns: readonly A2AChatTurn[], messages = turns.length): ChatStart {
-  return { messages, digest: digestOf(turns.slice(0, messages).map(({ role, text }) => [role, text])) };
+  return { messages, digest: digestOf(turns.slice(0, messages).map(({ role, text, files = [] }) => (
+    [role, text, ...files.map(({ mimeType, bytes, uri }) => [mimeType, bytes?.length ?? uri])]
+  ))) };
 }
 
 export function instructionsDigest(instructions: string): string {
