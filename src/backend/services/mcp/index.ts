@@ -220,13 +220,6 @@ export class MCPService {
   private get resourceListVersion(): Map<string, number> {
     return scopedRegistry("resourceListVersion", this.resourceListVersionBase);
   }
-  // Per-server set of URIs that have received a notifications/resources/updated notification
-  // (sent by servers that support resources/subscribe, registered via subscribeToResource).
-  // ResourceHandler checks this before re-reading a bound resource node.
-  private pendingResourceUpdatesBase: Map<string, Set<string>> = new ByApp();
-  private get pendingResourceUpdates(): Map<string, Set<string>> {
-    return scopedRegistry("pendingResourceUpdates", this.pendingResourceUpdatesBase);
-  }
 
   // Connected clients per server name. Global-backed (see __mcp_clients) so EVERY
   // MCPService instance shares the one map: a client registered or deregistered by any
@@ -305,19 +298,11 @@ export class MCPService {
     log.debug(`onResourceListChanged: server=${serverName} version=${prev + 1}`);
   }
 
-  private onResourceUpdated(serverName: string, uri: string): void {
-    const set =
-      this.pendingResourceUpdates.get(serverName) ?? new Set<string>();
-    set.add(uri);
-    this.pendingResourceUpdates.set(serverName, set);
-    log.debug(`onResourceUpdated: server=${serverName} uri=${uri}`);
-  }
-
   /** The service members the server notification handlers use. */
   private notificationHost(): ServerNotificationsHost {
     return {
       onResourceListChanged: (name) => this.onResourceListChanged(name),
-      onResourceUpdated: (name, uri) => this.onResourceUpdated(name, uri),
+      onResourceUpdated: (name, uri) => log.debug(`onResourceUpdated: server=${name} uri=${uri}`),
       getClient: (name) => this.getClient(name),
       clients: () => this.clients,
     };
@@ -338,10 +323,7 @@ export class MCPService {
    * Best-effort: silently skipped if the server doesn't advertise `resources.subscribe`
    * capability, or if no live client exists.
    *
-   * Called from ResourceHandler after successfully reading a bound resource node so that
-   * subsequent `notifications/resources/updated` events for that URI are tracked in
-   * `pendingResourceUpdates` — useful for long-running flows where the resource may
-   * update between steps.
+   * Called from ResourceHandler after successfully reading a bound resource node.
    */
   async subscribeToResource(serverName: string, uri: string): Promise<void> {
     if (getHarnessExecution()) return;

@@ -27,7 +27,6 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
   'what a person allowed on this computer': [
     StorageKey.AGENT_PERMISSIONS, StorageKey.TOOL_PERMISSIONS, StorageKey.MCP_SKILL_APPROVALS, StorageKey.MCP_APP_CONSENT, StorageKey.KEEP_AWAKE,
   ],
-  'where a person is right now': [StorageKey.CURRENT_CONVERSATION_ID, StorageKey.SELECTED_FLOW_ID, StorageKey.LAST_PICKED_FLOW_ID],
   'work that waits or is over': [
     StorageKey.SCHEDULER_STARTS, StorageKey.TRASH, StorageKey.PENDING_APPROVALS, StorageKey.HUMAN_TASKS, StorageKey.TICKETS,
   ],
