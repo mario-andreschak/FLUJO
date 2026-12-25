@@ -20,6 +20,7 @@ function mockPart(name: string) {
   return { __esModule: true, default: ({ open }: { open: boolean }) => <p>{name}{open ? ' unfolded' : ''}</p> };
 }
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
+jest.mock('@/frontend/components/Settings/AfterRestartSettings', () => mockPart('afterRestart'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
 jest.mock('@/frontend/components/Settings/ApprovalSettings', () => mockPart('approvals'));
@@ -149,7 +150,7 @@ it.each([
   ['en', 'folder access', 'folderAccess'], ['en', 'network access', 'network'], ['en', 'passphrase', 'encryption'], ['en', 'telemetry', 'privacy'],
   ['en', 'disk space', 'storageUsage'], ['en', 'snapshots', 'fileStates'], ['en', 'export', 'backup'], ['en', 'import', 'restore'],
   ['en', 'new computer', 'transfer'], ['en', 'login', 'users'], ['en', 'multiple users', 'users'], ['en', 'parallel', 'agentCapacity'], ['en', 'standby', 'keepAwake'], ['de', 'Ruhezustand', 'keepAwake'], ['en', 'tool server startup', 'mcpStartup'],
-  ['en', 'context management', 'limits'], ['en', 'factory', 'ultrateam'], ['en', 'global variables', 'globalEnv'],
+  ['en', 'power cut', 'afterRestart'], ['en', 'context management', 'limits'], ['en', 'factory', 'ultrateam'], ['en', 'global variables', 'globalEnv'],
   ['en', 'environment variables', 'runtimeEnv'], ['en', 'FLUJO_FS_ROOTS', 'runtimeEnv'], ['en', 'certificate', 'runtimeEnv'], ['en', 'acme', 'mcpStartup'],
   ['de', 'Dunkelmodus', 'appearance'], ['de', 'Benachrichtigungen', 'chatNotes'], ['de', 'Netzwerkzugriff', 'network'], ['de', 'Verschlüsselung', 'encryption'],
   ['de', 'Datenschutz', 'privacy'], ['de', 'Festplatte', 'storageUsage'], ['de', 'Datensicherung', 'backup'], ['de', 'Konten', 'users'],

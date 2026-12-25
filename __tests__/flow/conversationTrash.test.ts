@@ -210,6 +210,25 @@ describe('a chat that works', () => {
     expect(rows).toMatchObject([{ id: 'chat', status: 'completed' }]);
   });
 
+  it.each<[string, Partial<SharedState>]>([
+    ['worked', { status: 'running' }],
+    ['waited for its AI', {
+      status: 'awaiting_tool_approval',
+      pendingInputs: [{ kind: 'pause', id: 'pause', askedAt: 1, askedBy: { kind: 'model' }, text: 'Your plan is used up.', resumesAt: 2 }],
+    }],
+    ['had a result for another chat', { status: 'completed', resultFor: [{ id: 'other', message: 'm' }] as never }],
+  ])('does not go on by itself when it comes back, although it %s in the FLUJO before', async (_what, state) => {
+    await saveChat(server, 'chat', state);
+    server = startServer();
+    await remove('chat');
+    await restore('chat');
+    const row = (await server.index.openConversationIndex()).get('chat')!;
+    expect(row).toMatchObject({ id: 'chat', status: state.status === 'completed' ? 'completed' : 'error' });
+    expect([row.resumesAt, row.owesResult]).toEqual([undefined, undefined]);
+    const saved = JSON.parse(await fs.readFile(inDb('conversations', 'chat.json'), 'utf8')) as SharedState;
+    expect([saved.status, saved.pendingInputs, saved.resultFor]).toEqual([row.status, undefined, undefined]);
+  });
+
   it('is deleted although its last log lines could not be written', async () => {
     await wholeChat('chat');
     const log = jest.requireActual<typeof import('@/backend/execution/flow/conversationLog')>('@/backend/execution/flow/conversationLog');

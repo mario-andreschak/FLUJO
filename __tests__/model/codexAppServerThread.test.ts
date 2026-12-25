@@ -546,7 +546,7 @@ it('explains a failed turn with the reason Codex gives', async () => {
   const thread = make(), events = await begin(thread);
   send('turn/completed', { turn: { id: 'turn-1', status: 'failed', error: { message: 'Your access token could not be refreshed.', codexErrorInfo: 'unauthorized' } } });
   expect((await events.next()).value).toEqual({ type: 'turn.failed', error: { status: 401, code: 'unauthorized', message:
-    'Codex refused the sign-in. Sign in to Codex again under AI models. Codex says: "Your access token could not be refreshed." FLUJO did not send the input again.' } });
+    'Codex refused the sign-in. Sign in to Codex again under AI models. Codex says: "Your access token could not be refreshed."' } });
   await events.return(undefined); await thread.close();
 });
 

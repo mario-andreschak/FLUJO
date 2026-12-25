@@ -7,6 +7,8 @@ import { createStatisticsEvent, recordStatisticsEvent } from '@/backend/services
 import type { SharedState } from './types';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION, GRACEFUL_CAP_TOOL_RESULT } from './handlers/gracefulCap';
 import { appendRawForState } from './conversationLog';
+import { executionEventBus } from './engine/ExecutionEventBus';
+import { eventsOfShownMessages } from './shownMessages';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/flujoControlMessage');
@@ -61,6 +63,13 @@ function stepModel(state: SharedState, nodeId: string | undefined): StatisticsSn
   const node = state.flowSnapshot?.nodes?.find((candidate) => candidate.id === nodeId);
   const boundModel = (node?.data?.properties as { boundModel?: unknown } | undefined)?.boundModel;
   return typeof boundModel === 'string' && boundModel.length > 0 ? { id: boundModel } : undefined;
+}
+
+/** A line in the talk for the person. The AI goes on with the talk as it was. */
+export function tellPerson(state: SharedState, kind: FlujoNoticeKind, content: string): void {
+  const message = { ...flujoControlMessage(kind, content, state.currentNodeId), outOfContext: true as const };
+  for (const event of eventsOfShownMessages([message])) executionEventBus.emit(state.conversationId!, event);
+  countStepNotice(state, kind);
 }
 
 /** Counts a nudge the run loop gave the current (or named) step. */

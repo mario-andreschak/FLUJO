@@ -1,9 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
+import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
@@ -12,6 +11,7 @@ import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';
+import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
 import { useOtherAi } from './OtherAi';
 import { toolRequestOf, toolWithApp } from './request';
@@ -28,9 +28,8 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, locale } = useI18n();
+  const { t, tp, locale, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
-  const [isCopied, setIsCopied] = useState(false);
   const answerer = useChatStore(state => {
     const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
     return chosen?.kind === 'ai' ? chosen : undefined;
@@ -38,7 +37,9 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
-  const { error, recovery, ai = answerer, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
+  const {
+    error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
+  } = (matter.options ?? {}) as MatterOptions['decision'];
   const wasClosed = recovery?.classification === 'interrupted';
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
   const kind = wasClosed || isForOthers ? undefined : error && (error.errorClass ?? 'unknown');
@@ -57,9 +58,10 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     <AskCard
       from={from}
       tone={error || wasClosed ? 'failed' : 'needs-you'}
-      title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? matter.text}
+      title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`) : matter.why,
+        machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`)
+          : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}
       problem={problem}
@@ -80,16 +82,21 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     >
       {call && <p className={styles.small}>{toolWithApp(call)}</p>}
       {request?.whole && <RequestView id={matter.id} request={request} />}
-      {details && (
+      {output && (
         <div>
-          <LineCard id={`details:${matter.id}`} mark={<Mark icon={InfoOutlined} />} words={t('chat.page.errorDetails')}>
-            <pre className={styles.code}>{details}</pre>
-            <QuietButton onClick={() => void copyText(details).then(setIsCopied)}>
-              {t(isCopied ? 'chat.talk.copied' : 'chat.talk.copy')}
-            </QuietButton>
+          <LineCard id={`output:${matter.id}`} mark={<Mark icon={TerminalRounded} />} words={t('chat.card.lastOutput')}>
+            <pre className={styles.code} tabIndex={0}>{output}</pre>
           </LineCard>
         </div>
       )}
+      {files.length > 0 && (
+        <div>
+          <LineCard id={`files:${matter.id}`} mark={<Mark icon={InsertDriveFileOutlined} />} words={tp('chat.card.filesSince', fileCount)}>
+            <pre className={styles.code} tabIndex={0}>{[...files, ...(fileCount > files.length ? ['…'] : [])].join('\n')}</pre>
+          </LineCard>
+        </div>
+      )}
+      {details && <ErrorDetails id={matter.id} text={details} />}
       {choice}
     </AskCard>
   );

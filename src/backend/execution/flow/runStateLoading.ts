@@ -3,7 +3,6 @@ import {
   validateExecutionLoadedState,
   installExecutionExtensionContext,
   assertExecutionStateAccess,
-  ExecutionExtensionError,
 } from '@/backend/execution/extensions';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -11,7 +10,10 @@ import { recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog
 import { SharedState } from '@/backend/execution/flow/types';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
-import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { ChatWorksElsewhereError } from './chatRequestError';
+import { lendExecutionAuthority } from './executionAuthority';
+import { takeOverInterruptedRun } from './interruptedRun';
+import { forgetOutdatedCopy } from './conversationStateCache';
 import type { FlowRunInput } from './runFlowContract';
 import { normalizeRecoveredBehaviorRules } from './personaActivityState';
 import {
@@ -34,6 +36,8 @@ export type RunStateSource = 'storage' | 'memory' | 'new';
  * otherwise the saved snapshot (never for an ephemeral run), folding in log
  * entries the snapshot missed and reconciling interrupted recovery. Checks
  * execution access and installs the execution extension on what it loads.
+ * A chat that cannot be read is an error: a run that began without it would do
+ * its work again and save over it.
  */
 export async function loadRunState(
   input: FlowRunInput,
@@ -43,6 +47,7 @@ export async function loadRunState(
 ): Promise<{ loadedState: SharedState | undefined; stateSource: RunStateSource }> {
   let stateSource: RunStateSource = 'new';
   let loadedState: SharedState | undefined = undefined;
+  if (!ephemeral) await forgetOutdatedCopy(effectiveConvId);
   // Prioritize in-memory state.
   if (FlowExecutor.conversationStates.has(effectiveConvId)) {
     loadedState = FlowExecutor.conversationStates.get(effectiveConvId)!;
@@ -52,43 +57,33 @@ export async function loadRunState(
   // If not in memory, try storage — but never for an ephemeral run (it must stay
   // transient and never adopt a persisted conversation).
   else if (!ephemeral) {
-    try {
-      loadedState = await loadConversationFile<SharedState | undefined>(effectiveConvId, undefined);
-      if (loadedState) {
-        await assertExecutionStateAccess(loadedState, effectiveConvId);
-        if (input.executionExtensionContext) {
-          await validateExecutionLoadedState(input.executionExtensionContext, loadedState);
-          installExecutionExtensionContext(loadedState, input.executionExtensionContext);
-        }
-        log.info(`Loaded conversation state from storage: ${effectiveConvId}`);
-        stateSource = 'storage';
-        const mayRecoverPersonaState = !loadedState.personaAttribution || (
-          input.personaAttribution?.personaId === loadedState.personaAttribution.personaId
-          && Boolean(input.executionAuthority)
-        );
-        if (loadedState.personaAttribution && mayRecoverPersonaState) {
-          Object.defineProperty(loadedState, 'executionAuthority', {
-            value: input.executionAuthority,
-            enumerable: false,
-            configurable: true,
-            writable: true,
-          });
-        }
-        if (mayRecoverPersonaState) {
-          // Per-step durability lives in the append-only log; the snapshot is
-          // only written at run boundaries. Fold in anything it missed (e.g. a
-          // crash mid-run after messages were streamed/appended). Persona
-          // recovery happens only after the dispatcher authority is installed.
-          await recoverMessagesFromLog(loadedState);
-          await reconcileInterruptedRecovery(storageKey, loadedState);
-          FlowExecutor.conversationStates.set(effectiveConvId, loadedState);
-        }
-      } else {
-        log.info(`No state found in storage for conversation: ${effectiveConvId}. Will create new state.`);
+    loadedState = await loadConversationFile<SharedState | undefined>(effectiveConvId, undefined);
+    if (loadedState) {
+      await assertExecutionStateAccess(loadedState, effectiveConvId);
+      if (input.executionExtensionContext) {
+        await validateExecutionLoadedState(input.executionExtensionContext, loadedState);
+        installExecutionExtensionContext(loadedState, input.executionExtensionContext);
       }
-    } catch (error) {
-      if (error instanceof ExecutionExtensionError) throw error;
-      log.warn(`Error loading conversation state from storage for ${effectiveConvId}:`, error);
+      log.info(`Loaded conversation state from storage: ${effectiveConvId}`);
+      stateSource = 'storage';
+      const mayRecoverPersonaState = !loadedState.personaAttribution || (
+        input.personaAttribution?.personaId === loadedState.personaAttribution.personaId
+        && Boolean(input.executionAuthority)
+      );
+      if (loadedState.personaAttribution && mayRecoverPersonaState) lendExecutionAuthority(loadedState, input.executionAuthority);
+      if (mayRecoverPersonaState) {
+        // Per-step durability lives in the append-only log; the snapshot is
+        // only written at run boundaries. Fold in anything it missed (e.g. a
+        // crash mid-run after messages were streamed/appended). Persona
+        // recovery happens only after the dispatcher authority is installed.
+        await recoverMessagesFromLog(loadedState);
+        const settled = await takeOverInterruptedRun(storageKey, loadedState);
+        if (!settled) throw new ChatWorksElsewhereError();
+        loadedState = settled;
+        FlowExecutor.conversationStates.set(effectiveConvId, loadedState);
+      }
+    } else {
+      log.info(`No state found in storage for conversation: ${effectiveConvId}. Will create new state.`);
     }
   }
 
@@ -206,12 +201,7 @@ export async function assertLoadedStateMayRun(
     if (loadedState.personaAttribution.personaId !== input.personaAttribution.personaId) {
       throw new Error(`Conversation ${effectiveConvId} belongs to a different Persona.`);
     }
-    Object.defineProperty(loadedState, 'executionAuthority', {
-      value: input.executionAuthority,
-      enumerable: false,
-      configurable: true,
-      writable: true,
-    });
+    lendExecutionAuthority(loadedState, input.executionAuthority);
   }
   if (loadedState?.personaTargetId) {
     if (!input.personaAttribution || !input.executionAuthority) {

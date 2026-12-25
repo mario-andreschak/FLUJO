@@ -132,7 +132,7 @@ it('stops after repeated drops without confirming, and never sends the input bli
     return base()(method, params, fake);
   };
   fakeProcesses(dropping, dropping, dropping);
-  await expect(drain(make())).rejects.toThrow('could not confirm what Codex received. FLUJO did not send the input again.');
+  await expect(drain(make())).rejects.toThrow('could not confirm what Codex received.');
   // One input, then one resend per confirmed absence; the third drop is not followed by another send.
   expect(turnStarts()).toHaveLength(3);
   expect(new Set(turnStarts().map(params => params.clientUserMessageId)).size).toBe(1);

@@ -20,6 +20,7 @@ import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
+import { forgetOlderThan } from './conversationStateCache';
 import { lineOf } from '@/shared/utils/lineOf';
 import { chatFolderOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
@@ -143,7 +144,7 @@ function sameFolder(folder: ConversationSummary['folder'], before: ConversationS
 
 /** The error was there already when this chat asked about nothing, as in a FLUJO that did not ask about errors yet. */
 const isOldError = (next: ConversationSummary, before: ConversationSummary): boolean =>
-  next.waitingFor === 'decision' && !before.waitingFor && before.lastError?.message === next.lastError?.message;
+  next.waitingFor === 'decision' && next.lastError !== undefined && !before.waitingFor && before.lastError?.message === next.lastError.message;
 
 /** Everything comes from the saved chat. Only what the chat file does not say is taken from before. */
 function withWhatWasKnown(summary: ConversationSummary, before: ConversationSummary): ConversationSummary {
@@ -232,6 +233,7 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
       if (!stats.isFile()) throw new Error('This is not a chat file.');
       const state = await withConversationLogReadAdmission(stats.size,
         async () => withSummaryMessages(id, JSON.parse(await opened.readFile('utf8')) as SharedState));
+      forgetOlderThan(id, state.recovery);
       summary = await summaryOf(index, id, state, earlier);
       file = { mtimeMs: stats.mtimeMs, size: stats.size };
     } finally {
@@ -404,7 +406,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       break;
     }
     case 'run:start':
-      patch({ finishedAt: undefined, lastError: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, waitingAbout: undefined });
+      patch({ finishedAt: undefined, lastError: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, waitingAbout: undefined, resumesAt: undefined });
       changed(index, id);
       break;
     case 'run:done':
@@ -430,6 +432,15 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       });
       break;
   }
+}
+
+/** When the chats of every workspace that stand still until an AI takes work again go on. */
+export function pausedChatsGoOnAt(): number[] {
+  const times: number[] = [];
+  for (const { summaries } of host.__flujoConversationIndexes?.values() ?? []) {
+    for (const { resumesAt } of summaries.entries.values()) if (resumesAt !== undefined) times.push(resumesAt);
+  }
+  return times;
 }
 
 /** Loads the list and compares it with the chat files, without anybody waiting for it. */

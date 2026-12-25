@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { TranslationKey } from '@/frontend/i18n';
 import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
 import AccessSettings from './AccessSettings';
+import AfterRestartSettings from './AfterRestartSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
 import AppearanceSettings from './AppearanceSettings';
 import ApprovalSettings from './ApprovalSettings';
@@ -178,6 +179,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     words: ['settings.users.people.title', 'settings.users.teams.title', 'settings.users.tokens.title', 'settings.users.password', 'settings.words.users'],
     Component: UserAccountsSettings,
     isPersonal: true,
+  },
+  {
+    id: 'afterRestart',
+    group: 'running',
+    title: 'settings.section.afterRestart',
+    words: ['settings.afterRestart.goOn', 'settings.words.afterRestart'],
+    Component: AfterRestartSettings,
   },
   {
     id: 'keepAwake',
