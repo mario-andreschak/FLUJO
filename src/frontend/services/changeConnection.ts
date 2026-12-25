@@ -1,5 +1,6 @@
 "use client";
 
+import { holdLock } from '@/frontend/utils/windowLock';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { serverNow } from './serverClock';
 import { CHANGE_TOPICS, type ChangeTopic, type ChangeWord } from '@/shared/types/changes';
@@ -13,8 +14,7 @@ const ASKS = 'what changed?';
 /**
  * Hears `GET /v1/chat/stream?changes=only` on one connection for all windows of this browser, because a browser allows
  * only a few to one address: the window that holds the lock has the connection and passes each word on. When it closes
- * or its connection breaks, the next window takes over. Where the browser has no locks, as over the home network without
- * HTTPS, each window has its own connection. Returns the function that ends it.
+ * or its connection breaks, the next window takes over. Returns the function that ends it.
  */
 export function hearChanges(hear: (word: HeardWord) => void, broke: () => void): () => void {
   const url = withWorkspaceUrl('/v1/chat/stream?changes=only');
@@ -26,13 +26,12 @@ export function hearChanges(hear: (word: HeardWord) => void, broke: () => void):
     }
     source.onerror = broke;
   };
-  if (!('locks' in navigator) || typeof BroadcastChannel !== 'function') {
+  if (typeof BroadcastChannel !== 'function') {
     connect(hear);
     return () => source?.close();
   }
 
   const channel = new BroadcastChannel(url);
-  const ended = new AbortController();
   const changedAt = new Map<ChangeTopic, number>();
   let hello: Hello | undefined;
   const passOn = (word: HeardWord) => {
@@ -52,13 +51,12 @@ export function hearChanges(hear: (word: HeardWord) => void, broke: () => void):
     else hear(data);
   };
   channel.postMessage(ASKS);
-  void navigator.locks.request(url, { signal: ended.signal }, () => new Promise<void>((letGo) => {
-    ended.signal.addEventListener('abort', () => letGo());
+  const letGo = holdLock(url, 'exclusive', () => {
     connect(passOn);
-  })).catch(() => undefined);
+    return () => source?.close();
+  });
   return () => {
-    ended.abort();
-    source?.close();
+    letGo();
     channel.close();
   };
 }

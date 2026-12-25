@@ -60,7 +60,8 @@ A window has one stream for the list, the matters and the opened chat, on every
 page. A browser allows only a few open connections to one server, so windows that
 nobody looks at let go of theirs. One of them for each workspace keeps it (it
 holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
-When it closes, the browser hands the lock to the next one. Chats that were opened before stay in memory (ten, more on machines with much memory),
+When it closes, the browser hands the lock to the next one. Without HTTPS the windows
+agree on it among themselves (`utils/windowLock.ts`). Chats that were opened before stay in memory (ten, more on machines with much memory),
 are shown at once when the person comes back, and catch up from their number.
 
 Every error of the stream, and silence for two pings, ends it. It is opened

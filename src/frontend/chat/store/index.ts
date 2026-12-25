@@ -235,7 +235,7 @@ export function createChatStore(
         if ('draft' in news) drafts.takeNews(news.draft);
         else sending.takeNews(news.sent);
       });
-      const endWatch = 'locks' in navigator ? keepWatch() : undefined;
+      const endWatch = keepWatch();
       const onVisibility = () => {
         core.publish();
         connectWhenNeeded();
@@ -251,7 +251,7 @@ export function createChatStore(
         window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();
-        endWatch?.();
+        endWatch();
         connection.close();
       };
     },
