@@ -183,13 +183,15 @@ describe('restricted Codex credential/runtime isolation', () => {
     await gate.invoked;
     await new Promise<void>(resolve => setImmediate(resolve));
     // Preserve length and mtime: ctime is still part of the sharing identity.
-    const original = await fs.stat(profile.verifiedCliPath!);
-    await fs.writeFile(profile.verifiedCliPath!, 'x'.repeat(original.size));
+    const cli = await fs.open(profile.verifiedCliPath!, 'r+');
+    const original = await cli.stat();
+    await cli.writeFile('x'.repeat(original.size));
     await waitUntil(async () => {
-      await fs.utimes(profile.verifiedCliPath!, original.atime, original.mtime);
-      return (await fs.stat(profile.verifiedCliPath!)).ctimeMs !== original.ctimeMs;
+      await cli.utimes(original.atime, original.mtime);
+      return (await cli.stat()).ctimeMs !== original.ctimeMs;
     }, { waitingFor: 'the next tick of the clock of the file system' });
-    expect((await fs.stat(profile.verifiedCliPath!)).mtimeMs).toBe(original.mtimeMs);
+    expect((await cli.stat()).mtimeMs).toBe(original.mtimeMs);
+    await cli.close();
     const changed = assertRestrictedCodexProfile(profile, 'gpt-6-sol');
     const changedResult = Promise.allSettled([changed]);
     gate.release();
