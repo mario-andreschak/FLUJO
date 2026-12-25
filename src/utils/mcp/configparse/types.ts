@@ -1,5 +1,3 @@
-'use client';
-
 import { MCPServerConfig } from '@/shared/types/mcp/mcp';
 
 export interface ParseMessage {

@@ -8,6 +8,7 @@ import {
 import { Result } from '../errors';
 import { createToolError, createMCPError } from '../errorFactory';
 import { mcpService } from '@/backend/services/mcp';
+import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 import { ToolDefinition } from '../types';
 import { encodeToolName, hashSchema } from './toolNamespace';
 import { buildMCPResourceTools } from './mcpResourceTools';
@@ -280,6 +281,8 @@ export class ToolHandler {
           if (!input.executionExtensionContext) {
             mcpService.setNodeRoots(boundServer, mcpNode.id, properties.roots);
           }
+
+          if (!await untilAppIsReady(async () => serverConfig ?? null, input)) input.signal?.throwIfAborted();
 
           // Ensure the server is connected. connectServer recreates a client whose config
           // changed; listServerTools below additionally self-heals a dead transport by

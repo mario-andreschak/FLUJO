@@ -1,5 +1,3 @@
-'use client';
-
 import { ConfigParseOptions, ConfigParseResult } from './types';
 import { checkFileExists, readFile } from './utils';
 import { createLogger } from '@/utils/logger';

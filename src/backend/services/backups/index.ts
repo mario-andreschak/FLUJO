@@ -7,27 +7,23 @@ import { v5 as uuidv5 } from 'uuid';
 import { ZodError } from 'zod';
 import { openZipInput } from '@/backend/utils/zip/zipFile';
 import { ZipFormatError } from '@/backend/utils/zip/zipReader';
-import { currentAccountPrincipal, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PersonaRecoveryError, PersonaRecoveryNewerError } from '@/backend/services/enduringAgents/personaRecoveryError';
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
-import {
-  getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
-} from '@/backend/services/enduringAgents/runtimeLock';
+import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
+import { LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { isUploadId, uploadPath } from '@/backend/services/uploads';
-import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import { AGENTS_SELECTION, isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
-import { isLocked } from '@/utils/encryption/lockGate';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { BackupFileError, isDiskFull } from './layout';
 import { readBackup, type RestoredEntry } from './readBackup';
-import { asLines, openResumableZip, readJournal, readText } from './resumableZip';
+import { asLines, openResumableZip, readJournal } from './resumableZip';
 import { writeBackup } from './writeBackup';
 
 /**
@@ -41,46 +37,27 @@ const SAVE_EVERY_MS = 1_000;
 const LOOK_AGAIN_MS = 5_000;
 
 export type BackupSource = { uploadId: string; fileName: string } | { backupId: string };
-interface StoredJob extends BackupJob {
+interface StoredJob extends BackupJob, LastingJob {
   source?: BackupSource;
-  /** The person who asked for it. It may do what this person may do, also after a restart. */
-  startedBy?: string;
   /** The person agreed to what the preview shows. */
   confirmed?: boolean;
-  /** The FLUJO that works on it. Another one on the same data folder takes it over only when this one is gone. */
-  worker?: RuntimeProcessIdentity;
 }
-interface Work { job: StoredJob; stop: AbortController; ended: Promise<void> }
 
-const host = globalThis as typeof globalThis & { __flujoBackupWork?: Map<string, Work> };
-const atWork = host.__flujoBackupWork ??= new Map();
+const jobs = new LastingJobs<StoredJob>({
+  folder: 'backups',
+  isAtWork,
+  work: untilDone,
+  unreadable: (id, savedAt) => (
+    { id, kind: 'backup', state: 'failed', createdAt: savedAt, selections: [], fileName: '', bytesDone: 0, bytesTotal: 0, leftOut: [] }
+  ),
+});
+const save = (job: StoredJob) => jobs.save(job);
 const line = waitingLine('backups', { places: () => 1 });
 
-const backupsFolder = () => path.join(getWorkspaceDataDir(), 'backups');
-const workKey = (id: string) => workspaceCacheKey('backup', id);
 export const isBackupId = isUploadId;
 function filesOf(id: string) {
-  if (!isBackupId(id)) throw new Error('Invalid backup id.');
-  const folder = path.join(backupsFolder(), id);
-  return { folder, job: path.join(folder, 'job.json'), archive: path.join(folder, 'archive.zip'), journal: path.join(folder, 'journal.jsonl') };
-}
-
-const save = (job: StoredJob) =>
-  atomicWriteWithoutLinks(getWorkspaceDataDir(), filesOf(job.id).job, Buffer.from(JSON.stringify(job, null, 2)));
-
-async function load(id: string): Promise<StoredJob | undefined> {
-  if (!isBackupId(id)) return undefined;
-  const working = atWork.get(workKey(id))?.job;
-  if (working) return working;
-  const file = filesOf(id).job;
-  const text = await readText(file);
-  if (text === undefined) return undefined;
-  try { return JSON.parse(text) as StoredJob; }
-  catch (error) {
-    log.error('A backup record could not be read', { id, error });
-    const { mtimeMs } = await fs.stat(file);
-    return { id, kind: 'backup', state: 'failed', createdAt: mtimeMs, selections: [], fileName: '', bytesDone: 0, bytesTotal: 0, leftOut: [] };
-  }
+  const folder = jobs.folderOf(id);
+  return { folder, archive: path.join(folder, 'archive.zip'), journal: path.join(folder, 'journal.jsonl') };
 }
 
 /** Tells the disk is full before it is, when what is left to do cannot fit. */
@@ -204,6 +181,7 @@ function reasonOf(error: unknown, { kind }: StoredJob): BackupJob['error'] {
 }
 
 async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
+  job.state = 'waiting';
   for (;;) {
     try {
       return await line.run(async () => {
@@ -228,16 +206,6 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-function start(job: StoredJob): void {
-  const key = workKey(job.id);
-  job.state = 'waiting';
-  const stop = new AbortController();
-  const ended = runForAutomationStarter(job.startedBy, () => untilDone(job, stop.signal))
-    .catch(error => { if (!stop.signal.aborted) log.warn('A backup or restore goes on with the next check', { id: job.id, error }); })
-    .finally(() => { atWork.delete(key); });
-  atWork.set(key, { job, stop, ended });
-}
-
 async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, ...job }: StoredJob): Promise<BackupJob> {
   const hasFile = job.kind === 'backup' && job.state === 'finished' && await mayStartHostProgram();
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
@@ -249,13 +217,13 @@ export async function startBackup(selections: string[], source?: BackupSource, d
   const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', '-').replace(':', '');
   const job: StoredJob = {
     id: randomUUID(), kind: source ? 'restore' : 'backup', state: 'waiting', createdAt: now.getTime(), selections,
-    fileName: source && 'uploadId' in source ? source.fileName : source ? (await load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
+    fileName: source && 'uploadId' in source ? source.fileName : source ? (await jobs.load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
     bytesDone: 0, bytesTotal: 0, leftOut: [], source, startedBy: currentAccountPrincipal()?.userId,
     agents: source && isOfAgents({ selections }) ? { destination } : undefined,
     worker: await getRuntimeProcessIdentity(),
   };
   await save(job);
-  start(job);
+  await jobs.start(job);
   return shown(job);
 }
 
@@ -264,56 +232,36 @@ export async function startBackup(selections: string[], source?: BackupSource, d
  * `confirmed` what the preview shows.
  */
 export async function retryBackup(id: string, confirmed = false): Promise<BackupJob | undefined> {
-  const worker = await getRuntimeProcessIdentity();
-  const job = await load(id);
+  const job = await jobs.load(id);
   if (!job) return undefined;
   const mayStart = job.selections.length > 0 && (job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore');
   if (isAtWork(job) || !mayStart) return shown(job);
-  await atWork.get(workKey(id))?.ended;
-  if (!atWork.has(workKey(id))) {
-    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed, worker });
-    start(job);
+  await jobs.ended(id);
+  if (!jobs.working(id)) {
+    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed });
+    await jobs.start(job);
   }
-  return shown(atWork.get(workKey(id))?.job ?? job);
-}
-
-async function backupIds(): Promise<string[]> {
-  const names = await fs.readdir(backupsFolder()).catch(error => { if (isNotThere(error)) return []; throw error; });
-  return names.filter(isBackupId);
-}
-
-async function loadAll(): Promise<StoredJob[]> {
-  const jobs = await Promise.all((await backupIds()).map(load));
-  return jobs.filter(job => job !== undefined).sort((left, right) => right.createdAt - left.createdAt);
+  return shown(jobs.working(id) ?? job);
 }
 
 export async function listBackups(): Promise<BackupJob[]> {
-  return Promise.all((await loadAll()).map(shown));
+  return Promise.all((await jobs.loadAll()).sort((left, right) => right.createdAt - left.createdAt).map(shown));
 }
 
-/** Stops it when it is at work, and removes it with its file. */
-export async function deleteBackup(id: string): Promise<void> {
-  const { folder } = filesOf(id);
-  const work = atWork.get(workKey(id));
-  work?.stop.abort();
-  await work?.ended;
-  await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-}
+export const deleteBackup = (id: string): Promise<void> => jobs.remove(id);
 
-/** Stops all that is at work in this workspace. Where the workspace stays, it goes on with the next check. */
-export async function stopBackups(): Promise<void> {
-  const works = (await backupIds()).flatMap(id => atWork.get(workKey(id)) ?? []);
-  for (const { stop } of works) stop.abort();
-  await Promise.all(works.map(({ ended }) => ended));
-}
+export const stopBackups = (): Promise<void> => jobs.pauseAll();
+
+/** Backups and restores that FLUJO was at when it stopped go on. */
+export const resumeInterruptedBackups = (): Promise<{ resumed: number }> => jobs.resumeInterrupted();
 
 export async function isBackupOfAgents(id: string): Promise<boolean> {
-  const job = await load(id);
+  const job = await jobs.load(id);
   return job !== undefined && isOfAgents(job);
 }
 
 export async function openBackupFile(id: string) {
-  const job = await load(id);
+  const job = await jobs.load(id);
   if (job?.kind !== 'backup' || job.state !== 'finished') return undefined;
   const { archive } = filesOf(id);
   const size = await fs.stat(archive).then(stats => stats.size, error => { if (fileErrorCode(error) === 'ENOENT') return undefined; throw error; });
@@ -322,25 +270,4 @@ export async function openBackupFile(id: string) {
     fileName: job.fileName, size, etag: `"${id}-${size}"`,
     from: (begin: number) => Readable.toWeb(createReadStream(archive, { start: begin }), { strategy: { highWaterMark: 0 } }) as ReadableStream<Uint8Array>,
   };
-}
-
-const isLeft = (job: StoredJob) => isAtWork(job) && !atWork.has(workKey(job.id));
-
-/** Backups and restores that FLUJO was at when it stopped go on. */
-export async function resumeInterruptedBackups(): Promise<{ resumed: number }> {
-  if (await isLocked()) return { resumed: 0 };
-  if (!(await loadAll()).some(isLeft)) return { resumed: 0 };
-  return withWorkspaceRuntimeLock('backups', async () => {
-    const worker = await getRuntimeProcessIdentity();
-    let resumed = 0;
-    for (const job of (await loadAll()).filter(isLeft)) {
-      const isElsewhere = job.worker && job.worker.processInstanceId !== worker.processInstanceId && await isRuntimeProcessIdentityAlive(job.worker);
-      if (isElsewhere) continue;
-      job.worker = worker;
-      await save(job);
-      start(job);
-      resumed += 1;
-    }
-    return { resumed };
-  });
 }
