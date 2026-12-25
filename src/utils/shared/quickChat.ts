@@ -165,7 +165,7 @@ export function synthesizeQuickChatFlow(
     return { flow: null, error: 'A flow id and name are required.' };
   }
   if (!selection.modelId || typeof selection.modelId !== 'string') {
-    return { flow: null, error: 'A model is required for a quick chat.' };
+    return { flow: null, error: 'Choose an AI for this chat.' };
   }
   if (selection.runArtifactName !== undefined && (typeof selection.runArtifactName !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(selection.runArtifactName))) {
     return { flow: null, error: 'Use a bounded run artifact name.' };
@@ -216,7 +216,7 @@ export function synthesizeQuickChatFlow(
     serverRefs.push({ name, ...(tools ? { tools } : {}) });
   }
 
-  // Saved-model conversion shares this builder but keeps its authored selection.
+  // Another app that asks an AI directly gets the AI alone, without a way to other apps.
   const discoveryServer = identity || elsewhere ? undefined : context.discoveryServer;
   if (discoveryServer) {
     if (!knownServers.has(discoveryServer)) {
@@ -244,8 +244,7 @@ export function synthesizeQuickChatFlow(
         type: 'process',
         label: 'Chat',
         model: resolvedModelId,
-        // A Quick Chat keeps a checklist for multi-step work (#1706); saved
-        // agents converted from a model keep their authored setting.
+        // It keeps a checklist for multi-step work (#1706).
         // ... and offers workflows when the person asks for them (#1706).
         ...(identity || elsewhere ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : identity && selection.systemPrompt ? { prompt: selection.systemPrompt } : {}),

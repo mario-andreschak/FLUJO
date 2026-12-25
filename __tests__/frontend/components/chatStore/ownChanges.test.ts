@@ -393,9 +393,14 @@ describe('deleting', () => {
     expect(page.state().list.order).toEqual([]);
   });
 
-  it('a chat that is not there says that it was deleted', async () => {
-    const page = await openWindow(new StandInServer(), { chat: 'gone' });
-    expect(page.state().problems.get('chat:gone')?.key).toBe('chat.page.chatDeleted');
+  it('says of a chat whether it was deleted or never was here', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.delete(['a']);
+    const problemOf = async (chat: string) =>
+      (await openWindow(server, { chat })).state().problems.get(`chat:${chat}`)?.key;
+    expect(await problemOf('a')).toBe('chat.page.chatDeleted');
+    expect(await problemOf('gone')).toBe('chat.page.chatNotHere');
   });
 });
 
@@ -456,19 +461,28 @@ describe('a copy of a chat', () => {
 
   it('has the whole talk and its own name', async () => {
     const { server, page } = await withTalk();
-    expect(await page.store.copyChat('a', 'A (copy)')).toBe('a-copy');
+    const id = await page.store.copyChat('a', 'A (copy)');
     await settle();
-    expect(page.state().rows.get('a-copy')?.title).toBe('A (copy)');
-    expect(server.talk('a-copy').messages).toEqual(server.talk('a').messages);
+    expect(page.state().rows.get(id!)?.title).toBe('A (copy)');
+    expect(server.talk(id!).messages).toEqual(server.talk('a').messages);
   });
 
-  it('is asked for once: when nobody answers it is said, not tried again', async () => {
+  it('is made once, also when the first answer gets lost', async () => {
     const { server, page } = await withTalk();
-    page.network.loseNextAnswer('copyChat');
-    expect(await page.store.copyChat('a', 'A (copy)')).toBeUndefined();
+    page.network.loseNextAnswer('branchChat');
+    const copy = page.store.copyChat('a', 'A (copy)');
     await settle(aWhile);
-    expect(page.network.count('copyChat')).toBe(1);
+    expect(page.state().rows.get((await copy)!)?.title).toBe('A (copy)');
     expect(server.wholeList()).toHaveLength(2);
+    expect(page.problems()).toEqual([]);
+  });
+
+  it('that the server refuses is not made, and that is said', async () => {
+    const { server, page } = await withTalk();
+    page.network.refuseNext('branchChat', 403);
+    expect(await page.store.copyChat('a', 'A (copy)')).toBeUndefined();
+    await settle();
+    expect(server.wholeList()).toHaveLength(1);
     expect(page.problems()).toEqual(['copy:a']);
   });
 });
@@ -486,7 +500,7 @@ describe('a copy that takes long', () => {
     expect(page.state().doing.get('a')).toBe('copying');
     page.network.offline = false;
     await settle(aWhile);
-    expect(await copy).toBe('a-copy');
+    expect(server.talk((await copy)!).messages).toHaveLength(1);
     expect(page.state().doing.size).toBe(0);
     expect(page.problems()).toEqual([]);
   });

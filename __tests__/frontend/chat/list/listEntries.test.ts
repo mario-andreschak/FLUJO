@@ -11,7 +11,7 @@ const chat = (id: string, at: number, more: Partial<ConversationListItem> = {}):
 function groups(chats: ConversationListItem[], by: GroupBy = 'day') {
   const rows = new Map(chats.map(row => [row.id, row]));
   const order = [...chats].sort(compareChats).map(row => row.id);
-  const entries = entriesOf({ order, rows, by, startOfToday: today, hasTwoLines: () => false });
+  const entries = entriesOf({ order, foundIn: [], rows, by, startOfToday: today, hasTwoLines: () => false });
   const found: Array<[string, string[]]> = [];
   for (const { id, group } of entries) {
     if (found.at(-1)?.[0] !== group.key) found.push([group.key, []]);

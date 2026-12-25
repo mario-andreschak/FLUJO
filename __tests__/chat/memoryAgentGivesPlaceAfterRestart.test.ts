@@ -68,6 +68,22 @@ describe('because he is turned off', () => {
     await isAnsweredOnce('waits for Jim', 'agent: Done.');
   });
 
+  it('does not keep him from what waits for him in another chat', async () => {
+    const other = `other-${tests}`;
+    const isThere = (state: string) => waitUntil(async () => (await jim.dispatcher().listPersonaFlowDispatches(jim.setup.answerer.id))
+      .some(entry => entry.state === state && entry.mailboxItemId && entry.flowInput?.conversationId === other), { waitingFor: `the other message to be ${state}` });
+    await jim.send(other, {}, other);
+    await isThere('queued');
+    await choose(realSetup);
+    jest.spyOn(jim.flujo, 'goOnWithLeftWork').mockResolvedValueOnce(undefined);
+    await jim.flujo.restart();
+    await jim.dispatcher().reconcilePersonaFlowDispatches({ waitForIdle: true });
+    await jim.turn('idle');
+    await isThere('completed');
+    await jim.flujo.goOnWithLeftWork({ full: true });
+    await isAnsweredOnce('waits for Jim', 'agent: Done.');
+  });
+
   it('gets no answer when the person takes it back after the restart', async () => {
     await jim.flujo.restart();
     await jim.flujo.api().deleteMessage(jim.chat, 'waits');

@@ -110,7 +110,7 @@ try {
   const url = page.url();
   // A page driven from outside always calls itself visible, so Windows is asked about the window. Elsewhere the page
   // closes its window, and the app's own list says which windows there are.
-  const onWindows = (question) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${app.child.pid}).${question}`], { encoding: 'utf8' }).trim();
+  const onWindows = (question) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$env:PSModulePath = "$PSHOME\\Modules"; (Get-Process -Id ${app.child.pid}).${question}`], { encoding: 'utf8' }).trim();
   const visible = process.platform === 'win32'
     ? () => onWindows('MainWindowHandle') !== '0'
     : async () => (await (await fetch(`http://127.0.0.1:${debugging}/json/list`)).json()).some((one) => one.type === 'page' && one.url.startsWith(new URL(url).origin));

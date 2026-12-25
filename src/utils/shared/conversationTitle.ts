@@ -33,16 +33,8 @@ export const DEFAULT_CONVERSATION_TITLE = 'New Conversation';
  * Every title that means "this conversation has not been titled yet", so the
  * engine is free to replace it with a derived title on the first run.
  *
- * This list exists because the chat UI seeds a brand-new conversation with the
- * LOCALIZED `chat.page.newTitle` label, not with the canonical
- * {@link DEFAULT_CONVERSATION_TITLE}. When the auto-title gate compared the
- * stored title with `=== 'New Conversation'` it stopped matching as soon as the
- * UI was localized (even in English, where the label is "New conversation" with
- * a lowercase "c"), so nearly every chat kept its placeholder title forever.
- *
- * Keep in sync with `chat.page.newTitle` and `chat.page.quickChat` in
- * `src/frontend/i18n/catalogs/chat.ts` — `__tests__/shared/conversationTitle.test.ts`
- * fails if a locale drifts.
+ * Earlier versions of the chat page saved a new chat under one of these names, in
+ * the language of the person, and such chats still wait for their first message.
  */
 export const PLACEHOLDER_CONVERSATION_TITLES: readonly string[] = [
   DEFAULT_CONVERSATION_TITLE,

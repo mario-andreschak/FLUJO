@@ -4,15 +4,18 @@ import { hasOverlaps } from '@/shared/utils/flowLayout/layoutGeometry';
 
 const mockGetFlow = jest.fn();
 const mockSaveFlow = jest.fn();
-const mockGather = jest.fn();
+const mockConfigs = jest.fn();
+const mockTools = jest.fn();
 jest.mock('@/backend/services/flow', () => ({
-  flowService: { getFlow: (...args: unknown[]) => mockGetFlow(...args), saveFlow: (...args: unknown[]) => mockSaveFlow(...args) },
+  flowService: {
+    getFlow: (...args: unknown[]) => mockGetFlow(...args), saveFlow: (...args: unknown[]) => mockSaveFlow(...args), loadFlows: async () => [],
+  },
 }));
 jest.mock('@/backend/services/model', () => ({
   modelService: { loadModels: async () => [{ id: 'model-1', name: 'gpt-5.2', provider: 'openai', adapter: 'openai', reasoningEffortOptions: ['low', 'high'] }] },
 }));
-jest.mock('@/backend/services/flow/generationContext', () => ({
-  gatherGenerationContext: (...args: unknown[]) => mockGather(...args),
+jest.mock('@/backend/services/mcp', () => ({
+  mcpService: { loadServerConfigs: () => mockConfigs(), listServerTools: (name: string) => mockTools(name) },
 }));
 
 const creationId = '8e7a0b5b-cb8a-44be-9e42-a88117958da2';
@@ -23,11 +26,8 @@ describe('backend model-to-agent layout boundary', () => {
     jest.clearAllMocks();
     mockGetFlow.mockResolvedValue(undefined);
     mockSaveFlow.mockResolvedValue({ success: true });
-    mockGather.mockResolvedValue({
-      blocks: { models: [{ id: 'model-1', name: 'GPT' }], servers: [{ name: 'files', connected: true }], flows: [] },
-      compile: { models: [{ id: 'model-1', name: 'GPT' }], serverTools: { files: ['read_file', 'list_dir'] } },
-      catalog: '', validatorServers: [],
-    });
+    mockConfigs.mockResolvedValue([{ name: 'files', transport: 'stdio', command: 'files', args: [] }]);
+    mockTools.mockResolvedValue({ tools: [{ name: 'read_file' }, { name: 'list_dir' }] });
   });
 
   it('persists the validated graph with shared layout and filtered MCP tools', async () => {
@@ -54,7 +54,7 @@ describe('backend model-to-agent layout boundary', () => {
   it('keeps a retry on the existing creation id idempotent', async () => {
     mockGetFlow.mockResolvedValue({ id: creationId, name: 'Already_Saved', nodes: [{ type: 'process', data: { properties: { boundModel: 'model-1' } } }] });
     expect(await createModelAgent(request)).toEqual({ success: true, flowId: creationId, name: 'Already_Saved', reused: true });
-    expect(mockGather).not.toHaveBeenCalled();
+    expect(mockConfigs).not.toHaveBeenCalled();
     expect(mockSaveFlow).not.toHaveBeenCalled();
   });
 
@@ -64,8 +64,8 @@ describe('backend model-to-agent layout boundary', () => {
   });
 
   it('does not save a graph for a disconnected MCP server', async () => {
-    mockGather.mockResolvedValue({ blocks: { models: [{ id: 'model-1' }], servers: [{ name: 'files', connected: false }], flows: [] } });
-    expect(await createModelAgent({ ...request, servers: [{ name: 'files' }] })).toMatchObject({ success: false, statusCode: 400 });
+    mockTools.mockResolvedValue({ tools: [], error: 'The app files does not answer.' });
+    expect(await createModelAgent({ ...request, servers: [{ name: 'files' }] })).toMatchObject({ success: false, statusCode: 503 });
     expect(mockSaveFlow).not.toHaveBeenCalled();
   });
 

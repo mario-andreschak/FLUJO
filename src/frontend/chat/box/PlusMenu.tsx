@@ -7,6 +7,7 @@ import AlternateEmailRounded from '@mui/icons-material/AlternateEmailRounded';
 import AttachFileRounded from '@mui/icons-material/AttachFileRounded';
 import FlagOutlined from '@mui/icons-material/FlagOutlined';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
+import ForumOutlined from '@mui/icons-material/ForumOutlined';
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import ScreenshotMonitorOutlined from '@mui/icons-material/ScreenshotMonitorOutlined';
@@ -35,10 +36,14 @@ interface PlusMenuProps {
   onBegin: (beginning: Beginning) => void;
   onFolder: () => void;
   onLevel: () => void;
+  /** Several answer here: there is no work for one alone, and everybody has a level of their own. */
+  isMeeting: boolean;
+  /** Lets several answer. Missing where that is decided already. */
+  onMeeting?: () => void;
   onClosed: () => void;
 }
 
-export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: PlusMenuProps) {
+export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, isMeeting, onMeeting, onClosed }: PlusMenuProps) {
   const { t } = useI18n();
   const giveFiles = useLatest(onFiles);
   const [button, setButton] = useState<HTMLElement | null>(null);
@@ -64,13 +69,18 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: Plus
       act: () => void takeScreenPicture(t('chat.box.screenPicture')).then(picture => { if (picture) giveFiles.current([picture]); }),
     }] : []),
     { icon: <AlternateEmailRounded fontSize="small" />, name: 'chat.box.addMention', act: () => onBegin('@') },
-    { icon: <FlagOutlined fontSize="small" />, name: 'chat.box.addGoal', isApart: true, act: () => onBegin('/goal ') },
-    { icon: <GroupsOutlined fontSize="small" />, name: 'chat.box.addTeam', act: () => onBegin('/ultrateam ') },
-    { icon: <AccountTreeOutlined fontSize="small" />, name: 'chat.box.addWorkflow', act: () => onBegin('ultracode ') },
+    ...(onMeeting ? [
+      { icon: <ForumOutlined fontSize="small" />, name: 'chat.meeting.title' as const, isApart: true, act: onMeeting },
+    ] : []),
+    ...(isMeeting ? [] : [
+      { icon: <FlagOutlined fontSize="small" />, name: 'chat.box.addGoal' as const, isApart: !onMeeting, act: () => onBegin('/goal ') },
+      { icon: <GroupsOutlined fontSize="small" />, name: 'chat.box.addTeam' as const, act: () => onBegin('/ultrateam ') },
+      { icon: <AccountTreeOutlined fontSize="small" />, name: 'chat.box.addWorkflow' as const, act: () => onBegin('ultracode ') },
+    ]),
     { icon: <TerminalRounded fontSize="small" />, name: 'chat.box.allCommands', act: () => onBegin('/') },
     ...(isNarrow ? [
       { icon: <FolderOpenRounded fontSize="small" />, name: 'chat.box.folder' as const, isApart: true, act: onFolder },
-      { icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel },
+      ...(isMeeting ? [] : [{ icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel }]),
     ] : []),
   ];
 

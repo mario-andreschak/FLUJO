@@ -7,19 +7,13 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { openWindow, settle } from '../chatWindow';
 import { StandInServer } from '../standInServer';
 import { answers, asks, calls, results } from './talkFixtures';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-beforeAll(() => {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  global.CSS = { escape: (text: string) => text } as typeof CSS;
-});
+beforeAll(letTheBrowserMeasure);
 
 const lineHeight = 20;
 const view = 6 * lineHeight;

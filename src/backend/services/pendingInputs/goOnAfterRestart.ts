@@ -16,10 +16,17 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { workspaceCacheKey } from '@/utils/workspace';
 import { answerPendingInput } from './answerPendingInput';
 import { continueAnsweredChat, continueLeftWork, loadWaitingParents, rootOf, workOfPersona } from './continueChat';
 
 const log = createLogger('backend/services/pendingInputs/goOnAfterRestart');
+
+declare global {
+  var __flujoChatsLookedAfter: Set<string> | undefined;
+}
+
+const lookedAfter = globalThis.__flujoChatsLookedAfter ??= new Set();
 
 /** The work of an agent with memory, or undefined when it is over. */
 async function openWork(work: PersonaFlowDispatchIdentity): Promise<PersonaFlowDispatchRecord | undefined> {
@@ -69,7 +76,8 @@ async function lookAfter(conversationId: string): Promise<void> {
 /**
  * Chats that say they work while nothing works on them here, longest waiting first. Each one goes on, asks the person or
  * says that it stopped; one that is paused goes on when its time has come, and one that has ended brings its result to the
- * agent that waits for it. Then the messages go out that no agent has taken yet. `full`: also what FLUJO began in its last moments and has not in its saved list.
+ * agent that waits for it. Then the messages go out that no agent has taken yet. A chat that takes long holds up only this
+ * look; the next one passes it by. `full`: also what FLUJO began in its last moments and has not in its saved list.
  */
 export async function goOnAfterRestart({ full }: { full: boolean }): Promise<void> {
   await learnRunOwner();
@@ -82,8 +90,12 @@ export async function goOnAfterRestart({ full }: { full: boolean }): Promise<voi
     return row && isDue && (row.status === 'running' || row.owesResult || isInterruptedRun(row)) && !hasRunHere(id) ? [row] : [];
   }).sort((a, b) => a.updatedAt - b.updatedAt);
   for (const { id, recovery } of left) {
-    if (await isAtWorkElsewhere(recovery)) continue;
-    await lookAfter(id).catch((error) => log.warn('A chat could not go on after the start yet; the next look tries again', { conversationId: id, error }));
+    const key = workspaceCacheKey(id);
+    if (await isAtWorkElsewhere(recovery) || lookedAfter.has(key)) continue;
+    lookedAfter.add(key);
+    await lookAfter(id)
+      .catch((error) => log.warn('A chat could not go on after the start yet; the next look tries again', { conversationId: id, error }))
+      .finally(() => lookedAfter.delete(key));
   }
   await startChatDelivery();
 }

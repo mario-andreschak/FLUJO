@@ -87,6 +87,7 @@ export function concludeOperatorAttempt({ failure, budget, requests, checks, gen
 // Open and retain the original Next process handle before accepting a generation.
 // Windows Kill() is a forced termination. No PID/tree lookup occurs at stop time.
 const windowsNextHandle = String.raw`
+$env:PSModulePath = "$PSHOME\Modules"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $original = $null

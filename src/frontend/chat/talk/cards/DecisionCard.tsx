@@ -2,10 +2,13 @@
 
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
+import { useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';
 import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
@@ -19,20 +22,32 @@ const actions: Record<string, TranslationKey> = {
   happened: 'chat.card.itHappened',
   again: 'chat.card.doAgain',
   stop: 'chat.card.stop',
+  'put-away': 'chat.card.putAway',
 };
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, locale, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
+  const answerer = useChatStore(state => {
+    const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
+    return chosen?.kind === 'ai' ? chosen : undefined;
+  });
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
-  const { error, ai, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
-  const kind = error?.errorClass;
+  const {
+    error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
+  } = (matter.options ?? {}) as MatterOptions['decision'];
+  const wasClosed = recovery?.classification === 'interrupted';
+  const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
+  const machine = fleetErrorWords(error?.fleet, t, locale);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
-  const details = error && [error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`].filter(Boolean).join('\n');
+  const details = error && [
+    machine?.details ?? error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`,
+    error.details && JSON.stringify(error.details, null, 2),
+  ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
   const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
   const [first, ...others] = matter.actions;
@@ -40,10 +55,13 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   return (
     <AskCard
       from={from}
-      tone={error ? 'failed' : 'needs-you'}
-      title={kind ? t(`chat.card.error.${kind}`) : startedAt ? t('chat.card.cutOff') : matter.text}
-      why={kind ? t(`chat.card.errorHelp.${kind}`)
-        : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why}
+      tone={error || wasClosed ? 'failed' : 'needs-you'}
+      title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
+      why={[
+        machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`)
+          : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
+        recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
+      ].filter(Boolean).join(' ') || undefined}
       problem={problem}
       buttons={!choice && (
         <>

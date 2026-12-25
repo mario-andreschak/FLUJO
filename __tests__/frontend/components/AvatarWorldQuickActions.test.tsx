@@ -2,12 +2,10 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
+import { panelRoute } from '@/frontend/components/AvatarWorld/AvatarPanelBridge';
 import QuickActionsMenu from '@/frontend/components/AvatarWorld/QuickActionsMenu';
 import { mcpService } from '@/frontend/services/mcp';
-import {
-  subscribeLaunchGlobalMcpApp,
-  subscribeNewChatRequests,
-} from '@/frontend/utils/quickActions';
+import { subscribeLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 
 jest.mock('@/frontend/services/mcp', () => ({
   mcpService: {
@@ -31,12 +29,12 @@ const service = mcpService as unknown as {
 
 const APP_MIME = 'text/html;profile=mcp-app';
 
-const renderMenu = (pathname = '/models') => {
+const renderMenu = () => {
   const onNavigate = jest.fn();
   const onAction = jest.fn();
   render(
     <ThemeProvider theme={createTheme()}>
-      <QuickActionsMenu pathname={pathname} onNavigate={onNavigate} onAction={onAction} />
+      <QuickActionsMenu onNavigate={onNavigate} onAction={onAction} />
     </ThemeProvider>,
   );
   return { onNavigate, onAction };
@@ -71,27 +69,13 @@ describe('Navigation quick actions (#396)', () => {
     expect(service.loadServerConfigs).not.toHaveBeenCalled();
   });
 
-  it('routes New Chat through a one-shot /chat intent from another page', () => {
-    const { onNavigate } = renderMenu('/models');
+  it('opens a new chat', () => {
+    const { onNavigate } = renderMenu();
     openQuickActions();
     fireEvent.click(screen.getByTestId('quick-action-new-chat'));
 
     expect(onNavigate).toHaveBeenCalledTimes(1);
-    expect(onNavigate.mock.calls[0][0]).toMatch(/^\/chat\?new=qa-/);
-  });
-
-  it('requests New Chat in place when the chat page is already open', () => {
-    const seen: string[] = [];
-    const unsubscribe = subscribeNewChatRequests((token) => seen.push(token));
-    const { onNavigate } = renderMenu('/chat');
-
-    openQuickActions();
-    fireEvent.click(screen.getByTestId('quick-action-new-chat'));
-    unsubscribe();
-
-    expect(onNavigate).not.toHaveBeenCalled();
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatch(/^qa-/);
+    expect(panelRoute(onNavigate.mock.lastCall[0], window.location.origin, 'mine')).toMatch(/^\/\?/);
   });
 
   it('lists only favorited, app-enabled servers that actually publish apps', async () => {
@@ -136,7 +120,7 @@ describe('Navigation quick actions (#396)', () => {
     const unsubscribe = subscribeLaunchGlobalMcpApp((request) => {
       requests.push(`${request.serverName}|${request.uri}|${request.toolName ?? ''}`);
     });
-    const { onNavigate } = renderMenu('/flows');
+    const { onNavigate } = renderMenu();
     await openMcpBranch();
 
     // Linked tools no longer flood the app list; the trailing > owns them.
@@ -170,7 +154,7 @@ describe('Navigation quick actions (#396)', () => {
 
     const requests: string[] = [];
     const unsubscribe = subscribeLaunchGlobalMcpApp((request) => requests.push(`${request.serverName}|${request.uri}`));
-    const { onNavigate } = renderMenu('/mcp');
+    const { onNavigate } = renderMenu();
     await openMcpBranch();
 
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open Forecast' }));
@@ -192,7 +176,7 @@ describe('Navigation quick actions (#396)', () => {
       tools: [{ name: 'get_forecast', _meta: { ui: { resourceUri: 'ui://forecast' } } }],
     });
 
-    renderMenu('/flows');
+    renderMenu();
     await openMcpBranch();
     const backItem = screen.getByRole('menuitem', { name: 'Back to quick actions' });
     const appItem = await screen.findByRole('menuitem', { name: 'Open Forecast' });

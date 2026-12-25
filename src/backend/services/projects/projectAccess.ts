@@ -39,7 +39,7 @@ export interface ChatFolderUse {
   agentsCanWork: boolean;
 }
 
-/** What the chat chip must warn about for the folder a chat works in. */
+/** Whether a chat can work in this folder. */
 export async function chatFolderUse(folder: string): Promise<ChatFolderUse> {
   const [exists, agentsCanWork] = await Promise.all([
     fs.stat(folder).then(stats => stats.isDirectory(), () => false),

@@ -5,6 +5,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { addProject, removeProject } from '@/backend/services/projects/projectStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { RealChatServer, realSetup, type Cut } from '../helpers/realChatServer';
@@ -48,7 +50,7 @@ const upload = async (name: string, content: string, type = 'text/plain') => {
   return response.json() as Promise<NonNullable<SendMessage['files']>[number]>;
 };
 
-const sendTheOldWay = (clientId: string) => fetch('/v1/chat/completions', {
+const sendAsOtherPrograms = (clientId: string) => fetch('/v1/chat/completions', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -89,6 +91,35 @@ it.each(['ask', 'matters', 'never'] as const)('sets a chat up as its first messa
   await send('first', { setup });
   await isSaid('first');
   expect((await open()).setup).toEqual({ ...setup, answerer: { kind: 'ai', id: 'played', name: 'played' } });
+});
+
+it('works in no folder when its first message names none, also where programs get one of the workspace', async () => {
+  const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', 'folder-of-the-workspace');
+  await fs.mkdir(folder, { recursive: true });
+  const project = await addProject(folder);
+  await send('first');
+  await isSaid('first');
+  expect((await open()).setup).not.toHaveProperty('folder');
+  await removeProject(project);
+});
+
+it('stops the work of the next message before its first step when the person asked for that, and only of that one', async () => {
+  const test = (address: string) => fetch(`/v1/chat/conversations/${chat}/debug/${address}`, { method: 'POST' });
+  await send('first');
+  await isSaid('first');
+  await flujo.rest();
+  flujo.ai.thinks = true;
+  expect((await test('attach')).status).toBe(200);
+  await send('second');
+  await waitUntil(async () => (await open()).row.status === 'paused_debug', { waitingFor: 'the pause' });
+  expect(flujo.ai.isThinkingAbout(`second of ${chat}`)).toBe(false);
+  const goesOn = test('continue');
+  await isWorkingOn('second');
+  finish('second');
+  expect((await goesOn).status).toBe(200);
+  await flujo.rest();
+  await send('third');
+  await isWorkingOn('third');
 });
 
 it('gives a chat its first words as a name, and later the one its AI thinks of', async () => {
@@ -242,6 +273,27 @@ describe('a restart', () => {
     expect(existsSync(flujo.inDb('chat-outbox', `${chat}.json`))).toBe(false);
   });
 
+  it('brings what waits in one chat also while another chat cannot be read', async () => {
+    flujo.ai.thinks = true;
+    const [stuck, other] = [chat, `${chat}-other`];
+    for (chat of [stuck, other]) {
+      await send('first');
+      await isWorkingOn('first');
+      await send('second');
+    }
+    jest.spyOn(flujo, 'goOnWithLeftWork').mockResolvedValueOnce(undefined);
+    await flujo.restart();
+    const { inOutboxLane } = flujo.part<typeof import('@/backend/execution/flow/chatOutboxStore')>('backend/execution/flow/chatOutboxStore');
+    let letGo = () => {};
+    void inOutboxLane(stuck, () => new Promise<void>(resolve => { letGo = resolve; }));
+    flujo.ai.finishAll();
+    await flujo.goOnWithLeftWork({ full: true });
+    await isSaid('first', 'second');
+    letGo();
+    chat = stuck;
+    await isSaid('first', 'second');
+  });
+
   it('between the talk and the list of what waits brings the message once', async () => {
     flujo.ai.thinks = true;
     await send('first');
@@ -359,9 +411,9 @@ describe('a damaged file with what waits', () => {
 
   it('does not keep Stop from working, nor the chat from being deleted', async () => {
     flujo.ai.thinks = true;
-    const answer = sendTheOldWay('old-way');
-    await isWorkingOn('old-way');
-    await flujo.api().stopChat(chat, { messages: ['old-way'] });
+    const answer = sendAsOtherPrograms('of-another-program');
+    await isWorkingOn('of-another-program');
+    await flujo.api().stopChat(chat, { messages: ['of-another-program'] });
     await answer;
     await flujo.rest();
     expect((await open()).row.recovery?.classification).toBe('cancelled');
@@ -625,16 +677,16 @@ it('when the AI refuses, the message stays in the talk and the rest waits for th
   await isSaid('first', 'second');
 });
 
-it('the way of the old chat page works beside it, and no message appears twice', async () => {
+it('the way of other programs works beside it, and no message appears twice', async () => {
   await send('first');
   await waitUntil(async () => (await open()).messages.length === 2, { waitingFor: 'the answer' });
   await flujo.rest();
   const { row } = await open();
-  const response = await sendTheOldWay('old-way');
+  const response = await sendAsOtherPrograms('of-another-program');
   expect({ status: response.status, chat: row.id }).toEqual({ status: 200, chat });
   await send('third');
-  await isSaid('first', 'old-way', 'third');
-  expect((await send('old-way')).entry).toMatchObject({ clientId: 'old-way', state: 'delivered' });
+  await isSaid('first', 'of-another-program', 'third');
+  expect((await send('of-another-program')).entry).toMatchObject({ clientId: 'of-another-program', state: 'delivered' });
   await flujo.rest();
-  expect(await said()).toEqual(['first', 'old-way', 'third']);
+  expect(await said()).toEqual(['first', 'of-another-program', 'third']);
 });

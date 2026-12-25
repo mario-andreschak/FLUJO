@@ -6,11 +6,12 @@ import type { AskedCall } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
-import type { HumanTaskView } from '@/utils/shared/humanStep';
+import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
-import type { ExecutionEvent, RecoveryRecord, TodoEventItem } from './execution/events';
+import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
+import type { MeetingPlan } from './meeting';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
@@ -44,8 +45,12 @@ export interface ConversationListItem {
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
+  /** FLUJO itself asks for this, so the page has its own words for it. */
+  waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'>;
   activity?: ChatActivity;
   finishedAt?: number;
+  /** Why it ended, when it ended with an error. */
+  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass'>;
   helpers?: {
     total: number;
     working: number;
@@ -59,6 +64,8 @@ export interface ConversationListItem {
   ai?: string;
   agentName?: string;
   machine?: string;
+  /** A meeting that began in a chat, in another meeting or on another machine: the name of that. */
+  from?: string;
   /** The chat is on a linked machine. Only what waits there is known here. `isAnswered`: all of it, but the machine does not have the answers yet. */
   elsewhere?: MatterMachine & { isAnswered?: true };
   resumesAt?: number;
@@ -105,6 +112,9 @@ export function chatGroupOf(row: ConversationListItem): ChatGroup {
   return row.pinned ? 'pinned' : 'others';
 }
 
+/** A helper that is called again and again has one chat for each thing it works on. */
+export const nameOfHelper = ({ title, sessionKey }: ConversationListItem) => sessionKey ? `${title} (${sessionKey})` : title;
+
 /** The time a chat is sorted by, and the day it stands under in the list. */
 export function chatTimeOf(row: ConversationListItem): number {
   return row.lastUserMessageAt ?? row.updatedAt;
@@ -146,10 +156,14 @@ export interface ChatListQuery {
   ai?: string;
   folder?: string;
   machine?: string;
+  only?: 'with-helpers';
   from?: number;
   to?: number;
   q?: string;
 }
+
+/** What the chats have that a list can be filtered by. `name` is what a person reads. */
+export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Array<{ value: string; name: string }>>;
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
@@ -164,6 +178,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (query.ai !== undefined && row.ai !== query.ai) return false;
   if (query.folder !== undefined && row.folder?.path !== query.folder) return false;
   if (query.machine !== undefined && row.machine !== query.machine) return false;
+  if (query.only === 'with-helpers' && !row.helpers) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
   return !query.q || holdsWords(row.elsewhere ? `${row.title} ${row.elsewhere.name}` : row.title, searchWords(query.q));
@@ -198,6 +213,8 @@ export interface ChatListAnswer {
     working: ConversationListItem[];
   };
   rows: ConversationListItem[];
+  /** Not in this list, but known to the first page of it: archived chats that wait for the person, and do so quietly. */
+  archivedThatWait?: ConversationListItem[];
   /** Goes on after the last row of this answer, whatever changed in between. */
   nextCursor?: string;
   total: number;
@@ -253,14 +270,18 @@ export interface ChatMarks {
   seenAt?: number | null;
 }
 
+/** The one who answers in a chat. */
+export interface OneAnswerer {
+  kind: 'ai' | 'agent' | 'memory' | 'choice';
+  id: string;
+  name: string;
+  /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
+  version?: string;
+}
+
 export interface ChatSetup {
-  answerer: {
-    kind: 'ai' | 'agent' | 'memory' | 'choice';
-    id: string;
-    name: string;
-    /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
-    version?: string;
-  };
+  /** Several answer in a meeting. */
+  answerer: OneAnswerer | Omit<OneAnswerer, 'kind'> & { kind: 'meeting' };
   instructions?: string;
   apps: Array<{
     server: string;
@@ -280,6 +301,8 @@ export interface ChatSetup {
     /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
   };
+  /** Several take part in this chat: who they are, and how they talk. */
+  meeting?: MeetingPlan;
   newerVersion?: boolean;
   /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
   missing?: {
@@ -299,6 +322,8 @@ export interface AnsweredBy {
   name: string;
   /** Which version of the agent it was. Two answers of the same version came from the same steps. */
   version?: string;
+  /** Of an agent in which several steps speak: their names as they were then, by the `processNodeId` of a message. */
+  steps?: Record<string, string>;
   /** Every AI that could work on it, and who is paid for it. What it did cost stands with the use of each message. */
   ais: Array<{ id: string; name: string; billing: 'subscription' | 'api' | 'local' }>;
   /** Two answers with the same mark had the same instructions. */
@@ -319,17 +344,27 @@ export interface StepLine {
   state: 'working' | 'done' | 'failed';
   helperChat?: string;
   helperName?: string;
+  /** The last line it wrote while it works. */
+  said?: string;
+  /** Set while its AI does not answer and FLUJO waits before it asks again. */
+  retryAt?: number;
 }
 
 export interface ChatRun {
-  /** `run-` and the number of its `run:start`. */
+  /** `run-` and the number of its `run:start`. Before that, `begins-` or `held-`. */
   id: string;
+  /** Who writes the next message. */
+  answeredBy?: AnsweredBy;
   startedAt: number;
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
+  /** What keeps the AI from going on with its answer. */
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'automation' | 'test';
+  /** The app that is updated before the work can go on. */
+  app?: string;
 }
 
 /**
@@ -363,14 +398,18 @@ export interface SendMessage {
   setup?: ChatSetup;
   skills?: string[];
   appContexts?: McpAppModelContextMap;
+  /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
+  to?: { id: string; name: string };
 }
 
-export interface OutboxEntry {
+export interface OutboxEntry extends Pick<SendMessage, 'to'> {
   clientId: string;
   text: string;
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
+  /** Why it failed, when nothing else in the chat says it. */
+  why?: string;
   acceptedAt: number;
 }
 
@@ -404,6 +443,14 @@ export interface Matter {
   /** Of a linked machine: when it was answered here. The answer is on its way to that machine. */
   answeredAt?: number;
 }
+
+/** The matter of a chat that ended before its work was done. It may be answered also when nobody is asked: after Stop. */
+const END = '~ended';
+export const matterOfEnd = (chat: string): string => `${chat}${END}`;
+
+/** The chat whose end a matter is about. */
+export const chatOfEnd = (matterId: string): string | undefined =>
+  matterId.endsWith(END) ? matterId.slice(0, -END.length) : undefined;
 
 export const chatNameOf = ({ chatTitle, title }: Matter): string => chatTitle ?? title;
 
@@ -441,18 +488,20 @@ export interface CutOffCall {
 
 /** What a card reads from the `options` of a matter, by its kind. */
 export interface MatterOptions {
-  question: Array<{ prompt: string; options: string[]; multiple?: boolean; custom?: boolean }>;
+  question: QuestionPrompt[];
   /** `app`: where the tool belongs, when its name does not say it. `arguments`: JSON as the AI wrote it. `asks`: why it asks, and what "always" would allow. */
   approval: { tool: string; app?: string; arguments?: string; asks?: AskedCall };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
-  task: HumanTaskView & { digest: string };
-  /** Work that stopped: an error, or a call of which nobody knows whether it happened. */
-  decision: { error?: NormalizedChatError; ai?: { id: string; name: string } } & Partial<MatterOptions['approval'] & CutOffCall>;
+  task: HumanTaskCallArguments;
+  /** Work that stopped: an error, FLUJO that was closed, or a call of which nobody knows whether it happened. */
+  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval'] & CutOffCall>;
 }
 
 export interface MatterAnswer {
   action: string;
+  /** Of the end of a chat, made by the page: the same answer sent again changes nothing. */
+  id?: string;
   answers?: string[][];
   content?: Record<string, unknown>;
   /** Of a task: what the person typed or changed, and the digest of what they saw. */

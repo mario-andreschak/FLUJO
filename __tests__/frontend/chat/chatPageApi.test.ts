@@ -67,6 +67,15 @@ describe('the requests of the chat page', () => {
   const api = createChatPageApi();
   const chat = '/v1/chat/conversations/a%2Fb';
 
+  it('says that the person at this computer does it: only they bring somebody of another machine into a chat', async () => {
+    const asked: RequestInit[] = [];
+    globalThis.fetch = (async (_url: string, options: RequestInit) => { asked.push(options); return answer(); }) as typeof fetch;
+    await api.sendMessage('a/b', { clientId: 'c', text: 'Hi', when: 'now', setup: standInSetup });
+    await api.changeSetup('a/b', standInSetup);
+    const mark = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
+    expect(asked.map(({ headers }) => Object.fromEntries(new Headers(headers)))).toEqual([mark, mark]);
+  });
+
   it.each([
     ['list', () => api.list({ q: 'one two', state: 'working', limit: 60, cursor: undefined }), 'GET', '/v1/chat/conversations/list?q=one+two&state=working&limit=60', undefined],
     ['openChat', () => api.openChat('a/b', { around: 'm', limit: 60 }), 'GET', `${chat}/open?around=m&limit=60`, undefined],
@@ -85,8 +94,13 @@ describe('the requests of the chat page', () => {
     ['findInChat', () => api.findInChat('a/b', 'one two'), 'GET', `${chat}/search?q=one+two`, undefined],
     ['branchChat', () => api.branchChat('a/b', 'm', 'New', 'id'), 'POST', `${chat}/fork`, { messageId: 'm', half: 'head', title: 'New', id: 'id' }],
     ['leaveOut', () => api.leaveOut('a/b', 'm', true), 'PATCH', `${chat}/disabled-messages`, { messageIds: ['m'], disabled: true }],
-    ['askAnotherAi', () => api.askAnotherAi('a/b', 'm'), 'POST', '/v1/meetings/consult', { conversationId: 'a/b', upToMessageId: 'm' }],
-    ['stopSecondOpinion', () => api.stopSecondOpinion('o/1'), 'POST', '/v1/meetings/o%2F1/cancel', undefined],
+    ['askAnotherAi', () => api.askAnotherAi('a/b', 'm', {}), 'POST', '/v1/meetings/consult', { conversationId: 'a/b', upToMessageId: 'm' }],
+    ['askAnotherAi with choices', () => api.askAnotherAi('a/b', 'm', {
+      answerers: [{ kind: 'memory', id: 'p', name: 'Pia' }, { kind: 'ai', id: 'g', name: 'Gemini' }], question: 'Why?',
+    }), 'POST', '/v1/meetings/consult', {
+      conversationId: 'a/b', upToMessageId: 'm', ask: 'Why?', participants: [{ name: 'Pia', personaId: 'p' }, { name: 'Gemini', modelId: 'g' }],
+    }],
+    ['actOnSecondOpinion', () => api.actOnSecondOpinion('o/1', 'stop'), 'POST', '/v1/meetings/o%2F1/cancel', undefined],
   ] as const)('%s goes to its route', async (_name, ask, method, url, body) => {
     await ask();
     expect(calls).toEqual([[method, url, body]]);
@@ -113,13 +127,20 @@ describe('the requests of the chat page', () => {
     expect(await api.helpers('a')).toEqual([{ id: 'helper', children: [] }]);
   });
 
-  it('counts only other AIs that read this chat and have not finished', async () => {
-    const asked = (id: string, status: string, conversationId?: string) =>
-      ({ id, status, participantNames: [id], ...(conversationId ? { origin: { conversationId } } : {}) });
+  it('tells how the other AIs that read this chat are getting on', async () => {
+    const asked = (id: string, status: string, facts: object = {}) => ({
+      id, status, mode: 'consult', participantNames: [id], activeParticipantCount: 1, updatedAt: 5, origin: { conversationId: 'a' }, ...facts,
+    });
     answer = () => Response.json([
-      asked('works', 'running', 'a'), asked('done', 'completed', 'a'), asked('other chat', 'running', 'b'), asked('meeting', 'running'),
+      asked('works', 'running'), asked('waits', 'draft'), asked('restarted', 'paused'), asked('said it', 'completed'),
+      asked('all failed', 'completed', { activeParticipantCount: 0 }), asked('broke', 'error'),
+      asked('stopped', 'cancelled'), asked('put away', 'completed', { origin: { conversationId: 'a', putAway: true } }),
+      asked('other chat', 'running', { origin: { conversationId: 'b' } }), asked('meeting', 'running', { mode: 'meeting' }),
     ]);
-    expect((await api.secondOpinions('a')).map(({ id }) => id)).toEqual(['works']);
+    expect((await api.secondOpinions('a')).map(({ id, state, at }) => [id, state, at])).toEqual([
+      ['works', 'asking', 5], ['waits', 'resting', 5], ['restarted', 'resting', 5], ['said it', 'answered', 5],
+      ['all failed', 'failed', 5], ['broke', 'failed', 5],
+    ]);
   });
 
   it.each([

@@ -7,7 +7,6 @@ import {
   assertToolIdentityFresh,
   type ToolIdentityService,
 } from '@/backend/execution/flow/handlers/toolNamespace';
-import { displayToolName } from '@/utils/shared/common';
 
 const OPENAI_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -74,12 +73,6 @@ describe('tool namespacing (#16)', () => {
     expect(isInternalToolName('_-_-_s_-_-_t')).toBe(true); // legacy
     expect(isInternalToolName('handoff_to_x', map)).toBe(false);
     expect(isInternalToolName('some_external_tool', map)).toBe(false);
-  });
-
-  it('produces a friendly display name for both schemes', () => {
-    expect(displayToolName('_-_-_server_-_-_read_file')).toBe('read_file');
-    expect(displayToolName(encodeToolName('server', 'read_file'))).toBe('read_file');
-    expect(displayToolName('handoff_to_finish')).toBe('handoff_to_finish');
   });
 });
 

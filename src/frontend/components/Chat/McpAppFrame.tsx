@@ -56,7 +56,7 @@ import {
   type FloatingRect,
   type ResizeDirection,
 } from './floatingPanel';
-import { useKeyedState } from './hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import AppFrameError from './AppFrameError';
 import { APP_VIEW_ADDRESS_PROBLEM, sandboxEndpointCache, type SandboxEndpointResponse } from './appViewEndpoints';
 import { withDeadline } from './deadline';

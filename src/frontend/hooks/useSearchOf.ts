@@ -19,14 +19,14 @@ export function writeAddress(how: 'pushState' | 'replaceState', address: string,
 }
 
 /**
- * What stands behind the `?` while the person is on `path`. Next follows the address only when it finds the time, and
+ * What stands behind the `?` while the person is on one of `paths`. Next follows the address only when it finds the time, and
  * until then clicks and letters would go to what was open before.
  */
-export function useSearchOf(path: string): URLSearchParams {
+export function useSearchOf(...paths: string[]): URLSearchParams {
   const known = useSearchParams().toString();
   const search = useSyncExternalStore(
     listen,
-    () => window.location.pathname === path ? new URLSearchParams(window.location.search).toString() : known,
+    () => paths.includes(window.location.pathname) ? new URLSearchParams(window.location.search).toString() : known,
     () => known,
   );
   return useMemo(() => new URLSearchParams(search), [search]);

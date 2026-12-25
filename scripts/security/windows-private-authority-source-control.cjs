@@ -35,6 +35,7 @@ async function stampInCodePage(codePage, file) {
 }
 function configure(mode) {
   const script = String.raw`
+  $env:PSModulePath = "$PSHOME\Modules"
   $ErrorActionPreference='Stop'
   $request=[Console]::In.ReadToEnd()|ConvertFrom-Json
   $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User

@@ -1,10 +1,6 @@
 /**
- * Model-to-agent conversion (issue #496).
- *
- * This is intentionally an intent-only boundary: callers provide identifiers
- * and selections, never graph JSON or credentials. The backend revalidates the
- * live model/MCP inventory, reuses Quick Chat graph synthesis, lays the graph
- * out top-to-bottom, and persists it through the canonical Flow service.
+ * Makes a saved agent of an AI (issue #496): the same one that answers in a chat with this AI, with its tools for
+ * finding apps and its to-do list. Callers give ids and choices, never a graph or credentials.
  */
 import { overridesOf, withOptions } from '@/backend/execution/flow/chatSetup/options';
 import { flowService } from '@/backend/services/flow';
@@ -12,12 +8,10 @@ import { modelService } from '@/backend/services/model';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { computeAutoLayout } from '@/shared/utils/flowLayout/autoLayout';
+import type { Flow } from '@/shared/types/flow';
 import { sanitizeFlowName } from '@/utils/shared/flowSpecCompiler';
-import {
-  QuickChatServerSelection,
-  synthesizeQuickChatFlow,
-} from '@/utils/shared/quickChat';
-import { gatherGenerationContext } from './generationContext';
+import type { QuickChatServerSelection } from '@/utils/shared/quickChat';
+import { buildQuickChatFlow } from './quickChat';
 
 const log = createLogger('backend/services/flow/modelAgent');
 
@@ -68,77 +62,22 @@ export async function createModelAgent(
     };
   }
 
-  const context = await gatherGenerationContext();
-  if (!context.blocks.models.some((model) => model.id === request.modelId)) {
-    return { success: false, error: 'The selected model is no longer available.', statusCode: 400 };
-  }
+  const built = await buildQuickChatFlow({
+    conversationId: request.creationId, modelId: request.modelId, servers: request.servers, systemPrompt: request.systemPrompt,
+  }, { isDiscoveryOptional: true });
+  if (!built.success) return { success: false, error: built.error, statusCode: built.statusCode };
 
-  const connectedServers = new Set(
-    context.blocks.servers
-      .filter((server) => server.connected)
-      .map((server) => server.name),
-  );
-  for (const selected of request.servers ?? []) {
-    if (!selected?.name || typeof selected.name !== 'string') {
-      return { success: false, error: 'A selected app is missing its name.', statusCode: 400 };
-    }
-    if (!connectedServers.has(selected.name)) {
-      return {
-        success: false,
-        error: `The connected app "${selected.name}" is no longer available.`,
-        statusCode: 400,
-      };
-    }
-    if (
-      selected.enabledTools !== undefined
-      && (
-        !Array.isArray(selected.enabledTools)
-        || selected.enabledTools.some((tool) => typeof tool !== 'string')
-      )
-    ) {
-      return {
-        success: false,
-        error: `The tool selection for "${selected.name}" is invalid.`,
-        statusCode: 400,
-      };
-    }
-  }
-
-  const existingNames = context.blocks.flows.map((flow) => flow.name);
-  // Leave room for the established _2/_3 collision suffix while the canonical
-  // persistence boundary still enforces the display-name limit.
-  const name = sanitizeFlowName(request.name.slice(0, 150), existingNames);
-  const synthesized = synthesizeQuickChatFlow(
-    {
-      modelId: request.modelId,
-      servers: request.servers,
-      systemPrompt: request.systemPrompt,
-    },
-    {
-      models: context.compile.models ?? [],
-      // Conversion is stricter than Quick Chat: only currently connected
-      // servers enter the compiler context.
-      servers: context.blocks.servers
-        .filter((server) => server.connected)
-        .map((server) => ({ name: server.name })),
-      serverTools: context.compile.serverTools,
-    },
-    { flowId: request.creationId, flowName: name },
-  );
-
-  if (!synthesized.flow) {
-    return {
-      success: false,
-      error: synthesized.error ?? 'Could not create the agent graph.',
-      statusCode: 400,
-    };
-  }
-
-  const models = await modelService.loadModels();
+  const [models, flows] = await Promise.all([modelService.loadModels(), flowService.loadFlows()]);
   const model = models.find(({ id }) => id === request.modelId);
-  const flow = withOptions(synthesized.flow, model && overridesOf(request.options, model, models));
-  flow.personaOwnership = undefined;
-  flow.nodes = computeAutoLayout(flow.nodes, flow.edges, { direction: 'TB' });
+  const { nodes, ...own } = withOptions(built.flow, model && overridesOf(request.options, model, models));
+  const flow: Flow = {
+    ...own,
+    id: request.creationId,
+    // Leaves room for the _2 of a name that is taken.
+    name: sanitizeFlowName(request.name.slice(0, 150), flows.map(({ name }) => name)),
+    nodes: computeAutoLayout(nodes, own.edges, { direction: 'TB' }),
+    personaOwnership: undefined,
+  };
 
   const saved = await flowService.saveFlow(flow);
   if (!saved.success) {

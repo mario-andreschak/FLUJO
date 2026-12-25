@@ -7,11 +7,11 @@ import {
 const readme = [
   '### AI models', 'Connect model connections.', '### Apps (MCP)', '### Agent Builder', 'Debugging and tool approvals.',
   '### Automations', 'An OpenAI-compatible API and an MCP proxy.',
-  '| Meetings and agents with memory | Experimental |',
+  '| Agents with memory | Experimental |',
   '| Shared or team use (several users on one FLUJO) | Not supported yet |',
 ].join('\n');
 const status = [
-  '| Agents with memory | Experimental |', '| Meetings | Experimental |',
+  '| Agents with memory | Experimental |',
   '| Shared or team use (several users on one FLUJO) | Not supported |',
 ].join('\n');
 const good = { [README]: readme, [PROJECT_STATUS]: status, [SECURITY]: '# Security' };
@@ -26,8 +26,8 @@ test('a minimal honest set of pages passes', () => {
 });
 
 test('an experimental capability without its label fails in the page that lost it', () => {
-  const problems = checkDocsClaims({ ...good, [PROJECT_STATUS]: status.replace('| Meetings | Experimental |', '| Meetings | Available |') });
-  assert.deepEqual(ids(problems), [`${PROJECT_STATUS}:experimental-meetings`]);
+  const problems = checkDocsClaims({ ...good, [PROJECT_STATUS]: status.replace('| Agents with memory | Experimental |', '| Agents with memory | Available |') });
+  assert.deepEqual(ids(problems), [`${PROJECT_STATUS}:experimental-agents-with-memory`]);
   assert.match(problems[0].detail, /Add it to the status table/);
 });
 

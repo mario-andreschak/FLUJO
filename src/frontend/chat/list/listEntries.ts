@@ -5,7 +5,7 @@ import { startOfDay } from '../store/timeWords';
 
 export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
 
-type GroupKind = 'needs-you' | 'working' | 'pinned' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
+type GroupKind = 'needs-you' | 'working' | 'pinned' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
 
 export interface ListGroup {
   key: string;
@@ -30,6 +30,7 @@ const standing = {
   working: plainGroup('working'),
   pinned: plainGroup('pinned'),
 };
+const said = plainGroup('said');
 const today = plainGroup('today');
 const yesterday = plainGroup('yesterday');
 const week = plainGroup('week');
@@ -64,9 +65,10 @@ function namedGroups(kind: Exclude<GroupBy, 'day'>): (row: ConversationListItem)
   };
 }
 
-/** The chats in the order of the store, each with the group it stands in. */
-export function entriesOf({ order, rows, by, startOfToday, hasTwoLines }: {
+/** The chats in the order of the store, each with the group it stands in. Those that are found by what was said come last. */
+export function entriesOf({ order, foundIn, rows, by, startOfToday, hasTwoLines }: {
   order: readonly string[];
+  foundIn: readonly string[];
   rows: Rows;
   by: GroupBy;
   startOfToday: number;
@@ -78,7 +80,10 @@ export function entriesOf({ order, rows, by, startOfToday, hasTwoLines }: {
     const group = chatGroupOf(row);
     return { id, group: group === 'others' ? otherGroup(row) : standing[group], twoLines: hasTwoLines(row) };
   });
-  return by === 'day' ? entries : together(entries);
+  return [
+    ...(by === 'day' ? entries : together(entries)),
+    ...foundIn.map(id => ({ id, group: said, twoLines: hasTwoLines(rows.get(id)!) })),
+  ];
 }
 
 /** Groups in the order of their newest chat; the chats that have no such name come last. */

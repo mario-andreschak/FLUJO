@@ -9,9 +9,38 @@ export const RequestedOptions = z.object({
   startAt: z.string(),
 }).partial();
 
+const Words = z.string().trim().min(1);
+
+const RequestedMeeting = z.object({
+  participants: z.array(z.object({
+    id: Words,
+    name: Words,
+    flowId: Words.optional(),
+    personaId: Words.optional(),
+    modelId: Words.optional(),
+    fleet: z.object({ machineId: Words, machineName: Words.optional(), target: Words, targetKind: z.enum(['agent', 'model']) }).optional(),
+    a2a: z.object({ peerId: Words, peerName: Words.optional(), skillId: Words.optional() }).optional(),
+    behaviorSlotKey: Words.optional(),
+    behaviorName: Words.optional(),
+    conversationId: Words.optional(),
+  })).min(1),
+  moderatorParticipantId: Words.optional(),
+  policy: z.object({
+    maxRounds: z.number().int().min(1),
+    concurrencyLimit: z.number().int().min(1),
+    errorStrategy: z.enum(['collect-all', 'fail-fast']),
+    moderatorMode: z.enum(['none', 'bookends', 'facilitated']),
+    finishThreshold: z.enum(['majority', 'unanimous']),
+    allSilentBehavior: z.enum(['finish', 'continue']),
+    controlsMode: z.enum(['full', 'none']),
+    ultracode: z.enum(['off', 'on']),
+  }).partial().optional(),
+  parentMeetingId: Words.optional(),
+});
+
 const RequestedSetup = z.object({
   answerer: z.object({
-    kind: z.enum(['ai', 'agent', 'memory', 'choice']),
+    kind: z.enum(['ai', 'agent', 'memory', 'choice', 'meeting']),
     id: z.string(),
     name: z.string().default(''),
     version: z.string().optional(),
@@ -21,23 +50,25 @@ const RequestedSetup = z.object({
   folder: z.object({ path: z.string().min(1), name: z.string().default(''), branch: z.string().optional() }).nullable(),
   level: z.enum(['ask', 'matters', 'never']),
   options: RequestedOptions.nullable(),
+  meeting: RequestedMeeting,
 }).partial();
 
 const WholeSetup = RequestedSetup.required({ answerer: true, apps: true, level: true });
 
-const setupWith = ({ answerer, apps, level, instructions, folder, options }: z.infer<typeof WholeSetup>): ChatSetup => ({
+const setupWith = ({ answerer, apps, level, instructions, folder, options, meeting }: z.infer<typeof WholeSetup>): ChatSetup => ({
   answerer,
   apps,
   level,
   ...(instructions?.trim() ? { instructions } : {}),
   ...(folder ? { folder } : {}),
   ...(options ? { options } : {}),
+  ...(meeting && answerer.kind === 'meeting' ? { meeting } : {}),
 });
 
 /** The setup a chat begins with. `undefined` when it does not say who answers, with which apps, and when a person is asked. */
 export function requestedSetup(body: unknown): ChatSetup | undefined {
   const { data } = WholeSetup.safeParse(body);
-  return data?.answerer.id ? setupWith(data) : undefined;
+  return data?.answerer.id && (data.answerer.kind !== 'meeting' || data.meeting) ? setupWith(data) : undefined;
 }
 
 /**

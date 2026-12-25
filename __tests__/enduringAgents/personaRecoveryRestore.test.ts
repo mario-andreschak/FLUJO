@@ -44,6 +44,7 @@ async function fixture() {
     conversationId: 'recovery_conversation', flowId: persona.composition!.coreFlowRef,
     personaTargetId: persona.id, status: 'paused_debug', messages: [],
     codexSessions: { node: { threadId: 'must-not-resume' } }, recovery: { classification: 'paused' },
+    resultFor: [{ conversationId: 'asked_once', messageId: 'question-answer' }],
   });
   const source = getCurrentWorkspace();
   const destination = `${source}-copy`;
@@ -122,6 +123,7 @@ describe('frozen Persona recovery publication', () => {
       expect(conversation.personaArchived).toBe(true);
       expect(conversation.codexSessions).toBeUndefined();
       expect(conversation.recovery).toBeUndefined();
+      expect(conversation.resultFor).toBeUndefined();
       try {
         await reconcilePersonaGoals(persona.id);
         await reconcilePersonaFlowDispatches({ waitForIdle: true });

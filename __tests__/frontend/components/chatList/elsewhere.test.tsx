@@ -53,6 +53,11 @@ describe('a chat on a linked machine that waits for the person', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Trip' })).toBeInTheDocument();
   });
 
+  it('asks in the words of this FLUJO when the other FLUJO itself asks', async () => {
+    await openWithTrip(studio, { text: 'As the other one says it', options: [{ prompt: 'As the other one says it', options: ['Yes', 'No'], permission: 'screen' }] });
+    expect(rowOf('Trip')).toHaveTextContent('Asks: This agent wants to see your screen. · Studio');
+  });
+
   it('has the name of its chat, also when an agent or a step asks', async () => {
     const { openTrip } = await openWithTrip(studio, { title: 'Review', chatTitle: 'Trip' });
     await openTrip();

@@ -1,14 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, type ReactNode } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AppFrame, UndoToast } from '@/frontend/components/ui';
+import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
+import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
+import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
-import { chatAddress, isChatPage, isTodaysChatPage } from './addresses';
-import { ChatColumn, useChatsThatNeedYou, useListView, useUndo } from './list';
+import { CHAT_PAGES, chatAddress, isChatPage, isLinkToMeetings } from '@/frontend/utils/chatAddresses';
+import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
+import type { ListView } from './list/listView';
 import { ChatStoreProvider } from './store/react';
+import { Undos } from './Undos';
 import { useWindowTitle } from './useWindowTitle';
 
 export interface ChatFrameProps {
@@ -19,54 +22,54 @@ export interface ChatFrameProps {
   children: ReactNode;
 }
 
-const addressOf = (chatId?: string) => chatAddress(chatId);
+const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
+
+/** A link to all meetings shows them in the list, and the list, wherever it is. */
+function MeetingsOfLink({ setFilter }: Pick<ListView, 'setFilter'>) {
+  const frame = useFrame();
+  const isWanted = isLinkToMeetings(useSearchOf(...CHAT_PAGES));
+  const show = useEffectEvent(() => {
+    setFilter({ source: 'meeting' });
+    if (frame?.column === 'narrow') frame.setNarrow(false);
+    if (frame?.column === 'away') frame.openColumn();
+    writeAddress('replaceState', addressOf());
+  });
+  useEffect(() => { if (isWanted) show(); }, [isWanted]);
+  return null;
+}
 
 /** The frame inside of a `ChatStoreProvider`. */
 export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const conversation = useSearchParams().get('conversation') ?? undefined;
-  const openedChat = isChatPage(pathname) ? conversation : undefined;
+  const openedChat = useOpenedChatId();
   const view = useListView();
-  const undo = useUndo();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
   useEffect(() => rememberPage(pathname), [pathname]);
 
-  const open = useCallback((chatId?: string) => {
+  const open = useCallback((chatId?: string, message?: string) => {
+    const address = addressOf(chatId, message);
     const here = window.location;
-    const address = chatAddress(chatId, here.pathname);
-    const token = createQuickActionToken();
-    if (chatId === undefined && isTodaysChatPage(here.pathname)) emitNewChatRequest(token);
-    else if (chatId === undefined && isTodaysChatPage(address)) router.push(newChatPath(token));
-    else if (!isChatPage(here.pathname)) router.push(address);
-    else if (`${here.pathname}${here.search}` !== address) window.history.pushState(null, '', address);
+    if (!isChatPage(here.pathname)) router.push(address);
+    else if (`${here.pathname}${here.search}` !== address) writeAddress('pushState', address);
   }, [router]);
 
   return (
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<UndoToast items={undo.items} onDismiss={undo.dismiss} />}
+      notices={<><Undos /><MeetingsOfLink setFilter={view.setFilter} /></>}
       above={above}
       below={below}
-      column={(
-        <ChatColumn
-          view={view}
-          withChats={!isTodaysChatPage(pathname)}
-          openedChat={openedChat}
-          addressOf={addressOf}
-          onOpen={open}
-          offerUndo={undo.offer}
-        />
-      )}
+      column={<ChatColumn view={view} openedChat={openedChat} addressOf={addressOf} onOpen={open} />}
     >
       {children}
     </AppFrame>
   );
 }
 
-/** The one frame of the app. It stays when the page changes, and its chats are the same ones the page shows. */
+/** The left column with the chats, around a page. The chats are the same ones the page shows. */
 export default function ChatFrame(props: ChatFrameProps) {
   return (
     <ChatStoreProvider>

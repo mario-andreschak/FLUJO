@@ -3,7 +3,7 @@
 // The how-to is .claude/skills/verify-flujo/SKILL.md; what to drive is docs/feature-map/.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -346,9 +346,20 @@ export function instanceEnv(env, { dataDir, port, realAgy = false }, log = conso
   return { ...base, NODE_OPTIONS: [env.NODE_OPTIONS, preload].filter(Boolean).join(' ') };
 }
 
+/** The real place of a path, also when its last folders do not exist yet: a Mac's temp folder is behind a link. */
+function realPlace(file) {
+  const resolved = path.resolve(file);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    const parent = path.dirname(resolved);
+    return parent === resolved ? resolved : path.join(realPlace(parent), path.basename(resolved));
+  }
+}
+
 /** Whether the folder a FLUJO reports for its tool servers (`/api/cwd`) lies inside its own data folder. */
 export function servesFromDataDir(mcpServersDir, dataDir) {
-  const relative = path.relative(path.resolve(dataDir), path.resolve(mcpServersDir));
+  const relative = path.relative(realPlace(dataDir), realPlace(mcpServersDir));
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 

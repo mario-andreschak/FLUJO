@@ -63,7 +63,7 @@ only for its own agent, and sends nothing to an agy that lists it. When agy
 lists nothing at all within two seconds, FLUJO goes on and relies on stopping the
 turn at the first tool that is not FLUJO's. Before a
 FLUJO tool runs, agy asks; FLUJO answers that request itself and then shows its
-own approval card as usual, so **Require tool approval** works the same as
+own approval card as usual, so **Ask first** works the same as
 for other models. agy 1.5.22 offers FLUJO's tools to the model one by one;
 newer releases (1.5.26) offer them through one general tool call, so FLUJO
 also lists its tools in the first message of each conversation.

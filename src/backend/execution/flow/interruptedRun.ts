@@ -78,7 +78,8 @@ async function takeOver(storageKey: StorageKey, state: SharedState): Promise<Sha
   });
 }
 
-async function goesOnAfterRestart(): Promise<boolean> {
+/** The setting of the person. */
+export async function goesOnAfterRestart(): Promise<boolean> {
   try {
     return (await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined))?.goOnAfterRestart !== false;
   } catch (error) {

@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelTurnJsonPage } from './modelTurnJsonPage';
-import { useKeyedState } from './hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 
 export default function ModelTurnJsonPreview({ value, testId }: { value: unknown; testId?: string }) {
   const { t, formatNumber } = useI18n();

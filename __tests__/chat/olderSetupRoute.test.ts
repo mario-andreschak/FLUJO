@@ -119,13 +119,13 @@ describe('whether the chat asks, changed while it waits for a yes or no', () => 
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it.each([
-    ['off, before the yes', 'ask', false, false],
-    ['off, together with the yes', 'ask', false, true],
-    ['on, before the yes', 'never', true, false],
-    ['on, together with the yes', 'never', true, true],
-  ])('counts for the rest of the answer: %s', async (_when, level, asks, isTogether) => {
-    const chat = `asks-${asks}-${isTogether}`;
+  it.each(['the setup of the chat', 'the older way'].flatMap(way => [
+    ['off, before the yes', way, 'ask', false, false],
+    ['off, together with the yes', way, 'ask', false, true],
+    ['on, before the yes', way, 'never', true, false],
+    ['on, together with the yes', way, 'never', true, true],
+  ] as const))('counts for the rest of the answer: %s, through %s', async (_when, way, level, asks, isTogether) => {
+    const chat = `${way.replaceAll(' ', '-')}-${asks}-${isTogether}`;
     await chats.newChat(chat, { flowId: 'careful' });
     await chats.setup(chat, { apps: [{ server: 'mail' }], level });
     chats.toolsToUse = ['read', 'send'];
@@ -135,7 +135,8 @@ describe('whether the chat asks, changed while it waits for a yes or no', () => 
 
     if (isTogether) chats.holdAnswers();
     const goesOn = isTogether ? chats.allow(chat) : undefined;
-    expect((await chats.patch(chat, { requireApproval: asks })).status).toBe(200);
+    if (way === 'the older way') expect((await chats.patch(chat, { requireApproval: asks })).status).toBe(200);
+    else await chats.setup(chat, { level: asks ? 'ask' : 'never' });
     chats.letAnswer();
     expect((await (goesOn ?? chats.allow(chat))).status).toBe(200);
     await chats.settle();

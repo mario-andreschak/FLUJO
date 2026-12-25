@@ -1,6 +1,9 @@
 import path from 'node:path';
+import pick from 'lodash/pick';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import type { NormalizedChatError } from '@/shared/types/execution/errors';
+import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { lineOf } from '@/shared/utils/lineOf';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -8,24 +11,57 @@ import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
+import type { SavedChat } from './chatSetup/setupOfChat';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { hasAllAnswers, pausedUntil, shownStatus } from './pendingInputs';
+import { hasAllAnswers, pausedUntil, plainToolName, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
+export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout' | 'resumesAt'>;
+
+/** What stands in the list for these questions. */
+export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
+  const [{ prompt, permission, skill }] = questions;
+  const text = lineOf(prompt);
+  return {
+    ...(text ? { waitingText: text } : {}),
+    ...(permission || skill ? { waitingAbout: { ...(permission ? { permission } : {}), ...(skill ? { skill } : {}) } } : {}),
+  };
+}
+
+/** What went wrong, when the chat ended with an error and nobody stopped it. */
+export function errorOf(state: SavedChat): NormalizedChatError | undefined {
+  return state.status === 'error' && !isStoppedConversation(state)
+    ? state.lastError ?? deriveLastErrorFromLastResponse(state.lastResponse) : undefined;
+}
+
+/** Nobody but the person hears that this chat ended with an error. */
+const isLedByPerson = ({ source, parentRunId, parentConversationId, plannedExecutionId, unattended, meetingParticipant }: SavedChat): boolean =>
+  source === 'chat' && !parentRunId && !parentConversationId && !plannedExecutionId && !unattended && !meetingParticipant;
+
 /** What a chat waits for, whether its run is still there or not. */
-export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'resumesAt'> {
+export function savedWaitOf(state: SavedChat): ChatWait {
   const resumesAt = pausedUntil(state);
   if (resumesAt !== undefined) return { resumesAt };
   const asked = state.pendingInputs?.find((input) => input.kind !== 'pause');
   if (asked) {
     const text = lineOf(asked.text);
-    return { waitingFor: asked.kind === 'approval' && asked.cutOff ? 'decision' : asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
+    return {
+      waitingFor: asked.kind === 'approval' && asked.cutOff ? 'decision' : asked.kind,
+      waitingSince: asked.askedAt,
+      ...(text ? { waitingText: text } : {}),
+      ...(asked.kind === 'question' && asked.questions.length ? waitOfQuestions(asked.questions) : {}),
+    };
+  }
+  const error = errorOf(state);
+  if (error && isLedByPerson(state)) {
+    return { waitingFor: 'decision', waitingSince: state.lastError?.occurredAt ?? state.updatedAt ?? 0, waitingText: lineOf(error.message) };
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
-  const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);
+  const held = state.pendingToolCalls?.[0];
+  const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || (held && plainToolName(state, held)));
   return {
     waitingFor: state.humanTask ? 'question' : 'approval',
     waitingSince: state.updatedAt || 0,
@@ -92,9 +128,14 @@ export function conversationSidebarTitle(
   return executionName ? buildConversationTitle(executionName) : 'Automation run';
 }
 
+/** The chat this one stands under: the one that asked for it, or the meeting it takes part in. */
+export const chatAboveOf = ({ parentConversationId, meetingParticipant }: Pick<SharedState, 'parentConversationId' | 'meetingParticipant'>): string | undefined =>
+  parentConversationId ?? meetingParticipant?.belongsTo ?? meetingParticipant?.meetingId;
+
 export function summarizeConversation(state: SharedState, fallbackId: string): ConversationSummary {
   const agentName = state.flowSnapshot?.name ?? state.statisticsFlowName;
   const machine = machineOf(state);
+  const error = errorOf(state);
   return {
     id: state.conversationId || fallbackId,
     title: conversationSidebarTitle(state),
@@ -104,7 +145,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     updatedAt: state.updatedAt || 0,
     ...(state.lastUserMessageAt !== undefined ? { lastUserMessageAt: state.lastUserMessageAt } : {}),
     ...(state.plannedExecutionId !== undefined ? { plannedExecutionId: state.plannedExecutionId } : {}),
-    ...(state.parentConversationId !== undefined ? { parentConversationId: state.parentConversationId } : {}),
+    ...(chatAboveOf(state) !== undefined ? { parentConversationId: chatAboveOf(state) } : {}),
     ...(state.rootConversationId !== undefined ? { rootConversationId: state.rootConversationId } : {}),
     ...(state.subflowLane?.sessionKey ? { sessionKey: state.subflowLane.sessionKey } : {}),
     ...(state.subflowLane?.sessionIdentity ? { sessionIdentity: state.subflowLane.sessionIdentity } : {}),
@@ -129,13 +170,10 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       : {}),
     ...savedWaitOf(state),
     ...(owesResult(state) ? { owesResult: true as const } : {}),
+    ...(state.meetingRoom ? { meetingHeardUpTo: state.meetingRoom.heardUpTo } : {}),
+    ...(state.meetingRoom?.from ? { meetingFrom: state.meetingRoom.from } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
-    ...(state.status === 'error' && !isStoppedConversation(state) ? (() => {
-      const err = state.lastError ?? deriveLastErrorFromLastResponse(state.lastResponse);
-      return err
-        ? { lastError: { message: err.message, ...(err.code ? { code: err.code } : {}), ...(err.errorClass ? { errorClass: err.errorClass } : {}) } }
-        : {};
-    })() : {}),
+    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass') } : {}),
   };
 }

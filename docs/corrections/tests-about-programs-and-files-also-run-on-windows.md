@@ -5,7 +5,7 @@ links and gives process ids again in its own way, so mistakes there were found b
 these tests on Windows too. When one is red, the nightly issue names the test. It does not hold a release up.
 
 There is no list to keep: `scripts/windows-tests.cjs` takes a test because of its folder, its name or what it imports.
-`npm run test:windows` runs them.
+`npm run test:windows` runs them. A file in which every test is skipped on Windows stays out.
 
 - A time limit in such a test only ends a test that hangs. Starting a program takes many times longer on Windows.
 - Windows gives a process id again within seconds. "No program with this id runs" and "a new one has another id" are no proof

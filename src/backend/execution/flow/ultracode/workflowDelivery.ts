@@ -17,8 +17,8 @@ export async function deliverWorkflowResult(record: WorkflowRunRecord): Promise<
   const status = record.status === 'completed' ? 'finished' : 'failed';
   await writeToAgent(conversationId, {
     id: `workflow-result-${record.runId}-${record.executions}`,
-    content: `[Agent result from ${senderName} (${senderConversationId})]\nWorkflow run ${record.runId} ${status}. `
-      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${result}`,
+    content: `[Agent result from ${senderName} (${senderConversationId}). Workflow run ${record.runId} ${status}. `
+      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.]\n${result}`,
     agentMessage: { senderConversationId, senderName, recipientConversationId: conversationId, kind: 'completion' },
   });
 }

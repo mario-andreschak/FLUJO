@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { refusedMeetingAction } from '@/app/v1/meetings/_access';
@@ -9,6 +10,14 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
+
+const Words = z.string().trim().min(1);
+
+/** What a person asks of a meeting beside a message. One that has ended goes on with it. */
+const Wish = z.union([
+  z.object({ motion: z.object({ kind: z.enum(['finish', 'cancel', 'followup']), proposal: z.string().optional() }) }),
+  z.object({ group: z.object({ participantIds: z.array(Words).min(2), topic: Words, maxRounds: z.number().int().min(1).optional() }) }),
+]);
 
 async function POST_handler(
   request: NextRequest,
@@ -26,6 +35,11 @@ async function POST_handler(
     }
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    const wish = Wish.safeParse(jsonBody.value);
+    if (wish.success) {
+      await meetingEngine.hear(meetingId, wish.data);
+      return NextResponse.json({ accepted: true }, { status: 202 });
+    }
     const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     if (!content) return NextResponse.json({ error: 'Write a message for the participants.' }, { status: 400 });

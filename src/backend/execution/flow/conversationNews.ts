@@ -14,7 +14,7 @@ const readers = globalThis.__flujoConversationNews ??= new Map();
 
 /** News after which a list shows the chat differently; the steps of a run in between do not count. */
 const CHANGES_LISTS = new Set<ConversationNews['type']>([
-  'run:start', 'run:done', 'run:paused', 'run:awaiting_approval', 'run:awaiting_question', 'run:awaiting_elicitation',
+  'run:begins', 'run:start', 'run:done', 'run:paused', 'run:awaiting_approval', 'run:awaiting_question', 'run:awaiting_elicitation',
   'run:question_resolved', 'run:elicitation_resolved', 'run:elicitation_cancelled',
   'recovery:transition', 'recovery:retry', 'approval:answered', 'folder:changed',
 ]);

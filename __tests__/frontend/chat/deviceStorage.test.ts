@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
-import { createDeviceStorage, type DeviceNews, type UnsentMessage } from '@/frontend/chat/store/deviceStorage';
-import type { ChatDraft } from '@/frontend/chat/store/state';
+import { createDeviceStorage, deviceOfThisPage, type DeviceNews, type DeviceStorage, type UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import { NEW_CHAT, type ChatDraft } from '@/frontend/chat/store/state';
 import { waitUntil } from '../../helpers/waitFor';
 
 let names = 0;
@@ -39,6 +39,47 @@ describe('several people at one browser', () => {
     await expect(device.readAll()).rejects.toThrow('Nobody is signed in.');
     answer = Response.json({ mode: 'on', user: { id: 'carla' } });
     expect((await device.readAll()).unsent).toEqual([]);
+  });
+});
+
+describe('trying an agent beside its steps', () => {
+  const deviceWhileTrying = (agent: string, name: string) => {
+    const frameElement = { getAttribute: (named: string) => named === 'data-tried-agent' ? agent : null };
+    Object.assign(globalThis, { window: { frameElement } });
+    const device = deviceOfThisPage(name);
+    Reflect.deleteProperty(globalThis, 'window');
+    return device;
+  };
+  const words = (text: string, updatedAt = 1) => draft(updatedAt, text, { chat: NEW_CHAT });
+  const newChatOf = async (device: DeviceStorage) => (await device.readAll()).drafts.find(({ chat }) => chat === NEW_CHAT);
+
+  it('leaves the box on Start alone, and has one box per agent', async () => {
+    const name = newName();
+    const [start, invoices, report] = [createDeviceStorage(name), deviceWhileTrying('invoices', name), deviceWhileTrying('report', name)];
+    await start.putDraft(words('Half a question'), nothing);
+    expect(await newChatOf(invoices)).toBeUndefined();
+    await invoices.putDraft(words('A test', 2), nothing);
+    expect(await newChatOf(invoices)).toEqual(words('A test', 2));
+    expect(await newChatOf(report)).toBeUndefined();
+
+    await invoices.putUnsent(message({ chat: 'tried', createdAt: 9 }), NEW_CHAT);
+    expect(await newChatOf(invoices)).toBeUndefined();
+    expect(await start.readAll()).toMatchObject({ drafts: [words('Half a question')], unsent: [{ chat: 'tried' }] });
+  });
+
+  it('shares every other chat, and hears nothing about the box on Start', async () => {
+    const name = newName();
+    const [start, trying] = [createDeviceStorage(name), deviceWhileTrying('invoices', name)];
+    const [heardOnStart, heardWhileTrying]: DeviceNews[][] = [[], []];
+    const ends = [start.listen(news => heardOnStart.push(news)), trying.listen(news => heardWhileTrying.push(news))];
+    await start.putDraft(words('Half a question'), nothing);
+    await trying.putDraft(words('A test', 2), nothing);
+    await start.putDraft(draft(3, 'In a chat'), nothing);
+    await trying.dropUnsent('message-1');
+    await waitUntil(() => heardWhileTrying.length === 1 && heardOnStart.length === 2);
+    expect(heardWhileTrying).toEqual([{ draft: draft(3, 'In a chat') }]);
+    expect(heardOnStart).toEqual([{ draft: expect.not.objectContaining({ chat: NEW_CHAT }) }, { sent: 'message-1' }]);
+    for (const end of ends) end();
   });
 });
 

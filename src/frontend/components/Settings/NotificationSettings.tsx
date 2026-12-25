@@ -15,7 +15,7 @@ const EXPLANATIONS = {
 
 export default function NotificationSettings() {
   const { t } = useI18n();
-  const { permission, wanted, sound } = useNotificationPreferences();
+  const { permission, wanted, always, sound } = useNotificationPreferences();
   const isAllowed = permission === 'granted';
   const isPossible = isAllowed || permission === 'default';
   return (
@@ -34,11 +34,22 @@ export default function NotificationSettings() {
         )}
       </SettingRow>
       {isAllowed && wanted && (
-        <SettingRow label={t('settings.notifications.sound')}>
-          {({ id }) => (
-            <Switch checked={sound} onChange={(_event, checked) => saveNotificationPreferences({ sound: checked })} slotProps={{ input: { id } }} />
-          )}
-        </SettingRow>
+        <>
+          <SettingRow label={t('settings.notifications.always')} description={t('settings.notifications.alwaysHelp')}>
+            {({ id, descriptionId }) => (
+              <Switch
+                checked={always}
+                onChange={(_event, checked) => saveNotificationPreferences({ always: checked })}
+                slotProps={{ input: { id, 'aria-describedby': descriptionId } }}
+              />
+            )}
+          </SettingRow>
+          <SettingRow label={t('settings.notifications.sound')}>
+            {({ id }) => (
+              <Switch checked={sound} onChange={(_event, checked) => saveNotificationPreferences({ sound: checked })} slotProps={{ input: { id } }} />
+            )}
+          </SettingRow>
+        </>
       )}
     </>
   );

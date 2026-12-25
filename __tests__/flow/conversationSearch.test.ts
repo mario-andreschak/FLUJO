@@ -226,6 +226,8 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     await addChat('neither', ['Hello'], { flowId: 'other' });
     expect(await found('pilot')).toEqual(['titled', 'agent', 'said']);
     expect(await found('pilot holidays')).toEqual(['agent']);
+    expect(await found('pilot', { without: 'title' })).toEqual(['agent', 'said']);
+    expect(() => chatSearchOfUrl(new URLSearchParams({ q: 'pilot', without: 'text' }))).toThrow('"without"');
     const first = await search('pilot', { limit: '1' });
     expect(await found('pilot', { cursor: first.nextCursor! })).toEqual(['agent', 'said']);
   });

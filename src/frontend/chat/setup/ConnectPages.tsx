@@ -9,6 +9,7 @@ import { Field, ItemRow, MainButton, QuietButton } from '@/frontend/components/u
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { answererOfAi, type Answerer } from './answerers';
+import { FromMachine } from './FromMachine';
 import { useSetupServices } from './services';
 import { ChatGptSignIn, ClaudeSignIn, ConnectFailed, GoogleSignIn } from './SignInPages';
 import { useDoing } from './useDoing';
@@ -41,16 +42,17 @@ const keyConnections: Record<keyof typeof services, KeyConnection> = {
 
 type SignIn = keyof typeof signIns;
 type KeyService = keyof typeof services;
-export type Connection = SignIn | KeyService | 'local';
+export type Connection = SignIn | KeyService | 'local' | 'machine';
 
 const keysOf = <Key extends string>(names: Record<Key, string>) => Object.keys(names) as Key[];
 
 export function useConnectionTitle(): (connection: Connection) => string {
   const { t } = useI18n();
-  return connection => connection === 'local' ? t('chat.connect.local') : { ...signIns, ...services }[connection];
+  const names = { ...signIns, ...services, local: t('chat.connect.local'), machine: t('chat.connect.machine') };
+  return connection => names[connection];
 }
 
-/** Every way to connect an AI: with a sign-in, with a key, or one that runs on this computer. */
+/** Every way to connect an AI: with a sign-in, with a key, one that runs on this computer, or one of another machine. */
 export function ConnectMenu({ onOpen, onOtherWay }: {
   onOpen: (connection: Connection) => void;
   /** Another provider or address, where the page has a place for it. Otherwise the AI models page opens. */
@@ -88,6 +90,7 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
       {group(t('chat.connect.withSignIn'), keysOf(signIns), connection => signInAbout[connection as SignIn])}
       {group(t('chat.connect.withKey'), keysOf(services), connection => keyAbout[connection as KeyService])}
       {group(t('chat.connect.runsHere'), ['local'], () => t('chat.connect.localAbout'))}
+      {group(t('chat.a2a.fleetSection'), ['machine'], () => t('chat.connect.machineAbout'))}
       <QuietButton {...(onOtherWay ? { onClick: onOtherWay } : { href: '/models?add=manual' })}>{t('chat.connect.otherWays')}</QuietButton>
     </div>
   );
@@ -230,6 +233,7 @@ export function ConnectPage({ connection, onConnected }: {
     case 'chatgpt': return <ChatGptSignIn onConnected={onConnected} />;
     case 'antigravity': return <GoogleSignIn onConnected={onConnected} />;
     case 'local': return <LocalAis onConnected={onConnected} />;
+    case 'machine': return <FromMachine onConnected={onConnected} />;
     default: return <KeyForm service={connection} onConnected={onConnected} />;
   }
 }

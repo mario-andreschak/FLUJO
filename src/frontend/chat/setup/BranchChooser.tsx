@@ -12,7 +12,7 @@ import {
   type ProjectInfo,
 } from '@/frontend/hooks/useProjects';
 import { Failed } from './Failed';
-import { folderAt, isSamePath, type Folder } from './folders';
+import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import styles from './Setup.module.css';
@@ -31,6 +31,7 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
   const [newBranch, setNewBranch] = useState('');
   const newBranchField = useRef<HTMLInputElement>(null);
   const doing = useDoing();
+  const removing = useDoing();
 
   const copies = git.worktrees.filter(({ main, managed, path }) => main || managed || isSamePath(path, folder.path));
   const here = git.worktrees.find(({ path }) => isSamePath(path, folder.path));
@@ -43,6 +44,13 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
     });
     acting.then(({ projects }) => onChanged(projects), () => undefined);
   };
+  const removeCopy = () => void removing.run(
+    () => services.changeProjects('removeWorktree', { path: project.path, worktree: folder.path }),
+    ({ projects }) => {
+      onChanged(projects);
+      onChange(folderOf(projectOf(projects, project.path) ?? project));
+    },
+  );
   const start = (action: 'addWorktree' | 'createBranch') => act(action, { branch: newBranch, createBranch: true }, () => {
     setNewBranch('');
     newBranchField.current?.focus();
@@ -98,6 +106,10 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
           <QuietButton loading={doing.isBusy} onClick={() => start('createBranch')}>{t('chat.setup.makeBranch')}</QuietButton>
         </div>
       )}
+      {here?.managed && !here.main && (
+        <QuietButton loading={removing.isBusy} onClick={removeCopy}>{t('chat.setup.deleteCopy')}</QuietButton>
+      )}
+      <Failed reason={removing.failed}>{t('chat.setup.copyNotDeleted')}</Failed>
       {doing.isBusy && <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
       <Failed reason={doing.failed}>{t('chat.setup.branchFailed')}</Failed>
     </section>

@@ -3,22 +3,27 @@
 import { shortGoalText, chatGoalStateText } from '@/frontend/components/Chat/chatGoalText';
 import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { Alongside as Facts } from './useAlongside';
+import { useChatWork } from '../store/react';
 import styles from './Above.module.css';
 
 export type AlongsidePart = 'goal' | 'team' | 'workflow';
 
 interface AlongsideProps {
-  facts: Facts;
+  chatId: string;
   /** Opens the details of a part. Without it the line only tells. */
   onOpen?: (part: AlongsidePart) => void;
 }
 
+const isLive = ({ status }: { status: string }) => status === 'working' || status === 'running' || status === 'paused';
+
 /** One line for everything that goes on in the chat beyond its talk. */
-export function Alongside({ facts: { goal, team, workflows }, onOpen }: AlongsideProps) {
+export function Alongside({ chatId, onOpen }: AlongsideProps) {
   const { t, tp } = useI18n();
+  const goal = useChatWork(chatId, 'goal');
+  const team = useChatWork(chatId, 'teams')?.find(isLive);
+  const workflows = useChatWork(chatId, 'workflows')?.filter(isLive) ?? [];
   const parts: Array<{ part: AlongsidePart; text: string }> = [];
-  if (goal) {
+  if (goal && goal.state !== 'achieved') {
     parts.push({
       part: 'goal',
       text: goal.state === 'active' && goal.rounds > 0

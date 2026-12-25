@@ -76,10 +76,10 @@ async function whoseIs(file: OutboxFile): Promise<OutboxOnDisk['whose']> {
 
 /** Takes over what no other FLUJO is to deliver. `nobody` is then what it was before. */
 export async function readOutbox(chat: string): Promise<OutboxOnDisk> {
-  const file = await readFile(chat);
+  const file = await savedOutbox(chat);
   if (isOurs(file) || !file.messages.length) return { ...contentOf(file), whose: isOurs(file) ? 'ours' : 'nobody' };
   return withWorkspaceRuntimeLock(`run-${chat}`, async () => {
-    const now = await readFile(chat);
+    const now = await savedOutbox(chat);
     const whose = await whoseIs(now);
     if (whose === 'nobody') await write(chat, now, ownMark());
     return { ...contentOf(now), whose };
@@ -89,7 +89,7 @@ export async function readOutbox(chat: string): Promise<OutboxOnDisk> {
 /** Changes what the file holds at this moment, one FLUJO after the other. Saves all of it or, when that does not work, nothing. */
 export function changeSavedOutbox(chat: string, change: (now: OutboxOnDisk) => SavedOutbox): Promise<void> {
   return withWorkspaceRuntimeLock(`run-${chat}`, async () => {
-    const file = await readFile(chat);
+    const file = await savedOutbox(chat);
     const whose = await whoseIs(file);
     const { ownerId, owner } = whose === 'elsewhere' ? file : ownMark();
     await write(chat, change({ ...contentOf(file), whose }), { ownerId, owner });
@@ -114,7 +114,7 @@ function outboxIn(content: string): OutboxFile | undefined {
 }
 
 /** A damaged file is set aside once and its person is told. The chat goes on without it. */
-async function readFile(chat: string): Promise<OutboxFile> {
+export async function savedOutbox(chat: string): Promise<OutboxFile> {
   assertSafeCollectionId(chat);
   const file = path.join(getWorkspaceDbDir(), outboxFile(chat));
   let content: string;

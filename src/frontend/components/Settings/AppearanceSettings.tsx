@@ -4,12 +4,14 @@ import React from 'react';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme, type LandscapeMode, type ThemeMode } from '@/frontend/contexts/ThemeContext';
+import { useShownWork, type ShownWork } from '@/frontend/hooks/useShownWork';
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/frontend/i18n';
 import { ChoiceRow } from './SavedRow';
 
 export default function AppearanceSettings() {
   const { mode, landscapeMode, setMode, setLandscapeMode } = useTheme();
   const { locale, setLocale, t } = useI18n();
+  const [shownWork, saveShownWork] = useShownWork();
   return (
     <>
       <ChoiceRow<ThemeMode>
@@ -33,6 +35,18 @@ export default function AppearanceSettings() {
           { value: 'off', label: t('settings.theme.landscapeOff') },
           { value: 'start', label: t('settings.theme.landscapeStart') },
           { value: 'everywhere', label: t('settings.theme.landscapeEverywhere') },
+        ]}
+      />
+      <ChoiceRow<ShownWork>
+        name="shownWork"
+        label={t('settings.shownWork')}
+        description={t('settings.shownWork.help')}
+        stored={shownWork}
+        save={async (value) => saveShownWork(value)}
+        options={[
+          { value: 'answer', label: t('settings.shownWork.answer') },
+          { value: 'normal', label: t('settings.shownWork.normal') },
+          { value: 'everything', label: t('settings.shownWork.everything') },
         ]}
       />
       <ChoiceRow<SupportedLocale>

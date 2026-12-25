@@ -1,36 +1,32 @@
-# Chain Chat
+# Connected chats
 
 Routes: `/chain-chat`
 
-Chain Chat is a read-only map of a conversation family. One main conversation sits at the top, and every conversation a sub-agent started branches out below it. Each card shows the latest message. The user can expand a card to read that chat in place, open it in Chats, switch between conversation chains, zoom the map, and refresh. Nothing can be sent from here.
+Chats that belong together (a chat, its helpers, their helpers) are shown in the details of a chat: "Details" → "Progress" → "Connected chats". The old address leads there: it opens the chat that was used last with all chats that belong to it, as an indented list with the chat that began it at the top.
 
 ## Sub-features
 
-- `chain-chat-map`: the "Top-down conversation flow" map, with cards tagged "Root", "Subflow" or "Parent unavailable", a "{count} conversations" chip and, while something runs, a "{count} active" chip.
-- `chain-chat-read`: "Read conversation: <title>" expands a card into a "Conversation preview: <title>" panel, with "Open full chat" and "Close conversation preview".
-- `chain-chat-open`: "Open conversation: <title>" jumps to that conversation in Chats.
-- `chain-chat-switch`: the "Conversation chain" field picks another chain. It appears only when there is more than one.
-- `chain-chat-zoom`: "Map zoom" holds "Zoom in", "Zoom out" and "Reset zoom", plus "Full screen" / "Exit full screen".
-- `chain-chat-refresh`: the "Refresh" button. The map also updates itself when a chat of the family changes.
-- `chain-chat-empty`: "No conversation chains yet" / "Start or resume a chat and its chain will appear here."
-- `chain-chat-error`: "Could not load the conversation chains" with "Try again".
+- `chain-chat-map`: "Connected chats" lists the whole family from the first chat on, each with its sign ("Working", "Needs you", "Done") and its last words. The chat one came from is marked.
+- `chain-chat-open`: a chat of the list opens in the page; "Back" of the browser returns.
+- `chain-chat-live`: the list changes by itself when a chat of the family changes.
+- `chain-chat-short`: in "Details" → "Progress" the nearest chats stand under "Connected chats"; "Show all of them" opens the whole list.
+- `chain-chat-empty`: without a chat the address opens Start.
 
 ## How to get to it (user POV)
 
+- Open a chat with helpers, then "Details" → "Progress" → "Connected chats".
 - Choose "More for the chat list" beside the search in the left column, then "Connected chats".
 - Open `http://127.0.0.1:<port>/chain-chat`.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. A fresh instance has no conversations, so it shows only the empty state. A real chain needs at least one chat (which needs an AI model and an agent; see the Talk entry). A branching chain needs an agent that calls another agent. If that cannot be set up, report the map, read and open steps as unmet.
+Preconditions: a throwaway instance from the verify-flujo skill. A fresh instance has no chats, so the address opens Start. `node scripts/flujo-drive.mjs seed --size little` brings chats with helpers.
 
-- **Open**: `node scripts/flujo-drive.mjs open /chain-chat` → the heading "Chain Chat". On a fresh instance it shows "No conversation chains yet".
-- **Read a conversation** (needs a chain): `node scripts/flujo-drive.mjs click /chain-chat --role button --name "Read conversation" --then-shot chain-read.png` → the inline conversation preview.
-- **Zoom**: `node scripts/flujo-drive.mjs click /chain-chat --role button --name "Zoom in" --then-shot chain-zoom.png`.
-- **Proof**: an ARIA snapshot and a screenshot of the map with at least one card, or of the empty state if no chain could be created.
+- **Open**: `node scripts/flujo-drive.mjs open /chain-chat` → "What should we do?" on a fresh instance.
+- **Read the family** (needs a chat with helpers): open `/chat?conversation=<id>&details=map` → the panel "Connected chats".
+- **Proof**: an ARIA snapshot and a screenshot of the panel "Details" with "Connected chats".
 
 ## Gotchas
 
-- The page never sends messages. Chat in Chats first, then come back.
-- The map loads a skeleton first ("Mapping conversation chains…"). Wait for a card or the empty-state text before taking proof.
-- Very large chains are cut down to the most recently updated conversations, and a notice says so.
+- The panel stands over the talk below 1200 px and is a page of its own on a phone.
+- A helper opened from here shows a card "Started by …" that leads back.

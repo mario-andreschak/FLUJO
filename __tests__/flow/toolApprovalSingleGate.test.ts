@@ -2,7 +2,7 @@
  * Tests for #438: Verify the single approval gate contract
  *
  * After the removal of the permission-rule system, the sole approval gate
- * is the ChatInput "Require Tool Approval" checkbox (requireApproval flag).
+ * is how often the chat asks (requireApproval flag).
  * This test locks down the contract:
  *
  * 1. requireApproval defaults to false (tools execute without prompting)

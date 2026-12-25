@@ -12,11 +12,11 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 ## Keep the work visible
 
-**Talk, inspect and adjust.** Watch steps and tool results in chat, inspect model usage, and use optional approvals or the visual debugger. Edit a message or branch a conversation to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
+**Talk, look and adjust.** Watch steps and tool results in the chat, look at usage, let the agent ask first or hold it before each step. Edit a message or branch a chat to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
 
 **Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The details of an app list its views under “What it can do”. [Apps support](../features/mcp/apps.md).
 
-**Put agents together.** Use subflows to reuse a helper inside another agent, or bring multiple agents into an experimental Meeting. Each model and tool still needs the right connection and access.
+**Put agents together.** Use subflows to reuse a helper inside another agent, or let several of them talk it over in a meeting. Each model and tool still needs the right connection and access.
 
 ## Reuse what you set up
 
@@ -43,7 +43,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 | Workspaces, backups and integration endpoints | Available within their documented local/transfer boundaries |
 | Schedules and triggers | Available while the server runs; successful execution must be checked |
 | Personas, Roles and persistent goals | Experimental; owner supervision and recovery can be needed |
-| Meetings | Experimental; a discussion is not a verified completed task |
+| Meetings | Available; a discussion is not a verified completed task |
 | MCP Skills, beta protocol features and selected generators | Opt-in experiments; availability depends on configuration |
 
 This page is a source-backed overview, not certification that every feature was tested on every platform. See [project status and acceptance evidence](../project-status.md), [privacy and costs](privacy.md), and [release notes](../../CHANGELOG.md).

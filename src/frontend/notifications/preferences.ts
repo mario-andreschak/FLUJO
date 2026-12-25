@@ -7,12 +7,14 @@ export type NotificationPermissionState = NotificationPermission | 'unavailable'
 
 export interface NotificationPreferences {
   wanted: boolean;
+  /** Also while the person uses FLUJO, though not about the chat they look at. */
+  always: boolean;
   sound: boolean;
 }
 
 const KEY = 'flujo-ui:notifications';
 const CHANGED = 'flujo:notifications-changed';
-const USUAL: NotificationPreferences = { wanted: true, sound: true };
+const USUAL: NotificationPreferences = { wanted: true, always: false, sound: true };
 
 /** Browsers allow notifications only on this computer and at secure addresses, and those on Android not from a page. */
 export function notificationPermission(): NotificationPermissionState {

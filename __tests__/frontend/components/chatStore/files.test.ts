@@ -248,14 +248,16 @@ describe('a message with files', () => {
     expect(server.talk('a').messages[0].media).toHaveLength(1);
   });
 
-  it('taken out while its files are on their way is gone everywhere', async () => {
+  it('taken out while its files are on their way is gone everywhere once nobody wants to undo it', async () => {
     const { server, page } = await chatWindow();
     page.network.held = [];
     const files = page.store.addDraftFiles('a', [plan()]);
     page.store.send('a', { text: 'Look', files, when: 'now' });
     await settle();
-    await page.store.removeMessage('a', page.content()!.outbox[0].clientId);
+    const removing = page.store.removeMessage('a', page.content()!.outbox[0].clientId);
+    page.store.letUndoGo([...page.state().undos.keys()][0]);
     page.network.release();
+    await removing;
     await settle(aWhile);
     expect(server.uploadedFiles()).toEqual([]);
     expect(server.talk('a').messages).toEqual([]);

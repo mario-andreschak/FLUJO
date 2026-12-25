@@ -103,7 +103,7 @@ not kept current.
   | `src/backend/execution/flow/runFlow.ts` | ~3,540 | 3,852 |
   | `src/backend/execution/flow/handlers/ModelHandler.ts` | ~4,375 | 5,167 |
   | `src/backend/services/mcp/index.ts` | ~3,577 | 4,144 |
-  | `src/frontend/components/Chat/index.tsx` | not measured | 6,440 |
+  | `src/frontend/components/Chat/index.tsx` (gone since the chat page in `src/frontend/chat`) | not measured | 6,440 |
 
   `eslint-suppressions.json` lists 802 exceptions in 261 files (#1423). GitHub
   reports the repository at about 300 MB (the audit said about 120 MB); the
@@ -237,5 +237,5 @@ gh api repos/mario-andreschak/FLUJO/rules/branches/main
 gh api "repos/mario-andreschak/FLUJO/code-scanning/alerts?state=open&per_page=100" --jq 'group_by(.rule.security_severity_level)|map({severity:.[0].rule.security_severity_level,count:length})'
 gh api "repos/mario-andreschak/FLUJO/dependabot/alerts?state=open" --jq 'length'
 git log --since=<date> --no-merges --format=%an | sort | uniq -c | sort -rn
-wc -l src/backend/execution/flow/runFlow.ts src/backend/execution/flow/handlers/ModelHandler.ts src/backend/services/mcp/index.ts src/frontend/components/Chat/index.tsx
+wc -l src/backend/execution/flow/runFlow.ts src/backend/execution/flow/handlers/ModelHandler.ts src/backend/services/mcp/index.ts
 ```

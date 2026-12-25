@@ -7,7 +7,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatWord } from '../store';
-import { useChatActions } from '../store/react';
+import { useAppVoice, useChatActions } from '../store/react';
 import { Quiet, Waiting } from './pieces';
 import { appKey, useDetails, type OpenedApp } from './place';
 import type { PartProps } from './types';
@@ -29,9 +29,9 @@ function useNewestResult(chatId: string, { serverName, uri, messageId }: OpenedA
     const loaded = getState().chats.get(chatId)?.pages.flatMap(({ messages }) => messages) ?? [];
     const newest = loaded.findLast(message => isOf(message, { serverName, uri }));
     if (newest && newest.timestamp >= (known?.timestamp ?? 0)) return newest;
-    if (known) return known;
-    const { messages } = await readMessages(chatId, { around: messageId, limit: 1 });
-    return messages.find(({ id }) => id === messageId) ?? null;
+    const stillThere = async (wanted: string) =>
+      (await readMessages(chatId, { around: wanted, limit: 1 })).messages.find(({ id }) => id === wanted);
+    return (known && await stillThere(known.id)) ?? newest ?? await stillThere(messageId) ?? null;
   }, [getState, readMessages, chatId, serverName, uri, messageId]);
   return useLiveCopy(chatId, read, withResult).copy;
 }
@@ -39,13 +39,15 @@ function useNewestResult(chatId: string, { serverName, uri, messageId }: OpenedA
 const words = (content: FlujoChatMessage['content']) =>
   typeof content === 'string' ? content : JSON.stringify(content ?? '');
 
-function AppView({ chatId, app, talk, isShown, onClose, onRegisterTeardown }: PartProps & {
+function AppView({ chatId, app, isShown, onClose, onRegisterTeardown }: {
+  chatId: string;
   app: OpenedApp;
   isShown: boolean;
   onClose: () => void;
   onRegisterTeardown: (key: string, teardown: (() => Promise<void>) | null) => void;
 }) {
   const { t } = useI18n();
+  const voice = useAppVoice(chatId);
   const copy = useNewestResult(chatId, app);
   const message = copy.value;
   return (
@@ -66,8 +68,7 @@ function AppView({ chatId, app, talk, isShown, onClose, onRegisterTeardown }: Pa
               toolCancelledReason={message.ui.cancelledReason}
               toolIsError={message.ui.isError}
               toolUpdateId={message.id}
-              onAppMessage={talk.onAppMessage}
-              onUpdateModelContext={talk.onAppContext}
+              {...voice}
               onRegisterTeardown={onRegisterTeardown}
               onRequestClose={onClose}
             />
@@ -81,7 +82,7 @@ function AppView({ chatId, app, talk, isShown, onClose, onRegisterTeardown }: Pa
 const nameOf = ({ serverName, toolName }: OpenedApp) => toolName ? `${serverName}: ${toolName}` : serverName;
 
 /** App views that are opened large. All of them stay alive while one is shown, so nothing in them is lost. */
-export default function Apps({ chatId, talk }: PartProps) {
+export default function Apps({ chatId }: Pick<PartProps, 'chatId'>) {
   const { t } = useI18n();
   const { isOpen, part, apps, shownApp, showApp, closeApp } = useDetails();
   const shown = apps.find(app => appKey(app) === shownApp) ?? apps.at(-1);
@@ -117,7 +118,6 @@ export default function Apps({ chatId, talk }: PartProps) {
         <AppView
           key={appKey(app)}
           chatId={chatId}
-          talk={talk}
           app={app}
           isShown={isShown && app === shown}
           onClose={() => void close(appKey(app))}

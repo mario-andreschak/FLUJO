@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, render, screen } from '@testing-library/react';
-import { useKeyChange, useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 
 function Pager({ item, onPaint }: { item: string; onPaint?: (page: number) => void }) {
   const [page, setPage] = useKeyedState(item, 0);

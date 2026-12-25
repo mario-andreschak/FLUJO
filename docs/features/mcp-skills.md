@@ -38,11 +38,11 @@ clearly marked untrusted-data tool result. A run nobody watches cannot approve a
 new skill; one already allowed in that conversation still loads.
 
 The server details dialog has a Skills tab. Discovery does not load or activate
-anything. **Load for this conversation** is a separate user action: the host
+anything. **Use in the chat opened last** is a separate user action: the host
 records a workspace- and conversation-scoped approval for the exact server,
 normalized URI, and current manifest digest before verifying the content. The
-loaded bytes remain in browser session memory. Chat then presents those loaded
-Skills in a per-turn picker whose default is no selection.
+loaded bytes remain in browser session memory. The message box of that chat then
+offers those skills among its "/" commands; a chosen one goes with one message.
 
 ## Validation and trust
 

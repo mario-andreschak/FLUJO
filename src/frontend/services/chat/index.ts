@@ -5,26 +5,17 @@ import type { RunResourceEntry } from '@/shared/types/runResources';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { EXECUTION_STREAM_CONTROL_EVENT, parseExecutionStreamControl, type ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import type {
-  Attachment,
-  ChatMessage,
   Conversation,
-  ConversationListItem,
+  ConversationOverview,
   ChatApiResponse,
-} from '@/frontend/components/Chat';
+} from '@/shared/types/conversation';
 import type { Flow } from '@/shared/types/flow';
-import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
-import type { ConversationChainsResponse } from '@/shared/types/conversationChain';
-import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
-import type { ApprovalLevel } from '@/shared/types/approval';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ChatListQuery, ChatSearchAnswer } from '@/shared/types/chatPage';
-import type { ModelTurnSnapshot, ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
-import { pause, RETRY_AFTER_MS } from '@/frontend/utils/uploadInParts';
-import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
+import type { ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
+import { pause } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { HumanAnswer } from '@/utils/shared/humanStep';
-import type { FlujoChatMessage } from '@/shared/types/chat';
 import { readModelTurnInspection, type ModelTurnInspection } from './modelTurnInspection';
 
 // Create a logger instance for this file
@@ -121,9 +112,9 @@ export interface RevertPreview {
 export type RestoreMode = 'chat-and-files' | 'files-only' | 'chat-only';
 
 export interface ConversationPage {
-  items: ConversationListItem[];
+  items: ConversationOverview[];
   /** Saved pins and their descendants, independent of the regular page cursor. */
-  pinnedItems?: ConversationListItem[];
+  pinnedItems?: ConversationOverview[];
   total: number;
   hasMore: boolean;
   nextCursor?: string;
@@ -142,19 +133,6 @@ export interface ConversationPageQuery {
   descendantsOf?: string;
   /** Cancels both the current page request and any all-pages traversal. */
   signal?: AbortSignal;
-}
-
-export interface SubflowRecoveryOptions {
-  conversationId: string;
-  parentConversationId?: string;
-  invocationId?: string;
-  laneId?: string;
-  hasRecoverableFamily: boolean;
-  incompleteSiblingCount: number;
-  deepestFailedCount: number;
-  canRetryBranch: boolean;
-  canRetrySiblings: boolean;
-  canRetryDeepest: boolean;
 }
 
 export type SubflowRecoveryScope = 'branch' | 'siblings' | 'deepest';
@@ -180,8 +158,6 @@ function attachStreamControl(es: EventSource, handlers: EventStreamHandlers): vo
     } catch (error) { log.warn('Failed to parse execution stream control', { error }); }
   });
 }
-// Read-only chain projection for the experimental chain-chat page (#405).
-const CHAINS_BASE = '/v1/chat/conversation-chains';
 
 // Parse a fetch Response, throwing ChatApiError on non-2xx. For 204/empty
 // bodies returns undefined.
@@ -237,23 +213,6 @@ async function parse<T>(response: Response): Promise<T> {
  * issues HTTP calls inline.
  */
 class ChatService {
-  /** Cheap dashboard check that counts persisted conversation files only. */
-  async countConversations(): Promise<number> {
-    log.debug('countConversations: Entering method');
-    const response = await fetch(`${BASE}?presence=1`);
-    const result = await parse<{ count?: number }>(response);
-    return typeof result?.count === 'number' && Number.isFinite(result.count)
-      ? Math.max(0, result.count)
-      : 0;
-  }
-
-  /** GET /v1/chat/conversations — list summaries (unsorted; caller sorts). */
-  async listConversations(): Promise<ConversationListItem[]> {
-    log.debug('listConversations: Entering method');
-    const response = await getWithPressureRetry(BASE);
-    return parse<ConversationListItem[]>(response);
-  }
-
   /** GET /v1/chat/conversations/{id}. Pass messageLimit for fast Chat hydration. */
   async getConversation(
     id: string,
@@ -270,39 +229,6 @@ class ChatService {
     const url = `${BASE}/${encodeURIComponent(id)}?${params.toString()}`;
     const response = await getWithPressureRetry(url, options.signal);
     return parse<Conversation>(response);
-  }
-
-  /** Build a read-only current-state model-input preview for one selected node. */
-  async getMessage(conversationId: string, messageId: string): Promise<FlujoChatMessage> {
-    const { messages } = await parse<{ messages: FlujoChatMessage[] }>(await getWithPressureRetry(
-      withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/messages?limit=1&around=${encodeURIComponent(messageId)}`),
-    ));
-    const message = messages.find(({ id }) => id === messageId);
-    if (!message) throw new Error('Message not found');
-    return message;
-  }
-
-  async getWirePreview(
-    conversationId: string,
-    nodeId: string,
-    options: { targetConversationId?: string; signal?: AbortSignal } = {},
-  ): Promise<WirePreviewResponse> {
-    const response = await fetch(
-      withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/wire-preview`),
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        cache: 'no-store',
-        signal: options.signal,
-        body: JSON.stringify({
-          nodeId,
-          ...(options.targetConversationId
-            ? { targetConversationId: options.targetConversationId }
-            : {}),
-        }),
-      },
-    );
-    return parse<WirePreviewResponse>(response);
   }
 
   /** Ask the next model call of this conversation to use a summary of older messages ("/compact"). */
@@ -366,21 +292,6 @@ class ChatService {
     return parse<ModelTurnTimelineResponse>(response);
   }
 
-  /** Lazily load one historical SDK request only after its marker is selected. */
-  async getModelTurn(
-    conversationId: string,
-    dispatchId: string,
-    options: { signal?: AbortSignal } = {},
-  ): Promise<ModelTurnSnapshot> {
-    const response = await fetch(
-      withWorkspaceUrl(
-        `${BASE}/${encodeURIComponent(conversationId)}/model-turns/${encodeURIComponent(dispatchId)}`,
-      ),
-      { cache: 'no-store', signal: options.signal },
-    );
-    return parse<ModelTurnSnapshot>(response);
-  }
-
   /** Inspect complete archived bytes without materializing a large SDK graph. */
   async getModelTurnInspection(conversationId: string, dispatchId: string,
     options: { signal?: AbortSignal } = {}): Promise<ModelTurnInspection> {
@@ -417,190 +328,17 @@ class ChatService {
     return response.ok ? response.text() : parse<string>(response);
   }
 
-  /**
-   * GET /v1/chat/conversation-chains — read-only chain projection (#405).
-   * Returns recent conversations grouped by chain root with ONE bounded
-   * message preview per node; never a full history. Active state is included
-   * as metadata. Accepts an AbortSignal so
-   * the page can drop a stale request on refresh/unmount.
-   */
-  async getConversationChains(
-    options: { rootId?: string; limit?: number; signal?: AbortSignal } = {}
-  ): Promise<ConversationChainsResponse> {
-    log.debug('getConversationChains: Entering method', { rootId: options.rootId, limit: options.limit });
-    const params = new URLSearchParams();
-    // URLSearchParams encodes both the id and the limit for us.
-    if (options.rootId) params.set('root', options.rootId);
-    if (typeof options.limit === 'number' && Number.isFinite(options.limit)) {
-      params.set('limit', String(Math.trunc(options.limit)));
-    }
-    const query = params.toString();
-    const response = await fetch(
-      query ? `${CHAINS_BASE}?${query}` : CHAINS_BASE,
-      options.signal ? { signal: options.signal } : undefined
-    );
-    return parse<ConversationChainsResponse>(response);
-  }
-
   /** POST /v1/chat/conversations — create and persist a new conversation. */
   async createConversation(
     payload: CreateConversationPayload
-  ): Promise<ConversationListItem> {
+  ): Promise<ConversationOverview> {
     log.debug('createConversation: Entering method', { conversationId: payload.id });
     const response = await fetch(BASE, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    return parse<ConversationListItem>(response);
-  }
-
-  /** PATCH /v1/chat/conversations/{id} — update the conversation's flow. */
-  async updateConversationFlow(
-    id: string,
-    flowId: string
-  ): Promise<ConversationListItem> {
-    log.debug('updateConversationFlow: Entering method', { conversationId: id, flowId });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ flowId }),
-    });
-    return parse<ConversationListItem>(response);
-  }
-
-  /** PATCH a fresh conversation to a Persona target (never runtime authority). */
-  async updateConversationPersonaTarget(
-    id: string,
-    personaTargetId: string
-  ): Promise<ConversationListItem> {
-    log.debug('updateConversationPersonaTarget: Entering method', { conversationId: id, personaTargetId });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personaTargetId }),
-    });
-    return parse<ConversationListItem>(response);
-  }
-
-  /** PATCH /v1/chat/conversations/{id} — rename the conversation (issue #134). */
-  async updateConversationTitle(
-    id: string,
-    title: string
-  ): Promise<ConversationListItem> {
-    log.debug('updateConversationTitle: Entering method', { conversationId: id });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
-    });
-    return parse<ConversationListItem>(response);
-  }
-
-  /** PATCH /v1/chat/conversations/{id} — when the conversation asks before a tool runs. */
-  async updateConversationApproval(
-    id: string,
-    requireApproval: ApprovalLevel
-  ): Promise<ConversationListItem> {
-    log.debug('updateConversationApproval: Entering method', { conversationId: id, requireApproval });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requireApproval }),
-    });
-    return parse<ConversationListItem>(response);
-  }
-
-  /** PATCH /v1/chat/conversations/{id}/disabled-messages — save which messages no AI gets. */
-  async setMessagesDisabled(id: string, messageIds: string[], disabled: boolean): Promise<void> {
-    await parse(await fetch(`${BASE}/${encodeURIComponent(id)}/disabled-messages`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messageIds, disabled }),
-    }));
-  }
-
-  /** PATCH /v1/chat/conversations/{id} — update Quick Chat model and/or generation overrides. */
-  async updateConversationQuickChatConfig(
-    id: string,
-    update: {
-      quickChatModelId?: string;
-      modelOverrides?: ConversationModelOverrides | null;
-    },
-  ): Promise<ConversationListItem & { quickChatModelId?: string; modelOverrides?: ConversationModelOverrides }> {
-    log.debug('updateConversationQuickChatConfig: Entering method', { conversationId: id, update });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(update),
-    });
-    return parse<ConversationListItem & { quickChatModelId?: string; modelOverrides?: ConversationModelOverrides }>(response);
-  }
-
-  /** DELETE /v1/chat/conversations/{id}. Resolves on success (204). */
-  async deleteConversation(id: string): Promise<void> {
-    log.debug('deleteConversation: Entering method', { conversationId: id });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-    await parse<void>(response);
-  }
-
-  /** DELETE /v1/chat/conversations — bulk delete by id list. */
-  async deleteConversations(ids: string[]): Promise<{ deleted: number; errors: number }> {
-    log.debug('deleteConversations: Entering method', { count: ids.length });
-    const response = await fetch(BASE, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
-    });
-    return parse<{ deleted: number; errors: number }>(response);
-  }
-
-  /**
-   * POST /v1/chat/conversations/{id}/respond — approve/reject a pending tool
-   * call; the backend resumes execution and returns the next stop point.
-   */
-  async respondToToolCall(
-    id: string,
-    action: 'approve' | 'reject',
-    toolCallId: string,
-    human?: HumanAnswer,
-  ): Promise<ChatApiResponse> {
-    log.debug('respondToToolCall: Entering method', { conversationId: id, action, toolCallId });
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/respond`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, toolCallId, ...(human ? { human } : {}) }),
-    });
-    return parse<ChatApiResponse>(response);
-  }
-
-  /** Allows a held call and every later one of its kind here. The chat goes on by itself. */
-  async allowToolCallForGood(id: string, toolCallId: string): Promise<void> {
-    await parse(await fetch(withWorkspaceUrl(`/api/needs-you/${encodeURIComponent(`${id}~${toolCallId}`)}`), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'always' }),
-    }));
-  }
-
-  /**
-   * POST /api/human-tasks/{requestId} — answer a waiting Human step (#1095). The server
-   * saves the answer and replies at once; the run then goes on in the background and
-   * reports through the conversation's event stream.
-   */
-  async answerHumanTask(
-    requestId: string,
-    action: 'approve' | 'reject',
-    human: HumanAnswer & { conversationId?: string },
-  ): Promise<{ status: string; repeat?: boolean; conversationId?: string; receipt?: { decisionId: string; outcome: string } }> {
-    const response = await fetch(withWorkspaceUrl(`/api/human-tasks/${encodeURIComponent(requestId)}`), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, ...human }),
-    });
-    return parse(response);
+    return parse<ConversationOverview>(response);
   }
 
   /**
@@ -740,25 +478,6 @@ class ChatService {
     return parse<ChatSearchAnswer>(await fetch(`${BASE}/search?${params}`, { signal: query.signal }));
   }
 
-  /** Explicit all-pages read used only by destructive bulk actions. */
-  async listAllConversationPages(query: Omit<ConversationPageQuery, 'cursor' | 'limit'> = {}): Promise<ConversationListItem[]> {
-    const items: ConversationListItem[] = [];
-    let cursor: string | undefined;
-    do {
-      query.signal?.throwIfAborted();
-      const page = await this.listConversationPage({ ...query, limit: 200, cursor });
-      items.push(...page.items);
-      cursor = page.nextCursor;
-      query.signal?.throwIfAborted();
-    } while (cursor);
-    return items;
-  }
-
-  async getSubflowRecoveryOptions(id: string, signal?: AbortSignal): Promise<SubflowRecoveryOptions> {
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/recovery`, { signal });
-    return parse<SubflowRecoveryOptions>(response);
-  }
-
   async retrySubflowRecovery(
     id: string,
     scope: SubflowRecoveryScope,
@@ -769,102 +488,6 @@ class ChatService {
       body: JSON.stringify({ scope }),
     });
     return parse<SubflowRecoveryResult>(response);
-  }
-
-  /**
-   * POST /v1/chat/conversations/{id}/inject — hand a user message to a run that
-   * is already in flight so the model sees it on its next turn (mid-run
-   * steering) instead of after the whole run finishes.
-   *
-   * Returns `{ delivered: true }` once the message is queued for the live run,
-   * or `{ delivered: false }` when the backend reports the conversation is not
-   * running — the caller must then send the message as a normal turn. Network
-   * failures also report `delivered: false` for the same reason: a steering
-   * message that goes nowhere is worse than one that starts a new turn.
-   */
-  async injectMessage(
-    id: string,
-    content: string,
-    messageId?: string
-  ): Promise<{ delivered: boolean }> {
-    log.debug('injectMessage: Entering method', { conversationId: id, messageId });
-    try {
-      const response = await fetch(`${BASE}/${encodeURIComponent(id)}/inject`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, id: messageId }),
-      });
-      if (response.ok) return { delivered: true };
-      if (response.status === 409) {
-        log.debug('injectMessage: run is not live; caller should send normally', { conversationId: id });
-        return { delivered: false };
-      }
-      log.warn('injectMessage: unexpected response; falling back to a normal send', {
-        conversationId: id,
-        status: response.status,
-      });
-      return { delivered: false };
-    } catch (err) {
-      log.warn('injectMessage: request failed; falling back to a normal send', { conversationId: id, err });
-      return { delivered: false };
-    }
-  }
-
-  /**
-   * Keeps one file with a chat and returns its address there. Asking twice is
-   * the same as asking once, so a lost answer is asked for again.
-   */
-  private async keepFile(id: string, file: Record<string, unknown>): Promise<string | undefined> {
-    for (let attempt = 0; ; attempt++) {
-      const response = await fetch(`${BASE}/${encodeURIComponent(id)}/resources`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(file),
-      }).catch(() => undefined);
-      const body = response?.ok ? await response.json().catch(() => undefined) as { uri: string } | undefined : undefined;
-      if (body) return body.uri;
-      if (response?.status === 404) return undefined;
-      if ((response && response.status < 500 && response.status !== 429) || attempt >= RETRY_AFTER_MS.length) {
-        throw new Error(`A file could not be kept with the chat (${response?.status ?? 'no answer'})`);
-      }
-      await pause(RETRY_AFTER_MS[attempt]);
-    }
-  }
-
-  /**
-   * Keeps the files of a message with the chat, so the AI can read what the
-   * message itself does not carry. `kept` is false when one of them is not
-   * there; the others keep their address, so sending again only asks for the rest.
-   */
-  async keepAttachments(id: string, attachments: Attachment[]): Promise<{ attachments: Attachment[]; kept: boolean }> {
-    let kept = true;
-    const keep = async (attachment: Attachment, stored: StoredAttachmentFile): Promise<StoredAttachmentFile> => {
-      if (stored.uri?.startsWith(`flujo://run/${id}/`)) return stored;
-      const uri = await this.keepFile(id, stored.uri ? { copyOf: stored.uri } : {
-        uploadId: stored.uploadId, text: stored.text, name: attachment.originalName, mimeType: stored.text ? 'text/plain' : attachment.mimeType,
-      }).catch(error => { log.warn('keepAttachments: no answer that helps', { conversationId: id, error }); return undefined; });
-      kept &&= uri !== undefined;
-      return uri ? { ...stored, uri } : stored;
-    };
-    return {
-      attachments: await Promise.all(attachments.map(async attachment => attachment.stored
-        ? { ...attachment, stored: await Promise.all(attachment.stored.map(stored => keep(attachment, stored))) }
-        : attachment)),
-      kept,
-    };
-  }
-
-  /** Gives a copied chat its own copy of the files people added to the chat it came from. */
-  async takeFilesAlong(id: string, messages: ChatMessage[]): Promise<ChatMessage[]> {
-    const addresses = new Set(messages.filter(({ role }) => role === 'user')
-      .flatMap(message => JSON.stringify(message).match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/g) ?? [])
-      .filter(address => !address.startsWith(`flujo://run/${id}/`)));
-    const copies = await Promise.all([...addresses].map(async address => [address, await this.keepFile(id, { copyOf: address })] as const));
-    const moved = copies.filter(([, copy]) => copy);
-    if (moved.length === 0) return messages;
-    return messages.map(message => message.role !== 'user' ? message : JSON.parse(
-      moved.reduce((json, [address, copy]) => json.replaceAll(address, copy!), JSON.stringify(message)),
-    ) as ChatMessage);
   }
 
   async previewRevert(id: string, messageId: string): Promise<RevertPreview> {

@@ -29,9 +29,12 @@ function WhatIsNew({ notes }: { notes: ReleaseNotes[] }) {
 }
 
 /** What becomes of the chats that work now; nothing while none does. */
-export function whatHappensToWork({ working, asksPassword }: VersionNews, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
-  if (working === 0) return '';
-  return [tp('newVersion.chatsAtWork', working), asksPassword && t('newVersion.asksPassword')].filter(Boolean).join(' ');
+export function whatHappensToWork({ working, stopping, asksPassword }: VersionNews, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
+  return [
+    working > 0 && tp('newVersion.chatsAtWork', working),
+    working > 0 && asksPassword && t('newVersion.asksPassword'),
+    stopping > 0 && tp('newVersion.chatsThatStop', stopping),
+  ].filter(Boolean).join(' ');
 }
 
 function useNewsWords({ news, isAway }: { news: VersionNews; isAway: boolean }): string {

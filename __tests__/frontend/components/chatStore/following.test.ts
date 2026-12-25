@@ -507,6 +507,18 @@ describe('when the connection breaks', () => {
 });
 
 describe('what needs the person', () => {
+  it('stands in the chat, also when nothing was heard of the run that asks', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server, { chat: 'a' });
+    page.network.heldWords = [];
+    server.startRun('a');
+    server.ask('a', 'approval', { kind: 'approval' });
+    page.network.deliver(words => words.filter(word => word.type === 'matters'));
+    await settle();
+    expect(mattersOf(page.state(), 'a').map(matter => matter.id)).toEqual(['approval']);
+  });
+
   it('an older word does not bring an answered question back', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });

@@ -36,6 +36,10 @@ export const hasAttachRequest = (sharedState: SharedState) =>
   !!sharedState.debugPauseRequested
   || !!sharedState.breakpoints?.includes(ATTACH_BREAKPOINT);
 
+/** The next message of the person starts work that stops before its first step. */
+export const pausesNextWork = (sharedState: SharedState) =>
+  hasAttachRequest(sharedState) || !!sharedState.breakpoints?.length;
+
 export const consumeAttachRequest = (sharedState: SharedState) => {
   const requested = hasAttachRequest(sharedState);
   if (!requested) return false;

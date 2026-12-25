@@ -38,7 +38,7 @@ function withRequest(requests: ModelTurnIndexEntry[], word: ChatWord): ModelTurn
 function Answerer({ chatId }: { chatId: string }) {
   const { t } = useI18n();
   const answerer = useChatStore(state => state.chats.get(chatId)?.setup?.answerer);
-  if (!answerer) return null;
+  if (!answerer || answerer.kind === 'meeting') return null;
   return (
     <Section title={t('chat.details.ai.who')}>
       <p className={styles.name}>{answerer.name}</p>

@@ -1,5 +1,8 @@
 import type { ReactNode, Ref } from 'react';
+import type { ShownWork } from '@/frontend/hooks/useShownWork';
+import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MeetingNews } from '@/shared/types/meeting';
 import type {
   ChatRun, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
 } from '@/shared/types/chatPage';
@@ -16,6 +19,10 @@ export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helpe
   /** `stopped`: the work ended before this step had a result. */
   state: StepLine['state'] | 'stopped';
   app?: string;
+  /** The app runs on this other machine. */
+  machine?: string;
+  /** The chat it was done in, when it is the one of a helper. */
+  chat?: string;
   /** The message the AI asked for it in. */
   messageId?: string;
   helpers: readonly TalkHelper[];
@@ -29,6 +36,8 @@ export type TalkSlot =
   | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }>; saved: readonly SavedFile[] }
   | { kind: 'workflow'; id: string; step: TalkStep }
   | { kind: 'team'; id: string; teamId: string }
+  /** Another machine answered, `since` its first message in this turn. */
+  | { kind: 'machine'; id: string; run: FleetRunInfo; since: number }
   /** The view of an app: a tool result with `ui`. */
   | { kind: 'app'; id: string; message: FlujoChatMessage; step: TalkStep }
   /** A step the person decided about: their answer to a question, or their no. */
@@ -37,7 +46,9 @@ export type TalkSlot =
   /** Stands for the older messages once they were summarized for the AI. */
   | { kind: 'summary'; id: string; message: FlujoChatMessage }
   /** The person changed who answers, or with what. */
-  | { kind: 'setup'; id: string; change: SetupChange };
+  | { kind: 'setup'; id: string; change: SetupChange }
+  /** What happened in the meeting without anybody saying it. */
+  | { kind: 'meeting'; id: string; news: MeetingNews };
 
 /** A file the agent keeps with the chat. */
 export interface SavedFile {
@@ -69,8 +80,9 @@ export interface StepGap extends TalkGap {
   steps: number;
 }
 
+/** `by`: the name of who says it, when it is known. */
 export type TalkPart =
-  | { kind: 'text'; id: string; message: FlujoChatMessage }
+  | { kind: 'text'; id: string; message: FlujoChatMessage; by?: string }
   /** What FLUJO, a goal or another agent said into the work. */
   | { kind: 'note'; id: string; message: FlujoChatMessage }
   | { kind: 'steps'; id: string; steps: readonly TalkStep[]; gaps?: readonly StepGap[] }
@@ -119,11 +131,17 @@ export type TalkTarget =
   | { kind: 'file'; path: string }
   | { kind: 'workflow'; runId: string }
   | { kind: 'team'; teamId: string }
+  | { kind: 'meeting'; id: string }
+  /** Who takes part in this meeting. */
+  | { kind: 'people' }
+  /** A new meeting of the same people that knows this one. */
+  | { kind: 'follow-up' }
+  | { kind: 'chat'; id: string; title: string }
   /** What the AI was sent for this message. */
   | { kind: 'request'; messageId: string };
 
 export interface TalkHandle {
-  /** Shows this message at the top. Loads it first when it is far away. */
+  /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */
   goTo(messageId: string): void;
   goToEnd(): void;
 }
@@ -146,6 +164,8 @@ export interface ReadingColumnProps {
   place?: ReadingPlace;
   /** Ids of the turns, blocks of steps and steps the person opened. */
   unfolded: ReadonlySet<string>;
+  /** How much of the work the person wants to see. */
+  shownWork?: ShownWork;
   /** The folder of the chat. Files in it are named by their path inside it. */
   folder?: string;
   /** The messages of helpers, by the id of their chat. */
@@ -158,6 +178,8 @@ export interface ReadingColumnProps {
   copied?: string;
   /** The past of this chat cannot be changed or branched: its agent remembers it. */
   onlyForward?: boolean;
+  /** This chat is a meeting: several speak in it, and what was said stays said. */
+  meeting?: { pictureOf: (name: string) => string | undefined };
   /** Cards at the end of the talk, below what waits for the person. */
   end?: ReactNode;
   renderSlot?: (slot: TalkSlot) => ReactNode;

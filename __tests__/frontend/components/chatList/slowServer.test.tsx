@@ -22,8 +22,9 @@ import {
 } from './listPage';
 
 jest.mock('next/navigation', () => jest.requireActual('./navigation'));
-jest.mock('@/frontend/chat/talk/TalkOfChat', () => ({ TalkOfChat: () => null }));
-jest.mock('@/frontend/chat/ChatElsewhere', () => ({ ChatElsewhere: () => null }));
+// These ship ESM, which Jest cannot load.
+jest.mock('react-markdown', () => ({ __esModule: true, default: () => null }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/chat/list/rowFacts', () => {
   const real = jest.requireActual('@/frontend/chat/list/rowFacts');
   return { ...real, signOf: jest.fn(real.signOf) };
@@ -190,7 +191,7 @@ describe('Undo', () => {
 
 describe('the page of a chat', () => {
   it('has no title until it is known', async () => {
-    window.history.replaceState(null, '', '/chat/new?conversation=First');
+    window.history.replaceState(null, '', '/chat?conversation=First');
     const { network } = await openPage(threeChats(), { page: <ChatPage />, prepare: page => { page.held = []; } });
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     act(() => network.release());

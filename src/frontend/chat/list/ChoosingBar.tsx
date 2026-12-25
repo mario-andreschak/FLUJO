@@ -35,7 +35,7 @@ export function ChoosingBar({ choosing, actions, focus }: {
       {can.has('unpin') && button(t('chat.list.unpin'), <PushPinOutlined />, () => actions.pin(ids, false))}
       {can.has('archive') && button(t('chat.list.archive'), <ArchiveOutlined />, () => void actions.archive(ids))}
       {can.has('unarchive') && button(t('chat.list.unarchive'), <ActionIcon.Reopen />, () => actions.unarchive(ids))}
-      {can.has('delete') && button(t('chat.list.delete'), <ActionIcon.Delete />, () => actions.delete(ids))}
+      {can.has('delete') && button(t(can.has('restore') ? 'trash.deleteForGood' : 'chat.list.delete'), <ActionIcon.Delete />, () => actions.delete(ids))}
       {button(t('chat.list.endChoosing'), <CloseRounded />, choosing.end)}
     </div>
   );

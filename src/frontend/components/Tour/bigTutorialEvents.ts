@@ -2,9 +2,7 @@ export const BIG_TUTORIAL_EVENT = 'flujo:big-tutorial';
 
 export type BigTutorialEventDetail =
   | { type: 'conversation-created'; conversationId: string }
-  | { type: 'chat-run-status'; conversationId: string; status: 'running' | 'completed' | 'error' }
-  | { type: 'send-example'; conversationId: string; message: string }
-  | { type: 'open-chat-flow-picker'; query: string };
+  | { type: 'send-example'; message: string };
 
 export function emitBigTutorialEvent(detail: BigTutorialEventDetail): void {
   if (typeof window === 'undefined') return;

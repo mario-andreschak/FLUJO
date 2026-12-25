@@ -19,6 +19,8 @@ test('fails only what is plainly wrong: an error, more than five seconds of wait
   const step = { name: '/chat: send a message and watch the answer', reached: true, tookMs: 61_000 };
   assert.deepEqual(problemsOf({ ...step, waitMs: 4_900 }), []);
   assert.deepEqual(problemsOf({ ...step, waitMs: 40_000 }), ['the person waited 40.0 s']);
+  assert.deepEqual(problemsOf({ ...step, waitMs: 1_200, mostMs: 1_000 }), ['the person waited 1.2 s']);
+  assert.deepEqual(problemsOf({ ...step, problem: 'the page held 500 MB' }), ['the page held 500 MB']);
 });
 
 test('marks a time that was not over when the page was measured', () => {
@@ -28,6 +30,6 @@ test('marks a time that was not over when the page was measured', () => {
 });
 
 test('names a page it does not know how to open, as the problem of that page', async () => {
-  assert.equal(await addressOf('http://127.0.0.1:1/', '/chat/new'), '/chat/new');
+  assert.equal(await addressOf('http://127.0.0.1:1/', '/chat'), '/chat');
   await assert.rejects(addressOf('http://127.0.0.1:1/', '/tickets/[ticketId]'), /does not say what \[ticketId\] is/);
 });

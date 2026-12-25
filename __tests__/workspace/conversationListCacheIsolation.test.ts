@@ -7,7 +7,6 @@ import { ensureWorkspaceDirs, getWorkspaceDataDir } from '@/utils/workspace';
 jest.mock('@/utils/encryption/lockGate', () => ({
   assertUnlocked: jest.fn(async () => undefined),
 }));
-jest.mock('@/frontend/components/Chat', () => ({}));
 jest.mock('@/backend/init', () => ({
   ensureWorkspaceInitialized: jest.fn(async () => undefined),
 }));

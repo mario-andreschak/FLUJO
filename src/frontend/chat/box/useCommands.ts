@@ -28,13 +28,15 @@ interface Options {
   box: string;
   /** Missing while there is no chat yet. */
   chatId: string | undefined;
-  setup: Partial<ChatSetup> | undefined;
+  setup: ChatSetup | undefined;
   /** Sends a text as the Send button does. Returns the chat it went to. */
   onSend: (text: string) => string | undefined;
-  onNewChat?: () => void;
-  /** A goal or a workflow of the chat changed. */
-  onChanged: () => void;
+  /** Opens another chat, or without one the page for a new chat. */
+  onOpenChat?: (chatId?: string) => void;
 }
+
+/** In a meeting nobody works for the person alone, so there is nothing these could be for. */
+const inMeetings: ReadonlySet<SlashCommandId> = new Set(['new', 'help']);
 
 /** What only the server knows, asked for when a command wants to say it. */
 const needsFacts: ReadonlySet<SlashCommandId> = new Set(['context', 'status', 'ultracode']);
@@ -58,7 +60,7 @@ const countOf = (chat: ChatContent | undefined) =>
   (chat?.pages ?? []).reduce((sum, page) => sum + page.messages.length, 0) + (chat?.outbox.length ?? 0);
 
 /** The commands behind "/": the ones of FLUJO and the workflows people saved as commands. */
-export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }: Options) {
+export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options) {
   const { t, tp, formatNumber } = useI18n();
   const store = useChatActions();
   const [workflowCommands, setWorkflowCommands] = useState<ChatSlashContext['workflowCommands']>();
@@ -69,6 +71,13 @@ export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }
     void workflowService.listCommands().then(setWorkflowCommands, () => undefined);
   }, []);
   useEffect(loadCommands, [loadCommands]);
+
+  const copyAndOpen = async (id: string): Promise<string | null> => {
+    const name = store.getState().rows.get(id)?.title ?? '';
+    const copy = await store.copyChat(id, t('chat.list.nameOfCopy', { name }));
+    if (copy !== undefined) onOpenChat?.(copy);
+    return copy ?? null;
+  };
 
   const hostFor = (id: string | undefined, facts: Partial<ChatSlashContext> = {}, send: (text: string) => void = onSend) => {
     const { chats, rows } = store.getState();
@@ -86,16 +95,17 @@ export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }
       workflowCommands,
       ...facts,
     }, {
-      startNewConversation: () => onNewChat?.(),
-      forkConversation: () => null,
-      goalChanged: onChanged,
-      workflowsChanged: onChanged,
+      startNewConversation: () => onOpenChat?.(),
+      forkConversation: () => id === undefined ? null : copyAndOpen(id),
       sendMessage: send,
     }, chatSlashServices, { t, tp, formatNumber });
   };
 
   const host = hostFor(chatId);
-  const commands = (host.commands ?? []).filter(({ id }) => id !== 'fork' && (id !== 'new' || onNewChat));
+  const opensChats: readonly SlashCommandId[] = ['new', 'fork'];
+  const isOffered = ({ id }: SlashCommandSpec) => (answerer?.kind !== 'meeting' || inMeetings.has(id))
+    && (!opensChats.includes(id) || (onOpenChat && chatId !== undefined));
+  const commands = (host.commands ?? []).filter(isOffered);
 
   /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */
   const canBeginChat = ({ id }: SlashCommandSpec) => chatId === undefined && id === 'goal' && answerer?.kind !== 'memory';
@@ -121,10 +131,10 @@ export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }
       const work = async () => {
         if (beginsChat && !await store.isWithServer(place)) return false;
         let isSent = true;
-        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : {};
+        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : { isAnsweringGoal: beginsChat };
         const answer = await hostFor(chat, facts, text => { isSent = onSend(text) !== undefined; })
           .run(command.id, command.id === 'goal' ? withWords(args, written?.mentions) : args, command.name);
-        setNote(answer ? { ...answer, box: place } : undefined);
+        setNote(answer ? { ...answer, box: answer.conversationId ?? place } : undefined);
         return isSent && answer?.tone !== 'error' && answer?.tone !== 'warning';
       };
       if (written) await store.tryCommand(place, withWords(written.text, written.mentions), work);

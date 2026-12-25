@@ -54,7 +54,7 @@ const emptyState: ChatPageState = {
   uploads: new Map(),
   unfolded: new Map(),
   problems: new Map(),
-  wentBack: new Map(),
+  undos: new Map(),
   work: new Map(),
   connected: false,
   keepsWatch: false,

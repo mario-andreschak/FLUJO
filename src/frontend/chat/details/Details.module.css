@@ -63,6 +63,18 @@
   .resizer {
     display: none;
   }
+
+  .opens.opens {
+    min-width: 44px;
+  }
+
+  .opens > span:first-child {
+    margin: 0;
+  }
+
+  .opens > span:nth-child(2) {
+    display: none;
+  }
 }
 
 .resizer {

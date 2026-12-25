@@ -9,16 +9,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDetails, type DetailsPart } from './place';
 import styles from './Details.module.css';
 
-const everyPart: readonly DetailsPart[] = ['progress', 'files', 'apps', 'steps', 'ai', 'test'];
-
 export const tabId = (part: DetailsPart) => `chat-details-tab-${part}`;
 export const PANE_ID = 'chat-details-pane';
 
 function PartTabs() {
   const { t } = useI18n();
-  const { part: shown, apps, showPart } = useDetails();
+  const { part: shown, parts, isMeeting, showPart } = useDetails();
   const list = useRef<HTMLDivElement>(null);
-  const parts = everyPart.filter(part => part !== 'apps' || apps.length > 0);
   const move = (event: KeyboardEvent) => {
     const at = parts.indexOf(shown);
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1 }[event.key];
@@ -41,7 +38,7 @@ function PartTabs() {
           className={styles.tab}
           onClick={() => showPart(part)}
         >
-          {t(`chat.details.part.${part}`)}
+          {t(isMeeting && part === 'progress' ? 'chat.meeting.title' : `chat.details.part.${part}`)}
         </QuietButton>
       ))}
     </div>

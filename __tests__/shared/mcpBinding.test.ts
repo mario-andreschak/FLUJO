@@ -10,7 +10,6 @@ import {
   splitServerName,
   bindingLabel,
 } from '@/utils/shared/mcpBinding';
-import { displayToolName } from '@/utils/shared/common';
 
 describe('encodeBindingPill', () => {
   it('builds tool and resource pills in the canonical format', () => {
@@ -80,15 +79,5 @@ describe('bindingLabel', () => {
     expect(bindingLabel({ kind: 'tool', server: 'files', name: 'read' })).toBe('tool:files__read');
     expect(bindingLabel({ kind: 'resource', server: 'd', name: 'x' })).toBe('resource:d__x');
     expect(bindingLabel({ kind: 'tool', server: 'handoff', name: 'next' })).toBe('handoff:next');
-  });
-});
-
-describe('displayToolName (SDK-facing names)', () => {
-  it('handles legacy, hashed, and server__tool schemes', () => {
-    expect(displayToolName('_-_-_files_-_-_read')).toBe('read');
-    expect(displayToolName('mcp_read_ab12cd')).toBe('read');
-    expect(displayToolName('files__read')).toBe('read');
-    expect(displayToolName('files__weird__tool')).toBe('weird__tool');
-    expect(displayToolName('handoff_to_node1')).toBe('handoff_to_node1'); // unchanged passthrough
   });
 });

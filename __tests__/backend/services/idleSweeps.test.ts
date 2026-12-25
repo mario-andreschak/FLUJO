@@ -19,6 +19,7 @@ import { reconcilePersonaGoals, stopPersonaGoalRuntime } from '@/backend/service
 import { runPersonaRuntimeRetentionSweep } from '@/backend/services/enduringAgents/personaRuntimeRetentionRollout';
 import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
 import { meetingEngine } from '@/backend/execution/meeting';
+import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { createMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
@@ -27,6 +28,7 @@ import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { sweepUltrateamRuntime } from '@/backend/services/ultrateam';
 import { createUltrateamRecord, type UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 import { createPersonaFromRole } from '../../enduringAgents/fixtures/personaFactory';
+import { waitUntil } from '../../helpers/waitFor';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
 import { listKnownWorkspaceNames } from '@/utils/workspace';
@@ -40,7 +42,7 @@ beforeAll(async () => {
 afterAll(async () => {
   stopPersonaGoalRuntime();
   if (previousRoot === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousRoot;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -74,7 +76,9 @@ it('reads nothing once it knows that all saved work is finished', async () => {
     await mutateChatGoal(id, () => ({ goal: goal(id, 'achieved'), result: undefined }));
     await saveWorkflowRun(run(id, 'completed'));
     await createUltrateamRecord(team(id, 'finished'));
-    await saveMeeting({ ...await createMeeting({ title: id, openingPrompt: 'Talk.', participants: ['Ann', 'Bob'].map((name) => ({ name, flowId: 'flow' })) }), status: 'completed' });
+    const meeting = await createMeeting({ title: id, openingPrompt: 'Talk.', participants: ['Ann', 'Bob'].map((name) => ({ name, flowId: 'flow' })) });
+    await saveMeeting({ ...meeting, status: 'completed' });
+    await bringToRoom(meeting.id);
   }
   await putHumanTaskEntry({
     requestId: 'answered', conversationId: 'one', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'applied',
@@ -93,6 +97,11 @@ it('reads nothing once it knows that all saved work is finished', async () => {
       return real(...args);
     }) as never);
   }
+  await waitUntil(async () => {
+    calls.length = 0;
+    await sweepAll();
+    return calls.length === 0;
+  }, { waitingFor: 'the one look for meetings without a chat' });
   await sweepAll();
   expect(calls).toEqual([]);
 });

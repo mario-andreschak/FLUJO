@@ -82,11 +82,13 @@ export function chatWithDetails() {
       useEffect(() => { controls.now = details; });
       return <DetailsButton />;
     }
-    const page = ({ chatId = CHAT, renderTalk = (id: string) => <p>{`Talk of ${id}`}</p>, ...rest } = props) => (
+    const page = ({
+      chatId = CHAT, renderTalk = (id: string) => <p>{`Talk of ${id}`}</p>, openSetup = () => undefined, followUp = async () => undefined, ...rest
+    } = props) => (
       <I18nProvider>
         <ChatStoreProvider create={() => store}>
           <Opened chatId={chatId} />
-          <ChatWithDetails chatId={chatId} renderTalk={renderTalk} {...rest}>
+          <ChatWithDetails chatId={chatId} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp} {...rest}>
             <Head />
             {talk}
           </ChatWithDetails>

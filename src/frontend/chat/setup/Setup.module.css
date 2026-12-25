@@ -117,6 +117,10 @@
   min-width: 0;
 }
 
+.members {
+  margin: 4px -8px;
+}
+
 .group {
   display: flex;
   flex-direction: column;
@@ -236,6 +240,16 @@
 .select {
   width: 200px;
   max-width: 100%;
+}
+
+div.select [role='combobox'] {
+  white-space: normal;
+}
+
+@media (max-width: 479px) {
+  .select {
+    width: 100vw;
+  }
 }
 
 .command {

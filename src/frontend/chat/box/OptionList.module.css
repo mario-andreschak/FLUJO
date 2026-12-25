@@ -45,6 +45,7 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
+  overflow-wrap: anywhere;
 }
 
 .name {
@@ -55,7 +56,6 @@
   color: var(--text-2);
   font-size: var(--font-small);
   line-height: 18px;
-  overflow-wrap: anywhere;
 }
 
 .chosen {

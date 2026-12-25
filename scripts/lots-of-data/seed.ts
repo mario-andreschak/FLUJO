@@ -49,7 +49,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const personas = await step('Agents with memory', () => seedPersonas(plan));
   await step('Automations', () => seedAutomations(plan, agents, apps));
   await step('Tickets', () => seedTickets(plan));
-  await step('Meetings', () => seedMeetings(plan, agents, personas));
+  const [longestMeeting] = await step('Meetings', () => seedMeetings(plan, agents, personas));
   await step('Machines', () => seedMachines(plan));
   await step('Usage', () => seedUsage(plan, agents, models));
   const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }).all());
@@ -59,7 +59,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
 
   const speeds = ['stand-in-never', 'stand-in-slow', 'stand-in-many-tools'];
   return {
-    chats,
+    chats: { ...chats, longestMeeting: longestMeeting.id },
     words: LONGEST_CHAT_WORDS,
     working: Array.from({ length: size.chatsThatWork }, (_, index) => ({
       agent: standIns.get(speeds[index % speeds.length])!,

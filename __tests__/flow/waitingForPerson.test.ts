@@ -832,6 +832,20 @@ describe('an approval', () => {
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 
+  it('lets a tool of FLUJO itself run, which no app has', async () => {
+    script = {
+      'Ask helper.': ['The helper is done.'],
+      'Ask main.': [[{ name: 'call_subflow_helper_step', args: { task: 'Look.' } }], 'Main is done.'],
+    };
+    chatFlow('own-helper', 'Ask helper.');
+    void start('own-tool', chatFlow('own-tool', 'Ask main.', {
+      nodes: [node('helper_step', 'subflow', { subflowId: 'own-helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
+    }), { requireApproval: true });
+    const [open] = await matters();
+    await answer(open.id, { action: 'approve' });
+    expect(resultOf(await finished('own-tool'), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);
+  });
+
   it.each(['the list', 'the card in the chat'])('is there after the answer to a question, and its tool runs once from %s', async (from) => {
     script = { 'Ask main.': [[question('Which colour?')], [{ name: flujo.encodeToolName('srv', 'send_it') }]] };
     const id = from === 'the list' ? 'question-then-approval' : 'question-then-card';
@@ -1016,7 +1030,7 @@ describe('an agent asked for a second opinion', () => {
     const own = consult.participants[0].conversationId;
     chats.add(own);
     const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'approval', chat: own, options: { asks: { reason: 'step' } } });
+    expect(open).toMatchObject({ kind: 'approval', chat: 'opinion', helper: own, options: { asks: { reason: 'step' } } });
     expect(toolCalls('send_it')).toHaveLength(0);
     await answer(open.id, { action: 'approve' });
     await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
@@ -1284,6 +1298,7 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     const id = `${program}-approval`;
     void start(id, flowOf(id), { requireApproval: true });
     const [open] = await matters();
+    expect(flujo.getConversationStates().get(id)?.pendingInputs?.[0].text).toBe('send_it');
     expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'always', 'reject'] });
     await restart();
     expect(toolCalls('send_it')).toHaveLength(0);
@@ -1629,6 +1644,21 @@ describe('an AI that takes no more work', () => {
     } finally {
       first.kill();
     }
+  });
+
+  it('goes on although the time of another chat came first and that one is held up', async () => {
+    refusals = { 1: emptyPlan, 2: emptyPlan };
+    for (const id of ['held-up', 'free']) await start(id, chatFlow(id, 'Ask main.'));
+    let letGo = () => {};
+    const held = flujo.withConversationExecutionLock('held-up', () => new Promise<void>((resolve) => { letGo = resolve; }));
+    later(3 * HOUR + 60_000);
+    void goOn();
+    await nextTurn();
+    await goOn();
+    expect(said(await finished('free'))).toEqual(['Ask main. is done']);
+    letGo();
+    await held;
+    expect(said(await finished('held-up'))).toEqual(['Ask main. is done']);
   });
 
   it('waits longer each time the AI still says no', async () => {

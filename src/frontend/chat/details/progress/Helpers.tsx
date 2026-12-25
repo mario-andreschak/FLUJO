@@ -5,7 +5,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { waitingWords } from '@/frontend/utils/waitingWords';
-import { chatStateOf, type ChatHelper } from '@/shared/types/chatPage';
+import { chatStateOf, nameOfHelper, type ChatHelper } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
@@ -30,7 +30,7 @@ async function resume(chatId: string): Promise<void> {
   if (failed.length) throw new Error(failed.map(({ error }) => error).join('\n'));
 }
 
-export function HelperCard({ helper, onChanged }: { helper: ChatHelper; onChanged: () => void }) {
+export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; says?: string; onChanged: () => void }) {
   const { t, tp } = useI18n();
   const { stopChat } = useChatActions();
   const { openItem } = useDetails();
@@ -40,17 +40,18 @@ export function HelperCard({ helper, onChanged }: { helper: ChatHelper; onChange
   const state = markOfChat(helper);
   const isWorking = goesOn(state);
   const facts = [
-    waitingWords(helper, t) ?? (isWorking && helper.activity ? sayStep(helper.activity, t) : t(`chat.details.state.${state}`)),
+    says,
+    waitingWords(helper, t) ?? (isWorking && helper.activity ? sayStep(helper.activity, t, true) : t(`chat.details.state.${state}`)),
     helper.machine && t('chat.details.onMachine', { machine: helper.machine }),
     helper.children.length > 0 && tp('chat.details.helperCount', helper.children.length),
   ];
   return (
     <Card
       state={state}
-      title={helper.title}
+      title={nameOfHelper(helper)}
       detail={facts.filter(Boolean).join(' · ')}
       side={<Took from={helper.createdAt} to={isWorking ? undefined : helper.finishedAt ?? helper.updatedAt} />}
-      onOpen={() => openItem({ kind: 'chat', id: helper.id, title: helper.title })}
+      onOpen={() => openItem({ kind: 'chat', id: helper.id, title: nameOfHelper(helper) })}
     >
       {(isWorking || canResume(helper)) && (
         <Buttons>
@@ -94,7 +95,7 @@ function useOrder(helpers: readonly ChatHelper[]) {
 const none: readonly ChatHelper[] = [];
 
 /** The rows go on with the words of the server, so they are newer than what was read. */
-function useNewestRows(helpers: readonly ChatHelper[]): readonly ChatHelper[] {
+export function useNewestRows(helpers: readonly ChatHelper[]): readonly ChatHelper[] {
   const rows = useChatStore(state => helpers.map(({ id }) => state.rows.get(id)));
   return helpers.map((helper, index) => ({ ...rows[index] ?? helper, children: helper.children }));
 }

@@ -4,13 +4,14 @@ import { useState } from 'react';
 import { Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
+import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { folderName, type ProjectInfo } from '@/frontend/hooks/useProjects';
 import { BranchChooser } from './BranchChooser';
 import { Failed } from './Failed';
 import { FolderBrowser } from './FolderBrowser';
-import { folderOf, projectOf, type Folder } from './folders';
+import { folderOf, folderTrouble, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import { Loaded, NotLoaded, useLoaded } from './useLoaded';
@@ -52,7 +53,13 @@ export function FolderChooser({ folder, onChange }: {
   const services = useSetupServices();
   const loaded = useLoaded(services.projects, 'folders');
   const [isBrowsing, setIsBrowsing] = useState(false);
+  const [copied, setCopied] = useState<string>();
+  const leaving = useDoing();
   const mark = <CheckRounded color="primary" fontSize="small" />;
+  const leave = (path: string) => void leaving.run(() => services.changeProjects('remove', { path }), ({ projects }) => {
+    loaded.take(projects);
+    onChange(undefined);
+  });
 
   if (isBrowsing) {
     return (
@@ -88,13 +95,14 @@ export function FolderChooser({ folder, onChange }: {
                   onSelect={() => onChange(undefined)}
                 />
                 {choices.map(choice => {
+                  const trouble = 'missing' in choice ? folderTrouble(choice) : undefined;
                   const isChosen = folder !== undefined && choice.path === (project ?? folder).path;
                   return (
                     <ItemRow
                       key={choice.path}
                       leading={<FolderOutlined fontSize="small" />}
                       primary={choice.name}
-                      secondary={choice.path}
+                      secondary={trouble ? t(trouble, { folder: choice.path }) : choice.path}
                       selected={isChosen}
                       trailing={isChosen ? mark : undefined}
                       onSelect={() => { if (!isChosen) onChange(folderOf(choice)); }}
@@ -102,7 +110,20 @@ export function FolderChooser({ folder, onChange }: {
                   );
                 })}
               </div>
-              <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>
+              <div className={styles.actions}>
+                <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>
+                {folder && (
+                  <QuietButton onClick={() => void copyText(folder.path).then(isCopied => setCopied(isCopied ? folder.path : undefined))}>
+                    {t(copied === folder.path ? 'chat.setup.pathCopied' : 'chat.setup.copyPath')}
+                  </QuietButton>
+                )}
+                {project && (
+                  <QuietButton loading={leaving.isBusy} onClick={() => leave(project.path)}>
+                    {t('chat.setup.takeOffList', { folder: project.name })}
+                  </QuietButton>
+                )}
+              </div>
+              <Failed reason={leaving.failed}>{t('chat.setup.folderNotTakenOff')}</Failed>
               {project?.gitFailed && <NotLoaded from={loaded}>{t('chat.setup.branchesNotLoaded')}</NotLoaded>}
               {folder && project?.git && (
                 <BranchChooser

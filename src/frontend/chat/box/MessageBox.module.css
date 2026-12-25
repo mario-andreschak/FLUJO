@@ -255,7 +255,7 @@
   }
 }
 
-@container (max-width: 519.95px) {
+@container (max-width: 599.95px) {
   .onlyWide.onlyWide {
     display: none;
   }
@@ -274,12 +274,6 @@
 
   .dock[data-new] .text {
     min-height: 72px;
-  }
-}
-
-@media (min-width: 600px) and (min-height: 480px) {
-  .dock[data-new] {
-    margin-bottom: auto;
   }
 }
 

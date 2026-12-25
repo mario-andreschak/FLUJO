@@ -111,7 +111,7 @@ export async function deliverToMeeting(
   message: TeamChatMessage,
 ): Promise<'delivered' | 'gone'> {
   const requester = sink.requestedByParticipantId;
-  const words = `[Ultrateam "${record.title ?? record.goal}" · ${message.senderName}]\n${message.content}`;
+  const name = `${record.title ?? record.goal} · ${message.senderName}`;
   const told = await tellMeeting(record, sink.meetingId, (meeting) => {
     if (message.kind === 'completion') {
       return {
@@ -130,9 +130,12 @@ export async function deliverToMeeting(
     return requester
       ? {
           type: 'private-message', audience: [requester], fromParticipantId: requester, fromTeamId: record.teamId,
-          toParticipantIds: [requester], content: words, eventId,
+          toParticipantIds: [requester], content: `[${name}]\n${message.content}`, eventId,
         }
-      : { type: 'moderator:intervention', audience: 'public', content: words, eventId };
+      : {
+          type: 'moderator:intervention', audience: 'public', content: message.content,
+          fromTeam: { name, conversationId: message.senderConversationId }, eventId,
+        };
   });
   if (!told) return 'gone';
   if (message.kind === 'completion') {

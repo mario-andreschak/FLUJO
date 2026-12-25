@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react';
-import { chatAddress } from '@/frontend/chat/addresses';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import ChatNotifier from '@/frontend/notifications/ChatNotifier';
@@ -9,9 +9,15 @@ import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInSer
 import { standInLocks } from '../../helpers/windowLocks';
 
 const mockPush = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }));
+const goTo = (address: string) => window.history.replaceState(null, '', address);
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+let mockAlways = false;
 jest.mock('@/frontend/notifications/preferences', () => ({
-  useNotificationPreferences: () => ({ permission: 'granted', wanted: true, sound: true }),
+  useNotificationPreferences: () => ({ permission: 'granted', wanted: true, always: mockAlways, sound: true }),
 }));
 
 const said: string[] = [];
@@ -20,6 +26,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
   said.length = 0;
+  goTo('/models');
+  mockAlways = false;
   Object.defineProperty(window, 'Notification', {
     configurable: true,
     value: class {
@@ -81,6 +89,23 @@ it('tells about the chats of each workspace, whatever another workspace does', a
   await ask(homes, 'a');
   await ask(work, 'a');
   expect(said).toEqual(['Garden', 'Report']);
+});
+
+it('tells nothing while a window is in front, or on wish about every chat but the one on the screen', async () => {
+  const server = new StandInServer();
+  for (const id of ['a', 'b', 'c']) server.addChat({ id, title: `Chat ${id}` });
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  jest.spyOn(document, 'hasFocus').mockReturnValue(true);
+  goTo('/chat?conversation=a');
+  const { unmount } = await openWindow(server);
+  await ask(server, 'b');
+  expect(said).toEqual([]);
+  unmount();
+  mockAlways = true;
+  await openWindow(server);
+  await ask(server, 'a');
+  await ask(server, 'c');
+  expect(said).toEqual(['Chat c']);
 });
 
 it('opens the chat it tells about on a page that can show it, also one of another machine', async () => {

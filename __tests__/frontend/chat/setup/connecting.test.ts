@@ -39,12 +39,12 @@ test('a second key for the same service changes the AI that is there and keeps i
   expect(again).toMatchObject({ displayName: 'My AI', ApiKey: 'two' });
 });
 
-test('an AI with a name that is taken gets a free one', async () => {
+test('an AI keeps its own name, also when another one has the same', async () => {
   const { connectWithKey } = createConnecting();
   const first = await connectWithKey('openrouter-paid', { apiKey: 'one' });
   saved = [{ id: 'other', name: 'other', displayName: first.displayName, ApiKey: '' }];
   const second = await connectWithKey('openrouter-paid', { apiKey: 'one' });
-  expect(second.displayName).toBe(`${first.displayName} (2)`);
+  expect(second.displayName).toBe(first.displayName);
 });
 
 test('the AIs are read when a connection that brings several is saved as a whole', async () => {

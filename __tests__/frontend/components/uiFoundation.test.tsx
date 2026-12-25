@@ -319,7 +319,7 @@ describe('CutText', () => {
     jest.useRealTimers();
   });
 
-  it('adds no second stop inside a row: focus on the row shows the name', async () => {
+  it('adds no second stop inside a row: focus on the row shows the name, and the hint lets clicks through', async () => {
     const onSelect = jest.fn();
     renderUi(<ItemRow onSelect={onSelect} primary={<CutText>{NAME}</CutText>} />);
     const text = screen.getByText(NAME);
@@ -328,7 +328,9 @@ describe('CutText', () => {
     const row = screen.getByRole('button', { name: NAME });
     jest.spyOn(row, 'matches').mockReturnValue(true);
     act(() => row.focus());
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(NAME);
+    const hint = await screen.findByRole('tooltip');
+    expect(hint).toHaveTextContent(NAME);
+    expect(hint).not.toHaveClass('MuiTooltip-popperInteractive');
     act(() => row.blur());
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
     fireEvent.click(text);

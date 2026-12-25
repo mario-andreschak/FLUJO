@@ -33,8 +33,33 @@ describe('names and commands', () => {
     const server = openedChat();
     await openBox({ server, chat: 'a' });
     await user.type('@cal');
-    await user.click(await option(/calendar/));
+    await user.click(await option(/^calendar$/));
+    expect(jest.mocked(global.fetch).mock.calls.flat()).toContain('/api/reference-search/apps?conversationId=a');
     await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar' }]));
+  });
+
+  it('one tool and one piece of content of an app can be named, and the AI gets both', async () => {
+    const server = openedChat({ apps: [{ server: 'calendar', tools: ['list_events'] }] });
+    await openBox({ server, chat: 'a' });
+    await user.type('Use @event');
+    await user.click(await option(/^add_event ?calendar · Writes a meeting/));
+    await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar', tools: ['list_events', 'add_event'] }]));
+    await user.type('with @holi');
+    await user.click(await option(/^Team holidays/));
+    await user.press('Enter');
+    await waitFor(() => expect(said(server)).toEqual([
+      'Use [@add\\_event](/mcp?server=calendar&tool=add_event&workspace=default-workspace) with '
+      + '[@Team holidays](/mcp?server=calendar&resource=cal%3A%2F%2Fteam&workspace=default-workspace)',
+    ]));
+  });
+
+  it('a saved variable is named without its value', async () => {
+    const server = openedChat();
+    await openBox({ server, chat: 'a', variables: { SHOP_KEY: { value: '', metadata: { isSecret: true } } } });
+    await user.type('Sign in with @shop');
+    await user.click(await option(/^SHOP_KEY ?The AI sees only the name/));
+    await user.press('Enter');
+    await waitFor(() => expect(said(server)).toEqual(['Sign in with `${global:SHOP_KEY}`']));
   });
 
   it('shows the files found so far, and then all of them', async () => {
@@ -110,7 +135,7 @@ describe('names and commands', () => {
     answerRequests([], { '/api/flow': new Error('away'), '/v1/personas': new Error('away') });
     await openBox({ server: openedChat(), chat: 'a' });
     await user.type('@cal');
-    await option(/calendar/);
+    await option(/^calendar$/);
   });
 
   it('takes the "/" away again when nothing was chosen from the list of commands', async () => {
@@ -153,6 +178,16 @@ describe('names and commands', () => {
     expect(said(server)).toEqual([]);
   });
 
+  it('Enter runs a command whose whole name was typed', async () => {
+    answerRequests([], { '/v1/chat/conversations/a/goal': { goal: null } });
+    await openBox({ server: openedChat(), chat: 'a' });
+    await user.type('/goal');
+    await option(/^\/goal/);
+    await user.press('Enter');
+    expect(await screen.findByText('Goal of this chat')).toBeTruthy();
+    expect(messageField()).toHaveValue('');
+  });
+
   it('a command that did not work gives its text back', async () => {
     await openBox({ server: openedChat(), chat: 'a' });
     await user.type('/goal All tests pass');
@@ -185,7 +220,7 @@ describe('names and commands', () => {
     const asked: Array<{ path: string; body: unknown }> = [];
     answerRequests(asked, { '/goal': { goal: { text: 'Ship it', state: 'active', rounds: 0 } } });
     const box = createRef<MessageBoxHandle>();
-    const { store, started, network } = await openBox({ ref: box, onNewChat: jest.fn(), prepare: parts => { parts.network.offline = true; } });
+    const { store, started, network } = await openBox({ ref: box, onOpenChat: jest.fn(), prepare: parts => { parts.network.offline = true; } });
     await screen.findByRole('button', { name: 'Who answers: Claude' });
     await user.type('/goal Ship it');
     await user.press('Enter');
@@ -199,14 +234,36 @@ describe('names and commands', () => {
     expect(asked).toEqual([]);
   });
 
+  it('/new opens Start and /fork a copy of the chat, and on Start neither is offered', async () => {
+    const onOpenChat = jest.fn();
+    const server = openedChat();
+    server.addMessage('a', { id: 'm1', content: 'Hello' });
+    const { unmount } = await openBox({ server, chat: 'a', onOpenChat });
+    await user.type('/new');
+    await user.press('Enter');
+    await waitFor(() => expect(onOpenChat).toHaveBeenLastCalledWith());
+    await user.type('/fork');
+    await user.press('Enter');
+    await waitFor(() => expect(onOpenChat).toHaveBeenLastCalledWith(expect.any(String)));
+    const [copy] = onOpenChat.mock.lastCall!;
+    expect(server.row(copy).title).toBe(`${server.row('a').title} (copy)`);
+    expect(messageField()).toHaveValue('');
+
+    unmount();
+    await openBox({ onOpenChat });
+    await user.type('/');
+    await option(/\/goal/);
+    expect(screen.queryByRole('option', { name: /\/(new|fork)/ })).toBeNull();
+  });
+
   it('a goal nobody can work on yet stays in the box', async () => {
     answerRequests([], { '/api/model': [] });
-    const { started } = await openBox();
+    const onNoAnswerer = jest.fn();
+    const { started } = await openBox({ onNoAnswerer });
     await user.type('/goal Ship it');
     await user.press('Enter');
-    await option(/Sales agent/);
-    await user.press('Escape');
-    await waitFor(() => expect(messageField()).toHaveValue('/goal Ship it'));
+    await waitFor(() => expect(onNoAnswerer).toHaveBeenCalledWith('before sending'));
+    expect(messageField()).toHaveValue('/goal Ship it');
     expect(started).toEqual([]);
   });
 

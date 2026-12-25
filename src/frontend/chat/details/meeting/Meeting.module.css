@@ -1,0 +1,65 @@
+.meeting {
+  display: flex;
+  flex-direction: column;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.state > :nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.form {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.form > h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 620;
+}
+
+.inARow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.inARow > div {
+  flex: 1 1 140px;
+}
+
+.votes {
+  padding: 0 12px 6px 30px;
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
+.votes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

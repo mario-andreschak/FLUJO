@@ -1,6 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import { chatWithDetails, click, doing, press } from './detailsPage';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { standInSetup } from '../../chat/standInServer';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -38,8 +40,7 @@ beforeEach(() => {
   window.matchMedia = (query: string) => ({
     matches: phone && query.includes('599'), media: query, addEventListener() {}, removeEventListener() {},
   }) as unknown as MediaQueryList;
-  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-  Element.prototype.scrollIntoView = jest.fn();
+  letTheBrowserMeasure();
 });
 
 const button = () => screen.getByRole('button', { name: 'Details' });
@@ -50,7 +51,7 @@ const shownTab = () => screen.getByRole('tab', { selected: true }).textContent;
 function openedChat() {
   const chat = chatWithDetails();
   chat.reads.give('goal', { goal: null });
-  for (const id of ['helper', 'one', 'two']) chat.server.addChat({ id, parentConversationId: 'a' });
+  for (const id of ['helper', 'one', 'two']) chat.server.addChat({ id, parentConversationId: 'a', rootConversationId: 'a' });
   return chat;
 }
 
@@ -67,6 +68,22 @@ describe('the panel', () => {
     expect(document.getElementById(button().getAttribute('aria-controls')!)).toBe(panel());
     await screen.findByText('Set a goal');
     expect(reads.count('/resources') + reads.count('/model-turns') + reads.count('/debug/state')).toBe(0);
+  });
+
+  it('asks nothing about a chat before the server has it', async () => {
+    const { network, reads, show } = openedChat();
+    const page = await show();
+    await click(button());
+    await screen.findByText('Set a goal');
+    network.offline = true;
+    let chatId = '';
+    await doing(() => { chatId = page.store.startChat({ text: 'Hello', setup: standInSetup }); });
+    await page.change({ chatId });
+    const askedAbout = () => reads.asked.filter(path => path.includes(chatId));
+    expect(panel()!.textContent).toContain('Loading');
+    expect(askedAbout()).toEqual([]);
+    network.offline = false;
+    await waitFor(() => expect(askedAbout()).not.toEqual([]));
   });
 
   it('comes back as it was: open, with its part, its width and what was opened in it', async () => {
@@ -164,12 +181,12 @@ describe('the keyboard', () => {
     const page = await show();
     await doing(() => button().focus());
     await click(button());
-    const opener = await screen.findByRole('button', { name: 'Open the whole map' });
+    const opener = await screen.findByRole('button', { name: 'Show all of them' });
     await doing(() => opener.focus());
     await doing(() => page.details().openItem({ kind: 'chat', id: 'one', title: 'First' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
     await press('Escape');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the whole map' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show all of them' }));
     await press('Escape');
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(button());
@@ -250,13 +267,24 @@ describe('the edge of the panel', () => {
 });
 
 describe('on a phone', () => {
+  it('waits until somebody asks for it, whatever was open last or stands in the address', async () => {
+    phone = true;
+    const { show } = openedChat();
+    const first = await show({ startsAt: 'steps' });
+    expect(panel()).toBeNull();
+    await click(button());
+    expect(shownTab()).toBe('Steps');
+    await first.change({ chatId: 'one' });
+    expect(panel()).toBeNull();
+  });
+
   it('takes the keyboard with it and leaves nothing to reach behind it', async () => {
     phone = true;
     const { show } = openedChat();
     await show();
     await click(button());
     expect(panel()!.contains(document.activeElement)).toBe(true);
-    expect(screen.getByText('Details', { selector: 'button' }).closest('[inert]')).not.toBeNull();
+    expect(document.querySelector<HTMLElement>('button[aria-controls]')!.closest('[inert]')).not.toBeNull();
   });
 });
 
@@ -311,8 +339,7 @@ describe('app views opened large', () => {
 
   it('show the newest result of the app, and what is said in them reaches the AI', async () => {
     const { server, show } = chatWithApps();
-    const onAppContext = jest.fn();
-    const page = await show({ onAppContext });
+    const page = await show();
     await doing(() => page.details().openApp(chart));
     await waitFor(() => expect(screen.getByTestId('Chart').textContent).toBe('{}'));
     await doing(() => server.addMessage('a', { id: 'three', role: 'tool', content: 'newer', ui: { uri: 'ui://two', serverName: 'Map' } } as never));
@@ -320,7 +347,11 @@ describe('app views opened large', () => {
     expect(screen.getByTestId('Chart').textContent).toBe('4 rows');
     expect(appsAlive.get('Chart')).toBe(1);
     await click(screen.getByRole('button', { name: 'Mark rows' }));
-    expect(onAppContext).toHaveBeenCalledWith('Chart::ui://one', { content: [{ type: 'text', text: 'Three rows are marked' }] });
+    const sent = jest.spyOn(server, 'send');
+    await doing(() => page.store.send('a', { text: 'Go on', when: 'now' }));
+    expect(sent.mock.calls[0][1].appContexts).toEqual({
+      'Chart::ui://one': { content: [{ type: 'text', text: 'Three rows are marked' }] },
+    });
   });
 
   it('leave the talk where the person reads, also when their message stands far away', async () => {
@@ -387,7 +418,7 @@ describe('the chat of a helper in the panel', () => {
     server.purge('helper');
     const page = await show();
     await doing(() => page.details().open({ part: 'progress', item: helperChat }));
-    expect((await screen.findByRole('alert')).textContent).toContain('This chat was deleted');
+    expect((await screen.findByRole('alert')).textContent).toContain('This chat is not here');
     expect(screen.queryByText('Talk of helper')).toBeNull();
   });
 });

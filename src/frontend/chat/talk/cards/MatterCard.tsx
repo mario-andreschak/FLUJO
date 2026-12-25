@@ -6,12 +6,16 @@ import { ApprovalCard, TaskApprovalCard } from './ApprovalCard';
 import { DecisionCard } from './DecisionCard';
 import { FormCard, TaskFormCard } from './FormCard';
 import { LinkCard } from './LinkCard';
+import { PermitCard } from './PermitCard';
 import { QuestionCard } from './QuestionCard';
 
 /** One open matter. It is the same one as in the list and in a notification: answered anywhere, it goes everywhere. */
 export const MatterCard = memo(function MatterCard({ matter }: { matter: Matter }) {
   switch (matter.kind) {
-    case 'question': return <QuestionCard matter={matter} />;
+    case 'question': {
+      const [asked] = matter.options as MatterOptions['question'] | undefined ?? [];
+      return asked?.permission || asked?.skill ? <PermitCard matter={matter} /> : <QuestionCard matter={matter} />;
+    }
     case 'approval': return <ApprovalCard matter={matter} />;
     case 'form': return (matter.options as MatterOptions['form'] | undefined)?.url === undefined
       ? <FormCard matter={matter} />

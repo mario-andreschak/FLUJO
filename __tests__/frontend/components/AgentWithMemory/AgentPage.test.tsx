@@ -1,9 +1,9 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { parseMeetingLaunchIntent } from '@/frontend/components/Meetings/meetingLaunchIntent';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
+import { meetingOfLink } from '@/frontend/utils/chatAddresses';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { agentDetail, goal, note, openAgent, serve, task, trashEntry } from './agentPageHarness';
@@ -48,8 +48,7 @@ it('offers a meeting with this agent, and turning it on when it is off', async (
   const view = await openAgent();
   fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
   const meet = await screen.findByRole('menuitem', { name: 'Start a meeting' });
-  expect(parseMeetingLaunchIntent(new URL(meet.getAttribute('href')!, 'http://localhost').search)?.participants)
-    .toEqual([{ personaId: 'ada', name: 'Ada' }]);
+  expect(meetingOfLink(new URL(meet.getAttribute('href')!, 'http://localhost').searchParams)?.withWhom).toMatchObject({ kind: 'memory', id: 'ada' });
   view.unmount();
 
   serve({ persona: { lifecycleState: 'disabled' } });

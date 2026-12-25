@@ -176,8 +176,7 @@ answer holds only the 10 numbers and the call summary.
 |---|---|
 | `__tests__/flow/codeModeSandbox.test.ts` | Real worker and interpreter: functions, parallel calls, errors, no Node/network/file/timer access, busy-CPU stop, memory limit, wall-time limit, Stop, call limit with waiting parallel calls, log limit. |
 | `__tests__/flow/deferredToolsFlow.test.ts` | Full flow through `ProcessNode.prep` and `ModelHandler.processToolCalls`: the tool and its function list are offered, only the result returns, a slow tool's live output reaches the chat on the program's call, step rules ask the gate with the real tool and arguments, "require approval" asks for each call, no approver fails closed, tools outside the step are refused, `auto` turns it on with deferred descriptions. |
-| `__tests__/frontend/components/ChatToolLiveOutput.test.tsx` | A folded, still-running tool shows its newest lines, and they go once the result is in. |
-| `__tests__/frontend/components/liveToolOutput.test.ts` | The browser keeps each running call's newest output, replaces repeated heartbeat lines, updates only that call's card a few times a second, and forgets it when the run ends. |
+| `__tests__/frontend/chat/talk/steps.test.tsx`, `__tests__/frontend/components/chatStore/following.test.ts` | The chat shows the last line a running tool wrote, together with who works on it, and the lines go once the result is in. |
 | `docs/feature-map/steps/agents-code-mode-live-output.json` | In the app: a program runs a command through the built-in Bash app, and its card shows the lines before the command ends. |
 | `__tests__/flow/deferredTools.test.ts` | When code mode is offered, FlowSpec support, the documented example compiles. |
 | `tooling/eslint-plugin-flujo/rules.test.mjs` | `flujo/no-node-vm` catches `node:vm` and `new Function`. |

@@ -7,5 +7,5 @@ takes out the tool answers that belong to a disabled call.
 
 Enforced by:
 - `__tests__/meetings/disabledMessages.test.ts`
-- `__tests__/frontend/components/ChatAgentSwitch.test.tsx`
+- `__tests__/frontend/chat/talk/places.test.tsx`
 - `setMessagesDisabled` and `withoutDisabledMessages` in `src/backend/execution/flow/disabledMessages.ts`

@@ -1,12 +1,9 @@
 "use client";
 
-import { StorageKey } from '@/shared/types/storage';
-import { TICKET_DRAFT_STORAGE_KEY } from '@/shared/types/ticket';
 import {
   DEFAULT_WORKSPACE,
   getSelectedWorkspace,
   workspaceLocalStorageKey,
-  workspacePrefixedStorageKey,
   workspaceSessionKey,
 } from './workspaceSelection';
 
@@ -16,27 +13,10 @@ export function flowClipboardStorageKey(): string {
   return workspaceLocalStorageKey(FLOW_CLIPBOARD_STORAGE_KEY);
 }
 
-export function ticketDraftStorageKey(): string {
-  return workspaceSessionKey(TICKET_DRAFT_STORAGE_KEY);
-}
-
-export function currentConversationStorageKey(): string {
-  return workspaceLocalStorageKey(StorageKey.CURRENT_CONVERSATION_ID);
-}
-
-const LEGACY_LOCAL_KEYS = [
-  FLOW_CLIPBOARD_STORAGE_KEY,
-  StorageKey.CURRENT_CONVERSATION_ID,
-] as const;
 const LEGACY_SESSION_KEYS = [
-  TICKET_DRAFT_STORAGE_KEY,
   'encryption_authenticated',
   'encryption_token',
   'encryption_key',
-] as const;
-const LEGACY_LOCAL_PREFIXES = [
-  'flujo-ui:mcp-canvas:dismissed:',
-  'flujo-ui:mcp-canvas:auto-open-suppressed:',
 ] as const;
 
 export interface BrowserContentMigrationResult {
@@ -84,26 +64,9 @@ export function migrateLegacyBrowserWorkspaceContent(): BrowserContentMigrationR
   const result: BrowserContentMigrationResult = { copied: 0, conflicts: 0 };
   if (typeof window === 'undefined' || getSelectedWorkspace() !== DEFAULT_WORKSPACE) return result;
 
-  for (const key of LEGACY_LOCAL_KEYS) {
-    migrateKey(window.localStorage, key, workspaceLocalStorageKey(key), result);
-  }
+  migrateKey(window.localStorage, FLOW_CLIPBOARD_STORAGE_KEY, flowClipboardStorageKey(), result);
   for (const key of LEGACY_SESSION_KEYS) {
     migrateKey(window.sessionStorage, key, workspaceSessionKey(key), result);
-  }
-
-  // MCP App preferences are conversation-keyed, so discover legacy entries by
-  // prefix from a stable snapshot before deleting anything.
-  try {
-    const dynamicKeys = Array.from({ length: window.localStorage.length }, (_, index) =>
-      window.localStorage.key(index),
-    ).filter((key): key is string => Boolean(
-      key && LEGACY_LOCAL_PREFIXES.some(prefix => key.startsWith(prefix)),
-    ));
-    for (const key of dynamicKeys) {
-      migrateKey(window.localStorage, key, workspacePrefixedStorageKey(key), result);
-    }
-  } catch {
-    /* storage unavailable; static migrations above follow the same retry rule */
   }
 
   return result;

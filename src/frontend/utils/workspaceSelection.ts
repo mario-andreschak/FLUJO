@@ -185,11 +185,6 @@ export function workspaceStorageKey(key: string): string {
 export const workspaceSessionKey = workspaceStorageKey;
 export const workspaceLocalStorageKey = workspaceStorageKey;
 
-/** Prefix form for families discovered by legacy-key prefix scans. */
-export function workspacePrefixedStorageKey(key: string): string {
-  return `flujo-workspace:${getSelectedWorkspace()}:${key}`;
-}
-
 /**
  * Persist and broadcast the preference for the next navigation. This deliberately
  * does not mutate the mounted tab's active request workspace. Invalid names are

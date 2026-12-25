@@ -125,7 +125,7 @@ Where a moved result is kept:
 - A subflow that does not save its conversation keeps it in the nearest saved
   conversation above it, usually the chat that started it. Its model reads it
   with `read_resource`, and so can the chat's own model later. Nothing about
-  the subflow appears in the sidebar.
+  the subflow appears in the list of chats.
 - A run with no saved conversation above it (an agent an outside program calls
   as a tool, a trigger check, a Harness experiment) keeps it in a store of its
   own, `unsaved-<run>`. FLUJO removes that store when the run ends; the hourly

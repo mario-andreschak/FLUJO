@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, MessagePage } from '@/shared/types/chatPage';
 
@@ -34,10 +33,10 @@ export interface TalkForDetails {
   renderGoBack: (message: FlujoChatMessage, onClose: () => void) => ReactNode;
   /** Makes the work of messages, again and again for one chat. */
   createWorkReader: () => (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
-  /** An app says something in the name of the person. */
-  onAppMessage?: McpAppFrameProps['onAppMessage'];
-  /** What an app wants the AI to know with the next message. */
-  onAppContext?: McpAppFrameProps['onUpdateModelContext'];
+  /** Who answers in the opened chat, and how. */
+  openSetup: () => void;
+  /** Begins a new meeting of the same people that knows this one. */
+  followUp: (chatId: string) => Promise<void>;
 }
 
 /** Something opened inside a part. */

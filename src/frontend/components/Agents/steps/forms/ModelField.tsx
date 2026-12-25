@@ -31,6 +31,7 @@ export default function ModelField({ step }: { step: FlowNode }) {
       <Field
         label={t('agentEdit.model')}
         value=""
+        multiline
         placeholder={t('agentEdit.model.none')}
         error={t('agentEdit.model.needed')}
         slotProps={{ input: { readOnly: true, endAdornment: <QuietButton onClick={connectAi} sx={{ flexShrink: 0 }}>{t('agentEdit.model.connect')}</QuietButton> } }}

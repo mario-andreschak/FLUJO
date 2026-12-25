@@ -9,6 +9,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import AskHelper from './AskHelper';
 import DiagnosticReport from './DiagnosticReport';
+import Feedback from './Feedback';
 import { GUIDES } from './guides';
 import TourRows from './TourRows';
 
@@ -50,6 +51,7 @@ export default function Help() {
         <Box sx={{ ml: -1.5 }}><BugReportButton variant="button" /></Box>
         <Fold title={t('settings.diagnostics.title')}><DiagnosticReport /></Fold>
       </Section>
+      <Section title={t('feedback.title')} description={t('feedback.description')} anchor="feedback"><Feedback /></Section>
       <Section title={t('help.news')} anchor="news">
         <QuietButton href={RELEASES} {...outside} sx={{ ml: -1.5 }}>{t('help.newsAction')}</QuietButton>
       </Section>

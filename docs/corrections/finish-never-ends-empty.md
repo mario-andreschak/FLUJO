@@ -9,5 +9,5 @@ hand-off and asks for the answer as plain text.
 Enforced by:
 - `__tests__/chat/finishWithoutAnswer.test.ts` (real chat route, an OpenAI-compatible stand-in, and the installed Agent SDK with its bundled Claude Code against a stand-in model service)
 - `__tests__/flow/finishAnswer.test.ts`
-- `__tests__/frontend/components/ChatCutOffNotice.test.tsx`
+- `__tests__/frontend/chat/talk/readingColumn.test.tsx`
 - `lacksFinishAnswer` in `src/backend/execution/flow/finishAnswer.ts`

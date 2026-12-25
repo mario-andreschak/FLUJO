@@ -70,6 +70,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
     ['a one-line command', 'Run this:\n```npm install```\nThen open the page.', 'Run this: npm install Then open the page.'],
     ['a block fenced with more signs', 'Before.\n````md\n```js\nsecret()\n```\n````\nAfter.', 'Before. After.'],
     ['a table and a link with brackets', '| Name | Size |\n|:---|---:|\n| [Foo](https://example.com/Foo_(bar)) | 3 |', 'Name Size Foo 3'],
+    ['very many blanks in a row', `One.${'\u00a0'.repeat(300_000)}Two${'\n'.repeat(300_000)}\t three`, 'One. Two three'],
   ])('speaks the words around %s', async (_name, content, words) => {
     process.env.FLUJO_AVATAR_POCKET_ORIGIN = 'http://127.0.0.1:43947';
     FlowExecutor.conversationStates.set('conversation', state() as never);

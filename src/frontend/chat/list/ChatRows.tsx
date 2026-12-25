@@ -25,8 +25,8 @@ export interface ChatRowsProps {
   shown: ShownChats;
   scroller: HTMLElement | null;
   openedChat?: string;
-  addressOf: (chatId: string) => string;
-  onOpen: (chatId: string) => void;
+  addressOf: (chatId: string, messageId?: string) => string;
+  onOpen: (chatId: string, messageId?: string) => void;
   choosing: Choosing;
   menu?: RowMenuPlace;
   onMenu: (place: RowMenuPlace) => void;
@@ -60,10 +60,14 @@ export function ChatRows(props: ChatRowsProps) {
     : reached?.id ?? (layout.byId.has(openedChat ?? '') ? openedChat : layout.rows[0]?.id);
   const rows = rowsBetween(layout, drawn.from, drawn.to, reachable);
 
-  const { more, order } = shown.list;
+  const { more, read } = shown;
   const isAtTheEnd = more && (props.loadAll || layout.height - drawn.to < LOAD_AHEAD);
-  useEffect(() => { if (isAtTheEnd) void showMore(); }, [isAtTheEnd, order.length, showMore]);
+  useEffect(() => { if (isAtTheEnd) void showMore(); }, [isAtTheEnd, read, showMore]);
 
+  const placeOf = (id: string): [chatId: string, messageId?: string] => {
+    const place = getState().said?.places.get(id);
+    return place ? [place.chat, place.message] : [id];
+  };
   const reach = (id: string) => {
     const row = layout.byId.get(id);
     if (row) setReached(row);
@@ -94,7 +98,7 @@ export function ChatRows(props: ChatRowsProps) {
       else if (canBeChosen && (event.ctrlKey || event.metaKey || choosing.isChoosing)) choosing.toggle(id);
       else {
         choosing.setStart(id);
-        props.onOpen(id);
+        props.onOpen(...placeOf(id));
       }
     }
   };
@@ -145,7 +149,7 @@ export function ChatRows(props: ChatRowsProps) {
                   key={row.id}
                   placed={row}
                   top={row.top - placed.top}
-                  href={props.addressOf(row.id)}
+                  href={props.addressOf(...placeOf(row.id))}
                   startOfToday={startOfToday}
                   worthSaying={worthSaying}
                   position={row.place - placed.first + 1}

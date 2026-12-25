@@ -21,10 +21,9 @@ jest.mock('@xyflow/react', () => ({
   Position: { Top: 'top', Bottom: 'bottom' },
 }));
 
-import { UltrateamTeamDialog, UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
-import UltrateamCard from '@/frontend/components/Chat/UltrateamCard';
 
 const TEAM = 'team-k1-0123abcd';
 
@@ -299,14 +298,6 @@ describe('the team view', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Taken back: 1' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', takenBack: false }));
-    });
-
-    it('offers Undo inside the dialog, where the keyboard and a screen reader reach it', async () => {
-      routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: withJob() } });
-      render(<UltrateamTeamDialog open onClose={() => undefined} teamId={TEAM} />);
-      await screen.findByText('Write part one');
-      await choose('Write part one', 'Take back');
-      expect(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Undo' })).toBeTruthy();
     });
 
     it('makes a new task from one that is done, and Undo takes the new one back', async () => {
@@ -599,37 +590,4 @@ describe('the graph replay', () => {
     expect(screen.getByText('2')).toBeTruthy();
   });
 });
-
-describe('the chat\'s team header', () => {
-  it('shows a failed member with Replace, and says when the teams cannot be read', async () => {
-    const { unmount } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" />);
-    const header = await screen.findByRole('region', { name: 'AI team' });
-    expect(within(header).getByText(/ana: .*The model provider is down\./)).toBeTruthy();
-    expect(within(header).getByRole('button', { name: 'Replace' })).toBeTruthy();
-    unmount();
-    routes['/api/ultrateam'] = () => ({ status: 500, body: { error: 'The team list is busy.' } });
-    render(<UltrateamCard conversationId="chat-1" refreshKey="2" />);
-    expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
-  });
-
-  it('opens the whole team in a window that has a name', async () => {
-    render(<UltrateamCard conversationId="chat-1" refreshKey="1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
-    expect(await screen.findByRole('dialog', { name: 'AI team' })).toBeTruthy();
-  });
-
-  it('has the chat read itself again when the team asks the person something or takes it back (#1965)', async () => {
-    const onProgress = jest.fn();
-    const asks = (...waitingCalls: string[]) => { routes['/api/ultrateam'] = () => ({ body: { teams: [teamView({ waitingCalls })] } }); };
-    asks();
-    const { rerender } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" onProgress={onProgress} />);
-    await screen.findByRole('region', { name: 'AI team' });
-    expect(onProgress).not.toHaveBeenCalled();
-    asks('tests-1');
-    rerender(<UltrateamCard conversationId="chat-1" refreshKey="2" onProgress={onProgress} />);
-    await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(1));
-    asks();
-    rerender(<UltrateamCard conversationId="chat-1" refreshKey="3" onProgress={onProgress} />);
-    await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(2));
-  });
-});
+

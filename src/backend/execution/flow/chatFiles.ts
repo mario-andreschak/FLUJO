@@ -6,7 +6,7 @@ import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
 import type { RunResourceEntry } from '@/shared/types/runResources';
-import { mediaTypeFromMime } from '@/shared/types/model/media';
+import { mediaTypeFromMime, type ModelMediaPart } from '@/shared/types/model/media';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { ChatRequestError } from './chatRequestError';
 import type { WaitingMessage } from './chatOutboxStore';
@@ -49,6 +49,10 @@ export async function keepFiles(chat: string, files: readonly FileReference[]): 
   return kept;
 }
 
+/** The files of a message as the talk shows them. */
+export const mediaOfFiles = (files: readonly FileReference[]): ModelMediaPart[] =>
+  files.map(({ name, mimeType, href, uri }) => ({ type: mediaTypeFromMime(mimeType), name, mimeType, url: href, resourceUri: uri }));
+
 async function attachmentOf(chat: string, file: FileReference): Promise<Attachment> {
   const entry = file.uri ? await fileFromPerson(file.uri) : undefined;
   const path = entry && await getRunResourceLocalPath(entry.uri);
@@ -76,8 +80,6 @@ export async function talkMessageOf(chat: string, waiting: WaitingMessage): Prom
     ...message,
     content: buildApiContent({ ...message, attachments }) as typeof message.content,
     written: text,
-    media: files.map(({ name, mimeType, href, uri }) => ({
-      type: mediaTypeFromMime(mimeType), name, mimeType, url: href, resourceUri: uri,
-    })),
+    media: mediaOfFiles(files),
   };
 }

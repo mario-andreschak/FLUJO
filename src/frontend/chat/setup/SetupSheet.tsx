@@ -3,7 +3,6 @@
 import { useContext, type ReactNode } from 'react';
 import omit from 'lodash/omit';
 import { Alert, Typography } from '@mui/material';
-import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -17,8 +16,10 @@ import { InOrder } from './InOrder';
 import { Instructions } from './Instructions';
 import { LevelChooser } from './LevelChooser';
 import { SaveAsAgent } from './SaveAsAgent';
+import { MeetingPages, type Beginning } from './meeting/MeetingPages';
+import { OpenRow, Part } from './sheetParts';
 import { SheetAt, SheetPages, useSheetPages } from './sheetPages';
-import { isSomebody, type Answerer } from './answerers';
+import { canBecomeAgent, isAi, isMeeting, isSomebody, type Answerer } from './answerers';
 import { Situation } from './useDoing';
 import { useSetupOfChat, type SetupInHand } from './useSetup';
 import styles from './Setup.module.css';
@@ -28,40 +29,18 @@ type Page =
   | { name: 'tools'; server: string; app: string }
   | { name: 'connection'; connection: Connection };
 
-function OpenRow({ label, value, onOpen }: { label: string; value: string; onOpen: () => void }) {
-  return (
-    <button type="button" className={styles.openRow} onClick={onOpen}>
-      <span>
-        <span className={styles.label}>{label}</span>
-        <span className={styles.value}>{value}</span>
-      </span>
-      <ChevronRightRounded fontSize="small" />
-    </button>
-  );
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className={styles.part}>
-      <Typography component="h3" className={styles.label}>{title}</Typography>
-      {children}
-    </section>
-  );
-}
-
 /** Where the sheet can open at once, and what "Back" finds behind it. */
 const ways = {
   setup: ['setup'],
   order: ['setup', 'who', 'order'],
   connect: ['setup', 'who', 'connect'],
   agent: ['setup', 'agent'],
+  folder: ['setup', 'folder'],
 } as const;
 
 export type SetupPlace = keyof typeof ways;
 
-const isAi = ({ kind }: Answerer) => kind === 'ai' || kind === 'choice';
-
-function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
+function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
   const { t } = useI18n();
   const pages = useSheetPages<Page>(ways[at].map(name => ({ name })));
   const around = useContext(Situation);
@@ -94,7 +73,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
     switch (page.name) {
       case 'who': return (
         <AnswererChooser
-          chosen={answerer}
+          chosen={new Set([answerer.id])}
           onChoose={next => answers(next, 1)}
           onConnect={() => pages.open({ name: 'connect' })}
           onInOrder={() => pages.open({ name: 'order' })}
@@ -113,7 +92,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
       );
       case 'tools': return <ToolsChooser server={page.server} apps={apps} onChange={next => void change({ apps: next })} />;
       case 'folder': return <FolderChooser folder={folder} onChange={next => void change({ folder: next })} />;
-      case 'agent': return <SaveAsAgent setup={setup} />;
+      case 'agent': return <SaveAsAgent save={saveAsAgent} />;
       case 'setup': return (
         <div className={styles.sheet}>
           {isWorking && <Typography color="textSecondary">{t('chat.setup.fromNextMessage')}</Typography>}
@@ -155,7 +134,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
           <Part title={t('chat.box.level')}>
             <LevelChooser level={level} onChange={next => void change({ level: next })} />
           </Part>
-          {isAi(answerer) && isSomebody(answerer) && (
+          {canBecomeAgent(answerer) && (
             <>
               <OpenRow
                 label={t('chat.setup.saveAsAgent')}
@@ -187,19 +166,23 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
 }
 
 /** Everything one can set for a chat. A change is saved at once and counts from the next message. */
-export function SetupSheet({ at, onClose, inHand }: {
+export function SetupSheet({ at, onClose, inHand, beginning }: {
   /** Missing until the chat is loaded. */
   inHand: SetupInHand | undefined;
+  /** What a meeting that did not begin yet needs beside its setup. */
+  beginning?: Beginning;
   /** Closed when missing. */
   at: SetupPlace | undefined;
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const isOfMeeting = inHand !== undefined && isMeeting(inHand.setup.answerer);
   return (
-    <SheetAt at={at} title={t('chat.setup.title')} onClose={onClose}>
-      {place => inHand
-        ? <SetupPages {...inHand} at={place} />
-        : <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
+    <SheetAt at={at} title={t(isOfMeeting ? 'chat.meeting.title' : 'chat.setup.title')} onClose={onClose}>
+      {place => {
+        if (!inHand) return <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>;
+        return isOfMeeting ? <MeetingPages {...inHand} at={place} beginning={beginning} /> : <SetupPages {...inHand} at={place} />;
+      }}
     </SheetAt>
   );
 }

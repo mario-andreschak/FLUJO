@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import { chooseHowMuchItMayDo, messageBox, openDetails, visible } from '../chat-page.mjs';
 import {
   STUB_FINAL_PREFIX, STUB_GOAL_DONE, STUB_GOAL_ROUNDS, STUB_MODEL_ID, startStubModel, stubGoalReply,
 } from './stub-model.mjs';
@@ -28,16 +29,13 @@ agent working until the goal is met, and that the other slash commands answer. S
 accessibility snapshots of every stage, plus report.json, are saved under
 ${path.join(EVIDENCE_DIR, 'goal-check')}. Exit code 0 means every stage passed.`;
 
-const visible = (locator) => locator.filter({ visible: true }).first();
-
 async function seeText(page, text, timeout = WAIT) {
   await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
 }
 
 /** Type in the message box and press Enter, as a person does. */
 async function command(page, text) {
-  const box = visible(page.getByRole('textbox', { name: 'Message' }));
-  await box.fill(text);
+  await messageBox(page).fill(text);
   await page.keyboard.press('Enter');
 }
 
@@ -61,7 +59,8 @@ async function postJson(baseUrl, route, body, log, attempts = 3) {
   }
 }
 
-const goalBar = (page) => visible(page.getByRole('region', { name: 'Chat goal' }));
+/** The line above the box, which stays as long as the goal does. */
+const goalLine = (page) => visible(page.getByRole('button', { name: /^Goal: / }));
 
 /** Each stage after the set-up acts like a user and checks what a user sees. */
 export const STAGES = [
@@ -80,9 +79,9 @@ export const STAGES = [
       notes.flowId = agent.flowId;
       await gotoWithRetry(page, routeUrl(baseUrl, `chat?flow=${encodeURIComponent(agent.flowId)}`), log);
       await settle(page, log);
-      await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
-      // The saved agent's name (FLUJO may have tidied it) shows on the chat's agent chip.
-      await seeText(page, agent.name);
+      // The saved agent's name (FLUJO may have tidied it) stands under the message box.
+      await visible(page.getByRole('button', { name: `Who answers: ${agent.name}` })).waitFor({ timeout: WAIT });
+      await chooseHowMuchItMayDo(page, 'Don’t ask');
     },
   },
   {
@@ -92,7 +91,7 @@ export const STAGES = [
       await command(page, `/goal ${GOAL}`);
       await seeText(page, 'Goal set:');
       await seeText(page, 'The agent starts now and keeps going until it says the goal is met.');
-      await goalBar(page).waitFor({ timeout: WAIT });
+      await goalLine(page).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
   },
@@ -100,8 +99,10 @@ export const STAGES = [
     id: 'goal-rounds',
     title: `FLUJO keeps the agent working for ${STUB_GOAL_ROUNDS} rounds until it says the goal is met`,
     async run({ page, log, notes }) {
-      await goalBar(page).getByText('Reached').waitFor({ timeout: WAIT });
-      notes.goalBar = (await goalBar(page).innerText()).replace(/\s+/g, ' ').trim();
+      const progress = await openDetails(page, 'Progress');
+      await progress.getByText('Reached').waitFor({ timeout: WAIT });
+      notes.goal = (await progress.innerText()).replace(/\s+/g, ' ').trim();
+      await page.getByRole('button', { name: 'Close details' }).click();
       // The finished goal turns show in the chat, labelled as FLUJO's goal turns, not as the person.
       await seeText(page, `Goal, round ${STUB_GOAL_ROUNDS}`);
       await seeText(page, stubGoalReply(1));
@@ -123,9 +124,8 @@ export const STAGES = [
     id: 'slash-commands',
     title: 'The other slash commands answer, and an unknown /word is sent as a message',
     async run({ page, log, notes }) {
-      const box = visible(page.getByRole('textbox', { name: 'Message' }));
-      await box.fill('/');
-      const list = visible(page.getByRole('listbox', { name: 'Commands' }));
+      await messageBox(page).fill('/');
+      const list = visible(page.getByRole('listbox', { name: 'Suggestions' }));
       await list.waitFor({ timeout: WAIT });
       notes.commands = (await list.getByRole('option').allInnerTexts()).map((option) => option.split(/\s/)[0]);
       for (const name of ['/goal', '/ultrateam', '/compact', '/new', '/fork', '/context', '/status', '/help']) {

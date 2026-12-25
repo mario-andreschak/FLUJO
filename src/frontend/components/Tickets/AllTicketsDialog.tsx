@@ -28,7 +28,7 @@ import { createLogger } from '@/utils/logger';
 import { deletedTicketsName, ticketLabelText } from '@/frontend/utils/ticketText';
 import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
-import { TicketCard } from './TicketCard';
+import { TicketCard, type TicketCardProps } from './TicketCard';
 import { TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -39,7 +39,7 @@ const log = createLogger('frontend/components/Tickets/AllTicketsDialog');
 
 type StatusFilter = 'all' | TicketStatus;
 
-export interface AllTicketsDialogProps {
+export interface AllTicketsDialogProps extends Pick<TicketCardProps, 'onAsk'> {
   open: boolean;
   /** Label filter to start with, from a `/?tickets=<label>` link. */
   initialLabel?: string;
@@ -48,7 +48,7 @@ export interface AllTicketsDialogProps {
 }
 
 /** Full ticket list with search, status/label filters, multi-select and bulk delete. */
-export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: AllTicketsDialogProps) {
+export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged }: AllTicketsDialogProps) {
   const { t, locale } = useI18n();
   const [items, setItems] = useState<Ticket[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -247,6 +247,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
                   }
                   onToggleStatus={(target) => void toggleStatus(target)}
                   onDelete={(id) => void removeTickets([id])}
+                  onAsk={onAsk}
                 />
               ))
             )}
@@ -264,5 +265,3 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     </>
   );
 }
-
-export default AllTicketsDialog;

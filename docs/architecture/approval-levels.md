@@ -32,7 +32,7 @@ It answers whether to ask, why (`AskReason`), about what, and what "Always allow
 `requireApproval`: yes means `ask`, no means `never`. The middle level is `requireApproval: true` together with
 `chosen.level: "matters"`, so an older FLUJO that opens such a chat asks before everything instead of never.
 
-The card, the settings and today's chat page take their sentences from `src/frontend/i18n/catalogs/approvals.ts`: one for
+The card, the settings and the chat page take their sentences from `src/frontend/i18n/catalogs/approvals.ts`: one for
 every reason, a type error when one is missing.
 
 ## What never asks

@@ -163,7 +163,6 @@ export interface ModelTurnInspection extends Pick<ModelTurnSnapshot, 'version' |
   integrity: { readonly bytes: number; readonly sha256: string };
 }
 export type ModelTurnView = ModelTurnSnapshot | ModelTurnInspection;
-export const isModelTurnInspection = (value: ModelTurnView): value is ModelTurnInspection => 'kind' in value && value.kind === 'chunked-model-turn';
 
 export async function readModelTurnInspection(response: Response, signal?: AbortSignal): Promise<ModelTurnInspection> {
   if (!response.body || response.headers.get('X-Flujo-Model-Turn-Format') !== 'json-chunks-v1') throw new Error('Chunked model-turn inspection is unavailable.');

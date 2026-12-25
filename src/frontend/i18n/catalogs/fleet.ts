@@ -78,9 +78,6 @@ export const fleetMessageRows = {
   'fleet.kind.desktop': ["Computer", "Ordenador", "Rechner", "Ordinateur", "Computer", "Computador", "电脑"],
   'fleet.kind.server': ['Server', 'Servidor', 'Server', 'Serveur', 'Server', 'Servidor', '服务器'],
 
-  'fleet.state.online': ['Online', 'En línea', 'Online', 'En ligne', 'Online', 'On-line', '在线'],
-  'fleet.state.offline': ['Offline', 'Sin conexión', 'Offline', 'Hors ligne', 'Offline', 'Off-line', '离线'],
-  'fleet.state.sleeping': ['Asleep', 'Dormida', 'Schläft', 'En veille', 'In pausa', 'Dormindo', '休眠中'],
   'fleet.state.waking': ['Waking up', 'Despertando', 'Wacht auf', 'Se réveille', 'Si sta svegliando', 'Acordando', '正在唤醒'],
   'fleet.state.starting': ['Starting', 'Arrancando', 'Startet', 'Démarrage', 'In avvio', 'Iniciando', '正在启动'],
   'fleet.state.creating': ['Being set up', 'Preparándose', 'Wird eingerichtet', 'En préparation', 'In preparazione', 'Sendo preparada', '正在创建'],

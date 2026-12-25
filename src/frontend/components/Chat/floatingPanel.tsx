@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box } from '@mui/material';
-import { useKeyedState } from './hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 
 export interface FloatingRect {
   x: number;

@@ -9,7 +9,7 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import PriorityHighRounded from '@mui/icons-material/PriorityHighRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
-import { CutText, QuietButton } from '@/frontend/components/ui';
+import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
@@ -138,19 +138,6 @@ export function Fold({ title, startsOpen = false, children }: {
       {isOpen && <div className={styles.inside}>{children}</div>}
     </details>
   );
-}
-
-/** Raw data as the programs exchange it, with line breaks where it is JSON. */
-export function Raw({ text, label }: { text: string; label?: string }) {
-  return <pre className={styles.raw} aria-label={label} tabIndex={0}>{prettyJson(text)}</pre>;
-}
-
-function prettyJson(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
 }
 
 const REACHED_BY_TAB = 'a[href], button:not(:disabled), summary, [tabindex="0"]';

@@ -40,7 +40,7 @@ export const worldMessageRows = {
   'world.phase.error': ['Needs attention', 'Necesita atención', 'Braucht Aufmerksamkeit', 'Demande ton attention', 'Richiede attenzione', 'Precisa de atenção', '需要处理'],
   'world.stop': ['Stop work', 'Detener trabajo', 'Arbeit stoppen', 'Arrêter le travail', 'Ferma il lavoro', 'Parar trabalho', '停止工作'],
   'world.stopSpeech': ['Mute voice', 'Silenciar voz', 'Stimme stummschalten', 'Couper la voix', 'Silenzia la voce', 'Silenciar voz', '静音'],
-  'world.newChat': ['New conversation', 'Nueva conversación', 'Neue Unterhaltung', 'Nouvelle conversation', 'Nuova conversazione', 'Nova conversa', '新对话'],
+  'world.newChat': ['New chat', 'Nuevo chat', 'Neuer Chat', 'Nouveau chat', 'Nuova chat', 'Novo chat', '新聊天'],
   'world.history': ['View conversation', 'Ver conversación', 'Unterhaltung ansehen', 'Voir la conversation', 'Vedi la conversazione', 'Ver conversa', '查看对话'],
   'world.inspect': ['Open in Flujo', 'Abrir en Flujo', 'In Flujo öffnen', 'Ouvrir dans Flujo', 'Apri in Flujo', 'Abrir no Flujo', '在 Flujo 中打开'],
   'world.world': ['Explore my world', 'Explorar mi mundo', 'Meine Welt erkunden', 'Explorer mon monde', 'Esplora il mio mondo', 'Explorar meu mundo', '探索我的世界'],

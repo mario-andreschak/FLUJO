@@ -1,6 +1,7 @@
 import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
 import { placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { MeetingPlan } from '@/shared/types/meeting';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { saveConversationFile } from '../conversationFiles';
 import { persistConversationSummary } from '../conversationSummaryStore';
@@ -8,7 +9,7 @@ import type { SharedState } from '../types';
 import { prepareSetup } from './prepareSetup';
 import { MAIN_ROLE, memoryAgentOf } from './setupOfChat';
 
-function emptyChat(conversationId: string, title: string): SharedState {
+export function emptyChat(conversationId: string, title: string): SharedState {
   const now = Date.now();
   return {
     conversationId,
@@ -21,6 +22,11 @@ function emptyChat(conversationId: string, title: string): SharedState {
   };
 }
 
+/** The meeting itself begins when its first message is delivered. */
+const newRoom = (plan: MeetingPlan): NonNullable<SharedState['meetingRoom']> => ({
+  heardUpTo: -1, plan, ...(plan.participants.some(({ personaId }) => personaId) ? { withMemory: true } : {}),
+});
+
 async function saveNewChat(conversationId: string, chat: SharedState): Promise<void> {
   await saveConversationFile(conversationId, chat);
   await persistConversationSummary(conversationId, chat);
@@ -30,7 +36,9 @@ async function saveNewChat(conversationId: string, chat: SharedState): Promise<v
 export async function createChat(conversationId: string, setup: ChatSetup, firstText: string): Promise<void> {
   const firstWordsTitle = buildConversationTitle(firstText);
   const empty = emptyChat(conversationId, firstWordsTitle);
-  const chat: SharedState = { ...empty, firstWordsTitle, source: 'chat', ...await prepareSetup(conversationId, empty, setup) };
+  const chat: SharedState = { ...empty, firstWordsTitle, ...setup.meeting
+    ? { source: 'meeting', meetingRoom: newRoom(setup.meeting) }
+    : { source: 'chat', ...await prepareSetup(conversationId, empty, setup) } };
   const folder = setup.folder ? await placeInFolder(setup.folder.path) : null;
   await withFolderOfChat(conversationId, folder, () => saveNewChat(conversationId, chat));
 }

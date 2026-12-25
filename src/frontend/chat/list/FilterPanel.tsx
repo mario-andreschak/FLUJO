@@ -1,11 +1,12 @@
-import { useEffect, useMemo } from 'react';
-import { Box, Popover, Stack, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Box, Checkbox, FormControlLabel, Popover, Stack, Typography } from '@mui/material';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import type { TranslationKey } from '@/frontend/i18n';
-import { sourceOf, type ChatState, type ConversationListItem } from '@/shared/types/chatPage';
-import { useChatActions, useChatStore } from '../store/react';
+import type { ChatFilterChoices, ChatState } from '@/shared/types/chatPage';
+import { distinctNames } from '@/utils/shared/distinctNames';
+import { useChatActions } from '../store/react';
 import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
 import { startOfDay } from '../store/timeWords';
@@ -33,16 +34,10 @@ const states: Record<ChatState, TranslationKey> = {
   done: 'chat.list.state.done',
 };
 
-function choicesOf(
-  rows: Iterable<ConversationListItem>,
-  read: (row: ConversationListItem) => Choice | undefined,
-): Choice[] {
-  const found = new Map<string, string>();
-  for (const row of rows) {
-    const choice = read(row);
-    if (choice) found.set(...choice);
-  }
-  return [...found].sort(([, left], [, right]) => left.localeCompare(right));
+/** Folders of the same name show where they are. */
+function namesOf(choices: ChatFilterChoices['folder'] = []): Choice[] {
+  const names = distinctNames(choices.map(choice => ({ ...choice, id: choice.value })), ({ name }) => name, [({ id }) => id]);
+  return [...names].sort(([, left], [, right]) => left.localeCompare(right));
 }
 
 function dayOf(time: number | undefined): string {
@@ -107,21 +102,13 @@ function Choices({ label, value, choices, any, onChoose }: {
 function FilterFields({ view }: { view: ListView }) {
   const { t } = useI18n();
   const store = useChatActions();
-  const rows = useChatStore(state => state.rows);
-  const more = useChatStore(state => state.list.more);
   const { filter, setFilter } = view;
-  const known = useMemo(() => {
-    const all = [...rows.values()].filter(row => !row.parentConversationId);
-    const named = (name: string | undefined): Choice | undefined => name ? [name, name] : undefined;
-    return {
-      source: choicesOf(all, row => [sourceOf(row), t(sourceName[sourceOf(row)])]),
-      agent: choicesOf(all, row => named(row.agentName)),
-      ai: choicesOf(all, row => named(row.ai)),
-      folder: choicesOf(all, row => row.folder && [row.folder.path, row.folder.name]),
-      machine: choicesOf(all, row => named(row.machine)),
-    };
-  }, [rows, t]);
-  useEffect(() => { if (more) void store.showMore(); }, [more, rows, store]);
+  const [known, setKnown] = useState<ChatFilterChoices>();
+  useEffect(() => {
+    const closed = new AbortController();
+    void store.ask(store.filterChoices, { signal: closed.signal }).then(setKnown, () => undefined);
+    return () => closed.abort();
+  }, [store]);
 
   const choose = (change: ListFilter) => setFilter({ ...filter, ...change });
   const translated = (names: Record<string, TranslationKey>): Choice[] =>
@@ -149,16 +136,33 @@ function FilterFields({ view }: { view: ListView }) {
         any={any}
         onChoose={state => choose({ state: state as ListFilter['state'] })}
       />
-      {(['source', 'agent', 'ai', 'folder', 'machine'] as const).map(part => (
+      <Choices
+        label={t('chat.list.filter.source')}
+        value={filter.source}
+        choices={translated(sourceName)}
+        any={any}
+        onChoose={source => choose({ source: source as ListFilter['source'] })}
+      />
+      {(['agent', 'ai', 'folder', 'machine'] as const).map(part => (
         <Choices
           key={part}
           label={t(`chat.list.filter.${part}`)}
           value={filter[part]}
-          choices={known[part]}
+          choices={namesOf(known?.[part])}
           any={any}
           onChoose={value => choose({ [part]: value })}
         />
       ))}
+      <FormControlLabel
+        control={(
+          <Checkbox
+            size="small"
+            checked={filter.only !== undefined}
+            onChange={(_, isChecked) => choose({ only: isChecked ? 'with-helpers' : undefined })}
+          />
+        )}
+        label={t('chat.list.filter.withHelpers')}
+      />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
         <DayField label={t('chat.list.filter.from')} time={filter.from} onDay={from => choose({ from })} />
         <DayField

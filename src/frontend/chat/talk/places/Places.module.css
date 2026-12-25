@@ -19,6 +19,10 @@
   flex: 1;
 }
 
+.findField input {
+  text-overflow: ellipsis;
+}
+
 /* The panel has its own button to close. */
 .findField input::-webkit-search-cancel-button {
   display: none;

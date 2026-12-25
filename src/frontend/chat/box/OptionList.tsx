@@ -2,7 +2,6 @@
 
 import { Fragment, useEffect, useRef, type KeyboardEvent } from 'react';
 import CheckRounded from '@mui/icons-material/CheckRounded';
-import { CutText } from '@/frontend/components/ui';
 import type { Option } from './options';
 import styles from './OptionList.module.css';
 
@@ -58,7 +57,7 @@ export function OptionList({ id, label, options, marked, onMark, onKeyDown }: Op
             >
               {icon && <span className={styles.icon} aria-hidden="true">{icon}</span>}
               <span className={styles.words}>
-                <CutText component="span" variant="inherit" className={styles.name}>{name}</CutText>
+                <span className={styles.name}>{name}</span>
                 {(reason ?? note) && <span className={styles.note}>{reason ?? note}</span>}
               </span>
               {isChosen && <CheckRounded className={styles.chosen} fontSize="small" aria-hidden="true" />}

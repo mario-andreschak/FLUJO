@@ -10,6 +10,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { repairDanglingToolCalls, appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { stopStart } from '@/backend/execution/flow/chatDelivery';
 import { holdMessages } from '@/backend/execution/flow/chatOutbox';
+import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { commitRecoveryTransition, setRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
@@ -113,6 +114,7 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
+  if (sharedState.meetingRoom) abortConversationRuns(conversationId, new Error(STOPPED_BY_PERSON.failure.message));
   if (endedBy === 'stop') void stopStart(conversationId);
   stopWaitingRuns(conversationId);
   const askingHelpers = dropQuestions(sharedState);

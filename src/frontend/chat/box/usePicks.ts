@@ -10,7 +10,7 @@ const beginningBefore = /^(?:\/(?:goal|ultrateam|ultracode)|ultracode)\s+/;
 
 interface Options {
   boxText: BoxTextState;
-  setup: Partial<ChatSetup> | undefined;
+  setup: ChatSetup | undefined;
   onRun: (command: SlashCommandSpec) => void;
   onChooseSetup: (next: Partial<ChatSetup>) => void;
 }
@@ -18,6 +18,14 @@ interface Options {
 /** What a choice in "+" or in the list above the box writes into the text. */
 export function usePicks({ boxText: { text, draft, insert, write }, setup, onRun, onChooseSetup }: Options) {
   const withoutSearch = ({ query }: Search) => ({ text: text.slice(1 + query.length).trimStart(), cursor: 0 });
+
+  const giveApp = (apps: ChatSetup['apps'], { server, tool }: NonNullable<Mentionable['app']>) => {
+    const given = apps.find(app => app.server === server);
+    if (!given) onChooseSetup({ apps: [...apps, { server }] });
+    else if (tool && given.tools && !given.tools.includes(tool)) {
+      onChooseSetup({ apps: apps.map(app => app === given ? { ...given, tools: [...given.tools ?? [], tool] } : app) });
+    }
+  };
 
   return {
     begin(beginning: Beginning) {
@@ -33,7 +41,7 @@ export function usePicks({ boxText: { text, draft, insert, write }, setup, onRun
       if (search.sign === '/' && !search.query) write(withoutSearch(search));
     },
     pickCommand(command: SlashCommandSpec, search: Search) {
-      if (command.acceptsArgs) {
+      if (command.acceptsArgs && search.query !== command.name) {
         write(writeFound(text, search, `/${command.name}`));
         return;
       }
@@ -44,13 +52,11 @@ export function usePicks({ boxText: { text, draft, insert, write }, setup, onRun
       const others = (draft?.skills ?? []).filter(skill => skill.key !== key);
       write(withoutSearch(search), { skills: [...others, { key, name }] });
     },
-    pickMention({ kind, id, name, words }: Mentionable, search: Search) {
+    pickMention({ name, words, app }: Mentionable, search: Search) {
       const mentions = draft?.mentions ?? {};
       const free = freeName(name, words, mentions);
       write(writeFound(text, search, `@${free}`), { mentions: { ...mentions, [free]: words } });
-      if (kind !== 'app' || setup?.answerer?.kind !== 'ai') return;
-      const { apps = [] } = setup;
-      if (!apps.some(app => app.server === id)) onChooseSetup({ apps: [...apps, { server: id }] });
+      if (app && setup?.answerer.kind === 'ai') giveApp(setup.apps, app);
     },
   };
 }

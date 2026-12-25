@@ -38,6 +38,7 @@ const log = createLogger('app/api/projects/route');
  *
  * GET  ?conversationId=… → every project with its Git state, the project new
  *      chats start in, and — for a conversation — the folder that chat works in.
+ *      ?folder=… → only whether agents can work in this folder.
  * POST { action, … }     → add/remove/activate a project, bind a chat to a
  *      project folder, switch/create a branch, or add/remove a worktree. Every
  *      action answers with the refreshed GET payload, and `addWorktree` also
@@ -50,7 +51,7 @@ interface ProjectGitState {
   gitFailed?: true;
 }
 
-interface ProjectEntry extends ProjectGitState {
+interface ProjectEntry extends ProjectGitState, ChatFolderUse {
   path: string;
   name: string;
 }
@@ -83,6 +84,7 @@ async function payload(conversationId?: string) {
     path: project,
     name: path.basename(project) || project,
     ...await gitStateOf(project),
+    ...await chatFolderUse(project),
   })));
 
   let chat: ChatProjectEntry | null = null;
@@ -136,6 +138,8 @@ async function GET_handler(request: NextRequest) {
 
   const conversationId = request.nextUrl.searchParams.get('conversationId') ?? undefined;
   try {
+    const folder = request.nextUrl.searchParams.get('folder');
+    if (folder) return NextResponse.json(await chatFolderUse(folder));
     return NextResponse.json(await payload(isValidConversationId(conversationId) ? conversationId : undefined));
   } catch (error) {
     return errorResponse(error);

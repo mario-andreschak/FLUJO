@@ -18,6 +18,8 @@ export interface BigTutorialStep {
   route?: (progress: TutorialProgress) => string;
   target?: string | ((progress: TutorialProgress) => string | undefined);
   waitFor?: string | ((progress: TutorialProgress) => string);
+  /** Goes on when the chat of the tutorial was answered. */
+  waitsForAnswer?: true;
   placement?: 'top' | 'bottom' | 'left' | 'right' | 'center';
   title: BigTutorialCopy;
   body: BigTutorialCopy;
@@ -26,7 +28,8 @@ export interface BigTutorialStep {
   action?: BigTutorialAction;
   actionLabel?: TranslationKey;
   advanceOnTargetClick?: boolean;
-  onEnter?: 'open-chat-flow-picker';
+  /** Its target lies in the list that the step before opens. Who comes back opens that list first. */
+  isInOpenedList?: true;
   nested?: 'install-web-app' | 'enable-web-app';
 }
 
@@ -65,47 +68,37 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
     id: 'go-to-chat', path: '/', target: '[data-tour="nav-chat"]', placement: 'right',
     title: 'tour.big.goToChat.title',
     body: 'tour.big.goToChat.body',
-    next: 'new-conversation', back: 'intro', advanceOnTargetClick: true,
+    next: 'flow-picker-explain', back: 'intro', advanceOnTargetClick: true,
   },
   {
-    id: 'new-conversation', path: '/chat', target: '[data-tour="chat-new-conversation"]', placement: 'right',
-    title: 'tour.big.newConversation.title',
-    body: 'tour.big.newConversation.body',
-    next: 'flow-picker-explain', back: 'go-to-chat', advanceOnTargetClick: true,
-  },
-  {
-    id: 'flow-picker-explain', path: '/chat', route: conversationRoute,
-    target: '[data-tour="chat-flow-picker"]', placement: 'bottom',
+    id: 'flow-picker-explain', path: '/', target: '[data-tour="chat-answerer"]', placement: 'top',
     title: 'tour.big.flowPickerExplain.title',
     body: 'tour.big.flowPickerExplain.body',
-    next: 'open-flow-picker', back: 'new-conversation',
+    next: 'open-flow-picker', back: 'go-to-chat',
   },
   {
-    id: 'open-flow-picker', path: '/chat', route: conversationRoute,
-    target: '[data-tour="chat-flow-picker"]', placement: 'bottom',
+    id: 'open-flow-picker', path: '/', target: '[data-tour="chat-answerer"]', placement: 'top',
     title: 'tour.big.openFlowPicker.title',
     body: 'tour.big.openFlowPicker.body',
     next: 'choose-chat', back: 'flow-picker-explain', advanceOnTargetClick: true,
   },
   {
-    id: 'choose-chat', path: '/chat', route: conversationRoute,
+    id: 'choose-chat', path: '/',
     target: progress => progress.flowId
-      ? `[data-tutorial-flow-id="${attrValue(progress.flowId)}"]`
+      ? `[data-answerer="${attrValue(progress.flowId)}"]`
       : undefined,
     placement: 'right', title: 'tour.big.chooseChat.title',
     body: 'tour.big.chooseChat.body',
-    next: 'chat-overview', back: 'open-flow-picker', advanceOnTargetClick: true,
-    onEnter: 'open-chat-flow-picker',
+    next: 'chat-overview', back: 'open-flow-picker', advanceOnTargetClick: true, isInOpenedList: true,
   },
   {
-    id: 'chat-overview', path: '/chat', route: conversationRoute,
-    target: '[data-tour="chat-flow-picker"]', placement: 'bottom',
+    id: 'chat-overview', path: '/', target: '[data-tour="chat-answerer"]', placement: 'top',
     title: 'tour.big.chatOverview.title',
     body: 'tour.big.chatOverview.body',
-    next: 'send-first-question', back: 'choose-chat',
+    next: 'send-first-question', back: 'open-flow-picker',
   },
   {
-    id: 'send-first-question', path: '/chat', route: conversationRoute,
+    id: 'send-first-question', path: '/',
     target: '[data-tour="chat-input"]', placement: 'top',
     title: 'tour.big.sendFirstQuestion.title',
     body: () => ({ key: 'tour.big.sendFirstQuestion.body', values: { question: TUTORIAL_WEB_QUESTION } }),
@@ -114,14 +107,14 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   },
   {
     id: 'wait-for-first-answer', path: '/chat', route: conversationRoute, placement: 'center',
-    waitFor: '[data-tutorial-chat-status="completed"]',
+    waitsForAnswer: true,
     title: 'tour.big.waitForFirstAnswer.title',
     body: 'tour.big.waitForFirstAnswer.body',
     next: 'plain-chat', back: 'send-first-question',
   },
   {
     id: 'plain-chat', path: '/chat', route: conversationRoute,
-    target: '[data-tour="chat-messages"]', placement: 'left',
+    target: '[data-talk]', placement: 'center',
     title: 'tour.big.plainChat.title',
     body: 'tour.big.plainChat.body',
     next: 'why-apps', back: 'send-first-question',
@@ -130,20 +123,13 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
     id: 'why-apps', path: '/chat', route: conversationRoute, placement: 'center',
     title: 'tour.big.whyApps.title',
     body: 'tour.big.whyApps.body',
-    next: 'builder-shortcut', back: 'plain-chat',
-  },
-  {
-    id: 'builder-shortcut', path: '/chat', route: conversationRoute,
-    target: '[data-tour="chat-open-agent"]', placement: 'bottom',
-    title: 'tour.big.builderShortcut.title',
-    body: 'tour.big.builderShortcut.body',
-    next: 'agents-navigation', back: 'why-apps',
+    next: 'agents-navigation', back: 'plain-chat',
   },
   {
     id: 'agents-navigation', path: '/chat', route: conversationRoute,
     target: '[data-tour="nav-flows"]', placement: 'right',
     title: 'tour.big.agentsNavigation.title', body: 'tour.big.agentsNavigation.body',
-    next: 'agents-overview', back: 'builder-shortcut', advanceOnTargetClick: true,
+    next: 'agents-overview', back: 'why-apps', advanceOnTargetClick: true,
   },
   {
     id: 'agents-overview', path: '/flows', route: progress => `/flows?flow=${encodeURIComponent(progress.flowId ?? '')}`,
@@ -210,7 +196,7 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   },
   {
     id: 'wait-for-second-answer', path: '/chat', route: conversationRoute, placement: 'center',
-    waitFor: '[data-tutorial-chat-status="completed"]',
+    waitsForAnswer: true,
     title: 'tour.big.waitForSecondAnswer.title', body: 'tour.big.waitForSecondAnswer.body',
     next: 'complete', back: 'send-second-question',
   },
@@ -255,9 +241,15 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
 
 export const BIG_TUTORIAL_STEP_BY_ID = new Map(BIG_TUTORIAL_STEPS.map(step => [step.id, step]));
 
-/** A tutorial that was left at a step of the earlier editor goes on where the agent opens now. */
-export const atKnownStep = (progress: TutorialProgress): TutorialProgress =>
-  BIG_TUTORIAL_STEP_BY_ID.has(progress.stepId) ? progress : { ...progress, stepId: 'agents-overview' };
+/**
+ * Where a tutorial that was left goes on. One that was left at a step of the earlier chat page or editor goes on where
+ * the chat begins, or where the agent opens now.
+ */
+export function whereItGoesOn(progress: TutorialProgress): TutorialProgress {
+  const step = BIG_TUTORIAL_STEP_BY_ID.get(progress.stepId);
+  if (!step) return { ...progress, stepId: progress.conversationId ? 'agents-overview' : 'go-to-chat' };
+  return step.isInOpenedList && step.back ? { ...progress, stepId: step.back } : progress;
+}
 
 export function resolveBigTutorialText(
   value: BigTutorialCopy,

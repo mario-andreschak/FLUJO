@@ -10,14 +10,8 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ThemeProvider } from '@mui/material/styles';
-import Paper from '@mui/material/Paper';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
-import {
-  LINK_COLOR_VAR,
-  MarkdownLink,
-  markdownLinkVars,
-  surfaceLinkColor,
-} from '@/frontend/components/shared/MarkdownLink';
+import { MarkdownLink } from '@/frontend/components/shared/MarkdownLink';
 
 // `react-markdown` ships ESM that this Jest setup does not transform, so the
 // renderer is exercised directly - react-markdown only calls it with `href` and
@@ -54,27 +48,10 @@ describe('markdown links in chat', () => {
 
     const css = injectedCss();
     // Colour is delegated to the surface, never hard-coded to primary.main.
-    expect(css).toContain(`var(${LINK_COLOR_VAR}, inherit)`);
+    expect(css).toContain('var(--flujo-link-color, inherit)');
     // Underline means the link is still identifiable when colour contrast is
     // low or the user overrides colours (WCAG 1.4.1).
     expect(css).toMatch(/text-decoration:\s*underline/);
-  });
-
-  it('emits the variable through sx so a bubble can re-point it', () => {
-    // Proves the plumbing: MUI/Emotion pass custom properties from `sx` straight
-    // into the generated class, which is how the chat bubble hands its link
-    // colour down to the markdown renderer.
-    const theme = createAppTheme('light');
-    render(
-      <ThemeProvider theme={theme}>
-        <Paper data-testid="bubble" sx={(t) => ({ ...markdownLinkVars(t) })}>
-          <MarkdownLink href="https://example.com">link</MarkdownLink>
-        </Paper>
-      </ThemeProvider>,
-    );
-
-    expect(screen.getByTestId('bubble')).toBeInTheDocument();
-    expect(injectedCss()).toMatch(new RegExp(`${LINK_COLOR_VAR}:\\s*${theme.palette.primary.dark}`));
   });
 
   it('keeps non-colour affordances: hover underline, focus-visible outline, safe wrapping', () => {
@@ -90,11 +67,5 @@ describe('markdown links in chat', () => {
     expect(css).toMatch(/:hover\s*\{[^}]*text-decoration-thickness:\s*2px/);
     expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid currentColor/);
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
-  });
-
-  it('publishes an accessible link colour', () => {
-    const theme = createAppTheme('light');
-    expect(markdownLinkVars(theme)[LINK_COLOR_VAR]).toBe(theme.palette.primary.dark);
-    expect(surfaceLinkColor(createAppTheme('dark'))).toBe(createAppTheme('dark').palette.primary.light);
   });
 });

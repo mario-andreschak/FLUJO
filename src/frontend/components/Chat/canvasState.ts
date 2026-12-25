@@ -4,8 +4,7 @@
  * Pure, framework-free state helpers for the conversation-level canvas (the
  * docked surface rendered by `DevCanvasDock`). Kept side-effect-free and
  * framework-agnostic so the tab and memory logic is exhaustively unit-testable in
- * isolation (see `__tests__/chat/canvasState.test.ts`), mirroring the pattern of
- * `toolCallPairing.ts`.
+ * isolation (see `__tests__/chat/canvasState.test.ts`).
  *
  * Identity of a canvas app is `serverName::uri` — no server-specific fields are
  * required (design principle #1 of the issue). Updates for an already-open key
@@ -60,7 +59,7 @@ export interface CanvasAppEntry {
   consent?: CanvasConsentScope;
 }
 
-/** Conversation-level canvas state (held as React state in `Chat/index.tsx`). */
+/** What the large area for the views of apps shows in one chat. */
 export interface CanvasState {
   /** Entries keyed by `serverName::uri`. */
   entries: Record<string, CanvasAppEntry>;
@@ -76,31 +75,6 @@ export const emptyCanvasState: CanvasState = { entries: {}, order: [], activeKey
 /** Build the stable identity key for a canvas app. */
 export function canvasKey(serverName: string, uri: string): string {
   return `${serverName}::${uri}`;
-}
-
-/**
- * #375: the click-to-mount consent gate for AUTOMATIC canvas opens, extracted
- * into a pure/testable predicate. A MANUAL open (the user explicitly clicked
- * "Open in Canvas") always wins and never goes through this gate.
- *
- * - `dismissed`: this specific app key was previously closed/collapsed away.
- * - `suppressed`: the user collapsed the whole dock; ALL automatic opens are
- *   held back until they manually re-open something (or expand the dock).
- * - `healthy`: false when the frame already failed its handshake/validation
- *   (unsupported display mode, access revoked) — such a frame must never
- *   reach the canvas just to show an error.
- */
-export function shouldOpenCanvasApp(input: {
-  automatic: boolean;
-  dismissed: boolean;
-  suppressed: boolean;
-  healthy?: boolean;
-}): boolean {
-  if (!input.automatic) return true;
-  if (input.healthy === false) return false;
-  if (input.suppressed) return false;
-  if (input.dismissed) return false;
-  return true;
 }
 
 /** Input describing a tool result that carries a `ui://` canvas app link. */

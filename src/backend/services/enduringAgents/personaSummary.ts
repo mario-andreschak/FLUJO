@@ -54,6 +54,8 @@ export interface PersonaSummaryPage {
   items: PersonaSummary[];
   nextCursor: string | null;
   hasMore: boolean;
+  /** All there are, on every page. */
+  total: number;
 }
 
 export interface ListPersonaSummariesOptions {
@@ -145,7 +147,7 @@ export async function listPersonaSummaries(
 ): Promise<PersonaSummaryPage> {
   const pageSize = boundedPageSize(options.pageSize);
   const after = options.cursor ? decodeCursor(options.cursor) : null;
-  const { personas: page, next } = await listPersonaPage(after, pageSize);
+  const { personas: page, next, total } = await listPersonaPage(after, pageSize);
   const roleIds = [...new Set(page.map((persona) => persona.roleVersionId))];
   const [recordsByPersona, roles] = await Promise.all([
     listPersonaSummaryRecords(page.map(({ id }) => id)),
@@ -204,5 +206,5 @@ export async function listPersonaSummaries(
     };
   }));
 
-  return { items, hasMore: next !== null, nextCursor: next === null ? null : encodeCursor(next) };
+  return { items, hasMore: next !== null, nextCursor: next === null ? null : encodeCursor(next), total };
 }

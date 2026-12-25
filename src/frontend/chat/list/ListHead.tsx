@@ -8,6 +8,8 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useGoing } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
+import { chatAddress, CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
+import { isPartOfWord } from '@/frontend/utils/keyboard';
 import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';
@@ -19,7 +21,8 @@ export interface ListHeadProps {
   actions: ListActions;
   onChoose: () => void;
   newChat: { href: string; onClick: (event: React.MouseEvent) => void };
-  withChats: boolean;
+  /** The first chat the list shows now. */
+  firstChat: () => HTMLElement | null | undefined;
 }
 
 function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> & { onlyIcon?: boolean }) {
@@ -34,7 +37,7 @@ function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> &
 }
 
 /** New chat, the search and the menu of the list. */
-export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHeadProps) {
+export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHeadProps) {
   const { t } = useI18n();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
@@ -50,7 +53,6 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
   };
   const item = (name: string, act: () => void, disabled = false) => (
     <MenuItem
-      key={name}
       disabled={disabled}
       onClick={() => {
         setMenuAt(null);
@@ -76,21 +78,19 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
 
   return (
     <div className={styles.head}>
-      {view.text === undefined || !withChats ? (
+      {view.text === undefined ? (
         <>
           <NewChat newChat={newChat} />
-          {withChats && (
-            <button
-              ref={search}
-              type="button"
-              className={styles.icon}
-              aria-label={t('chat.list.search')}
-              title={t('chat.list.search')}
-              onClick={() => view.setText('')}
-            >
-              <SearchRounded aria-hidden />
-            </button>
-          )}
+          <button
+            ref={search}
+            type="button"
+            className={styles.icon}
+            aria-label={t('chat.list.search')}
+            title={t('chat.list.search')}
+            onClick={() => view.setText('')}
+          >
+            <SearchRounded aria-hidden />
+          </button>
         </>
       ) : (
         <div className={styles.search} role="search">
@@ -104,9 +104,13 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
             autoComplete="off"
             onChange={event => view.setText(event.target.value)}
             onKeyDown={event => {
-              if (event.key !== 'Escape') return;
+              if (isPartOfWord(event)) return;
+              if (event.key === 'Enter') firstChat()?.click();
+              else if (event.key === 'ArrowDown') firstChat()?.focus();
+              else if (event.key === 'Escape') endSearch();
+              else return;
+              event.preventDefault();
               event.stopPropagation();
-              endSearch();
             }}
           />
           <button type="button" className={styles.icon} aria-label={t('chat.list.endSearch')} onClick={endSearch}>
@@ -126,21 +130,17 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
         <MoreHorizRounded aria-hidden />
       </button>
       <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
-        {withChats && [
-          item(t('chat.list.menu.filter'), () => setFilterAt(menuAt)),
-          item(t('chat.list.menu.choose'), onChoose),
-          <Divider key="views" />,
-          item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' })),
-          item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' })),
-        ]}
-        {page(t('chat.list.menu.meetings'), '/meetings')}
-        {page(t('chat.list.menu.connected'), '/chain-chat')}
-        {withChats && [
-          <Divider key="delete" />,
-          isTrash
-            ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
-            : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty),
-        ]}
+        {item(t('chat.list.menu.filter'), () => setFilterAt(menuAt))}
+        {item(t('chat.list.menu.choose'), onChoose)}
+        <Divider />
+        {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
+        {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
+        {item(t('chat.list.menu.meetings'), () => view.setFilter({ source: 'meeting' }))}
+        {page(t('chat.list.menu.connected'), chatAddress(undefined, { details: CONNECTED_CHATS }))}
+        <Divider />
+        {isTrash
+          ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
+          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty)}
       </Menu>
       <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
     </div>

@@ -93,7 +93,7 @@ closes the stream. It is a transport/projection instruction, never an execution
 event or acknowledgement. Existing execution event bodies are unchanged.
 
 The service closes the EventSource before passing a valid control to `onReset`.
-Chat, Chain Chat and Avatar reload their canonical projections and
+The chat page and Avatar reload their canonical projections and
 use a three-second reconnect delay. Conversation readers use activity-only
 recovery and the supplied next sequence; their generation and cleanup guards
 prevent retired streams or timers from reattaching. Latest-run replay clamping,

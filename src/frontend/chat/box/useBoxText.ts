@@ -1,10 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { isTouchDevice } from '@/frontend/utils/keyboard';
 import type { DraftChange } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { writeInto, type Written } from './writing';
-
-/** Where a keyboard comes up over the page as soon as a text field has the cursor. */
-export const isTouchDevice = () => window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 /** The text of a box, which is the draft in the store, and its cursor. */
 export function useBoxText(box: string) {

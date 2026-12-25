@@ -44,7 +44,7 @@ test('a seeded folder holds every state, reads like any other in FLUJO, and come
   const chats = await openChats(true);
   const rows = [...chats.ids()].map(rowMaker(chats, await loadConversationMarks()));
   assert.deepEqual([...new Set(rows.map(chatStateOf))].sort(), ['done', 'failed', 'needs-you', 'paused']);
-  assert.deepEqual([...new Set(rows.map(({ waitingFor }) => waitingFor))].sort(), ['approval', 'question', undefined]);
+  assert.deepEqual([...new Set(rows.map(({ waitingFor }) => waitingFor))].sort(), ['approval', 'decision', 'question', undefined]);
   for (const special of [(row) => row.pinned, (row) => row.archivedAt, isUnread, (row) => row.folder, (row) => row.helpers?.total >= 4, (row) => row.status === 'capped']) {
     assert.ok(rows.some(special), `no chat with ${special}`);
   }

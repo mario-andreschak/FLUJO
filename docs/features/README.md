@@ -23,12 +23,12 @@ This section provides detailed documentation for Flujo's features.
 
 ## Reach a model without a flow
 
-Direct model calls on the `/v1` API and Quick Chat let a person talk to a model without a saved flow, so a flow's checks do not apply to them. A workspace can switch off either one under **Settings → Privacy and access**. Both are on by default.
+Direct model calls on the `/v1` API and chats with an AI let a person talk to a model without a saved agent, so an agent's checks do not apply to them. A workspace can switch off either one under **Settings → What agents and apps may do**. Both are on by default.
 
 | Switch | When it is off |
 |---|---|
-| Allow direct model calls | `/v1/chat/completions`, `/v1/responses` and `/v1/messages` answer `model-<name>` and `policy/<name>` with status 403 (`direct_model_calls_disabled`), and `/v1/models` lists flows only. |
-| Allow Quick Chat | New and existing Quick Chat conversations stop with status 403 (`quick_chat_disabled`). Ask FLUJO and the Flow Generator are built on Quick Chat and stop too. |
+| Other programs may use your AI models directly | `/v1/chat/completions`, `/v1/responses` and `/v1/messages` answer `model-<name>` and `policy/<name>` with status 403 (`direct_model_calls_disabled`), and `/v1/models` lists flows only. |
+| Chats may use an AI without an agent | New and existing chats with an AI stop with status 403 (`quick_chat_disabled`), and the chat asks for an agent. Asking FLUJO and letting FLUJO write an agent stop too. |
 
 These switches keep people on flows. They do not stop someone who can open the Settings page or edit flows, because that person can change the switch or build a flow. To rule that out, do not give them access to the FLUJO interface.
 
@@ -36,16 +36,17 @@ An Antigravity model without an API key is never reachable from other apps, what
 
 Saved flows, automations and FLUJO's own internal model use, such as the bug report helper, are not affected.
 
-## Quick Chat
+## A chat with an AI
 
-Choose a model and describe your request. Quick Chat automatically exposes
+Choose an AI and write what you need. Such a chat (`quick-chat` in the code and
+the API) automatically exposes
 `discover_capabilities`, `list_mcp_servers`, `list_mcp_server_tools`,
 `call_mcp_tool`, `list_flows`, `explain_flow`, `read_flow`, and `execute_flow`.
 The model finds relevant connected apps or saved agents, inspects their schemas
 or definitions, and invokes them as needed. It keeps a checklist for multi-step
 work ("1 of 3 done") and writes an [Ultracode workflow](./ultracode.md) when the
-person asks for one. Setup no longer requires choosing
-servers or individual tools. Optional system instructions remain available.
+person asks for one. Nobody has to choose apps or single tools first; "Setup of
+this chat" offers both, and instructions of one's own.
 
 The backend resolves the bundled FLUJO connection by package identity, including
 renamed connections. A missing or disabled FLUJO connection produces a recovery
@@ -54,14 +55,13 @@ conversation carries its own ephemeral flow snapshot; existing conversations
 retain their original snapshots. Execution continues through the existing MCP
 and flow runtime and the chat's tool-approval setting.
 
-The agent picker in Chats has a "Models" tab: choosing a model there starts a
-Quick Chat with it, or switches the model of the Quick Chat on screen. The
-message box of a Quick Chat shows its model and the settings that model has
-(effort or thinking level, speed, creativity, longest answer). A change applies
-from the next message, is saved with the chat and never touches the saved model
-or another chat. Settings a newly chosen model does not have are dropped. For a
-fallback group the levels all its members share are offered. Helpers the chat
-starts use the model's saved settings. Splitting a Quick Chat copies its setup.
+Who answers stands below the text of the message box and can be changed there,
+also in the middle of a chat. "Setup of this chat" has the settings that AI has:
+how hard it thinks, speed, creativity and the longest answer. A change applies
+from the next message, is saved with the chat and never touches the saved AI
+model or another chat. Settings a newly chosen AI does not have are dropped. For
+a fallback group the levels all its members share are offered. Helpers the chat
+starts use the AI's saved settings. A branch of such a chat copies its setup.
 
 Ask FLUJO and the World guide share this discovery bootstrap and retain their
 direct page-action tool. World conversations targeting a saved flow or Persona

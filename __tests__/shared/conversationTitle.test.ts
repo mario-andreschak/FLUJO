@@ -14,7 +14,6 @@ import {
   MAX_TITLE_CHARS,
   DEFAULT_CONVERSATION_TITLE,
 } from '@/utils/shared/conversationTitle';
-import { chatMessageRows } from '@/frontend/i18n/catalogs/chat';
 
 describe('buildConversationTitle', () => {
   it('returns a short message unchanged, with no trailing ellipsis', () => {
@@ -68,22 +67,10 @@ describe('isDefaultConversationTitle', () => {
     expect(isDefaultConversationTitle(DEFAULT_CONVERSATION_TITLE)).toBe(true);
   });
 
-  it('recognizes the English UI placeholder with its lowercase "c" (the regression)', () => {
-    // The i18n pass changed the seeded title from 'New Conversation' to
-    // 'New conversation'; the strict `=== 'New Conversation'` gate then never
-    // matched and every chat kept the placeholder title.
-    expect(isDefaultConversationTitle('New conversation')).toBe(true);
-  });
-
-  it.each(['chat.page.newTitle', 'chat.page.quickChat'] as const)('recognizes every localized %s variant', (key) => {
-    // Guard against locale drift: any newly added/changed translation of the
-    // "new conversation" label must also be accepted by the auto-title gate.
-    const localized = chatMessageRows[key];
-    expect(localized.length).toBeGreaterThan(1);
-    for (const label of localized) {
-      expect(isDefaultConversationTitle(label)).toBe(true);
-    }
-  });
+  it.each(['New conversation', 'Neue Unterhaltung', '新对话', 'Quick chat', 'Schnell-Chat', 'Chat rápido'])(
+    'recognizes "%s", the name earlier versions saved for a chat without a message', (title) => {
+      expect(isDefaultConversationTitle(title)).toBe(true);
+    });
 
   it('treats empty / whitespace-only titles as untitled', () => {
     expect(isDefaultConversationTitle('')).toBe(true);

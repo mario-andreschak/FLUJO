@@ -4,9 +4,9 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import { MainButton, type MoreMenuItem } from '@/frontend/components/ui';
-import { personaMeetingPath } from '@/frontend/components/Meetings/meetingLaunchIntent';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
+import { newMeeting } from '@/frontend/utils/chatAddresses';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { useAgentPage } from './AgentContext';
@@ -42,7 +42,7 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
 
   const more: MoreMenuItem[] = [
     ...(off || persona.provisioningState === 'pending' ? [] : [{
-      key: 'meet', label: t('agentPage.meet'), href: withWorkspaceUrl(personaMeetingPath(persona)),
+      key: 'meet', label: t('agentPage.meet'), href: withWorkspaceUrl(newMeeting(persona.id)),
     }]),
     { key: 'improve', label: t('agentPage.improve'), href: withWorkspaceUrl(`/harness?personaId=${encodeURIComponent(persona.id)}`) },
     { key: 'copy', label: t('agentPage.saveCopy'), onSelect: () => setCopying(true) },

@@ -44,6 +44,8 @@ const UNSPEAKABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g;
 /** What a listener hears of Markdown: the words, not the signs, addresses and code around them. */
 const spokenWords = (markdown: string) => markdown.replace(/^ *(`{3,}(?!.*`)|~{3,})[\s\S]*?(^ *\1[`~]* *$|$(?![\s\S]))/gm, '')
   .replace(/^[ |:-]*-{3}[ |:-]*$/gm, '').replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^ *(?:#{1,6}|>|[-+*]) +/gm, '').replace(/[*`|]|__|~~/g, ' ').replace(/[ \t]+/g, ' ');
+/** `pocketPieces` looks again from every blank in a row, so it never gets more than one: 100,000 tabs held FLUJO for 8 seconds. */
+const singleBlanks = (text: string) => text.replace(/[^\S\n]+/g, ' ').replace(/\n[ \n]*/g, '\n');
 const FORGOTTEN_AFTER_MS = 24 * 60 * 60_000;
 
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
@@ -265,7 +267,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
           throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded reply.');
         const result = await abortable(canonicalVoiceResult(body.conversationId, body.messageId, owned.signal), owned.signal); await check();
         reply = { conversationId: body.conversationId, messageId: body.messageId, digest: resultDigest(result) };
-        const spoken = [spokenWords(result.reply), result.reply].map(pocketPieces).find(({ length }) => length) ?? [];
+        const spoken = [spokenWords(result.reply), result.reply].map(words => pocketPieces(singleBlanks(words))).find(({ length }) => length) ?? [];
         pieces = spoken.length;
         speech = validatePocketSpeech({ text: spoken[Number(body.piece ?? 0)], locale: body.locale });
       } else speech = validatePocketSpeech(body);

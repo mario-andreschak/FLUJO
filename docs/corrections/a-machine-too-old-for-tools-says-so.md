@@ -14,4 +14,4 @@ answered without that machine's own tools.
 Enforced by:
 - `__tests__/model/fleetAdapter.test.ts`
 - `__tests__/model/testToolConnection.fleet.test.ts`
-- `__tests__/frontend/components/ChatFleetRunNote.test.tsx`
+- `__tests__/frontend/chat/talk/steps.test.tsx`

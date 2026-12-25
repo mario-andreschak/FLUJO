@@ -38,9 +38,9 @@ export function kindName(kind: FleetMachineKind, t: T): string {
 }
 
 export const STATE_KEYS: Record<FleetMachineState, TranslationKey> = {
-  online: 'fleet.state.online',
-  offline: 'fleet.state.offline',
-  sleeping: 'fleet.state.sleeping',
+  online: 'machines.state.ready',
+  offline: 'machines.state.away',
+  sleeping: 'machines.state.asleep',
   waking: 'fleet.state.waking',
   starting: 'fleet.state.starting',
   creating: 'fleet.state.creating',

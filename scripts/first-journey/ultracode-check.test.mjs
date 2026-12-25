@@ -18,26 +18,20 @@ test('never drives the everyday FLUJO on port 4200', async () => {
   await assert.rejects(main(['--base-url', 'http://127.0.0.1:4200/'], () => {}), /port 4200/);
 });
 
-test('chain-chat stage asserts stopped helpers show Stopped (not Error) alongside Completed retries (#1760)', async () => {
-  const stage = STAGES.find((candidate) => candidate.id === 'chain-chat');
+test('a stopped helper stands in the map of connected chats as stopped, beside its second try that is done (#1760)', async () => {
+  const stage = STAGES.find((candidate) => candidate.id === 'connected-chats');
   assert.ok(stage);
   assert.deepEqual(STOPPED_HELPERS, ['slow one', 'slow two']);
 
   const makePage = (cards) => {
     const makeLocator = (items) => ({
-      filter({ hasText, has } = {}) {
-        let next = items;
-        if (hasText) next = next.filter((item) => item.name.includes(hasText) || item.status.includes(hasText));
-        if (has) next = next.filter((item) => item.status === has.exactText);
-        return makeLocator(next);
+      filter: () => makeLocator(items),
+      first: () => makeLocator(items),
+      async waitFor() {
+        if (items.length === 0) throw new Error('locator did not match any visible card');
       },
-      first() {
-        return {
-          async waitFor() {
-            if (items.length === 0) throw new Error('locator did not match any visible card');
-          },
-        };
-      },
+      getByRole: (_role, { name }) => makeLocator(cards.filter((card) => name.test(`${card.name} ${card.status}`))),
+      getByText: (value) => makeLocator(cards.filter((card) => card.status === value)),
       async count() {
         return items.length;
       },
@@ -48,35 +42,30 @@ test('chain-chat stage asserts stopped helpers show Stopped (not Error) alongsid
       async waitForTimeout() {},
       async waitForFunction() {},
       async evaluate() {},
-      getByText(value) {
-        const matched = cards.filter((card) => card.name.includes(value) || card.status === value);
-        return Object.assign(makeLocator(matched), { exactText: value });
-      },
-      locator(selector) {
-        return selector === '.chain-identity' ? makeLocator(cards) : makeLocator([]);
-      },
+      locator: () => makeLocator([]),
+      getByRole: () => makeLocator(cards),
     };
   };
 
   const healthyCards = [
-    { name: 'alpha', status: 'Completed' },
-    { name: 'beta', status: 'Completed' },
-    { name: 'gamma', status: 'Completed' },
+    { name: 'alpha', status: 'Done' },
+    { name: 'beta', status: 'Done' },
+    { name: 'gamma', status: 'Done' },
     { name: 'slow one', status: 'Stopped' },
     { name: 'slow two', status: 'Stopped' },
-    { name: 'slow one', status: 'Completed' },
-    { name: 'slow two', status: 'Completed' },
+    { name: 'slow one', status: 'Done' },
+    { name: 'slow two', status: 'Done' },
   ];
   await stage.run({ page: makePage(healthyCards), baseUrl: 'http://127.0.0.1:4999', log: () => {} });
 
   const regressedCards = [
-    { name: 'alpha', status: 'Completed' },
-    { name: 'beta', status: 'Completed' },
-    { name: 'gamma', status: 'Completed' },
-    { name: 'slow one', status: 'Error' },
-    { name: 'slow two', status: 'Error' },
-    { name: 'slow one', status: 'Completed' },
-    { name: 'slow two', status: 'Completed' },
+    { name: 'alpha', status: 'Done' },
+    { name: 'beta', status: 'Done' },
+    { name: 'gamma', status: 'Done' },
+    { name: 'slow one', status: 'Failed' },
+    { name: 'slow two', status: 'Failed' },
+    { name: 'slow one', status: 'Done' },
+    { name: 'slow two', status: 'Done' },
   ];
   await assert.rejects(
     stage.run({ page: makePage(regressedCards), baseUrl: 'http://127.0.0.1:4999', log: () => {} }),

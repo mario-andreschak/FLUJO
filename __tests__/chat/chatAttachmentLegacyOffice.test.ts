@@ -1,26 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import type { NextRequest } from 'next/server';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 
 const MiB = 1024 * 1024;
 const LIMITS: ChatAttachmentLimits = { maxInlineBytes: 8 * MiB, maxTextCharacters: 400_000 };
 
-jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: <T,>(handler: T): T => handler }));
-jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
-jest.mock('@/backend/services/chatAttachments/limits', () => ({
-  ...jest.requireActual('@/backend/services/chatAttachments/limits'),
-  currentChatAttachmentLimits: async () => LIMITS,
-}));
-
-import { POST } from '@/app/api/chat/attachments/route';
-import { PUT } from '@/app/api/uploads/[uploadId]/route';
 import { extractLegacyOfficeText } from '@/backend/services/chatAttachments/legacyOffice';
 import { TextBudget } from '@/backend/services/chatAttachments/textBudget';
 import { readChatAttachment, type ReadAttachment } from '@/backend/services/chatAttachments/prepare';
-import { fileToAttachment } from '@/frontend/components/Chat/attachmentIntake';
-import { buildApiContent } from '@/shared/chatAttachments/apiContent';
 
 const FIXTURES = path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments');
 const fixture = (name: string) => readFile(path.join(FIXTURES, name));
@@ -163,36 +151,5 @@ describe('old Office files in chats (#1224)', () => {
     const text = textOf(await readChatAttachment({ bytes, name: 'club.zip', limits: LIMITS }));
     expect(text).toContain('### minutes.doc (Word 97-2003 document, text extracted)\nSeed swap');
     expect(text).toContain('### budget.xls (Excel 97-2003 workbook, text extracted)\n## Sheet: Harvest');
-  });
-
-  describe('from the chat box through the server route', () => {
-    const realFetch = global.fetch;
-    beforeEach(() => {
-      global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input), 'http://localhost');
-        const request = new Request(url, init) as unknown as NextRequest;
-        return url.pathname.startsWith('/api/uploads/')
-          ? PUT(request, { params: Promise.resolve({ uploadId: url.pathname.split('/')[3] }) })
-          : POST(request);
-      }) as typeof fetch;
-    });
-    afterEach(() => { global.fetch = realFetch; });
-
-    it.each([
-      ['legacy.doc', 'Word 97-2003 document', 'Seed swap'],
-      ['legacy.xls', 'Excel 97-2003 workbook', 'Tomatoes,12.5,2026-01-01'],
-      ['legacy.ppt', 'PowerPoint 97-2003 presentation', 'Speaker notes: Ask about the compost bin'],
-    ])('attaches %s as its text and tells the model what it was', async (name, format, sample) => {
-      const file = new File([await fixture(name)], name);
-      const attachment = await fileToAttachment(file, LIMITS);
-      expect(attachment).toMatchObject({ type: 'document', originalName: name, note: { code: 'text-extracted', values: { format } } });
-      expect(attachment.content).toContain(sample);
-      const wire = buildApiContent({ role: 'user', content: 'What is in it?', attachments: [attachment] } as Parameters<typeof buildApiContent>[0]);
-      expect(typeof wire).toBe('string');
-      expect(wire).toContain(`[Attached file "${name}" (`);
-      expect(wire).toContain(': text extracted]');
-      expect(wire).toContain(sample);
-      expect(wire).toContain(`[End of "${name}"]`);
-    });
   });
 });

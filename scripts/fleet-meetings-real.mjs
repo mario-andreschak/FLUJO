@@ -99,24 +99,25 @@ async function comeBack(page) {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 }
 
-/** Sets a meeting up in the dialog and waits until it is over. `picks`: [what is added, its name]. */
-async function holdMeeting(page, title, picks, name, whileItRuns) {
-  const dialog = page.getByRole('dialog', { name: 'Set up a meeting' });
-  await dialog.getByRole('textbox', { name: 'Meeting name' }).fill(title, { timeout: WAIT });
-  await dialog.getByRole('textbox', { name: 'Opening brief' }).fill('Say in one sentence what comes first.');
-  await dialog.getByRole('button', { name: 'Next' }).click();
-  for (const [source, choice] of picks) {
-    await dialog.getByRole('radio', { name: new RegExp(`^${source}`) }).check();
-    const button = source === 'Other machines' ? dialog.getByRole('button', { name: choice }) : dialog.getByRole('checkbox', { name: choice });
-    await button.first().click({ timeout: WAIT });
-  }
-  await dialog.getByText(`${picks.length} selected`).waitFor({ timeout: WAIT });
+/** Sets a meeting up in its panel and waits until it is over. Who is `here` is found by name, who is `there` on another machine. */
+async function holdMeeting(page, about, { here, there }, name, whileItRuns) {
+  const panel = page.getByRole('dialog', { name: 'Meeting', exact: true });
+  await panel.getByRole('textbox', { name: 'What it is about' }).fill(about, { timeout: WAIT });
+  await panel.getByRole('textbox', { name: 'Rounds at most' }).fill('1');
+  const takeOut = panel.getByRole('button', { name: /^Take .* out$/ });
+  await takeOut.nth(1).waitFor({ timeout: WAIT });
+  while (await takeOut.count()) await takeOut.first().click();
+  await panel.getByRole('button', { name: 'Add somebody' }).click();
+  for (const who of here) await panel.getByRole('checkbox', { name: new RegExp(`^${who}`) }).click({ timeout: WAIT });
+  await panel.getByRole('button', { name: /^On other machines and services/ }).click();
+  await panel.getByRole('button', { name: new RegExp(`^${there}`) }).first().click({ timeout: WAIT });
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await panel.getByRole('button', { name: new RegExp(`^Take ${there} .*out$`) }).waitFor({ timeout: WAIT });
   await shot(page, `${name}-participants`);
-  await dialog.getByRole('button', { name: 'Next' }).click();
-  await dialog.getByRole('button', { name: 'Next' }).click();
-  await dialog.getByRole('button', { name: 'Create & start meeting' }).click();
+  await panel.getByRole('button', { name: 'Start the meeting' }).click();
   await whileItRuns?.();
-  await page.getByRole('button', { name: 'Continue meeting' }).first().waitFor({ timeout: WAIT });
+  await page.getByRole('button', { name: 'One more round' }).waitFor({ timeout: WAIT });
   await shot(page, `${name}-over`);
 }
 
@@ -135,7 +136,6 @@ const popupOf = async (page, press) => {
   const opening = page.context().waitForEvent('page', { timeout: WAIT });
   await press();
   const popup = await opening;
-  await popup.waitForURL((url) => url.pathname.startsWith('/meetings'), { timeout: WAIT });
   return popup;
 };
 
@@ -146,18 +146,18 @@ async function meetingThere(browser, a, b) {
   await shot(page, '01-no-meeting-yet');
 
   const popup = await popupOf(page, () => details.getByRole('button', { name: /^New meeting/ }).click());
-  await popup.getByRole('dialog', { name: 'Set up a meeting' }).waitFor({ timeout: WAIT });
+  await popup.getByRole('dialog', { name: 'Meeting', exact: true }).waitFor({ timeout: WAIT });
   await shot(popup, '02-setup-opens-on-b');
   const opened = new URL(popup.url());
   check('"New meeting" opens the setup of a meeting on B', ![a.port, b.port].includes(Number(opened.port)), opened.host);
-  check('the setup opens once: its address is the plain Meetings page', opened.pathname === '/meetings' && opened.search === '', opened.pathname + opened.search);
+  check('the setup opens on the page for a new chat', opened.pathname === '/', opened.pathname + opened.search);
 
   const row = details.getByRole('listitem').getByRole('button', { name: new RegExp(`^${THERE}`) }).last();
   const mark = details.getByText('meeting', { exact: true });
   let goOn;
   answers = new Promise((resolve) => { goOn = resolve; });
-  await holdMeeting(popup, THERE, [['A Persona', PERSONA_OF_B], ['AI models', AI_OF_B], ['Other machines', AI_OF_A]], '03-meeting-on-b', async () => {
-    await popup.getByRole('dialog', { name: 'Set up a meeting' }).waitFor({ state: 'hidden', timeout: WAIT });
+  await holdMeeting(popup, THERE, { here: [PERSONA_OF_B, AI_OF_B], there: AI_OF_A }, '03-meeting-on-b', async () => {
+    await popup.waitForURL((url) => url.searchParams.has('conversation'), { timeout: WAIT });
     await comeBack(page);
     check('A shows that it runs on B when the person comes back', await mark.waitFor({ timeout: WAIT }).then(() => true, () => false));
     await shot(page, '04-runs-on-b');
@@ -175,13 +175,14 @@ async function meetingThere(browser, a, b) {
   await shot(page, '04-over-on-b');
 
   const again = await popupOf(page, () => row.click());
-  check('it opens from there', await again.getByRole('heading', { name: THERE }).first().waitFor({ timeout: WAIT }).then(() => true, () => false), again.url());
+  check('it opens from there', await again.getByRole('button', { name: 'One more round' }).waitFor({ timeout: WAIT }).then(() => true, () => false)
+    && new URL(again.url()).pathname === '/chat', again.url());
   await page.context().close();
 }
 
 async function meetingHere(browser, a) {
   const page = await openPage(browser, `${a.baseUrl}/meetings?new=1`);
-  await holdMeeting(page, HERE, [['AI models', AI_OF_A], ['Other machines', AGENT_OF_B]], '05-meeting-on-a');
+  await holdMeeting(page, HERE, { here: [AI_OF_A], there: AGENT_OF_B }, '05-meeting-on-a');
   const held = await meetingOn(a, HERE);
   check('an agent of B takes part in a meeting on A', held.status === 'completed' && held.spoke.length === 2, `${held.status}: ${held.spoke.join(', ')}`);
   await page.context().close();

@@ -21,7 +21,6 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({ moveConversationToTrash: jest.fn() }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/enduringAgents', () => ({}));
-jest.mock('@/frontend/components/Chat', () => ({}));
 
 import { POST as cancel } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { POST as inject } from '@/app/v1/chat/conversations/[conversationId]/inject/route';

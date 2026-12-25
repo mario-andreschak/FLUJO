@@ -310,7 +310,7 @@ function armRetentionSweep(): void {
       const { goOnAfterRestart } = await import('@/backend/services/pendingInputs/goOnAfterRestart');
       return goOnAfterRestart({ full });
     });
-    global.__flujo_go_on_cron = new Cron('* * * * *', { unref: true, protect: true }, () => sweepChats(false));
+    global.__flujo_go_on_cron = new Cron('* * * * *', { unref: true }, () => { void sweepChats(false); });
     void sweepChats(true);
     log.info('Armed sweep of chats that were cut off (every minute)');
   }

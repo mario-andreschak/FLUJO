@@ -5,6 +5,7 @@ import { chatPath, defaultOpenWindow, openMachine, reserveWindow } from '@/front
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
 import { useFleetAction } from '@/frontend/components/Fleet/useFleetAction';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
+import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { placeThere, type MatterMachine } from '@/shared/types/chatPage';
 import type { FleetProblem } from '@/shared/types/fleet';
@@ -42,10 +43,10 @@ export function ChatElsewhere({ chatId, machineId }: { chatId: string; machineId
   };
 
   return (
-    <div className={styles.page}>
+    <div className={styles.chat}>
       <header className={styles.head}>
         <MenuButton />
-        {known && <CutText component="h1" variant="h3">{known.title}</CutText>}
+        {known && <h1 className={styles.title}><CutText variant="h3">{known.title}</CutText></h1>}
       </header>
       <TalkNotice chatId={chatId} />
       <div className={styles.cards}>
@@ -56,6 +57,7 @@ export function ChatElsewhere({ chatId, machineId }: { chatId: string; machineId
           </p>
         </div>
       </div>
+      <div ref={offerToastPlace} className={styles.messages} />
       <footer className={styles.elsewhere}>
         {problem && <FleetProblemAlert dense problem={problem} />}
         {(isLoaded || known) && <p>{sayWhere(open[0]?.machine)}</p>}

@@ -1,12 +1,6 @@
 /**
- * Dashboard tickets section (issue #379).
- *
- * Regression focus: the section renders on the app's home page, so ANY runtime
- * throw here takes the whole dashboard down (and took the HomeSetupJourney
- * suite with it, because its generic `fetch` stub answers `{}` for every
- * request). The list payload must therefore be treated as untrusted at runtime:
- * `items` defaults to `[]`, `total` to the item count, and a malformed ticket
- * record must render instead of throwing.
+ * The tickets on Start (issue #379). A throw here takes the first page of the app down, so what the server answers is
+ * treated as untrusted: `items` defaults to `[]`, `total` to the item count, and a malformed ticket still renders.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -32,19 +26,23 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key, formatDate: String }),
+  useI18n: () => ({ t: (key: string, { count }: { count?: number } = {}) => count === undefined ? key : `${key} ${count}`, formatDate: String }),
 }));
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ debug: jest.fn(), verbose: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));
 
-import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
+import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/TicketsSection';
+import { installChangeStream } from '../../helpers/changeStream';
 
+const onAsk = jest.fn();
+const Tickets = () => <TicketsSection tickets={useOpenTickets()} onAsk={onAsk} />;
 const ticket = (overrides: Record<string, unknown> = {}) => ({
   id: 'ticket-1',
   message: 'Please review the deploy',
@@ -57,6 +55,7 @@ const ticket = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  installChangeStream();
   deleteTicket.mockResolvedValue({ undoId: 'undo-1' });
   restoreTrash.mockResolvedValue(undefined);
   listTrash.mockResolvedValue([]);
@@ -67,28 +66,28 @@ describe('TicketsSection', () => {
     window.history.replaceState(null, '', '/?tickets=problem-report');
     listTickets.mockResolvedValue({ items: [ticket({ labels: ['problem-report', 'credential'] })], total: 1, hasMore: false });
     try {
-      render(<TicketsSection />);
+      render(<Tickets />);
       await waitFor(() => expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ label: 'problem-report' })));
     } finally {
       window.history.replaceState(null, '', '/');
     }
   });
 
-  it('asks for only the dashboard-sized slice of open tickets', async () => {
-    listTickets.mockResolvedValue({ items: [ticket()], total: 1, hasMore: false });
+  it('shows the newest open ticket and how many there are', async () => {
+    listTickets.mockResolvedValue({ items: [ticket()], total: 12, hasMore: true });
 
-    render(<TicketsSection />);
+    render(<Tickets />);
 
     await waitFor(() => expect(screen.getByText('Please review the deploy')).toBeInTheDocument());
-    expect(listTickets).toHaveBeenCalledWith({ status: 'open', limit: 4 });
-    expect(screen.getByText('tickets.section.title')).toBeInTheDocument();
+    expect(listTickets).toHaveBeenCalledWith({ status: 'open', limit: 1 });
+    expect(screen.getByRole('button', { name: 'tickets.section.seeAll 12' })).toBeInTheDocument();
   });
 
   it('shows no spinner or empty box while the first check is still running', async () => {
     let answer: (value: unknown) => void = () => undefined;
     listTickets.mockReturnValue(new Promise(resolve => { answer = resolve; }));
 
-    const { container } = render(<TicketsSection />);
+    const { container } = render(<Tickets />);
 
     expect(container).toBeEmptyDOMElement();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -99,7 +98,7 @@ describe('TicketsSection', () => {
   it('renders nothing once it knows there are no tickets', async () => {
     listTickets.mockResolvedValue({ items: [], total: 0, hasMore: false });
 
-    const { container } = render(<TicketsSection />);
+    const { container } = render(<Tickets />);
 
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
@@ -112,7 +111,7 @@ describe('TicketsSection', () => {
   ])('tolerates a malformed list payload: %s', async (_label, payload) => {
     listTickets.mockResolvedValue(payload);
 
-    const { container } = render(<TicketsSection />);
+    const { container } = render(<Tickets />);
 
     // No throw, no crash of the surrounding dashboard.
     await waitFor(() => expect(listTickets).toHaveBeenCalled());
@@ -122,14 +121,14 @@ describe('TicketsSection', () => {
   it('renders a ticket that is missing its labels array', async () => {
     listTickets.mockResolvedValue({ items: [{ id: 'ticket-2', message: 'no labels here', status: 'open' }], total: 1 });
 
-    render(<TicketsSection />);
+    render(<Tickets />);
 
     await waitFor(() => expect(screen.getByText('no labels here')).toBeInTheDocument());
   });
 
   it('moves a ticket to trash immediately and restores it with Undo', async () => {
     listTickets.mockResolvedValue({ items: [ticket()], total: 1, hasMore: false });
-    render(<TicketsSection />);
+    render(<Tickets />);
     await waitFor(() => expect(screen.getByText('Please review the deploy')).toBeInTheDocument());
 
     fireEvent.click(screen.getByLabelText('tickets.action.delete'));
@@ -141,7 +140,7 @@ describe('TicketsSection', () => {
   it('stays reachable without open tickets while deleted ones can be restored', async () => {
     listTickets.mockResolvedValue({ items: [], total: 0, hasMore: false });
     listTrash.mockResolvedValue([{ id: 'undo-1', kind: 'ticket', itemId: 'ticket-1', label: 'Review', deletedAt: 1, expiresAt: 2 }]);
-    render(<TicketsSection />);
+    render(<Tickets />);
     fireEvent.click(await screen.findByLabelText('trash.more'));
     fireEvent.click(await screen.findByText('trash.recentlyDeleted'));
     expect(await screen.findByText('Review')).toBeInTheDocument();
@@ -149,11 +148,27 @@ describe('TicketsSection', () => {
     await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
   });
 
-  it('shows a localized error and no stale list when loading fails', async () => {
-    listTickets.mockRejectedValue(new Error('boom'));
+  it('says so when tickets cannot be read now, and shows them as soon as they can', async () => {
+    listTickets.mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ items: [ticket()], total: 1, hasMore: false });
+    render(<Tickets />);
+    expect(await screen.findByText('tickets.toast.loadFailed')).toBeInTheDocument();
+    fireEvent.focus(window);
+    expect(await screen.findByText('Please review the deploy')).toBeInTheDocument();
+    expect(screen.queryByText('tickets.toast.loadFailed')).not.toBeInTheDocument();
+  });
 
-    render(<TicketsSection />);
-
-    await waitFor(() => expect(screen.getByText('tickets.toast.loadFailed')).toBeInTheDocument());
+  it('opens all tickets from an address without a label, also when none is open, and closes them to ask about one', async () => {
+    window.history.replaceState(null, '', '/?tickets=');
+    listTickets.mockImplementation(async ({ status }: { status?: string }) => status
+      ? { items: [], total: 0, hasMore: false }
+      : { items: [ticket({ status: 'done', conversationId: 'chat-1' })], total: 1, hasMore: false });
+    try {
+      render(<Tickets />);
+      fireEvent.click(await screen.findByText('tickets.action.askFlujo'));
+      expect(onAsk).toHaveBeenCalledWith(expect.stringContaining('Please review the deploy'), 'chat-1');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 });

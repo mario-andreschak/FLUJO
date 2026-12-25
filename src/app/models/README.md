@@ -12,6 +12,6 @@
 | `ModelList.tsx`, `ModelRow.tsx`, `ListTools.tsx` | the list, its search, "Show" and the bar for several chosen ones |
 | `ModelDetails.tsx`, `MainSettings.tsx`, `MoreSettings.tsx`, `OrderSettings.tsx` | the details; each field saves itself |
 | `ConnectionForm.tsx`, `connectionDraft.ts` | service, address, key and model, the one part with a Save button |
-| `AddModelSheet.tsx` | the ways to add an AI; the pages of the services are those of the new chat page (`src/frontend/chat/setup`) |
+| `AddModelSheet.tsx` | the ways to add an AI; the pages of the services are those of the chat page (`src/frontend/chat/setup`) |
 
 What a person can do here is listed in `docs/feature-map/ai-setup.md`.

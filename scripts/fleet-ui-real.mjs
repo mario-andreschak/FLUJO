@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { openSetup } from './chat-page.mjs';
 import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { OWNER_WRITE, call, newSealSecret, startInstance, stopInstance, stopOnSignal, waitReady } from './fleet-instances.mjs';
 import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
@@ -226,11 +227,11 @@ async function appFollowsTheMachineName(context, a) {
 
     await gotoWithRetry(appsPage, `${a.baseUrl}/chat`, log);
     await settle(appsPage, log);
-    await appsPage.getByRole('button', { name: 'Quick chat', exact: true }).first().click();
-    await appsPage.getByRole('button', { name: 'Add app', exact: true }).click();
-    const quickName = appsPage.getByText(shownToolName, { exact: true }).first();
-    check('a new chat shows the full current machine name without cutting it off', await shows(quickName) && await isNotCutOff(quickName));
-    await shot(appsPage, '09d-quick-chat-current-machine-name');
+    const setup = await openSetup(appsPage);
+    await setup.getByRole('button', { name: /^Apps and tools/ }).click();
+    const nameInSetup = setup.getByText(shownToolName, { exact: true }).first();
+    check('the setup of a chat shows the full current machine name without cutting it off', await shows(nameInSetup) && await isNotCutOff(nameInSetup));
+    await shot(appsPage, '09d-chat-setup-current-machine-name');
 
     const custom = await call(a.port, `/api/mcp/servers/${encodeURIComponent(savedToolName ?? '')}`, {
       method: 'PUT', headers: OWNER_WRITE, body: JSON.stringify({ name: CUSTOM_TOOL_NAME }),

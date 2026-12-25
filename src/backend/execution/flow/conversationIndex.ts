@@ -2,6 +2,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
+import omit from 'lodash/omit';
 import { constants, promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
@@ -135,9 +136,13 @@ function sameFolder(folder: ConversationSummary['folder'], before: ConversationS
   return folder && folder.path === before?.path ? { ...before, ...folder } : folder;
 }
 
+/** The error was there already when this chat asked about nothing, as in a FLUJO that did not ask about errors yet. */
+const isOldError = (next: ConversationSummary, before: ConversationSummary): boolean =>
+  next.waitingFor === 'decision' && !before.waitingFor && before.lastError?.message === next.lastError?.message;
+
 /** Everything comes from the saved chat. Only what the chat file does not say is taken from before. */
 function withWhatWasKnown(summary: ConversationSummary, before: ConversationSummary): ConversationSummary {
-  const next = { ...summary };
+  const next: ConversationSummary = isOldError(summary, before) ? omit(summary, 'waitingFor', 'waitingSince', 'waitingText') : { ...summary };
   if (before.ai && !next.ai) next.ai = before.ai;
   if (next.folder) next.folder = sameFolder(next.folder, before.folder);
   const isNewWork = (next.lastUserMessageAt ?? 0) > (before.lastUserMessageAt ?? 0);
@@ -389,7 +394,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       break;
     }
     case 'run:start':
-      patch({ finishedAt: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, resumesAt: undefined });
+      patch({ finishedAt: undefined, lastError: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, waitingAbout: undefined, resumesAt: undefined });
       changed(index, id);
       break;
     case 'run:done':
@@ -397,6 +402,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       index.activity.delete(id);
       changed(index, id);
       break;
+    case 'run:begins':
     case 'run:awaiting_approval':
     case 'run:awaiting_question':
     case 'run:awaiting_elicitation':

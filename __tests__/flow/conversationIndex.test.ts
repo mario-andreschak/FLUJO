@@ -74,6 +74,23 @@ describe('the first start after an update', () => {
     expect(await titles()).toEqual({ first: 'New first', second: 'New second', third: 'New third' });
   });
 
+  it('does not begin to ask about errors that were there before it, and asks about the next one', async () => {
+    const failed = { title: 'New old', source: 'chat', status: 'error', lastError: { message: 'No money.', occurredAt: 2 } } as const;
+    await fs.mkdir(inDb('conversation-summaries'), { recursive: true });
+    await putChatFile('old', failed);
+    await fs.writeFile(inDb('conversation-summaries', 'old.json'), JSON.stringify({ ...oldSummary('old'), status: 'error', lastError: { message: 'No money.' } }));
+    const { chatsThatAsk } = jest.requireActual<typeof import('@/backend/services/pendingInputs/openMatters')>('@/backend/services/pendingInputs/openMatters');
+    await titles();
+    await waitUntil(async () => (await titles()).old === 'New old');
+    expect(await chatsThatAsk()).toEqual(new Set());
+    await saveChat(server, 'old', { ...failed, title: 'Another name' });
+    expect(await chatsThatAsk()).toEqual(new Set());
+
+    server.bus.emit('old', { type: 'run:start', flowId: 'agent' });
+    await saveChat(server, 'old', { ...failed, lastError: { message: 'No money.', occurredAt: 3 } });
+    expect(await chatsThatAsk()).toEqual(new Set(['old']));
+  });
+
   it('never makes the saving of a chat wait for the list', async () => {
     await putChatFile('big');
     const { reading, letGo } = holdReading('big');

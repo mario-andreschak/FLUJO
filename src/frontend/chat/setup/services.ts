@@ -21,6 +21,10 @@ export interface AgentChoice {
   id: string;
   name: string;
   description?: string;
+  /** Where it stands on the page of the agents. */
+  folder?: string;
+  /** The address of a picture of it. */
+  picture?: string;
 }
 
 export interface AppChoice {
@@ -61,12 +65,14 @@ export interface SetupServices extends Connecting {
   apps(): Promise<AppChoice[]>;
   toolsOf(server: string): Promise<ToolChoice[]>;
   projects(): Promise<ProjectInfo[]>;
+  /** Whether a chat can work in this folder. */
+  folderState(path: string): Promise<Pick<ProjectInfo, 'missing' | 'agentsCanWork'>>;
   /** The projects as they are then, and the separate copy when one was made. */
   changeProjects(action: ProjectAction, values: Record<string, unknown>): Promise<{ projects: ProjectInfo[]; worktree?: string }>;
   folder(path: string): Promise<FolderContent>;
   /** The same `creationId` makes no second agent, for trying again after an answer that got lost. */
-  saveAsAgent(creationId: string, name: string, setup: ChatSetup): Promise<AgentChoice>;
-  hasNoPassword(): Promise<boolean>;
+  saveAsAgent(creationId: string, name: string, setup: Omit<ChatSetup, 'level'>): Promise<AgentChoice>;
+  keysHaveNoPassword(): Promise<boolean>;
 }
 
 const RUNNABLE_STEPS = new Set(['start', 'process', 'subflow']);
@@ -93,12 +99,14 @@ export function createSetupServices(): SetupServices {
     ...createConnecting(),
 
     async agents() {
-      return (await flowService.readFlows()).map(({ id, name, description }) => ({ id, name, description }));
+      return (await flowService.readFlows())
+        .filter(({ personaOwnership }) => !personaOwnership)
+        .map(({ id, name, description, folder }) => ({ id, name, description, folder }));
     },
 
     async agentsWithMemory() {
       return (await personasService.list())
-        .map(({ id, name, mission }) => ({ id, name, description: mission }));
+        .map(({ id, name, mission, presentation }) => ({ id, name, description: mission, picture: presentation?.avatarUrl }));
     },
 
     async startsOf({ kind, id }) {
@@ -132,6 +140,9 @@ export function createSetupServices(): SetupServices {
       return tools.map(({ name, description }) => ({ name, description }));
     },
 
+    async folderState(path) {
+      return jsonOf(await fetch(`/api/projects?${new URLSearchParams({ folder: path })}`, { cache: 'no-store' }));
+    },
     async projects() {
       return (await jsonOf<{ projects: ProjectInfo[] }>(await fetch('/api/projects', { cache: 'no-store' }))).projects;
     },
@@ -159,13 +170,9 @@ export function createSetupServices(): SetupServices {
       return { id: flowId, name: savedAs };
     },
 
-    async hasNoPassword() {
-      const { initialized, protection, systemKey } = await jsonOf<{
-        initialized: boolean;
-        protection: string;
-        systemKey?: { available?: boolean };
-      }>(await fetch('/api/encryption/secure', post({ action: 'status' })));
-      return !initialized && !(protection === 'uninitialized' && systemKey?.available);
+    async keysHaveNoPassword() {
+      const { protection } = await jsonOf<{ protection: string }>(await fetch('/api/encryption/secure', post({ action: 'status' })));
+      return protection === 'legacy-default';
     },
   };
 }

@@ -3,6 +3,7 @@
 import { useMemo, type KeyboardEvent } from 'react';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { boxIn, withNames } from '../../store';
 import { useChatActions } from '../../store/react';
@@ -40,10 +41,10 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
     onClose();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isPartOfWord(event)) return;
     if (event.key === 'Escape') close();
-    else if (event.key === 'Enter' && !event.shiftKey) send();
-    else return;
+    else if (!isSendKey(event)) return;
+    else if (!event.repeat) send();
     event.preventDefault();
   };
   return (

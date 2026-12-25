@@ -84,6 +84,17 @@ describe('forking a chat', () => {
     expect(await shown(`fork-${half}`)).toHaveLength(5);
   });
 
+  it('makes one copy with the id it is given, however often it is asked and whatever an earlier try left', async () => {
+    await savedChat('fork-again');
+    const id = 'copy-of-fork-again';
+    await appendRawForState(newChat(id), [{ type: 'message', message: says('left-over') }]);
+    const ask = () => call(FORK, 'fork-again', { messageId: 'answer-1', id, title: 'Copy' });
+    const answers = [...await Promise.all([ask(), ask()]), await ask()];
+    expect(await Promise.all(answers.map(answer => answer.json()))).toEqual(Array(3).fill({ conversationId: id }));
+    expect(await shown(id)).toEqual(['question-1', 'step', 'answer-1']);
+    expect((await call(FORK, 'fork-again', { messageId: 'answer-1', id: '../secrets' })).status).toBe(400);
+  });
+
   it('leaves nothing behind when the copy cannot be saved', async () => {
     await savedChat('fork-full-disk');
     const logs = await fs.readdir(conversationLogFiles());

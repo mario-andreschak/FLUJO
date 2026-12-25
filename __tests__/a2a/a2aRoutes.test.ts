@@ -1397,10 +1397,10 @@ describe('A2A server and connected outside agents', () => {
       expect((await savedModels()).find(({ id }) => id === peer.localModelId)?.displayName).toBe('My chosen reviewer');
     });
 
-    it('gets an AI with a name of its own when another agent has the same name', async () => {
+    it('gets an AI of its own when another agent has the same name', async () => {
       const [first, second] = [await connect({ id: 'same-name-one' }), await connect({ id: 'same-name-two' })];
       const names = (await savedModels()).filter(({ id }) => [first, second].some(({ body }) => body.peer.localModelId === id)).map(({ displayName }) => displayName);
-      expect(names.sort()).toEqual(['External Reviewer Agent', 'External Reviewer Agent (2)']);
+      expect(names).toEqual(['External Reviewer Agent', 'External Reviewer Agent']);
     });
 
     it('is asked for its access key again before the key goes to another address', async () => {

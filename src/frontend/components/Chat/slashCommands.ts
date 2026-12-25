@@ -79,15 +79,6 @@ function parseSlashCommandName(text: string, commands: readonly SlashCommandSpec
   return Boolean(match && commands.some(command => command.name === match[1].toLowerCase()));
 }
 
-/**
- * The partial command name while the message is still only "/" plus a word,
- * which is when the command menu shows. Null once a space or a new line follows.
- */
-export function findSlashQuery(text: string): string | null {
-  const match = /^\/([\w-]*)$/.exec(text);
-  return match ? match[1].toLowerCase() : null;
-}
-
 /** Words this short match too many descriptions to help. */
 const DESCRIPTION_SEARCH_MIN = 3;
 

@@ -123,6 +123,13 @@ describe('what the guests get to read', () => {
     expect(openingPrompt).not.toContain('later');
   });
 
+  it('is nothing that only some of a meeting heard', async () => {
+    await saveChat([{ id: 'first' }, { id: 'whispered', notForAll: true }, { id: 'last' }]);
+    const { openingPrompt } = await buildConsultPromptFromConversation(CHAT);
+    expect(openingPrompt).toContain('last');
+    expect(openingPrompt).not.toContain('whispered');
+  });
+
   it('is as much as fits of a chat that is one long message', async () => {
     await saveChat([{ id: 'only', content: 'x'.repeat(1_000) }]);
     const { openingPrompt } = await buildConsultPromptFromConversation(CHAT, { maxCharacters: 400 });

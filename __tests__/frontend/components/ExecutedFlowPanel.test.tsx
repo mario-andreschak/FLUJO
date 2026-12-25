@@ -9,8 +9,8 @@ jest.mock('@xyflow/react', () => {
   const useItems = (initial: unknown[]) => { const [items, setItems] = useState(initial); return [items, setItems, () => undefined]; };
   return {
     ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    ReactFlow: ({ nodes, nodeTypes }: { nodes: { id: string; type: string; selectable: boolean; data: { label: string } }[]; nodeTypes: object }) => (
-      <ul>{nodes.map(node => <li key={node.id} data-done={node.selectable} data-drawn={node.type in nodeTypes}>{node.data.label}</li>)}</ul>
+    ReactFlow: ({ nodes, nodeTypes }: { nodes: { id: string; type: string; style: { opacity: number }; data: { label: string } }[]; nodeTypes: object }) => (
+      <ul>{nodes.map(node => <li key={node.id} data-done={node.style.opacity === 1} data-drawn={node.type in nodeTypes}>{node.data.label}</li>)}</ul>
     ),
     useNodesState: useItems,
     useEdgesState: useItems,
@@ -34,7 +34,6 @@ const panel = (props: Partial<React.ComponentProps<typeof ExecutedFlowPanel>> = 
     conversationId="chat-1"
     flowId="quickchat-chat-1"
     executedNodeIds={['answer']}
-    onClose={() => undefined}
     {...props}
   />
 );
@@ -47,9 +46,11 @@ beforeEach(() => {
 
 it('shows the steps of a chat started directly with an AI', async () => {
   ofChat.mockResolvedValue(agent('quickchat-chat-1', 'start', 'answer', 'check'));
-  render(panel());
+  const { rerender } = render(panel());
   expect(await screen.findByText('answer')).toHaveAttribute('data-done', 'true');
   expect(screen.getByText('start')).toHaveAttribute('data-done', 'false');
+  rerender(panel({ workingNodeId: 'start' }));
+  expect(screen.getByText('start')).toHaveAttribute('data-done', 'true');
   expect(screen.getByText('check')).toHaveAttribute('data-drawn', 'true');
   expect(ofChat).toHaveBeenCalledWith('chat-1');
   expect(saved).not.toHaveBeenCalled();
@@ -127,13 +128,4 @@ it('never shows the agent of the chat that was open before', async () => {
   await act(async () => answerFirst(agent('quickchat-chat-1', 'first')));
   expect(screen.queryByText('first')).not.toBeInTheDocument();
   expect(screen.getByText('second')).toBeInTheDocument();
-});
-
-it('stands without a title and a way to hide it in a panel that has its own', async () => {
-  ofChat.mockResolvedValue(agent('quickchat-chat-1', 'answer'));
-  const { rerender } = render(panel());
-  await screen.findByText('answer');
-  const { length } = screen.getAllByRole('button');
-  rerender(panel({ onClose: undefined }));
-  expect(screen.queryAllByRole('button')).toHaveLength(length - 1);
 });

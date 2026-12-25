@@ -5,16 +5,15 @@ import { v4 as uuid } from 'uuid';
 import { Alert, Typography } from '@mui/material';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { ChatSetup } from '@/shared/types/chatPage';
 import { Failed } from './Failed';
-import { useSetupServices, type AgentChoice } from './services';
+import type { AgentChoice } from './services';
 import { useDoing } from './useDoing';
+import type { SetupInHand } from './useSetup';
 import styles from './Setup.module.css';
 
 /** Makes an agent of this setup. The chat goes on as it is. */
-export function SaveAsAgent({ setup }: { setup: ChatSetup }) {
+export function SaveAsAgent({ save }: { save: SetupInHand['saveAsAgent'] }) {
   const { t } = useI18n();
-  const { saveAsAgent } = useSetupServices();
   const [name, setName] = useState('');
   const [isAsked, setIsAsked] = useState(false);
   const [creationId, setCreationId] = useState(() => uuid());
@@ -27,7 +26,7 @@ export function SaveAsAgent({ setup }: { setup: ChatSetup }) {
         event.preventDefault();
         setIsAsked(!name.trim());
         if (!name.trim() || saving.isBusy) return;
-        void saving.run(() => saveAsAgent(creationId, name.trim(), setup), agent => {
+        void saving.run(() => save(creationId, name.trim()), agent => {
           setSaved(agent);
           setName('');
           setCreationId(uuid());

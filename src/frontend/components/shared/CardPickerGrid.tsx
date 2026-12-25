@@ -88,8 +88,8 @@ export interface CardPickerGridProps {
   onSearchChange?: (value: string) => void;
   /**
    * When provided, render each group inside a collapsible section instead of
-   * one flat grid. Grouping/sorting is computed by the caller (e.g. via
-   * `useCardPicker`) so this primitive stays domain-agnostic.
+   * one flat grid. The caller groups and sorts, so this primitive stays
+   * domain-agnostic.
    */
   groups?: CardGroup<CardPickerItem>[] | null;
   /** Controlled collapsed-section keys; pairs with {@link onToggleGroup}. */

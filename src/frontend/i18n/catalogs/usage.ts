@@ -254,7 +254,7 @@ export const usageMessageRows = {
   'usage.source.schedule': ['A time plan', 'Un horario', 'Ein Zeitplan', 'Un horaire', 'Un orario', 'Um horário', '时间计划'],
   'usage.source.trigger': ['Another start condition', 'Otra condición de inicio', 'Eine andere Startbedingung', 'Une autre condition de départ', 'Un’altra condizione di avvio', 'Outra condição de início', '其他启动条件'],
   'usage.source.subflow': ['Another agent', 'Otro agente', 'Ein anderer Agent', 'Un autre agent', 'Un altro agente', 'Outro agente', '另一个智能体'],
-  'usage.source.meeting': ['A meeting', 'Una reunión', 'Ein Meeting', 'Une réunion', 'Una riunione', 'Uma reunião', '会议'],
+  'usage.source.meeting': ['A meeting', 'Una reunión', 'Eine Besprechung', 'Une réunion', 'Una riunione', 'Uma reunião', '会议'],
   'usage.source.api': ['Another program (API)', 'Otro programa (API)', 'Ein anderes Programm (API)', 'Un autre programme (API)', 'Un altro programma (API)', 'Outro programa (API)', '其他程序 (API)'],
   'usage.source.mcp': ['Another program (MCP)', 'Otro programa (MCP)', 'Ein anderes Programm (MCP)', 'Un autre programme (MCP)', 'Un altro programma (MCP)', 'Outro programa (MCP)', '其他程序 (MCP)'],
   'usage.source.internal': ['FLUJO itself', 'El propio FLUJO', 'FLUJO selbst', 'FLUJO lui-même', 'FLUJO stesso', 'O próprio FLUJO', 'FLUJO 自身'],

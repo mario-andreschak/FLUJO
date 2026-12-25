@@ -69,6 +69,7 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { ARCHIVED_MEETING_PARTICIPANT_NAME } from '@/shared/types/meeting';
+import { waitUntil } from '../helpers/waitFor';
 import type { FlowRunInput } from '@/backend/execution/flow/runFlow';
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
 
@@ -244,7 +245,7 @@ beforeEach(() => {
   );
   heartbeatFactoryMock.mockReset().mockReturnValue({
     authorityFor: (participantId: string) => participantId === 'living' ? authority : undefined,
-    lost: () => leaseLost,
+    lost: (participantId: string) => leaseLost && participantId === 'living',
     stop: heartbeatStopMock,
   });
   completeReservationsMock.mockReset().mockResolvedValue(undefined);
@@ -405,7 +406,7 @@ describe('MeetingEngine Persona integration', () => {
     await expect(run).resolves.toMatchObject({ status: 'cancelled' });
   });
 
-  it('does not resurrect anonymized Persona evidence when an in-flight turn settles late', async () => {
+  it('goes on without an agent with memory that was erased in the middle of its answer, and never writes its name again', async () => {
     const meeting = await createMixedMeeting();
     const baseRun = runFlowMock.getMockImplementation()!;
     let signalPersonaTurn!: () => void;
@@ -436,10 +437,14 @@ describe('MeetingEngine Persona integration', () => {
       }));
 
     releasePersonaTurn();
-    await expect(run).rejects.toThrow(/start intent was lost/i);
+    await run;
+    await waitUntil(async () => (await getMeeting(meeting.id))?.status === 'completed');
     const afterSettlement = (await getMeeting(meeting.id))!;
     const events = await readMeetingEvents(meeting.id);
-    expect(afterSettlement).toEqual(afterArchive);
+    expect(afterSettlement.participants.find((participant) => participant.id === 'living'))
+      .toEqual(afterArchive.participants.find((participant) => participant.id === 'living'));
+    expect(events.filter((event) => event.type === 'participant:left')).toMatchObject([{ participantId: 'living' }]);
+    expect(events.find((event) => event.type === 'participant:spoke')).toMatchObject({ participantId: 'legacy' });
     expect(JSON.stringify({ afterSettlement, events })).not.toContain('persona_council');
     expect(JSON.stringify({ afterSettlement, events })).not.toContain('Living Persona');
     await expect(anonymizeMeetingPersonaAttribution('persona_council'))
@@ -564,7 +569,7 @@ describe('MeetingEngine Persona integration', () => {
     }));
   });
 
-  it('fails closed after recovery when the Persona binding changed from the durable pin', async () => {
+  it('goes on with an agent with memory as it is now when its version changed since the last round', async () => {
     const meeting = await createMixedMeeting();
     const roundId = `${meeting.id}-round-1`;
     const participantTurnIds = {
@@ -609,14 +614,26 @@ describe('MeetingEngine Persona integration', () => {
       flowSnapshot: flow('flow_rebound_snapshot'),
     });
 
-    await expect(meetingEngine.start(meeting.id)).rejects.toThrow(
-      /pinned to Behavior revision revision_pinned.*now points to revision_rebound/i,
-    );
-    expect(reserveMock).not.toHaveBeenCalled();
-    expect(runFlowMock).not.toHaveBeenCalled();
+    reserveMock.mockImplementation(async (reserved: { id: string }) => {
+      const reservation = personaReservation(reserved.id, 'living');
+      return [{ ...reservation, revision: { ...reservation.revision, id: 'revision_rebound' } }];
+    });
+
+    await meetingEngine.runToCompletion(meeting.id);
+    expect(runFlowMock).toHaveBeenCalled();
     expect((await getMeeting(meeting.id))?.participants.find(
       (participant) => participant.id === 'living',
-    )).toMatchObject({ behaviorRevisionId: 'revision_pinned' });
+    )).toMatchObject({ behaviorRevisionId: 'revision_rebound' });
+  });
+
+  it('goes on without an agent with memory that is gone, and says so', async () => {
+    const meeting = await createMixedMeeting();
+    getPersonaMock.mockResolvedValue(null);
+
+    await expect(meetingEngine.runToCompletion(meeting.id)).resolves.toMatchObject({ status: 'completed' });
+    expect(runFlowMock.mock.calls.map(([input]) => (input as FlowRunInput).meetingParticipant?.participantId)).toEqual(['legacy']);
+    expect((await readMeetingEvents(meeting.id)).find((event) => event.type === 'participant:error'))
+      .toMatchObject({ participantId: 'living', errorCode: 'gone' });
   });
 
   it('durably backfills a missing pin on a legacy Persona meeting before reservation', async () => {
@@ -723,31 +740,42 @@ describe('MeetingEngine Persona integration', () => {
     );
   });
 
-  it('fails the meeting when the Persona lease is lost during the closing turn', async () => {
-    const meeting = await createMixedMeeting({ moderated: true });
+  it('takes the ability the person chose for an agent with memory when it goes on the next time', async () => {
+    const meeting = await createMixedMeeting();
+    await meetingEngine.runToCompletion(meeting.id);
+    listBindingsMock.mockResolvedValue(['primary', 'research'].map((slotKey) => ({
+      id: `behavior_${slotKey}`, personaId: 'persona_council', slotKey, activeRevisionId: `revision_${slotKey}`,
+    })));
+    getRevisionMock.mockImplementation(async (id: string) => ({
+      ...behaviorRevision(id), slotKey: id.replace('revision_', ''), behaviorId: id.replace('revision_', 'behavior_'),
+    }));
+    const [living, legacy] = meeting.participants.map(({ id, name, personaId, flowId }) => ({ id, name, ...(personaId ? { personaId } : { flowId }) }));
+
+    await meetingEngine.changePlan(meeting.id, { participants: [{ ...living, behaviorSlotKey: 'research', behaviorName: 'Research' }, legacy] });
+    reserveMock.mockImplementation(async ({ id }: { id: string }) => [{ ...personaReservation(id, 'living'), revision: { ...behaviorRevision('revision_research'), slotKey: 'research' } }]);
+    await meetingEngine.resume(meeting.id);
+    await waitUntil(async () => !meetingEngine.isRunning(meeting.id));
+
+    expect((await getMeeting(meeting.id))!.participants[0])
+      .toMatchObject({ behaviorSlotKey: 'research', behaviorName: 'Research', behaviorRevisionId: 'revision_research' });
+  });
+
+  it('goes on without an agent with memory whose work was stopped in the middle of the meeting', async () => {
+    const meeting = await createMixedMeeting();
+    await meetingEngine.changePlan(meeting.id, { policy: { maxRounds: 2, allSilentBehavior: 'continue' } });
     const baseRun = runFlowMock.getMockImplementation()!;
-    let personaTurns = 0;
+    const asked: string[] = [];
     runFlowMock.mockImplementation(async (input: FlowRunInput) => {
-      const result = await baseRun(input);
-      if (input.meetingParticipant?.participantId === 'living') {
-        personaTurns += 1;
-        if (personaTurns === 2) leaseLost = true;
-      }
-      return result;
+      asked.push(input.meetingParticipant!.participantId);
+      if (input.meetingParticipant!.participantId === 'living') leaseLost = true;
+      return baseRun(input);
     });
 
-    const failed = await meetingEngine.runToCompletion(meeting.id);
+    const over = await meetingEngine.runToCompletion(meeting.id);
 
-    expect(personaTurns).toBe(2);
-    expect(failed).toMatchObject({
-      status: 'error',
-      error: expect.stringMatching(/lease was lost/i),
-    });
-    expect((await readMeetingEvents(meeting.id)).at(-1)?.type).toBe('meeting:error');
-    expect(completeReservationsMock).toHaveBeenCalledWith(
-      expect.any(Array),
-      'error',
-      expect.stringMatching(/lease was lost/i),
-    );
+    expect(asked).toEqual(['living', 'legacy', 'legacy']);
+    expect(over).toMatchObject({ status: 'completed' });
+    expect((await readMeetingEvents(meeting.id)).find((event) => event.type === 'participant:error'))
+      .toMatchObject({ participantId: 'living', errorCode: 'gone' });
   });
 });

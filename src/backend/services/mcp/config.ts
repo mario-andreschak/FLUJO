@@ -12,7 +12,7 @@ import { assertMcpTransport, McpTransportError, storedMcpTransport } from './tra
 const log = createLogger('backend/services/mcp/config');
 
 // Transports that connect to a hosted endpoint (no local process). Their rootPath is
-// only used by FLUJO's own file/git features (folder pickers, ServerCard actions,
+// only used by FLUJO's own file/git features (folder pickers, actions on its folder,
 // git-update route), so a filesystem-root value is never a sensible scope.
 const REMOTE_TRANSPORTS = new Set(['streamable', 'sse', 'websocket']);
 
