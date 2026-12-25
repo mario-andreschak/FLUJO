@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, type ReactNode } from 'react';
+import { useContext } from 'react';
 import omit from 'lodash/omit';
 import { Alert, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';

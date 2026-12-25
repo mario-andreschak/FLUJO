@@ -5,7 +5,6 @@ export { default as ListAndDetails, SIDE_BY_SIDE } from './ListAndDetails';
 export { default as DetailsHead } from './DetailsHead';
 export { default as Facts } from './Facts';
 export { default as Face } from './Face';
-export type { FaceProps } from './Face';
 export { default as ItemRow } from './ItemRow';
 export { default as StatusLabel } from './StatusLabel';
 export type { StatusLabelProps, StatusState } from './StatusLabel';

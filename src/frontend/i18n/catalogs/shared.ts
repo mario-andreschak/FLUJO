@@ -1,8 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const sharedMessageRows = {
-  'cardPicker.repair': ['Repair', 'Reparar', 'Reparieren', 'Réparer', 'Ripara', 'Reparar', '修复'],
-  'cardPicker.missing': ['This referenced item is no longer available.', 'Este elemento referenciado ya no está disponible.', 'Dieses referenzierte Element ist nicht mehr verfügbar.', 'Cet élément référencé n’est plus disponible.', 'Questo elemento di riferimento non è più disponibile.', 'Este item referenciado não está mais disponível.', '此引用项已不可用。'],
   'common.deleteConfirm.title': ['Delete “{name}”?', '¿Eliminar «{name}»?', '„{name}“ löschen?', 'Supprimer « {name} » ?', 'Eliminare “{name}”?', 'Excluir “{name}”?', '删除“{name}”？'],
   'common.deleteConfirm.body': ['This can’t be undone.', 'No se puede deshacer.', 'Das lässt sich nicht rückgängig machen.', 'Cette action est irréversible.', 'Questa azione non può essere annullata.', 'Isso não pode ser desfeito.', '此操作无法撤销。'],
   'common.whoChangedWhat': ['Who changed what', 'Quién cambió qué', 'Wer hat was geändert', 'Qui a modifié quoi', 'Chi ha modificato cosa', 'Quem alterou o quê', '谁改了什么'],
@@ -31,7 +29,6 @@ export const sharedMessageRows = {
   'common.search': ['Search…', 'Buscar…', 'Suchen…', 'Rechercher…', 'Cerca…', 'Pesquisar…', '搜索…'],
   'common.yes': ['yes', 'sí', 'ja', 'oui', 'sì', 'sim', '是'],
   'common.no': ['no', 'no', 'nein', 'non', 'no', 'não', '否'],
-  'cardPicker.empty': ['Nothing to choose from.', 'No hay opciones disponibles.', 'Keine Auswahl verfügbar.', 'Aucun choix disponible.', 'Nessuna opzione disponibile.', 'Nenhuma opção disponível.', '没有可选项。'],
   'folderPicker.title': ['Choose a folder', 'Elegir una carpeta', 'Ordner auswählen', 'Choisir un dossier', 'Scegli una cartella', 'Escolher uma pasta', '选择文件夹'],
   'folderPicker.up': ['Up one folder', 'Subir una carpeta', 'Eine Ordnerebene nach oben', 'Remonter d’un dossier', 'Sali di una cartella', 'Subir uma pasta', '向上一级文件夹'],
   'folderPicker.home': ['Home folder', 'Carpeta de inicio', 'Persönlicher Ordner', 'Dossier personnel', 'Cartella home', 'Pasta inicial', '主文件夹'],

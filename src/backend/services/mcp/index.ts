@@ -2066,12 +2066,6 @@ export class MCPService {
     return serviceSkills.getServerProxyCapabilities(this.skillsHost(), serverName);
   }
 
-  async getServerSkillsCapability(
-    serverName: string,
-  ): Promise<McpSkillsExtensionCapability | undefined> {
-    return serviceSkills.getServerSkillsCapability(this.skillsHost(), serverName);
-  }
-
   async listServerSkills(
     serverName: string,
     cursor?: string,

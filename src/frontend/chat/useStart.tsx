@@ -11,7 +11,6 @@ import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
 import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
-import { EMPTY_PLAN, isEnough } from './setup/meeting/plan';
 import type { Connection } from './setup/ConnectPages';
 import { ConnectSheet } from './setup/ConnectSheet';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';

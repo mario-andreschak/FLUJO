@@ -7,7 +7,7 @@ import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { folderName, type ProjectInfo } from '@/frontend/hooks/useProjects';
+import { folderName, type ProjectInfo } from './projects';
 import { BranchChooser } from './BranchChooser';
 import { Failed } from './Failed';
 import { FolderBrowser } from './FolderBrowser';

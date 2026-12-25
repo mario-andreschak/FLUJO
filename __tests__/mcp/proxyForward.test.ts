@@ -18,7 +18,6 @@ jest.mock('@/backend/services/mcp', () => ({
     listServerResources: jest.fn(),
     listServerResourceTemplates: jest.fn(),
     readResource: jest.fn(),
-    getServerSkillsCapability: jest.fn(),
     getClient: jest.fn(),
     listServerSkills: jest.fn(),
     getServerSkill: jest.fn(),
@@ -48,7 +47,6 @@ const svc = mcpService as unknown as {
   listServerResources: jest.Mock;
   listServerResourceTemplates: jest.Mock;
   readResource: jest.Mock;
-  getServerSkillsCapability: jest.Mock;
   getClient: jest.Mock;
   listServerSkills: jest.Mock;
   getServerSkill: jest.Mock;

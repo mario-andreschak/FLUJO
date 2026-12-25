@@ -2,36 +2,6 @@
 
 This directory contains utility functions and hooks for the frontend.
 
-## Theme Utilities
-
-The theme utilities provide a consistent way to handle theme-aware styling across the application.
-
-### Available Utilities
-
-- `useThemeUtils()`: A hook that provides theme-aware utility functions
-  - `getThemeValue(lightValue, darkValue)`: Returns the appropriate value based on the current theme
-  - `isDarkMode`: Boolean indicating if dark mode is currently active
-
-### Usage Examples
-
-```tsx
-// Using useThemeUtils
-import { useThemeUtils } from '@/frontend/utils/theme';
-
-function MyComponent() {
-  const { getThemeValue, isDarkMode } = useThemeUtils();
-  
-  // Get a theme-specific value
-  const backgroundColor = getThemeValue('#FFFFFF', '#2C3E50');
-  
-  return (
-    <div style={{ backgroundColor }}>
-      {isDarkMode ? 'Dark Mode' : 'Light Mode'}
-    </div>
-  );
-}
-```
-
 ## Theme Context
 
 For direct access to the theme, you can use the `useTheme` hook from the ThemeContext:
