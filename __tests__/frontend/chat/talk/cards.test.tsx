@@ -5,7 +5,7 @@ import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { Matter } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { aWhile } from '../chatWindow';
@@ -545,6 +545,58 @@ describe('what is finished', () => {
     expect(screen.getByRole('button', { name: /^Workflow: Check Working/ })).toBeTruthy();
     await wait(aWhile);
     expect(screen.getByRole('button', { name: /^Workflow: Check Finished/ })).toBeTruthy();
+  });
+});
+
+describe('work that ended before it was done', () => {
+  const failed = { status: 'error', lastError: { message: '401 bad key', errorClass: 'authentication' } } as const;
+
+  it('says why, and goes on when the person wants that, also where nobody is asked', async () => {
+    const { server } = await openTalk(undefined, on => on.changeRow('chat', failed));
+    const answer = jest.spyOn(server, 'answer');
+    const card = within(screen.getByRole('region', { name: 'The AI did not accept your sign-in' }));
+    expect(card.getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe(`/models?edit=${server.openChat('chat', {}).setup.answerer.id}`);
+    expect(card.queryByRole('button', { name: 'Put away' })).toBeNull();
+    await click('Try again');
+    expect(answer).toHaveBeenLastCalledWith('chat~ended', { action: 'retry' });
+    server.changeRow('chat', { status: 'running', lastError: undefined });
+    await wait();
+    expect(screen.queryByRole('region', { name: /sign-in/ })).toBeNull();
+  });
+
+  it('is one card when the chat asks about it itself, and can be put away', async () => {
+    const { server } = await openTalk(undefined, on => {
+      on.changeRow('chat', failed);
+      on.ask('chat', 'chat~ended', { kind: 'decision', text: '401 bad key', actions: ['retry', 'put-away'], options: { error: failed.lastError } });
+    });
+    const answer = jest.spyOn(server, 'answer');
+    expect(screen.getAllByRole('region', { name: 'The AI did not accept your sign-in' })).toHaveLength(1);
+    await click('Put away');
+    expect(answer).toHaveBeenLastCalledWith('chat~ended', { action: 'put-away' });
+  });
+
+  it('says that FLUJO was closed, and that a step may have been done already', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', {
+      status: 'error', recovery: { classification: 'interrupted', sideEffectWarning: 'English' } as ConversationListItem['recovery'],
+    }));
+    const card = within(screen.getByRole('region', { name: 'FLUJO was closed while this chat worked' }));
+    expect(card.getByText('A step may have been done already. Have a look before you try again.')).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('goes on after Stop', async () => {
+    const { server } = await openTalk(undefined, on => on.changeRow('chat', {
+      status: 'completed', recovery: { classification: 'cancelled' } as ConversationListItem['recovery'],
+    }));
+    const answer = jest.spyOn(server, 'answer');
+    await click('Go on', within(screen.getByRole('region', { name: 'Stopped' })));
+    expect(answer).toHaveBeenLastCalledWith('chat~ended', { action: 'retry' });
+  });
+
+  it('leaves a helper to the chat it helps, and says why it ended', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', { ...failed, parentConversationId: 'other' }));
+    const card = within(screen.getByRole('region', { name: 'The AI did not accept your sign-in' }));
+    expect(card.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 

@@ -52,6 +52,8 @@ export const chatCardMessageRows = {
   'chat.card.wholeRequest': ['Show the whole request', 'Mostrar la solicitud completa', 'Ganze Anfrage anzeigen', 'Afficher la demande complète', 'Mostra la richiesta completa', 'Mostrar o pedido completo', '显示完整请求'],
 
   'chat.card.itHappened': ['It happened, go on', 'Sí ocurrió, continuar', 'Es ist passiert, weiter', 'C’est fait, continuer', 'È successo, continua', 'Aconteceu, continuar', '已经完成，继续'],
+  'chat.card.wasClosed': ['FLUJO was closed while this chat worked', 'FLUJO se cerró mientras este chat trabajaba', 'FLUJO wurde beendet, während dieser Chat gearbeitet hat', 'FLUJO a été fermé pendant que ce chat travaillait', 'FLUJO è stato chiuso mentre questa chat lavorava', 'O FLUJO foi fechado enquanto este chat trabalhava', '这个聊天工作时 FLUJO 被关闭了'],
+  'chat.card.mayHaveHappened': ['A step may have been done already. Have a look before you try again.', 'Puede que un paso ya se haya hecho. Échale un vistazo antes de volver a intentarlo.', 'Ein Schritt ist vielleicht schon erledigt. Sieh nach, bevor du es noch einmal versuchst.', 'Une étape est peut-être déjà faite. Vérifiez avant de réessayer.', 'Un passaggio potrebbe essere già stato fatto. Controlla prima di riprovare.', 'Talvez uma etapa já tenha sido feita. Confira antes de tentar de novo.', '某个步骤可能已经完成。请先查看，再重试。'],
   'chat.card.doAgain': ['Do it again', 'Hacerlo de nuevo', 'Noch einmal machen', 'Recommencer', 'Fallo di nuovo', 'Fazer de novo', '再做一次'],
   'chat.card.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Interrompi', 'Parar', '停止'],
   'chat.card.goOn': ['Go on', 'Continuar', 'Weiter', 'Continuer', 'Continua', 'Continuar', '继续'],

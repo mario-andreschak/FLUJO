@@ -1,5 +1,4 @@
 import type { ChatRunStatus, ConversationListItem } from './chatPage';
-import type { NormalizedChatError } from './execution/errors';
 import type { RecoveryRecord } from './execution/events';
 import type { FlowInvocationSource } from './execution/invocation';
 
@@ -43,9 +42,5 @@ export interface ConversationSummary {
   ai?: string;
   agentName?: string;
   machine?: string;
-  lastError?: {
-    message: string;
-    code?: string;
-    errorClass?: NormalizedChatError['errorClass'];
-  };
+  lastError?: ConversationListItem['lastError'];
 }

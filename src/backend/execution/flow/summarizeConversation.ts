@@ -1,6 +1,8 @@
 import path from 'node:path';
+import pick from 'lodash/pick';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { lineOf } from '@/shared/utils/lineOf';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
@@ -16,6 +18,8 @@ import { isPersonaOwnedConversationState } from './personaConversationOwnership'
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
+type SavedChat = Readonly<Omit<SharedState, 'messages'>>;
+
 export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout'>;
 
 /** What stands in the list for these questions. */
@@ -28,8 +32,18 @@ export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<Chat
   };
 }
 
+/** What went wrong, when the chat ended with an error and nobody stopped it. */
+export function errorOf(state: SavedChat): NormalizedChatError | undefined {
+  return state.status === 'error' && !isStoppedConversation(state)
+    ? state.lastError ?? deriveLastErrorFromLastResponse(state.lastResponse) : undefined;
+}
+
+/** Nobody but the person hears that this chat ended with an error. */
+const isLedByPerson = ({ source, parentRunId, parentConversationId, plannedExecutionId, unattended, meetingParticipant }: SavedChat): boolean =>
+  source === 'chat' && !parentRunId && !parentConversationId && !plannedExecutionId && !unattended && !meetingParticipant;
+
 /** What a chat waits for, whether its run is still there or not. */
-export function savedWaitOf(state: SharedState): ChatWait {
+export function savedWaitOf(state: SavedChat): ChatWait {
   const asked = state.pendingInputs?.[0];
   if (asked) {
     const text = lineOf(asked.text);
@@ -39,6 +53,10 @@ export function savedWaitOf(state: SharedState): ChatWait {
       ...(text ? { waitingText: text } : {}),
       ...(asked.kind === 'question' && asked.questions.length ? waitOfQuestions(asked.questions) : {}),
     };
+  }
+  const error = errorOf(state);
+  if (error && isLedByPerson(state)) {
+    return { waitingFor: 'decision', waitingSince: state.lastError?.occurredAt ?? state.updatedAt ?? 0, waitingText: lineOf(error.message) };
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
   const held = state.pendingToolCalls?.[0];
@@ -107,6 +125,7 @@ export function conversationSidebarTitle(
 export function summarizeConversation(state: SharedState, fallbackId: string): ConversationSummary {
   const agentName = state.flowSnapshot?.name ?? state.statisticsFlowName;
   const machine = machineOf(state);
+  const error = errorOf(state);
   return {
     id: state.conversationId || fallbackId,
     title: conversationSidebarTitle(state),
@@ -142,11 +161,6 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...savedWaitOf(state),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
-    ...(state.status === 'error' && !isStoppedConversation(state) ? (() => {
-      const err = state.lastError ?? deriveLastErrorFromLastResponse(state.lastResponse);
-      return err
-        ? { lastError: { message: err.message, ...(err.code ? { code: err.code } : {}), ...(err.errorClass ? { errorClass: err.errorClass } : {}) } }
-        : {};
-    })() : {}),
+    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass') } : {}),
   };
 }
