@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import { readNativeHeldFile } from './nativeHeldFile';
 import path from 'node:path';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { readAhead } from '@/utils/readAhead';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -209,8 +210,7 @@ export async function readNativeInvocationTerminalEvidence(
       throw new NativeInvocationHeldError(id);
     }
     let effectsResolved = true;
-    for (const name of names) {
-      const tool = await readTerminalJson<ToolReceipt>(path.join(directory, name));
+    for await (const tool of readAhead(names, name => readTerminalJson<ToolReceipt>(path.join(directory, name)))) {
       if (!tool || tool.invocationId !== id || tool.conversationId !== owner.conversationId
         || tool.state !== 'terminal') effectsResolved = false;
     }
