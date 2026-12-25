@@ -145,7 +145,7 @@ it('calls a version without a name by the day it was first used, wherever it sta
     'Version of Dec 3, 2026 · 2 runs', 'Version of Dec 5, 2026 (a7b8c9) · 3 runs', 'Version of Dec 5, 2026 (f1f2f3) · 4 runs', 'Newsletter · 1 run',
   ]);
   fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
-  fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Filter and sort' }));
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Version' }));
   await waitFor(() => expect(optionsOf()).toEqual(['Version of Dec 5, 2026 (a7b8c9)', 'Version of Dec 5, 2026 (f1f2f3)', 'Newsletter']));
 });

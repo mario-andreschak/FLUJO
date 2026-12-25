@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { StatisticsDimension, StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
 import { ReadingBar, ReadingFailed } from './Reading';
 import { useKeptPlace, useReturnTo } from './useKeptPlace';
@@ -18,6 +19,9 @@ import { useOwnWords, useRowNames } from './useRowNames';
 
 /** Too narrow for its columns: every row becomes a small block with the name of each number before it. */
 const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 100}px)`;
+
+/** Between two letters a person writes. */
+const WRITING_PAUSE_MS = 250;
 
 interface WantedPage { cursor?: string; search?: string[] }
 
@@ -39,7 +43,8 @@ export interface NumbersTableProps extends NumbersPage {
 
 /** The best rows of a question, or those a search finds among all of them. */
 export default function NumbersTable({ search = '', ...table }: NumbersTableProps) {
-  const words = search.trim();
+  const written = useDebouncedValue(search.trim(), WRITING_PAUSE_MS);
+  const words = search.trim() && written;
   return words ? <FoundRows words={words} {...table} /> : <Rows {...table} />;
 }
 
