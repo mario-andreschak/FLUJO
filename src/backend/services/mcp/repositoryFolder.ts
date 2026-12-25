@@ -9,7 +9,7 @@ import { normalizedRemoteUrl } from '@/utils/git/validation';
 import { getAppDir } from '@/utils/paths';
 import { untilProgramEnds, type ProgramWait } from '@/utils/process/untilProgramEnds';
 import { canonicalRealpath } from '@/utils/realpath';
-import { replaceFileWithRetry } from '@/utils/transientFileRetry';
+import { removeWithRetry, replaceFileWithRetry } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir, remapLegacyDefaultWorkspaceReference } from '@/utils/workspace';
 
 const NOTHING_ARRIVES_MINUTES = 2;
@@ -153,7 +153,7 @@ async function downloadInto(folder: string, repoUrl: string, branch: string | un
     if (hasFiles) return { folder };
   }
   const unfinished = `${folder}.unfinished`;
-  const removeUnfinished = () => fs.rm(unfinished, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  const removeUnfinished = () => removeWithRetry(unfinished);
   await removeUnfinished();
   try {
     await downloadWithGit(path.dirname(folder), ['clone', '--progress', '--depth', '1', ...(branch ? ['--branch', branch] : []), '--', repoUrl, unfinished], wait);

@@ -7,7 +7,6 @@ import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { forgetPromptsOfAgent, forgetWorkOfAgent } from '../agentWork';
 import { approvalLevelOf, saveApprovalSetting, savedLevel } from '../approvalSetting';
-import { hasRegisteredRun } from '../cancellationCoordinator';
 import { changeAndSave, changeAtRest } from '../conversationChange';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { getConversationStates } from '../conversationStateRegistry';
@@ -15,6 +14,7 @@ import { executionEventBus } from '../engine/ExecutionEventBus';
 import { loadConversationState, mayRepairSavedState } from '../loadConversationState';
 import { persistConversationState } from '../persistConversationState';
 import type { FlowRunResult } from '../runFlowContract';
+import { answerInProgress } from '../runsHere';
 import type { SharedState } from '../types';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
@@ -24,13 +24,6 @@ import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields 
 
 const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
 const LOOK_AGAIN_MS = 20;
-
-/** The state of the answer that is written now. A crash leaves one that looks the same, but no run works with it. */
-function answerInProgress(conversationId: string): SharedState | undefined {
-  const chat = getConversationStates().get(conversationId);
-  return chat?.status === 'running' && hasRegisteredRun(conversationId) && (!chat.personaAttribution || chat.executionAuthority)
-    ? chat : undefined;
-}
 
 const waitsForPerson = ({ status }: SharedState): boolean => status === 'awaiting_tool_approval' || status === 'paused_debug';
 

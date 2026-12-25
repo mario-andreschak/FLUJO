@@ -598,7 +598,8 @@ export async function conversationFileBytes(conversationId: string): Promise<num
   const files = [conversationStateFile(conversationId), ...(await filesOf(home)).map(file => path.join(home, file))];
   let bytes = 0;
   await eachAtOnce(files, async file => {
-    bytes += (await fs.stat(file).catch(error => { if (isNotThere(error)) return { size: 0 }; throw error; })).size;
+    const { size } = await fs.stat(file).catch(error => { if (isNotThere(error)) return { size: 0 }; throw error; });
+    bytes += size;
   });
   return bytes;
 }

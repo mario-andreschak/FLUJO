@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { prepareCanonicalDataRoot } from './canonical-data-root.mjs';
+import { prepareRealFolder } from './canonical-data-root.mjs';
 
 const sameDirectory = (expected, actual) => actual.isDirectory() && !actual.isSymbolicLink()
   && ['dev', 'ino', 'birthtimeNs'].every(field => expected[field] === actual[field]);
@@ -17,7 +17,7 @@ function removeOwnedFixture(fixture, parent, identity, parentIdentity) {
   fs.rmSync(fixture, { recursive: true });
 }
 
-test('producer establishes genuine native spelling and refuses an actual linked parent', async () => {
+test('gives the real place of a folder with its own spelling, through a linked parent too, unless that leads nowhere', async () => {
   const parent = fs.realpathSync.native(os.tmpdir());
   const parentIdentity = fs.lstatSync(parent, { bigint: true });
   const fixture = fs.mkdtempSync(path.join(parent, 'flujo-canonical-data-'));
@@ -45,7 +45,7 @@ test('producer establishes genuine native spelling and refuses an actual linked 
       assert.match(input, /~[0-9]/);
     }
     const requested = path.join(input, 'data');
-    const canonical = prepareCanonicalDataRoot(requested);
+    const canonical = prepareRealFolder(requested);
     assert.equal(canonical, fs.realpathSync.native(requested));
     assert.equal(canonical, await fs.promises.realpath(requested));
     assert.equal(fs.statSync(requested, { bigint: true }).ino, fs.statSync(canonical, { bigint: true }).ino);
@@ -53,8 +53,10 @@ test('producer establishes genuine native spelling and refuses an actual linked 
     const target = path.join(fixture, 'target'), linked = path.join(fixture, 'linked-parent');
     fs.mkdirSync(target);
     fs.symlinkSync(target, linked, process.platform === 'win32' ? 'junction' : 'dir');
-    assert.throws(() => prepareCanonicalDataRoot(path.join(linked, 'unexpected-data')), /Linked data root refused/);
-    assert.equal(fs.existsSync(path.join(target, 'unexpected-data')), false);
+    assert.equal(prepareRealFolder(path.join(linked, 'data')), path.join(target, 'data'));
+    fs.rmSync(target, { recursive: true });
+    assert.throws(() => prepareRealFolder(path.join(linked, 'data')), { name: 'LinkToNowhereError', link: linked, target });
+    assert.equal(fs.existsSync(target), false);
   } catch (error) { primaryError = error; throw error; }
   finally {
     try { removeOwnedFixture(fixture, parent, identity, parentIdentity); }

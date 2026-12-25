@@ -41,6 +41,8 @@ interface StoredJob extends BackupJob, LastingJob {
   source?: BackupSource;
   /** The person agreed to what the preview shows. */
   confirmed?: boolean;
+  /** What the rest of a backup will take on the disk. */
+  roomToCome?: number;
 }
 
 const jobs = new LastingJobs<StoredJob>({
@@ -61,16 +63,21 @@ function filesOf(id: string) {
 }
 
 /** Tells the disk is full before it is, when what is left to do cannot fit. */
-async function requireRoom(job: BackupJob): Promise<void> {
+async function requireRoom(job: StoredJob): Promise<void> {
   if (await missingRoom(job) > 0) throw Object.assign(new Error('There is not enough free space on the disk.'), { code: 'ENOSPC' });
 }
 
-async function missingRoom({ bytesTotal, bytesDone }: BackupJob): Promise<number> {
-  return Math.max(0, bytesTotal - bytesDone - (await diskSpace()).free);
+async function missingRoom({ bytesTotal, bytesDone, roomToCome = bytesTotal - bytesDone }: StoredJob): Promise<number> {
+  return Math.max(0, roomToCome - (await diskSpace()).free);
+}
+
+/** The disk was full although the rest seemed to fit: it takes more than what is free now. */
+async function expectMoreThanFree(job: StoredJob): Promise<void> {
+  if (await missingRoom(job) === 0) job.roomToCome = Math.ceil((await diskSpace()).free * 1.1) + 1;
 }
 
 function noteProgress(job: StoredJob) {
-  return (bytesDone: number, bytesTotal: number) => { Object.assign(job, { bytesDone, bytesTotal }); };
+  return (bytesDone: number, bytesTotal: number, roomToCome?: number) => { Object.assign(job, { bytesDone, bytesTotal, roomToCome }); };
 }
 
 /** Saves how far a job is, once a second. After that `keep` makes sure that what is done stays done. */
@@ -88,6 +95,7 @@ function savesProgress(job: StoredJob) {
 async function makeBackup(job: StoredJob, signal: AbortSignal): Promise<void> {
   const { archive, journal } = filesOf(job.id);
   const progress = savesProgress(job);
+  const copying = savesProgress(job);
   job.backup = undefined;
   if (isOfAgents(job)) {
     const { manifest, leftOut, size } = await capturePersonaRecovery(archive, { journal, signal, onProgress: noteProgress(job), onFile: progress });
@@ -103,6 +111,7 @@ async function makeBackup(job: StoredJob, signal: AbortSignal): Promise<void> {
         job.leftOut = leftOutSoFar;
         return progress(target.keep);
       },
+      whileCopying: () => copying(async () => undefined),
     });
     await target.save();
     Object.assign(job, { state: 'finished', size: target.size, leftOut, backup: result });
@@ -197,6 +206,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
         if (job.error === 'invalid') await fs.rm(filesOf(job.id).archive, { force: true });
         return save(job);
       }
+      await expectMoreThanFree(job);
       do {
         const missingBytes = await missingRoom(job);
         Object.assign(job, { state: 'disk-full', missingBytes });
@@ -206,7 +216,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, ...job }: StoredJob): Promise<BackupJob> {
+async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, roomToCome: _roomToCome, ...job }: StoredJob): Promise<BackupJob> {
   const hasFile = job.kind === 'backup' && job.state === 'finished' && await mayStartHostProgram();
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
 }

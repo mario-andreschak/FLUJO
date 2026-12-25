@@ -49,7 +49,7 @@ async function addVersion(place, how) {
 }
 
 /** Starts a keeper for an installed version 1.0.0 whose build is "one". */
-async function startKeeper({ how, isDiskFull = false } = {}) {
+async function startKeeper({ how, isDiskFull = false, environment = {} } = {}) {
   await fs.writeFile(path.join(root, 'installed.mjs'), standIn('installed', how));
   if (isDiskFull) await fs.writeFile(path.join(root, 'full-disk.mjs'), FULL_DISK);
   await fs.writeFile(path.join(root, 'keeper.mjs'), `
@@ -61,7 +61,7 @@ async function startKeeper({ how, isDiskFull = false } = {}) {
     process.exit(code);
   `);
   output = '';
-  keeper = spawn(process.execPath, [...(isDiskFull ? ['--import', pathToFileURL(path.join(root, 'full-disk.mjs')).href] : []), path.join(root, 'keeper.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  keeper = spawn(process.execPath, [...(isDiskFull ? ['--import', pathToFileURL(path.join(root, 'full-disk.mjs')).href] : []), path.join(root, 'keeper.mjs')], { env: { ...process.env, ...environment }, stdio: ['ignore', 'pipe', 'pipe'] });
   keeper.stdout.on('data', (chunk) => { output += chunk; });
   keeper.stderr.on('data', (chunk) => { output += chunk; });
 }
@@ -104,6 +104,14 @@ test('FLUJO starts again as the version chosen while it ran', async () => {
   await until('the choice still says the version is new', async () => !(await readChoice(root)).isNew);
   await ask('/end');
   assert.deepEqual(await once(keeper, 'exit'), [3, null]);
+});
+
+test('every version gets the real place of the data, also when the person named a link to it', async () => {
+  await addVersion('1.1.0-a', 'console.log(`works with ${process.env.FLUJO_DATA_DIR}.`);');
+  await writeChoice(root, { installed: 'one', use: { version: '1.1.0', place: '1.1.0-a' }, other: { version: '1.0.0' } });
+  await startKeeper({ environment: { FLUJO_DATA_DIR: path.join(root, 'a link') } });
+  await untilAnswers('1.1.0-a');
+  assert.ok(output.includes(`works with ${root}.`), output);
 });
 
 test('a version that ends before its first answer makes way for the one before, with what it said', async () => {

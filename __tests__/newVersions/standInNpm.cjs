@@ -8,7 +8,7 @@ const path = require('node:path');
 const args = process.argv.slice(2);
 const [command] = args;
 const root = process.cwd().split(`${path.sep}versions${path.sep}`)[0];
-const { newest, fails, hangs } = JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8'));
+const { newest, fails, hangs, hangsAtBrowser } = JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8'));
 fs.appendFileSync(path.join(root, 'npm.log'), `${JSON.stringify({ args, env: process.env })}\n`);
 
 const store = path.join(args.find(arg => arg.startsWith('--cache='))?.slice('--cache='.length) ?? root, 'stored-answer');
@@ -21,6 +21,15 @@ function install() {
   fs.writeFileSync(path.join(folder, '.next', 'BUILD_ID'), `build-${newest}`);
   fs.writeFileSync(path.join(folder, 'bin', 'flujo.mjs'), '');
   fs.writeFileSync(path.join(folder, 'bin', 'node-runtime-update.mjs'), '');
+  if (!hangsAtBrowser) return;
+  const scripts = path.join(folder, '..', '@mario.andreschak', 'mcp-browser', 'scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.writeFileSync(path.join(scripts, 'install-browser.mjs'), `
+    import { spawn } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    const download = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    writeFileSync(${JSON.stringify(path.join(root, 'browser.json'))}, JSON.stringify([process.pid, download.pid]));
+    setInterval(() => {}, 1000);`);
 }
 
 if (command === 'install' && hangs) setInterval(() => {}, 1_000);
