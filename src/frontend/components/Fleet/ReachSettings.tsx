@@ -105,7 +105,7 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
   }, [read]);
 
   useInterval(() => {
-    if (busy || document.hidden || reading.current > 0) return;
+    if (busy || document.visibilityState === 'hidden' || reading.current > 0) return;
     void read();
   }, REFRESH_MS);
 
