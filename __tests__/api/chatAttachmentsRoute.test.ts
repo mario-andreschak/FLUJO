@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, truncate } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import type { NextRequest } from 'next/server';
 
@@ -51,7 +50,7 @@ describe('/api/chat/attachments (#1224)', () => {
     ['more memory than is free now', 100 * 1024 ** 2, 100],
     ['more than one piece of memory can hold', 3 * 1024 ** 3, 1024 ** 4],
   ])('keeps a file that needs %s, instead of refusing it', async (_why, size, free) => {
-    jest.spyOn(os, 'freemem').mockReturnValue(free);
+    jest.spyOn(process, 'availableMemory').mockReturnValue(free);
     const request = await upload('big.zip', new Uint8Array(10));
     const uploadId = new URL(request.url).searchParams.get('upload')!;
     await truncate((await uploadedFile(uploadId))!.path, size);
