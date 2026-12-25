@@ -1,10 +1,5 @@
 import { Node, Edge } from '@xyflow/react';
 
-export interface HistoryEntry {
-  nodes: FlowNode[];
-  edges: Edge[];
-}
-
 export interface FlowNode extends Node {
   data: {
     label: string;

@@ -18,10 +18,7 @@ export interface TranscriptionOptions {
 
 export type TranscriptionResult = FileTranscriptionResult;
 
-/**
- * Transcribe a prerecorded Blob through the configured file-capable provider.
- * Browser Web Speech remains available only through startLiveTranscription().
- */
+/** Transcribe a prerecorded Blob through the configured file-capable provider. */
 export async function transcribe(
   audioBlob: Blob,
   options: TranscriptionOptions = {},

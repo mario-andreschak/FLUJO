@@ -1,11 +1,10 @@
 {
   // Finds files, functions, types and packages that nothing uses: `npm run check:unused`.
+  // The second run, `--production`, begins only at the entries with a "!" and so finds files that only tests load.
   // Every entry of an "ignore" list needs its reason, and the check fails for an entry that is no longer needed.
   "$schema": "https://unpkg.com/knip@6.58.0/schema-jsonc.json",
   "ignoreExportsUsedInFile": true,
   "ignoreFiles": [
-    // Loaded by its path, which a native build names in FLUJO_NATIVE_PARENT_MODULE.
-    "src/backend/services/originalOwner/configuredNativeParent.ts",
     // An exact copy of packages/avatar-sdk (docs/corrections/vendored-avatar-copy-unchanged.md).
     "src/vendor/avatar/client/*"
   ],
@@ -16,15 +15,18 @@
     "src/shared/types/fleet.ts": ["types"],
     // Their tests load a fresh copy of the module and use it as a whole.
     "src/backend/execution/flow/turnTrace.ts": ["exports"],
-    "src/backend/services/fleet/loginRoaming.ts": ["exports"],
-    "src/backend/execution/extensions/configuredNativeSource.ts": ["exports"]
+    "src/backend/services/fleet/loginRoaming.ts": ["exports"]
   },
   "workspaces": {
     ".": {
       "entry": [
-        "src/instrumentation*.ts",
-        "bin/*.mjs",
-        "scripts/**/*.{mjs,cjs,ts,js}",
+        "src/instrumentation*.ts!",
+        "bin/*.mjs!",
+        "scripts/**/*.{mjs,cjs,ts,js}!",
+        // Loaded by their path, which a native build names.
+        "src/backend/**/configuredNative{Parent,Source}.ts!",
+        // The list noFeatureSwitches.test.ts compares the code with.
+        "src/shared/environmentAllowlist.ts!",
         "e2e/**/*.{ts,mjs}",
         "tests/**/*.{ts,mjs}",
         "jest.*.{ts,cjs,mjs}",
@@ -32,9 +34,9 @@
         "__tests__/**/*.{ts,tsx,js,cjs,mjs}",
         "src/**/__tests__/**/*.{ts,tsx}",
         ".claude/**/*.mjs",
-        "mcp-servers/*.mjs"
+        "mcp-servers/*.mjs!"
       ],
-      "project": ["src/**/*.{ts,tsx}", "bin/**/*.mjs", "scripts/**/*.{mjs,cjs,ts,js}"],
+      "project": ["src/**/*.{ts,tsx}!", "!src/**/*.test.{ts,tsx}!", "bin/**/*.mjs", "scripts/**/*.{mjs,cjs,ts,js}"],
       "ignoreDependencies": [
         // FLUJO starts its own apps as programs.
         "@mario.andreschak/mcp-.+",

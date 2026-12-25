@@ -7,11 +7,6 @@
  * `overflow: auto` box (chat, MCP, flows) while others scroll the document
  * (models — its `height: 100%` never resolves to a
  * bounded height so the inner box never forms a scroll region).
- *
- * `useScrollRestoration` (position persistence) and `useScrollNav` (navigation
- * controls) MUST agree about which surface actually scrolls, otherwise the
- * buttons move one surface while the persistence reads another. Both therefore
- * import the resolution logic from here.
  */
 
 export interface ScrollMetrics {

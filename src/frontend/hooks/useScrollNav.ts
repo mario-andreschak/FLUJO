@@ -18,7 +18,7 @@ const ANCHOR_TOLERANCE = 8;
 const PAGE_STEP_RATIO = 0.9;
 
 export interface UseScrollNavOptions<T extends HTMLElement = HTMLDivElement> {
-  /** Reuse an existing container ref (e.g. the one from `useScrollRestoration`). */
+  /** Reuse an existing container ref. */
   ref?: RefObject<T | null>;
   /** px tolerance for "at top". Default 24. */
   topThreshold?: number;
