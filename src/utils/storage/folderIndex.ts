@@ -10,6 +10,7 @@ import type { FileMark } from './storedChanges';
 const log = createLogger('utils/storage/folderIndex');
 const WRITE_EVERY_MS = 2_000;
 const FILES_AT_ONCE = 8;
+export const FILES_AT_ONCE_WHEN_SOMEBODY_WAITS = 64;
 
 export interface ChangedFile { id: string; file?: FileMark }
 
@@ -55,9 +56,9 @@ export async function markOf(file: string): Promise<FileMark | undefined> {
 
 const isSameFile = (left: FileMark | undefined, right: FileMark) => left?.mtimeMs === right.mtimeMs && left.size === right.size;
 
-export async function inParallel<Item>(items: readonly Item[], task: (item: Item) => Promise<void>): Promise<void> {
+export async function inParallel<Item>(items: readonly Item[], task: (item: Item) => Promise<void>, atOnce = FILES_AT_ONCE): Promise<void> {
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(FILES_AT_ONCE, items.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, async () => {
     while (next < items.length) await task(items[next++]);
   }));
 }
@@ -102,8 +103,8 @@ export class FolderIndex<Entry> {
   }
 
   /** Looks at every file and reads those the index does not know in this state. */
-  compare(): Promise<void> {
-    return this.comparing ??= this.compareAll().finally(() => { this.comparing = undefined; });
+  compare(atOnce?: number): Promise<void> {
+    return this.comparing ??= this.compareAll(atOnce).finally(() => { this.comparing = undefined; });
   }
 
   saveSoon(): void {
@@ -165,7 +166,7 @@ export class FolderIndex<Entry> {
     }
   }
 
-  private async compareAll(): Promise<void> {
+  private async compareAll(atOnce?: number): Promise<void> {
     await this.load();
     const { folder } = this.options;
     const ids = await idsIn(folder);
@@ -184,7 +185,7 @@ export class FolderIndex<Entry> {
       } catch {
         others.push({ id });
       }
-    });
+    }, atOnce);
     others.sort((left, right) => (right.file?.mtimeMs ?? 0) - (left.file?.mtimeMs ?? 0));
     if (others.length > 0) await this.options.read(others);
   }
