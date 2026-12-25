@@ -73,14 +73,19 @@ export function noteOf({ flujoNotice }: FlujoChatMessage): TranslationKey | unde
   return flujoNotice && notes[flujoNotice];
 }
 
+/** The files of the question that did not go to the outside agent that answers. */
+function leftOutWords({ filesLeftOut }: FlujoChatMessage, t: Translator): string | undefined {
+  return filesLeftOut?.length
+    ? t('chat.messages.filesLeftOut', { files: filesLeftOut.map(({ name, type }) => name ?? t(`chat.messages.unnamed.${type}`)).join(', ') })
+    : undefined;
+}
+
 /** What stopped an answer early, left it empty or was missing for it. */
 export function remarkOf(message: FlujoChatMessage, t: Translator): string | undefined {
   if (message.cutOff) return t('chat.messages.cutOffLength');
   if (message.noAnswer) return t('chat.messages.noAnswer');
   if (message.toolsLeftOut) return t('chat.messages.toolsLeftOutMediaModel');
-  return message.filesLeftOut?.length
-    ? t('chat.messages.filesLeftOut', { files: message.filesLeftOut.map(({ name, type }) => name ?? t(`chat.messages.unnamed.${type}`)).join(', ') })
-    : undefined;
+  return leftOutWords(message, t);
 }
 
 export function saysSomething(message: FlujoChatMessage): boolean {
