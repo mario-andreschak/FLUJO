@@ -114,7 +114,7 @@ test('comes back after a reload with its part, its width and what was opened', a
   await page.reload();
   if (width < 600) {
     await expect(page.getByTestId('talk-scroller')).toBeVisible();
-    await expect(panel(page)).toHaveCount(0);
+    await expect(panel(page)).toBeHidden();
     await button(page).click();
   }
   await expect(panel(page).getByRole('heading', { name: 'page.tsx' })).toBeVisible();

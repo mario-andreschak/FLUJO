@@ -59,7 +59,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A real answer n
 - **Open**: `node scripts/flujo-drive.mjs open /chat` → "What should we do?" above the message box, with the cursor in it.
 - **Chats in the left column**: `node scripts/flujo-drive.mjs open /settings` → "Your chats appear here." in the region "Chats". `e2e/features/chat-list.spec.mjs` drives the column with 10,000 chats at 1280 and 360 px and in all languages.
 - **Send without an AI**: `node scripts/flujo-drive.mjs steps /chat --file docs/feature-map/steps/talk-who-should-answer.json` writes a message, sends it with Enter and expects "Who should answer?" with the message still in the box (`talk/who-should-answer.png`, `talk/who-should-answer.yml`).
-- **The list of commands**: `steps /chat`: fill "Message" with `/` → "All commands" are in the listbox "Suggestions".
+- **The list of commands**: `steps /chat`: fill "Message" with `/` → every command stands in the listbox "Suggestions".
 - **Add an old Word file**: `steps /chat`: click button "Add", choose-file menuitem "Files" with `__tests__/fixtures/chat-attachments/legacy.doc` → "Text extracted".
 - **Add an old Excel file**: `steps /chat`: click button "Add", choose-file menuitem "Files" with `__tests__/fixtures/chat-attachments/legacy.xls` → "Text extracted".
 - **Add an old PowerPoint file**: `steps /chat`: click button "Add", choose-file menuitem "Files" with `__tests__/fixtures/chat-attachments/legacy.ppt` → "Text extracted".
