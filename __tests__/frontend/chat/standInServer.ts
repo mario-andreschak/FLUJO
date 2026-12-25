@@ -485,8 +485,10 @@ export class StandInServer {
       .filter(row => chatGroupOf(row) !== 'needs-you' && chatGroupOf(row) !== 'working')
       .filter(row => !last || compareChats(row, last) > 0);
     const rows = others.slice(0, limit);
+    const archivedThatWait = [...this.rows.values()].filter(row => chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' }));
     return {
       groups: { needsYou, working },
+      archivedThatWait,
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
       total: all.length,
@@ -501,7 +503,7 @@ export class StandInServer {
   }
 
   openChat(chatId: string, query: MessagePageQuery): ChatSnapshot {
-    const chat = this.chat(chatId);
+    const chat = this.living(chatId);
     const seen = this.seen(chatId);
     return {
       ...this.page(chat, query),

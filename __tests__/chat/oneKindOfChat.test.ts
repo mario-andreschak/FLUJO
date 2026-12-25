@@ -58,6 +58,31 @@ describe('the record of an answer', () => {
     expect(JSON.stringify(chats.asked.at(-1))).not.toContain('answeredBy');
   });
 
+  it('names the steps of an agent as they were called then, also when it is changed or deleted later', async () => {
+    const agent = await chats.saveAgent('crew', 'one', 'You work together.');
+    const [, writer] = agent.nodes;
+    const named = (label: string, id = writer.id) => ({ ...writer, id, data: { ...writer.data, label } });
+    const [begins, ends] = agent.edges;
+    const crew = (first: string, second: string) => flowService.saveFlow({
+      ...agent,
+      nodes: [agent.nodes[0], named(first), named(second, 'checks'), agent.nodes[2]],
+      edges: [begins, { ...ends, id: 'on', target: 'checks' }, { ...ends, id: 'end', source: 'checks' }],
+    });
+    await crew('Writer', 'Checker');
+    await chats.newChat('crew');
+    await chats.setup('crew', { answerer: { kind: 'agent', id: 'crew' } });
+    await chats.ask('crew', 'Write');
+    await chats.setup('crew', { options: { startAt: 'checks' } });
+    await chats.ask('crew', 'Check');
+    const namesAbove = async () => (await chats.read('crew')).messages.flatMap(({ role, processNodeId }, index, all) =>
+      role === 'assistant' ? [records(all.slice(0, index + 1)).at(-1)!.steps![processNodeId!]] : []);
+    expect(await namesAbove()).toEqual(['Writer', 'Checker']);
+    await crew('Poet', 'Critic');
+    expect(await namesAbove()).toEqual(['Writer', 'Checker']);
+    await flowService.deleteFlow('crew');
+    expect(await namesAbove()).toEqual(['Writer', 'Checker']);
+  });
+
   it('cannot be written or changed by whoever sends a message', async () => {
     await chats.newChat('claimed');
     await chats.setup('claimed', { answerer: ai('one') });

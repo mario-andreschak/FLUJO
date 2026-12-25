@@ -195,7 +195,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     request: readListsAgain,
     install(answers) {
       const oldestFirst = [...answers].sort((left, right) => left.answer.version - right.answer.version);
-      const rows = new Map(oldestFirst.flatMap(({ answer }) => rowsOf(answer)).map(row => [row.id, row]));
+      const rows = new Map(oldestFirst.flatMap(({ answer }) => [...answer.archivedThatWait ?? [], ...rowsOf(answer)]).map(row => [row.id, row]));
       removed = new Set();
       lists.clear();
       readAt = oldestFirst[0].answer.version;

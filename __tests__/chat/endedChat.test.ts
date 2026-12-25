@@ -92,6 +92,80 @@ it('asks still after a restart, and what waited behind the error goes out once t
   await isWorkingOn('second');
 });
 
+describe('goes on with one answer', () => {
+  const again = { action: 'retry', id: 'one-press' };
+  const goOn = () => flujo.api().answerMatter(matterOfEnd(chat), again);
+  const timesAsked = () => flujo.ai.told.filter(told => told.includes(`first of ${chat}`)).length;
+
+  let freePlaces = () => {};
+  afterEach(() => freePlaces());
+
+  /** Until `freePlaces`, FLUJO has no room for more work. */
+  function takeEveryPlace(): void {
+    process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
+    const place = flujo.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission')
+      .acquireFlowRunAdmission({ conversationId: 'somebody-else' });
+    freePlaces = () => {
+      delete process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS;
+      place.release();
+    };
+  }
+
+  it('and says at once that it does, and what it waits for, when there is no room for the work', async () => {
+    await failsWith('No money.');
+    takeEveryPlace();
+    await goOn();
+    const { row, run, matters } = await open();
+    expect(run).toMatchObject({ id: 'begins-one-press', waitsFor: 'place' });
+    expect(row).toMatchObject({ status: 'running', run: 'begins-one-press' });
+    for (const gone of ['waitingFor', 'lastError', 'recovery']) expect(row).not.toHaveProperty(gone);
+    expect(matters).toEqual([]);
+    expect(await askedSomewhere()).toEqual([]);
+    expect((await flujo.api().list({})).groups.working.map(({ id }) => id)).toContain(chat);
+    freePlaces();
+    await has('completed');
+    expect(await talk()).toEqual(['first', 'assistant']);
+  });
+
+  it('until it is stopped, also while it waits for a place', async () => {
+    await failsWith('No money.');
+    takeEveryPlace();
+    await goOn();
+    await flujo.api().stopChat(chat, { run: 'begins-one-press', messages: [] });
+    await has('completed');
+    freePlaces();
+    await flujo.rest();
+    expect((await open()).row).toMatchObject({ recovery: { classification: 'cancelled' } });
+    expect(timesAsked()).toBe(1);
+  });
+
+  it('and is stopped by whoever saw it begin, also once it is at work', async () => {
+    await failsWith('No money.');
+    flujo.ai.thinks = true;
+    await goOn();
+    await isWorkingOn('first');
+    expect((await open()).run!.id).toMatch(/^run-/);
+    await flujo.api().stopChat(chat, { run: 'begins-one-press', messages: [] });
+    await has('completed');
+    flujo.ai.forgetOpen();
+  });
+
+  it('once, however often that answer arrives, also after the work ended early again', async () => {
+    await failsWith('No money.');
+    flujo.ai.refusesWith = 'Still no money.';
+    await Promise.all([goOn(), goOn()]);
+    await waitUntil(async () => (await open()).row.lastError?.message.includes('Still no money.') ?? false, { waitingFor: 'the second error' });
+    await flujo.rest();
+    await goOn();
+    await flujo.rest();
+    expect(timesAsked()).toBe(2);
+    expect(await askedSomewhere()).toHaveLength(1);
+    await answer('retry');
+    await has('completed');
+    expect(timesAsked()).toBe(3);
+  });
+});
+
 it('leaves it at that when the person puts the error away, and still goes on later', async () => {
   await failsWith('No money.');
   await answer('put-away');

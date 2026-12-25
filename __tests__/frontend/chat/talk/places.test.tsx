@@ -4,6 +4,7 @@ import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk,
 import { aWhile } from '../chatWindow';
 import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
+import { stubMatchMedia } from '../../../helpers/scrollStub';
 
 describe('a place in the talk', () => {
   const talkWith = (length: number) => Array.from({ length }, (_, index) =>
@@ -178,6 +179,24 @@ describe('a place in the talk', () => {
     const [branch] = onOpenChat.mock.calls.at(-1)!;
     expect(server.talk(branch).messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Better']);
     expect(server.talk('chat').messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
+  });
+
+  it.each([
+    ['Enter sends it', false, {}, true],
+    ['Enter that ends a word that is put together does not', false, { keyCode: 229 }, false],
+    ['Enter held down does not', false, { repeat: true }, false],
+    ['on a phone Enter begins a new line', true, {}, false],
+    ['on a phone Enter with Ctrl sends it', true, { ctrlKey: true }, true],
+  ])('is changed with the keys of the message box: %s', async (_what, isTouch, how, isSent) => {
+    const giveBack = stubMatchMedia(query => isTouch && query.includes('coarse'));
+    const { onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    await click('Edit', await actionsOf('3'));
+    write('Change your message', 'Better');
+    const isNewLine = fireEvent.keyDown(fieldOf('Change your message'), { key: 'Enter', ...how });
+    await wait();
+    expect(onOpenChat).toHaveBeenCalledTimes(isSent ? 1 : 0);
+    expect(isNewLine).toBe(!isSent && !('repeat' in how));
+    giveBack();
   });
 
   it('is read by another AI: the talk says so until it has answered', async () => {

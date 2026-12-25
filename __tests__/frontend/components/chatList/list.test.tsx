@@ -512,6 +512,23 @@ describe('the search in what was said', () => {
     expect(screen.queryByText(/still reading/)).not.toBeInTheDocument();
   });
 
+  it('goes on after an error of the server, and says when only the names could be searched', async () => {
+    const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' });
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    const { network } = await openPage(server);
+    network.refuseNext('searchChats', 500);
+    await searchFor('lighthouse');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    expect(screen.queryByText('1 chat')).not.toBeInTheDocument();
+    await pass(2_000);
+    expect(shownNames()).toEqual(['Lighthouse', 'Holiday']);
+
+    network.refuseNext('searchChats', 400);
+    await searchFor('light');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    expect(screen.getByText('Looking into the chats did not work. Only their names were searched.')).toBeInTheDocument();
+  });
+
   it('loads the next chats when somebody comes near the end, and all of them for whoever chooses all', async () => {
     const server = serverWith(...Array.from({ length: 150 }, (_, index) => ({ id: `Chat ${index}`, createdAt: hoursAgo(1) - index })));
     for (const id of server.wholeList()) said(server, id, 'A lighthouse.');

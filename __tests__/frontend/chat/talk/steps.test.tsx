@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, screen, within } from '@testing-library/react';
 import { shortenedResultNote } from '@/shared/fleetModels';
+import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
 import { standInSetup } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
@@ -57,6 +58,22 @@ describe('who answers', () => {
     ]);
     expect(screen.getAllByRole('button', { name: 'Open on Office' })).toHaveLength(2);
     expect(screen.getAllByRole('note')).toHaveLength(1);
+  });
+
+  const record = (kind: AnsweredBy['kind'], name: string, steps?: AnsweredBy['steps']): AnsweredBy =>
+    ({ kind, id: name, name, steps, ais: [], apps: [], level: 'never' });
+  const crew = record('agent', 'Crew', { one: 'Writer', two: 'Checker' });
+  const ai = (name: string) => record('ai', name);
+  const namesAbove = (...ids: string[]) => ids.map(id => messageWith(id).querySelector('p[aria-hidden]')?.textContent);
+
+  it('stands above an answer where somebody else goes on: a step of an agent, or an AI', async () => {
+    await openTalk([
+      asks('1'), answers('2', 'Draft', { answeredBy: crew, processNodeId: 'one' }), answers('3', 'Fine', { processNodeId: 'two' }),
+      asks('4'), answers('5', 'Still fine', { answeredBy: crew, processNodeId: 'two' }),
+      asks('6'), answers('7', 'Hello', { answeredBy: ai('Claude') }), asks('8'), answers('9', 'Hello', { answeredBy: ai('Claude') }),
+      asks('10'), answers('11', 'Hi', { answeredBy: ai('Gemini') }),
+    ], on => on.changeSetup('chat', { ...standInSetup, answerer: { kind: 'agent', id: 'another', name: 'Another' } }));
+    expect(namesAbove('2', '3', '5', '7', '9', '11')).toEqual(['Writer', 'Checker', undefined, 'Claude', undefined, 'Gemini']);
   });
 
   it('never shows an id as a name', async () => {

@@ -210,6 +210,8 @@ export interface ChatListAnswer {
     working: ConversationListItem[];
   };
   rows: ConversationListItem[];
+  /** Not in this list, but known to the first page of it: archived chats that wait for the person, and do so quietly. */
+  archivedThatWait?: ConversationListItem[];
   /** Goes on after the last row of this answer, whatever changed in between. */
   nextCursor?: string;
   total: number;

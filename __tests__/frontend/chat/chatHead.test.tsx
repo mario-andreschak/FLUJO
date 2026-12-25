@@ -84,7 +84,8 @@ test.each([
 test('the menu finds in the chat and opens its setup, and a press on the name changes it', async () => {
   const { choose, server } = await openGarden();
   await choose('Find in this chat');
-  expect(await screen.findByRole('search')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  expect(screen.getByRole('searchbox', { name: 'Find in this chat' })).toHaveFocus();
   await choose('Setup');
   const sheet = await screen.findByRole('dialog', { name: 'Setup of this chat' });
   fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
