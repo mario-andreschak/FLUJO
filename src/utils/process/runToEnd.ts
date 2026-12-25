@@ -28,14 +28,13 @@ export function runToEnd(command: string | [program: string, ...args: string[]],
     const collect = (data: Buffer) => { output += data.toString(); };
     child.stdout?.on('data', collect);
     child.stderr?.on('data', collect);
-    const end = (timedOut: boolean) => {
-      child.once('close', killProcessTree(child));
-      resolve({ code: null, output, timedOut });
-    };
-    const stop = () => end(false);
+    const stop = () => { child.once('close', killProcessTree(child)); };
     if (options.signal?.aborted) stop();
     options.signal?.addEventListener('abort', stop, { once: true });
-    const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => end(true), options.timeoutMs);
+    const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
+      stop();
+      resolve({ code: null, output, timedOut: true });
+    }, options.timeoutMs);
     const finish = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', stop); };
     child.once('error', error => { finish(); reject(error); });
     child.once('close', code => { finish(); resolve({ code, output, timedOut: false }); });

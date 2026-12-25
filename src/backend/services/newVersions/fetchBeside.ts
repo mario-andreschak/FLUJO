@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { installedVersion, launcherOf, versionsFolder } from '../../../../bin/versions.mjs';
+import { diskSpace, diskSpaceToKeepFree } from '@/backend/services/storageCare/diskSpace';
 import type { NewestVersion } from '@/shared/types/newVersions';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { gitCopy } from './installation';
-import { RenewalFailure, runGit, runNpm, runProgram } from './programs';
+import { allowPrograms, endPrograms, RenewalFailure, runGit, runNpm, runProgram } from './programs';
 
 const log = createLogger('backend/services/newVersions/fetchBeside');
 
@@ -43,11 +44,21 @@ async function fetchSource(revision: string, folder: string): Promise<string> {
   return folder;
 }
 
+const LOOK_AT_ROOM_MS = 250;
+
+/** Chats go on working while a version is fetched, and what they say has to be saved: the last room on the disk is theirs. */
+async function leaveRoomForChats(): Promise<void> {
+  const [{ free }, wanted] = await Promise.all([diskSpace(), diskSpaceToKeepFree()]);
+  if (free < wanted / 5) endPrograms(new RenewalFailure('noSpace', `${Math.round(free / 1024 ** 2)} MB are still free.`));
+}
+
 /** Fetches a version completely into a folder of its own. The running one is not touched. Gives its place in the versions folder. */
 export async function fetchBeside({ version, revision }: NewestVersion, name: string): Promise<string> {
   const dataRoot = getDataDir();
   const folder = path.join(versionsFolder(dataRoot), name);
-  const root = revision ? await fetchSource(revision, folder) : await fetchPackage(version, folder);
+  allowPrograms();
+  const room = setInterval(() => { void leaveRoomForChats().catch(() => undefined); }, LOOK_AT_ROOM_MS);
+  const root = await (revision ? fetchSource(revision, folder) : fetchPackage(version, folder)).finally(() => clearInterval(room));
   const place = path.relative(versionsFolder(dataRoot), root);
   const fetched = installedVersion(root);
   if (fetched.version !== version || !fetched.build || !await fs.access(launcherOf(dataRoot, place)).then(() => true, () => false)) {

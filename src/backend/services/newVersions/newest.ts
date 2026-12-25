@@ -41,8 +41,11 @@ async function releaseNotes(newest: string): Promise<ReleaseNotes[]> {
   }
 }
 
+/** Somebody may be waiting for the answer, and FLUJO asks again by itself within the hour. */
+const QUICK_ANSWER = ['--fetch-retries=0', '--fetch-timeout=30000'];
+
 async function newestPackage(): Promise<NewestVersion | undefined> {
-  const answer = await runNpm(['view', 'flujo-ai@latest', 'version', '--loglevel=error', '--user-agent=FLUJO'], getDataDir());
+  const answer = await runNpm(['view', 'flujo-ai@latest', 'version', ...QUICK_ANSWER, '--loglevel=error', '--user-agent=FLUJO'], getDataDir());
   const version = /^\d+\.\d+\.\d+\S*$/m.exec(answer)?.[0];
   if (!version) throw new RenewalFailure('notReady', answer);
   if (compareVersions(version, runningVersion().version) <= 0) return undefined;

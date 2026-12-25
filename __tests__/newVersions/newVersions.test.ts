@@ -194,6 +194,22 @@ describe('renewing', () => {
     expect((await flujo.versionNews()).problem).toBeUndefined();
   });
 
+  it('stops before the disk is full, because the chats that work still have to be saved', async () => {
+    await startAnew();
+    await setRegistry({ hangs: true });
+    jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 100, blocks: 1_000_000, bsize: 4096 } as never);
+    await flujo.renew();
+    await untilSettled();
+    expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'noSpace' }, canRenew: true });
+    expect(await versions()).toEqual([]);
+
+    jest.restoreAllMocks();
+    await setRegistry({});
+    await flujo.renew();
+    await untilSettled();
+    expect(mockStartAgain).toHaveBeenCalledTimes(1);
+  });
+
   it('is ended together with FLUJO, and the next start says that it was interrupted', async () => {
     await startAnew();
     await setRegistry({ hangs: true });

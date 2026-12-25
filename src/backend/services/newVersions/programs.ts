@@ -41,14 +41,17 @@ export class RenewalFailure extends Error {
 
 const KEPT_OUTPUT = 4_000;
 
-const ending = ((globalThis as { __flujoVersionPrograms?: AbortController }).__flujoVersionPrograms ??= new AbortController());
+const programs = ((globalThis as { __flujoVersionPrograms?: { stop: AbortController } }).__flujoVersionPrograms ??= { stop: new AbortController() });
 
-/** What npm and Git still do for a new version ends together with FLUJO. */
-export const endPrograms = () => ending.abort();
+/** Ends what npm and Git still do for a new version: when FLUJO ends, or for the reason given. */
+export const endPrograms = (why = new RenewalFailure('interrupted', '')) => programs.stop.abort(why);
+
+export const allowPrograms = () => { programs.stop = new AbortController(); };
 
 export async function runProgram(program: string, args: string[], cwd: string, node?: string, extra?: Record<string, string>): Promise<string> {
-  const { code, output } = await runToEnd([program, ...args], { cwd, env: { ...programEnvironment(node), ...extra }, signal: ending.signal });
-  if (ending.signal.aborted) throw new RenewalFailure('interrupted', '');
+  const { signal } = programs.stop;
+  const { code, output } = await runToEnd([program, ...args], { cwd, env: { ...programEnvironment(node), ...extra }, signal });
+  if (signal.aborted) throw signal.reason;
   if (code !== 0) throw RenewalFailure.from(output.trim().slice(-KEPT_OUTPUT) || `${path.basename(program)} ${args[0]} ended with ${code}.`);
   return output;
 }
