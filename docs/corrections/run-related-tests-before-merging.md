@@ -19,16 +19,24 @@ by itself when CI builds, downloads or unlocks something for it first, or never
 runs it; the output names each one with the reason, read from the workflows. Run
 those yourself when the change matters to them.
 
-What the search cannot see, so CI has to catch it: a test that walks the whole
+On Dec 25, 2026 main turned red twice more. #2154 added a file that starts a
+program, and the test that goes through all of `src/` and knows every such file
+was not run. Every change below `src/` now also runs the Jest tests that list its
+folders. #2155 changed `bin/process-tree.mjs`; the test that failed imports a file
+in `src/` that imports it. The tests of such files now run too.
+
+What the search cannot see, so CI has to catch it: a Node test that walks the whole
 repository or a folder it names without a `/` (`tests/installer-repository.test.mjs`
 reads all of `src` and `bin`), a file a tool finds by itself (ESLint its
-`eslint.config.mjs`), and a Jest test that lists a folder.
+`eslint.config.mjs`), and a Jest test that lists a folder outside `src/`.
 
 Enforced by:
 - `scripts/test-related.test.mjs`
 - `scripts/script-references.test.mjs`
 - `scripts/ci-suites.test.mjs`
 - `directTests` in `scripts/test-related.mjs`
+- `sourceFolderTests` in `scripts/test-related.mjs`
+- `testsBehindSources` in `scripts/test-related.mjs`
 - `reachedFiles` in `scripts/script-references.mjs`
 
 Verified by:

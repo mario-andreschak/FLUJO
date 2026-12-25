@@ -4,6 +4,7 @@ import { isModelAdapter, isModelProvider } from '@/shared/types/model/provider';
 import { SECRET_PLACEHOLDER_REGEX } from '@/shared/types/package/constants';
 import type { PackageValueUse } from '@/shared/types/package/install';
 import type { FlujoPackage, PackagedMcpServer } from '@/shared/types/package/package';
+import { partKey } from './keepChanges';
 
 /** Every secret name a server's env/header declarations reference. */
 export function serverSecretRefs(server: PackagedMcpServer): string[] {
@@ -19,18 +20,19 @@ function serverGlobalRefs(server: PackagedMcpServer): string[] {
     .filter((v): v is string => typeof v === 'string' && v.length > 0);
 }
 
-const at = (url: string | undefined): Pick<PackageValueUse, 'addresses' | 'runsHere'> => (url ? { addresses: keyDestinationNames({ baseUrl: url }) } : { runsHere: true });
+type Place = Pick<PackageValueUse, 'addresses' | 'runsHere'>;
+export const at = (url: string | undefined): Place => (url ? { addresses: keyDestinationNames({ baseUrl: url }) } : { runsHere: true });
 
 /** Only the registry knows whether an app it lists runs here or at an address. Without its answer the place stays unnamed. */
-async function placeOf({ transport, installOrigin: { sourceType, ref, name: listedAs, url } }: PackagedMcpServer): Promise<Pick<PackageValueUse, 'addresses' | 'runsHere'>> {
+async function placeOf({ transport, installOrigin: { sourceType, ref, name: listedAs, url } }: PackagedMcpServer): Promise<Place> {
   if (sourceType === 'remote') return at(url);
   if (sourceType === 'github') return at(undefined);
   const { plan } = await installRegistryServer(ref ?? listedAs ?? '', undefined, { resolveOnly: true, preferredTransport: transport }).catch(() => ({ plan: undefined }));
   return plan ? at(plan.serverUrl) : {};
 }
 
-/** Which packaged entities depend on each declared secret / host global. */
-export async function buildDependencyIndex(manifest: FlujoPackage): Promise<Record<'secrets' | 'globals', Map<string, PackageValueUse[]>>> {
+/** Which packaged entities depend on each declared secret / host global. `placesHere` names, by `partKey`, those that stay where they are. */
+export async function buildDependencyIndex(manifest: FlujoPackage, placesHere: ReadonlyMap<string, Place> = new Map()): Promise<Record<'secrets' | 'globals', Map<string, PackageValueUse[]>>> {
   const secrets = new Map<string, PackageValueUse[]>();
   const globals = new Map<string, PackageValueUse[]>();
   const add = (index: Map<string, PackageValueUse[]>, key: string, entry: PackageValueUse) => {
@@ -41,7 +43,7 @@ export async function buildDependencyIndex(manifest: FlujoPackage): Promise<Reco
   };
 
   const servers = await Promise.all((manifest.mcpServers ?? []).map(async (server) => {
-    const use: PackageValueUse = { type: 'server', name: server.name, ...await placeOf(server) };
+    const use: PackageValueUse = { type: 'server', name: server.name, ...placesHere.get(partKey({ type: 'server', id: server.name })) ?? await placeOf(server) };
     return { server, use };
   }));
   for (const { server, use } of servers) {
@@ -51,11 +53,13 @@ export async function buildDependencyIndex(manifest: FlujoPackage): Promise<Reco
   for (const model of manifest.models ?? []) {
     const use: PackageValueUse = {
       type: 'model', name: model.displayName || model.name,
-      addresses: keyDestinationNames({
-        baseUrl: model.baseUrl,
-        ...(isModelProvider(model.provider) ? { provider: model.provider } : {}),
-        ...(isModelAdapter(model.adapter) ? { adapter: model.adapter } : {}),
-      }),
+      ...placesHere.get(partKey({ type: 'model', id: model.id })) ?? {
+        addresses: keyDestinationNames({
+          baseUrl: model.baseUrl,
+          ...(isModelProvider(model.provider) ? { provider: model.provider } : {}),
+          ...(isModelAdapter(model.adapter) ? { adapter: model.adapter } : {}),
+        }),
+      },
     };
     if (model.apiKeyRef.kind === 'secret') add(secrets, model.apiKeyRef.secret, use);
     if (model.apiKeyRef.kind === 'global') add(globals, model.apiKeyRef.var, use);

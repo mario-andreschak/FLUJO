@@ -34,11 +34,13 @@ jest.mock('@/backend/services/mcp/githubInstall', () => ({
 const loadModelsMock = jest.fn();
 const addModelMock = jest.fn();
 const updateModelMock = jest.fn();
+const changeModelMock = jest.fn();
 jest.mock('@/backend/services/model', () => ({
   modelService: {
     loadModels: (...a: unknown[]) => loadModelsMock(...a),
     addModel: (...a: unknown[]) => addModelMock(...a),
     updateModel: (...a: unknown[]) => updateModelMock(...a),
+    changeModel: (...a: unknown[]) => changeModelMock(...a),
   },
 }));
 
@@ -73,15 +75,22 @@ jest.mock('@/backend/services/scheduler', () => ({
   }),
 }));
 
-// In-memory storage for the install ledger.
+// In-memory storage for the install ledger. As on the disk, everybody gets a copy of their own.
 const store = new Map<string, unknown>();
+const mockChains = new Map<string, Promise<unknown>>();
 jest.mock('@/utils/storage/backend', () => ({
-  loadItem: jest.fn(async (key: string, fallback: unknown) => (store.has(key) ? store.get(key) : fallback)),
-  saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
+  loadItem: jest.fn(async (key: string, fallback: unknown) => (store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : fallback)),
+  saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, JSON.parse(JSON.stringify(value))); }),
+  runInWriteChain: (key: string, task: () => Promise<unknown>) => {
+    const turn = (mockChains.get(key) ?? Promise.resolve()).then(task, task);
+    mockChains.set(key, turn);
+    return turn;
+  },
 }));
 
 import { installPackage, getLastInstallSummary, inspectPackageUninstall, uninstallPackage } from '@/backend/services/packages/installPackage';
 import { takePackageChange } from '@/backend/services/packages/takePackageChange';
+import { saveItem } from '@/utils/storage/backend';
 
 // Independent fixed vectors for newly installed flows. Existing ledger IDs
 // deliberately keep their legacy strings in the compatibility cases below.
@@ -587,6 +596,62 @@ describe('installPackage — an update of an installed package', () => {
     expect((await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true })).kept).toBeUndefined();
   });
 
+  it('gives back what the person had when the package\'s of two parts were taken at once', async () => {
+    const withTwo = (prompts: [string, string]) => {
+      const made = manifest();
+      return { ...made, plannedExecutions: ['One', 'Two'].map((name, index) => ({ ...made.plannedExecutions[0], id: name, name, prompt: prompts[index] })) };
+    };
+    const update = (prompts: [string, string]) => {
+      fetchPackageManifestMock.mockResolvedValue(withTwo(prompts));
+      return installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    };
+    await update(['a', 'b']);
+    const here = new Map(schedulerCreateMock.mock.calls.map(([created]) => [created.id, { ...created, prompt: `mine of ${created.id}` }]));
+    schedulerCreateMock.mockResolvedValue({ conflict: true, error: 'exists' });
+    schedulerGetMock.mockImplementation(async (id: string) => here.get(id) ?? null);
+    schedulerUpdateMock.mockImplementation(async (id: string, change: object) => {
+      await new Promise(setImmediate);
+      here.set(id, { ...here.get(id), ...change });
+      return { execution: here.get(id) };
+    });
+    await update(['c', 'd']);
+    const parts = [...here.keys()].map((id) => ({ type: 'plannedExecution' as const, id }));
+    const prompts = () => [...here.values()].map(({ prompt }) => prompt);
+    await takePackageChange('my-pkg', parts[0], 'mine');
+    expect(prompts()).toEqual(parts.map(({ id }) => `mine of ${id}`));
+
+    await Promise.all([...parts, parts[0]].map((part) => takePackageChange('my-pkg', part, 'package')));
+    expect(prompts()).toEqual(['c', 'd']);
+    await Promise.all(parts.map((part) => takePackageChange('my-pkg', part, 'mine')));
+    expect(prompts()).toEqual(parts.map(({ id }) => `mine of ${id}`));
+  });
+
+  it('never gives the name of one AI the address of another, and brings its key back with it', async () => {
+    await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    const mine = { ...addModelMock.mock.calls[0][0], name: 'gpt-5-mini', ApiKey: 'encrypted:k', contextWindow: 1000 };
+    loadModelsMock.mockResolvedValue([mine]);
+    const next = manifest();
+    Object.assign(next.models[0], { name: 'claude', provider: 'anthropic', adapter: 'anthropic', baseUrl: 'https://claude.example/v1', contextWindow: 2000, reasoningEffort: 'low', temperature: '0.5' });
+    fetchPackageManifestMock.mockResolvedValue(next);
+    const look = await installPackage({ source: 'registry', packageId: 'my-pkg' });
+    expect(look.preview!.secretDetails!.find(({ key }) => key === 'API_KEY')!.usedBy).toContainEqual({ type: 'model', name: 'My GPT', addresses: ['api.openai.com'] });
+
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true });
+    expect(updateModelMock.mock.calls.at(-1)![0]).toEqual({ ...mine, temperature: '0.5' });
+    expect(summary.kept).toEqual([{ type: 'model', id: mine.id, name: 'My GPT', changed: [['name']], unknown: [], address: 'claude.example', canTake: true }]);
+
+    const part = { type: 'model', id: mine.id } as const;
+    const theirs = { name: 'claude', provider: 'anthropic', adapter: 'anthropic', baseUrl: 'https://claude.example/v1', contextWindow: 2000, reasoningEffort: 'low' };
+    changeModelMock.mockResolvedValue({ success: true, keyNeeded: 'api.openai.com', model: { ...mine, ...theirs, ApiKey: '' } });
+    expect(await takePackageChange('my-pkg', part, 'package')).toEqual({ found: true, keyNeeded: 'api.openai.com' });
+    expect(changeModelMock).toHaveBeenLastCalledWith(mine.id, theirs);
+    loadModelsMock.mockResolvedValue([{ ...mine, ...theirs, ApiKey: '' }]);
+    await takePackageChange('my-pkg', part, 'mine');
+    expect(changeModelMock.mock.calls.at(-1)![1]).toEqual({
+      ...Object.fromEntries(Object.keys(theirs).map((name) => [name, mine[name]])), ApiKey: 'encrypted:k',
+    });
+  });
+
   it('still knows what it created, so uninstalling removes everything', async () => {
     installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web' });
     await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
@@ -613,7 +678,7 @@ describe('installPackage — an update that changes the apps of the package', ()
     name: 'weather', transport: 'stdio', command: 'node', args: ['v1.js'], http: { url: 'http://127.0.0.1:1/mcp', type: 'streamable' }, disabled: true,
     env: { API_TOKEN: key, MY_OWN: 'kept' }, source: { type: 'github', repositoryUrl: 'https://github.com/acme/weather', ref: 'v1' },
   };
-  const record = () => (store.get('package_installs') as Record<string, { version: string; created: { servers: string[] } }>)['weather-pkg'];
+  const record = () => (store.get('package_installs') as Record<string, { version: string; created: { servers: string[] }; packaged?: Record<string, Record<string, unknown>> }>)['weather-pkg'];
   const update = (manifestNow: unknown) => {
     fetchPackageManifestMock.mockResolvedValue(manifestNow);
     return installPackage({ source: 'registry', packageId: 'acme/weather', consentGranted: true });
@@ -675,8 +740,38 @@ describe('installPackage — an update that changes the apps of the package', ()
     expect(record().version).toBe('1.1.0');
   });
 
+  it('never mixes the arguments the person added to with another program, and goes on offering the update', async () => {
+    const program = (command: string, args: string[], ref: string) => ({ ...installed, command, args, source: { ...installed.source, ref } });
+    installGithubServerMock.mockImplementation(async () => {
+      loadServerConfigsMock.mockResolvedValue([program('npx', ['-y', 'weather@1'], 'v1')]);
+      return { installed: true, serverName: 'weather' };
+    });
+    store.clear();
+    loadServerConfigsMock.mockResolvedValue([]);
+    await update(app('1.0.0', github('v1')));
+    const mine = program('npx', ['-y', 'weather@1', '/work'], 'v1');
+    loadServerConfigsMock.mockResolvedValue([mine]);
+    prepareGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather', config: program('docker', ['run', 'weather:2'], 'v2') });
+    const summary = await update(app('2.0.0', github('v2')));
+    const saved = updateServerConfigMock.mock.calls.at(-1)![1];
+    for (const name of ['command', 'args', 'source']) expect(saved).not.toHaveProperty(name);
+    expect(summary.kept).toEqual([{ type: 'server', id: 'weather', name: 'weather', changed: [['args']], unknown: [], canTake: true }]);
+    expect(summary.servers[0]).not.toHaveProperty('replaced');
+    expect(record().version).toBe('1.0.0');
+
+    const part = { type: 'server', id: 'weather' } as const;
+    const theirs = { command: 'docker', args: ['run', 'weather:2'], source: { ...installed.source, ref: 'v2' } };
+    await takePackageChange('weather-pkg', part, 'package');
+    expect(updateServerConfigMock).toHaveBeenLastCalledWith('weather', theirs);
+    expect(record().version).toBe('2.0.0');
+    loadServerConfigsMock.mockResolvedValue([{ ...mine, ...theirs }]);
+    await takePackageChange('weather-pkg', part, 'mine');
+    expect(updateServerConfigMock).toHaveBeenLastCalledWith('weather', { command: 'npx', args: mine.args, source: mine.source });
+    expect(record().version).toBe('1.0.0');
+  });
+
   it('leaves an app as it is when an older FLUJO installed it, says so, and goes on offering the update', async () => {
-    delete (record() as { packaged?: unknown }).packaged;
+    delete record().packaged;
     prepareGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather', config: { ...installed, args: ['v2.js'], env: {}, source: { ...installed.source, ref: 'v2' } } });
     const summary = await update(app('1.1.0', github('v2')));
     expect(updateServerConfigMock.mock.calls.at(-1)![1]).not.toHaveProperty('args');
@@ -690,6 +785,7 @@ describe('installPackage — an update that changes the apps of the package', ()
 
   it('takes the newer version of an app from the public list', async () => {
     const source = { type: 'registry', registryName: 'acme/weather' };
+    record().packaged!['server:weather'].source = { ...source, version: '1' };
     loadServerConfigsMock.mockResolvedValue([{ ...installed, source: { ...source, version: '1' } }]);
     const listed = app('1.1.0', { sourceType: 'registry', ref: 'acme/weather' });
     prepareRegistryServerMock.mockResolvedValue({ installed: false, config: { transport: 'stdio', args: ['weather@2'], source: { ...source, version: '2' } } });
@@ -704,6 +800,7 @@ describe('installPackage — an update that changes the apps of the package', ()
       const made = app(version, { sourceType: 'remote', url: 'https://weather.example/mcp' });
       return { ...made, mcpServers: made.mcpServers.map((server) => ({ ...server, transport: 'streamable' })) };
     };
+    delete record().packaged;
     const old = record() as unknown as { summary: { servers: unknown[] } };
     old.summary.servers = [{ localName: 'weather', installed: true, disabled: true, needsEnv: ['API_TOKEN'] }];
     loadServerConfigsMock.mockResolvedValue([{ name: 'weather', transport: 'streamable', serverUrl: 'https://weather.example/mcp', env: {}, disabled: true }]);
@@ -1480,7 +1577,7 @@ describe('installPackage — public identity and credential boundary', () => {
     expect(saveFlowMock.mock.calls[0][0].nodes[0].data.properties.boundModel).toBe(modelId);
     expect(saveFlowMock.mock.calls[0][0].name).toBe('Renamed Public Flow');
     const ledger = store.get('package_installs') as Record<string, any>;
-    expect(Object.getPrototypeOf(ledger)).toBeNull();
+    expect(Object.getPrototypeOf(jest.mocked(saveItem).mock.calls.at(-1)![1])).toBeNull();
     expect(Object.prototype.hasOwnProperty.call(ledger, key)).toBe(true);
     expect(ledger[key].entities.flows[key]).toBe(saveFlowMock.mock.calls[0][0].id);
     expect(ledger[key].entities.models[key]).toBe(modelId);
