@@ -263,10 +263,10 @@ export function createChatStore(
       return { ...row, children };
     },
     filterChoices: () => api.filterChoices(),
-    /** The newest chat with helpers. */
+    /** The chat with helpers that was used last. */
     async findConnected(): Promise<ConversationListItem | undefined> {
       const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
-      return [...groups.needsYou, ...groups.working, ...rows].at(0);
+      return [...groups.needsYou, ...groups.working, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });

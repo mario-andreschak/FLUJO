@@ -155,11 +155,13 @@ describe('what waits for the person', () => {
   ] as const)('says why it asks and what "always" would allow, with the name of the app people see', async (asks, why, always) => {
     const call = { tool: 'send', app: 'mail-7f3a' };
     await withMatter({
-      kind: 'approval', text: 'send', actions: ['approve', 'always', 'reject'],
+      kind: 'approval', text: 'send', actions: ['approve', 'always', 'reject'], takesReason: true,
       options: { tool: 'send', app: 'Mail', asks: { ...call, ...asks, always: { ...call, ...asks.always } } },
     });
     expect(screen.getByText(why)).toBeTruthy();
     expect(screen.getByText(always)).toBeTruthy();
+    await click('Don’t allow');
+    expect(screen.queryByText(always)).toBeNull();
   });
 
   it.each([

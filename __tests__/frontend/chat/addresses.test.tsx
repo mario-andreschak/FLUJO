@@ -110,8 +110,11 @@ test('the address names a new chat once this device has its message, so a reload
 });
 
 describe('the address of the connected chats', () => {
-  it('opens the newest chat with helpers, and all that belong to it', async () => {
-    await openAt('/?details=map');
+  it('opens the chat with helpers that was used last, and all that belong to it', async () => {
+    const stand = server();
+    const helpers = { total: 1, working: 0, waiting: 0 };
+    stand.addChat({ id: 'older', title: 'Older', updatedAt: 1, status: 'awaiting_tool_approval', waitingFor: 'approval', waitingSince: 1, helpers });
+    await openAt('/?details=map', stand);
     await waitFor(() => expect(here()).toBe('/chat?conversation=boss&details=map'));
     await waitFor(() => expect(details().getByText('Main chat', { exact: false })).toBeVisible());
     expect(details().getByRole('button', { name: /Reader/ })).toBeVisible();

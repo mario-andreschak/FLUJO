@@ -128,12 +128,11 @@ const firstQuestion = (page) => questions(page).first();
 const isAsked = (page) => firstQuestion(page).waitFor({ timeout: WAIT });
 const allow = (question) => question.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
 
-/** Says no with `press`. Where the card then asks for a word to the AI, there is none. */
-async function refuse(question, press = () => question.getByRole('button', { name: 'Don’t allow' }).click({ timeout: WAIT })) {
-  const word = question.getByLabel('What should the AI do instead?');
+/** Says no with `press` to the only question, without a word to the AI. */
+async function refuse(page, press = () => button(page, 'Don’t allow').click({ timeout: WAIT })) {
   await press();
-  await Promise.any([word.waitFor({ timeout: WAIT }), question.waitFor({ state: 'detached', timeout: WAIT })]);
-  if (await word.isVisible()) await press();
+  await visible(page.getByLabel('What should the AI do instead?')).waitFor({ timeout: WAIT });
+  await press();
 }
 
 /** The button under the message box that says how much the AI may do. */
@@ -256,7 +255,7 @@ export const STAGES = [
       await allow(questions(page).filter({ hasText: 'get_allowed_directories' }));
       await staysFor(async () => (await page.getByText('Finished TWO-CALLS').count()) === 0 && (await questions(page).count()) === 1,
         'The answer went on before the second call had a decision.');
-      await refuse(write);
+      await refuse(page);
       await seeText(page, 'Finished TWO-CALLS denied.txt');
       await seeText(page, 'tool denied');
       if (existsSync(path.join(folder, 'denied.txt'))) throw new Error('The rejected write ran.');
@@ -464,7 +463,7 @@ export const STAGES = [
       await page.keyboard.press('Enter');
       await staysFor(async () => (await questions(page).count()) === 1, 'Enter on "Allow" did not decide exactly one call.');
       await keyTo('Don’t allow');
-      await refuse(firstQuestion(page), () => page.keyboard.press('Enter'));
+      await refuse(page, () => page.keyboard.press('Enter'));
       await seeText(page, 'Finished TWO-CALLS keys.txt');
       await seeText(page, 'tool denied');
       if (!existsSync(path.join(folder, 'keys.txt'))) throw new Error('The write approved by keyboard did not run.');

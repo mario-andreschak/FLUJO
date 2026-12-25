@@ -109,7 +109,7 @@ export async function waitForLiveToolDecision(
     programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
   const saved = savePendingInput(asking, {
-    kind: 'approval', id: toolCall.id, toolCallId, text: plainToolName(asking, toolCall.function.name), toolCall, ...(options.standsFor ? { standsFor: options.standsFor } : {}),
+    kind: 'approval', id: toolCall.id, toolCallId, text: plainToolName(asking, toolCall), toolCall, ...(options.standsFor ? { standsFor: options.standsFor } : {}),
   });
   const show = () => {
     announce(conversationId);

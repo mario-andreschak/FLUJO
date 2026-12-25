@@ -22,12 +22,12 @@ import { loadConversationMarks, newestMarks, type PersonMarks } from './conversa
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
-import { hasAllAnswers } from './pendingInputs';
+import { hasAllAnswers, plainToolName } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
 import { conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
-import { listLiveApprovals } from './toolApprovalRegistry';
+import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
@@ -174,9 +174,9 @@ function openQuestions(): Map<string, ChatWait> {
     const asked = listPendingElicitations(form.conversationId).find(item => item.elicitationId === form.elicitationId);
     add(form.conversationId, 'form', form.createdAt, saying(asked?.message));
   }
-  for (const { conversationId, createdAt, toolCall: { id, name } } of listLiveApprovals()) {
-    const saved = getConversationStates().get(conversationId)?.pendingInputs?.find(input => input.id === id);
-    add(conversationId, 'approval', createdAt, saying(saved?.text ?? name));
+  for (const { conversationId, createdAt, toolCall } of listLiveApprovals()) {
+    const held = listPendingToolCalls(conversationId).find(({ id }) => id === toolCall.id);
+    add(conversationId, 'approval', createdAt, saying(held && plainToolName(getConversationStates().get(conversationId), held)));
   }
   return found;
 }
