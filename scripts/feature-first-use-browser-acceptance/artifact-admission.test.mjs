@@ -11,7 +11,7 @@ const source = { head: 'ea592d62075bafbb70ddbe1eb76479f1572aff81', tree: 'eca03c
 const actualNodePin = fs.readFile(process.execPath).then(bytes => ({ file: process.execPath,
   bytes: bytes.length, sha256: sha(bytes), version: process.version }));
 async function metadataFixture(t) {
-  const owned = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-artifact-admission-test-'));
+  const owned = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'flujo-artifact-admission-test-'));
   const ownedReal = await fs.realpath(owned);
   t.after(async () => {
     const target = await fs.realpath(owned);
