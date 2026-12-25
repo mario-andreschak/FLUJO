@@ -21,10 +21,6 @@ let line: Promise<void> = Promise.resolve();
 
 /** For many calls that nobody waits for: each starts in a turn of its own, so what somebody waits for goes on in between. */
 export function inTurn<T>(start: () => Promise<T>): Promise<T> {
-  return new Promise((resolve) => {
-    line = line.then(async () => {
-      await nextTurn();
-      resolve(start());
-    });
-  });
+  line = line.then(() => nextTurn());
+  return line.then(start);
 }
