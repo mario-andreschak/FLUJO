@@ -19,7 +19,7 @@ import type {
   SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
 import { nameOfAi } from './answerers';
-import { signInToChatGpt } from './chatGptSignIn';
+import { signInToChatGpt } from './signInToChatGpt';
 import { jsonOf, post } from './http';
 
 export interface KeyValues {

@@ -1,5 +1,5 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
-import { signInToChatGpt } from '@/frontend/chat/setup/chatGptSignIn';
+import { signInToChatGpt } from '@/frontend/chat/setup/signInToChatGpt';
 import type { ChatGptSignInNow } from '@/shared/types/model/chatGptSignIn';
 import { waitingFor } from './standInServices';
 
