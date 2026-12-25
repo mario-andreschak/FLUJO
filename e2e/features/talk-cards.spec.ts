@@ -100,7 +100,10 @@ test('going back names the files, and one press brings everything back', async (
   await expect(sheet.getByText('will be deleted, it did not exist then')).toBeVisible();
   await sheet.getByRole('button', { name: 'Go back', exact: true }).press('Enter');
   await expect(talk(page).getByText('Show me the old and the new logo.')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Undo' }).press('Enter');
+  const undo = page.getByRole('button', { name: 'Undo' });
+  const [said, box] = [await placeOf(undo), await placeOf(page.getByLabel('Message', { exact: true }))];
+  expect(said.y + said.height).toBeLessThanOrEqual(box.y);
+  await undo.press('Enter');
   await expect(talk(page).getByText('Show me the old and the new logo.')).toBeVisible();
 });
 

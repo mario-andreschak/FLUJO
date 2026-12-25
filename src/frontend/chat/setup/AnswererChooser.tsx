@@ -4,7 +4,7 @@ import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { InputAdornment, TextField, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
-import { modelProviderLabel } from '@/frontend/components/models/providerLabel';
+import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
@@ -78,7 +78,7 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
     : rows;
   const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
   const rowOfAi = (model: Model): Row => ({
-    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: modelProviderLabel(model, t),
+    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: connectionLine(connectionOf(model), { t }),
   });
   const rowOfOrder = (model: Model): Row => ({
     answerer: answererOfAi(model),

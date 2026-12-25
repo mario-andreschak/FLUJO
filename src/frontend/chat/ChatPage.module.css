@@ -55,6 +55,7 @@
 
 .title > button {
   display: flex;
+  align-items: center;
   min-width: 0;
   margin: 0 -6px;
   padding: 4px 6px;
@@ -106,12 +107,21 @@
 
 /* Small messages with Undo stand above the box, so that they never cover Send. On Start they stand at the end of the window. */
 .messages {
-  z-index: 1;
+  position: relative;
   height: 0;
 }
 
-.chat:not([data-new]) > .messages {
-  contain: layout;
+.messages > * {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 0;
+  width: min(420px, calc(100% - 16px));
+}
+
+.chat[data-new] > .messages > * {
+  position: fixed;
+  bottom: 8px;
 }
 
 .problem {

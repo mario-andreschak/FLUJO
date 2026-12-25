@@ -64,7 +64,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const { changeDraft, getState } = useChatActions();
   const { isLooking, rememberSetup, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
-  const isFirstVisit = useChatStore(({ list }) => list.loaded && list.total === 0);
+  const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasAnswerer = isSomebody(setup.answerer);
   const nobodyYet = !hasAnswerer && !isLooking;

@@ -186,7 +186,11 @@ test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => 
   await expect(page.getByRole('status').filter({ hasText: '3 chosen' })).toBeVisible();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   for (const id of ['chat-6', 'chat-7', 'chat-8']) await expect(rowOf(page, id)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Undo' }).click();
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  const [said, box] = await Promise.all([undo, page.getByRole('main').getByLabel('Message', { exact: true })].map(part => part.boundingBox()));
+  expect(said.y).toBeGreaterThan(box.y + box.height);
+  await undo.click();
   for (const id of ['chat-6', 'chat-7', 'chat-8']) await expect(rowOf(page, id)).toBeVisible();
   await page.reload();
   await openList(page);

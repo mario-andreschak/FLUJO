@@ -520,6 +520,16 @@ test('examples are not in the way of what the person has written', async () => {
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
 });
 
+test('a search without a result does not bring the examples of the first visit', async () => {
+  const server = new StandInServer();
+  server.addChat({ id: 'one', title: 'One' });
+  const { store } = await start({ server });
+  await waitFor(() => expect(store.getState().list.total).toBe(1));
+  act(() => store.showList({ q: 'nothing has this name' }));
+  await waitFor(() => expect(store.getState().list).toMatchObject({ loaded: true, total: 0 }));
+  expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
+});
+
 test('three things that wait or go on stand on Start, the one that waits longest first', async () => {
   const server = new StandInServer();
   for (const title of ['One', 'Two', 'Three', 'Four']) {
