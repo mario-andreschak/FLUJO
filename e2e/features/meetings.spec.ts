@@ -95,7 +95,7 @@ test('forty take part: who works is named, the others wait their turn, and the p
   await expect(now).toContainText('Next: Guest 3, Guest 4, Guest 5, and 34 more');
   await page.getByRole('button', { name: 'Everybody' }).click();
   await page.getByRole('button', { name: 'Ana', exact: true }).click();
-  await page.getByLabel(/^(Message|Say something)/).first().fill('And if the shop is very small?');
+  await page.getByLabel('Message', { exact: true }).fill('And if the shop is very small?');
   await page.keyboard.press('Enter');
   await expect.poll(() => server.gotText('And if the shop is very small?')).toBe(true);
 });
