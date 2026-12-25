@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import JSZip from 'jszip';
+import { assertNewReport } from '../acceptance-folder.mjs';
 import { verifyBuildEvidence } from './build-evidence.mjs';
 import { createSmokeOperator } from '../smoke-bundled-operator.mjs';
 import { createPrivateSmokeProfile } from '../smoke-cloud-worker-profile.mjs';
@@ -20,8 +21,7 @@ assert.ok((args.length === 4 || args.length === 6 && args[4] === '--fail-at' && 
   && args[0] === '--report' && args[2] === '--build-evidence' && path.isAbsolute(args[1]) && path.isAbsolute(args[3]),
 'Usage: migration-recovery.mjs --report <new-absolute-report> --build-evidence <absolute-receipt> [--fail-at first-restart]');
 const report = path.resolve(args[1]);
-await assert.rejects(fs.access(report), { code: 'ENOENT' });
-await assert.rejects(fs.access(report + '.log'), { code: 'ENOENT' });
+await assertNewReport(report, report + '.log');
 const application = fileURLToPath(new URL('../../', import.meta.url));
 const build = await verifyBuildEvidence(application, args[3]);
 const operator = await createSmokeOperator();

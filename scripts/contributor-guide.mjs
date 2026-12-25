@@ -13,7 +13,8 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { STARTUP_FAILURE, probe, readLog, startupProblem, startupStillFailing } from './flujo-drive.mjs';
+import { STARTUP_FAILURE, probe, startupProblem, startupStillFailing } from './flujo-drive.mjs';
+import { readLog } from './flujo-drive-seed.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

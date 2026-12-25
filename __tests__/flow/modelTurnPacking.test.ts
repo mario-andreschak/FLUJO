@@ -312,9 +312,9 @@ describe('packing the archived requests of a chat', () => {
 
   it('packs all that can be read when a part of the log is damaged', async () => {
     const texts = await longChat(0, 3);
-    const log = path.join(chat, 'turns.log'), whole = (await fs.stat(log)).size;
+    const log = path.join(chat, 'turns.log'), whole = (await fs.readFile(log)).length;
     const { id } = await archiveModelDispatch({ ...dispatch(1), sdkRequest: { text: 'only here '.repeat(500) } });
-    const { size } = await fs.stat(log);
+    const { length: size } = await fs.readFile(log);
     await archiveModelDispatch(dispatch(3));
     const bytes = await fs.readFile(log);
     bytes.fill(0, size - 20, size);

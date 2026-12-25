@@ -303,8 +303,9 @@ function phaseRunner(compare) {
   return { run, compares: () => asked.filter(([command]) => command === 'gh').length };
 }
 
-test('the check and prepare phases go on when main moved ahead and refuse when main was rewritten (#1660)', async () => {
-  const env = { ...releaseEnvironment(), RELEASE_ARTIFACT_DIR: path.resolve(tmpdir(), 'flujo-npm-phase') };
+test('the check and prepare phases go on when main moved ahead and refuse when main was rewritten (#1660)', async (t) => {
+  const env = { ...releaseEnvironment(), RELEASE_ARTIFACT_DIR: mkdtempSync(path.join(tmpdir(), 'flujo-npm-phase-')) };
+  t.after(() => rmSync(env.RELEASE_ARTIFACT_DIR, { recursive: true, force: true }));
   for (const compare of ['identical', 'ahead']) {
     await runReleasePhase({ phase: 'check', env, version: VERSION, run: phaseRunner(compare).run });
     const steps = [];
