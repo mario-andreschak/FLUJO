@@ -52,11 +52,19 @@ async function knownNow(dimension: StatisticsDimension): Promise<Map<string, Kno
 }
 
 /** Adds what the records do not hold: the name a thing has now, and how an AI model is paid. What is gone keeps its recorded name. */
-export async function describedRows(dimension: StatisticsDimension, rows: StatisticsRankingRow[]): Promise<StatisticsRankingRow[]> {
+export async function describedRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(dimension: StatisticsDimension, rows: readonly Row[]): Promise<Array<Row & Known>> {
   if (dimension === 'providers') return rows.map(row => ({ ...row, name: serviceNameOf(row.id) ?? row.name }));
-  if (rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return rows;
+  if (rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return [...rows];
   const known = await knownNow(dimension);
   return rows.map(row => ({ ...row, ...known.get(row.id) }));
+}
+
+/** The rows with one of the words in their name or id; all of them without any word. */
+export async function foundRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(dimension: StatisticsDimension, rows: readonly Row[], search: readonly string[]): Promise<readonly Row[]> {
+  if (search.length === 0) return rows;
+  const words = search.map(text => text.toLowerCase());
+  return (await describedRows(dimension, rows)).filter(({ id, name = '' }) =>
+    words.some(word => name.toLowerCase().includes(word) || id.toLowerCase().includes(word)));
 }
 
 /** Single runs and helper calls carry the same names as the tables. */

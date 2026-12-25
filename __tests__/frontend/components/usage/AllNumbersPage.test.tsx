@@ -132,6 +132,22 @@ it('compares two versions as soon as both are chosen', async () => {
   expect(screen.getByRole('row', { name: /Share of failed runs/ })).toHaveTextContent('50%25%-25%-50%');
 });
 
+it('calls a version without a name by the day it was first used', async () => {
+  answers(() => aggregate({ rankings: { revisions: [row('rev_a1b2c3', { name: undefined, since: '2026-12-03', runs: 2 }), row('rev_d4e5f6', { name: 'Newsletter', since: '2026-12-04', runs: 1 })] } }));
+  open('/statistics/all?show=compare');
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'First version' }));
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Version of Dec 3, 2026 · a1b2c3 · 2 runs', 'Newsletter · d4e5f6 · 1 run']);
+});
+
+it('looks in all tables of a view, also for what only this page has a word for', async () => {
+  const machines = [row('this'), ...Array.from({ length: 11 }, (_, index) => row(`m_${index}`))];
+  const asked = answers(address => (view(address) === 'ranking' ? { dimension: 'machines', rows: [row('this')] } : aggregate({ rankings: { machines } })));
+  open('/statistics/all?show=machines');
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Search' }), { target: { value: 'this mach' } });
+  await waitFor(() => expect(screen.getAllByRole('rowheader').map(({ textContent }) => textContent)).toEqual(['This machine']));
+  expect(asked.at(-1)!.searchParams.getAll('search')).toEqual(['this mach', 'this']);
+});
+
 it('offers everything when nothing fits the filters', async () => {
   answers(() => aggregate({ summary: summary() }));
   open('/statistics/all?status=error&period=today');

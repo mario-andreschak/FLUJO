@@ -70,11 +70,12 @@ function Comparison({ pair }: { pair: Pair }) {
 
 /** Two saved versions of a setup side by side. */
 export default function CompareVersions({ versions, filters }: { versions: readonly StatisticsRankingRow[]; filters: StatisticsDashboardFilters }) {
-  const { t, tp } = useI18n();
+  const { t, tp, formatDate } = useI18n();
   const words = useUsageWords();
   const [before, setBefore] = useState('');
   const [after, setAfter] = useState('');
-  const nameOf = ({ id, name, runs }: StatisticsRankingRow) => `${name ? `${name} · ${id.slice(-6)}` : id} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
+  const versionOf = (since: string) => t('usage.compare.versionOf', { date: formatDate(`${since}T12:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }) });
+  const nameOf = ({ id, name = id, since, runs }: StatisticsRankingRow) => `${name === id && since ? versionOf(since) : name} · ${id.slice(-6)} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
   const known = (id: string) => versions.some(version => version.id === id);
 
   return (

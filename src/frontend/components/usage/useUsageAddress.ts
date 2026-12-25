@@ -8,6 +8,8 @@ export type AddressChanges = Record<string, string | readonly string[] | null>;
 
 export const USAGE_PAGE = '/statistics';
 export const ALL_NUMBERS_PAGE = '/statistics/all';
+/** What a person looks for in the tables. */
+export const SEARCH = 'search';
 const LOOK_AT_THE_CLOCK_MS = 60_000;
 
 /** What a page about usage shows stands in its address, so Back, reload and a copied link keep it. */
@@ -35,6 +37,9 @@ export function useUsageAddress(page: typeof USAGE_PAGE | typeof ALL_NUMBERS_PAG
     params,
     period,
     filters,
+    search: params.get(SEARCH) ?? '',
+    /** Typing is no step for Back. */
+    changeSearch: (text: string) => writeAddress('replaceState', hrefWith({ [SEARCH]: text || null })),
     hrefWith,
     hrefOfPeriod: (wanted: Period) => hrefWith(addressOfPeriod(wanted)),
     change,

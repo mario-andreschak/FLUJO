@@ -246,6 +246,31 @@ it('shows the numbers and says so when the plans cannot be read', async () => {
   expect(screen.getByText('Claude')).toBeInTheDocument();
 });
 
+it('finds a row that is on none of the open pages, and leaves the typed words to nobody else', async () => {
+  const isFound = (address: URL) => address.searchParams.get('search') === 'needle';
+  const asked = answers(address => (address.searchParams.get('view') !== 'ranking' ? usage({ daily, rows: [row('Claude')], nextCursor: 'after-1' })
+    : { dimension: 'models', rows: isFound(address) ? [row('ai-900', { name: 'The needle' })] : [] }));
+  open();
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Search' }), { target: { value: 'needle' } });
+  const found = await screen.findByRole('link', { name: 'The needle' });
+  expect(found).toHaveAttribute('href', '/statistics/all?modelId=ai-900');
+  expect(screen.queryByRole('link', { name: 'Claude' })).not.toBeInTheDocument();
+  expect(window.location.search).toBe('?search=needle');
+  expect(Object.fromEntries(asked.at(-1)!.searchParams)).toMatchObject({ view: 'ranking', dimension: 'models', sort: 'tokens' });
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nobody' } });
+  expect(await screen.findByText('Nothing found on these days.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'By app' }));
+  expect(window.location.search).toBe('?by=apps');
+});
+
+it('has no search above a few rows', async () => {
+  answers(() => usage({ daily, rows: [row('Claude'), row('GPT')] }));
+  open();
+  await screen.findByRole('link', { name: 'Claude' });
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+});
+
 it('keeps the height of a card when the first check of a plan fails, so the page does not move', async () => {
   const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(140);
   let fail = (_answer: 'unreadable') => undefined as void;

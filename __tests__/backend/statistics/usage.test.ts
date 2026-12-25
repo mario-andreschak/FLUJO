@@ -132,6 +132,33 @@ describe('the numbers of the Usage page', () => {
     expect((await all()).rankings.revisions.map(({ id, name }) => [id, name])).toEqual([['rev_one', 'Newsletter']]);
   });
 
+  it('finds rows by the name they have now, over all pages and each once', async () => {
+    loadModels.mockResolvedValue([ai('ai-1', { displayName: 'Bakery' }), ai('ai-2', { displayName: 'Workshop' }), ai('ai-3', { displayName: 'bakery at night' })]);
+    await calls({ ai: 'ai-1', tokens: 1 }, { ai: 'ai-2', tokens: 3 }, { ai: 'ai-3', tokens: 2 }, { ai: 'gone', tokens: 4 });
+    const search = async (query: string) => {
+      const { rows, nextCursor } = await statisticsRanking(parsed(`view=ranking&dimension=models&sort=tokens&limit=1&${query}`) as StatisticsRankingRequest);
+      return { ids: rows.map(({ id }) => id), nextCursor };
+    };
+    const first = await search('search=BAKERY');
+    expect(first.ids).toEqual(['ai-3']);
+    expect(await search(`search=BAKERY&cursor=${first.nextCursor}`)).toEqual({ ids: ['ai-1'], nextCursor: undefined });
+    expect((await search('search=claude')).ids).toEqual(['gone']);
+    expect((await search('search=nobody')).ids).toEqual([]);
+    expect((await search('search=nobody&search=ai-2')).ids).toEqual(['ai-2']);
+  });
+
+  it('knows the first day of a version, also of one whose agent has no name', async () => {
+    const run = (at: string, revision: string) => createStatisticsEvent({
+      type: 'run.started', runId: `run-${at}`, timestamp: at, source: 'chat', flow: { id: 'flow-1' }, revisions: { flowRevisionId: revision },
+    });
+    await record(run('2026-07-13T10:00:00.000Z', 'rev_old'), run('2026-07-14T10:00:00.000Z', 'rev_old'), run(NOON, 'rev_new'));
+    const versions = async () => (await all('sort=runs')).rankings.revisions.map(({ id, name, since }) => [id, name, since]);
+    const expected = [['rev_old', undefined, '2026-07-13'], ['rev_new', undefined, '2026-07-15']];
+    expect(await versions()).toEqual(expected);
+    _clearStatisticsAggregateCacheForTests();
+    expect(await versions()).toEqual(expected);
+  });
+
   it('answers that nothing fits an ID nothing can have', async () => {
     await calls({ tokens: 3 });
     for (const query of ['flowId=Agent number 7', 'credentialId=my key', 'personaId=Ada%20L.', 'appId=']) {
