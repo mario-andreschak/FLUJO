@@ -2,6 +2,9 @@
 
 const TYPED = 'textarea, input[type="text"], input:not([type]), input[type="url"], input[type="email"], [contenteditable="true"]';
 
+/** The field of an agent's instructions puts typed and pasted text in by itself, so the browser never tells of an `input` there. */
+const TYPING = ['input', 'beforeinput', 'paste'] as const;
+
 const fields = new Set<HTMLElement>();
 
 const textIn = (field: HTMLElement) => (
@@ -15,14 +18,15 @@ function nameOf(field: HTMLElement): string | null | undefined {
 
 function remember({ target }: Event): void {
   fields.forEach((field) => { if (!field.isConnected) fields.delete(field); });
-  if (target instanceof HTMLElement && target.matches(TYPED)) fields.add(target);
+  const field = target instanceof Element ? target.closest<HTMLElement>(TYPED) : null;
+  if (field) fields.add(field);
 }
 
 /** Remembers in which fields the person typed, until the returned function is called. */
 export function rememberTyping(): () => void {
-  document.addEventListener('input', remember, true);
+  TYPING.forEach((kind) => document.addEventListener(kind, remember, true));
   return () => {
-    document.removeEventListener('input', remember, true);
+    TYPING.forEach((kind) => document.removeEventListener(kind, remember, true));
     fields.clear();
   };
 }

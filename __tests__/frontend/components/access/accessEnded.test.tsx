@@ -82,6 +82,23 @@ it('names the workspace that is closed, hands over what was typed and leads to a
   expect(getSelectedWorkspace()).toBe('anna');
 });
 
+it.each(['beforeinput', 'paste'])('hands over a text the field put in by itself, known by %s only', async (kind) => {
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const field = document.body.appendChild(document.createElement('div'));
+  field.setAttribute('contenteditable', 'true');
+  field.setAttribute('aria-label', 'What should it do?');
+  const line = field.appendChild(document.createElement('p'));
+  Object.defineProperty(field, 'innerText', { value: 'Keep notes' });
+  fireEvent(line, new Event(kind, { bubbles: true }));
+  lists = answer(200, { workspaces: [workspace('anna')], person: ANNA });
+  await act(() => accessWatch.check());
+
+  fireEvent.click(screen.getByRole('button', { name: 'Copy my text' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('Task\nWrite the weekly notes\n\nWhat should it do?\nKeep notes'));
+  field.remove();
+});
+
 it('answers at once when the closed workspace is not the one on the screen', async () => {
   lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
   saves = { ...answer(404, { code: 'UNKNOWN_WORKSPACE' }), url: 'http://localhost/api/flow?workspace=other', clone() { return this; } } as Response;
