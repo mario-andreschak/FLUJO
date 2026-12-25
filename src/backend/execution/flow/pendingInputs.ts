@@ -306,7 +306,7 @@ export function parkWaitingChat(state: SharedState): void {
 }
 
 /** A parked chat whose questions all have their answer, and whose run did not go on yet. */
-export function hasAllAnswers(state: Omit<SharedState, 'messages'>): boolean {
+export function hasAllAnswers(state: Pick<SharedState, 'status' | 'pendingInputs' | 'pendingToolCalls'>): boolean {
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length;
 }
 

@@ -13,8 +13,8 @@ const DECISION_POINTS = {
   withdrawPendingApproval: [GATE],
   resolvePendingApproval: ['src/backend/services/pendingInputs/answerPendingInput.ts'],
   clearPendingApprovals: [
-    'src/app/v1/chat/conversations/[conversationId]/cancel/route.ts',
     'src/backend/execution/flow/cancellationCoordinator.ts',
+    'src/backend/execution/flow/stopChat.ts',
     // The chat's Stop and an outside app's stop of a run waiting for it share this.
     'src/backend/execution/flow/stopConversationRun.ts',
   ],

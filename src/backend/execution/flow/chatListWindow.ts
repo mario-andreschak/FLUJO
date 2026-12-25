@@ -1,13 +1,13 @@
 import { AsyncResource } from 'node:async_hooks';
 import { isInChatList, type ChatPageWord, type ConversationListItem } from '@/shared/types/chatPage';
-import { conversationsChangedSince, serverLife, watchConversationIndex } from './conversationIndex';
+import type { WindowPart } from './chatPageWindow';
+import { conversationsChangedSince, watchConversationIndex } from './conversationIndex';
 import { deletedRowMaker, openChats, rootOf, rowMaker } from './conversationList';
 import { loadConversationMarks } from './conversationMarks';
 import { EXECUTION_STREAM_LIMITS, type ExecutionStreamSession } from './engine/executionStream';
 
 type ListWord = Extract<ChatPageWord, { type: 'list' }>;
 const TOGETHER_MS = 100;
-const PING_EVERY_MS = 15_000;
 
 /**
  * Follows the chat list for one window: first what changed since its copy, then every change, a few at a time. Only the
@@ -17,7 +17,7 @@ const PING_EVERY_MS = 15_000;
 export async function followChatList(
   window: { personas: boolean; list?: number; chat?: string },
   session: ExecutionStreamSession,
-): Promise<void> {
+): Promise<WindowPart> {
   const chats = await openChats(window.personas);
   const marksAtStart = await loadConversationMarks();
   const waiting = new Set<string>();
@@ -28,7 +28,7 @@ export async function followChatList(
   let version = chats.version;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let telling = true;
-  const say = (word: ChatPageWord) => session.sendNamed(word.type, word.data);
+  const say = (word: ListWord) => session.sendNamed(word.type, word.data);
 
   const nextWord = async (): Promise<ListWord> => {
     const ids = new Set<string>();
@@ -78,6 +78,7 @@ export async function followChatList(
     telling = true;
     try {
       say(await nextWord());
+      told = version;
     } catch {
       session.reset('replay-gap');
     }
@@ -99,10 +100,14 @@ export async function followChatList(
     first = await nextWord();
     if (Buffer.byteLength(JSON.stringify(first)) > EXECUTION_STREAM_LIMITS.maxQueueBytes / 2) first = undefined;
   }
-  say({ type: 'hello', data: { life: serverLife, pingEvery: PING_EVERY_MS, from: { list: first?.data.from ?? version } } });
-  if (first) say(first);
-  const pings = setInterval(() => say({ type: 'ping', data: { from: { list: version } } }), PING_EVERY_MS);
-  session.onCleanup(() => clearInterval(pings));
-  telling = false;
-  if (waiting.size > 0) tellSoon();
+  let told = first?.data.from ?? version;
+  return {
+    get position() { return told; },
+    begin() {
+      if (first) say(first);
+      told = version;
+      telling = false;
+      if (waiting.size > 0) tellSoon();
+    },
+  };
 }
