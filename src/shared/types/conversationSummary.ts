@@ -1,3 +1,4 @@
+import type { BroughtIn } from './broughtChats';
 import type { ChatRunStatus, ConversationListItem } from './chatPage';
 import type { RecoveryRecord } from './execution/events';
 import type { FlowInvocationSource } from './execution/invocation';
@@ -49,4 +50,5 @@ export interface ConversationSummary {
   meetingHeardUpTo?: number;
   meetingFrom?: MeetingOrigin;
   lastError?: ConversationListItem['lastError'];
+  broughtIn?: BroughtIn;
 }

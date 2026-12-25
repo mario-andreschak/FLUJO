@@ -85,6 +85,7 @@ declare global {
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_backup_cron: Cron | undefined;
+  var __flujo_chat_import_cron: Cron | undefined;
   var __flujo_app_installation_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
@@ -302,6 +303,16 @@ function armRetentionSweep(): void {
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
   }
+  if (!global.__flujo_chat_import_cron) {
+    const sweepChatImports = () => sweepEveryWorkspace('chat-import', async () => {
+      const { resumeBringingIn } = await import('@/backend/services/otherChats');
+      return resumeBringingIn();
+    });
+    global.__flujo_chat_import_cron = new Cron('* * * * *', { unref: true }, () => { void sweepChatImports(); });
+    void sweepChatImports();
+    log.info('Armed chat import sweep (every minute)');
+  }
+
   if (!global.__flujo_backup_cron) {
     const sweepBackups = () => sweepEveryWorkspace('backup', async () => {
       const { resumeInterruptedBackups } = await import('@/backend/services/backups');
