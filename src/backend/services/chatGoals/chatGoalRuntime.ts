@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal, ChatGoalRefusal } from '@/shared/types/chatGoal';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
@@ -154,7 +155,7 @@ async function startGoalTurn(conversationId: string, state: SharedState, message
     return 'busy';
   }
   try {
-    await withFlowRunAdmission(permit, () => runFlow({
+    await withFlowRunAdmission(permit, () => continueWorkOf(state, () => runFlow({
       conversationId,
       mode: 'conversation',
       flujo: true,
@@ -163,7 +164,7 @@ async function startGoalTurn(conversationId: string, state: SharedState, message
       requireApproval: approvalLevelOf(state),
       userTurn: false,
       source: isWorkerMode() ? 'internal' : 'chat',
-    }));
+    })));
   } catch (error) {
     // The next check sees that the turn did not land and counts a failed round.
     log.warn('A goal turn could not run', { conversationId, error });

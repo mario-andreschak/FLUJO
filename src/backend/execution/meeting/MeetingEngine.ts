@@ -53,6 +53,7 @@ import type {
 } from '@/shared/types/meeting';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
+import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToOriginChat } from './chatConsult';
 import { MeetingActionError, meetingWorkCaller } from './meetingAccess';
@@ -1498,6 +1499,7 @@ export class MeetingEngine {
         ) + 1;
         const attemptId = meetingPersonaReservationAttemptId(candidate, generation);
         candidate.runsForMachine = handle.workOfMachine;
+        candidate.startedBy = currentStarter() ?? candidate.startedBy;
         candidate.startsByItself = undefined;
         candidate.personaReservationGeneration = generation;
         candidate.personaReservationIntent = {
@@ -1547,7 +1549,7 @@ export class MeetingEngine {
             admission.staleAttemptId,
           );
         }
-        handle.personaReservations = await runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
+        handle.personaReservations = await continueWorkOf(reservationCandidate, () => runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
           signal: handle.abortController.signal,
           attemptId: handle.personaReservationAttemptId,
           onWaiting: async () => {
@@ -1561,7 +1563,7 @@ export class MeetingEngine {
               initializeRun(await saveMeeting(waiting));
             });
           },
-        }));
+        })));
         handle.personaHeartbeat = startMeetingPersonaHeartbeat(
           handle.personaReservations,
           handle.abortController,
@@ -1652,7 +1654,7 @@ export class MeetingEngine {
       });
       initializeRun(meeting);
 
-      const loop = runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle))
+      const loop = continueWorkOf(meeting, () => runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle)))
       .catch((error) => this.failMeeting(meetingId, error, handle))
       .finally(async () => {
         try {

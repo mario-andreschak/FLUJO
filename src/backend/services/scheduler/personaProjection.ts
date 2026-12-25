@@ -29,6 +29,8 @@ export interface PersonaSchedulerProjection {
     'kind' | 'summary' | 'cause' | 'chainDepth' | 'parentConversationId' | 'deliveryId'
   >;
   submission: SubmitPersonaFlowDispatchInput;
+  /** The person this one run is for: who pressed "Run now", else who set the automation up. */
+  startedBy?: string;
   runId: string;
   conversationId: string;
   firedAt: string;
@@ -93,6 +95,7 @@ export async function putPersonaSchedulerProjection(
       // identity comparison so an exact source retry remains idempotent.
       const {
         dispatchId: _existingDispatchId,
+        startedBy: _existingStartedBy,
         firedAt: _existingFiredAt,
         createdAt: _existingCreatedAt,
         updatedAt: _existingUpdatedAt,
@@ -100,6 +103,7 @@ export async function putPersonaSchedulerProjection(
       } = existing;
       const {
         dispatchId: _candidateDispatchId,
+        startedBy: _candidateStartedBy,
         firedAt: _candidateFiredAt,
         createdAt: _candidateCreatedAt,
         updatedAt: _candidateUpdatedAt,

@@ -8,6 +8,7 @@ import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { deliverToMeeting } from './meetingSink';
@@ -79,7 +80,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
 
 async function deliverOrKeep(record: UltrateamRecord, message: TeamChatMessage): Promise<void> {
   let outcome: 'delivered' | 'later' | 'gone';
-  try { outcome = await runForLinkedMachine(record.startedByMachine, () => deliverNow(record, message)); }
+  try { outcome = await continueWorkOf(record, () => runForLinkedMachine(record.startedByMachine, () => deliverNow(record, message))); }
   catch (error) { log.warn('Could not deliver a team message to its chat yet', { teamId: record.teamId, error }); outcome = 'later'; }
   await mutateUltrateam(record.teamId, (current) => {
     const waiting = current.outbox?.some((item) => item.id === message.id) ?? false;
