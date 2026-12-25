@@ -25,7 +25,7 @@ export default function MoveSheet({ model, models, onMove, onClose }: {
       <Stack spacing={2}>
         <Typography color="textSecondary">{t('aiModels.move.help')}</Typography>
         <SearchField search={search} onSearch={setSearch} />
-        <LongList apart key={words} items={others.filter(other => nameOf(other).toLowerCase().includes(words))} itemKey={({ id }) => id}>
+        <LongList main key={words} items={others.filter(other => nameOf(other).toLowerCase().includes(words))} itemKey={({ id }) => id}>
           {other => <ItemRow primary={nameOf(other)} secondary={folderOf(other)} onSelect={() => onMove(other)} />}
         </LongList>
       </Stack>

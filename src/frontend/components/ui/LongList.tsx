@@ -5,7 +5,8 @@ import { Box } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import QuietButton from './QuietButton';
 
-const PART = 100;
+const STEP = 50;
+const GROWS_BY = 100;
 
 export interface LongListProps<Item> {
   items: readonly Item[];
@@ -13,33 +14,33 @@ export interface LongListProps<Item> {
   children: (item: Item, index: number) => React.ReactNode;
   /** Names the list for a screen reader when no heading does. */
   label?: string;
-  /** So many at first, and as many more on request. Without it more come by themselves as the person goes down. */
+  /** How many are there before "Show more". */
   step?: number;
+  /** What the page is about: its rows stand apart without lines, and more come by themselves as the person goes down. */
+  main?: boolean;
   /** This one is there from the start, for example the open one. */
   atLeast?: number;
-  /** A little room between the rows instead of a line, for rows that show themselves when they are chosen. */
-  apart?: boolean;
 }
 
 /**
  * Rows under each other, of which only a part is made at first, so 2,000 entries open as fast as three.
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
-export default function LongList<Item>({ items, itemKey, children, label, step, atLeast = -1, apart = false }: LongListProps<Item>) {
+export default function LongList<Item>({ items, itemKey, children, label, main = false, step = main ? GROWS_BY : STEP, atLeast = -1 }: LongListProps<Item>) {
   const { t } = useI18n();
-  const [grown, setGrown] = useState(step ?? PART);
+  const [grown, setGrown] = useState(step);
   const list = useRef<HTMLUListElement>(null);
   const end = useRef<HTMLLIElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
-  const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + PART);
+  const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + step);
   const rest = items.length - shown;
-  const growsItself = step === undefined && rest > 0;
+  const growsItself = main && rest > 0;
 
   useEffect(() => {
     if (!growsItself || !end.current) return undefined;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setGrown(shown + PART);
+        if (entries.some((entry) => entry.isIntersecting)) setGrown(shown + GROWS_BY);
       },
       { rootMargin: '800px' },
     );
@@ -63,7 +64,7 @@ export default function LongList<Item>({ items, itemKey, children, label, step, 
         component="ul"
         ref={list}
         aria-label={label}
-        sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0, '& > li + li': apart ? { mt: 0.25 } : { borderTop: 1, borderColor: 'divider' } }}
+        sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0, '& > li + li': main ? { mt: 0.25 } : { borderTop: 1, borderColor: 'divider' } }}
       >
         {items.slice(0, shown).map((item, index) => {
           const key = itemKey(item);
@@ -75,7 +76,7 @@ export default function LongList<Item>({ items, itemKey, children, label, step, 
         })}
         {growsItself ? <li ref={end} aria-hidden="true" /> : null}
       </Box>
-      {step !== undefined && rest > 0 ? (
+      {!main && rest > 0 ? (
         <QuietButton onClick={() => setGrown(shown + step)}>
           {t('ui.showMore', { count: rest })}
         </QuietButton>

@@ -70,7 +70,7 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
             return (
               <Fold key={title} title={t('machines.has.count', { kind: t(title), count: formatNumber(count) })}>
                 <Box sx={{ mx: -1 }}>
-                  <LongList apart items={things} itemKey={({ id }) => id}>{row}</LongList>
+                  <LongList items={things} itemKey={({ id }) => id}>{row}</LongList>
                   {older > 0 && row({ name: t('machines.has.older', { count: formatNumber(older) }), path: allPath })}
                   {isMeetings && open.available && row({ name: t('meetings.new'), path: NEW_MEETING_PATH })}
                 </Box>

@@ -32,7 +32,7 @@ export default function AppList({ sections, openName, focusName, onFocused, chos
   ]), [sections]);
   return (
     <Box ref={list}>
-      <LongList apart items={entries} itemKey={entry => ('heading' in entry ? `heading:${entry.heading}` : entry.app.name)} atLeast={entries.findIndex(entry => 'app' in entry && entry.app.name === openName)}>
+      <LongList main items={entries} itemKey={entry => ('heading' in entry ? `heading:${entry.heading}` : entry.app.name)} atLeast={entries.findIndex(entry => 'app' in entry && entry.app.name === openName)}>
         {entry => 'heading' in entry ? (
           <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
             {entry.heading}

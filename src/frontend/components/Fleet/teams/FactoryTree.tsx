@@ -43,7 +43,7 @@ export default function FactoryTree({ tree: { snapshot, isStale } }: { tree: Fac
         <Typography variant="body2" color="textSecondary">{t('machines.factory.onlyLook')}</Typography>
       </Stack>
       <Section title={t('ultrateam.members')}>
-        <LongList apart items={cells} itemKey={({ id: cell }) => cell}>
+        <LongList items={cells} itemKey={({ id: cell }) => cell}>
           {(cell) => {
             const count = tasksOf(cell);
             const what = cell.status === 'retired' ? t('ultrateam.fleet.state.retired') : count > 0 && tp('machines.factory.tasks', count);

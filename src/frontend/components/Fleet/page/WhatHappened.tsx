@@ -43,7 +43,7 @@ export default function WhatHappened({ page, of }: { page: PageParts; of?: strin
   if (lines.length === 0) return null;
   return (
     <Section title={t('machines.happened.title')}>
-      <LongList apart items={lines} itemKey={({ event }) => event.id} step={FIRST}>
+      <LongList items={lines} itemKey={({ event }) => event.id} step={FIRST}>
         {({ event, machineId }) => <Line event={event} machineId={machineId} page={page} isAbout={machineId === of} />}
       </LongList>
     </Section>

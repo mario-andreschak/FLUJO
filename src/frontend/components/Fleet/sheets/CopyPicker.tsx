@@ -90,7 +90,7 @@ export default function CopyPicker({
                   {t(chosen < entries.length ? 'fleet.copy.selectAll' : 'fleet.copy.selectNone')}
                 </QuietButton>
               )}
-              <LongList apart items={entries} itemKey={({ item }) => item.id}>
+              <LongList items={entries} itemKey={({ item }) => item.id}>
                 {(entry) => (
                   <ItemRow
                     leading={<Checkbox size="small" checked={isChosen(entry)} onChange={(event) => choose([entry], event.target.checked)} slotProps={{ input: { 'aria-label': itemLabel(entry, t) } }} sx={{ p: 0.5 }} />}

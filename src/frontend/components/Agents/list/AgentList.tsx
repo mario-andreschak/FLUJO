@@ -26,7 +26,7 @@ export default function AgentList({ sections, at, openId, chosen, hrefOf, onSele
   ]), [sections]);
 
   return (
-    <LongList apart items={lines} itemKey={line => ('heading' in line ? `heading:${line.heading}` : line.item.id)} atLeast={lines.findIndex(line => 'item' in line && line.item.id === openId)}>
+    <LongList main items={lines} itemKey={line => ('heading' in line ? `heading:${line.heading}` : line.item.id)} atLeast={lines.findIndex(line => 'item' in line && line.item.id === openId)}>
       {line => ('heading' in line ? (
         <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
           {line.heading}

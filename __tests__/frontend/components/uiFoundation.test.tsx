@@ -219,12 +219,12 @@ describe('LongList', () => {
       disconnect() {}
     } as unknown as typeof IntersectionObserver;
     const items = Array.from({ length: 2_000 }, (_, index) => index);
-    const view = renderUi(<LongList items={items} itemKey={String}>{item => item}</LongList>);
+    const view = renderUi(<LongList main items={items} itemKey={String}>{item => item}</LongList>);
     expect(screen.getAllByRole('listitem')).toHaveLength(100);
     act(() => reachEnd());
     expect(screen.getAllByRole('listitem')).toHaveLength(200);
     view.unmount();
-    renderUi(<LongList items={items} itemKey={String} atLeast={1_500}>{item => item}</LongList>);
+    renderUi(<LongList main items={items} itemKey={String} atLeast={1_500}>{item => item}</LongList>);
     expect(screen.getByText('1500')).toBeInTheDocument();
   });
 });

@@ -41,7 +41,7 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, s
       />
       {lines.length === 0 && <Typography color="textSecondary" sx={{ px: 1, py: 2 }}>{t(search ? 'ui.list.nothingFound' : show === 'outside' ? 'machines.none.outside' : 'machines.none.teams')}</Typography>}
       <Box sx={{ containerType: 'inline-size' }}>
-        <LongList apart items={lines} itemKey={(line) => ('heading' in line ? line.heading : keyOf(openedOf(line.entry, thisMachine.machineId)))} atLeast={lines.findIndex((line) => isOpen(openedIn(line)))}>
+        <LongList main items={lines} itemKey={(line) => ('heading' in line ? line.heading : keyOf(openedOf(line.entry, thisMachine.machineId)))} atLeast={lines.findIndex((line) => isOpen(openedIn(line)))}>
           {(line) => {
             if ('heading' in line) {
               return <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 1, pt: 2, pb: 0.5 }}>{t(`machines.section.${line.heading}`)}</Typography>;

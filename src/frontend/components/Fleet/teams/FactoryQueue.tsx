@@ -39,7 +39,7 @@ export default function FactoryQueue({ team, changes, ask }: { team: FactoryFlee
       {isHeld && <Typography variant="body2" color="textSecondary">{t('ultrateam.fleet.intakeHeld')}</Typography>}
       {order.length === 0 && <Typography variant="body2" color="textSecondary">{t('ultrateam.fleet.queueEmpty')}</Typography>}
       <Box sx={{ mx: -1 }}>
-        <LongList apart items={order} itemKey={String}>
+        <LongList items={order} itemKey={String}>
           {(issue, index) => {
             const address = addressOf(issue);
             return (

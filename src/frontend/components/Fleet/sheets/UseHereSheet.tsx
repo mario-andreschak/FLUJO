@@ -76,7 +76,7 @@ function Offers({ machine, page }: { machine: FleetMachineView; page: PageParts 
             {!isAllowed && offers.length > 0 && <Typography color="textSecondary">{t(scope === 'tools' ? 'fleet.use.needTools' : 'fleet.use.needModels', { name })}</Typography>}
             {offers.length === 0 && <Typography color="textSecondary">{kind === 'models' ? t('fleet.use.noModels', { name }) : t('fleet.resources.empty')}</Typography>}
             <Box sx={{ mx: -1 }}>
-              <LongList apart items={offers} itemKey={({ id }) => id}>
+              <LongList items={offers} itemKey={({ id }) => id}>
                 {(offer) => {
                   const result = added[keyOf(offer)];
                   return (

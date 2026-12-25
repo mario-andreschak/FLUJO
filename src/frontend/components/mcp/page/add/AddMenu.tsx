@@ -127,12 +127,12 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
       </Stack>
       {pasted.kind === 'search' && readyMatches.length > 0 && (
         <Section title={t('apps.add.ready')}>
-          <LongList apart items={readyMatches} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
+          <LongList main items={readyMatches} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
         </Section>
       )}
       {words && (
         <Section title={t('apps.add.market')}>
-          <LongList apart items={offers} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
+          <LongList main items={offers} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
           <Typography role="status" color="textSecondary" sx={{ px: 1 }}>
             {market.isLoading ? t('apps.add.searching') : !offers.length && !market.failed ? t('apps.add.nothing') : ''}
           </Typography>

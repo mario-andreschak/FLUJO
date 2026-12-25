@@ -50,7 +50,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
           return (
             <Box key={section} role="group" aria-label={t(`agentEdit.app.${section}`)}>
               <Typography variant="body2" color="textSecondary" sx={{ mb: 0.5 }}>{t(`agentEdit.app.${section}`)}</Typography>
-              <LongList apart items={items} itemKey={({ name }) => name}>
+              <LongList main items={items} itemKey={({ name }) => name}>
                 {tool => (
                   <FormControlLabel
                     sx={{ display: 'flex', alignItems: 'flex-start', mr: 0 }}

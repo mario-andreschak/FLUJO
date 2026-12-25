@@ -40,7 +40,7 @@ export default function AutomationList({ sections, at, names, openId, chosen, hr
   ]), [sections]);
 
   return (
-    <LongList apart items={lines} itemKey={line => ('heading' in line ? `heading:${line.heading}` : line.entry.execution.id)} atLeast={lines.findIndex(line => 'entry' in line && line.entry.execution.id === openId)}>
+    <LongList main items={lines} itemKey={line => ('heading' in line ? `heading:${line.heading}` : line.entry.execution.id)} atLeast={lines.findIndex(line => 'entry' in line && line.entry.execution.id === openId)}>
       {line => {
         if ('heading' in line) {
           return (

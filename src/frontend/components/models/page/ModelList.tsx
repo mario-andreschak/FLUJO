@@ -54,7 +54,7 @@ export default function ModelList({
 
   return (
     <Box ref={list}>
-      <LongList apart items={entries} itemKey={entry => ('heading' in entry ? `heading:${entry.heading}` : entry.model.id)} atLeast={entries.findIndex(entry => 'model' in entry && entry.model.id === openId)}>
+      <LongList main items={entries} itemKey={entry => ('heading' in entry ? `heading:${entry.heading}` : entry.model.id)} atLeast={entries.findIndex(entry => 'model' in entry && entry.model.id === openId)}>
         {entry => {
           if ('heading' in entry) {
             return (

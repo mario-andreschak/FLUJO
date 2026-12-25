@@ -123,7 +123,7 @@ function Details({ team, isReadOnly, changes, ask }: { team: FactoryFleet; isRea
         {controls && <Fold title={t('ultrateam.fleet.queue')}><FactoryQueue team={team} changes={changes} ask={ask} /></Fold>}
         {controls && <Fold title={t('machines.factory.settings')}><FactorySettings team={team} ask={ask} /></Fold>}
         <Fold title={count(t('ultrateam.messages'), messages.length)}>
-          <LongList apart items={messages.toReversed()} itemKey={({ messageId }) => messageId}>
+          <LongList items={messages.toReversed()} itemKey={({ messageId }) => messageId}>
             {(message) => (
               <Box sx={{ py: 0.5 }}>
                 <Typography variant="body2" color="textSecondary">{[t('ultrateam.messages.to', { from: message.from, to: message.to }), at(message.at)].filter(Boolean).join(' · ')}</Typography>
@@ -134,7 +134,7 @@ function Details({ team, isReadOnly, changes, ask }: { team: FactoryFleet; isRea
         </Fold>
         {feed.length > 0 && (
           <Fold title={t('machines.happened.title')}>
-            <LongList apart items={feed.toReversed()} itemKey={(line) => `${line.at}-${line.text}`}>
+            <LongList items={feed.toReversed()} itemKey={(line) => `${line.at}-${line.text}`}>
               {(line) => <Typography variant="body2" sx={{ py: 0.25, overflowWrap: 'anywhere' }}>{[at(line.at), line.text, line.by].filter(Boolean).join(' · ')}</Typography>}
             </LongList>
           </Fold>

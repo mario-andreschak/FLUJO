@@ -100,7 +100,7 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
       </Stack>
       <Section title={t('automations.plan.starts')}>
         {plan.starts.length === 0 && <Typography color="textSecondary">{t('automations.plan.noStarts')}</Typography>}
-        <LongList apart key={dayAt} items={lines} itemKey={line => (line === NOW ? NOW : line.key)} atLeast={isToday ? passed : 0}>
+        <LongList main key={dayAt} items={lines} itemKey={line => (line === NOW ? NOW : line.key)} atLeast={isToday ? passed : 0}>
           {line => line === NOW ? (
             <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clockText(now, i18n) })}</Typography>
@@ -110,12 +110,12 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
       </Section>
       {plan.often.length > 0 && (
         <Section title={t('automations.plan.often')}>
-          <LongList apart items={plan.often} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
+          <LongList main items={plan.often} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
       {plan.waiting.length > 0 && (
         <Section title={t('automations.plan.waiting')}>
-          <LongList apart items={plan.waiting} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
+          <LongList main items={plan.waiting} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
     </Stack>
