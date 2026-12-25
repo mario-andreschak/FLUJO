@@ -52,13 +52,6 @@ export const SAFE_BUG_CONTEXT_KEYS: ReadonlyArray<keyof SafeBugContext> = [
   'timestamp',
 ];
 
-export interface EnhanceRequest {
-  modelId: string;
-  title: string;
-  description: string;
-  context?: unknown;
-}
-
 export interface EnhanceResult {
   /** Suggested issue title. */
   title: string;

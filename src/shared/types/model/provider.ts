@@ -571,16 +571,6 @@ export const PROVIDER_INFO: Record<ModelProvider, Omit<ProviderInfo, 'id'>> = {
 };
 
 /**
- * Helper function to get all providers as an array
- */
-export function getProvidersArray(): ProviderInfo[] {
-  return Object.entries(PROVIDER_INFO).map(([id, info]) => ({
-    id: id as ModelProvider,
-    ...info
-  }));
-}
-
-/**
  * Current native Gemini text-generation fallbacks, newest stable families
  * first. Runtime discovery remains authoritative; these keep the free-text
  * picker useful before a key is available or when Google's catalogue cannot

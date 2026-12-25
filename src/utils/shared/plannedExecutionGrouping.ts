@@ -13,14 +13,6 @@ export type PlannedExecutionSortOption =
   | 'oldest'
   | 'last-run';
 
-export const PLANNED_EXECUTION_SORT_LABELS: Record<PlannedExecutionSortOption, string> = {
-  'name-asc': 'Name (A-Z)',
-  'name-desc': 'Name (Z-A)',
-  newest: 'Newest first',
-  oldest: 'Oldest first',
-  'last-run': 'Most recently run',
-};
-
 /** Status filters shown above the execution cards. */
 export type PlannedExecutionFilter =
   | 'all'

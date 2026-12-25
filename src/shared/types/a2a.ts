@@ -118,19 +118,10 @@ export interface A2ATaskArtifactUpdateEvent {
   metadata?: Record<string, unknown>;
 }
 
-export type A2AStreamEvent = A2ATaskStatusUpdateEvent | A2ATaskArtifactUpdateEvent;
-
 export interface A2AJsonRpcError {
   code: number;
   message: string;
   data?: unknown;
-}
-
-export interface A2AJsonRpcRequest {
-  jsonrpc: '2.0';
-  id?: string | number | null;
-  method: string;
-  params?: Record<string, unknown>;
 }
 
 export interface A2AJsonRpcSuccessResponse<T = unknown> {

@@ -15,12 +15,6 @@
 export const UI_RESOURCE_SCHEME = 'ui://';
 
 /**
- * Required media-type profile for UI resources. Parsing tolerates ordinary
- * whitespace and additional well-formed parameters such as `charset`.
- */
-export const MCP_APP_MIME_PROFILE = 'profile=mcp-app';
-
-/**
  * Sandbox attribute for the inner app View, matching the MCP Apps reference
  * host (`ext-apps/examples/basic-host/src/sandbox.ts`).
  *

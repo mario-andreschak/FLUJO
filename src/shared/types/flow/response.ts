@@ -100,24 +100,3 @@ export interface NodeExecutionTrackerEntry {
   modelTechnicalName?: string;
   allowedTools?: string;
 }
-
-/**
- * Response interface for flow execution operations
- */
-export interface FlowExecutionResponse extends FlowServiceResponse {
-  result?: string | ErrorResult | SuccessResult | MessageResult;
-  messages: OpenAI.ChatCompletionMessageParam[];
-  executionTime: number;
-  nodeExecutionTracker: NodeExecutionTrackerEntry[];
-  // Additional properties used in chatCompletionService
-  retryAttempts?: number;
-  modelResponse?: ModelResponse;
-  toolCalls?: Array<{
-    name: string;
-    args: Record<string, unknown>;
-    id: string;
-    result: string;
-  }>;
-  // Conversation ID for stateful execution
-  conversationId?: string;
-}

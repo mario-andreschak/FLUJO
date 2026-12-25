@@ -153,8 +153,6 @@ export type StepToolResultLimit =
   | { mode: 'auto' }
   | { mode: 'custom'; maxBytes: number };
 
-export const STEP_TOOL_RESULT_LIMIT_MODES = ['off', 'auto', 'custom'] as const;
-
 /** Read a step's saved limit; anything unusable means "use the workspace setting". */
 export function normalizeStepToolResultLimit(value: unknown): StepToolResultLimit | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;

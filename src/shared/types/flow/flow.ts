@@ -91,12 +91,3 @@ export interface Flow {
 }
 
 export type NodeType = 'start' | 'process' | 'finish' | 'mcp' | 'subflow' | 'resource' | 'signal' | 'trigger' | 'static' | 'human';
-
-export interface FlowContextType {
-  flows: Flow[];
-  selectedFlow: Flow | null;
-  addFlow: (flow: Flow) => void;
-  updateFlow: (flow: Flow) => void;
-  deleteFlow: (id: string) => void;
-  selectFlow: (id: string) => void;
-}

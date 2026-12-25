@@ -112,23 +112,3 @@ export const EMBEDDING_MODELS: Record<EmbeddingCapableProvider, EmbeddingModelIn
     },
   ],
 };
-
-/**
- * Check if a model ID is a valid embedding model for the given provider.
- */
-export function isValidEmbeddingModel(
-  provider: EmbeddingCapableProvider,
-  modelId: string,
-): boolean {
-  return EMBEDDING_MODELS[provider]?.some((m) => m.modelId === modelId) ?? false;
-}
-
-/**
- * Get embedding model info (dimensions, cost, etc.) for validation.
- */
-export function getEmbeddingModelInfo(
-  provider: EmbeddingCapableProvider,
-  modelId: string,
-): EmbeddingModelInfo | undefined {
-  return EMBEDDING_MODELS[provider]?.find((m) => m.modelId === modelId);
-}
