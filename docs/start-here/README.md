@@ -20,6 +20,7 @@ More examples: [a coffee-reading helper](../journeys/first-agent.md) turns a pub
 | Decide whether it fits your work | [Compare working styles](compare.md) |
 | Connect a model or fix a failed run | [Everyday use](using-flujo.md) |
 | Understand data, provider charges and settings | [Privacy and costs](privacy.md) |
+| Get a newer version, or go back to the one before | [Newer versions of FLUJO](new-versions.md) |
 | Run in Docker or on another machine | [Docker](docker.md) · [Network access](network.md) |
 | Work behind a company proxy | [Proxies and certificates](proxy.md) |
 | Build on FLUJO or contribute | [Developer and project links](developers.md) |

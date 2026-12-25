@@ -19,7 +19,7 @@ intentionally not registered in Windows Apps, so this direct PowerShell command
 is the supported uninstall entry point.
 
 > ⚠️ **This permanently deletes your data.** The install folder holds the program
-> (`app\`) and all workspace data—including flows, encrypted API keys, MCP server
+> (`app\`, `versions\`) and all workspace data—including flows, encrypted API keys, MCP server
 > configs, chat history, user files and runtime artifacts—below
 > `workspaces\<workspace>\`. Both are removed with the folder. Use FLUJO's
 > built-in backup/export first if you want to keep it.

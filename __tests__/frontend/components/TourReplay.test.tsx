@@ -92,7 +92,6 @@ function Workspace({ initialSettings, initialPath = '/docs', hydrationSettings }
 
 function initialSettings(): Settings {
   const settings = createDefaultSettings();
-  settings.update = { ...settings.update, checkOnStartup: false };
   settings.onboarding = {
     completed: true,
     dashboardDismissedCards: ['ai', 'assistant', 'talk', 'connectedApps'],

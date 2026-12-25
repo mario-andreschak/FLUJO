@@ -20,7 +20,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/node-runtime.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -250,7 +250,7 @@ test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
 
 const signalsReachTheLauncher = { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' };
 
-test('a tool that needs longer than ten seconds to close still saves its work', signalsReachTheLauncher, async (t) => {
+test('a tool that needs longer than ten seconds to close still saves its work, also when FLUJO is told twice to end', signalsReachTheLauncher, async (t) => {
   const f = fixture(t);
   const saved = path.join(f.root, 'saved');
   writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
@@ -258,7 +258,7 @@ test('a tool that needs longer than ten seconds to close still saves its work', 
       + "require('node:fs').writeFileSync(process.env.SAVED, ''); process.exit(); }, 11_000)); console.log('READY');";
     const tool = require('node:child_process').spawn(process.execPath, ['-e', slow], {
       stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, SAVED: ${JSON.stringify(saved)} } });
-    process.on('SIGTERM', () => tool.stdin.end());
+    process.on('SIGTERM', () => { tool.stdin.end(); console.log('CLOSING'); });
     tool.once('exit', () => process.exit());
     tool.stdout.once('data', () => console.log('STARTED'));
   `);
@@ -269,6 +269,8 @@ test('a tool that needs longer than ten seconds to close still saves its work', 
   launcher.stdout.on('data', (data) => { output += data; });
   while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
   const ended = once(launcher, 'exit');
+  launcher.kill('SIGTERM');
+  while (!output.includes('CLOSING')) await once(launcher.stdout, 'data');
   launcher.kill('SIGTERM');
   await ended;
   assert.ok(existsSync(saved));

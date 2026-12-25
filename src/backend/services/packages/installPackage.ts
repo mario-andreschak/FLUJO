@@ -84,7 +84,7 @@ import {
   type RenameCandidate,
 } from '@/utils/shared/packageRename';
 import { fetchPackageManifest, findNewestVersion } from './packageRegistry';
-import { compareVersions } from '@/backend/services/fleet/providers/image';
+import { compareVersions } from '../../../../bin/versions.mjs';
 import { plainMcpValues } from '@/utils/mcp/values';
 import { installRegistryServer, prepareRegistryServerRuntime } from '@/backend/services/mcp/registryInstall';
 import { installGithubServer, parseGithubRepositoryReference, prepareGithubServerRuntime } from '@/backend/services/mcp/githubInstall';
