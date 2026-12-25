@@ -182,20 +182,18 @@ export class MCPService {
   // preserves the cross-module-instance sharing the global maps exist for, and
   // keeps every existing caller (and test that pokes global.__mcp_clients
   // directly) behaving byte-for-byte as it did before workspaces existed.
-  private stderrLogsBase: Map<string, string[]> = new Map(); // Store stderr logs for each server
   private get stderrLogs(): Map<string, string[]> {
-    return scopedRegistry("stderrLogs", this.stderrLogsBase);
+    return scopedRegistry("stderrLogs", global.__mcp_stderr_logs!);
   }
   // Last connection failure per server. Unlike stderrLogs (which is reset at the start of
   // every connection attempt to capture a fresh run), this persists until the server next
   // connects successfully, so getServerStatus() can always report why a server is down -
   // even during the brief window of an in-flight reconnect.
-  private lastConnectionErrorBase: Map<string, string> = new AppStates();
   private get approvalFailures(): Map<string, MCPServiceResponse> {
     return scopedRegistry('approvalFailures', global.__mcp_approval_failures!);
   }
   private get lastConnectionError(): Map<string, string> {
-    return scopedRegistry("lastConnectionError", this.lastConnectionErrorBase);
+    return scopedRegistry("lastConnectionError", global.__mcp_last_connection_error!);
   }
   // De-dupes concurrent connectServer() calls for the same server (see connectServer below).
   private inFlightConnectsBase: Map<string, Promise<MCPServiceResponse>> =

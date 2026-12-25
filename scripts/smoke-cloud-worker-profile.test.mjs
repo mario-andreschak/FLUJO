@@ -37,6 +37,7 @@ test('offline smoke carries a private metadata-bound key and authenticated model
       return production.open(value, ring.activeKey, 'flujo:secret:v2');
     } };
     if (name === '@/utils/storage/backend') return { loadItem: () => { throw new Error('Unexpected global lookup'); } };
+    if (name === '@/backend/services/sharedValues/agreedPlaces') return { SharedValueWaitsError: class extends Error {} };
     if (name === '@/shared/types/storage') return { StorageKey: {} };
     throw new Error(`Unexpected resolver dependency: ${name}`);
   };

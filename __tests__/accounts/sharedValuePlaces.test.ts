@@ -198,7 +198,8 @@ describe('where a shared value may go', () => {
       .rejects.toMatchObject(waits);
     await expect(as('cleo', () => modelService.fetchProviderModels(mine.baseUrl!, undefined, undefined, mine.ApiKey, undefined, true))).rejects.toMatchObject(waits);
     expect(sent).not.toHaveBeenCalled();
-    await as('cleo', () => modelService.addModel(mine));
+    await as('cleo', () => modelService.addModel({ ...ai('third', 'https://third-ai.example/v1'), keyChosenHere: true } as Model));
+    await expect(as('anna', waiting)).resolves.toMatchObject([{ kind: 'ai', address: 'other-ai.example' }, { kind: 'ai', name: 'third', address: 'third-ai.example', askedBy: 'cleo' }]);
     await expect(as('cleo', () => modelService.resolveAndDecryptApiKey(mine.ApiKey, placeOfModel(mine)))).rejects.toMatchObject(waits);
     await as('anna', () => answer({ kind: 'ai', address: 'other-ai.example' }, true));
     await expect(as('cleo', () => modelService.resolveAndDecryptApiKey(mine.ApiKey, placeOfModel(mine)))).resolves.toBe('the-secret');
