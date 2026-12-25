@@ -42,6 +42,8 @@ export interface ConversationListItem {
   parentConversationId?: string | null;
   rootConversationId?: string | null;
   sessionKey?: string;
+  /** An agent looks through a talk for things to remember. It stands in the agent's history, not among the chats. */
+  isMemoryUpkeep?: true;
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
@@ -167,7 +169,7 @@ export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Ar
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
-  if (row.parentConversationId) return false;
+  if (row.parentConversationId || row.isMemoryUpkeep) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;

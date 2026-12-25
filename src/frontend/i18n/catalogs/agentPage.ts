@@ -208,7 +208,7 @@ export const agentPageMessageRows = {
   'agentPage.kind.triggered': ['Work that started by itself', 'Trabajo que empezó por sí solo', 'Arbeit, die von selbst begann', 'Travail lancé tout seul', 'Lavoro partito da solo', 'Trabalho que começou sozinho', '自动启动的工作'],
   'agentPage.kind.meeting': ['Meeting', 'Reunión', 'Besprechung', 'Réunion', 'Riunione', 'Reunião', '会议'],
   'agentPage.kind.voice': ['Talk by voice', 'Conversación por voz', 'Gespräch per Stimme', 'Échange vocal', 'Dialogo a voce', 'Conversa por voz', '语音交谈'],
-  'agentPage.kind.maintenance': ['Tidying its memory', 'Ordenar su memoria', 'Gedächtnis aufräumen', 'Rangement de sa mémoire', 'Riordino della memoria', 'Arrumação da memória', '整理记忆'],
+  'agentPage.kind.maintenance': ['Looked through a talk for things to remember', 'Revisó una conversación en busca de cosas que recordar', 'Hat ein Gespräch nach Merkenswertem durchgesehen', 'A relu un échange pour y trouver des choses à retenir', 'Ha riletto un dialogo in cerca di cose da ricordare', 'Releu uma conversa à procura do que lembrar', '查看了一次聊天，找出要记住的内容'],
   'agentPage.origin.user_chat': ['you, in a chat', 'tú, en un chat', 'dich, in einem Chat', 'vous, dans un chat', 'te, in una chat', 'você, em um chat', '你，在聊天中'],
   'agentPage.origin.assignment': ['a task', 'una tarea', 'eine Aufgabe', 'une tâche', 'un’attività', 'uma tarefa', '任务'],
   'agentPage.origin.automation': ['an automation', 'una automatización', 'eine Automation', 'une automatisation', 'un’automazione', 'uma automação', '自动化'],

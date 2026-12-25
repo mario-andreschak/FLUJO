@@ -4,10 +4,10 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 12 adds the meeting a chat belongs to. Sidecars of
+ * Version 13 says which chats are the memory upkeep of an agent. Sidecars of
  * other versions are shown until their chat has been read again.
  */
-export const CONVERSATION_SUMMARY_VERSION = 12;
+export const CONVERSATION_SUMMARY_VERSION = 13;
 
 export type ConversationStatus = ChatRunStatus;
 
@@ -34,6 +34,7 @@ export interface ConversationSummary {
   personaArchived?: true;
   personaId?: string;
   personaBehaviorSlotKey?: string;
+  isMemoryUpkeep?: true;
   activityId?: string;
   behaviorRevisionId?: string;
   waitingFor?: ConversationListItem['waitingFor'];

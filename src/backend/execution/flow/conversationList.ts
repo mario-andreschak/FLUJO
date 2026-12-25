@@ -246,7 +246,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       plannedExecutionId: chat.plannedExecutionId,
       ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
-      ...(waiting ?? asking[0] ?? {}),
+      ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
+      ...((waiting?.waitingFor === 'note' ? asking[0] : undefined) ?? waiting ?? asking[0] ?? {}),
       ...(chat.resumesAt !== undefined ? { resumesAt: chat.resumesAt } : {}),
       ...(activity ? { activity } : {}),
       ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),
@@ -363,7 +364,7 @@ export async function readChatFilterChoices(personas: boolean): Promise<ChatFilt
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
-      if (rootOf(chats, id) !== id) continue;
+      if (rootOf(chats, id) !== id || chats.get(id)!.isMemoryUpkeep) continue;
       const { agentName, ai, folder, machine } = chats.get(id)!;
       if (agentName) found.agent.set(agentName, agentName);
       if (ai) found.ai.set(ai, ai);

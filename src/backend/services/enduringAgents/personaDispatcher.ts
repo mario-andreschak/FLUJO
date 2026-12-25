@@ -84,6 +84,7 @@ import {
   PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL,
 } from '@/shared/types/enduringAgent/personaMemoryGateway';
 import {
+  MEMORY_UPKEEP_ROLE,
   EnduringAgentIdSchema,
   MemorySourceRefSchema,
   PERSONA_ACTIVITY_BLOCKER_KINDS,
@@ -2512,7 +2513,7 @@ export class PersonaFlowDispatcher {
         sourceId: plan.sourceActivityId,
         idempotencyKey,
       },
-      behaviorSlotKey: 'maintain_memory',
+      behaviorSlotKey: MEMORY_UPKEEP_ROLE,
       relationKey: `activity:${source.activityId}:maintenance`,
       summary: `Review completed Activity ${source.activityId} for durable memory candidates.`,
       flowInput: {
@@ -2684,7 +2685,7 @@ export class PersonaFlowDispatcher {
           persona.roleVersionId,
         ));
         if (!roleVersion) throw new Error('Persona-pinned Role version no longer exists.');
-        memoryCandidateLimit = roleVersion.behaviorSlots.some((slot) => slot.key === 'maintain_memory')
+        memoryCandidateLimit = roleVersion.behaviorSlots.some((slot) => slot.key === MEMORY_UPKEEP_ROLE)
           ? roleVersion.defaults?.memory?.candidateLimitPerActivity ?? 3
           : 0;
         instructionContext = buildPersonaInstructionContext({
