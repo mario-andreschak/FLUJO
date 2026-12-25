@@ -257,6 +257,7 @@ export const SETUPS = {
   },
   'help-page.json': WITH_AI,
   'help-ask.json': WITH_AI,
+  'meetings-start-and-follow.json': WITH_AI,
   'agents-system-prompt-run.json': WITH_AI,
   'agents-code-mode-run.json': {
     provides: 'the stand-in model, a local app "hello-app" and an agent "Code mode helper" whose AI step has code mode on',
