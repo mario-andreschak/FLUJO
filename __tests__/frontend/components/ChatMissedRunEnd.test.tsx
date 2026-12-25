@@ -301,6 +301,20 @@ describe('a run whose end this page never heard about', () => {
     } finally { view.unmount(); }
   });
 
+  it('shows the approval of a run that began with a message sent while the last one ended', async () => {
+    const changes = installChangeStream();
+    serverReports(finished);
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      serverReports({ ...finished, status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'read-1' }] } as never);
+      changes.changed('chats');
+      await waitSeconds(10);
+      expect(chatStatus()).toBe('awaiting_tool_approval');
+      expect(screen.getByRole('button', { name: 'Approve read-1' })).toBeInTheDocument();
+    } finally { view.unmount(); }
+  });
+
   it('shows the name the AI gave the chat meanwhile, and leaving the open name field unchanged does not undo it', async () => {
     const changes = installChangeStream();
     serverReports(finished);
