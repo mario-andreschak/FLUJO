@@ -34,7 +34,7 @@ it('answers with the model as it was when the step started, although it was chan
     nodeName: 'Process',
   });
   expect(result.success && result.value.content).toBe('Done.');
-  expect(key).toHaveBeenCalledWith('encrypted:before');
+  expect(key).toHaveBeenCalledWith('encrypted:before', expect.objectContaining({ kind: 'ai' }));
   expect(sent.mock.calls[0][0]).toMatchObject({ model: { id: model.id, name: 'before' } });
 });
 

@@ -21,6 +21,7 @@ function inWords({ name, why, values = [] }: MissingApp): string {
     case 'updating': return `${app} is being updated.`;
     case 'sign_in': return `${app} needs somebody to sign in first.`;
     case 'values': return `${app} still needs a value from a person: ${values.join(', ')}.`;
+    case 'waits_for_yes': return `${app} waits until somebody who may see keys says that it may use the shared value ${values.join(', ')}.`;
     case 'broken': return `${app} does not start.`;
   }
 }

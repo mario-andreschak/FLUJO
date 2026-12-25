@@ -45,12 +45,7 @@ import {
   createDiscardedUsageLedger, isEmptyStoppedCompletionError, planEmptyLengthRecovery, type EmptyLengthRecovery,
 } from './emptyCompletionRecovery';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
-import {
-  normalizeModelTemperature,
-  requestTemperature,
-  resolveModelAdapter,
-  supportsLocalModelAuth,
-} from '@/shared/types/model/provider';
+import { normalizeModelTemperature, requestTemperature, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
 import { prepareOpenAiPromptCacheWire } from '@/backend/services/model/adapters/openaiPromptCaching';

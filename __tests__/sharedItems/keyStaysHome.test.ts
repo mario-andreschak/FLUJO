@@ -20,7 +20,9 @@ jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace
 jest.mock('@/backend/services/model/encryption', () => ({ encryptApiKey: async (key: string) => `encrypted:${key}` }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
-jest.mock('@/backend/services/accounts/store', () => ({ appendAudit: async () => undefined }));
+jest.mock('@/backend/services/accounts/store', () => ({
+  ...jest.requireActual('@/backend/services/accounts/store'), appendAudit: async () => undefined,
+}));
 jest.mock('@/backend/services/fleet/links', () => ({ getLink: async () => ({ card: { name: 'Laptop' } }) }));
 jest.mock('@/backend/services/sharedItems/guard', () => ({ recordChange: async () => null }));
 const mockSnapshot = jest.fn();

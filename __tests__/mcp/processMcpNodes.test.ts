@@ -28,6 +28,7 @@ jest.mock('@/shared/types/runResources', () => ({
 }));
 
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
+import { valueWaitsText } from '@/shared/types/valuePlaces';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { mcpService } from '@/backend/services/mcp';
 import { LIST_MCP_RESOURCES_TOOL_NAME } from '@/backend/execution/flow/handlers/mcpResourceTools';
@@ -102,16 +103,17 @@ describe('ToolHandler.processMCPNodes', () => {
   it('goes on without the apps that cannot be used, and says why', async () => {
     mockService.loadServerConfigs.mockResolvedValue([
       { name: 'off', disabled: true }, { name: 'waits', requiredValues: ['API_KEY'], env: { API_KEY: '' } },
-      { name: 'asks' }, { name: 'updates' }, { name: 'broken' }, { name: 'silent' }, { name: 'demo-mcp-server' },
+      { name: 'asks' }, { name: 'updates' }, { name: 'agreed' }, { name: 'broken' }, { name: 'silent' }, { name: 'demo-mcp-server' },
     ]);
     mockService.connectServer.mockImplementation(async (name: string) => {
       if (name === 'asks') return { success: false, requiresAuthentication: true };
       if (name === 'updates') return { success: false, errorType: 'app-updating' };
+      if (name === 'agreed') return { success: false, error: valueWaitsText('CRM_KEY', { kind: 'app', name, address: 'https://other.example/mcp' }) };
       return { success: !['waits', 'broken'].includes(name) };
     });
     mockService.listServerTools.mockImplementation(async (name: string) => name === 'silent'
       ? { tools: [], error: 'fetch failed' } : { tools: [{ name: 'demo_read', inputSchema: { type: 'object' } }] });
-    const names = ['gone', 'off', 'waits', 'asks', 'updates', 'broken', 'silent', 'demo-mcp-server'];
+    const names = ['gone', 'off', 'waits', 'asks', 'updates', 'agreed', 'broken', 'silent', 'demo-mcp-server'];
 
     const result = await ToolHandler.processMCPNodes({ mcpNodes: names.map((name) => mcpNode(name, ['demo_read'])) as any });
 
@@ -119,7 +121,8 @@ describe('ToolHandler.processMCPNodes', () => {
     if (!result.success) throw new Error('expected success');
     expect(result.value.missingApps).toEqual([
       { name: 'gone', why: 'not_here' }, { name: 'off', why: 'off' }, { name: 'waits', why: 'values', values: ['API_KEY'] },
-      { name: 'asks', why: 'sign_in' }, { name: 'updates', why: 'updating' }, { name: 'broken', why: 'broken' }, { name: 'silent', why: 'broken' },
+      { name: 'asks', why: 'sign_in' }, { name: 'updates', why: 'updating' }, { name: 'agreed', why: 'waits_for_yes', values: ['CRM_KEY'] },
+      { name: 'broken', why: 'broken' }, { name: 'silent', why: 'broken' },
     ]);
     expect(mockService.connectServer.mock.calls.map(([name]) => name)).not.toEqual(expect.arrayContaining(['gone', 'off']));
   });

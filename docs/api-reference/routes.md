@@ -46,6 +46,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/encryption/secure` | POST | [source](../../src/app/api/encryption/secure/route.ts) |
 | `/api/encryption/system-key` | POST | [source](../../src/app/api/encryption/system-key/route.ts) |
 | `/api/env` | GET, POST | [source](../../src/app/api/env/route.ts) |
+| `/api/env/places` | GET, PUT | [source](../../src/app/api/env/places/route.ts) |
 | `/api/factory-observatory` | GET | [source](../../src/app/api/factory-observatory/route.ts) |
 | `/api/factory-observatory/fleets` | GET, POST, PUT | [source](../../src/app/api/factory-observatory/fleets/route.ts) |
 | `/api/fleet` | GET | [source](../../src/app/api/fleet/route.ts) |

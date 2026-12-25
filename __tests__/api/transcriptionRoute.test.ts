@@ -111,7 +111,7 @@ describe('POST /api/transcription', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ text: 'hello' });
     expect(getModelMock).toHaveBeenCalledWith(configuredModel.id);
-    expect(resolveApiKeyMock).toHaveBeenCalledWith(configuredModel.ApiKey);
+    expect(resolveApiKeyMock).toHaveBeenCalledWith(configuredModel.ApiKey, expect.objectContaining({ kind: 'ai' }));
     expect(createOpenAIClientMock).toHaveBeenCalledWith({
       apiKey: 'resolved-secret',
       baseURL: configuredModel.baseUrl,

@@ -19,6 +19,7 @@ import OpenAI from 'openai';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
+import { waitingValueIn } from '@/shared/types/valuePlaces';
 import { missingRequiredValues } from '@/utils/mcp/values';
 import { offerBrowser } from '@/backend/services/agentPermissions';
 import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
@@ -57,13 +58,15 @@ export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
 function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): MissingApp | undefined {
   if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
-  const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in'].includes(app.why));
+  const before = tried.find((app) => app.name === name && ['broken', 'values', 'waits_for_yes', 'sign_in'].includes(app.why));
   if (!before || mcpService.getClient(name)) return undefined;
   void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
   return before;
 }
 
-function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType }: MCPServiceResponse): MissingApp {
+function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, error }: MCPServiceResponse): MissingApp {
+  const waiting = waitingValueIn(error ?? '');
+  if (waiting) return { name, why: 'waits_for_yes', values: [waiting.value] };
   const values = config ? missingRequiredValues(config) : [];
   if (values.length > 0) return { name, why: 'values', values };
   if (requiresAuthentication) return { name, why: 'sign_in' };

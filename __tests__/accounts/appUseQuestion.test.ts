@@ -22,6 +22,7 @@ const LOOKS_AT_THE_PROGRAM: Readonly<Record<string, string>> = {
   'src/app/api/env/places/route.ts': 'only whether the app runs',
   'src/app/api/mcp/cancel/route.ts': 'only whether the app runs, before it is stopped',
   'src/backend/execution/flow/handlers/nativeToolBroker.ts': 'only whether it is still the same program',
+  'src/backend/execution/flow/handlers/ToolHandler.ts': 'only whether the app runs by now',
   'src/backend/execution/flow/handlers/toolNamespace.ts': 'only whether it is still the same program',
 };
 
