@@ -8,7 +8,7 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | What happened | What the run does | What the person sees |
 | --- | --- | --- |
 | FLUJO was closed, killed or crashed | Goes on after the next start | One line in the talk: "FLUJO was closed while this chat worked. It goes on from here." |
-| … while a tool ran that may have changed something | Waits. The call is never made again by itself. | "Needs you": the call and since when it ran, with "It happened, go on", "Do it again" and "Stop" |
+| … while a tool ran that may have changed something | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop" |
 | The plan of its AI is used up | Is saved as paused and goes on when the plan is full again, also days later and after a restart | "The chat goes on by itself at 14:05.", with "Use another AI" and "Stop" |
 | Its AI does not answer: overloaded, starting, no network, machine away | Its step asks again, with growing pauses of at most five minutes, for as long as it takes | "The AI does not answer. FLUJO tries again at 14:05.", with "Use another AI" |
 | The computer slept | Goes on where it was | Nothing |
@@ -30,8 +30,15 @@ the plan of its AI still goes on once that is over.
   may simply run again. `ownToolEffects.ts` says it for the tools of FLUJO itself. A tool
   that says nothing about itself counts as one that changes something.
 - **Who works on it.** `recovery.owner` names the process (`runOwner.ts`): its number, and
-  a mark that no later process with the same number has. The lease of an agent with
-  memory has the same mark (`holder`).
+  a mark that no later process with the same number has. The same mark says who holds the
+  lease of an agent with memory. It stands in a file of its own (`persona-lease-holders`),
+  because FLUJO 3.51.4 refuses a lease with a field it does not know (`leaseEnd.ts`).
+- **What is known of a call.** While a call goes on that may not be repeated, the end of its
+  output goes into the log every five seconds (`callOutput.ts`). The saved state the folders of
+  the step had when it began stands in `recovery.folders`. When the call is cut off, both tell
+  the person more: the last output, and the files that are different now
+  (`changesSince` in `interruptedRun.ts`). A folder without saved states says nothing, and how
+  a program ended that FLUJO did not hear of is not known.
 
 `recoveryRecord.ts` holds the one rule how the record follows from these events. The run
 uses it while it works, and a chat that is loaded uses it on the log lines that came after
@@ -69,6 +76,15 @@ delivery, a change or an answer. An answer to an agent with memory is given in t
 where it was clicked. When the other one holds that work at this moment, the answer waits
 until it is free (`whenWorkIsFree` in `answerPendingInput.ts`).
 
+What waits in a chat stands in one file for both, and every change of it is made on what the
+file says at that moment (`changeSavedOutbox`). The messages go out through the FLUJO that
+holds them; when that one is gone, the other one takes them over.
+
+The two have to run on the same computer, or in the same container. Whether a FLUJO still lives
+is asked of the operating system, and that knows only its own processes. Two containers or two
+computers with one data folder are not supported: each takes the other one for gone and goes on
+with its work.
+
 The AI of a program such as Codex, Claude or Antigravity ends with FLUJO. The chat goes on
 with the session that program kept, where it offers one, and otherwise with the talk as
 FLUJO has it.
@@ -89,6 +105,20 @@ An **automation** sees one run from its start to its end, whatever interrupts it
 A **result for another chat**, of a helper in the background or an agent that was run as
 a tool, is promised in the chat that works on it (`resultFor`). It is brought once when that
 chat ends, however much later (`bringResult.ts`).
+
+A chat that comes **from a backup, a copy or the trash** rests (`bringToRest`). It was put aside
+at some moment, and what it did then can be long over or done by the chat it was copied from.
+It works again when the person says so, and brings no result to anybody by itself. What it asks
+the person stays.
+
+A **paused chat that cannot go on** when its time has come, for example because its agent with
+memory is turned off, keeps the computer awake for two minutes more and then no longer
+(`stayAwake/atWork.ts`). It still goes on as soon as it can.
+
+**The version before**, 3.51.4, reads all of this. It offers a call that was cut off for an
+ordinary approval, so its checkpoint says `tool:unknown` (`markCallsCutOff`), and 3.51.4 does not
+make such a call again. It shows a paused chat as waiting for an approval, with nothing to answer: a
+new message goes on with it.
 
 ## An AI that takes no work
 
@@ -137,6 +167,10 @@ AI its check that it still works.
   `GOES_ON_KILLS=200` sets how often.
 - `__tests__/flow/loadInterruptedChats.test.ts`: where a chat goes on whose log says more
   than its file, and what a FLUJO does with a copy that another one made outdated.
+- `__tests__/flow/whatACutOffCallDid.test.ts`: what the person is shown of a call that was cut off.
+- `__tests__/chat/twoFlujoOneChat.test.ts` and `__tests__/chat/memoryAgentGivesPlaceAfterRestart.test.ts`:
+  who delivers and who answers a message.
+- `__tests__/enduringAgents/readByTheVersionBefore.test.ts`: 3.51.4 reads what is written here.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.
 - `__tests__/chat/memoryAgentGoesOn.test.ts`: the same for agents with memory.
