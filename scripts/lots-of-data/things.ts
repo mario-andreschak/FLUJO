@@ -261,7 +261,7 @@ const MEETING_ENDS: MeetingStatus[] = ['completed', 'draft', 'paused', 'cancelle
 
 export async function seedMeetings(plan: Plan, agents: Flow[], personas: string[]): Promise<MeetingRecord[]> {
   return eachOf(plan, 'meeting', plan.size.meetings, async (index, dice, at) => {
-    const participants = Array.from({ length: index === 0 ? 16 : dice.between(2, 6) }, (_, seat) => ({
+    const participants = Array.from({ length: index === 0 ? plan.size.mostInAMeeting : dice.between(2, 6) }, (_, seat) => ({
       id: `seat-${seat + 1}`, name: ownNameOf((index + seat) % 20, dice).slice(0, 80),
       ...(seat === 1 && personas.length ? { personaId: dice.oneOf(personas) } : { flowId: dice.oneOf(agents).id }),
     }));
@@ -269,7 +269,7 @@ export async function seedMeetings(plan: Plan, agents: Flow[], personas: string[
     const status = MEETING_ENDS[index % MEETING_ENDS.length];
     if (status === 'draft') return meeting;
     const events: RawMeetingEvent[] = [{ type: 'meeting:started', audience: 'public', openingPrompt: meeting.openingPrompt }];
-    const rounds = index === 0 ? 12 : dice.between(1, 5);
+    const rounds = index === 0 ? Math.ceil(plan.size.longestMeeting / plan.size.mostInAMeeting) : dice.between(1, 5);
     for (let number = 1; number <= rounds; number += 1) {
       const roundId = `round-${number}`;
       const round: MeetingRound = {
