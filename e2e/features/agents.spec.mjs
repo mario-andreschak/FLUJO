@@ -123,6 +123,34 @@ test('"Try it" opens one chat with exactly this agent, also when another one has
   await environment.request('/api/flow/report', { favorite: false }, undefined, 'PATCH');
 });
 
+test('"Try it" has a box of its own: what stands on Start stays there, with who answers it', async ({ page }) => {
+  const words = 'My half written question';
+  const box = place => place.getByRole('textbox', { name: 'Message' });
+  const isStartAsBefore = async () => {
+    await open(page, '/');
+    await expect(box(page)).toHaveValue(words);
+    await expect(page.getByRole('button', { name: /^Who answers: Weekly report/ })).toBeVisible();
+  };
+  const tryIt = async () => {
+    await open(page, '/flows?flow=invoices&mode=edit');
+    await page.getByRole('button', { name: 'Try it' }).click();
+    const panel = page.frameLocator('iframe[data-flujo-avatar-panel]');
+    await expect(panel.getByRole('button', { name: /^Who answers: Invoices/ })).toBeVisible();
+    return panel;
+  };
+  await open(page, '/chat?flow=report');
+  await box(page).fill(words);
+  await isStartAsBefore();
+  await expect(box(await tryIt())).toHaveValue('');
+  await isStartAsBefore();
+  const panel = await tryIt();
+  await box(panel).fill('Only a test');
+  await box(panel).press('Enter');
+  await expect(panel.getByRole('listitem').getByText('Only a test')).toBeVisible();
+  await isStartAsBefore();
+  await box(page).fill('');
+});
+
 test('the list keeps its search and its place while somebody looks into an agent', async ({ page }) => {
   await open(page);
   await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('invoices');

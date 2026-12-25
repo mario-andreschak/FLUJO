@@ -28,6 +28,8 @@ export interface BigTutorialStep {
   action?: BigTutorialAction;
   actionLabel?: TranslationKey;
   advanceOnTargetClick?: boolean;
+  /** Its target lies in the list that the step before opens. Who comes back opens that list first. */
+  isInOpenedList?: true;
   nested?: 'install-web-app' | 'enable-web-app';
 }
 
@@ -87,13 +89,13 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
       : undefined,
     placement: 'right', title: 'tour.big.chooseChat.title',
     body: 'tour.big.chooseChat.body',
-    next: 'chat-overview', back: 'open-flow-picker', advanceOnTargetClick: true,
+    next: 'chat-overview', back: 'open-flow-picker', advanceOnTargetClick: true, isInOpenedList: true,
   },
   {
     id: 'chat-overview', path: '/', target: '[data-tour="chat-answerer"]', placement: 'top',
     title: 'tour.big.chatOverview.title',
     body: 'tour.big.chatOverview.body',
-    next: 'send-first-question', back: 'choose-chat',
+    next: 'send-first-question', back: 'open-flow-picker',
   },
   {
     id: 'send-first-question', path: '/',
@@ -239,9 +241,15 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
 
 export const BIG_TUTORIAL_STEP_BY_ID = new Map(BIG_TUTORIAL_STEPS.map(step => [step.id, step]));
 
-/** A tutorial that was left at a step of the earlier chat page or editor goes on where the chat begins, or where the agent opens now. */
-export const atKnownStep = (progress: TutorialProgress): TutorialProgress =>
-  BIG_TUTORIAL_STEP_BY_ID.has(progress.stepId) ? progress : { ...progress, stepId: progress.conversationId ? 'agents-overview' : 'go-to-chat' };
+/**
+ * Where a tutorial that was left goes on. One that was left at a step of the earlier chat page or editor goes on where
+ * the chat begins, or where the agent opens now.
+ */
+export function whereItGoesOn(progress: TutorialProgress): TutorialProgress {
+  const step = BIG_TUTORIAL_STEP_BY_ID.get(progress.stepId);
+  if (!step) return { ...progress, stepId: progress.conversationId ? 'agents-overview' : 'go-to-chat' };
+  return step.isInOpenedList && step.back ? { ...progress, stepId: step.back } : progress;
+}
 
 export function resolveBigTutorialText(
   value: BigTutorialCopy,

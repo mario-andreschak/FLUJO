@@ -828,7 +828,7 @@ async function buildTurnMessages(
   const brief = await withFiles(meeting.id, content, needsBrief ? meeting.openingFiles : undefined);
   const contextMessage = {
     role: 'user',
-    content: media.length ? userContentWithMedia(brief as Parameters<typeof userContentWithMedia>[0], media, true) : brief,
+    content: media.length ? userContentWithMedia(brief as Parameters<typeof userContentWithMedia>[0], media, !participant.a2a) : brief,
     id: contextMessageId(round, participant),
     timestamp: Date.now(),
     processNodeId: startNodeId,

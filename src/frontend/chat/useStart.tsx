@@ -49,8 +49,8 @@ export interface Start {
 
 /**
  * Where a new chat begins: one question above the message box, and below it what waits or goes on. The box is the same one
- * as in a chat, so what goes on in it goes on when the first message has made the chat. Inside another page, where somebody
- * tries an agent, it is only about this one chat.
+ * as in a chat, so what goes on in it goes on when the first message has made the chat. Inside another page it is only
+ * about this one chat.
  */
 export function useStart({ isShown, box, onStarted, onOpenChat }: {
   isShown: boolean;
@@ -124,7 +124,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     inHand,
     isLooking,
     onStarted(chatId) {
-      if (!isInside) rememberSetup();
+      rememberSetup();
       if (typedSince.current) changeDraft(chatId, { text: typedSince.current });
       typedSince.current = '';
       onStarted(chatId);
