@@ -61,10 +61,9 @@ People → Teams**; the admin and the team's owners then add people.
 - **Remove someone.** They lose access at their next click, and open live views
   close within a second.
 - **Two people editing.** When someone else has the same flow, model or MCP
-  server open, the editor says so ("Anna is editing this too"). If they save
-  first, your save is not lost and does not overwrite theirs silently: FLUJO
-  explains what happened and offers to load their version, compare the two, or
-  save yours over theirs.
+  server open, the page says so ("Also here: Anna"). Each save sends only what
+  you changed, so changes to different settings both stay. For the same setting
+  the last change counts.
 - **Change history.** Every change to a flow, model or MCP server in a team
   workspace is recorded with who made it and when, and any older version can be
   restored. Keys and passwords are never kept in the history; a restore keeps

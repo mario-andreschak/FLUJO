@@ -572,16 +572,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/shared/sharedEditing/EditConflictDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/sharedEditing/EditingNotice.tsx": {
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
   "src/frontend/components/trash/TrashActions.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1

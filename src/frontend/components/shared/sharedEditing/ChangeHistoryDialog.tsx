@@ -6,7 +6,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  getEditBase, loadHistory, loadHistoryEntry, restoreHistoryEntry,
+  loadHistory, loadHistoryEntry, restoreHistoryEntry,
   type HistoryAction, type HistoryEntry, type HistorySummary, type SharedItemKind,
 } from '@/frontend/services/sharedItems';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -33,8 +33,6 @@ export interface ChangeHistoryDialogProps {
   readonly onClose: () => void;
   /** Called with the item as stored after a restore, so the page can show it. */
   readonly onRestored?: (item: unknown) => void;
-  /** The version the open editor started from, if the page knows it better than the registry. */
-  readonly baseRevision?: () => string | null;
 }
 
 type Listing =
@@ -49,7 +47,7 @@ type Listing =
  * undone the same way. Stored keys never appear here. A restore keeps them,
  * unless the older version uses another address: then the key is entered again.
  */
-export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored, baseRevision }: ChangeHistoryDialogProps) {
+export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored }: ChangeHistoryDialogProps) {
   const { t, formatDate } = useI18n();
   const when = useCallback((at: number) => {
     try {
@@ -118,7 +116,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     if (!itemId) return;
     setBusy(true);
     setNotice(null);
-    const result = await restoreHistoryEntry(kind, itemId, entry.entryId, baseRevision?.() ?? getEditBase(kind, itemId));
+    const result = await restoreHistoryEntry(kind, itemId, entry.entryId);
     if (!mounted.current) return;
     setBusy(false);
     if (!result.ok) {
@@ -132,7 +130,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
       : { severity: 'success', text: restored });
     setReloadKey(value => value + 1);
     onRestored?.(result.item);
-  }, [baseRevision, itemId, kind, onRestored, t, when]);
+  }, [itemId, kind, onRestored, t, when]);
 
   const restorable = (entry: HistorySummary) => entry.action !== 'deleted';
   const actionWords = (entry: HistorySummary) => (ACTION_WORDS[entry.action] ? t(ACTION_WORDS[entry.action]) : entry.action);

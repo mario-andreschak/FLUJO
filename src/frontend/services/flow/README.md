@@ -50,7 +50,7 @@ The frontend service is responsible for:
 - `loadFlows()`: Load all flows via API. A list requested before a save finished is requested again, so it never shows an older version than that save
 - `getFlow(flowId)`: Get a specific flow via API
 - `addFlow(flow)`: Create a new flow via API (`POST /api/flow`)
-- `updateFlow(flow)`: Update an existing flow via API (`PUT /api/flow/{id}`)
+- `saveChanges(base, mine)`: Save what a person changed since `base` (`POST /api/flow/{id}/changes`); what others saved meanwhile stays
 - `deleteFlow(flowId)`: Delete a flow via API
 
 ### Node and Edge Management
@@ -75,9 +75,9 @@ const flow = await flowService.getFlow('flow-id');
 // Create a new flow
 const newFlow = flowService.createNewFlow('My New Flow');
 
-// Persist a brand-new flow (create) or save edits to an existing one (update)
+// Save a new flow, or the edits to an existing one
 const addResult = await flowService.addFlow(newFlow);
-const updateResult = await flowService.updateFlow(existingFlow);
+const saved = await flowService.saveChanges(existingFlow, editedFlow);
 
 // Delete a flow
 const deleteResult = await flowService.deleteFlow('flow-id');

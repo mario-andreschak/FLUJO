@@ -9,13 +9,13 @@ const mockUseStorage = jest.fn();
 const mockLoadModels = jest.fn();
 const mockLoadFlows = jest.fn();
 const mockAddFlow = jest.fn();
-const mockUpdateFlow = jest.fn();
+const mockSaveChanges = jest.fn();
 
 jest.mock('@/frontend/services/model', () => ({ modelService: { loadModels: () => mockLoadModels() } }));
 jest.mock('@/frontend/services/flow', () => ({ flowService: {
   loadFlows: () => mockLoadFlows(),
   addFlow: (...args: unknown[]) => mockAddFlow(...args),
-  updateFlow: (...args: unknown[]) => mockUpdateFlow(...args),
+  saveChanges: (...args: unknown[]) => mockSaveChanges(...args),
 } }));
 
 jest.mock('@/frontend/contexts/StorageContext', () => ({
@@ -50,7 +50,7 @@ describe('TourProvider tutorial progress', () => {
     mockLoadModels.mockResolvedValue([{ id: 'model-1', name: 'model', provider: 'openai' }]);
     mockLoadFlows.mockResolvedValue([]);
     mockAddFlow.mockResolvedValue({ success: true });
-    mockUpdateFlow.mockResolvedValue({ success: true });
+    mockSaveChanges.mockImplementation(async (_base, mine) => mine);
     mockUseStorage.mockReturnValue({
       settings: { onboarding: { completed: true, tutorials: { bigTutorialStage1: { status: 'active', stepId: 'intro' } } } },
       updateSettings: jest.fn(async () => {}),
@@ -132,7 +132,8 @@ describe('TourProvider tutorial progress', () => {
     render(<TourProvider><Harness /></TourProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Run tutorial action' }));
     await waitFor(() => expect(screen.getByLabelText('tutorial step')).toHaveTextContent('go-to-chat'));
-    const repaired = mockUpdateFlow.mock.calls[0][0];
+    const [before, repaired] = mockSaveChanges.mock.calls[0];
+    expect(before).toEqual(flow);
     expect(repaired.id).toBe(flow.id);
     expect(repaired.nodes.find((node: { id: string }) => node.id === processNodeId).data.properties).toMatchObject({
       boundModel: 'model-1', promptTemplate: 'Keep my custom prompt',

@@ -27,7 +27,6 @@ import {
   encryptApiKey,
   decryptApiKey,
   resolveAndDecryptApiKey,
-  initializeDefaultEncryption
 } from './encryption';
 import {
   fetchModelsFromProvider,

@@ -6,7 +6,6 @@ const mockLoadFlows = jest.fn();
 jest.mock('@/frontend/services/flow', () => ({
   flowService: {
     loadFlows: (...args: unknown[]) => mockLoadFlows(...args),
-    updateFlow: jest.fn(),
   },
 }));
 

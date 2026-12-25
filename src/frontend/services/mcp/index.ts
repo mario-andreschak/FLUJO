@@ -47,7 +47,6 @@ async function askInstallation(address: string, method: 'POST' | 'DELETE', body?
 
 const NOT_SAVED: SaveRefusal = { success: false, error: '', isRefused: false, isGone: false, hostAccessRequired: false };
 
-import { announceEditConflict, baseRevisionHeaders, editConflictFrom } from '@/frontend/services/sharedItems';
 import {
   callStreamingTool,
   type StreamingToolCallOptions,
@@ -526,37 +525,18 @@ class MCPService {
    * The update is considered successful if the config is saved correctly,
    * regardless of whether the server can connect with the new configuration.
    */
-  async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>,
-    options: { baseRevision?: string | null } = {}): Promise<{ success: true; data: MCPServerConfig } | SaveRefusal> {
+  async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>): Promise<{ success: true; data: MCPServerConfig } | SaveRefusal> {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          // Multi-user mode (#575): the version the open editor started from.
-          ...baseRevisionHeaders('mcp-server', serverName, options.baseRevision),
         },
         body: JSON.stringify(updates),
       });
 
       // PUT /api/mcp/{name} returns the updated config on success, or { error } on failure.
       const data = await response.json();
-
-      // Multi-user mode (#575): someone else saved this server first. Nothing
-      // was saved; the page's conflict host asks what to keep (the editor has
-      // usually closed by now).
-      const conflict = editConflictFrom(response.status, data);
-      if (conflict) {
-        announceEditConflict({
-          conflict,
-          mine: updates,
-          saveMine: async () => {
-            const retry = await this.updateServerConfig(serverName, updates, { baseRevision: conflict.currentRevision });
-            return retry.success;
-          },
-        });
-        return { ...NOT_SAVED, error: conflict.message, isRefused: true };
-      }
 
       if (response.ok) {
         log.info(`Successfully updated server config for ${serverName}`);

@@ -237,8 +237,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
             data: { ...node.data, properties: { ...node.data.properties, boundModel: preferredModel.id } },
           } : node),
         };
-        const result = await flowService.updateFlow(repaired);
-        if (!result.success) throw result.error ? new Error(result.error) : new BigTutorialError('tour.big.error.connectAiFailed');
+        await flowService.saveChanges(existing.flow, repaired);
       }
       const taskPrompt = typeof processNode?.data.properties?.promptTemplate === 'string'
         ? processNode.data.properties.promptTemplate
