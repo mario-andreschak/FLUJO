@@ -771,6 +771,17 @@
       "reason": "The flagged JSON.stringify(value, null, 2) saves which version of FLUJO is new and what changed in it, so that the note about it is there after a restart. The number comes from FLUJO's own package on npm or its own repository, the text from its own release notes. The file has a fixed name in FLUJO's data folder; nothing from the network chooses the name. It is saved as JSON and only read back as such. A new version is started only after the person chose it and it was fetched completely from the same place FLUJO is installed from.",
       "reviewed": "2026-12-25",
       "revisitBy": "2027-06-23"
+    },
+    {
+      "source": "code-scanning",
+      "number": 584,
+      "rule": "js/file-system-race",
+      "location": "__tests__/executionExtensions/restrictedCodexEnvironment.test.ts",
+      "decision": "false-positive",
+      "flagged": "fs.writeFile(profile.verifiedCliPath!, 'x'.repeat(original.size))",
+      "reason": "Test code. The flagged fs.writeFile(profile.verifiedCliPath!, 'x'.repeat(original.size)) changes a file of the same length on purpose, to prove that FLUJO notices a program that was replaced after it was checked. The file is a stand-in in a new temporary folder of this test, and nothing else writes to it.",
+      "reviewed": "2026-12-25",
+      "revisitBy": "2027-06-23"
     }
   ]
 }
