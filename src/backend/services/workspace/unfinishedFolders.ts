@@ -6,6 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { processAlive } from '@/utils/process/processAlive';
 import { getWorkspacesDir } from '@/utils/workspace';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 
 const log = createLogger('backend/services/workspace/unfinishedFolders');
 
@@ -38,7 +39,7 @@ async function sweep(parent: string, isUnfinished: (name: string) => boolean): P
   const names = await fs.readdir(parent).catch(() => []);
   for (const folder of names.filter(isUnfinished).map(name => path.join(parent, name))) {
     try {
-      if (await isLeftBehind(folder)) await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
+      if (await isLeftBehind(folder)) await removeWithRetry(folder);
     } catch (error) { log.warn('A half-finished folder is removed with a later look', { folder, error }); }
   }
 }

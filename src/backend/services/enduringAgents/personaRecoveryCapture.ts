@@ -22,7 +22,7 @@ import { AGENTS_SELECTION, type LeftOut } from '@/shared/types/backup';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { abortable } from '@/utils/abortable';
 import { PERSONA_SHARDED_COLLECTIONS } from '@/utils/storage/backend';
-import { isNotThere } from '@/utils/transientFileRetry';
+import { isNotThere, removeWithRetry } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { ENDURING_AGENT_COLLECTIONS as c } from './collections';
 import { homeFiles, openHomeFile, type HomeFile } from './personaHomeFiles';
@@ -322,7 +322,7 @@ async function takeMoment(target: ResumableZip, options: PersonaRecoveryCaptureO
       signal?.throwIfAborted();
       if (!(error instanceof PersonaRecoveryError) || error.message === refused) throw error;
       if (!(error instanceof PersonaRecoveryChangedError)) refused = error.message;
-    } finally { await fs.rm(copies, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+    } finally { await removeWithRetry(copies); }
     await abortable(sleep(LOOK_AGAIN_MS), signal);
   }
 }

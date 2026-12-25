@@ -7,7 +7,7 @@ import { SHIPPED_MCP_SERVERS, shippedMcpAppRoot } from './shippedServers';
 import { inspectBundledMcpDependencyGraph } from '../security/bundledMcpDependencyGraph';
 import { consentDiagnosticStage } from '../security/bundledConsentDiagnostic';
 import { createLogger } from '@/utils/logger';
-import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, removeWithRetry, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { canonicalRealpath } from '@/utils/realpath';
 
 const log = createLogger('backend/services/mcp/shippedWorkspacePackages');
@@ -669,7 +669,7 @@ function refreshUpdateLock(lock: string, id: string): { stop(): Promise<void> } 
 /** Remove the lock only while it is still this holder's, never one another process took over. */
 async function releaseUpdateLock(lock: string, id: string): Promise<void> {
   if (await takenOver(lock, id)) return;
-  await fs.rm(lock, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeWithRetry(lock);
 }
 
 /** Wait, within a time limit, while another process updates the copy. */

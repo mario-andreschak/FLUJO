@@ -9,6 +9,10 @@ FLUJO could refuse a resource listing (#1050). Use `retryTransientFileOperation`
 with a `label`, or `replaceFileWithRetry` for a rename; pass `beforeAttempt` or
 `isTransient` for extra checks.
 
+A folder is removed with `removeWithRetry`. `fs.rm` with `recursive` and `maxRetries` tries again at every level of the
+folder. On December 25, 2026, one test program that was left behind on Windows, five folders deep, kept every later test run
+waiting for its cleanup without an end.
+
 Enforced by:
 - `flujo/no-hand-rolled-file-retry`
 - `__tests__/utils/transientFileRetry.test.ts`

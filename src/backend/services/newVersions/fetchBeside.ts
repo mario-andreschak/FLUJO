@@ -9,6 +9,7 @@ import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
 import { gitCopy } from './installation';
 import { endPrograms, RenewalFailure, runGit, runNpm, runProgram, throwIfEnded } from './programs';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 
 const log = createLogger('backend/services/newVersions/fetchBeside');
 
@@ -95,7 +96,7 @@ export async function fetchBeside({ version, revision }: NewestVersion, name: st
 export async function removeVersions(names: string[]): Promise<void> {
   if (names.length === 0) return;
   for (const name of names) {
-    await fs.rm(path.join(versionsFolder(getDataDir()), name), { recursive: true, force: true, maxRetries: 5 })
+    await removeWithRetry(path.join(versionsFolder(getDataDir()), name))
       .catch(error => log.info(`The files of ${name} are still in use and are removed later`, error));
   }
   if (process.env.FLUJO_GIT_COPY) await runGit(['worktree', 'prune'], gitCopy()).catch(() => undefined);

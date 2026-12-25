@@ -22,6 +22,9 @@ export const TRANSIENT_FILE_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
  */
 export const REPLACE_FILE_RETRY_DELAYS_MS: readonly number[] = Object.freeze([5, 10, 20, 40, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100]);
 
+/** Waits before a folder is tried again: something in it may still be ending. About 3 s in total. */
+const REMOVE_FOLDER_RETRY_DELAYS_MS: readonly number[] = Object.freeze([100, 200, 400, 800, 1500]);
+
 /** Reads only an own data property, so no getter on a foreign error object runs. */
 function ownDataValue(value: unknown, key: string): unknown {
   if (!value || typeof value !== 'object') return undefined;
@@ -129,6 +132,16 @@ export async function retryTransientFileOperation<T>(operation: (attempt: number
     try { return await operation(failures + 1); }
     catch (error) { failures += 1; last = error; }
   }
+}
+
+/**
+ * Removes a file, or a folder with everything in it. Node's own `maxRetries` tries again at every level of a folder, so on
+ * Windows one program that still works deep inside keeps `fs.rm` at it for hours. This tries the whole folder again.
+ */
+export function removeWithRetry(target: string): Promise<void> {
+  return retryTransientFileOperation(() => fs.rm(target, { recursive: true, force: true }), {
+    label: 'remove', delaysMs: REMOVE_FOLDER_RETRY_DELAYS_MS, isTransient: error => isTransientFileError(error) || fileErrorCode(error) === 'ENOTEMPTY',
+  });
 }
 
 export interface ReplaceFileOptions {

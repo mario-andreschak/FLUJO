@@ -6,7 +6,7 @@ import { forgetTurns, ModelTurnStore } from '@/backend/execution/flow/modelTurnS
 import { readText, Turns } from '@/backend/execution/flow/modelTurnText';
 import { createSnapshotFolder } from '@/backend/services/workspace/snapshotInput';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
-import { fileErrorCode } from '@/utils/transientFileRetry';
+import { fileErrorCode, removeWithRetry } from '@/utils/transientFileRetry';
 import { PersonaRecoveryError } from './personaRecoveryError';
 import type { PersonaRecoveryFile } from './personaRecoveryZip';
 
@@ -75,5 +75,5 @@ export async function* savedTurnsIn(conversationId: string, files: readonly Pers
       await store.close();
       forgetTurns(folder);
     }
-  } finally { await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { await removeWithRetry(folder); }
 }
