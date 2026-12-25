@@ -159,7 +159,7 @@ function failSavingOneActivity(
   };
 }
 
-/** Every file under the workspace db, except lock files and the rollout state. */
+/** Every file under the workspace db, except lock files, the rollout state and the copies that reading makes. */
 async function snapshotRecordFiles(): Promise<Record<string, string>> {
   const root = path.join(getWorkspaceDataDir(), 'db');
   const skipped = new Set([
@@ -170,7 +170,7 @@ async function snapshotRecordFiles(): Promise<Record<string, string>> {
   const snapshot: Record<string, string> = {};
   const visit = async (directory: string): Promise<void> => {
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-      if (skipped.has(entry.name)) continue;
+      if (skipped.has(entry.name) || entry.name.endsWith('.records.json')) continue;
       const absolute = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         await visit(absolute);

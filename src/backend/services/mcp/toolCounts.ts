@@ -1,4 +1,5 @@
 import { createLogger } from '@/utils/logger';
+import { inTurn } from '@/utils/shortTurn';
 import { AppStates, scopedRegistry } from './serviceRegistries';
 
 const log = createLogger('backend/services/mcp/toolCounts');
@@ -31,7 +32,7 @@ function countTools(serverName: string, generation: number, list: () => Promise<
   const counting = scopedRegistry('countingTools', (global.__mcp_counting_tools ??= new Set<string>()));
   if (counting.has(serverName)) return;
   counting.add(serverName);
-  void list().catch((error) => {
+  void inTurn(list).catch((error) => {
     log.debug(`The tools of ${serverName} could not be counted`, error);
     rememberToolCount(serverName, generation, null);
   }).finally(() => counting.delete(serverName));

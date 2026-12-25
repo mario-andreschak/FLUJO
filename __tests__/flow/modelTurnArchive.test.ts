@@ -9,7 +9,6 @@ jest.mock('node:zlib', () => {
 
 import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
-import os from 'os';
 import path from 'path';
 import { z } from 'zod';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -17,6 +16,7 @@ import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMess
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
 import { frameAt, type Frame } from '@/backend/execution/flow/modelTurnFrames';
 import { getCurrentWorkspace, normalizeWorkspaceName } from '@/utils/workspace';
+import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 import { waitUntil } from '../helpers/waitFor';
 import { formerRequest, withPlainMedia, writeFormerTurn } from './fixtures/formerModelTurnArchive';
 import {
@@ -50,15 +50,18 @@ const wireOf = (messages: readonly FlujoChatMessage[]) => messages.map(({ role, 
 describe('modelTurnArchive', () => {
   let tempDir: string;
   let previousDir: string | undefined;
+  const dataDir = process.env.FLUJO_DATA_DIR;
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-model-turn-'));
+    tempDir = await fs.mkdtemp(path.join(await placeForLargeFiles(500 * 1024 * 1024), 'flujo-model-turn-'));
     previousDir = _setModelTurnArchiveDirForTests(tempDir);
+    process.env.FLUJO_DATA_DIR = path.join(tempDir, 'flujo-data');
   });
 
   afterEach(async () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previousDir);
+    process.env.FLUJO_DATA_DIR = dataDir;
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 

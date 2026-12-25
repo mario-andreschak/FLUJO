@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import childProcess from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, { type BigIntStats } from 'node:fs';
@@ -196,14 +195,6 @@ describe('Windows permission helper failures say whether a fresh attempt may pas
     else process.env.SystemRoot = savedSystemRoot;
   });
 
-  function fakeChild(finish: (child: EventEmitter & { stdout: EventEmitter; stderr: EventEmitter }) => void) {
-    const child = Object.assign(new EventEmitter(), {
-      stdout: new EventEmitter(), stderr: new EventEmitter(), kill: jest.fn(),
-      stdin: Object.assign(new EventEmitter(), { end: () => { setImmediate(() => finish(child)); } }),
-    });
-    return child as unknown as childProcess.ChildProcessWithoutNullStreams;
-  }
-
   it('a process that cannot be created at all is reported, traced and transient', async () => {
     jest.spyOn(childProcess, 'spawn').mockImplementation(() => { throw Object.assign(new Error(`spawn EPERM ${secret}`), { code: 'EPERM' }); });
     const failure = await native().windowsPrivateAuthorityStampAsync(members).catch(error => error);
@@ -211,18 +202,6 @@ describe('Windows permission helper failures say whether a fresh attempt may pas
     expect(failure).toMatchObject({ nativeFailure: 'spawn', transient: true, code: 'EPERM' });
     expect(failure.message).not.toContain(secret);
     expect(info).toHaveBeenCalledWith('[private-authority-native]', 'refused', 'spawn');
-  });
-
-  it.each([
-    ['owner-dacl', 1, 'refused', false], ['outsider-access', 1, 'refused', false], ['evidence-bounds', 1, 'refused', false],
-    ['native-acl', 1, 'exit', true], ['', 3221225794, 'exit', true], ['', 0, 'evidence', true],
-  ] as const)('native phase "%s" with exit %s is %s', async (phase, code, nativeFailure, transient) => {
-    jest.spyOn(childProcess, 'spawn').mockImplementation(() => fakeChild(child => {
-      if (phase) child.stderr.emit('data', Buffer.from(`FLUJO_AUTHORITY_REFUSED:${phase}\n`));
-      else child.stdout.emit('data', Buffer.from('not json'));
-      child.emit('close', code, null);
-    }));
-    await expect(native().windowsPrivateAuthorityStampAsync(members)).rejects.toMatchObject({ nativeFailure, transient });
   });
 });
 

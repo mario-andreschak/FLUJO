@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import path from 'path';
+import groupBy from 'lodash/groupBy';
 
 import type {
   MemoryItem,
@@ -10,14 +11,21 @@ import type {
 } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
 import {
+  assertSafeCollectionId,
   deletePersonaCollectionShard,
   deleteShardedCollectionItem,
-  listAllShardedCollectionItems,
+  findPersonaOfItem,
+  listShardedCollectionItems,
   runInWriteChain,
   saveShardedCollectionItem,
   writeFileAtomic,
 } from '@/utils/storage/backend';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { shortTurn } from '@/utils/shortTurn';
+import { markOf } from '@/utils/storage/folderIndex';
+import { deletePersonaCopies } from '@/utils/storage/personaCopies';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
+import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { advancePersonaRecordCache, invalidatePersonaRecordCache } from './personaRecordCache';
@@ -73,9 +81,6 @@ export interface PersonaRecordIndex<T extends IndexEntry = IndexEntry> {
   entries: T[];
 }
 
-/** Compatibility name retained for Phase 4/5 callers. */
-export type IndexFile<T extends IndexEntry> = PersonaRecordIndex<T>;
-
 interface CollectionGeneration {
   schemaVersion: 1;
   collection: IndexedCollection;
@@ -88,9 +93,6 @@ export type IndexedRecord = MemoryItem | PersonaMailboxItem | PersonaActivity | 
   | PersonaLease;
 type Config<T extends IndexEntry = IndexEntry> = {
   collection: IndexedCollection;
-  filename: string;
-  generationFilename: string;
-  chainKey: string;
   buildEntry: (value: unknown) => T | null;
   validStatuses?: ReadonlySet<string>;
 };
@@ -105,18 +107,20 @@ interface CachedPersonaRecordIndex {
 
 declare global {
   var __flujo_persona_record_index_cache: Map<string, CachedPersonaRecordIndex> | undefined;
+  var __flujo_persona_index_splits: Map<string, Promise<void>> | undefined;
 }
+
+const splits = global.__flujo_persona_index_splits ??= new Map();
+registerWorkspaceCache(splits);
 
 function recordIndexCache(): Map<string, CachedPersonaRecordIndex> {
   global.__flujo_persona_record_index_cache ??= new Map();
   return global.__flujo_persona_record_index_cache;
 }
 
-function recordIndexCacheKey(config: Config): string {
-  return workspaceCacheKey('persona-record-index', config.collection);
+function indexKey(config: Config, personaId: string): string {
+  return workspaceCacheKey('persona-record-index', config.collection, personaId);
 }
-
-function dbDir(): string { return path.join(getWorkspaceDataDir(), 'db'); }
 
 function objectEntry(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -189,46 +193,44 @@ function workItemEntry(value: unknown): PersonaWorkItemIndexEntry | null {
 const CONFIGS: Record<IndexedCollection, Config> = {
   [ENDURING_AGENT_COLLECTIONS.memoryItems]: {
     collection: ENDURING_AGENT_COLLECTIONS.memoryItems,
-    filename: 'persona-memories.index.json',
-    generationFilename: 'persona-memories.generation.json',
-    chainKey: 'memory-index',
     buildEntry: memoryEntry,
     validStatuses: MEMORY_STATUSES,
   },
   [ENDURING_AGENT_COLLECTIONS.mailboxItems]: {
     collection: ENDURING_AGENT_COLLECTIONS.mailboxItems,
-    filename: 'persona-mailbox.index.json',
-    generationFilename: 'persona-mailbox.generation.json',
-    chainKey: 'mailbox-index',
     buildEntry: mailboxEntry,
     validStatuses: MAILBOX_STATUSES,
   },
   [ENDURING_AGENT_COLLECTIONS.activities]: {
     collection: ENDURING_AGENT_COLLECTIONS.activities,
-    filename: 'persona-activities.index.json',
-    generationFilename: 'persona-activities.generation.json',
-    chainKey: 'activity-index',
     buildEntry: activityEntry,
   },
   [ENDURING_AGENT_COLLECTIONS.workItems]: {
     collection: ENDURING_AGENT_COLLECTIONS.workItems,
-    filename: 'persona-work-items.index.json',
-    generationFilename: 'persona-work-items.generation.json',
-    chainKey: 'work-item-index',
     buildEntry: workItemEntry,
   },
   [ENDURING_AGENT_COLLECTIONS.leaseHistory]: {
     collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
-    filename: 'persona-lease-history.index.json',
-    generationFilename: 'persona-lease-history.generation.json',
-    chainKey: 'lease-history-index',
     buildEntry: leaseEntry,
   },
 };
 
-function indexPath(config: Config): string { return path.join(dbDir(), config.filename); }
-function generationPath(config: Config): string {
-  return path.join(dbDir(), config.generationFilename);
+function indexFolder(config: Config): string {
+  return path.join(getWorkspaceDbDir(), 'indexes', config.collection);
+}
+function indexPath(config: Config, personaId: string): string {
+  assertSafeCollectionId(personaId);
+  return path.join(indexFolder(config), `${personaId}.json`);
+}
+function generationPath(config: Config, personaId: string): string {
+  assertSafeCollectionId(personaId);
+  return path.join(indexFolder(config), `${personaId}.generation.json`);
+}
+function removeFile(file: string): Promise<void> {
+  return retryTransientFileOperation(() => fs.rm(file, { recursive: true, force: true }), { label: 'persona-index-remove' });
+}
+function chainKey(config: Config, personaId: string): string {
+  return `persona-index/${config.collection}/${personaId}`;
 }
 function deterministicGeneratedAt(entries: readonly IndexEntry[]): number {
   return entries.reduce((latest, entry) => Math.max(latest, entry.updatedAt), 0);
@@ -237,9 +239,11 @@ function sortedEntries<T extends IndexEntry>(entries: readonly T[]): T[] {
   return [...entries].sort((left, right) => left.id.localeCompare(right.id));
 }
 
-async function loadGeneration(config: Config): Promise<CollectionGeneration | null> {
+/** Every use of an index starts here, so none is used before `splitSharedIndex` is through. */
+async function loadGeneration(config: Config, personaId: string): Promise<CollectionGeneration | null> {
+  await sharedIndexSplit(config);
   try {
-    const value = JSON.parse(await fs.readFile(generationPath(config), 'utf8')) as unknown;
+    const value = JSON.parse(await fs.readFile(generationPath(config, personaId), 'utf8')) as unknown;
     const data = objectEntry(value);
     if (!data) return null;
     const { schemaVersion, collection, revision, sourceCount, dirty } = data;
@@ -256,11 +260,12 @@ async function loadGeneration(config: Config): Promise<CollectionGeneration | nu
   }
 }
 
-function validateIndex<T extends IndexEntry>(
+async function validateIndex<T extends IndexEntry>(
   config: Config<T>,
+  personaId: string,
   value: unknown,
   generation: CollectionGeneration,
-): PersonaRecordIndex<T> | null {
+): Promise<PersonaRecordIndex<T> | null> {
   const data = objectEntry(value);
   if (!data || data.recordKind !== 'PersonaRecordIndex'
     || data.schemaVersion !== PERSONA_RECORD_INDEX_SCHEMA_VERSION
@@ -276,17 +281,17 @@ function validateIndex<T extends IndexEntry>(
   const entries: T[] = [];
   const ids = new Set<string>();
   for (const valueEntry of data.entries) {
+    await shortTurn();
     const entry = config.buildEntry(valueEntry);
-    if (!entry || ids.has(entry.id)
+    if (!entry || entry.personaId !== personaId || ids.has(entry.id)
+      || entry.id.localeCompare(entries.at(-1)?.id ?? '') < 0
       || (config.validStatuses && (!entry.status || !config.validStatuses.has(entry.status)))) {
       return null;
     }
     ids.add(entry.id);
     entries.push(entry);
   }
-  const sorted = sortedEntries(entries);
-  if (sorted.some((entry, index) => entry.id !== entries[index]?.id)
-    || data.sourceCount !== entries.length
+  if (data.sourceCount !== entries.length
     || data.generatedAt !== deterministicGeneratedAt(entries)) return null;
   return {
     recordKind: 'PersonaRecordIndex',
@@ -302,12 +307,14 @@ function validateIndex<T extends IndexEntry>(
 
 async function loadIndex<T extends IndexEntry>(
   config: Config<T>,
+  personaId: string,
   generation: CollectionGeneration | null,
 ): Promise<PersonaRecordIndex<T> | null> {
   if (!generation || generation.dirty) return null;
   try {
-    const value = JSON.parse(await fs.readFile(indexPath(config), 'utf8')) as unknown;
-    return validateIndex(config, value, generation);
+    const text = await fs.readFile(indexPath(config, personaId), 'utf8');
+    await shortTurn();
+    return await validateIndex(config, personaId, JSON.parse(text), generation);
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
       log.warn(`Could not load ${config.collection} index; rebuilding.`, error);
@@ -318,9 +325,10 @@ async function loadIndex<T extends IndexEntry>(
 
 async function indexFingerprint(
   config: Config,
+  personaId: string,
 ): Promise<{ mtimeMs: number; sizeBytes: number } | null> {
   try {
-    const stats = await fs.stat(indexPath(config));
+    const stats = await fs.stat(indexPath(config, personaId));
     return { mtimeMs: stats.mtimeMs, sizeBytes: stats.size };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
@@ -330,14 +338,15 @@ async function indexFingerprint(
 
 async function rememberIndex<T extends IndexEntry>(
   config: Config<T>,
+  personaId: string,
   index: PersonaRecordIndex<T>,
 ): Promise<void> {
-  const fingerprint = await indexFingerprint(config);
+  const fingerprint = await indexFingerprint(config, personaId);
   if (!fingerprint) {
-    recordIndexCache().delete(recordIndexCacheKey(config));
+    recordIndexCache().delete(indexKey(config, personaId));
     return;
   }
-  recordIndexCache().set(recordIndexCacheKey(config), {
+  recordIndexCache().set(indexKey(config, personaId), {
     revision: index.revision,
     sourceCount: index.sourceCount,
     ...fingerprint,
@@ -347,13 +356,12 @@ async function rememberIndex<T extends IndexEntry>(
 
 async function loadCurrentIndex<T extends IndexEntry>(
   config: Config<T>,
+  personaId: string,
   generation: CollectionGeneration | null,
 ): Promise<PersonaRecordIndex<T> | null> {
   if (!generation || generation.dirty) return null;
-  const [fingerprint, cached] = await Promise.all([
-    indexFingerprint(config),
-    Promise.resolve(recordIndexCache().get(recordIndexCacheKey(config))),
-  ]);
+  const fingerprint = await indexFingerprint(config, personaId);
+  const cached = recordIndexCache().get(indexKey(config, personaId));
   if (
     fingerprint
     && cached
@@ -364,27 +372,14 @@ async function loadCurrentIndex<T extends IndexEntry>(
   ) {
     return cached.index as PersonaRecordIndex<T>;
   }
-  const loaded = await loadIndex(config, generation);
-  if (loaded) await rememberIndex(config, loaded);
+  const loaded = await loadIndex(config, personaId, generation);
+  if (loaded) await rememberIndex(config, personaId, loaded);
   return loaded;
 }
-async function writeGeneration(config: Config, generation: CollectionGeneration): Promise<void> {
-  await writeFileAtomic(generationPath(config), JSON.stringify(generation, null, 2));
+async function writeGeneration(config: Config, personaId: string, generation: CollectionGeneration): Promise<void> {
+  await writeFileAtomic(generationPath(config, personaId), JSON.stringify(generation));
 }
-async function writeIndex<T extends IndexEntry>(
-  config: Config<T>,
-  index: PersonaRecordIndex<T>,
-): Promise<void> {
-  await writeFileAtomic(indexPath(config), JSON.stringify(index, null, 2));
-}
-async function buildIndex<T extends IndexEntry>(
-  config: Config<T>,
-  revision: number,
-): Promise<PersonaRecordIndex<T>> {
-  const values = await listAllShardedCollectionItems<unknown>(config.collection);
-  const entries = sortedEntries(values
-    .map(config.buildEntry)
-    .filter((entry): entry is T => entry !== null));
+function indexOf<T extends IndexEntry>(config: Config<T>, revision: number, entries: readonly T[]): PersonaRecordIndex<T> {
   return {
     recordKind: 'PersonaRecordIndex',
     schemaVersion: PERSONA_RECORD_INDEX_SCHEMA_VERSION,
@@ -393,84 +388,141 @@ async function buildIndex<T extends IndexEntry>(
     sourceRevision: revision,
     sourceCount: entries.length,
     generatedAt: deterministicGeneratedAt(entries),
-    entries,
+    entries: sortedEntries(entries),
   };
 }
-async function getIndex<T extends IndexEntry>(config: Config<T>): Promise<PersonaRecordIndex<T>> {
-  const generation = await loadGeneration(config);
-  const loaded = await loadCurrentIndex(config, generation);
+async function commitIndex<T extends IndexEntry>(
+  config: Config<T>,
+  personaId: string,
+  index: PersonaRecordIndex<T>,
+): Promise<void> {
+  await writeFileAtomic(indexPath(config, personaId), JSON.stringify(index));
+  await writeGeneration(config, personaId, {
+    schemaVersion: 1,
+    collection: config.collection,
+    revision: index.revision,
+    sourceCount: index.sourceCount,
+    dirty: false,
+  });
+  await rememberIndex(config, personaId, index);
+}
+async function takeSharedIndexApart(config: Config, files: readonly string[]): Promise<void> {
+  const [index, generation] = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(file, 'utf8')))) as
+    [PersonaRecordIndex, CollectionGeneration];
+  const entries = index.entries.map(config.buildEntry).filter(entry => entry !== null);
+  if (generation.dirty || index.revision !== generation.revision || entries.length !== generation.sourceCount) return;
+  for (const [personaId, own] of Object.entries(groupBy(entries, 'personaId'))) {
+    await commitIndex(config, personaId, indexOf(config, index.revision, own));
+  }
+}
+
+/**
+ * Up to 3.51 one index held the records of all Personas. The first start of a newer version takes it apart, so no record
+ * has to be read again. When there are indexes here as well, somebody went back to such a version in between. They do not
+ * know what it changed, so they go and are made again from the records.
+ */
+async function splitSharedIndex(config: Config): Promise<void> {
+  const files = ['index', 'generation'].map(part => path.join(getWorkspaceDbDir(), `${config.collection}.${part}.json`));
+  if ((await Promise.all(files.map(markOf))).every(file => !file)) return;
+  if (await markOf(indexFolder(config))) await removeFile(indexFolder(config));
+  else {
+    await takeSharedIndexApart(config, files)
+      .catch(error => log.warn(`The ${config.collection} indexes are made again from the records.`, error));
+  }
+  await Promise.all(files.map(removeFile))
+    .catch(error => log.warn(`The old ${config.collection} index could not be removed; the next start does it.`, error));
+}
+
+function sharedIndexSplit(config: Config): Promise<void> {
+  const key = workspaceCacheKey('persona-index-split', config.collection);
+  let split = splits.get(key);
+  if (!split) {
+    split = splitSharedIndex(config);
+    splits.set(key, split);
+    split.catch(() => splits.delete(key));
+  }
+  return split;
+}
+
+export async function splitSharedIndexes(): Promise<void> {
+  await Promise.all(Object.values(CONFIGS).map(config => sharedIndexSplit(config)
+    .catch(error => log.warn(`The old ${config.collection} index is not taken apart yet; its first user tries again.`, error))));
+}
+
+async function buildIndex<T extends IndexEntry>(
+  config: Config<T>,
+  personaId: string,
+  revision: number,
+): Promise<PersonaRecordIndex<T>> {
+  const values = await listShardedCollectionItems<unknown>(config.collection, personaId);
+  return indexOf(config, revision, values.map(config.buildEntry).filter((entry): entry is T => entry !== null));
+}
+async function getIndex<T extends IndexEntry>(config: Config<T>, personaId: string): Promise<PersonaRecordIndex<T>> {
+  const generation = await loadGeneration(config, personaId);
+  const loaded = await loadCurrentIndex(config, personaId, generation);
   if (loaded) return loaded;
-  return runInWriteChain(config.chainKey, async () => {
-    const currentGeneration = await loadGeneration(config);
-    const current = await loadCurrentIndex(config, currentGeneration);
+  return runInWriteChain(chainKey(config, personaId), async () => {
+    const currentGeneration = await loadGeneration(config, personaId);
+    const current = await loadCurrentIndex(config, personaId, currentGeneration);
     if (current) return current;
     const revision = Math.max(1, currentGeneration?.revision ?? 0);
-    const rebuilt = await buildIndex(config, revision);
-    await writeIndex(config, rebuilt);
-    await writeGeneration(config, {
-      schemaVersion: 1,
-      collection: config.collection,
-      revision,
-      sourceCount: rebuilt.sourceCount,
-      dirty: false,
-    });
-    await rememberIndex(config, rebuilt);
+    const rebuilt = await buildIndex(config, personaId, revision);
+    // Asking about somebody who has nothing leaves nothing behind.
+    if (!currentGeneration && rebuilt.sourceCount === 0) return rebuilt;
+    await commitIndex(config, personaId, rebuilt)
+      .catch(error => log.warn(`Could not save the ${config.collection} index; the next look makes it again.`, error));
     return rebuilt;
   });
 }
 
-export const getMemoryIndex = (): Promise<PersonaRecordIndex<MemoryItemIndexEntry>> =>
-  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.memoryItems] as Config<MemoryItemIndexEntry>);
-export const getMailboxIndex = (): Promise<PersonaRecordIndex<PersonaMailboxItemIndexEntry>> =>
-  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.mailboxItems] as Config<PersonaMailboxItemIndexEntry>);
-export const getActivityIndex = (): Promise<PersonaRecordIndex<PersonaActivityIndexEntry>> =>
-  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.activities] as Config<PersonaActivityIndexEntry>);
-export const getWorkItemIndex = (): Promise<PersonaRecordIndex<PersonaWorkItemIndexEntry>> =>
-  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.workItems] as Config<PersonaWorkItemIndexEntry>);
-export const getLeaseHistoryIndex = (): Promise<PersonaRecordIndex<PersonaLeaseIndexEntry>> =>
-  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.leaseHistory] as Config<PersonaLeaseIndexEntry>);
+export const getMemoryIndex = (personaId: string): Promise<PersonaRecordIndex<MemoryItemIndexEntry>> =>
+  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.memoryItems] as Config<MemoryItemIndexEntry>, personaId);
+export const getMailboxIndex = (personaId: string): Promise<PersonaRecordIndex<PersonaMailboxItemIndexEntry>> =>
+  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.mailboxItems] as Config<PersonaMailboxItemIndexEntry>, personaId);
+export const getActivityIndex = (personaId: string): Promise<PersonaRecordIndex<PersonaActivityIndexEntry>> =>
+  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.activities] as Config<PersonaActivityIndexEntry>, personaId);
+export const getWorkItemIndex = (personaId: string): Promise<PersonaRecordIndex<PersonaWorkItemIndexEntry>> =>
+  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.workItems] as Config<PersonaWorkItemIndexEntry>, personaId);
+export const getLeaseHistoryIndex = (personaId: string): Promise<PersonaRecordIndex<PersonaLeaseIndexEntry>> =>
+  getIndex(CONFIGS[ENDURING_AGENT_COLLECTIONS.leaseHistory] as Config<PersonaLeaseIndexEntry>, personaId);
+
+/** An id is given once: what another Persona has under it must neither be hidden nor be deleted. */
+async function assertNotOfAnotherPersona(config: Config, personaId: string, ids: Iterable<string>, own: readonly IndexEntry[]): Promise<void> {
+  const known = new Set(own.map(entry => entry.id));
+  for (const id of ids) {
+    if (known.has(id)) continue;
+    const owner = await findPersonaOfItem(config.collection, id);
+    if (owner !== null && owner !== personaId) {
+      throw new Error(`Indexed ${config.collection} record ${JSON.stringify(id)} belongs to another Persona.`);
+    }
+  }
+}
 
 async function mutateIndex<T extends IndexEntry>(
   config: Config<T>,
+  personaId: string,
+  ids: Iterable<string>,
   mutateRecord: () => Promise<void>,
   mutateEntries: (entries: T[]) => T[],
   onCommitted?: (previousRevision: number, revision: number) => void,
 ): Promise<void> {
-  await runInWriteChain(config.chainKey, async () => {
-    const generation = await loadGeneration(config);
+  await runInWriteChain(chainKey(config, personaId), async () => {
+    const generation = await loadGeneration(config, personaId);
     const baselineRevision = generation?.revision ?? 0;
-    const current = await loadCurrentIndex(config, generation)
-      ?? await buildIndex(config, baselineRevision);
+    const current = await loadCurrentIndex(config, personaId, generation)
+      ?? await buildIndex(config, personaId, baselineRevision);
+    await assertNotOfAnotherPersona(config, personaId, ids, current.entries);
     const revision = Math.max(1, baselineRevision + 1);
-    const dirty: CollectionGeneration = {
+    const next = indexOf(config, revision, mutateEntries(current.entries));
+    await writeGeneration(config, personaId, {
       schemaVersion: 1,
       collection: config.collection,
       revision,
       sourceCount: current.sourceCount,
       dirty: true,
-    };
-    // Validate and calculate the index transition before touching the record.
-    // Ownership conflicts must fail closed without creating a second shard.
-    const entries = sortedEntries(mutateEntries(current.entries));
-    await writeGeneration(config, dirty);
-    await mutateRecord();
-    const next: PersonaRecordIndex<T> = {
-      recordKind: 'PersonaRecordIndex',
-      schemaVersion: PERSONA_RECORD_INDEX_SCHEMA_VERSION,
-      collection: config.collection,
-      revision,
-      sourceRevision: revision,
-      sourceCount: entries.length,
-      generatedAt: deterministicGeneratedAt(entries),
-      entries,
-    };
-    await writeIndex(config, next);
-    await writeGeneration(config, {
-      ...dirty,
-      sourceCount: next.sourceCount,
-      dirty: false,
     });
-    await rememberIndex(config, next);
+    await mutateRecord();
+    await commitIndex(config, personaId, next);
     onCommitted?.(baselineRevision, revision);
   });
 }
@@ -497,20 +549,14 @@ export async function saveIndexedCollectionItems(
   try {
     await mutateIndex(
       config,
+      personaId,
+      saved.keys(),
       async () => {
         for (const record of records) {
           await saveShardedCollectionItem(collection, personaId, record.id, record);
         }
       },
-      entries => {
-        const foreign = entries.find(entry => saved.has(entry.id) && entry.personaId !== personaId);
-        if (foreign) {
-          throw new Error(
-            `Indexed ${collection} record ${JSON.stringify(foreign.id)} belongs to another Persona.`,
-          );
-        }
-        return [...entries.filter(entry => !saved.has(entry.id)), ...saved.values()];
-      },
+      entries => [...entries.filter(entry => !saved.has(entry.id)), ...saved.values()],
       (previousRevision, revision) => advancePersonaRecordCache(
         collection, personaId, [...saved.keys()], previousRevision, revision,
       ),
@@ -532,44 +578,44 @@ export async function deleteIndexedCollectionItem(
   try {
     await mutateIndex(
       config,
+      personaId,
+      [id],
       () => deleteShardedCollectionItem(collection, personaId, id),
-      entries => {
-        const indexedOwner = entries.find(entry => entry.id === id)?.personaId;
-        if (indexedOwner && indexedOwner !== personaId) {
-          throw new Error(
-            `Indexed ${collection} record ${JSON.stringify(id)} belongs to another Persona.`,
-          );
-        }
-        return entries.filter(entry => entry.id !== id);
-      },
+      entries => entries.filter(entry => entry.id !== id),
     );
+    await deletePersonaCopies(collection, personaId);
   } finally {
     invalidatePersonaRecordCache(collection, personaId);
   }
 }
 
 /**
- * Remove a Persona shard and every matching sidecar entry in one recoverable
- * mutation. Persona deletion uses this after deleting known records so a
- * clean-but-incomplete index cannot leave unindexed shard files behind.
+ * Removes the folder of a Persona, with what its index does not list, and the index itself. Until both are gone the
+ * index counts as unfinished, so a retry after a crash finds what is left.
  */
 export async function deleteIndexedPersonaCollectionShard(
   collection: IndexedCollection,
   personaId: string,
 ): Promise<void> {
   const config = CONFIGS[collection];
-  try {
-    await mutateIndex(
-      config,
-      () => deletePersonaCollectionShard(collection, personaId),
-      entries => entries.filter(entry => entry.personaId !== personaId),
-    );
-  } finally {
-    invalidatePersonaRecordCache(collection, personaId);
-  }
+  await runInWriteChain(chainKey(config, personaId), async () => {
+    try {
+      const generation = await loadGeneration(config, personaId);
+      await writeGeneration(config, personaId, {
+        schemaVersion: 1, collection, revision: (generation?.revision ?? 0) + 1, sourceCount: 0, dirty: true,
+      });
+      await deletePersonaCollectionShard(collection, personaId);
+      await deletePersonaCopies(collection, personaId);
+      await removeFile(indexPath(config, personaId));
+      await removeFile(generationPath(config, personaId));
+    } finally {
+      recordIndexCache().delete(indexKey(config, personaId));
+      invalidatePersonaRecordCache(collection, personaId);
+    }
+  });
 }
 
-/** Compatibility helper for callers that persisted the record before indexing. */
+/** For a caller that found a record which its index does not list. */
 export async function syncIndexEntry(
   collection: IndexedCollection,
   record: IndexedRecord,
@@ -579,43 +625,10 @@ export async function syncIndexEntry(
   if (!entry) throw new Error(`Cannot index ${collection} record.`);
   await mutateIndex(
     config,
+    record.personaId,
+    [],
     async () => undefined,
     entries => [...entries.filter(candidate => candidate.id !== entry.id), entry],
   );
   invalidatePersonaRecordCache(collection, record.personaId);
 }
-
-/** Compatibility helper for callers that deleted the record before indexing. */
-export async function removeIndexEntry(collection: IndexedCollection, id: string): Promise<void> {
-  const config = CONFIGS[collection];
-  let personaId: string | undefined;
-  await mutateIndex(
-    config,
-    async () => undefined,
-    entries => {
-      personaId = entries.find(entry => entry.id === id)?.personaId;
-      return entries.filter(entry => entry.id !== id);
-    },
-  );
-  if (personaId) invalidatePersonaRecordCache(collection, personaId);
-}
-
-export async function removePersonaIndexEntries(personaId: string): Promise<void> {
-  await Promise.all(Object.values(CONFIGS).map(async (config) => {
-    await mutateIndex(
-      config,
-      async () => undefined,
-      entries => entries.filter(entry => entry.personaId !== personaId),
-    );
-    invalidatePersonaRecordCache(config.collection, personaId);
-  }));
-}
-
-export const updateMemoryIndex = (item: MemoryItem): Promise<void> =>
-  syncIndexEntry(ENDURING_AGENT_COLLECTIONS.memoryItems, item);
-export const updateMailboxIndex = (item: PersonaMailboxItem): Promise<void> =>
-  syncIndexEntry(ENDURING_AGENT_COLLECTIONS.mailboxItems, item);
-export const removeMemoryIndexEntry = (id: string): Promise<void> =>
-  removeIndexEntry(ENDURING_AGENT_COLLECTIONS.memoryItems, id);
-export const removeMailboxIndexEntry = (id: string): Promise<void> =>
-  removeIndexEntry(ENDURING_AGENT_COLLECTIONS.mailboxItems, id);

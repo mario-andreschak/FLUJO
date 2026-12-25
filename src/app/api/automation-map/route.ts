@@ -13,6 +13,7 @@ import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecu
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 
 const log = createLogger('app/api/automation-map/route');
 
@@ -53,7 +54,9 @@ async function GET_handler(request: Request) {
       };
     });
 
-    return json({ ...resolveAutomationMap({ executions, flows, packages, paused }), timezone: OWN_ZONE }, 200);
+    const map = resolveAutomationMap({ executions, flows, packages, paused });
+    await shortTurn();
+    return json({ ...map, timezone: OWN_ZONE }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);

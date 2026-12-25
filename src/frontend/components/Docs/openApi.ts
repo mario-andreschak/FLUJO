@@ -5,7 +5,7 @@
  * tagged group, path/query parameters, a request body schema for writes, and
  * a response description.
  */
-import type { ApiEndpoint, ApiGroup, ApiParam } from './apiReference';
+import type { ApiEndpoint, ApiGroup, ApiParam } from './apiEndpoints';
 
 type Schema = Record<string, unknown>;
 export interface OpenApiDocument {

@@ -114,7 +114,7 @@ describePerf('Persona record index performance (opt-in)', () => {
           }),
         );
       });
-      await getMemoryIndex();
+      await getMemoryIndex('persona_0');
       await listMemoryItems('persona_0', {
         statuses: ['active'],
         limit: 50,
@@ -160,7 +160,7 @@ describePerf('Persona record index performance (opt-in)', () => {
           }),
         );
       });
-      await getMailboxIndex();
+      await getMailboxIndex('persona_target');
       await listPersonaMailboxItems('persona_target', { limit: 50 });
 
       const samples: number[] = [];

@@ -160,8 +160,8 @@ keeps the pictures. The steps are listed in [Meetings](meetings.md) and
 ## Step files and the two-person journey
 
 `npm run journey:feature-steps` (after `npm run build`) runs every step file
-the entries name, on throwaway FLUJOs from the production build, in the order
-of the feature list. A bullet marked `(needs …)` gets its precondition from
+the entries name, each on its own throwaway FLUJO from the production build, in the
+order of the feature list, so no check sees what another one left behind. A bullet marked `(needs …)` gets its precondition from
 `scripts/feature-steps/setups.mjs` first (the local stand-in model, a launch
 setting such as `NODE_EXTRA_CA_CERTS`, saved agents, one with memory, a package
 from a local stand-in registry); the run fails when a step file needs
@@ -175,7 +175,7 @@ person added, a team with a team workspace and an agent, both editing it,
 what both change is put together, "Versions" says who changed what, copying into
 the team, removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
 
-The `First-use journey` job of `verify-full.yml` runs both on the production
+The `Feature steps and several people` job of `verify-full.yml` runs both on the production
 build; `scripts/workflow-contract.mjs` refuses removing, skipping or
 narrowing them.
 

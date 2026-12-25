@@ -310,6 +310,7 @@ beforeAll(async () => {
 beforeEach(() => {
   mockFlows.clear();
   chats.clear();
+  ends.length = 0;
   requests = [];
   mockCallTool.mockReset().mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } });
 });
@@ -337,12 +338,16 @@ function chatFlow(id: string, prompt: string, extra: { nodes?: FlowNode[]; edges
 }
 
 const chats = new Set<string>();
+/** How the runs of this case ended, for the message of a wait that never ends. */
+const ends: string[] = [];
 const start = async (conversationId: string, flow: Flow, input: Record<string, unknown> = {}) => {
   chats.add(conversationId);
   const place = await flujo.acquireFlowRunAdmissionWhenAvailable({ conversationId }, { deadline: Date.now() + 10_000 });
-  return flujo.withFlowRunAdmission(place, () => flujo.withConversationExecutionLock(conversationId, () => flujo.runFlow({
+  const run = flujo.withFlowRunAdmission(place, () => flujo.withConversationExecutionLock(conversationId, () => flujo.runFlow({
     conversationId, flowId: flow.id, prompt: 'Please work.', source: 'chat', mode: 'conversation', flujo: true, userTurn: true, ...input,
   })));
+  run.then(({ sharedState }) => ends.push(`${conversationId}: ${sharedState.status}`), (error) => ends.push(`${conversationId}: ${error}`));
+  return run;
 };
 /** What waits in the chats this case started. */
 const openMatters = async () => (await flujo.listOpenMatters({ personas: true, machines: false })).matters.filter((matter) => chats.has(matter.chat));
@@ -387,16 +392,34 @@ async function savedChat(conversationId: string): Promise<SharedState | undefine
     }
   }
 }
+/** Below the time limit of a test, so that a wait that never ends says what it saw instead of only that time ran out. */
+const STUCK_AFTER_MS = 45_000;
+async function reaches(waitingFor: string, reached: () => Promise<boolean>): Promise<void> {
+  try {
+    await waitUntil(reached, { waitingFor, timeoutMs: STUCK_AFTER_MS });
+  } catch (error) {
+    const seen = await Promise.all([...chats].map(async (id) => {
+      const { status, requireApproval, chosen, pendingInputs, pendingInputAnswers } = await savedChat(id) ?? {};
+      return { id, status, requireApproval, chosen, pendingInputs, pendingInputAnswers };
+    }));
+    throw new Error(`${(error as Error).message}. ${JSON.stringify({ ends, open: await openMatters(), calls: mockCallTool.mock.calls.map((call) => call.slice(0, 2)), seen })}`);
+  }
+}
 /** Everything that waits, once this many matters are saved. */
 async function matters(count = 1) {
   let open: Awaited<ReturnType<typeof openMatters>> = [];
-  await waitUntil(async () => (open = await openMatters()).length === count, { waitingFor: `${count} open matters` });
+  await reaches(`${count} open matters`, async () => (open = await openMatters()).length === count);
   return open;
 }
 const pick = (option: string) => ({ action: 'answer', answers: [[option]] });
 const answer = (id: string, given: MatterAnswer) => flujo.answerMatter(id, given, true);
+/** What a helper asks, once its own chat is saved with it. The chat it works for shows the same card, but it is one matter. */
+async function matterOfHelper() {
+  await reaches('the matter of the helper', async () => (await openMatters()).some((matter) => matter.helper));
+  return matters();
+}
 async function finished(conversationId: string, status = 'completed'): Promise<SharedState> {
-  await waitUntil(async () => (await savedChat(conversationId))?.status === status, { waitingFor: `${conversationId} to be ${status}` });
+  await reaches(`${conversationId} to be ${status}`, async () => (await savedChat(conversationId))?.status === status);
   return (await savedChat(conversationId))!;
 }
 const toolCalls = (name: string) => mockCallTool.mock.calls.filter(([server, tool]) => server === 'srv' && tool === name);
@@ -802,7 +825,7 @@ describe('an approval', () => {
     void start(id, chatFlow(id, 'Ask main.', {
       nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
     }));
-    const [open] = await matters();
+    const [open] = await matterOfHelper();
     expect(open).toMatchObject({ kind: 'approval', chat: id });
     await restart();
     await answer(open.id, { action });
@@ -885,11 +908,14 @@ describe.each(['waiting-model', 'Codex', 'Claude', 'Antigravity'])('the level of
   ] as const)('follows the level the person sets on %s while the AI works', async (_page, route, path, change) => {
     does('read_it', 'read_it');
     const { id } = begin(`changed-${route}`, 'never');
+    let changed: number | undefined;
     mockCallTool.mockImplementationOnce(async () => {
       const response = await flujo[route].PATCH(requestFor(id, 'PATCH', path, change), { params: Promise.resolve({ conversationId: id }) });
-      expect(response.status).toBe(200);
+      changed = response.status;
       return { success: true, data: { content: [{ type: 'text', text: 'read' }] } };
     });
+    await waitUntil(() => changed !== undefined, { waitingFor: 'the level to be changed' });
+    expect(changed).toBe(200);
     const [open] = await matters();
     expect(open).toMatchObject({ options: { tool: 'read_it', asks: { reason: 'every' } } });
     expect(toolCalls('read_it')).toHaveLength(1);
@@ -940,7 +966,7 @@ it('a helper asks at the level of its chat, in its chat', async () => {
   void start('helper-level', chatFlow('helper-level', 'Ask main.', {
     nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
   }), { requireApproval: 'matters' });
-  const [open] = await matters();
+  const [open] = await matterOfHelper();
   expect(open).toMatchObject({ kind: 'approval', chat: 'helper-level', options: { tool: 'send_it', asks: { reason: 'appSend' } } });
   await allSaved();
   expect(await openMatters()).toEqual([open]);

@@ -26,8 +26,19 @@ A page may still ask on a timer while something it shows is running and has no e
 ## Lists come from small indexes
 
 `utils/storage/collectionIndex.ts` keeps, for a collection of files, the few facts a list or a regular check needs. A save
-or a deletion changes the entry with the thing itself. The index is made from the files when it is first needed, and
-again when it is missing. The chats have their own: [Conversation list](./conversation-list-index.md).
+or a deletion changes the entry with the thing itself. The chats keep more: [Conversation list](./conversation-list-index.md).
+Both are built from one block, `utils/storage/folderIndex.ts`:
+
+- The index of a folder is one file. It is written soon after a change, a long one a little later, and when FLUJO ends.
+- After a start it is read at once and a list answers from it (`known()`). Meanwhile the time and the size of every file
+  are compared, and only the files that are different are opened. What was different is told like a save, so a page that
+  is open reads its list again.
+- What must not miss anything waits for this comparison (`checked()`): a regular check, or looking for one thing.
+- A missing or damaged index, or one of another version of FLUJO, is made again from the files.
+
+An index is read and written in short turns (`utils/shortTurn.ts`), which all long work shares. Something that goes
+through thousands of things waits for `shortTurn()` after each, and calls that nobody waits for start with `inTurn`, so
+nobody else waits for more than a moment.
 
 The same indexes keep FLUJO quick with much data: what looks one thing up asks for that one, and a page opens only the
 records it shows. Where files are read one after the other, `utils/readAhead.ts` reads a few at a time.

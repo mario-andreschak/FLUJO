@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs every step file the feature map names (docs/feature-map/steps/*.json) on a throwaway FLUJO
-// from the production build, the way a person clicks through it. Steps a fresh instance cannot run
+// Runs every step file the feature map names (docs/feature-map/steps/*.json), each on its own throwaway
+// FLUJO from the production build, the way a person clicks through it. Steps a fresh instance cannot run
 // get their precondition here first: a local stand-in model, a launch setting, saved agents, a
 // Persona or a package from a local stand-in registry. What each file checks is written next to
 // the bullet that names it in docs/feature-map/. The release sweep runs the same files on every
@@ -20,9 +20,9 @@ const EVIDENCE = 'feature-steps';
 
 export const USAGE = `Usage: node scripts/feature-steps/run.mjs [--only <entry>[,<entry>]] [--viewport WxH]
 
-Runs every step file named in docs/feature-map/ (docs/feature-map/steps/*.json) on throwaway FLUJO
-instances started from the production build ("npm run build" first), each with an empty data folder
-on a free port (never 4200), and stops and deletes them at the end. Steps that need something a
+Runs every step file named in docs/feature-map/ (docs/feature-map/steps/*.json), each on its own
+throwaway FLUJO started from the production build ("npm run build" first) with an empty data folder
+on a free port (never 4200), and stops and deletes it at the end. Steps that need something a
 fresh FLUJO lacks get it first (see scripts/feature-steps/setups.mjs). A screenshot and an
 accessibility snapshot of every check, and report.json, are saved under
 ${path.join(EVIDENCE_DIR, EVIDENCE)}. Exit code 0 means every check passed without errors on the page.`;
@@ -49,21 +49,15 @@ export function stepFileChecks(plan, setups = SETUPS) {
   return { checks, problems };
 }
 
-/**
- * Checks that need the same launch settings share one FLUJO; the plain one comes first. A check that needs nothing
- * prepared is written for a FLUJO without an AI or chats, so it never shares one with checks that prepare something.
- */
-export function instanceGroups(checks) {
-  const groups = new Map();
-  for (const check of checks) {
-    const env = check.setup.env ?? {};
-    const prepared = Boolean(check.setup.before);
-    const key = JSON.stringify([prepared, Object.entries(env).sort()]);
-    if (!groups.has(key)) groups.set(key, { env, prepared, checks: [] });
-    groups.get(key).checks.push(check);
+/** Runs one check on a FLUJO of its own, so what one check leaves behind never changes what another one sees. */
+export async function onItsOwnFlujo(check, number, { start, evidenceDir, run }) {
+  const env = Object.fromEntries(Object.entries(check.setup.env ?? {}).map(([key, value]) => [key, typeof value === 'function' ? value({ root: ROOT }) : value]));
+  const instance = await start({ logFile: path.join(evidenceDir, `flujo-${number}.log`), log: () => {}, env });
+  try {
+    return await run(check, instance);
+  } finally {
+    await instance.stop();
   }
-  return [...groups.values()].sort((left, right) => Object.keys(left.env).length - Object.keys(right.env).length
-    || Number(left.prepared) - Number(right.prepared));
 }
 
 async function runOne(browser, check, context) {
@@ -116,19 +110,9 @@ export async function runChecks({ only, viewport, log = console.log, start = sta
   try {
     opened.stub = await startStubModel();
     opened.browser = await loadChromium();
-    for (const [number, group] of instanceGroups(checks).entries()) {
-      const env = Object.fromEntries(Object.entries(group.env).map(([key, value]) => [key, typeof value === 'function' ? value({ root: ROOT }) : value]));
-      log(`\nFLUJO ${number + 1}${group.prepared ? '' : ', nothing prepared'}${Object.keys(env).length ? ` with ${Object.keys(env).join(', ')}` : ''}: ${group.checks.length} check(s)`);
-      const instance = await start({ logFile: path.join(evidenceDir, `flujo-${number + 1}.log`), log, env });
-      try {
-        for (const check of group.checks) {
-          report.results.push(await runOne(opened.browser, check, {
-            baseUrl: instance.baseUrl, dataDir: instance.dataDir, stub: opened.stub, viewport, log, root: ROOT,
-          }));
-        }
-      } finally {
-        await instance.stop();
-      }
+    const run = (check, { baseUrl, dataDir }) => runOne(opened.browser, check, { baseUrl, dataDir, stub: opened.stub, viewport, log, root: ROOT });
+    for (const [index, check] of checks.entries()) {
+      report.results.push(await onItsOwnFlujo(check, index + 1, { start, evidenceDir, run }));
     }
   } catch (error) {
     report.problems.push(`The run stopped: ${String(error.message ?? error).split('\n')[0]}`);

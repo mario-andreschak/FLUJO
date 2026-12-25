@@ -599,8 +599,8 @@ describe('Persona deletion policy', () => {
       });
       const dataDir = getWorkspaceDataDir();
       const dbDir = getWorkspaceDbDir();
-      const indexPath = path.join(dbDir, 'persona-memories.index.json');
-      const generationPath = path.join(dbDir, 'persona-memories.generation.json');
+      const indexPath = path.join(dbDir, 'indexes', 'persona-memories', `${persona.id}.json`);
+      const generationPath = path.join(dbDir, 'indexes', 'persona-memories', `${persona.id}.generation.json`);
       const shardPath = path.join(
         dbDir,
         ENDURING_AGENT_COLLECTIONS.memoryItems,
@@ -626,10 +626,7 @@ describe('Persona deletion policy', () => {
       await deletePersona(persona.id, confirmation(preview.previewToken));
 
       await expect(fs.access(shardPath)).rejects.toMatchObject({ code: 'ENOENT' });
-      const repaired = JSON.parse(await fs.readFile(indexPath, 'utf8')) as {
-        entries: Array<{ personaId: string }>;
-      };
-      expect(repaired.entries.some(entry => entry.personaId === persona.id)).toBe(false);
+      await expect(fs.access(indexPath)).rejects.toMatchObject({ code: 'ENOENT' });
     });
   });
 

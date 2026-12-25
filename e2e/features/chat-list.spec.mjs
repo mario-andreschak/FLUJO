@@ -29,6 +29,11 @@ const change = (id, title) => environment.request(`/v1/chat/conversations/${id}`
 async function openList(page) {
   if (!isWide(page)) await page.getByRole('button', { name: /^Open the menu/ }).click();
   await expect(rows(page).first()).toBeVisible();
+  // The menu slides in, and a place measured on the way is none a chat keeps.
+  await list(page).evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(({ effect }) => effect?.target?.contains(node))
+      .map(({ finished }) => finished.catch(() => undefined)));
+  });
 }
 
 async function open(page) {
@@ -239,8 +244,13 @@ test('what did not work is seen wherever the list stands, and no chat moves for 
   await open(page);
   await page.route('**/v1/chat/conversations/marks*', route => route.fulfill({ status: 403, json: { error: 'No' } }));
   await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
-  const row = rowOf(page, await rows(page).nth(24).getAttribute('data-chat'));
-  await row.scrollIntoViewIfNeeded();
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  // Whole in the middle of the list, so that the click has nothing to scroll.
+  const row = rowOf(page, await scroller(page).evaluate(node => {
+    const { top, height } = node.getBoundingClientRect();
+    return [...node.querySelectorAll('[data-chat]')].find(each => each.getBoundingClientRect().top > top + height / 2).dataset.chat;
+  }));
+  await expect(row).toBeInViewport({ ratio: 1 });
   const before = await row.boundingBox();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pin' }).click();
@@ -258,7 +268,9 @@ test('a day is typed into the filter with the keys', async ({ page }) => {
   await field.pressSequentially(`${month}${date}${year}`);
   await expect(field).toHaveValue(day);
   await page.keyboard.press('Escape');
-  await expect(list(page).getByRole('status')).toHaveText(/^(4[89]|5[0-3])\d chats/);
+  // One chat every half hour since that day began, apart from the few that the checks before this one deleted.
+  const written = Math.floor((Date.now() - new Date(`${day}T00:00`)) / (30 * MINUTE));
+  await expect.poll(async () => Math.abs(written - Number.parseInt(await list(page).getByRole('status').textContent(), 10))).toBeLessThan(10);
 });
 
 test('the column is as wide as it was made, also after a reload', async ({ page }) => {

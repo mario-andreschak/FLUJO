@@ -47,7 +47,7 @@ function fakeRepo(files = {}) {
     topLevel: new Set(['src', 'scripts', '__tests__', 'tests', 'docs']),
     scripts,
     ci: ciCommands([{ name: 'verify.yml', content: WORKFLOW }, { name: 'soak.yml', content: MANUAL_WORKFLOW }], scripts),
-    eslintConfig: "rules: { 'flujo/no-double-cast': 'error', 'react-hooks/refs': 'error', 'flujo/off-rule': 'off' }",
+    eslintConfig: "rules: { 'flujo/no-double-cast': 'error', 'react-hooks/refs': 'error', '@typescript-eslint/ban-ts-comment': 'error', 'flujo/off-rule': 'off' }",
     flujoRules: new Set(['no-double-cast', 'off-rule']),
   };
 }
@@ -89,6 +89,7 @@ test('rules whose checks exist and run in CI pass', () => {
   assert.deepEqual(checkCorrections([
     rule('reads-retry.md', '# Reads retry\n\nEnforced by:\n- `retryRead` in `src/utils/retry.ts`\n- `__tests__/chat/burst.test.ts`\n'),
     rule('no-double-cast.md', '# No double casts\n\nEnforced by: `flujo/no-double-cast`\n'),
+    rule('comments.md', '# Exceptions say why\n\nEnforced by: `@typescript-eslint/ban-ts-comment`\n'),
     rule('hooks.md', '# Hooks follow the rules\n\nEnforced by:\n- `react-hooks/*` in `eslint.config.mjs`\n'),
     rule('installer.md', '# Installers keep the files\n\nEnforced by:\n- `tests/installer-repository.test.mjs`\n'),
     rule('journey.md', '# New users get through\n\nVerified by:\n- `npm run journey:first-use` (`scripts/first-journey/run.mjs`)\n'),

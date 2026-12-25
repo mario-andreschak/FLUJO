@@ -471,12 +471,20 @@ export function planRelease(facts) {
 const STEPS = ['wait', 'rerun', 'dispatch-release', 'cancel'];
 
 /**
+ * A failed full check that is settled: a person stopped it, or it was read and nothing reruns it. The tag runs the same
+ * code for ever, so only a newer version turns the release green, and that one starts the supervisor itself. One whose log
+ * could not be read yet is read again.
+ */
+const staysRed = (check) => failed(check) && Boolean(check.stoppedByPerson || (check.failure && !check.failure.undecided));
+
+/**
  * How long until the next run should start, or null when no release waits on the supervisor: then a workflow that ends,
- * the schedule or a person starts it. A version only a person can move on (its issue says why) does not count, and neither
- * does a step that is more than FAR_STEP_MS away.
+ * a push to main, the schedule or a person starts it. A version only a person or a newer version can move on (its issue
+ * says why) does not count, and neither does a step that is more than FAR_STEP_MS away. A hold ends with its issue, and
+ * release-hold-lifted.yml starts the supervisor then.
  */
 export function nextWake(facts, actions) {
-  if (facts.publishing) return null;
+  if (facts.publishing || facts.hold?.held) return null;
   const due = actions.filter((action) => action.dueAt).map((action) => action.dueAt);
   let inFlight = actions.some((action) => STEPS.includes(action.kind) && !(action.dueAt - facts.now > FAR_STEP_MS));
   const complete = newestComplete(facts.versions ?? []);
@@ -487,7 +495,8 @@ export function nextWake(facts, actions) {
     const recent = facts.now - owner.completedAt < COMPLETE_WITHIN_MS;
     const followUps = recent && ['evidence', 'sweeps'].some((kind) => !(v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt));
     if (followUps) due.push(owner.completedAt + FOLLOW_UP_GRACE_MS);
-    if (running || followUps || (recent && missingPieces(v, owner).length > 0)) inFlight = true;
+    const stillComing = missingPieces(v, owner).some((piece) => !staysRed(v.fullChecks?.[piece]));
+    if (running || followUps || (recent && stillComing)) inFlight = true;
   }
   if (!inFlight) return null;
   return Math.max(WAKE_FLOOR_MS, Math.min(WAKE_MS, ...due.filter((at) => at > facts.now).map((at) => at - facts.now)));
@@ -548,7 +557,7 @@ const issueBody = (action, hash) => [
   ...action.problems.map((problem) => `- ${problem}`),
   '',
   ...(action.notes ?? []).flatMap((note) => [note, '']),
-  'It checks again whenever a release workflow ends and, while the release is in flight, at least every 15 minutes. While the only open step is more than an hour away, it checks a few times a day and at every change of main. It keeps retrying where retrying can help, and closes this issue once the release is complete.',
+  'It checks again whenever a release workflow ends and, while the release is in flight, at least every 15 minutes. While the only open step is more than an hour away, or a red check waits for a newer version, it checks a few times a day and at every change of main. It keeps retrying where retrying can help, and closes this issue once the release is complete.',
   'To stop every automatic rerun and dispatch, open an issue with the `release-hold` label.',
   `<!-- release-supervisor:${hash} -->`,
   ...(action.notesHash ? [`<!-- release-supervisor-notes:${action.notesHash} -->`] : []),

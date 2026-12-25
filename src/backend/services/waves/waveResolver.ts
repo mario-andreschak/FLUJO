@@ -347,6 +347,7 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
   };
 
   const waves: Wave[] = [];
+  const started = new Set(edges.map((edge) => edge.toExecutionId));
 
   if (grouping === 'connected-component') {
     // Undirected weakly-connected components over the chain graph.
@@ -372,7 +373,7 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
     for (const id of allNodeIds) {
       if (orphanSet.has(id)) continue;
       // Only include nodes that are roots or participate in an edge.
-      const isConnected = (outgoing.get(id)?.length ?? 0) > 0 || edges.some((e) => e.toExecutionId === id);
+      const isConnected = (outgoing.get(id)?.length ?? 0) > 0 || started.has(id);
       const node = nodesById.get(id)!;
       if (!node.isRoot && !isConnected) continue;
       const root = find(id);

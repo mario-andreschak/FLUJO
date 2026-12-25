@@ -326,16 +326,17 @@ export async function readPersonaRuntimeSnapshot(
  * much of it a Persona has.
  */
 export async function listPersonasToReconcile(): Promise<Persona[]> {
-  const [personas, activities, mailbox, leases] = await Promise.all([
-    listPersonas(), getActivityIndex(), getMailboxIndex(), getLeaseHistoryIndex(),
-  ]);
-  const unfinished = new Set([
-    ...activities.entries.filter(({ status }) => !['completed', 'cancelled', 'error'].includes(status!)),
-    ...mailbox.entries.filter(({ status }) => !['completed', 'rejected'].includes(status!)),
-    ...leases.entries.filter(({ status }) => status === 'active'),
-  ].map(({ personaId }) => personaId));
+  const personas = await listPersonas();
+  const hasUnfinished = async (personaId: string) => {
+    const [activities, mailbox, leases] = await Promise.all([
+      getActivityIndex(personaId), getMailboxIndex(personaId), getLeaseHistoryIndex(personaId),
+    ]);
+    return activities.entries.some(({ status }) => !['completed', 'cancelled', 'error'].includes(status!))
+      || mailbox.entries.some(({ status }) => !['completed', 'rejected'].includes(status!))
+      || leases.entries.some(({ status }) => status === 'active');
+  };
   const ended = await Promise.all(personas.map(async ({ id, lifecycleState }) => (
-    !unfinished.has(id) && !['busy', 'waiting', 'error'].includes(lifecycleState)
+    !['busy', 'waiting', 'error'].includes(lifecycleState) && !await hasUnfinished(id)
     && await getPersonaLease(id).then((lease) => lease?.status !== 'active', () => false)
   )));
   return personas.filter((_persona, index) => !ended[index]);

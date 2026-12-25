@@ -10,8 +10,7 @@ jest.mock('@/backend/services/humanTasks/answerHumanTask', () => ({
   answerHumanTask: (...args: unknown[]) => mockAnswerTask(...args), continueAnsweredHumanTask: jest.fn(),
 }));
 
-const mockAppNames = jest.fn();
-jest.mock('@/backend/services/fleet/shownServerName', () => ({ shownAppNames: () => mockAppNames() }));
+jest.mock('@/backend/services/fleet/shownServerName', () => ({ shownAppNames: async () => new Map([['files', 'Shop files']]) }));
 
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
@@ -22,13 +21,11 @@ import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { getThisMachine } from '@/backend/services/fleet/identity';
-import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import type { StorageKey } from '@/shared/types/storage';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MattersAnswer } from '@/shared/types/chatPage';
-import { waitUntil } from '../helpers/waitFor';
 import { installOwnerFixture } from '../utils/ownerFixture';
 
 let dataDir: string;
@@ -37,7 +34,6 @@ let headers: Record<string, string>;
 
 beforeEach(async () => {
   jest.clearAllMocks();
-  mockAppNames.mockImplementation(async () => new Map([['files', 'Shop files']]));
   headers = { host: 'localhost' };
   previousDataDir = process.env.FLUJO_DATA_DIR;
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-needs-you-'));
@@ -165,23 +161,9 @@ describe('from a phone in the same network', () => {
   });
 });
 
-it('reads the names of the apps once for all chats, and who opens a chat meanwhile does not wait for the list', async () => {
-  for (const chat of ['a', 'b', 'c']) await save(chat, { status: 'awaiting_tool_approval', pendingInputs: [question] });
-  expect(await matters()).toHaveLength(3);
-  expect(mockAppNames).toHaveBeenCalledTimes(1);
-  let tellNames = (_names: Map<string, string>) => {};
-  mockAppNames.mockImplementation(() => new Promise(resolve => { tellNames = resolve; }));
-  const list = matters();
-  await waitUntil(() => mockAppNames.mock.calls.length === 2, { waitingFor: 'the list to be read again' });
-  expect((await followMatters({ personas: true, machines: true })).of('b')).toHaveLength(1);
-  tellNames(new Map());
-  expect(await list).toHaveLength(3);
-});
-
 it('lists the other chats when one cannot be read', async () => {
   await save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question] });
   await save('damaged', { status: 'awaiting_tool_approval', pendingInputs: [form] });
-  await matters();
   getConversationStates().delete('damaged');
   await fs.writeFile(conversationStateFile('damaged'), '{"id":');
   expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);

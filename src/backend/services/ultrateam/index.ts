@@ -34,6 +34,6 @@ export { viewUltrateam } from './teamView';
  */
 export async function sweepUltrateamRuntime(): Promise<void> {
   registerUltrateamTools();
-  loadUltrateamChats((await ultrateamIndex()).values());
+  loadUltrateamChats((await ultrateamIndex.checked()).values());
   await sweepUltrateams();
 }

@@ -7,6 +7,7 @@ const warnings = jest.fn();
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ warn: (...args: unknown[]) => warnings(...args) }) }));
 jest.mock('@/utils/workspace', () => ({
   getWorkspaceDataDir: () => workspaceDir,
+  getWorkspaceDbDir: () => path.join(workspaceDir, 'db'),
   getCurrentWorkspace: () => 'default-workspace',
   bindToCurrentWorkspace: (task: unknown) => task,
   workspaceCacheKey: (...parts: string[]) => JSON.stringify([workspaceDir, ...parts]),

@@ -145,8 +145,8 @@ const hasTheRest = (text: string) => ['Kept answer', 'Kept question', 'Kept last
 async function textOf(file: string): Promise<string> {
   const text = await fs.readFile(file, 'utf8');
   if (path.basename(file) !== 'conversation-index.json') return text;
-  const { chats } = JSON.parse(text) as { chats: Record<string, unknown> };
-  return JSON.stringify({ ...chats, [chatId]: undefined });
+  const [, ...lines] = JSON.parse(text) as unknown[][];
+  return JSON.stringify(lines.filter(([id]) => id !== chatId));
 }
 
 /** Every saved file that has the word, other than those of the chat itself. */

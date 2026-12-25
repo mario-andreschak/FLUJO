@@ -1,9 +1,10 @@
+import { rm } from 'node:fs/promises';
 import type { TestType } from '@playwright/test';
 
 type Module = typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
 type Tests = Pick<TestType<object, object>, 'beforeAll' | 'afterAll'>;
 
-/** Starts the finished build for the tests of one file, and ends it behind them. */
+/** Starts the finished build for the tests of one file, and ends it behind them with everything it wrote. */
 export function flujoFor({ beforeAll, afterAll }: Tests) {
   let running: Awaited<ReturnType<Module['createFeatureBrowserEnvironment']>> | undefined;
   beforeAll(async () => {
@@ -16,6 +17,7 @@ export function flujoFor({ beforeAll, afterAll }: Tests) {
       await running.verifyServerSelection();
     } finally {
       await running.close();
+      await rm(running.dataDir, { recursive: true, maxRetries: 5 });
     }
   });
   return {

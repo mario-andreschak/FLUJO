@@ -89,23 +89,18 @@ async function verifyParents(parents: Parent[]) {
  * Retry only a different, fully revalidated inode in the same admitted parents;
  * the strict descriptor reader's unsafe/snapshot checks remain unchanged.
  */
-export async function readPersonaRecordText(filename: string, storageRoot: string): Promise<PersonaRecordText | null> {
-  const root = path.resolve(storageRoot);
-  const file = path.resolve(filename);
-  contained(root, file);
-  const parents = await parentsFor(root, file);
-  if (!parents) return null;
+async function readRecord(file: string, checkParents: () => Promise<void>): Promise<PersonaRecordText | null> {
   let expected = await statOrNull(file);
   if (!expected) return null;
   if (!regular(expected)) throw new PlainFileReadError('UNSAFE_FILE');
   for (const until = performance.now() + READ_AGAIN_MS; ;) {
-    await verifyParents(parents);
+    await checkParents();
     try {
-      const content = (await readPlainFile(file, { expected, verifyPath: () => verifyParents(parents) })).toString('utf8');
+      const content = (await readPlainFile(file, { expected, verifyPath: checkParents })).toString('utf8');
       return { content, mtimeMs: Number(expected.mtimeNs) / 1_000_000, sizeBytes: Number(expected.size) };
     } catch (error) {
       if (!(error instanceof PlainFileReadError) || error.code === 'SIZE_LIMIT' || performance.now() >= until) throw error;
-      await verifyParents(parents);
+      await checkParents();
       const fresh = await statOrNull(file);
       // In-place edits, deletion, links, owner/mode/device changes and unknown
       // identities are not an atomic-publication availability retry.
@@ -113,4 +108,30 @@ export async function readPersonaRecordText(filename: string, storageRoot: strin
       expected = fresh;
     }
   }
+}
+
+export async function readPersonaRecordText(filename: string, storageRoot: string): Promise<PersonaRecordText | null> {
+  const root = path.resolve(storageRoot);
+  const file = path.resolve(filename);
+  contained(root, file);
+  const parents = await parentsFor(root, file);
+  return parents && readRecord(file, () => verifyParents(parents));
+}
+
+export interface PersonaRecordFolder {
+  /** `null` when there is no such file. */
+  read(name: string): Promise<PersonaRecordText | null>;
+  /** Nothing that was read counts before this has settled. */
+  verify(): Promise<void>;
+}
+
+/** For many records of one folder: the folders above them are looked at before the first and after the last one, not for each. */
+export async function openPersonaRecordFolder(folder: string, storageRoot: string): Promise<PersonaRecordFolder | null> {
+  const root = path.resolve(storageRoot);
+  const fileOf = (name: string) => path.join(path.resolve(folder), name);
+  const parents = await parentsFor(root, fileOf('record.json'));
+  return parents && {
+    read: (name) => readRecord(fileOf(name), async () => undefined),
+    verify: () => verifyParents(parents),
+  };
 }
