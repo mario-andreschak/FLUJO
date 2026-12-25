@@ -539,9 +539,10 @@ describe('the search in what was said', () => {
     network.refuseNext('searchChats', 500);
     await searchFor('lighthouse');
     expect(shownNames()).toEqual(['Lighthouse']);
-    expect(screen.queryByText('1 chat')).not.toBeInTheDocument();
+    expect(screen.getByText(/Only their names were searched/)).toBeInTheDocument();
     await pass(2_000);
     expect(shownNames()).toEqual(['Lighthouse', 'Holiday']);
+    expect(screen.queryByText(/Only their names were searched/)).not.toBeInTheDocument();
 
     network.refuseNext('searchChats', 400);
     await searchFor('light');

@@ -300,6 +300,11 @@ and level. Only what was chosen is kept: a new chat begins with the last choice 
 this device, which `box/` remembers, and somebody who is not there any more is
 replaced by the first AI.
 
+"Try it" beside the steps of an agent has a box of its own for the new chat, one per
+agent, and changes nothing a next new chat begins with: `triedAgent` names the agent,
+`deviceOfThisPage` chooses the box. Everything else is shared, so a message sent there
+arrives even when the panel is closed at once.
+
 The text of a command leaves the box while `tryCommand` tries it. The draft keeps it
 meanwhile, so it stands in the box again when the command did nothing or the page
 was closed.

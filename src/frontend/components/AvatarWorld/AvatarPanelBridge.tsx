@@ -6,6 +6,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { AskFlujoUiAction } from '@/frontend/types/askFlujo';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { START } from '@/frontend/utils/chatAddresses';
 
 export const AVATAR_PANEL_PROTOCOL = 'flujo-avatar-panel-v1';
 const ROUTES = ['/', '/models', '/mcp', '/flows', '/personas', '/roles', '/meetings', '/automation', '/executions', '/waves', '/packages', '/chat', '/settings', '/statistics', '/docs'];
@@ -14,7 +15,8 @@ export function panelRoute(path: unknown, origin: string, workspace: string): st
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.length > 2048 || /[\\\u0000-\u001f]/.test(path)) return null;
   try {
     const url = new URL(path, origin);
-    if (url.origin !== origin || !ROUTES.some(route => url.pathname === route || url.pathname.startsWith(`${route}/`))) return null;
+    if (url.origin !== origin) return null;
+    if (url.pathname !== START && !ROUTES.some(route => url.pathname === route || url.pathname.startsWith(`${route}/`))) return null;
     if (url.searchParams.has('workspace') && url.searchParams.get('workspace') !== workspace) return null;
     url.searchParams.set('workspace', workspace);
     url.searchParams.set('avatarEmbed', '1');

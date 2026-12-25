@@ -19,7 +19,6 @@ import { isPersonaOwnedConversationState } from './personaConversationOwnership'
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
-
 export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout'>;
 
 /** What stands in the list for these questions. */
