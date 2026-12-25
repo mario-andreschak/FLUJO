@@ -52,7 +52,9 @@ const resumeRemoteMcpTasksMock = jest.fn();
 const workerRecoveryConfiguredMock = jest.fn();
 const connectServerMock = jest.fn();
 const warnLogMock = jest.fn();
+const packStatisticsMock = jest.fn(async () => ({ packed: 0 }));
 
+jest.mock('@/backend/services/statistics', () => ({ ...jest.requireActual('@/backend/services/statistics'), packStatistics: () => packStatisticsMock() }));
 jest.mock('@/utils/logger', () => {
   const actual = jest.requireActual('@/utils/logger');
   return { ...actual, createLogger: (file: string, level?: number) => {
@@ -224,6 +226,8 @@ describe('backend init startup gating (#78)', () => {
     expect(startEnabledServersMock.mock.invocationCallOrder[0]).toBeLessThan(
       schedulerStartMock.mock.invocationCallOrder[0]
     );
+    // FLUJO may never be open at a full hour, when the regular clean-up runs.
+    await waitUntil(() => packStatisticsMock.mock.calls.length > 0, { waitingFor: 'the usage numbers to be added up' });
   });
 
   it('starts in the background for a page that does not wait, once for all of them, and again after a failure', async () => {

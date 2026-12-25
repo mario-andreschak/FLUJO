@@ -345,11 +345,14 @@ function armRetentionSweep(): void {
       .then(({ removeAbandonedPersonaRecoveries }) => lookWhenSaved('Persona recovery', removeAbandonedPersonaRecoveries))
       .catch(error => log.warn('Unfinished Persona recoveries are removed on the next hourly sweep:', error));
     void sweepRecoveries();
+    // Now too: FLUJO may never be open at a full hour, and after an update there can be a year of old days to add up.
+    const addUpUsage = () => sweepWhereSaved('finished day of usage numbers', () => packStatistics());
+    void addUpUsage();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
       // Usage records make room only when removing leftovers was not enough.
       void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
-        .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+        .then(addUpUsage);
       void sweepSnapshotFolders();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
