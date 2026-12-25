@@ -128,6 +128,7 @@ it('asks no relay again that another look just missed, but asks the machine itse
   const [home] = machines;
   const links = await home.run(() => listLinks());
   allAway();
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
   checked.length = 0;
   whileRelayIsAsked = async relay => {
     whileRelayIsAsked = undefined;
@@ -137,3 +138,19 @@ it('asks no relay again that another look just missed, but asks the machine itse
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
   expect(checked.sort()).toEqual([...links.map(link => link.address!), DESKTOP].sort());
 }, 60_000);
+
+it('looks for all relays at the same time', async () => {
+  allAway();
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
+  offline.delete(LAST_AT_HOME);
+  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  offline.delete(relayAddress(RELAYS - 1));
+  const silent = new Set(Array.from({ length: RELAYS }, (_, index) => relayAddress(index)));
+  const allAsked = Promise.withResolvers<void>();
+  whileRelayIsAsked = relay => {
+    silent.delete(relay);
+    if (silent.size === 0) allAsked.resolve();
+    return allAsked.promise;
+  };
+  await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
+}, 30_000);

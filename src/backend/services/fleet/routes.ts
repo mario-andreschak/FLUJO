@@ -66,7 +66,9 @@ const shared = (): RouteState => installState<RouteState>('routes', () => ({
 const answered = (): Map<string, number> => installState<Map<string, number>>('route-answers', () => new Map());
 const keyOf = (machineId: string, address: string) => `${machineId} ${address}`;
 /** Set while this machine asks its other links where a machine went, so those calls never ask again in turn. */
-const rereading = new AsyncLocalStorage<boolean>();
+/** When the call began that asks other machines where one is now, in the time of `performance.now()`. */
+const rereading = new AsyncLocalStorage<number>();
+export const lookBegan = () => rereading.getStore() ?? performance.now();
 
 /** What a call is, as far as choosing its route goes. */
 export interface RouteCall {
@@ -332,21 +334,34 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: Flee
 }
 
 /**
- * Checked addresses of a relay for `stage`, fastest first, chosen the way a machine's own addresses are: `first`
- * leaves an address that failed a moment ago for its check in the background, `last` waits for that check.
- * Addresses in `tried` are left out and the ones returned are added to it. An address where any call found nobody
- * after `since` is not checked again, so the calls that go through the same relays at once share their checks.
+ * The addresses of relays for `stage`. All relays are checked side by side: the one that answers first comes first,
+ * and of those that are known to answer the first in `relays`. Addresses in `tried` are left out. An address where
+ * any call found nobody after `since` is not checked again, so the calls that go through the same relays at once
+ * share their checks.
  */
-export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes,
-  options: { stage: RouteStage; tried: Set<string>; since: number }): Promise<string[]> {
-  const found: string[] = [];
+export async function* usableAddresses(relays: readonly FleetLinkRecord[], call: RouteCall, fetcher: FleetFetch, notes: RouteNotes,
+  options: { stage: RouteStage; tried: Map<string, Set<string>>; since: number }): AsyncGenerator<{ relay: FleetLinkRecord; address: string }> {
   const own = newRouteNotes();
-  for await (const address of candidates(link, call, fetcher, own, options.tried, options.stage, options.since)) found.push(address);
-  if (own.plainLeftOut) notes.relayPlainLeftOut = true;
-  return found;
+  const pending = new Map(relays.map(relay => {
+    const tried = options.tried.get(relay.machineId) ?? new Set<string>();
+    options.tried.set(relay.machineId, tried);
+    const addresses = candidates(relay, call, fetcher, own, tried, options.stage, options.since);
+    const next = async () => ({ relay, next, found: await addresses.next() });
+    return [relay, next()] as const;
+  }));
+  while (pending.size > 0) {
+    const { relay, next, found } = await Promise.race(pending.values());
+    if (own.plainLeftOut) notes.relayPlainLeftOut = true;
+    if (found.done) {
+      pending.delete(relay);
+      continue;
+    }
+    yield { relay, address: found.value };
+    pending.set(relay, next());
+  }
 }
 
-async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch): Promise<FleetLinkRecord | null> {
+async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch, began: number): Promise<FleetLinkRecord | null> {
   const state = shared();
   const now = Date.now();
   if (now - (state.rereadAt.get(link.machineId) ?? 0) < REREAD_EVERY_MS) return null;
@@ -357,7 +372,7 @@ async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch): Prom
     .slice(0, REREAD_SOURCES);
   if (others.length === 0) return null;
   const { fleetJson } = await import('./client');
-  const answers = await Promise.allSettled(others.map(other => rereading.run(true, () => fleetJson<FleetReachCardAnswer>(
+  const answers = await Promise.allSettled(others.map(other => rereading.run(began, () => fleetJson<FleetReachCardAnswer>(
     other.machineId, `/api/fleet/reach/card?machineId=${encodeURIComponent(link.machineId)}`, { background: true, timeoutMs: REREAD_TIMEOUT_MS },
   ))));
   const known = new Set([...knownAddresses(link), ...linkAddresses(link)]);
@@ -398,9 +413,14 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
   notes: RouteNotes;
   tried: Set<string>;
   stage: RouteStage;
+  /** When the call began. */
+  began: number;
+  /** The call was sent before: an address where nobody was found since it began is not checked again. */
+  isAgain: boolean;
 }): Promise<DirectDelivery | null> {
+  const since = options.isAgain || rereading.getStore() !== undefined ? options.began : Infinity;
   const attempt = async (target: FleetLinkRecord): Promise<DirectDelivery | null> => {
-    for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage)) {
+    for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage, since)) {
       try {
         const response = await options.post(address, target);
         answered().set(keyOf(target.machineId, address), Date.now());
@@ -420,8 +440,8 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
   await cardsRead;
   const current = await getLink(link.machineId) ?? link;
   const deliveredNow = current.card.issuedAt === link.card.issuedAt ? null : await attempt(current);
-  if (deliveredNow || rereading.getStore()) return deliveredNow;
-  const fresh = await rereadAddresses(current, options.fetcher).catch(error => {
+  if (deliveredNow || rereading.getStore() !== undefined) return deliveredNow;
+  const fresh = await rereadAddresses(current, options.fetcher, options.began).catch(error => {
     log.warn(`Could not ask the other machines where ${link.machineId} is`, error);
     return null;
   });

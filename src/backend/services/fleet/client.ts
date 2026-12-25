@@ -20,7 +20,7 @@ import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
 import {
-  carriesSecrets, CHECK_TIMEOUT_MS, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
+  carriesSecrets, CHECK_TIMEOUT_MS, lookBegan, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
 } from './routes';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
@@ -46,6 +46,8 @@ export interface FleetFetchInit {
 
 export const DEFAULT_FIRST_BYTE_MS = 60_000;
 const GET_RETRY_DELAYS_MS = [300, 1000];
+/** A machine that is there answers its check well within this time. */
+const RELAYS_LOOKED_FOR_AFTER_MS = 1000;
 const PERSIST_SEEN_MS = 60_000;
 const RPC_EVENT_MS = 2_000;
 /** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */
@@ -363,7 +365,13 @@ interface RelayCall {
   background: boolean;
   /** Relays that said during this call that they have no link with the target. */
   notLinked: Set<string>;
+  /** When the call began, in the time of `performance.now()`. */
+  began: number;
+  /** The call was sent before and did not arrive. */
+  isAgain: boolean;
 }
+
+const newRelayCall = (background: boolean): RelayCall => ({ call: startRelayCall(), background, notLinked: new Set(), began: lookBegan(), isAgain: false });
 
 interface Attempt {
   link: FleetLinkRecord;
@@ -408,8 +416,6 @@ async function throughOpenLine(attempt: Attempt, body: string): Promise<Response
 
 /** Where the relays stand during one try of a call: which addresses of each were tried, and which said no. */
 interface RelayState {
-  /** When their turn began, in the time of `performance.now()`. */
-  since: number;
   tried: Map<string, Set<string>>;
   refused: Set<string>;
 }
@@ -435,44 +441,42 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
 }
 
 /**
- * The call through linked machines with an address, in `stage` (routes.ts): `first` skips a relay address that
- * failed a moment ago, `last` waits for its check. A relay that answers it cannot pass the call on is left for the
+ * The call through linked machines with an address, in `stage` (routes.ts): `checked` only goes to the ones known to
+ * answer, `last` looks for all others side by side. A relay that answers it cannot pass the call on is left for the
  * next one; a change whose connection to a relay broke is never sent through another relay, because the target
  * may already have it.
  */
 async function throughAddressRelays(attempt: Attempt, relayed: string, stage: RouteStage, state: RelayState): Promise<Delivered | null> {
   const { link, notes } = attempt;
-  for (const relay of await relayCandidates(attempt)) {
+  const relays = (await relayCandidates(attempt)).filter(relay => !state.refused.has(relay.machineId));
+  for await (const { relay, address } of usableAddresses(relays, attempt.call, transport(), notes, { stage, tried: state.tried, since: attempt.relays.began })) {
     if (state.refused.has(relay.machineId)) continue;
-    const tried = state.tried.get(relay.machineId) ?? new Set<string>();
-    state.tried.set(relay.machineId, tried);
-    for (const address of await usableAddresses(relay, attempt.call, transport(), notes, { stage, tried, since: state.since })) {
-      try {
-        const response = await postRpc(relay, address, await signedFor(link.machineId, relayed), attempt.timeoutMs, attempt.signal, attempt.idempotent);
-        return { response, route: 'relay', relayVia: relay.machineId };
-      } catch (error) {
-        if (error instanceof NotDelivered) {
-          notes.failures.push(`through ${linkName(relay)}: ${error.message}`);
-          if (error.relayRefused) {
-            state.refused.add(relay.machineId);
-            noteRelayRefusal(attempt, relay, refusalOf(error.problem, link.machineId));
-            break;
-          }
-          noteAddressFailed(relay.machineId, address, error.message);
-          continue;
-        }
-        const code = error instanceof FleetError ? error.problem.code : undefined;
-        if (code === 'NOT_LINKED' || (attempt.idempotent && code === 'PEER_UNREACHABLE')) {
-          notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
+    try {
+      const response = await postRpc(relay, address, await signedFor(link.machineId, relayed), attempt.timeoutMs, attempt.signal, attempt.idempotent);
+      return { response, route: 'relay', relayVia: relay.machineId };
+    } catch (error) {
+      if (error instanceof NotDelivered) {
+        notes.failures.push(`through ${linkName(relay)}: ${error.message}`);
+        if (error.relayRefused) {
           state.refused.add(relay.machineId);
-          noteRelayRefusal(attempt, relay, refusalOf((error as FleetError).problem, link.machineId));
-          break;
-        }
-        throw error;
+          noteRelayRefusal(attempt, relay, refusalOf(error.problem, link.machineId));
+        } else noteAddressFailed(relay.machineId, address, error.message);
+        continue;
       }
+      const code = error instanceof FleetError ? error.problem.code : undefined;
+      if (code !== 'NOT_LINKED' && !(attempt.idempotent && code === 'PEER_UNREACHABLE')) throw error;
+      notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
+      state.refused.add(relay.machineId);
+      noteRelayRefusal(attempt, relay, refusalOf((error as FleetError).problem, link.machineId));
     }
   }
   return null;
+}
+
+/** Looks for the relays already while the machine itself does not answer, so their turn does not begin with waiting. */
+async function lookForRelays(attempt: Attempt): Promise<void> {
+  const look = { stage: 'last', tried: new Map(), since: attempt.relays.began } as const;
+  for await (const _found of usableAddresses(await relayCandidates(attempt), attempt.call, transport(), newRouteNotes(), look));
 }
 
 /**
@@ -497,6 +501,8 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
       notes,
       tried,
       stage,
+      began: relayCall.began,
+      isAgain: relayCall.isAgain,
     });
     return delivered ? { response: delivered.response, route: 'direct', address: delivered.address } : null;
   };
@@ -505,13 +511,17 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   const reverse = await throughOpenLine(attempt, body);
   if (reverse) return { response: reverse, route: 'reverse' };
   const throughRelays = async (): Promise<Delivered | null> => {
-    const relays: RelayState = { since: performance.now(), tried: new Map(), refused: new Set() };
+    const relays: RelayState = { tried: new Map(), refused: new Set() };
     return await throughLineRelays(attempt, relayed, relays)
-      ?? await throughAddressRelays(attempt, relayed, 'first', relays)
+      ?? await throughAddressRelays(attempt, relayed, 'checked', relays)
       ?? await throughAddressRelays(attempt, relayed, 'last', relays);
   };
   const lastRoute = shared().reach.get(link.machineId)?.route ?? link.lastRoute;
-  const steps = lastRoute === 'relay' ? [throughRelays, () => direct('last')] : [() => direct('last'), throughRelays];
+  const directAtLast = async (): Promise<Delivered | null> => {
+    const ahead = setTimeout(() => lookForRelays(attempt).catch(error => log.warn('Could not look for machines that pass calls on', error)), RELAYS_LOOKED_FOR_AFTER_MS);
+    return direct('last').finally(() => clearTimeout(ahead));
+  };
+  const steps = lastRoute === 'relay' ? [throughRelays, directAtLast] : [directAtLast, throughRelays];
   for (const step of steps) {
     const delivered = await step();
     if (delivered) return delivered;
@@ -562,6 +572,8 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
       notes,
       tried: new Set(),
       stage: 'checked',
+      began: performance.now(),
+      isAgain: false,
     });
     if (delivered) return delivered.response;
     failures.push(...notes.failures);
@@ -619,10 +631,11 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
     method, path: target, headers, ...(bytes ? { body: bytes.toString('base64') } : {}), ...(init.background ? { background: true } : {}), timeoutMs: Math.min(LONGEST_CALL_MS, timeoutMs),
   };
   const notes = newRouteNotes();
-  const relayCall: RelayCall = { call: startRelayCall(), background: Boolean(init.background), notLinked: new Set() };
+  const relayCall: RelayCall = newRelayCall(Boolean(init.background));
   const attempts = idempotent ? GET_RETRY_DELAYS_MS.length + 1 : 1;
   try {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
+      relayCall.isAgain = attempt > 0;
       if (attempt > 0) await abortableDelay(GET_RETRY_DELAYS_MS[attempt - 1], init.signal);
       if (init.signal?.aborted) throw FleetError.of('PEER_TIMEOUT', 'The call was cancelled.');
       try {
@@ -653,7 +666,7 @@ export async function machineAnswers(link: FleetLinkRecord): Promise<boolean> {
   const ask = { method: 'GET', path: REACH_CARD_PATH, headers: {}, background: true, timeoutMs: CHECK_TIMEOUT_MS };
   try {
     const delivered = await sendOnce(link, ask, CHECK_TIMEOUT_MS, signal, true, newRouteNotes(),
-      { call: startRelayCall(), background: true, notLinked: new Set() });
+      newRelayCall(true));
     const { card, signature } = await callerResponse(delivered.response).json() as FleetReachCardAnswer;
     return isValidCard(card, signature) && card.machineId === link.machineId && card.publicKey === link.card.publicKey;
   } catch {
