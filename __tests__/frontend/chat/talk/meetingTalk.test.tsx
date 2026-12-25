@@ -92,6 +92,15 @@ it('offers one more round and a meeting about this once it is over', async () =>
   expect(onShow).toHaveBeenCalledWith({ kind: 'follow-up' });
 });
 
+it('goes on in one way after an error', async () => {
+  const { server } = await openMeeting([asks('1', 'When?')], [ANA, BEN], { status: 'error', error: 'raw words', errorCode: 'round-cut-off' },
+    on => on.changeRow('chat', { status: 'error', lastError: { message: 'raw words' } }));
+  expect(screen.queryByText('Something went wrong')).toBeNull();
+  expect(screen.queryByText(/raw words/)).toBeNull();
+  await click('Go on');
+  expect(server.wishes).toEqual([['chat', { rounds: undefined }]]);
+});
+
 it('lets the person take somebody else while somebody is away, and no longer once they are back', async () => {
   const gone = newsLine('2', { type: 'participant:error', participantId: 'ben', participantName: 'Ben', error: 'raw words', errorCode: 'gone' });
   const { onShow } = await openMeeting([asks('1', 'When?'), gone], [ANA, { ...BEN, status: 'error' }]);
