@@ -87,6 +87,27 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await hears('ana', 'took too long');
   }, 120_000);
 
+  it('are over soon after their time limit, also when a helper outside of their reach keeps the output open', async () => {
+    const pidFile = path.join(folder, 'pids');
+    await handIn(`
+      import { spawn } from 'node:child_process';
+      import { writeFileSync } from 'node:fs';
+      const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true });
+      writeFileSync(${JSON.stringify(pidFile)}, String(helper.pid));
+      setInterval(() => {}, 1000);
+    `);
+    gates.look();
+    try {
+      await statusBecomes('revision_required');
+      const [{ startedAt, completedAt, reason }] = (await task()).verifications as unknown as Array<{ startedAt: number; completedAt: number; reason: string }>;
+      expect(reason).toContain('exceeded its explicit timeout');
+      expect(completedAt - startedAt).toBeLessThan(15_000);
+    } finally {
+      const helper = Number(readFileSync(pidFile, 'utf8'));
+      if (alive(helper)) process.kill(helper);
+    }
+  }, 60_000);
+
   it('on a Git commit send the task back, and the builder is told to hand in files', async () => {
     const commit = 'a'.repeat(40);
     const boss = team.member('boss');
