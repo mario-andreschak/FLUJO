@@ -31,6 +31,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. With no model i
 ## Gotchas
 
 - In the World the left column shows only its icons until someone makes it wide, and FLUJO remembers that for the World alone. Without a column beside the page, the menu button stands before the name of the World.
+- On a phone, a cloud worker serves the World through `scripts/worker-phone-host.mjs`, which the worker's own image starts; nothing in this repository does.
 - The World follows the app language, and its language setting changes the language of the whole app.
 - "Connect and verify" saves a model and runs a real test against the provider. A Claude choice asks for a token; never paste a real one in a test run.
 - Sending text before any AI is connected opens the connect dialog instead of sending (or starts voice, when voice is available).

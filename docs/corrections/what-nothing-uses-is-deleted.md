@@ -4,7 +4,8 @@ A page or function that is replaced leaves helpers, types, texts and packages
 behind. A journey even kept passing because it read its words from a dialog no
 page showed any more. `npm run check:unused` finds files, exports and packages
 that nothing loads, files that only their own tests load, and texts of the
-catalogs that nothing shows. What is loaded by its name or path stands in `knip.jsonc`
+catalogs that nothing shows, and scripts that no command, workflow, guide or
+other script leads to. What is loaded by its name or path stands in `knip.jsonc`
 with the reason, and the check fails for an entry that is no longer needed, so
 that list only shrinks.
 

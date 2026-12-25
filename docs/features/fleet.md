@@ -1639,6 +1639,10 @@ reads answers through a `*.trycloudflare.com` address in pieces (`pull.ts`):
   other computers never keep it awake around the clock.
 - The caller's side is the search described under "Address check".
 
+These routes are checked for real with two throwaway FLUJOs by
+`scripts/fleet-routes-check.mjs` (`--mode start` after a build,
+`--cloudflared <path>` for the tunnel as well).
+
 ### Reach routes (#1894)
 
 | Route | Who | Answer |
