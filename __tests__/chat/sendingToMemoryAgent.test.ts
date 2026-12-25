@@ -1,6 +1,7 @@
 /** An agent with memory has an inbox of its own. Its chat takes messages in the same safe step as every other chat. */
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import type { SharedState } from '@/backend/execution/flow/types';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
@@ -226,6 +227,8 @@ it('Stop does not wait for a file that is read for him', async () => {
 describe('a question he asks', () => {
   const matters = async () => (await flujo.api().needsYou()).matters.filter(matter => matter.chat === chat);
   const isAsked = () => waitUntil(async () => (await matters()).length === 1, { waitingFor: 'the question of Jim' });
+  const isSaved = () => waitUntil(async () => (JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as SharedState).pendingInputs?.length === 1,
+    { waitingFor: 'the question to be saved' });
   const ask = (id: string) => send(id, { text: `${id} of ${chat}` });
   let questions = 0;
 
@@ -257,7 +260,7 @@ describe('a question he asks', () => {
   it.each([
     ['while he waits', async () => undefined],
     ['when he was put aside to save memory', park],
-    ['after a restart', () => flujo.restart()],
+    ['after a restart', async () => { await isSaved(); await flujo.restart(); }],
     ['when he was put aside and FLUJO started again', async () => { await park(); await flujo.restart(); }],
   ])('is over with Stop %s, and a new message goes on', async (_when, happens) => {
     await happens();

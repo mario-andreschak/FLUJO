@@ -82,6 +82,8 @@ interface LiveRun {
   /** The script's app calls keep the step's tool map for the whole run; this brings a reconnected server's tools back. */
   toolIdentities?: SessionToolIdentities;
   approve?: ApproveFn;
+  /** Calls of apps by the script that go on right now; one that waits for a person's approval is not among them. */
+  appCallsAtWork: number;
   stopRequested: boolean;
   persist: { dirty: boolean; writing?: Promise<void> };
   /** The script ended and its result waits for the storage. */
@@ -360,16 +362,20 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
   const entry: WorkflowCallEntry = { position, key, kind: 'tool', label: name, state: 'running', startedAt: Date.now(), attempts: 1 };
   putEntry(run, entry);
   run.toolIdentities ??= liveSessionToolIdentities(run.stepTools.toolNameMap);
+  run.appCallsAtWork += 1;
   const outcome = await invokeStepTool({
     toolNameMap: run.stepTools.toolNameMap,
     identities: run.toolIdentities,
     allowedNames: allowedStepToolNames(run.stepTools),
-    approve: run.approve && ((call) => run.approve!({ ...call, id: `${run.record.runId}-${key.replace('#', '-')}`, background: { signal: run.controller.signal } })),
+    approve: run.approve && ((call) => {
+      run.appCallsAtWork -= 1;
+      return run.approve!({ ...call, id: `${run.record.runId}-${key.replace('#', '-')}`, background: { signal: run.controller.signal } }).finally(() => { run.appCallsAtWork += 1; });
+    }),
     service: mcpService,
     conversationId: run.record.conversationId,
     nodeId: run.record.nodeId,
     signal: run.controller.signal,
-  }, name, args);
+  }, name, args).finally(() => { run.appCallsAtWork -= 1; });
   entry.state = outcome.ok ? 'completed' : 'failed';
   entry.value = outcome.ok ? outcome.value : null;
   entry.error = outcome.ok ? undefined : outcome.error;
@@ -493,6 +499,7 @@ function launch(record: WorkflowRunRecord, extras: Pick<LiveRun, 'stepTools' | '
     ...(extras.stepTools ? { stepTools: extras.stepTools } : {}),
     ...(extras.approve ? { approve: extras.approve } : {}),
     ...(extras.toolIdentities ? { toolIdentities: extras.toolIdentities } : {}),
+    appCallsAtWork: 0,
     stopRequested: false,
     persist: { dirty: false },
     unsavedEnd: false,
@@ -588,6 +595,14 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
   await saveWorkflowRun(record);
   launch(record, { stepTools: input.stepTools, approve: input.approve });
   return { ok: true, run: workflowRunView(record) };
+}
+
+/** When the workflows of every workspace go on by themselves: now while a script uses an app, else at the end of a pause that has one. */
+export function workflowsGoOnAt(now = Date.now()): number[] {
+  return [...runs.values()].flatMap(({ appCallsAtWork, record: { status, pausedUntil = 0 } }) => {
+    if (appCallsAtWork > 0) return now;
+    return status === 'paused' && pausedUntil > now ? pausedUntil : [];
+  });
 }
 
 export async function getWorkflowRun(runId: string): Promise<WorkflowRunView | null> {
