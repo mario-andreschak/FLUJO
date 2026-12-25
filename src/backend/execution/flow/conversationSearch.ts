@@ -114,10 +114,13 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
     words, chats: others.map(({ ids }) => ids), limit: limit - hits.length,
     ...(after && 'text' in after ? { after: after.text } : {}),
   }, signal);
+  const unread = new Map(found.unread?.map(id => [rowOf.get(id)!.id, rowOf.get(id)!.title]));
+  for (const { chat } of found.hits) unread.delete(rowOf.get(chat)!.id);
   return {
     hits: [...hits, ...found.hits.map(hit => ({ ...foundChat(rowOf.get(hit.chat)!), hit }))],
     ...(found.next === undefined ? {} : cursorTo({ text: found.next })),
     ...(found.indexed === undefined ? {} : { indexed: found.indexed }),
+    ...(unread.size > 0 ? { unread: [...unread].map(([id, title]) => ({ id, title })) } : {}),
   };
 }
 

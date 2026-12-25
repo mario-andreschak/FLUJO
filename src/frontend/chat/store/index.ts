@@ -193,8 +193,12 @@ export function createChatStore(
     setTimeout(triedDevice, DEVICE_ANSWERS_WITHIN_MS);
     return asking.until(async () => {
       try {
-        const { drafts: written, unsent, places } = await device.readAll();
+        const { drafts: written, unsent, places, opened } = await device.readAll();
         chats.takePlaces(places);
+        const { unfolded } = state.getState();
+        core.setLocal({
+          unfolded: new Map([...unfolded, ...opened.map(({ chat, parts }) => [chat, new Set([...parts, ...unfolded.get(chat) ?? []])] as const)]),
+        });
         drafts.takeSaved(written);
         forgetClosedCards();
         sending.goOn(unsent);
@@ -227,7 +231,7 @@ export function createChatStore(
         if ('draft' in news) drafts.takeNews(news.draft);
         else sending.takeNews(news.sent);
       });
-      const endWatch = 'locks' in navigator ? keepWatch() : undefined;
+      const endWatch = keepWatch();
       const onVisibility = () => {
         core.publish();
         connectWhenNeeded();
@@ -243,7 +247,7 @@ export function createChatStore(
         window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();
-        endWatch?.();
+        endWatch();
         connection.close();
       };
     },
@@ -293,7 +297,7 @@ export function createChatStore(
       chats.setReadingPlace(chatId, place);
       device.putPlace(chatId, place).catch(() => undefined);
     },
-    /** Remembers for this chat whether a part of the talk is open. */
+    /** Remembers for this chat whether a part of the talk is open, on this device also after a reload. */
     unfold(chatId: string, part: string, open: boolean) {
       const { unfolded } = state.getState();
       const parts = new Set(unfolded.get(chatId));
@@ -301,6 +305,7 @@ export function createChatStore(
       else parts.delete(part);
       core.setLocal({ unfolded: new Map(unfolded).set(chatId, parts) });
       core.publish();
+      device.putOpened(chatId, parts).catch(() => undefined);
     },
 
     renameChat: actions.renameChat,

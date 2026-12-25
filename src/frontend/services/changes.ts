@@ -1,5 +1,6 @@
 "use client";
 
+import { serverSaysItIs } from './serverClock';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
@@ -57,6 +58,7 @@ function hear(word: HeardWord): void {
   switch (word.type) {
     case 'hello': {
       const cameBack = failures > 0;
+      serverSaysItIs(word.data.now);
       answeredBy(word.data.build);
       patience = word.data.pingEvery * 2;
       failures = 0;
@@ -75,6 +77,7 @@ function hear(word: HeardWord): void {
       tell(word.data.topics);
       return;
     case 'ping':
+      serverSaysItIs(word.data.now);
       heard();
   }
 }

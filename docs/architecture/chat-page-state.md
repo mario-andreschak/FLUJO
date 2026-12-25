@@ -46,7 +46,9 @@ The first word of a stream, `hello`, says from which numbers the stream goes on.
 These are the numbers the page asked for, or the present ones when the page had
 none or the server cannot say the missed words again. Every `ping` says up to
 which numbers everything was said. A copy that is behind them is read again, so
-a word that got lost anywhere is made good with the next ping.
+a word that got lost anywhere is made good with the next ping. `hello` and every
+`ping` also say the server's time (`now`): the page counts how long something
+takes with it, because the clock of a phone can be wrong.
 
 `hello` also names the server's life. Numbers that the server had given but not
 saved before a restart can be given again for something else, so with another
@@ -60,7 +62,8 @@ A window has one stream for the list, the matters and the opened chat, on every
 page. A browser allows only a few open connections to one server, so windows that
 nobody looks at let go of theirs. One of them for each workspace keeps it (it
 holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
-When it closes, the browser hands the lock to the next one. Chats that were opened before stay in memory (ten, more on machines with much memory),
+When it closes, the browser hands the lock to the next one. Without HTTPS the windows
+agree on it among themselves (`utils/windowLock.ts`). Chats that were opened before stay in memory (ten, more on machines with much memory),
 are shown at once when the person comes back, and catch up from their number.
 
 Every error of the stream, and silence for two pings, ends it. It is opened
@@ -290,8 +293,8 @@ chat would share its pages, and each would let go of what the other one shows.
 Every change of a box is written to IndexedDB at once, one write at a time, and
 compared by time inside the transaction, so of two windows the newest wins. The
 bytes of a file are stored once and stay until no draft and no message on its
-way has the file. Drafts, unsent messages and reading places belong to one
-workspace and, with sign-in for several people, to one person. A slow device
+way has the file. Drafts, unsent messages, reading places and what somebody
+opened in a talk belong to one workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.
 
 Beside text, names and files a draft keeps the skills chosen for the next message,

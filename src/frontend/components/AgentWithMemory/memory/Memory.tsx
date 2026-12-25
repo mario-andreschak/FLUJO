@@ -5,6 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { EmptyState, Field, Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
+import { serverNow } from '@/frontend/services/serverClock';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { useShownSection } from '../useShownSection';
@@ -23,7 +24,7 @@ export default function Memory({ section }: { section?: string }) {
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
   const [pair, setPair] = useState<{ note: MemoryItem; other: MemoryItem } | null>(null);
-  const [now] = useState(() => Date.now());
+  const [now] = useState(serverNow);
   const importantIds = detail.persona.coreMemoryItemIds;
   const byId = useMemo(() => new Map(detail.memoryItems.map((note) => [note.id, note])), [detail.memoryItems]);
   const all = useMemo(() => noteGroups(detail.memoryItems, importantIds), [detail.memoryItems, importantIds]);

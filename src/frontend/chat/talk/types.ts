@@ -148,6 +148,7 @@ export interface TalkHandle {
 
 export interface ReadingColumnProps {
   ref?: Ref<TalkHandle>;
+  chatId: string;
   pages: readonly MessagePage[];
   /** The message being written. */
   open?: FlujoChatMessage;

@@ -9,13 +9,16 @@ import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import { CutText } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
+import { useServerNow } from '@/frontend/services/serverClock';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { DayMark } from './DayMark';
+import { isOtherDay } from './days';
 import { GapMark } from './GapMark';
 import { TalkContext, useTalk } from './talkContext';
 import { turnsOf } from './turns';
 import { textOf } from './messageContent';
+import { groupSentence, groupSteps, idToOpen } from './stepGroups';
 import type { StepGap, TalkHelper, TalkStep } from './types';
 import styles from './ReadingColumn.module.css';
 
@@ -24,9 +27,8 @@ const SECOND = 1000;
 
 function Took({ step }: { step: TalkStep }) {
   const duration = useDuration();
-  const [now, setNow] = useState(() => Date.now());
   const isWorking = step.state === 'working';
-  useInterval(() => setNow(Date.now()), isWorking ? SECOND : null);
+  const now = useServerNow(isWorking ? SECOND : null);
   const took = (isWorking ? now : step.endedAt ?? step.startedAt) - step.startedAt;
   return took >= SECOND ? <span className={styles.took}>{duration(took)}</span> : null;
 }
@@ -38,10 +40,12 @@ const marks = {
   stopped: <RemoveRounded />,
 };
 
+const messagesOf = ({ messageId, result }: TalkStep) => messageId && [messageId, result?.id].filter(Boolean).join(' ');
+
 const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   const { t } = useI18n();
   const { folder, unfolded, renderStep, onUnfold } = useTalk();
-  const id = `step:${step.id}`;
+  const id = idToOpen('step', step);
   const canOpen = step.helpers.length > 0 || renderStep !== undefined;
   const isOpen = canOpen && unfolded.has(id);
   const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
@@ -60,7 +64,7 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   );
   const className = step.state === 'working' ? `${styles.step} ${styles.now}` : styles.step;
   return (
-    <li data-message={step.messageId && [step.messageId, step.result?.id].filter(Boolean).join(' ')}>
+    <li data-message={messagesOf(step)}>
       {canOpen
         ? <button type="button" className={className} aria-expanded={isOpen} onClick={() => onUnfold(id, !isOpen)}>{line}</button>
         : <div className={className}>{line}</div>}
@@ -119,17 +123,63 @@ function standsInHelper({ messageId: _, ...step }: TalkStep, chat: string): Talk
   return { ...step, chat };
 }
 
+/** One line for steps that did the same kind of thing. A step that was opened before keeps its group open. */
+function StepsTogether({ steps }: { steps: readonly TalkStep[] }) {
+  const { t, formatNumber } = useI18n();
+  const { folder } = useTalk();
+  const [isOpen, toggle] = useUnfold([...steps.map(step => idToOpen('group', step)), ...steps.map(step => idToOpen('step', step))]);
+  const said = groupSentence(steps);
+  const count = formatNumber(said.count);
+  const last = steps.at(-1)!;
+  return (
+    <li data-message={isOpen ? undefined : messagesOf(last)}>
+      <button type="button" className={styles.step} aria-expanded={isOpen} onClick={toggle}>
+        <span className={styles.mark} aria-hidden="true">{marks.done}</span>
+        <CutText className={styles.sentence}>
+          {'again' in said
+            ? t('chat.step.many.again', { step: sayStep(stepLineOf(steps[0], folder), t, false), count })
+            : t(said.key, { count, app: said.app ?? '' })}
+        </CutText>
+        <Took step={{ ...last, startedAt: steps[0].startedAt }} />
+        <ChevronRightRounded className={styles.chevron} />
+      </button>
+      {isOpen && (
+        <ul className={`${styles.steps} ${styles.inside}`}>{steps.map(step => <StepRow key={step.id} step={step} />)}</ul>
+      )}
+    </li>
+  );
+}
+
 interface StepsProps {
   steps: readonly TalkStep[];
   gaps?: readonly StepGap[];
 }
 
-export function Steps({ steps, gaps = [] }: StepsProps) {
+const noGaps: readonly StepGap[] = [];
+
+/** Whoever wants to see everything gets a line for every step. */
+function useLines(steps: readonly TalkStep[], gaps: readonly StepGap[]) {
+  const isApart = useTalk().shownWork === 'everything';
+  return useMemo(
+    () => isApart ? steps.map((step, at) => ({ at, steps: [step] })) : groupSteps(steps, gaps),
+    [steps, gaps, isApart],
+  );
+}
+
+/** `since`: what stands above them was at this time. */
+export function Steps({ steps, gaps = noGaps, since }: StepsProps & { since?: number }) {
   const gapsAt = (index: number) => gaps.filter(({ at }) => at === index)
     .map(gap => <GapMark key={gap.fromAbove?.messageId} gap={gap} as="li" />);
+  const lines = useLines(steps, gaps);
   return (
     <ul className={styles.steps}>
-      {steps.map((step, index) => <Fragment key={step.id}>{gapsAt(index)}<StepRow step={step} /></Fragment>)}
+      {lines.map(({ at, steps: [step, ...more] }) => (
+        <Fragment key={step.id}>
+          {gapsAt(at)}
+          {isOtherDay(steps[at - 1]?.startedAt ?? since ?? step.startedAt, step.startedAt) && <DayMark at={step.startedAt} as="li" />}
+          {more.length ? <StepsTogether steps={[step, ...more]} /> : <StepRow step={step} />}
+        </Fragment>
+      ))}
       {gapsAt(steps.length)}
     </ul>
   );
@@ -157,8 +207,8 @@ export function useUnfold(ids: readonly string[]): [isOpen: boolean, toggle: () 
   }];
 }
 
-/** Steps of work that goes on: the last ones, with the older ones folded into a line above. */
-export function LastSteps({ steps, gaps = [], idsToOpen, isLast, isThinking }: StepsProps & {
+/** Steps of work that goes on: the last lines, with the older ones folded into a line above. */
+export function LastSteps({ steps, gaps = noGaps, idsToOpen, isLast, isThinking }: StepsProps & {
   idsToOpen: readonly string[];
   isLast: boolean;
   /** Another line stands below and says so. Together they are always as high. */
@@ -166,7 +216,8 @@ export function LastSteps({ steps, gaps = [], idsToOpen, isLast, isThinking }: S
 }) {
   const { tp } = useI18n();
   const [isOpen, toggle] = useUnfold(idsToOpen);
-  const shown = isLast ? steps.slice(gaps.at(-1)?.at ?? 0).slice(isThinking ? 1 - LAST_STEPS : -LAST_STEPS) : [];
+  const lines = useLines(steps, gaps).filter(({ at }) => at >= (gaps.at(-1)?.at ?? 0));
+  const shown = isLast ? lines.slice(isThinking ? 1 - LAST_STEPS : -LAST_STEPS).flatMap(line => line.steps) : [];
   const folded = steps.length - shown.length + gaps.reduce((missing, gap) => missing + gap.steps, 0);
   return (
     <>
@@ -175,7 +226,7 @@ export function LastSteps({ steps, gaps = [], idsToOpen, isLast, isThinking }: S
           {tp(isLast ? 'chat.talk.earlierSteps' : 'chat.talk.stepCount', folded)}
         </FoldLine>
       )}
-      {isOpen || !folded ? <Steps steps={steps} gaps={gaps} /> : shown.length > 0 && <Steps steps={shown} />}
+      {isOpen || !folded ? <Steps steps={steps} gaps={gaps} /> : shown.length > 0 && <Steps steps={shown} since={steps[0].startedAt} />}
     </>
   );
 }

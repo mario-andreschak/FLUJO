@@ -37,7 +37,7 @@ export function useEndedCard(chatId: string) {
   if (isLed || state !== 'done' || row.recovery?.classification !== 'cancelled') return undefined;
   return (
     <AskCard
-      tone="plain"
+      tone="quiet"
       title={t('chat.card.stopped')}
       problem={problem}
       buttons={<QuietButton onClick={() => void answerMatter(id, { action: 'retry' })}>{t('chat.card.goOn')}</QuietButton>}

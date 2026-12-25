@@ -52,6 +52,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
       {...rest}
       {...actions}
       key={`${chatId} ${chat.setup ? 'loaded' : 'new'}`}
+      chatId={chatId}
       pages={chat.pages}
       open={chat.open}
       run={isMeeting ? undefined : chat.run}

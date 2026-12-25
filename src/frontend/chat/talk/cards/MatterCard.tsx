@@ -6,6 +6,7 @@ import { ApprovalCard, TaskApprovalCard } from './ApprovalCard';
 import { DecisionCard } from './DecisionCard';
 import { FormCard, TaskFormCard } from './FormCard';
 import { LinkCard } from './LinkCard';
+import { MissingCard } from './MissingCard';
 import { PermitCard } from './PermitCard';
 import { QuestionCard } from './QuestionCard';
 
@@ -23,6 +24,7 @@ export const MatterCard = memo(function MatterCard({ matter }: { matter: Matter 
     case 'task': return (matter.options as MatterOptions['task']).mode === 'approval'
       ? <TaskApprovalCard matter={matter} />
       : <TaskFormCard matter={matter} />;
+    case 'missing': return <MissingCard matter={matter} />;
     default: return <DecisionCard matter={matter} />;
   }
 });

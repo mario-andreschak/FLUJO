@@ -241,7 +241,7 @@ export async function runModelParticipantTurn(params: {
   participant: MeetingParticipant;
   round: MeetingRound;
   turnId: string;
-  buildMessages: (startNodeId: string, existingIds: ReadonlySet<string>) => Promise<FlujoChatMessage[]>;
+  buildMessages: (startNodeId: string, before: { messages: readonly FlujoChatMessage[]; isAsked: boolean }) => Promise<FlujoChatMessage[]>;
   /** The message that asks for this turn; a turn FLUJO was restarted in has it already. */
   contextMessageId: string;
   executionAuthority: FlowExecutionAuthority;
@@ -276,7 +276,7 @@ export async function runModelParticipantTurn(params: {
   if (before.answer) return before.answer;
   const previousMessages = before.messages;
   const previousIds = new Set(previousMessages.map((message) => message.id));
-  const turnMessages = before.isAsked ? [] : await buildMessages(startNodeId, previousIds);
+  const turnMessages = await buildMessages(startNodeId, before);
   const run = (signal: AbortSignal) => runFlow({
     flowDefinition: flow,
     conversationId: participant.conversationId,

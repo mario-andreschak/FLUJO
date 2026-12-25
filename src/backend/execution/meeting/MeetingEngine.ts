@@ -67,7 +67,7 @@ import type {
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToOriginChat } from './chatConsult';
+import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
 import { MeetingActionError, MeetingInputError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { freeName } from '@/shared/utils/freeName';
@@ -331,6 +331,7 @@ function carryForwardDurableState(target: MeetingRecord, durable: MeetingRecord,
   target.policy = durable.policy;
   target.roundsNow = durable.roundsNow;
   target.title = durable.title;
+  target.origin = durable.origin;
   target.moderatorParticipantId = durable.moderatorParticipantId;
   for (const now of durable.participants) {
     const known = target.participants.find(({ id }) => id === now.id);
@@ -709,7 +710,7 @@ function contextMessageId(round: MeetingRound, participant: MeetingParticipant):
 function deliveredUpTo(
   participant: MeetingParticipant,
   events: MeetingEvent[],
-  existingMessageIds: ReadonlySet<string>,
+  existingMessageIds: ReadonlySet<string | undefined>,
 ): number {
   return events.reduce((seq, event) => (
     event.type === 'round:started' && existingMessageIds.has(contextMessageId(event.round, participant))
@@ -749,6 +750,30 @@ async function openingBrief(meeting: MeetingRecord, participant: MeetingParticip
   }
 }
 
+/** What the chat of a second opinion got since this guest read it last, when the person asked again. */
+async function chatNews(
+  meeting: MeetingRecord,
+  participant: MeetingParticipant,
+  saved: readonly FlujoChatMessage[],
+  startNodeId: string,
+): Promise<FlujoChatMessage[]> {
+  const { origin } = meeting;
+  if (!origin?.wentOnToMessageId) return [];
+  const newsId = `${meeting.id}:${participant.id}:chat:`;
+  const lastNews = saved.findLast(({ id }) => id?.startsWith(newsId))?.id;
+  const readUpTo = lastNews?.slice(newsId.length) ?? origin.upToMessageId;
+  if (readUpTo === origin.wentOnToMessageId) return [];
+  const news = await chatSince(meeting, readUpTo, chatCharactersFor(await contextTokensOf(participant), saved));
+  if (!news) return [];
+  return [{
+    role: 'user',
+    content: `The conversation you were asked about went on. This was written since:\n\n${news}\n\nAnswer the question with this in mind.`,
+    id: `${newsId}${origin.wentOnToMessageId}`,
+    timestamp: Date.now(),
+    processNodeId: startNodeId,
+  }];
+}
+
 async function buildTurnMessages(
   meeting: MeetingRecord,
   participant: MeetingParticipant,
@@ -756,8 +781,11 @@ async function buildTurnMessages(
   events: MeetingEvent[],
   startNodeId: string,
   executionAuthority: FlowExecutionAuthority,
-  existingMessageIds: ReadonlySet<string>,
+  { messages: saved, isAsked }: { messages: readonly FlujoChatMessage[]; isAsked: boolean },
 ): Promise<FlujoChatMessage[]> {
+  const news = await chatNews(meeting, participant, saved, startNodeId);
+  if (isAsked) return news;
+  const existingMessageIds = new Set(saved.map(({ id }) => id));
   const delivered = deliveredUpTo(participant, events, existingMessageIds);
   const needsBrief = round.number === 1 || delivered < 0;
   const visible = events.filter((event) =>
@@ -774,7 +802,7 @@ async function buildTurnMessages(
   const participantMessages = (await Promise.all(visible
     .filter((event): event is PersonsMessageEvent => event.type === 'moderator:intervention' && isFor(event, participant.id))
     .map((event) => participantMessageFromIntervention(event, participant.id, startNodeId))))
-    .filter((message) => !existingMessageIds.has(message.id ?? ''));
+    .filter((message) => !existingMessageIds.has(message.id));
   const contributions = visible
     .filter((event) => event.type !== 'moderator:intervention' || !isFor(event, participant.id))
     .map((event) => contributionLine(event, meeting))
@@ -840,7 +868,7 @@ async function buildTurnMessages(
   } as FlujoChatMessage;
   // Keep the ordinary human message last so it remains the immediate request
   // being answered, just as it would when folded into an already-running turn.
-  return [contextMessage, ...participantMessages];
+  return [contextMessage, ...news, ...participantMessages];
 }
 
 /** A chat that exists already is never taken over or refused: its participant gets a chat of its own that starts from this copy. */
@@ -896,7 +924,7 @@ async function runParticipantTurn(
           participant,
           round,
           turnId,
-          buildMessages: (startNodeId, existingIds) =>
+          buildMessages: (startNodeId, before) =>
             buildTurnMessages(
               meeting,
               participant,
@@ -904,7 +932,7 @@ async function runParticipantTurn(
               events,
               startNodeId,
               executionAuthority,
-              existingIds,
+              before,
             ),
           contextMessageId: contextMessageId(round, participant),
           executionAuthority,
@@ -951,14 +979,14 @@ async function runParticipantTurn(
       if (before.answer) return before.answer;
       const previousMessages = before.messages;
       const previousIds = new Set(previousMessages.map((message) => message.id));
-      const turnMessages = before.isAsked ? [] : await buildTurnMessages(
+      const turnMessages = await buildTurnMessages(
         meeting,
         participant,
         round,
         events,
         startNodeId,
         executionAuthority,
-        previousIds,
+        before,
       );
 
       const result = await runFlow({
@@ -2094,6 +2122,8 @@ export class MeetingEngine {
     const normalizedDirection = direction?.trim();
     const key = runtimeKey(meetingId);
     await this.outlastEarlierRun(meetingId);
+    const { origin } = (await getMeeting(meetingId)) ?? {};
+    const wentOnToMessageId = origin && await newestMessageOf(origin.conversationId);
     const ending = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
@@ -2116,6 +2146,7 @@ export class MeetingEngine {
       // that by itself, and start() waits for it.
       if (run && !run.cancelRequested && !isWaitingToStart) return run;
 
+      if (meeting.origin && wentOnToMessageId) meeting.origin.wentOnToMessageId = wentOnToMessageId;
       const rounds = options.maxRounds ?? options.addRounds;
       const isOver = meeting.status === 'completed';
       if (!isWaitingToStart) {

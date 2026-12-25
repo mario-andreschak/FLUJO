@@ -7,7 +7,7 @@ import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
 } from '@/frontend/chat/api';
-import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import type { DeviceNews, DeviceStorage, SavedList, SavedOpened, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
@@ -100,6 +100,8 @@ const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value)) a
 
 export class StandInServer {
   pingEvery = 15_000;
+  /** How far the clock of the server is ahead of the one of the device. */
+  clockAhead = 0;
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
   readonly undeletable = new Set<string>();
@@ -420,6 +422,11 @@ export class StandInServer {
       machine,
       ...facts,
     };
+    this.waits(matter);
+  }
+
+  /** Something waits that belongs to no chat here. */
+  waits(matter: Matter): void {
     this.matters.set(matter.id, matter);
     this.sayMatters([matter], []);
   }
@@ -674,6 +681,8 @@ export class StandInServer {
 
   /** Below 1 while this server still reads older chats. */
   indexed = 1;
+  /** Chats that this server cannot read to their end. */
+  readonly unread = new Set<string>();
 
   searchChats({ q, limit = 60, cursor = '0', ...filter }: Parameters<ChatPageApi['searchChats']>[0]): ChatSearchAnswer {
     const words = searchWords(q);
@@ -692,6 +701,7 @@ export class StandInServer {
       hits: found.slice(Number(cursor), end),
       ...(end < found.length ? { nextCursor: String(end) } : {}),
       ...(this.indexed < 1 ? { indexed: this.indexed } : {}),
+      ...(this.unread.size > 0 ? { unread: [...this.unread].map(id => ({ id, title: this.row(id)!.title })) } : {}),
     });
   }
 
@@ -751,7 +761,7 @@ export class StandInServer {
       }
       const open = [...this.matters.values()].some(other => other.chat === matter.chat);
       if (on) this.answeredOn.set(matterId, on);
-      if (!open && !matter.machine) {
+      if (!open && this.rows.has(matter.chat)) {
         this.changeRow(matter.chat, { waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
       }
     }
@@ -768,7 +778,7 @@ export class StandInServer {
     };
     const ping = () => {
       const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq;
-      deliver({ type: 'ping', data: { from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
+      deliver({ type: 'ping', data: { now: Date.now() + this.clockAhead, from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
     };
     const pings = setInterval(ping, this.pingEvery);
     const goOn = <Item extends Word>(position: number | undefined, now: number, words: Array<Kept<Item>>) => {
@@ -786,6 +796,7 @@ export class StandInServer {
       data: {
         life: `life-${this.lives}`,
         pingEvery: this.pingEvery,
+        now: Date.now() + this.clockAhead,
         from: { list: list.from, matters: matters.from, ...(talk ? { chat: talk.from } : {}) },
       },
     });
@@ -1154,6 +1165,7 @@ export class StandInDevice {
   readonly files = new Map<string, Blob>();
   readonly unsent = new Map<string, UnsentMessage>();
   readonly places = new Map<string, SavedPlace>();
+  readonly opened = new Map<string, SavedOpened>();
   list: SavedList | undefined;
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
@@ -1193,6 +1205,7 @@ export class StandInDevice {
         drafts: [...this.drafts.values()],
         unsent: [...this.unsent.values()],
         places: [...this.places.values()],
+        opened: [...this.opened.values()],
       })),
       putDraft: (draft, files) => later(() => {
         const saved = this.drafts.get(draft.chat);
@@ -1226,10 +1239,14 @@ export class StandInDevice {
         if (place) this.places.set(chat, { chat, ...place });
         else this.places.delete(chat);
       }),
+      putOpened: (chat, parts) => later(() => {
+        this.opened.set(chat, { chat, parts: [...parts] });
+      }),
       forgetChats: (ids, deletedAt) => later(() => {
         for (const id of ids) {
           for (const box of [...this.drafts.keys()]) if (box === id || box.startsWith(`${id}/`)) dropDraft(box, deletedAt);
           this.places.delete(id);
+          this.opened.delete(id);
           for (const message of [...this.unsent.values()]) {
             if (message.chat === id && message.createdAt < deletedAt) dropUnsent(message.clientId);
           }

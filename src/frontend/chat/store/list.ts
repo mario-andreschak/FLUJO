@@ -2,6 +2,7 @@ import type { ChatPageApi } from '@/frontend/chat/api';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   compareChats,
+  hasNoChatHere,
   isInChatList,
   type ChatListAnswer,
   type ChatHelper,
@@ -244,7 +245,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     keepForNextVisit() {
       const whole = lists.get(keyOf(everything));
       if (!whole?.loaded) return;
-      const rows = [...core.state.getState().rows.values()].filter(row => !row.elsewhere && isInChatList(row, everything));
+      const rows = [...core.state.getState().rows.values()].filter(row => !hasNoChatHere(row.id) && isInChatList(row, everything));
       device.putList({ rows: rows.sort(compareChats).slice(0, PAGE_SIZE), total: whole.total });
     },
     /** Shows the chats that fit. What the page knows shows at once, the rest when the server has answered. */

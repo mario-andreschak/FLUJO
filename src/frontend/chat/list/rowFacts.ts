@@ -1,6 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { endedWords, waitingWords } from '@/frontend/utils/waitingWords';
+import { endedWords, missingWords, waitingWords } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
@@ -58,7 +58,9 @@ export function hasTwoLines(row: ConversationListItem, worthSaying: WorthSaying)
 }
 
 /** What a chat asks the person, or which tool it wants to use. */
-export function sayAsked(asked: Parameters<typeof waitingWords>[0], t: I18n['t']): string {
+export function sayAsked(asked: Parameters<typeof waitingWords>[0], i18n: I18n): string {
+  const { t } = i18n;
+  if (asked.missing) return missingWords(asked.missing, i18n);
   const text = waitingWords(asked, t);
   if (!text) return t('chat.list.asksYou');
   return asked.waitingFor === 'approval' ? text : t('chat.list.asks', { text });
@@ -69,7 +71,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
   switch (fact.kind) {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
-    case 'asks': return sayAsked(fact.row, t);
+    case 'asks': return sayAsked(fact.row, i18n);
     case 'failed': {
       const text = endedWords(fact.row, t);
       return text ? t('chat.list.notFinished', { text }) : t('chat.list.stoppedEarly');

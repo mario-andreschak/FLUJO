@@ -30,8 +30,8 @@ export function followChanges(session: ExecutionStreamSession): void {
 /** The whole stream of a window that shows no chat list. */
 export function followOnlyChanges(session: ExecutionStreamSession): void {
   const say = (word: ChatPageWord) => session.sendNamed(word.type, word.data);
-  say({ type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, from: {} } });
-  const pings = setInterval(() => say({ type: 'ping', data: { from: {} } }), PING_EVERY_MS);
+  say({ type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, now: Date.now(), from: {} } });
+  const pings = setInterval(() => say({ type: 'ping', data: { now: Date.now(), from: {} } }), PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));
   followChanges(session);
 }

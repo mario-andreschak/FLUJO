@@ -6,6 +6,7 @@ import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { plannedExecutionsService, type SchedulePreviewResult } from '@/frontend/services/plannedExecutions';
+import { serverNow } from '@/frontend/services/serverClock';
 import { dayAndTime, weekdayName } from '@/frontend/utils/automationText';
 import { cronOf, evenSteps, rhythmOf, type Rhythm } from '@/utils/shared/cron';
 
@@ -43,7 +44,7 @@ function NextStarts({ cron, timezone }: { cron: string; timezone?: string }) {
   const asked = JSON.stringify([cron, timezone, attempt]);
   useTimeout(() => {
     void plannedExecutionsService.previewSchedule(cron, timezone)
-      .then(result => setAnswers(known => ({ ...known, [asked]: { at: Date.now(), result } })));
+      .then(result => setAnswers(known => ({ ...known, [asked]: { at: serverNow(), result } })));
   }, TYPING_MS, asked);
   const { result, at = 0 } = answers[asked] ?? {};
   return (
