@@ -31,6 +31,12 @@ it('an app a member may not start is not broken: the member reads who can, and a
   expect(await stateFor(ids.admin)).toMatchObject({ status: 'disconnected' });
 });
 
+it('the apps of a workspace a member opened first do not stay on "Starting"', async () => {
+  await as(ids.ben, () => mcpService.startEnabledServers());
+  expect(await stateFor(ids.ben)).toMatchObject({ status: 'error', errorCode: 'HOST_ACCESS_REQUIRED' });
+  expect(await stateFor(ids.admin)).toMatchObject({ status: 'disconnected' });
+});
+
 it('an app that runs works for everybody, and a member cannot stop it by starting it again', async () => {
   const running = { transport: { close: jest.fn() }, close: jest.fn() };
   await runWithWorkspace('sales-ws', async () => {

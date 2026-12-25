@@ -244,6 +244,17 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'retry' });
   });
 
+  it('sends nobody to another AI, or to try again, for an app that only others may start', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
+    });
+    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this app/ });
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
+    expect(within(card).queryByRole('link')).toBeNull();
+    expect(within(card).queryByText(/Try again\./)).toBeNull();
+  });
+
   it('takes the second click of a double click for the same answer, not for the card that moves up', async () => {
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run', arguments: '{"command":"ls"}' } });
     server.ask('chat', 'second', { ...mayRun, options: { tool: 'run', arguments: '{"command":"git push --force"}' } });
