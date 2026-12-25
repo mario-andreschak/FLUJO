@@ -155,15 +155,18 @@ class PackageService {
     return body as InstallSummary;
   }
 
-  /** After an update kept a setting of the person: takes the one of the package instead, or brings the person's back. */
-  async takeChange(change: Pick<KeptSettings, 'type' | 'id'> & { packageName: string; whose: 'package' | 'mine' }): Promise<void> {
+  /**
+   * After an update kept a setting of the person: takes the one of the package instead, or brings the person's back.
+   * An AI whose key belongs to the other address then needs one.
+   */
+  async takeChange(change: Pick<KeptSettings, 'type' | 'id'> & { packageName: string; whose: 'package' | 'mine' }): Promise<{ needsKey: boolean }> {
     const response = await fetch('/api/packages/install/changes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(change),
     });
-    if (response.ok) return;
-    const { error, code } = await response.json().catch(() => ({})) as { error?: string; code?: string };
+    const { error, code, needsKey = false } = await response.json().catch(() => ({})) as { error?: string; code?: string; needsKey?: boolean };
+    if (response.ok) return { needsKey };
     throw Object.assign(new Error(error ?? `HTTP ${response.status}`), { code });
   }
 

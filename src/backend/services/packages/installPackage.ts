@@ -66,7 +66,7 @@ import { createHash } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import { stableStringify } from '@/backend/services/scheduler/triggers/pollEvaluators';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { validatePackage } from '@/shared/types/package/package.serialize';
 import { SECRET_PLACEHOLDER_REGEX } from '@/shared/types/package/constants';
@@ -97,8 +97,9 @@ import { deleteFlowAndMoveUses, findFlowUsage, needingAnotherFlow, usesFlow } fr
 import { deleteMcpServerAndMoveUses, findMcpServerUsage, needingAnotherApp } from '@/backend/services/mcp/serverDeletion';
 import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
-import { PackageChanges, takeOver, type KeptChange, type Settings } from './keepChanges';
-import { buildDependencyIndex, serverSecretRefs } from './valueUses';
+import { changeInstallRecords } from './installRecords';
+import { PackageChanges, partKey, takeOver, type KeptChange, type Settings, type Together } from './keepChanges';
+import { at, buildDependencyIndex, serverSecretRefs } from './valueUses';
 import {
   checkPackagePlan,
   findPackageUsage,
@@ -109,6 +110,7 @@ import {
   type PackageLeaving,
 } from './uninstallUsage';
 import type { Model } from '@/shared/types/model';
+import { keyDestinationNames } from '@/shared/types/model/keyDestination';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { Flow } from '@/shared/types/flow';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
@@ -861,21 +863,20 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
 
   // 8. Persist the ledger (idempotency + last-summary for the status endpoint).
   try {
-    const stored = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
-    const file: PackageInstallsFile = Object.assign(Object.create(null), stored);
-    file[manifest.name] = {
-      packageName: manifest.name,
-      packageId: input.packageId,
-      modelMappings: input.modelMappings,
-      version: oldAppStays && previous ? previous.version : manifest.version,
-      installedAt: new Date().toISOString(),
-      summary,
-      entities: ledgerEntities,
-      created: ledgerCreated,
-      packaged: changes.packaged,
-      kept: changes.kept,
-    };
-    await saveItem(StorageKey.PACKAGE_INSTALLS, file);
+    await changeInstallRecords((records) => {
+      records[manifest.name] = {
+        packageName: manifest.name,
+        packageId: input.packageId,
+        modelMappings: input.modelMappings,
+        version: oldAppStays && previous ? previous.version : manifest.version,
+        installedAt: new Date().toISOString(),
+        summary,
+        entities: ledgerEntities,
+        created: ledgerCreated,
+        packaged: changes.packaged,
+        kept: changes.kept,
+      };
+    });
   } catch (err) {
     log.warn('installPackage: failed to persist install ledger', err);
   }
@@ -1196,9 +1197,7 @@ export async function uninstallPackage(
     await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: record });
     summary.deleted = { ...deleted, trashId };
     try {
-      const latest = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
-      delete latest[packageName];
-      await saveItem(StorageKey.PACKAGE_INSTALLS, latest);
+      await changeInstallRecords((records) => { delete records[packageName]; });
     } catch (err) {
       log.warn('uninstallPackage: failed to delete ledger entry', err);
     }
@@ -1209,8 +1208,7 @@ export async function uninstallPackage(
 
 /** Brings the record of a deleted package back, unless the package was installed again. */
 export async function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
-  const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
-  await saveItem(StorageKey.PACKAGE_INSTALLS, { [record.packageName]: record, ...file });
+  await changeInstallRecords((records) => { records[record.packageName] ??= record; });
 }
 
 // ---------------------------------------------------------------------------
@@ -1447,6 +1445,29 @@ async function suggestedModels(manifest: FlujoPackage): Promise<Record<string, s
   }));
 }
 
+/** Where the apps and AIs that are here already send their values after the update, when the person changed that place. */
+async function placesHere(manifest: FlujoPackage, models: Model[]): Promise<Parameters<typeof buildDependencyIndex>[1]> {
+  const previous = (await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {}))[manifest.name];
+  const configs = await mcpService.loadServerConfigs().catch(() => []);
+  const changes = new PackageChanges(previous?.packaged);
+  const places = new Map<string, ReturnType<typeof at>>();
+  const addressOf = (app: object) => 'serverUrl' in app ? String(app.serverUrl) : 'websocketUrl' in app ? String(app.websocketUrl) : undefined;
+  for (const { name } of manifest.mcpServers ?? []) {
+    const here = Array.isArray(configs) ? configs.find((config) => config.name === name) : undefined;
+    const part = { type: 'server' as const, id: name };
+    const before = changes.before(part);
+    if (here && (!before?.transport || addressOf(before) !== addressOf(here))) places.set(partKey(part), at(addressOf(here)));
+  }
+  for (const model of manifest.models ?? []) {
+    const here = modelHere(models, model, manifest.name, previous);
+    if (!here) continue;
+    const part = { type: 'model' as const, id: here.id };
+    const { settings } = takeOver(changes.before(part), changes.now(part, modelProgram(model)), here, ONE_AI);
+    places.set(partKey({ type: 'model', id: model.id }), { addresses: keyDestinationNames({ ...here, ...settings }) });
+  }
+  return places;
+}
+
 async function buildPreview(
   manifest: FlujoPackage,
   secretProvided: (name: string) => boolean,
@@ -1459,7 +1480,7 @@ async function buildPreview(
   const installedModels = await modelService.loadModels();
   const flowRenames = options.flowRenames ?? {};
   const executionRenames = options.executionRenames ?? {};
-  const dependencies = await buildDependencyIndex(manifest);
+  const dependencies = await buildDependencyIndex(manifest, await placesHere(manifest, installedModels));
   const storedGlobals = await loadItem<Record<string, unknown>>(StorageKey.GLOBAL_ENV_VARS, {});
   return {
     info: {
@@ -1703,8 +1724,8 @@ function withArgTemplates(server: PackagedMcpServer, here: readonly string[], be
  * in it now, and what the person changed stays. Values typed for this install win,
  * tagged isSecret for encryption at rest. The app is classified as `updated` (never
  * `created`) so uninstall will skip it. An app this package installed before also
- * gets its `replacement`, and keeps whether it is on. When nobody knows how the
- * package had set its program, all of the program stays, so that it still fits together.
+ * gets its `replacement`, and keeps whether it is on. When one part of its program
+ * stays, all of it does, so that it still fits together.
  */
 async function adoptAndConfigureServer(
   server: PackagedMcpServer,
@@ -1745,7 +1766,6 @@ async function adoptAndConfigureServer(
   const blankIn = (values: AppValues, here: AppValues) => Object.fromEntries(Object.entries(values)
     .filter(([name]) => !here[name] && !plainMcpValues(values)[name]));
 
-  const knowsProgram = before?.transport !== undefined;
   const nextProgram = (next ?? {}) as Settings;
   const program: Settings = Object.fromEntries((next ? PROGRAM : [])
     .filter((name) => nextProgram[name] || before?.[name])
@@ -1767,10 +1787,10 @@ async function adoptAndConfigureServer(
     folder: packageFolder,
   };
   const here: Settings = { ...existingConfig, ...own, ...(templated ? { args: templated.here } : {}) };
-  const merged = takeOver(before, { ...rest, ...program, ...(templated ? { args: templated.args } : {}) }, here);
-  const staysOld = !knowsProgram && merged.kept.some(({ path: [name] }) => name in program);
-  const changed = Object.fromEntries(Object.entries(merged.settings).filter(([name]) => !staysOld || !(name in program)));
-  const { env, headers, ...others } = changed as { env: AppValues; headers: AppValues };
+  const now = { ...rest, ...program, ...(templated ? { args: templated.args } : {}) };
+  const merged = takeOver(before, now, here, { decide: next ? PROGRAM : [] });
+  const staysOld = merged.stays.length > 0;
+  const { env, headers, ...others } = merged.settings as { env: AppValues; headers: AppValues };
 
   const requiredValues = [...new Set([...existingConfig.requiredValues ?? [], ...next?.requiredValues ?? [], ...stillMissing])];
   const headersNow = { ...blankIn(nextValues.headers, own.headers), ...headers, ...given(resolvedHeaders) };
@@ -1803,7 +1823,7 @@ async function adoptAndConfigureServer(
       ...(staysOld ? {} : program),
       ...(typeof packagedArgs === 'object' ? { args: packagedArgs.args } : {}),
     },
-    merged.kept, { ...rest, ...program, ...(templated ? { args: templated.args } : {}) }, staysOld,
+    merged, now, staysOld,
   );
   // Classify as updated: uninstall only removes it when an earlier version of this package created it.
   ledgerEntities.servers.push(server.name);
@@ -2141,6 +2161,22 @@ function buildRemoteServerConfig(
   } as MCPServerConfig;
 }
 
+/** What decides which AI answers. The name of one AI at the address of another would not work. */
+const modelProgram = (model: PackagedModel): Partial<Model> => ({
+  name: model.name,
+  ...(model.provider ? { provider: model.provider as ModelProvider } : {}),
+  ...(model.adapter ? { adapter: model.adapter as ModelAdapter } : {}),
+  ...(model.baseUrl ? { baseUrl: model.baseUrl } : {}),
+});
+const ONE_AI: Together = {
+  decide: ['name', 'provider', 'adapter', 'baseUrl'],
+  follow: [
+    'contextWindow', 'maxTokens', 'supportsTools', 'supportedParameters', 'inputModalities', 'outputModalities', 'visionInputCapability',
+    'reasoningEffort', 'thinkingLevel', 'thinkingBudget', 'serviceTier', 'reasoningSchema', 'functionCallingSchema',
+  ],
+  asOne: true,
+};
+
 /** Returns the installed model's real id + name (for flow boundModel remapping), or undefined if the install failed. */
 async function installModel(
   model: PackagedModel,
@@ -2174,11 +2210,8 @@ async function installModel(
 
   const displayName = model.displayName || model.name;
   const fields: Partial<Model> = {
-    name: model.name,
+    ...modelProgram(model),
     displayName,
-    ...(model.provider ? { provider: model.provider as ModelProvider } : {}),
-    ...(model.adapter ? { adapter: model.adapter as ModelAdapter } : {}),
-    ...(model.baseUrl ? { baseUrl: model.baseUrl } : {}),
     ...(model.description ? { description: model.description } : {}),
     ...(model.promptTemplate ? { promptTemplate: model.promptTemplate } : {}),
     ...(model.temperature ? { temperature: model.temperature } : {}),
@@ -2203,27 +2236,27 @@ async function installModel(
   };
 
   const models = await modelService.loadModels();
-  const existing = models.find(({ id }) => id === ctx.previous?.entities.models[displayName]) ?? findPackagedModel(models, model, packageFolder);
+  const existing = modelHere(models, model, packageFolder, ctx.previous);
 
   if (existing) {
     const part = { type: 'model' as const, id: existing.id, name: existing.displayName || displayName };
     const now = changes.now(part, fields);
-    const { settings, kept } = takeOver(changes.before(part), now, existing);
+    const merged = takeOver(changes.before(part), now, existing, ONE_AI);
     if (!apiKey && existing.ApiKey) disabledNote = undefined;
     const res = await modelService.updateModel({
       ...existing,
-      ...resolveSecretPlaceholders(settings, secrets),
+      ...resolveSecretPlaceholders(merged.settings, secrets),
       ...(model.apiKeyRef.kind === 'secret' && apiKey ? { ApiKey: apiKey } : {}),
       id: existing.id,
     } as Model);
     if (res.success) {
-      changes.remember(part, now, kept);
+      changes.remember(part, now, merged);
       if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
       ledgerEntities.models[displayName] = existing.id;
       const ref: InstallEntityRef = { type: 'model', name: displayName, id: existing.id };
       if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
       else summary.updated.push(ref);
-      return { id: existing.id, name: model.name };
+      return { id: existing.id, name: merged.settings.name ?? existing.name };
     }
     summary.skipped.push({ type: 'model', name: displayName, note: res.error });
     return undefined;
@@ -2244,6 +2277,10 @@ async function installModel(
   summary.skipped.push({ type: 'model', name: displayName, note: res.error });
   return undefined;
 }
+
+/** The model an update goes on with: the one of the last install, or one of the same name. */
+const modelHere = (models: Model[], model: PackagedModel, packageFolder: string, previous?: PackageInstallRecord): Model | undefined =>
+  models.find(({ id }) => id === previous?.entities.models[model.displayName || model.name]) ?? findPackagedModel(models, model, packageFolder);
 
 async function installFlows(
   packageName: string,
@@ -2399,15 +2436,15 @@ async function installPlannedExecution(
     // Idempotent re-install: update the existing execution in place.
     const isRenamedNow = Object.hasOwn(executionRenames, pe.name);
     const now = changes.now(part, packaged);
-    const { settings, kept } = takeOver(existing ? changes.before(part) : undefined, now, { ...existing, ...(isRenamedNow ? { name: pe.name } : {}) });
+    const merged = takeOver(existing ? changes.before(part) : undefined, now, { ...existing, ...(isRenamedNow ? { name: pe.name } : {}) });
     const patch = {
-      ...resolveSecretPlaceholders(settings, secrets),
+      ...resolveSecretPlaceholders(merged.settings, secrets),
       ...(isRenamedNow ? { name: displayName } : {}),
       enabled: existing?.enabled ?? false,
     };
     const updated = await scheduler.update(id, patch);
     if (updated.execution) {
-      changes.remember({ ...part, name: isRenamedNow ? displayName : existing?.name ?? displayName }, now, kept);
+      changes.remember({ ...part, name: isRenamedNow ? displayName : existing?.name ?? displayName }, now, merged);
       ledgerEntities.plannedExecutions.push(id);
       summary.updated.push({ type: 'plannedExecution', name: displayName, id });
       if (!existing?.enabled) {

@@ -14,8 +14,8 @@ export interface InstallEntityRef {
   note?: string;
 }
 
-/** Where a setting stands: its name, and the name or number inside it, such as `['trigger', 'cron']`. */
-export type SettingPath = [name: string, inner?: string];
+/** Where a setting stands: its name, and the names or numbers inside it, such as `['trigger', 'cron']`. */
+export type SettingPath = [name: string, ...inner: string[]];
 
 /** What the person had set and an update left as it is, although the package now says something else. */
 export interface KeptSettings {
@@ -26,6 +26,8 @@ export interface KeptSettings {
   changed: SettingPath[];
   /** Nobody knows whether the person changed these, because an older FLUJO installed the package. */
   unknown: SettingPath[];
+  /** Where those of the package send its values, when that is another address. */
+  address?: string;
   /** False when only a new update can bring them, because they hold a key the person types. */
   canTake: boolean;
 }
