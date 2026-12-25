@@ -2,9 +2,10 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {
-  getLegacyCollectionItemPath, getShardedCollectionItemPath, loadShardedCollectionItem,
+  getLegacyCollectionItemPath, getShardedCollectionItemPath, loadItem, loadShardedCollectionItem,
   PersonaShardCollisionError, saveShardedCollectionItem, getShardedCollectionItemStats,
 } from '@/utils/storage/backend';
+import type { StorageKey } from '@/shared/types/storage';
 
 let mockStorageRoot: string;
 jest.mock('@/utils/workspace', () => ({
@@ -30,6 +31,11 @@ afterEach(async () => {
     throw new Error('Unsafe Persona storage fixture cleanup');
   }
   await fs.rm(mockStorageRoot, { recursive: true, force: true });
+});
+it('brings a data folder that went missing back with the next read', async () => {
+  await fs.rm(mockStorageRoot, { recursive: true });
+  expect(await loadItem('models' as StorageKey, 'nothing yet')).toBe('nothing yet');
+  expect(await fs.readdir(mockStorageRoot)).toEqual(['db']);
 });
 function replaceBeforeOpen(value: unknown) {
   const open = fs.open.bind(fs);

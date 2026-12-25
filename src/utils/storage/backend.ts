@@ -435,6 +435,7 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   } catch (error) {
     // Only return default if the file doesn't exist (ENOENT)
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      await ensureStorageDir();
       log.verbose(`Item with key "${key}" not found at ${getFilePath(key)}, returning default.`);
       return defaultValue;
     }
