@@ -1013,6 +1013,8 @@ describe('call_mcp_tool', () => {
       undefined,
       undefined,
       'host',
+      undefined,
+      undefined,
     );
     expect(text(r)).toBe('downstream');
   });
@@ -1042,6 +1044,8 @@ describe('call_mcp_tool', () => {
         undefined,
         undefined,
         source,
+        undefined,
+        undefined,
       );
     },
   );

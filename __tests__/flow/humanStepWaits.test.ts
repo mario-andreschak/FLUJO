@@ -362,6 +362,7 @@ describe('Human steps where a run used to give up', () => {
       expect(await flowMayWaitForPerson(parent, load)).toBe(true);
       expect(await flowMayWaitForPerson(child, load)).toBe(true);
       expect(await flowMayWaitForPerson(looping, load)).toBe(false);
+      expect(await flowMayWaitForPerson(parent, async () => undefined, (flow) => flow === parent)).toBe(true);
       expect(await flowMayWaitForPerson({ nodes: [{ type: 'process', data: { properties: { allowQuestion: true } } }] }, load)).toBe(true);
       const step = (id: string) => ({ nodes: [{ type: 'subflow', data: { properties: { subflowId: id } } }] });
       const deep = async (id: string) => id === 'deep-30' ? child : step(`deep-${Number(id.slice(5)) + 1}`);
