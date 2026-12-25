@@ -15,7 +15,7 @@ jest.mock('@/frontend/notifications/preferences', () => ({
 }));
 
 const said: string[] = [];
-let lastNote: { onclick?: () => void; close: () => void };
+const notes: Array<{ onclick?: () => void }> = [];
 beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
@@ -26,7 +26,7 @@ beforeEach(() => {
       onclick?: () => void;
       constructor(title: string) {
         said.push(title);
-        lastNote = this;
+        notes.push(this);
       }
       close = jest.fn();
     },
@@ -91,9 +91,9 @@ it('opens the chat it tells about on a page that can show it, also one of anothe
   server.addChat({ id: elsewhere, title: 'Trip' });
   await openWindow(server);
   await ask(server, 'a');
-  lastNote.onclick?.();
+  notes.at(-1)?.onclick?.();
   expect(mockPush).toHaveBeenLastCalledWith(chatAddress('a'));
   await ask(server, elsewhere);
-  lastNote.onclick?.();
+  notes.at(-1)?.onclick?.();
   expect(mockPush).toHaveBeenLastCalledWith(chatAddress(elsewhere));
 });
