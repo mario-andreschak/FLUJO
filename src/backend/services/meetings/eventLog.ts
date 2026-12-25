@@ -22,6 +22,8 @@ const logDir = () =>
 /** What an append and a resumed reader need to know about a log; the events themselves stay in the file. */
 interface MeetingLogState {
   nextSeq: number;
+  /** When the newest event happened. */
+  lastAt?: number;
   seqById: Map<string, number>;
   /** Everything from `seq` on is behind the byte `at`. */
   positions: Array<{ seq: number; at: number }>;
@@ -172,6 +174,7 @@ function addRecord(state: MeetingLogState, at: number, events: readonly MeetingE
     // File order is authoritative. Preserve the first occurrence if a log
     // written by an older implementation contains a duplicate id.
     if (!state.seqById.has(event.eventId)) state.seqById.set(event.eventId, event.seq);
+    if (event.seq >= state.nextSeq) state.lastAt = event.timestamp;
     state.nextSeq = Math.max(state.nextSeq, event.seq + 1);
   }
 }
@@ -470,6 +473,13 @@ export async function latestMeetingSequence(meetingId: string): Promise<number> 
   await flushMeetingEventLog(meetingId);
   const state = await loadState(meetingId);
   return state.nextSeq - 1;
+}
+
+/** When something last happened in the meeting; undefined without an event log. */
+export async function lastMeetingEventAt(meetingId: string): Promise<number | undefined> {
+  assertSafeCollectionId(meetingId);
+  await flushMeetingEventLog(meetingId);
+  return (await currentState(meetingId)).lastAt;
 }
 
 /** Wait until appends already queued for this meeting settle. Never rejects. */

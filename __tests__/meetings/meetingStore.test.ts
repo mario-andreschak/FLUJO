@@ -358,9 +358,10 @@ describe('meeting snapshot store', () => {
     const created = await createMeeting(creation);
     expect(await getMeeting(created.id)).toEqual(created);
 
+    const { event } = await appendMeetingEvent(created.id, { type: 'meeting:started', audience: 'public', openingPrompt: created.openingPrompt });
     const saved = await saveMeeting({ ...created, title: 'Updated council', updatedAt: 1 });
     expect(saved.title).toBe('Updated council');
-    expect(saved.updatedAt).toBeGreaterThan(1);
+    expect(saved.updatedAt).toBe(event.timestamp);
     expect((await listMeetings()).some((meeting) => meeting.id === created.id)).toBe(true);
 
     const summary = (await listMeetingSummaries()).find((item) => item.id === created.id);
@@ -376,7 +377,7 @@ describe('meeting snapshot store', () => {
       audience: 'public',
       title: created.title,
     });
-    expect(await readMeetingEvents(created.id)).toHaveLength(1);
+    expect(await readMeetingEvents(created.id)).toHaveLength(2);
 
     await deleteMeeting(created.id);
     createdIds.splice(createdIds.indexOf(created.id), 1);
