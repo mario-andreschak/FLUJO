@@ -22,7 +22,6 @@ interface StorageContextType {
   setKey: (key: string) => Promise<void>;
   changeKey: (oldKey: string, newKey: string) => Promise<boolean>;
   verifyKey: (key: string) => Promise<boolean>;
-  isEncryptionInitialized: () => Promise<boolean>;
   globalEnvVars: Record<string, { value: string, metadata: { isSecret: boolean } }>;
   /**
    * Saves `vars` and removes `changes.removed` in one write. `changes.renames` maps a new name to the
@@ -64,7 +63,6 @@ const StorageContext = createContext<StorageContextType>({
   setKey: async () => {},
   changeKey: async () => false,
   verifyKey: async () => false,
-  isEncryptionInitialized: async () => false,
   globalEnvVars: {} as Record<string, { value: string, metadata: { isSecret: boolean } }>,
   setGlobalEnvVars: async () => {},
   deleteGlobalEnvVar: async () => {},
@@ -89,31 +87,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [settings, setSettings] = useState<Settings>(createDefaultSettings);
 
   // Define encryption-related functions first
-  const isEncryptionInitialized = useCallback(async (): Promise<boolean> => {
-    log.debug('isEncryptionInitialized: Entering method');
-    try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_initialized'
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to check encryption status');
-      }
-
-      const data = await response.json();
-      return data.initialized === true;
-    } catch (error) {
-      log.warn('isEncryptionInitialized: Failed to check encryption status:', error);
-      return false;
-    }
-  }, []);
-
   const setKey = useCallback(async (key: string) => {
     log.debug('setKey: Entering method');
     try {
@@ -286,21 +259,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         void makeSureFlujoStarts();
         
-        // First ensure encryption is initialized
-        const isEncryptionInit = await isEncryptionInitialized();
-        if (!isEncryptionInit) {
-          // Initialize default encryption
-          await fetch('/api/encryption/secure', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              action: 'initialize_default'
-            }),
-          });
-        }
-        
         // Load environment variables from the server-side API
         // We don't include secrets in the UI for security
         const response = await fetch('/api/env?includeSecrets=false');
@@ -325,7 +283,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
     
     loadData();
-  }, [isEncryptionInitialized, loadSettings]);
+  }, [loadSettings]);
 
   const encryptValue = useCallback(async (value: string, password?: string): Promise<string | null> => {
     log.debug('encryptValue: Entering method');
@@ -421,21 +379,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
-      // First ensure encryption is initialized
-      const isEncryptionInit = await isEncryptionInitialized();
-      if (!isEncryptionInit) {
-        // Initialize default encryption
-        await fetch('/api/encryption/secure', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            action: 'initialize_default'
-          }),
-        });
-      }
-      
       // Use the server-side API to securely store environment variables
       await changeSharedValues({ action: 'setAll', variables: vars, remove: removed, renames });
 
@@ -470,7 +413,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;
     }
-  }, [isEncryptionInitialized]);
+  }, []);
 
   const deleteGlobalEnvVar = useCallback(async (key: string) => {
     log.debug(`deleteGlobalEnvVar: Deleting environment variable: ${key}`);
@@ -510,7 +453,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setKey,
         changeKey,
         verifyKey,
-        isEncryptionInitialized,
         globalEnvVars,
         setGlobalEnvVars,
         deleteGlobalEnvVar,

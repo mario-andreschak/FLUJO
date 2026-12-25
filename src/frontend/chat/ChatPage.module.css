@@ -155,6 +155,11 @@
   color: var(--text-2);
 }
 
+.notice:not(:empty) {
+  flex: none;
+  padding: 8px 24px;
+}
+
 /* Only a phone has something here: the button that opens the chats. */
 .headOfStart {
   display: none;
