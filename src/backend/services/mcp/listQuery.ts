@@ -4,8 +4,6 @@ export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;
 export const MAX_LIST_QUERY_CHARS = 256;
 
-export type JsonSchema = Record<string, unknown>;
-
 export const COMMON_LIST_PROPERTIES: Record<string, object> = {
   query: {
     type: 'string',

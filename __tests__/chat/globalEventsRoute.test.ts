@@ -26,7 +26,7 @@ describe('global execution stream recovery and compatibility', () => {
   });
 
   it('keeps default IDs numeric and uses the browser cursor ahead of the original query', async () => {
-    const firstSeq = executionEventBus.currentGlobalSeq();
+    const firstSeq = executionEventBus.globalReplayWindow().nextSeq;
     executionEventBus.emit('numeric-cursor', { type: 'run:start', flowId: 'f' });
     executionEventBus.emit('numeric-cursor', { type: 'run:done', status: 'completed' });
     const response = await GET(request('?fromSeq=' + firstSeq, String(firstSeq)));
@@ -60,7 +60,7 @@ describe('global execution stream recovery and compatibility', () => {
   });
 
   it('recovers a byte-evicted prefix without trying to replay a partial suffix', async () => {
-    const fromSeq = executionEventBus.currentGlobalSeq();
+    const fromSeq = executionEventBus.globalReplayWindow().nextSeq;
     for (let index = 0; index < 8; index++) executionEventBus.emit('evicted-global', {
       type: 'model:delta', messageId: 'draft', delta: 'x'.repeat(700 * 1024),
     });

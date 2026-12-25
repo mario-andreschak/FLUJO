@@ -27,7 +27,6 @@ import {
   backstopScan,
   deriveSecretProposals,
   mergeProposals,
-  proposalsToSubstitutions,
 } from '@/backend/services/packages/deriveSecrets';
 import { buildManifestFromEntities } from '@/backend/services/packages/buildPackage';
 import {
@@ -422,11 +421,6 @@ describe('deriveSecretProposals (heuristic + optional model)', () => {
     expect(res.proposals.filter((p) => p.excerpt === 'carol@example.com')).toHaveLength(1);
   });
 
-  it('proposalsToSubstitutions maps accepted proposals', () => {
-    const subs = proposalsToSubstitutions([proposal('l', 'x', 'heuristic')]);
-    expect(subs[0]).toMatchObject({ excerpt: 'x' });
-    expect(subs[0].secretName).toMatch(/^SECRET_/);
-  });
 });
 
 // --- build wiring -----------------------------------------------------------
@@ -462,7 +456,7 @@ describe('buildManifestFromEntities with #195 substitutions', () => {
       resolved,
       entities,
       metadata,
-      proposalsToSubstitutions([accepted]),
+      [{ excerpt: accepted.excerpt, secretName: accepted.suggestedSecretName }],
     );
     expect(result.ok).toBe(true);
     expect(result.json).toBeDefined();
@@ -482,7 +476,7 @@ describe('buildManifestFromEntities with #195 substitutions', () => {
 // --- manual proposals (issue #208) ------------------------------------------
 
 describe('buildManualProposal', () => {
-  it('builds an accepted manual proposal and flows through substitutions', () => {
+  it('builds an accepted manual proposal', () => {
     const p = buildManualProposal({ excerpt: 'my-instance-value', secretName: 'my_val', kind: 'other' });
     expect(p).not.toBeNull();
     expect(p).toMatchObject({
@@ -491,8 +485,6 @@ describe('buildManualProposal', () => {
       accepted: true,
       suggestedSecretName: 'MY_VAL',
     });
-    const subs = proposalsToSubstitutions([p as SecretProposal]);
-    expect(subs[0]).toMatchObject({ excerpt: 'my-instance-value', secretName: 'MY_VAL' });
   });
 
   it('coerces an invalid name to a valid identifier and defaults kind', () => {

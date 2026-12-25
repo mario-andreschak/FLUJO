@@ -11,13 +11,17 @@ import { settle } from '../chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { answers, asks } from './talkFixtures';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { installChangeStream } from '../../../helpers/changeStream';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 beforeAll(letTheBrowserMeasure);
-beforeEach(() => jest.useFakeTimers());
+beforeEach(() => {
+  jest.useFakeTimers();
+  installChangeStream();
+});
 afterEach(() => jest.useRealTimers());
 
 export const wait = (milliseconds?: number) => act(() => settle(milliseconds));

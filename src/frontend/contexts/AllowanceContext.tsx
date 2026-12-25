@@ -6,6 +6,7 @@ import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { serverNow } from '@/frontend/services/serverClock';
 
@@ -101,11 +102,7 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
   // Background re-reads of the cached snapshot are silent and spaced out: the
   // bars used to flash "Checking…" every 30 s and on every window focus (#1278).
   useUpToDate(['allowance', 'models'], () => load(getSelectedWorkspace(), undefined, snapshot !== null), { apartMs: REREADS_APART_MS, enabled: observers > 0 });
-  useEffect(() => {
-    const seenAgain = () => { if (document.visibilityState !== 'hidden') setNow(serverNow()); };
-    document.addEventListener('visibilitychange', seenAgain);
-    return () => document.removeEventListener('visibilitychange', seenAgain);
-  }, []);
+  useOnReturn(() => setNow(serverNow()));
   // `now` moves on when the next reset, retry or staleness deadline passes, or a reading that failed may be tried again. It is set together
   // with each snapshot, so the wait counts from it. Far deadlines wait in steps a timer can hold.
   const nextDeadline = useMemo(() => {

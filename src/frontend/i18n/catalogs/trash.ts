@@ -23,5 +23,3 @@ export const trashMessageRows = {
   'trash.needsReplacement.other': ['{names} need a replacement.', '{names} necesitan un reemplazo.', '{names} brauchen einen Ersatz.', '{names} ont besoin d’un remplacement.', '{names} richiedono un sostituto.', '{names} precisam de uma substituição.', '{names} 需要替代项。'],
   'trash.others': ['{count} more', '{count} más', '{count} weitere', '{count} de plus', 'altri {count}', 'mais {count}', '另外 {count} 项'],
 } satisfies Record<string, MessageRow>;
-
-export default trashMessageRows;

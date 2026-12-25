@@ -44,24 +44,7 @@ import type {
   InstallPreview,
   InstallSummary,
 } from '@/shared/types/package/install';
-export type {
-  PackageEntityType,
-  InstallEntityRef,
-  InstallServerResult,
-  PackageDeclarationSource,
-  PackageDeclarationInfo,
-  PackageServerInfo,
-  PackageFlowInfo,
-  PackageTriggerInfo,
-  PackageSecretInfo,
-  PackageGlobalInfo,
-  PackageIdentityInfo,
-  InstallStepStatus,
-  InstallStepPhase,
-  InstallStep,
-  InstallPreview,
-  InstallSummary,
-} from '@/shared/types/package/install';
+export type { InstallStep, InstallSummary } from '@/shared/types/package/install';
 import { createHash } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
@@ -122,7 +105,6 @@ import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { putInTrash } from '@/backend/services/trash';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
-export { deterministicFlowId } from './packageFlowIdentity';
 
 const log = createLogger('backend/services/packages/installPackage');
 

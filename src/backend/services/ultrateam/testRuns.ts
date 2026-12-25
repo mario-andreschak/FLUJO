@@ -15,12 +15,13 @@ export function runnerOf(database: string, runId: string): number | undefined {
   return run?.pid && run.startedAt >= Date.now() - process.uptime() * 1_000 ? run.pid : undefined;
 }
 
-/** Sends a task back to its builder because of a test that could give no result of its own. */
-export function recordTestResult(database: string, candidateId: string, gate: VerificationGate, given: { runId: string; outcome: 'failed' | 'timed_out'; reason: string }): VerificationResult {
+/** Sends a task back to its builder because of a test that cannot run. */
+export function recordFailedTest(database: string, candidateId: string, gate: VerificationGate, given: { runId: string; reason: string }): VerificationResult {
   const workflow = new FactoryWorkflow(database);
   try {
     const result: VerificationResult = {
       ...given,
+      outcome: 'failed',
       candidateRef: workflow.candidate(candidateId).manifestRef,
       gateDigest: contentDigest(gate),
       environment: { platform: process.platform, architecture: process.arch, node: process.version },

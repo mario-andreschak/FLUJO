@@ -1,7 +1,6 @@
 import { flowService } from '@/backend/services/flow';
 import { hashBehaviorFlow, snapshotBehaviorFlow, snapshotBehaviorFlowDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
-import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
 import { authoredCoreFlowRef } from '@/backend/services/enduringAgents/personaComposition';
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
 import { snapshotPersonaCoreAppRefs, projectPersonaCoreAppsIntoFlow } from '@/backend/services/enduringAgents/personaCoreApps';
@@ -52,8 +51,7 @@ export async function captureHarnessTarget(target: HarnessTarget, maxModelCallsP
     const persona = await getPersona(target.personaId);
     const binding = await getBehaviorBinding(target.behaviorId);
     if (!persona || persona.provisioningState !== 'ready' || !binding || binding.personaId !== persona.id) throw gone();
-    const revision = binding.slotKey === 'primary' ? await resolvePersonaCoreRevision(persona.id)
-      : (await resolveEffectiveBehaviorRevision(persona.id, binding.slotKey)).revision;
+    const { revision } = await resolveEffectiveBehaviorRevision(persona.id, binding.slotKey);
     if (revision.behaviorId !== binding.id) throw gone();
     const roleVersion = await getRoleVersion(persona.roleVersionId);
     if (!roleVersion) throw gone();

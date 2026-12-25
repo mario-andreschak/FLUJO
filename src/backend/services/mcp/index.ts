@@ -39,7 +39,6 @@ import {
   MCPSSEConfig,
   MCPServiceResponse,
   MCPToolResponse as ToolResponse,
-  MCPStdioOAuthStatus,
   type McpGetSkillResult,
   type McpLoadedSkill,
   type McpReadSkillDirectoryResult,
@@ -54,7 +53,6 @@ import {
   beginConnect,
   beginTeardown,
   configFingerprint,
-  getLifecycleDiagnostics,
   getShutdownReceipt,
   peekRuntime,
   markConnectFailed,
@@ -66,7 +64,6 @@ import { stillUpdating } from './restingApps';
 import {
   acquireLease,
   closeAfterRunningCalls,
-  getPoolDiagnostics,
   pinServer,
   staysWhileInUse,
   unpinServer,
@@ -1350,24 +1347,6 @@ export class MCPService {
     }, reason);
  }
 
-  /**
-   * Bounded lifecycle/pool diagnostics (issue #413).
-   *
-   * Counters, states and sizes only: never stderr, command lines or provider
-   * payloads, so the report is safe to log and cheap to keep.
-   */
-  getLifecycleReport(): {
-    runtimes: ReturnType<typeof getLifecycleDiagnostics>;
-    pool: ReturnType<typeof getPoolDiagnostics>;
-    liveClients: number;
-  } {
-    return {
-      runtimes: getLifecycleDiagnostics(),
-      pool: getPoolDiagnostics(),
-      liveClients: this.clients.size,
-    };
-  }
-
   async listServerEvents(serverName: string): Promise<{
     supported: boolean;
     channel: boolean;
@@ -1583,21 +1562,6 @@ export class MCPService {
       rememberToolCount(serverName, this.getClientGeneration(serverName), result.error ? null : result.tools.length);
     }
     return result;
-  }
-
-  /**
-   * Read the negotiated third-party-account readiness contract. This never
-   * guesses tool names and never starts an authorization flow.
-   */
-  async getExternalAuthorizationStatus(
-    serverName: string,
-    force = false,
-  ): Promise<MCPStdioOAuthStatus> {
-    return getExternalAuthorizationStatus(
-      this.getClient(serverName),
-      serverName,
-      { force },
-    );
   }
 
   /** Start a user-initiated extension request and capture its browser URL. */
@@ -2102,12 +2066,6 @@ export class MCPService {
     return serviceSkills.getServerProxyCapabilities(this.skillsHost(), serverName);
   }
 
-  async getServerSkillsCapability(
-    serverName: string,
-  ): Promise<McpSkillsExtensionCapability | undefined> {
-    return serviceSkills.getServerSkillsCapability(this.skillsHost(), serverName);
-  }
-
   async listServerSkills(
     serverName: string,
     cursor?: string,
@@ -2255,57 +2213,6 @@ export class MCPService {
   /** Connects every enabled server (only always-on ones with lazy start or `onlyAlwaysOn`). See connectionScheduling.ts. */
   async startEnabledServers(options: { onlyAlwaysOn?: boolean } = {}): Promise<void> {
     return connectionScheduling.startEnabledServers(this.schedulingHost(), options);
-  }
-
-  /**
-   * Get a list of all available clients for debugging purposes
-   */
-  async getAvailableClients(): Promise<string[]> {
-    try {
-      // Get all server configs directly from storage
-      const configs = await this.loadServerConfigs();
-
-      if (!configs || "error" in configs) {
-        log.warn(
-          "getAvailableClients: Failed to load server configs:",
-          configs?.error,
-        );
-        return [];
-      }
-
-      // Get the status of each server
-      const serverStatuses = await Promise.all(
-        (configs as MCPServerConfig[]).map(async (config: MCPServerConfig) => {
-          try {
-            const status = await this.getServerStatus(config.name);
-            return {
-              name: config.name,
-              status: typeof status === "string" ? status : status.status,
-              connected:
-                typeof status === "string"
-                  ? status === "connected"
-                  : status.status === "connected",
-            };
-          } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-            log.warn(
-              `getAvailableClients: Error getting status for ${config.name}:`,
-              error,
-            );
-            return { name: config.name, status: "error", connected: false };
-          }
-        }),
-      );
-
-      // Return a formatted list of clients with their status
-      return serverStatuses.map(
-        (s: { name: string; status: string }) => `${s.name} (${s.status})`,
-      );
-    } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-      log.error("getAvailableClients: Error getting available clients:", error);
-      return [];
-    }
   }
 }
 

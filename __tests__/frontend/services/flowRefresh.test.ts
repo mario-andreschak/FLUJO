@@ -27,7 +27,7 @@ describe('a list the server read before a change was saved', () => {
   afterEach(() => { global.fetch = previousFetch; });
 
   it.each([
-    ['a save', () => flowService.updateFlow({ ...after })],
+    ['a save', () => flowService.saveChanges(before, after)],
     ['a new agent', () => flowService.addFlow({ ...after })],
     ['a star', () => flowService.setFlowLabels('writer', { favorite: true })],
     ['a delete', () => flowService.deleteFlow('writer')],

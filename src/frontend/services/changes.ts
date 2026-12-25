@@ -17,7 +17,8 @@ interface Watcher {
   topics: () => readonly ChangeTopic[];
   changed: () => void;
   readSoon: () => void;
-  reachable: () => void;
+  /** FLUJO answers again. `cameBack`: the connection was broken until now. */
+  reachable: (cameBack: boolean) => void;
   seen: () => void;
 }
 
@@ -55,14 +56,16 @@ function heard(): void {
 
 function hear(word: HeardWord): void {
   switch (word.type) {
-    case 'hello':
+    case 'hello': {
+      const cameBack = failures > 0;
       serverSaysItIs(word.data.now);
       answeredBy(word.data.build);
       patience = word.data.pingEvery * 2;
       failures = 0;
       waitForAWord();
-      for (const watcher of [...watchers]) watcher.reachable();
+      for (const watcher of [...watchers]) watcher.reachable(cameBack);
       return;
+    }
     case 'unchanged': {
       const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
       heard();
@@ -110,7 +113,7 @@ function tryAtOnce(): void {
   close();
   failures = 0;
   look();
-  for (const watcher of [...watchers]) watcher.reachable();
+  for (const watcher of [...watchers]) watcher.reachable(true);
 }
 
 function watchWindow(): () => void {
@@ -138,7 +141,8 @@ function watchWindow(): () => void {
 /**
  * Calls `read` now and after each change of one of the `topics` it is about then: never while its last call still runs,
  * and at most once in `apartMs`; changes in between lead to one more call. When `read` fails or answers `false` it is
- * called again after longer and longer pauses, which end when FLUJO is heard again. Returns the function that ends it.
+ * called again after longer and longer pauses, which end when FLUJO is heard again. A call from before the connection
+ * broke may never be answered, so it is not waited for any more. Returns the function that ends it.
  */
 export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): () => void {
   let startedAt = 0;
@@ -147,8 +151,10 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
   let waitsToBeSeen = false;
   let ended = false;
   let failed = 0;
+  let calls = 0;
   let next: ReturnType<typeof setTimeout> | undefined;
   const run = async () => {
+    const call = calls += 1;
     running = true;
     again = false;
     startedAt = Date.now();
@@ -158,6 +164,7 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
     } catch {
       answer = false;
     }
+    if (call !== calls) return;
     running = false;
     failed = answer === false ? failed + 1 : 0;
     if (again || failed > 0) readSoon();
@@ -180,8 +187,9 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
     next = undefined;
     readSoon();
   };
-  const reachable = () => {
-    if (failed > 0) changed();
+  const reachable = (cameBack: boolean) => {
+    if (running && cameBack) void run();
+    else if (failed > 0) changed();
   };
   const seen = () => {
     if (!waitsToBeSeen) return;

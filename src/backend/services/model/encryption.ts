@@ -1,12 +1,9 @@
 import { createLogger } from '@/utils/logger';
-import { StorageKey } from '@/shared/types/storage';
-import { ModelServiceResponse } from '@/shared/types/model';
 import { resolveGlobalVars, resolveAndDecryptApiKey as resolveAndDecryptApiKeyUtil } from '@/backend/utils/resolveGlobalVars';
 import {
   encryptWithPassword,
   decryptWithPassword,
   isEncryptionInitialized,
-  isUserEncryptionEnabled as secureIsUserEncryptionEnabled,
   initializeDefaultEncryption as secureInitializeDefaultEncryption
 } from '@/utils/encryption/secure';
 
@@ -14,31 +11,10 @@ import {
 const log = createLogger('backend/services/model/encryption');
 
 /**
- * Set encryption key in storage
- * Note: This function is maintained for backward compatibility,
- * but it's recommended to use the functions from secure.ts directly
- */
-export async function setEncryptionKey(key: string): Promise<ModelServiceResponse> {
-  log.debug('setEncryptionKey: Entering method');
-  log.warn('setEncryptionKey: This function is deprecated. Use initializeDefaultEncryption or initializeEncryption from secure.ts instead.');
-  try {
-    // Initialize default encryption using secure.ts
-    const success = await secureInitializeDefaultEncryption();
-    return { success };
-  } catch (error) {
-    log.warn('setEncryptionKey: Failed to set encryption key:', error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to set encryption key' 
-    };
-  }
-}
-
-/**
  * Initialize default encryption
  * This now uses the more robust implementation from secure.ts
  */
-export async function initializeDefaultEncryption(): Promise<boolean> {
+async function initializeDefaultEncryption(): Promise<boolean> {
   log.debug('initializeDefaultEncryption: Entering method');
   try {
     // Use the secure.ts implementation
@@ -161,28 +137,13 @@ export async function resolveAndDecryptApiKey(encryptedApiKey: string): Promise<
  * This checks if encryption is set up without exposing the actual key
  * Now uses isEncryptionInitialized from secure.ts
  */
-export async function isEncryptionConfigured(): Promise<boolean> {
+async function isEncryptionConfigured(): Promise<boolean> {
   log.debug('isEncryptionConfigured: Entering method');
   try {
     // Use the secure.ts implementation
     return await isEncryptionInitialized();
   } catch (error) {
     log.warn('isEncryptionConfigured: Failed to check encryption status:', error);
-    return false;
-  }
-}
-
-/**
- * Check if user encryption is enabled (as opposed to default encryption)
- * Now uses isUserEncryptionEnabled from secure.ts
- */
-export async function isUserEncryptionEnabled(): Promise<boolean> {
-  log.debug('isUserEncryptionEnabled: Entering method');
-  try {
-    // Use the secure.ts implementation
-    return await secureIsUserEncryptionEnabled();
-  } catch (error) {
-    log.warn('isUserEncryptionEnabled: Failed to check user encryption status:', error);
     return false;
   }
 }

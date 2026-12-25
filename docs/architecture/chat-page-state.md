@@ -359,7 +359,7 @@ read and does not name it. The folder is the project itself and never the separa
 copy an earlier chat worked in. A device that remembers no level takes that of the
 newest own chat, else "Ask when it matters".
 
-What the setup reads (`useLoaded`) is asked for until there is an answer, with the
+What the setup reads (`useReading`) is asked for until there is an answer, with the
 pauses of the store. "Could not be read" and "there is none" are never the same:
 "Who should answer?" opens only when it is known that no AI is connected. A
 message sent before that waits and goes out with its words as they were. When the

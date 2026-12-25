@@ -2,10 +2,8 @@
  * Tests for scheduler-global "exclusive" mode (issue #171).
  *
  * Canonical Exclusive waits for scheduler-wide idle without blocking later
- * starts. Super-Exclusive owns the run-lifetime start barrier. Legacy
- * `exclusive: true` normalizes to both behaviors so historical records retain
- * their original mutual-exclusion semantics. `nonExclusiveBehavior`
- * (queue | skip | error, default queue) controls blocked ordinary starts.
+ * starts. Super-Exclusive owns the run-lifetime start barrier; an automation
+ * that runs ALONE has both. `nonExclusiveBehavior` (queue | skip | error, default queue) controls blocked ordinary starts.
  *
  * Orthogonal to the per-execution `overlapStrategy` (#121): exclusivity is
  * mutual exclusion ACROSS executions; overlap is a single execution vs itself.
@@ -65,6 +63,7 @@ const completedResult = {
   sharedState: {},
 };
 
+const ALONE = { startRestriction: 'exclusive', superExclusive: true };
 const input = (overrides: Record<string, unknown> = {}) => ({
   name: 'Exclusive test',
   enabled: true,
@@ -140,7 +139,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
   it('runs an exclusive execution immediately when the scheduler is idle', async () => {
     blockRunFlow();
-    const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
+    const { execution: exc } = await scheduler.create(input({ name: 'exc', ...ALONE }));
 
     const p = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
     await runsStarted(1);
@@ -157,7 +156,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it('queues an exclusive fire while another execution runs, then acquires at idle', async () => {
     blockRunFlow();
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
-    const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
+    const { execution: exc } = await scheduler.create(input({ name: 'exc', ...ALONE }));
 
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
     await runsStarted(1);
@@ -183,7 +182,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it("defers non-exclusive fires while an exclusive holds the lock (behavior 'queue')", async () => {
     blockRunFlow();
     const { execution: exc } = await scheduler.create(
-      input({ name: 'exc', exclusive: true, nonExclusiveBehavior: 'queue' })
+      input({ name: 'exc', ...ALONE, nonExclusiveBehavior: 'queue' })
     );
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
@@ -210,7 +209,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it("skips non-exclusive fires while an exclusive holds the lock (behavior 'skip')", async () => {
     blockRunFlow();
     const { execution: exc } = await scheduler.create(
-      input({ name: 'exc', exclusive: true, nonExclusiveBehavior: 'skip' })
+      input({ name: 'exc', ...ALONE, nonExclusiveBehavior: 'skip' })
     );
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
@@ -233,7 +232,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it("rejects non-exclusive fires while an exclusive holds the lock (behavior 'error')", async () => {
     blockRunFlow();
     const { execution: exc } = await scheduler.create(
-      input({ name: 'exc', exclusive: true, nonExclusiveBehavior: 'error' })
+      input({ name: 'exc', ...ALONE, nonExclusiveBehavior: 'error' })
     );
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
@@ -251,8 +250,8 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
   it('serializes two exclusive executions fired together (only one holds the lock)', async () => {
     blockRunFlow();
-    const { execution: e1 } = await scheduler.create(input({ name: 'e1', exclusive: true }));
-    const { execution: e2 } = await scheduler.create(input({ name: 'e2', exclusive: true }));
+    const { execution: e1 } = await scheduler.create(input({ name: 'e1', ...ALONE }));
+    const { execution: e2 } = await scheduler.create(input({ name: 'e2', ...ALONE }));
 
     const p1 = scheduler.fire(e1!, { kind: 'schedule', summary: 'x1' });
     await runsStarted(1);
@@ -280,7 +279,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
       input({ name: 'normal', overlapStrategy: 'parallel' })
     );
     const { execution: exc } = await scheduler.create(
-      input({ name: 'exc', exclusive: true, nonExclusiveBehavior: 'queue' })
+      input({ name: 'exc', ...ALONE, nonExclusiveBehavior: 'queue' })
     );
     const { execution: other } = await scheduler.create(input({ name: 'other' }));
 
@@ -427,7 +426,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   );
 
   it('the encryption-locked guard takes precedence over exclusive gating', async () => {
-    const { execution: exc } = await scheduler.create(input({ exclusive: true }));
+    const { execution: exc } = await scheduler.create(input({ ...ALONE }));
     locked = true;
 
     const record = await scheduler.fire(exc!, { kind: 'mcp-poll', summary: 'S' });
@@ -442,7 +441,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: normal } = await scheduler.create(
       input({ name: 'normal', overlapStrategy: 'parallel' })
     );
-    const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
+    const { execution: exc } = await scheduler.create(input({ name: 'exc', ...ALONE }));
 
     await scheduler.queueFire(normal!, { kind: 'schedule', summary: 'busy' });
     await runsStarted(1);
@@ -456,7 +455,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
   it('releases the lock when the exclusive run finishes (a later non-exclusive is not blocked)', async () => {
     blockRunFlow();
-    const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
+    const { execution: exc } = await scheduler.create(input({ name: 'exc', ...ALONE }));
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
@@ -479,7 +478,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it('does NOT gate flow-event (chained) fires — they run despite the exclusive lock', async () => {
     blockRunFlow();
     const { execution: exc } = await scheduler.create(
-      input({ name: 'exc', exclusive: true, nonExclusiveBehavior: 'queue' })
+      input({ name: 'exc', ...ALONE, nonExclusiveBehavior: 'queue' })
     );
     const { execution: chained } = await scheduler.create(input({ name: 'chained' }));
 
@@ -503,7 +502,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it('a manual runNow bypasses the exclusive lock (hard override)', async () => {
     blockRunFlow();
     const { execution: exc } = await scheduler.create(
-      input({ name: 'exc', exclusive: true, nonExclusiveBehavior: 'queue' })
+      input({ name: 'exc', ...ALONE, nonExclusiveBehavior: 'queue' })
     );
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
 
@@ -524,14 +523,12 @@ describe('SchedulerService exclusive mode (#171)', () => {
   });
 
   it('rejects an invalid exclusive / nonExclusiveBehavior at create time', async () => {
-    const bad = await scheduler.create(
-      input({ exclusive: 'yes' as unknown as boolean })
-    );
+    const bad = await scheduler.create({ ...input(), exclusive: 'yes' } as Parameters<typeof scheduler.create>[0]);
     expect(bad.execution).toBeUndefined();
     expect(bad.error).toMatch(/Exclusive/);
 
     const bad2 = await scheduler.create(
-      input({ exclusive: true, nonExclusiveBehavior: 'nope' as unknown as 'queue' })
+      input({ ...ALONE, nonExclusiveBehavior: 'nope' as unknown as 'queue' })
     );
     expect(bad2.execution).toBeUndefined();
     expect(bad2.error).toMatch(/other triggers/);
@@ -540,7 +537,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   it('keeps exclusive waiters through a global pause and resumes them in place', async () => {
     blockRunFlow();
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
-    const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
+    const { execution: exc } = await scheduler.create(input({ name: 'exc', ...ALONE }));
 
     const pn = scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
     await runsStarted(1);

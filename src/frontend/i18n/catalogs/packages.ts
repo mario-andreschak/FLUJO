@@ -218,5 +218,3 @@ export const packagesMessageRows = {
   'packages.install.outlineAria': ['Steps of {name}', 'Pasos de {name}', 'Schritte von {name}', 'Étapes de {name}', 'Passi di {name}', 'Etapas de {name}', '{name} 的步骤'],
   'packages.install.emptyFlow': ['This agent has no steps.', 'Este agente no tiene pasos.', 'Dieser Agent hat keine Schritte.', 'Cet agent n’a aucune étape.', 'Questo agente non ha passi.', 'Este agente não tem etapas.', '此智能体没有步骤。'],
 } satisfies Record<string, MessageRow>;
-
-export default packagesMessageRows;

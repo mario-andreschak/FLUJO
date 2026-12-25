@@ -29,6 +29,7 @@ import {
   isAcceptingOutcome,
   humanRouteOf,
 } from '@/utils/shared/humanStep';
+import { latestAnswer } from '../conversationMessages';
 import { contentDigest, humanTaskCall, humanTaskDigest } from '../humanTask';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 
@@ -149,9 +150,8 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
         ? String(sharedState.variables?.[review.variable] ?? '')
         : '';
     } else if (review) {
-      const last = [...(sharedState.messages ?? [])].reverse().find((message) => message.role === 'assistant'
-        && messageText(message.content).trim().length > 0);
-      candidate = last ? messageText(last.content) : undefined;
+      const answer = latestAnswer(sharedState.messages ?? [], ({ role, content }) => role === 'assistant' && messageText(content).trim());
+      candidate = answer && messageText(answer.content);
     }
     if (candidate !== undefined && candidate.length > MAX_HUMAN_TEXT_CHARS) {
       return `Human step "${properties.name || nodeId}": the content to review is longer than ${MAX_HUMAN_TEXT_CHARS} characters.`;

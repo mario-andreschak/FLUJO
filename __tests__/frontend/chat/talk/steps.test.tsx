@@ -3,6 +3,7 @@ import { act, screen, within } from '@testing-library/react';
 import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { standInSetup, type StandInServer } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
 import { answers, asks, calls, results } from './talkFixtures';
@@ -191,6 +192,7 @@ describe('who answers', () => {
     ['disabled', '“Anna” is turned off. Your messages wait until you turn it on.', 'Turn on'],
     ['error', 'Something went wrong with “Anna”. Your messages wait until it works again.', 'Get it going again'],
   ])('says that an agent with memory does not work now, and gets it going: %s', async (state, says, button) => {
+    const changes = installChangeStream();
     const { server } = await openTalk(undefined, on => {
       on.changeSetup('chat', { ...standInSetup, answerer: { kind: 'memory', id: 'anna', name: 'Anna' } });
       on.agents.set('anna', state);
@@ -199,12 +201,13 @@ describe('who answers', () => {
     expect(server.agents.get('anna')).toBe('idle');
     expect(screen.queryByRole('region', { name: says })).toBeNull();
     server.agents.set('anna', state);
-    act(() => { window.dispatchEvent(new Event('focus')); });
-    await wait(100);
+    act(() => changes.changed('personas'));
+    await wait(1_000);
     expect(screen.getByRole('region', { name: says })).toBeTruthy();
   });
 
   it('looks again by itself when it could not find out whether the agent works', async () => {
+    const changes = installChangeStream();
     const { network } = await openTalk(undefined, on => {
       on.changeSetup('chat', { ...standInSetup, answerer: { kind: 'memory', id: 'anna', name: 'Anna' } });
       on.agents.set('anna', 'idle');
@@ -212,7 +215,7 @@ describe('who answers', () => {
     expect(screen.queryByRole('region', { name: /Anna/ })).toBeNull();
     network.refuseNext('stateOfAgent', 503);
     network.server.agents.set('anna', 'disabled');
-    act(() => { window.dispatchEvent(new Event('focus')); });
+    act(() => changes.changed('personas'));
     await wait(5_000);
     expect(screen.getByRole('region', { name: /“Anna” is turned off/ })).toBeTruthy();
   });

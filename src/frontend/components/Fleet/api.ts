@@ -71,7 +71,6 @@ export interface FleetRequestInit {
 
 /** How long most calls may take; creating a cloud machine waits much longer (its steps arrive as events). */
 export const DEFAULT_TIMEOUT_MS = 30_000;
-export const CREATE_TIMEOUT_MS = 2 * 60_000;
 
 const KNOWN_CODES: Record<FleetErrorCode, true> = {
   PEER_UNREACHABLE: true, PEER_TIMEOUT: true, PEER_REFUSED: true, SIGNATURE_REJECTED: true, NOT_LINKED: true, LINK_REVOKED: true,

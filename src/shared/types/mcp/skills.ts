@@ -553,12 +553,6 @@ export const McpReadSkillDirectoryRequestSchema = z.object({
 export const McpListSkillsResultSchema = z
   .unknown()
   .transform((value) => validateMcpListSkillsResult(value));
-export const McpGetSkillResultSchema = z
-  .unknown()
-  .transform((value) => validateMcpGetSkillResult(value));
-export const McpReadSkillDirectoryResultSchema = z
-  .unknown()
-  .transform((value) => validateMcpReadSkillDirectoryResult(value));
 
 /**
  * The negotiating MCP client checks `resultType` itself and removes it before

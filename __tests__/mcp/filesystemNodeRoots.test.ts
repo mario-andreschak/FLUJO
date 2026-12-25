@@ -45,7 +45,7 @@ jest.mock('@/utils/workspace', () => {
   };
 });
 
-import { filesystemCallTool } from '@/backend/services/mcp/internal/filesystemTools';
+import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
 import { setNodeRoots, _resetNodeRootsForTests } from '@/backend/services/mcp/roots';
 
 function text(r: CallToolResult): string {

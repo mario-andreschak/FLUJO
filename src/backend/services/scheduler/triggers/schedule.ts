@@ -7,7 +7,7 @@ import { ArmedTrigger } from './types';
  * Cron/interval trigger built on croner. Croner keeps the job in-process only
  * (nothing persisted), so missed-while-closed occurrences are naturally
  * skipped; the catch-up option is implemented by the scheduler service via the
- * persisted lastScheduledFireAt (see isCatchUpDue).
+ * persisted lastScheduledFireAt (see catchUpOccurrence).
  */
 
 /** Validate a cron pattern (+ timezone) without arming anything. */
@@ -51,23 +51,6 @@ export function plannedNextRun(trigger: TriggerConfig): string | null {
     return scheduleNextRuns(trigger.cron ?? intervalMsToCron(trigger.type === 'mcp-poll' ? trigger.intervalMs : undefined), trigger.timezone, 1)[0] ?? null;
   } catch {
     return null;
-  }
-}
-
-/**
- * True when a scheduled occurrence fell between the last recorded fire and
- * now — i.e. FLUJO was closed while a run was due and catch-up should run once.
- */
-export function isCatchUpDue(
-  config: ScheduleTriggerConfig,
-  lastScheduledFireAt: string
-): boolean {
-  const job = new Cron(config.cron, { timezone: config.timezone, paused: true });
-  try {
-    const due = job.nextRun(new Date(lastScheduledFireAt));
-    return due !== null && due.getTime() <= Date.now();
-  } finally {
-    job.stop();
   }
 }
 
