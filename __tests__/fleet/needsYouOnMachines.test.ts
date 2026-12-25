@@ -21,13 +21,13 @@ import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { sendAnswersLeft, watchMachineMatters } from '@/backend/services/fleet/askForMatters';
+import { askForMatters, sendAnswersLeft, watchMachineMatters } from '@/backend/services/fleet/askForMatters';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recordFleetEvent, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { updateFleetState } from '@/backend/services/fleet/stateFile';
-import { fleetSavesSettled } from '@/backend/services/fleet/store';
+import { fleetSavesSettled, installState } from '@/backend/services/fleet/store';
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { Matter, MattersAnswer } from '@/shared/types/chatPage';
 import type { FleetEvent, FleetLinkRecord } from '@/shared/types/fleet';
@@ -214,6 +214,13 @@ describe('while a window shows the list', () => {
     await untilAsked(machines);
   };
 
+  /** No question is on its way to a machine any more. */
+  const isQuiet = async () => {
+    await askForMatters();
+    const { machines } = installState('askForMatters', () => ({ machines: new Map<string, { asking?: Promise<void> }>() }));
+    await waitUntil(() => [...machines.values()].every(({ asking }) => !asking), { waitingFor: 'the last question to a machine' });
+  };
+
   it('asks every half minute, one that is silent less and less often, and nobody when the last window closes', async () => {
     await setLinks([link(1), link(2)]);
     mockFleetJson.mockImplementation(async (id: string) => {
@@ -230,6 +237,7 @@ describe('while a window shows the list', () => {
     const asked = (index: number) => mockFleetJson.mock.calls.filter(([id]) => id === machineId(index)).length;
     expect(asked(1)).toBeGreaterThanOrEqual(19);
     expect(asked(2)).toBeLessThanOrEqual(5);
+    await isQuiet();
     ends.pop()!();
     ends.pop()!();
     mockFleetJson.mockClear();
