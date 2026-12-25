@@ -25,7 +25,7 @@ export interface LoadedAgent {
   /** Makes a change and shows the new state. Rejects when it fails. */
   change: <T>(action: () => Promise<T>) => Promise<T>;
   /** A part of the page that is read with it. Returns how to stop that. */
-  alsoRead: (read: () => Promise<boolean>) => () => void;
+  alsoRead: (read: () => Promise<void>) => () => void;
   /** Reads the results of so many ended tasks. */
   showEndedTasks: (count: number) => void;
   saveState: SaveState;
@@ -42,8 +42,8 @@ export function useAgent(agentId: string): LoadedAgent {
   const [saves, setSaves] = useState({ open: 0, done: false });
   const [endedTasks, setEndedTasks] = useState<number>();
   const newest = useRef(0);
-  const parts = useRef(new Set<() => Promise<boolean>>());
-  const alsoRead = useCallback((read: () => Promise<boolean>) => {
+  const parts = useRef(new Set<() => Promise<void>>());
+  const alsoRead = useCallback((read: () => Promise<void>) => {
     parts.current.add(read);
     return () => { parts.current.delete(read); };
   }, []);
@@ -62,9 +62,10 @@ export function useAgent(agentId: string): LoadedAgent {
     setLoad((current) => (next.kind === 'failed' && current.kind === 'ready' ? current : next));
     return next.kind !== 'failed';
   }, [agentId, endedTasks]);
-  const reload = useCallback(async () => (
-    await Promise.all([readPage(), ...[...parts.current].map((read) => read())])
-  ).every(Boolean), [readPage]);
+  const reload = useCallback(async () => {
+    const [isRead] = await Promise.all([readPage(), ...[...parts.current].map((read) => read())]);
+    return isRead;
+  }, [readPage]);
 
   useUpToDate(['personas'], reload, { of: readPage, apartMs: READS_APART_MS });
 

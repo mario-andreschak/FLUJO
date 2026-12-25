@@ -23,7 +23,6 @@ import {
 import { getPersonaStorageStats } from '@/backend/services/enduringAgents/runtimeStorageStats';
 import * as personaStore from '@/backend/services/enduringAgents/store';
 import { PERSONA_ACTIVITY_SCHEMA_VERSION } from '@/shared/types/enduringAgent';
-import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { StorageKey } from '@/shared/types/storage/storage';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
