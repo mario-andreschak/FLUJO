@@ -176,16 +176,23 @@ describe('backups of any size', () => {
   }, 60_000);
 
   describe('on a small disk', () => {
-    /** What is free is this much, less what the backups take. */
+    /** What is free is this much, less what the backup or the chats it brings back take. */
     let room: number;
-    let looks: number;
+    /** How far the job was at each look at the free room. */
+    let looks: number[];
+    const sizeOf = async (file: string) => (await fs.stat(file).catch(() => undefined))?.size ?? 0;
+    async function sizeOfFiles(folder: string): Promise<number> {
+      const entries = await fs.readdir(folder, { withFileTypes: true }).catch(() => []);
+      const sizes = await Promise.all(entries.map(entry => (entry.isDirectory() ? sizeOfFiles : sizeOf)(path.join(folder, entry.name))));
+      return sizes.reduce((sum, size) => sum + size, 0);
+    }
     beforeEach(() => {
-      looks = 0;
+      looks = [];
       const statfs = fs.statfs.bind(fs);
       jest.spyOn(fs, 'statfs').mockImplementation((async (...args: Parameters<typeof fs.statfs>) => {
-        looks += 1;
         const [made] = await list();
-        const taken = made ? await fs.stat(archiveOf(made.id)).then(({ size }) => size, () => 0) : 0;
+        looks.push(made?.bytesDone ?? 0);
+        const taken = !made ? 0 : made.kind === 'backup' ? await sizeOf(archiveOf(made.id)) : await sizeOfFiles(path.join(getWorkspaceDataDir(), 'run-resources'));
         return { ...await statfs(...args), bsize: 1, bavail: Math.max(0, room - taken) };
       }) as never);
     });
@@ -223,13 +230,109 @@ describe('backups of any size', () => {
       await chatWithFile('large', 2200 * MB);
       room = 2300 * MB;
       const { id } = await start({ selections: ['chatHistory'] });
-      await waitUntil(() => looks > 0);
+      await waitUntil(() => looks.length > 0);
       room = 100;
       expect((await reached(id, 'disk-full', 'finished')).state).toBe('disk-full');
       expect((await list())[0].missingBytes).toBeGreaterThan(0);
       room = 2300 * MB;
       expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
     }, 120_000);
+
+    const KB = 1024;
+    async function threePictures() {
+      for (const id of ['a', 'b', 'c']) {
+        await addAndSave(newChat(id), [says(`${id}-1`)]);
+        await picture(id, 4 * MB);
+      }
+    }
+    /** Holds the job once its journal names this entry. Until then every look at the clock finds a second gone, and once more after it. */
+    function holdAt(entry: string) {
+      let isThere!: () => void, goOn!: () => void;
+      const reachedIt = new Promise<void>(resolve => { isThere = resolve; });
+      const held = new Promise<void>(resolve => { goOn = resolve; });
+      const append = fs.appendFile.bind(fs);
+      const now = Date.now;
+      let ahead = 0;
+      let step = 1_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now() + (ahead += step));
+      const spy = jest.spyOn(fs, 'appendFile').mockImplementation((async (...args: Parameters<typeof fs.appendFile>) => {
+        await append(...args);
+        if (!String(args[0]).endsWith('journal.jsonl') || !String(args[1]).includes(entry)) return;
+        spy.mockRestore();
+        step = 0;
+        isThere();
+        await held;
+        ahead += 1_000;
+      }) as typeof fs.appendFile);
+      return { reachedIt, goOn };
+    }
+    async function interruptedAt(entry: string, body: unknown): Promise<string> {
+      const { reachedIt, goOn } = holdAt(entry);
+      const { id } = await start(body);
+      await reachedIt;
+      const [work] = atWork().values();
+      work.stop.abort();
+      goOn();
+      await work.ended;
+      looks = [];
+      return id;
+    }
+
+    it('goes on after an interruption with room for the rest only, and starts where it was', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const id = await interruptedAt('run-resources/b/', { selections: ['chatHistory'] });
+      room = 12.5 * MB;
+      expect(await resumeInterruptedBackups()).toEqual({ resumed: 1 });
+      expect(await statesOf(id)).not.toContain('disk-full');
+      expect(looks[0]).toBeGreaterThan(8 * MB);
+      expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
+    });
+
+    it('goes on once the room is back that something else took for a moment', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const { reachedIt, goOn } = holdAt('run-resources/b/');
+      const { id } = await start({ selections: ['chatHistory'] });
+      await reachedIt;
+      room = 0;
+      goOn();
+      const { missingBytes } = await reached(id, 'disk-full');
+      expect(missingBytes).toBeGreaterThan(4 * MB - 10 * KB);
+      expect(missingBytes).toBeLessThan(8 * MB);
+      room = 12.5 * MB;
+      expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
+    }, 60_000);
+
+    it('brings the rest back after an interruption with room for the rest only, and starts where it was', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const source = archiveOf((await finished((await start({ selections: ['chatHistory'] })).id)).id);
+      workspace = 'elsewhere';
+      await runWithWorkspace('elsewhere', async () => {
+        await fs.mkdir(getWorkspaceDataDir(), { recursive: true });
+        const uploadId = randomUUID();
+        await receiveUpload(uploadId, new Blob(['']).stream());
+        await fs.copyFile(source, uploadPath(uploadId));
+        const id = await interruptedAt('run-resources/b/', { selections: ['chatHistory'], from: { uploadId, fileName: 'mine.zip' } });
+        room = 12.5 * MB;
+        expect(await resumeInterruptedBackups()).toEqual({ resumed: 1 });
+        expect(await statesOf(id)).not.toContain('disk-full');
+        expect(looks[0]).toBeGreaterThan(8 * MB);
+        expect(await finished(id)).toMatchObject({ restore: { status: 'complete' }, leftOut: [] });
+        for (const chat of ['a', 'b', 'c']) expect(await sizeOf((await runResourceFiles(chat))[0].file!)).toBe(4 * MB);
+      });
+    }, 60_000);
+
+    it('needs no room to bring back what is still here', async () => {
+      await threePictures();
+      room = 100 * MB;
+      const made = await finished((await start({ selections: ['chatHistory'] })).id);
+      room = 13 * MB;
+      const { id } = await start({ selections: ['chatHistory'], from: { backupId: made.id } });
+      expect(await statesOf(id)).not.toContain('disk-full');
+      expect(await finished(id)).toMatchObject({ restore: { status: 'complete' } });
+    });
 
     it('waits for more room than there is when the disk was full although the rest seemed to fit', async () => {
       await addAndSave(newChat('talk'), [says('m-1')]);

@@ -108,7 +108,7 @@ export async function restorePersonaRecovery(
   const plan = await planPersonaRecoveryRestore(archive, destinationWorkspace, {
     ...options, onProgress: (done, total) => { checked = total; options.onProgress?.(done, 2 * total); },
   });
-  const writing = { ...options, onProgress: (done: number, total: number) => options.onProgress?.(checked + done, checked + total) };
+  const writing = { ...options, onProgress: (done: number, total: number, roomToCome?: number) => options.onProgress?.(checked + done, checked + total, roomToCome) };
   try {
     await options.onCheckpoint?.('validated');
     const workspace = await withWorkspaceNamespaceMutation(() => existingWorkspace(destinationWorkspace))
@@ -195,6 +195,8 @@ async function publish(
         && current.dev === stagingStats.dev && current.ino === stagingStats.ino
         && path.dirname(staging) === root && path.basename(staging).startsWith(STAGING_PREFIX)) {
         await fs.rm(staging, { recursive: true, force: true });
+        const isGiven = ({ path: name }: { path: string }) => options.giveArchive && name === PERSONA_RECOVERY_SOURCE;
+        options.onProgress?.(0, plan.bytes, plan.files.reduce((sum, file) => sum + (isGiven(file) ? 0 : file.size ?? 0), 0));
       }
     }
   }

@@ -28,12 +28,13 @@ import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runRe
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { findStoredCiphertext } from '@/utils/encryption/storedCiphertext';
 import { createLogger } from '@/utils/logger';
-import { assertSafeCollectionId, inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
+import { inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
 import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
+import { isSafeId, leftToRestore } from './leftToRestore';
 import { stillNeeded } from './stillNeeded';
 
 const log = createLogger('backend/services/backups');
@@ -58,17 +59,14 @@ export interface RestoreRun {
   /** What came back before an interruption. Everything else is tried again. */
   before?: readonly RestoredEntry[];
   signal?: AbortSignal;
-  onProgress?: (bytesDone: number, bytesTotal: number) => void;
+  /** `roomToCome` is what the rest will take on the disk beyond what is here already. */
+  onProgress?: (bytesDone: number, bytesTotal: number, roomToCome: number) => void;
   /** Called after each entry that came back, and once before the first. */
   onEntry?: (entry?: RestoredEntry) => Promise<void> | void;
 }
 
 const belongsToAgentMemory = async (id: string) =>
   isPersonaConversationSnapshot(await loadConversationFileMetadata<Record<string, unknown>>(id));
-
-function isSafeId(id: string): boolean {
-  try { assertSafeCollectionId(id); return true; } catch { return false; }
-}
 
 function historyEntryId(entry: unknown): string | undefined {
   return isRecord(entry) ? [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string') : undefined;
@@ -191,10 +189,18 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     selection === 'mcpServersFolder' ? name.startsWith(APPS_FOLDER)
       : STORAGE_KEYS[selection].some(key => name === `storage/${key}.json`)
         || selection === 'chatHistory' && [CHATS, SHOWN_MESSAGES, CHAT_FILES].some(prefix => name.startsWith(prefix))));
-  const bytesTotal = wanted.reduce((sum, { size }) => sum + size, 0);
-  let bytesDone = 0;
-  const progress = (bytes: number) => onProgress?.(Math.min(bytesDone += bytes, bytesTotal), bytesTotal);
-  progress(0);
+  const isBack = ({ name }: StoredZipMember) => done.has(name) || name.startsWith(APPS_FOLDER) && done.has(APPS_FOLDER)
+    || name.startsWith(SHOWN_MESSAGES) && done.has(`${CHATS}${name.slice(SHOWN_MESSAGES.length)}`);
+  const filesOfChats = new Map<string, StoredZipMember[]>();
+  for (const member of wanted) {
+    const [id, file, ...deeper] = member.name.startsWith(CHAT_FILES) ? member.name.slice(CHAT_FILES.length).split('/') : [];
+    if (!file || deeper.length > 0) continue;
+    const files = filesOfChats.get(id);
+    if (files) files.push(member);
+    else filesOfChats.set(id, [member]);
+  }
+
+  const { shown, passed } = await leftToRestore(wanted.map(member => ({ member, isBack: isBack(member) })), filesOfChats, onProgress);
   await onEntry?.();
 
   const failed = (selection: string, name: string, error: unknown, chat?: string) => {
@@ -273,14 +279,8 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
         archived[key] = data;
         if (!done.has(member.name)) await restored(member.name, selection, await restoreStored(selection, key, data));
       } catch (error) { failed(selection, '', error); }
-      progress(member.size);
+      passed(member);
     }
-  }
-
-  const filesOfChats = new Map<string, StoredZipMember[]>();
-  for (const member of wanted) {
-    const [id, file, ...deeper] = member.name.startsWith(CHAT_FILES) ? member.name.slice(CHAT_FILES.length).split('/') : [];
-    if (file && deeper.length === 0) filesOfChats.set(id, [...filesOfChats.get(id) ?? [], member]);
   }
 
   const restoreChat = async (member: StoredZipMember) => {
@@ -311,11 +311,8 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       await restored(member.name, 'chatHistory', 1);
       return true;
     });
-    progress(others?.size ?? 0);
-    if (!cameBack) {
-      progress(files.reduce((sum, { size }) => sum + size, 0));
-      return;
-    }
+    passed(others);
+    if (!cameBack) return files.forEach(member => passed(member));
     if (files.length === 0) return;
     const { title } = await loadConversationFileMetadata<{ title?: string }>(target) ?? {};
     await restoreFiles(id, target, title ?? id, files);
@@ -329,31 +326,37 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       .map(entry => [`${CHAT_FILES}${id}/${entry.id}.dat`, entry as RunResourceEntry]));
     for (const member of files) {
       const entry = known.get(member.name);
-      if (!entry || done.has(member.name)) { progress(member.size); continue; }
+      if (!entry || done.has(member.name)) { passed(member); continue; }
       signal?.throwIfAborted();
+      let unpacked = 0;
+      const counted = async function* (chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
+          yield chunk;
+          unpacked += chunk.length;
+          shown(chunk.length);
+        }
+      };
       try {
         await fs.mkdir(path.dirname(unpackTo), { recursive: true });
-        await pipeline(counted(zipMemberChunks(input, member)), createWriteStream(unpackTo, { mode: 0o600 }), { signal });
+        await pipeline(zipMemberChunks(input, member), counted, createWriteStream(unpackTo, { mode: 0o600 }), { signal });
         await restoreRunResource(target, entry, unpackTo);
-        await restored(member.name, 'chatHistory', 0);
-      } catch (error) { failed('chatHistory', entry.name ?? entry.id, error, chat); }
-      finally { await fs.rm(unpackTo, { force: true }); }
+      } catch (error) {
+        shown(-unpacked);
+        failed('chatHistory', entry.name ?? entry.id, error, chat);
+        passed(member);
+        continue;
+      } finally { await fs.rm(unpackTo, { force: true }); }
+      passed(member, unpacked);
+      await restored(member.name, 'chatHistory', 0);
     }
     for (const entry of known.values()) if (entry.kind === 'link' || entry.size <= 0) await restoreRunResource(target, entry);
   };
-
-  async function* counted(chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
-    for await (const chunk of chunks) {
-      yield chunk;
-      progress(chunk.length);
-    }
-  }
 
   for (const member of wanted.filter(({ name }) => name.startsWith(CHATS))) {
     signal?.throwIfAborted();
     try { await restoreChat(member); }
     catch (error) { failed('chatHistory', member.name.slice(CHATS.length).replace(/\.json$/, ''), error); }
-    progress(member.size);
+    passed(member);
   }
 
   if (selections.includes('mcpServersFolder') && !done.has(APPS_FOLDER)) {
@@ -366,10 +369,10 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       let count = 0;
       try {
         await restoreFolderFromZipLinkSafe(
-          { files: Object.fromEntries(inFolder.map(member => [member.name, { dir: member.directory, content: () => counted(zipMemberChunks(input, member)) }])) },
+          { files: Object.fromEntries(inFolder.map(member => [member.name, { dir: member.directory, content: () => zipMemberChunks(input, member) }])) },
           APPS_FOLDER.slice(0, -1), path.join(getWorkspaceDataDir(), 'mcp-servers'), getWorkspaceDataDir(),
-          (name, reason) => failed('mcpServersFolder', name, reason),
-          { onRestored: () => { count++; } },
+          (name, reason) => { failed('mcpServersFolder', name, reason); passed(members.get(name)); },
+          { onRestored: name => { count++; passed(members.get(name)); } },
         );
         if (results.mcpServersFolder.failed === 0) await restored(APPS_FOLDER, 'mcpServersFolder', count);
         else results.mcpServersFolder.restored += count;
@@ -377,8 +380,8 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     }
   }
 
+  for (const member of wanted) passed(member);
   const needed = await stillNeeded(archived, madeAt);
-  onProgress?.(bytesTotal, bytesTotal);
   const status = sum('failed') ? (sum('restored') ? 'partial' : 'failed') : (sum('restored') ? 'complete' : 'empty');
   return {
     success: status === 'complete', status, selectionResults: results, leftOut: [...leftOut.entries], ...(automations ? { automations } : {}),

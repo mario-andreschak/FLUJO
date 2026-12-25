@@ -42,6 +42,10 @@ export interface BackupRun {
 }
 
 interface Sizes { text: number; other: number }
+const namesOf = (id: string) => ({
+  chatFile: `${CHATS}${id}.json`, shownFile: `${SHOWN_MESSAGES}${id}.json`, listFile: `${CHAT_FILES}${id}/index.json`,
+  file: (fileId: string) => `${CHAT_FILES}${id}/${fileId}.dat`,
+});
 const isText = ({ kind, name = '', mimeType }: RunResourceEntry) => kind === 'text' || isTextContent(name, mimeType);
 
 /** Nothing that was chosen could be read. */
@@ -54,18 +58,29 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
   const unlessStopped = (error: unknown) => { if (signal?.aborted || isDiskFull(error)) throw error; };
 
   const chats = selections.includes('chatHistory') ? await listConversationIds() : [];
+  /** What is not in the file yet. */
   const sizesOf = new Map<string, Sizes>();
   const room = new RoomToCome();
+  let bytesTotal = 0;
+  let bytesDone = 0;
   for (const id of chats) {
     signal?.throwIfAborted();
-    const sizes = { text: await conversationFileBytes(id), other: 0 };
-    for (const { entry } of await runResourceFiles(id).catch(() => [])) sizes[isText(entry) ? 'text' : 'other'] += entry.size;
-    sizesOf.set(id, sizes);
-    room.add(sizes.text, true);
-    room.add(sizes.other, false);
+    const { chatFile, shownFile, listFile, file } = namesOf(id);
+    const left = { text: 0, other: 0 };
+    const count = (bytes: number, isText: boolean, name: string, second = name) => {
+      bytesTotal += bytes;
+      if (zip.has(name) || zip.has(listFile)) {
+        bytesDone += bytes;
+        if (isText) room.learn(bytes, zip, [...new Set([name, second])]);
+      } else {
+        left[isText ? 'text' : 'other'] += bytes;
+        room.add(bytes, isText);
+      }
+    };
+    count(await conversationFileBytes(id), true, chatFile, shownFile);
+    for (const { entry } of await runResourceFiles(id).catch(() => [])) count(entry.size, isText(entry), file(entry.id));
+    sizesOf.set(id, left);
   }
-  const bytesTotal = [...sizesOf.values()].reduce((sum, { text, other }) => sum + text + other, 0);
-  let bytesDone = 0;
   const progress = (bytes: number, isText: boolean) => {
     room.done(bytes, isText);
     onProgress?.(Math.min(bytesDone += bytes, bytesTotal), bytesTotal, room.bytes);
@@ -100,28 +115,29 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
 
   const addChat = async (id: string, left: Sizes) => {
     const passed = (count: number, isText: boolean) => { left[isText ? 'text' : 'other'] -= count; progress(count, isText); };
-    const chatFile = `${CHATS}${id}.json`;
-    const shownFile = `${SHOWN_MESSAGES}${id}.json`;
-    if (zip.has(`${CHAT_FILES}${id}/index.json`) || zip.has(chatFile) && (await runResourceFiles(id)).length === 0) written.add('chatHistory');
+    const { chatFile, shownFile, listFile } = namesOf(id);
+    if (zip.has(listFile) || zip.has(chatFile) && (await runResourceFiles(id)).length === 0) written.add('chatHistory');
     else {
       const saved = await readSavedConversation<SharedState>(id);
       if (isPersonaConversationSnapshot(saved)) leftOut.addOfAgentMemory('chatHistory', 1);
       else if (saved) {
         if (saved.conversationId !== id) throw new Error('The chat names another id.');
-        const { item, complete } = await wholeConversation(id, saved);
-        const title = item.title ?? id;
-        for (const name of [id, title]) leftOut.forget('chatHistory', name);
-        if (!complete) leftOut.add({ selection: 'chatHistory', name: title, reason: 'incomplete' });
-        const { messages = [], ...state } = item;
-        const given = new Map(messages.map(message => [message.id, message]));
-        const others = shownMessages(item).flatMap((message, index) => isDeepStrictEqual(given.get(message.id), message) ? [] : [{ index, message }]);
-        if (others.length > 0) {
-          await zip.file(shownFile, streamed(chatFileLines({ conversationId: id }, redacted(others))));
+        const title = saved.title ?? id;
+        if (!zip.has(chatFile)) {
+          const { item, complete } = await wholeConversation(id, saved);
+          for (const name of [id, title]) leftOut.forget('chatHistory', name);
+          if (!complete) leftOut.add({ selection: 'chatHistory', name: title, reason: 'incomplete' });
+          const { messages = [], ...state } = item;
+          const given = new Map(messages.map(message => [message.id, message]));
+          const others = shownMessages(item).flatMap((message, index) => isDeepStrictEqual(given.get(message.id), message) ? [] : [{ index, message }]);
+          if (others.length > 0) {
+            await zip.file(shownFile, streamed(chatFileLines({ conversationId: id }, redacted(others))));
+          }
+          await zip.file(chatFile, streamed(chatFileLines(redactBackupCredentials(state) as Record<string, unknown>, redacted(messages))));
+          const bytes = await conversationFileBytes(id);
+          room.learn(bytes, zip, [chatFile, shownFile]);
+          passed(Math.min(bytes, left.text), true);
         }
-        await zip.file(chatFile, streamed(chatFileLines(redactBackupCredentials(state) as Record<string, unknown>, redacted(messages))));
-        const bytes = await conversationFileBytes(id);
-        room.learn(bytes, zip, [chatFile, shownFile]);
-        passed(Math.min(bytes, left.text), true);
         written.add('chatHistory');
         await onEntry?.(leftOut.entries);
         await addFiles(id, title, passed);
@@ -134,27 +150,29 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
   const addFiles = async (id: string, chat: string, passed: (bytes: number, isText: boolean) => void) => {
     const files = await runResourceFiles(id);
     if (files.length === 0) return;
+    const names = namesOf(id);
     for (const { entry, file } of files) {
       signal?.throwIfAborted();
-      const name = `${CHAT_FILES}${id}/${entry.id}.dat`;
-      if (!file) continue;
-      const learn = () => { if (isText(entry)) room.learn(entry.size, zip, [name]); };
-      if (zip.has(name)) { learn(); passed(entry.size, isText(entry)); continue; }
+      const name = names.file(entry.id);
+      if (!file || zip.has(name)) continue;
+      let copied = 0;
       try {
         const { size } = await fs.stat(file);
         await zip.file(name, counted(createReadStream(file, { signal, highWaterMark: FILE_BLOCK }), async bytes => {
+          copied += bytes;
           passed(bytes, isText(entry));
           await whileCopying?.();
         }), { size });
-        learn();
+        if (isText(entry)) room.learn(entry.size, zip, [name]);
         leftOut.forget('chatHistory', entry.name ?? entry.id, chat);
       } catch (error) {
+        passed(-copied, isText(entry));
         unlessStopped(error);
         leftOut.add({ selection: 'chatHistory', name: entry.name ?? entry.id, chat, reason: isNotThere(error) ? 'missing' : 'unreadable' });
       }
       await onEntry?.(leftOut.entries);
     }
-    await zip.file(`${CHAT_FILES}${id}/index.json`, Buffer.from(JSON.stringify(files.map(({ entry }) => entry))));
+    await zip.file(names.listFile, Buffer.from(JSON.stringify(files.map(({ entry }) => entry))));
     await onEntry?.(leftOut.entries);
   };
 
