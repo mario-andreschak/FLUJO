@@ -251,8 +251,11 @@ export function showTurnInRoom(
 
 const looked = new Set<string>();
 
-/** Makes the rooms of meetings from before, and brings those up to date that missed something, one after the other. */
-export function bringOldRooms(): void {
+/**
+ * Once, for the meetings from before, one after the other: puts wrong dates right, makes the rooms that are not there
+ * yet and brings those up to date that missed something.
+ */
+export function lookAfterOldMeetings(putDateRight: (meetingId: string) => Promise<void>): void {
   const workspace = workspaceCacheKey('meeting-rooms');
   if (looked.has(workspace)) return;
   looked.add(workspace);
@@ -262,7 +265,10 @@ export function bringOldRooms(): void {
       return;
     }
     const chats = await openConversationIndex();
-    for (const { id, mode, lastEventSeq } of await listMeetings()) {
+    for (const { id, mode, lastEventSeq, completedAt, updatedAt } of await listMeetings()) {
+      if (completedAt !== undefined && completedAt !== updatedAt) {
+        await putDateRight(id).catch(error => log.warn(`The date of meeting ${id} could not be put right yet.`, error));
+      }
       if (mode === 'consult' || chats.get(id)?.meetingHeardUpTo === lastEventSeq) continue;
       await bringToRoom(id).catch(error => log.warn(`The chat of meeting ${id} could not be made yet.`, error));
     }
