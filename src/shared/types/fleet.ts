@@ -306,6 +306,8 @@ export interface FleetLinkRecord {
    * still be online; cleared when it answers again.
    */
   slowSince?: string;
+  /** What this machine was asked when it took too long. Everything else it answers does not count as "answers again". */
+  slowKinds?: string[];
   /** The relay that passed calls on to this machine last time, when `lastRoute` is `relay`. */
   lastRelayVia?: string;
   revokedAt?: string;

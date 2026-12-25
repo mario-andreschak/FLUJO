@@ -1767,8 +1767,10 @@ like every other owner write.
   that it is away, so a restart neither repeats the first line nor loses the
   second; linking the machine again starts afresh.
 - A machine that takes too long to answer is slow, not away. Its timeout is
-  listed once and its next answer adds one "answers again" line.
-  `FleetLinkRecord.slowSince` keeps that state across a restart. Every other
+  listed once. A busy machine often answers everything but one kind of request,
+  so the "answers again" line comes when that kind works again, or when nothing
+  took too long for half an hour. `FleetLinkRecord.slowSince` and `slowKinds`
+  keep that state across a restart. Every other
   problem with a linked machine is put on the list once until the machine
   answers again.
 - In multi-user mode a linked machine's loopback call acts as the
