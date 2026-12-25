@@ -1,4 +1,5 @@
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
+import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 
 /**
  * The launch form of a server config is what its program receives: secrets
@@ -13,13 +14,13 @@ import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
  * first, whichever form it holds. The digests are keyed or slow hashes, so
  * they never contain a secret's value.
  */
-export async function launchForm(config: MCPServerConfig): Promise<MCPServerConfig> {
+export async function launchForm(config: MCPServerConfig, sharedValues?: SharedValues): Promise<MCPServerConfig> {
   const { resolveConfigHeaders } = await import('./connection');
-  return resolveConfigHeaders(config);
+  return resolveConfigHeaders(config, sharedValues);
 }
 
-export async function stdioLaunchForm(config: MCPStdioConfig): Promise<MCPStdioConfig> {
-  const launch = await launchForm(config);
+export async function stdioLaunchForm(config: MCPStdioConfig, sharedValues?: SharedValues): Promise<MCPStdioConfig> {
+  const launch = await launchForm(config, sharedValues);
   if (launch.transport !== 'stdio') throw new TypeError('A stdio server config resolved to another transport.');
   return launch;
 }

@@ -15,6 +15,9 @@ interface EnvVarWithMetadata {
   metadata: EnvVarMetadata;
 }
 
+/** The values apps share, as they are saved. */
+export type SharedValues = Record<string, string> | Record<string, EnvVarWithMetadata>;
+
 // Helper function to check if the stored data is in the new format
 function isNewFormat(data: unknown): data is Record<string, EnvVarWithMetadata> {
   if (!data || typeof data !== 'object') return false;
@@ -43,16 +46,13 @@ function isNewFormat(data: unknown): data is Record<string, EnvVarWithMetadata> 
  */
 export async function resolveGlobalVars(
   value: unknown,
-  options: { resolveSecrets?: boolean } = {}
+  options: { resolveSecrets?: boolean; sharedValues?: SharedValues } = {}
 ): Promise<unknown> {
   log.debug('Entering resolveGlobalVars method');
   const resolveSecrets = options.resolveSecrets !== false;
 
   // Load global environment variables
-  const rawEnvVars = await loadItem<Record<string, string> | Record<string, EnvVarWithMetadata>>(
-    StorageKey.GLOBAL_ENV_VARS, 
-    {}
-  );
+  const rawEnvVars = options.sharedValues ?? await loadItem<SharedValues>(StorageKey.GLOBAL_ENV_VARS, {});
   
   // Check if we need to handle the new format
   const isNewFormatData = isNewFormat(rawEnvVars);
@@ -186,11 +186,13 @@ export async function resolveNonSecretGlobalVars(value: unknown): Promise<unknow
  * 
  * @param value The value to resolve and decrypt
  * @param depth Current recursion depth (used internally)
+ * @param sharedValues Shared values to use instead of the saved ones
  * @returns The resolved and decrypted value, or null if resolution failed
  */
 export async function resolveAndDecryptApiKey(
   value: string, 
-  depth: number = 0
+  depth: number = 0,
+  sharedValues?: SharedValues,
 ): Promise<string | null> {
   log.debug(`Entering resolveAndDecryptApiKey method (depth: ${depth})`);
   
@@ -235,11 +237,11 @@ export async function resolveAndDecryptApiKey(
   if (currentValue.includes('${global:')) {
     log.debug(`Resolving global variables at depth ${depth}`);
     try {
-      const resolved = await resolveGlobalVars(currentValue) as string;
+      const resolved = await resolveGlobalVars(currentValue, { sharedValues }) as string;
       // If the value changed after resolution, process it again recursively
       if (resolved !== currentValue) {
         log.debug(`Value changed after resolving globals at depth ${depth}, processing recursively`);
-        return resolveAndDecryptApiKey(resolved, depth + 1);
+        return resolveAndDecryptApiKey(resolved, depth + 1, sharedValues);
       }
       
       currentValue = resolved;
