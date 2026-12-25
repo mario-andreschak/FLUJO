@@ -422,6 +422,11 @@ export class StandInServer {
       machine,
       ...facts,
     };
+    this.waits(matter);
+  }
+
+  /** Something waits that belongs to no chat here. */
+  waits(matter: Matter): void {
     this.matters.set(matter.id, matter);
     this.sayMatters([matter], []);
   }

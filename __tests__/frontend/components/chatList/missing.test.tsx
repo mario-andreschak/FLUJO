@@ -24,7 +24,7 @@ function lose(server: StandInServer, facts: Partial<Matter> = {}, machine?: Matt
     id, kind: 'missing', source: 'automation', chat: id, title: 'Report writer', text: 'Needed by: Morning, Noon, Evening', options: thing,
     actions: ['replace', 'bring-back', 'let-rest'], askedAt: hoursAgo(1), ...(machine ? { machine } : {}), ...facts,
   };
-  server.matters.set(id, matter);
+  server.waits(matter);
 }
 
 const click = async (name: string) => {
