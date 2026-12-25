@@ -69,7 +69,8 @@ test('stands beside the talk from 1200 px on, over it below that, and fills the 
   expect(phone.panel).toMatchObject({ x: 0, width: 599 });
 });
 
-test('a long name gives way to the folder and the buttons beside it', async ({ page }) => {
+test('a long name gives way to the folder and the buttons beside it', async ({ page }, { project }) => {
+  test.skip(project.name !== 'desktop', 'On a phone the details cover the name.');
   const demo = createDetailsDemo();
   await answerForDetails(page, {});
   await openTalk(page, flujo.baseURL, 'details', { ...demo, api: { ...demo.api, async openChat(...asked) {

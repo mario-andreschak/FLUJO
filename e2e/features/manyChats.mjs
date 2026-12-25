@@ -38,12 +38,18 @@ async function writeChats(dataDir) {
     JSON.stringify({ summaryVersion: CONVERSATION_SUMMARY_VERSION, chats: saved }));
 }
 
-/** A FLUJO of its own whose list of 10,000 chats is read. */
+/** A FLUJO of its own whose list of 10,000 chats is read. Closing it takes the chats away too. */
 export async function openWithManyChats() {
   const environment = await createFeatureBrowserEnvironment({
     applicationRoot: process.env.FEATURE_BROWSER_APP_DIR, seed: writeChats,
   });
   await expect.poll(async () => (await environment.request('/v1/chat/conversations/list?limit=1')).total,
     { timeout: 5 * MINUTE }).toBe(CHATS + 1);
-  return environment;
+  return {
+    ...environment,
+    async close() {
+      await environment.close();
+      await fs.rm(environment.dataDir, { recursive: true, maxRetries: 5 });
+    },
+  };
 }
