@@ -11,6 +11,8 @@ import { createHash } from 'crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { saveItem, loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import type { AutomationsBack } from '@/shared/types/backup';
+import { redactBackupCredentials } from '@/backend/services/workspace/backupExport';
 import {
   AutomationProblem,
   type AutomationReason,
@@ -204,6 +206,14 @@ function omitUndefinedPersonaTargetFields(
     delete execution.behaviorSlotKey;
   }
   return execution;
+}
+
+/** A trigger of a backup, which holds no keys, with those the same automation has here. */
+function withKeysOf<Trigger extends PlannedExecution['trigger']>(known: Trigger | undefined, archived: Trigger): Trigger {
+  if (known?.type !== archived.type) return archived;
+  if (isEqual(redactBackupCredentials(known), archived)) return known;
+  const { token, secret } = known as { token?: string; secret?: string };
+  return { ...(token ? { token } : {}), ...(secret ? { secret } : {}), ...archived };
 }
 
 export interface PlannedExecutionListEntry {
@@ -1584,6 +1594,52 @@ export class SchedulerService {
       return execution;
     });
     await this.reconcileCommitted(restored);
+  }
+
+  /**
+   * Automations of a backup, for the person who brings them back. One with the same id is replaced and keeps its keys.
+   * Only one that is on here, or was when it was deleted here, is on again: any other may still run on the computer
+   * the backup comes from.
+   */
+  async bringBack(archived: readonly unknown[]): Promise<AutomationsBack & { count: number; refused: string[] }> {
+    const back = { count: 0, refused: [] as string[], switchedOff: 0, newAddress: 0 };
+    const deleted = await readTrashItems<PlannedExecution>({ kind: 'automation' });
+    await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const executions = new Map(file.executions.map(execution => [execution.id, execution]));
+      const added: string[] = [];
+      for (const entry of archived) {
+        const saved = withAutomationStarter(entry) as PlannedExecution;
+        const id = newRecordId(saved?.id);
+        const current = id.ok ? executions.get(id.id) : undefined;
+        const known = current ?? deleted.find(({ itemId }) => itemId === saved?.id)?.payload;
+        const refusal = !id.ok ? id.error
+          : isPersonaControlledPlannedExecution(saved) || isPersonaControlledPlannedExecution(current) ? 'It belongs to an agent with memory'
+            : this.validateRestrictionFields(saved) ?? this.validateInput(saved);
+        if (!id.ok || refusal) {
+          log.warn('An automation of a backup was not brought back', { id: saved?.id, refusal });
+          back.refused.push(typeof saved?.name === 'string' ? saved.name : '');
+          continue;
+        }
+        const trigger = withKeysOf(known?.trigger, saved.trigger);
+        const enabled = saved.enabled && known?.enabled === true;
+        const now = new Date().toISOString();
+        if (saved.enabled && !enabled) back.switchedOff += 1;
+        if (trigger.type === 'webhook' && !trigger.token) back.newAddress += 1;
+        if (!current) added.push(id.id);
+        executions.set(id.id, {
+          ...saved, ...normalizeStartRestrictions(saved), id: id.id, trigger: this.normalizeTrigger(trigger), enabled,
+          generationId: current ? this.executionGenerationId(current) : uuidv4(),
+          createdAt: current?.createdAt ?? saved.createdAt ?? now, updatedAt: now,
+        });
+        back.count += 1;
+      }
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions: [...executions.values()] });
+      for (const id of added) await restorePersonaSchedulerExecution(id);
+    });
+    await this.reconcile();
+    return back;
   }
 
   /** The trash let go of an automation: its waiting starts, run history and trigger state go too. */

@@ -11,6 +11,7 @@ import { ordinaryBackupData, redactBackupCredentials } from '@/backend/services/
 import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVersion';
 import type { BackupContentResult, LeftOut } from '@/shared/types/backup';
 import type { RunResourceEntry } from '@/shared/types/runResources';
+import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { createLogger } from '@/utils/logger';
@@ -18,7 +19,7 @@ import { loadItemForBackup } from '@/utils/storage/backend';
 import { isNotThere } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { chatFileLines } from './chatFile';
-import { BACKUP_INFO, BACKUP_VERSION, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull } from './layout';
+import { BACKUP_INFO, BACKUP_VERSION, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
 import { isTextContent, RoomToCome } from './roomToCome';
 
@@ -72,18 +73,23 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
   progress(0, true);
   await onEntry?.(leftOut.entries);
 
-  const addStored = async (selection: string) => {
-    const key = STORAGE_KEYS[selection];
+  const addStored = async (selection: string, key: StorageKey) => {
     const name = `storage/${key}.json`;
-    if (zip.has(name)) return void written.add(selection);
     let data = key === StorageKey.FLOWS ? await flowService.loadFlowsForBackup() : await loadItemForBackup<unknown>(key, null);
     if (key === StorageKey.CHAT_HISTORY) {
       const entries = Array.isArray(data) ? data : [data];
       const ordinary = entries.filter(entry => !isPersonaConversationSnapshot(entry));
-      leftOut.addAgentMemoryChats(entries.length - ordinary.length);
+      leftOut.addOfAgentMemory('chatHistory', entries.length - ordinary.length);
       data = Array.isArray(data) ? ordinary : ordinary[0] ?? null;
     }
-    if (data === null || (key === StorageKey.FLOWS && (data as unknown[]).length === 0)) return;
+    if (key === StorageKey.PLANNED_EXECUTIONS && isRecord(data)) {
+      const executions = Array.isArray(data.executions) ? data.executions : [];
+      const ordinary = executions.filter(execution => !isPersonaControlledPlannedExecution(execution));
+      leftOut.addOfAgentMemory('automations', executions.length - ordinary.length);
+      data = ordinary;
+    }
+    if (zip.has(name)) return void written.add(selection);
+    if (data === null || ((key === StorageKey.FLOWS || key === StorageKey.PLANNED_EXECUTIONS) && (data as unknown[]).length === 0)) return;
     const text = JSON.stringify(ordinaryBackupData(selection, data), null, 2);
     if (text === undefined) return;
     await zip.file(name, Buffer.from(text));
@@ -99,7 +105,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     if (zip.has(`${CHAT_FILES}${id}/index.json`) || zip.has(chatFile) && (await runResourceFiles(id)).length === 0) written.add('chatHistory');
     else {
       const saved = await readSavedConversation<SharedState>(id);
-      if (isPersonaConversationSnapshot(saved)) leftOut.addAgentMemoryChats(1);
+      if (isPersonaConversationSnapshot(saved)) leftOut.addOfAgentMemory('chatHistory', 1);
       else if (saved) {
         if (saved.conversationId !== id) throw new Error('The chat names another id.');
         const { item, complete } = await wholeConversation(id, saved);
@@ -154,11 +160,13 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
 
   for (const selection of selections) {
     signal?.throwIfAborted();
-    try { await addStored(selection); }
-    catch (error) {
-      unlessStopped(error);
-      log.error(`Could not add ${selection} to the backup`);
-      leftOut.add({ selection, name: '', reason: 'unreadable' });
+    for (const key of STORAGE_KEYS[selection] ?? []) {
+      try { await addStored(selection, key); }
+      catch (error) {
+        unlessStopped(error);
+        log.error(`Could not add ${selection} to the backup`);
+        leftOut.add({ selection, name: '', reason: 'unreadable' });
+      }
     }
   }
   for (const [id, sizes] of sizesOf) {

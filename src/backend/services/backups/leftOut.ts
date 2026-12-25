@@ -17,15 +17,15 @@ export class LeftOutList {
 
   /** An earlier try left it out, and now it is there. */
   forget(selection: string, name: string, chat?: string): void {
-    this.entries = this.entries.filter(entry => entry.selection !== selection || entry.name !== name || entry.chat !== chat);
+    this.entries = this.entries.filter(entry => entry.reason === 'agent-memory' || entry.selection !== selection || entry.name !== name || entry.chat !== chat);
   }
 
-  /** These chats have a backup of their own, so they are counted and not named. */
-  addAgentMemoryChats(count: number): void {
+  /** Agents with memory have a backup of their own, so what belongs to them is counted and not named. */
+  addOfAgentMemory(selection: 'chatHistory' | 'automations', count: number): void {
     if (count === 0) return;
-    const known = this.entries.find(({ reason }) => reason === 'agent-memory');
+    const known = this.entries.find(entry => entry.reason === 'agent-memory' && entry.selection === selection);
     if (known) known.count = (known.count ?? 0) + count;
-    else this.entries.push({ selection: 'chatHistory', name: '', reason: 'agent-memory', count });
+    else this.entries.push({ selection, name: '', reason: 'agent-memory', count });
   }
 
   failedSelections(): Set<string> {

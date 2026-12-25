@@ -19,11 +19,12 @@ import { restoreRunResource } from '@/backend/services/runResources';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import type { LeftOut, LeftOutReason, RestoreResponse, RestoreSelectionResult } from '@/shared/types/backup';
+import { getSchedulerService } from '@/backend/services/scheduler';
+import type { AutomationsBack, LeftOut, LeftOutReason, RestoreResponse, RestoreSelectionResult } from '@/shared/types/backup';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Flow } from '@/shared/types/flow';
 import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runResources';
-import { StorageKey } from '@/shared/types/storage';
+import { StorageKey, type Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
@@ -41,6 +42,7 @@ export interface RestoredEntry {
   entry: string;
   selection: string;
   restored: number;
+  automations?: AutomationsBack;
 }
 
 export interface RestoreRun {
@@ -93,6 +95,19 @@ async function historyBesideAgentMemory(restored: unknown, newId: RestoreRun['ne
     return [{ ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newId(id) }];
   }))).flat();
   return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
+}
+
+const isSettings = (value: unknown): value is Settings => isRecord(value);
+
+/**
+ * How far this computer may be reached and which folders apps may use belongs to it, not to a backup. Who turned the
+ * daily sign of life off on either one keeps it off.
+ */
+function withSettingsOfThisComputer(here: Settings | null, archived: unknown): unknown {
+  if (!isSettings(archived)) throw new Error('Invalid settings');
+  const { network: _network, mcp, telemetry, ...settings } = archived;
+  const enabled = telemetry?.enabled !== false && here?.telemetry?.enabled !== false;
+  return { ...settings, network: here?.network, mcp: { ...mcp, folderAccess: here?.mcp?.folderAccess }, telemetry: { enabled } };
 }
 
 async function readJson(input: ZipInput, member: StoredZipMember): Promise<unknown> {
@@ -149,13 +164,14 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   const failedBefore = sum('failed');
   const done = new Set(before.map(({ entry }) => entry));
   for (const { selection, restored } of before) results[selection].restored += restored;
+  let automations = before.find(entry => entry.automations)?.automations;
   const leftOut = new LeftOutList();
   leftOut.entries.push(...namedInBackup(metadata.leftOut, selections));
   let hostAccessNeeded = false;
 
   const wanted = [...members.values()].filter(({ name, directory }) => !directory && selections.some(selection =>
     selection === 'mcpServersFolder' ? name.startsWith(APPS_FOLDER)
-      : name === `storage/${STORAGE_KEYS[selection]}.json`
+      : STORAGE_KEYS[selection].some(key => name === `storage/${key}.json`)
         || selection === 'chatHistory' && [CHATS, SHOWN_MESSAGES, CHAT_FILES].some(prefix => name.startsWith(prefix))));
   const bytesTotal = wanted.reduce((sum, { size }) => sum + size, 0);
   let bytesDone = 0;
@@ -171,7 +187,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   };
   const restored = async (entry: string, selection: string, count: number) => {
     results[selection].restored += count;
-    await onEntry?.({ entry, selection, restored: count });
+    await onEntry?.({ entry, selection, restored: count, ...(selection === 'automations' ? { automations } : {}) });
   };
 
   const restoreStored = async (selection: string, key: StorageKey, data: unknown): Promise<number> => {
@@ -187,6 +203,18 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       // An older backup brings back its older built-in Agent. It gets the upgrade of a start now.
       if (!isWorkerMode()) await ensureDefaultFlujoAgent().catch(error => log.warn('The next start upgrades the restored built-in Agent', { error }));
       return answers.length - refused.length;
+    }
+    if (key === StorageKey.PLANNED_EXECUTIONS) {
+      if (!Array.isArray(data)) throw new Error('Invalid automations');
+      const { count, refused, ...back } = await getSchedulerService().bringBack(data);
+      automations = back;
+      result.failed += refused.length;
+      for (const name of refused) leftOut.add({ selection, name, reason: 'unreadable' });
+      return count;
+    }
+    if (key === StorageKey.SPEECH_SETTINGS) {
+      await inItemTurn(key, async save => save(withSettingsOfThisComputer(await loadItem(key, null), data)));
+      return 1;
     }
     if (key === StorageKey.MCP_SERVERS) {
       const { keptAsIs } = await restoreServerConfigs(data);
@@ -204,14 +232,15 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   };
 
   for (const selection of selections) {
-    const key = STORAGE_KEYS[selection];
-    const member = key && members.get(`storage/${key}.json`);
-    if (!member) continue;
-    if (done.has(member.name)) { progress(member.size); continue; }
-    signal?.throwIfAborted();
-    try { await restored(member.name, selection, await restoreStored(selection, key, await readJson(input, member))); }
-    catch (error) { failed(selection, '', error); }
-    progress(member.size);
+    for (const key of STORAGE_KEYS[selection] ?? []) {
+      const member = members.get(`storage/${key}.json`);
+      if (!member) continue;
+      if (done.has(member.name)) { progress(member.size); continue; }
+      signal?.throwIfAborted();
+      try { await restored(member.name, selection, await restoreStored(selection, key, await readJson(input, member))); }
+      catch (error) { failed(selection, '', error); }
+      progress(member.size);
+    }
   }
 
   const filesOfChats = new Map<string, StoredZipMember[]>();
@@ -317,7 +346,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   onProgress?.(bytesTotal, bytesTotal);
   const status = sum('failed') ? (sum('restored') ? 'partial' : 'failed') : (sum('restored') ? 'complete' : 'empty');
   return {
-    success: status === 'complete', status, selectionResults: results, leftOut: [...leftOut.entries],
+    success: status === 'complete', status, selectionResults: results, leftOut: [...leftOut.entries], ...(automations ? { automations } : {}),
     ...(sum('failed') > failedBefore ? { retryHelps: true } : {}), ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
   };
 }
