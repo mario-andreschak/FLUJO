@@ -26,6 +26,7 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { randomUUID } from 'node:crypto';
+import { connectionName, newestName } from './connectionNames';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { MCPShutdownObservation, MCPShutdownReceipt } from '@/shared/types/mcp/shutdown';
 
@@ -95,9 +96,9 @@ function registry(): Map<string, McpRuntimeRecord> {
   return global.__flujo_mcp_lifecycle;
 }
 
-/** Canonical runtime key. Server names are only unique WITHIN a workspace (#406). */
+/** Canonical runtime key, the same under every name of a running app. Server names are only unique WITHIN a workspace (#406). */
 export function runtimeKey(serverName: string, workspace = getCurrentWorkspace()): string {
-  return `${workspace}\u0000${serverName}`;
+  return `${workspace}\u0000${connectionName(serverName, workspace)}`;
 }
 
 /** Get (creating if needed) the runtime record for a server in this workspace. */
@@ -133,6 +134,11 @@ function runtimeIn(workspace: string, serverName: string): McpRuntimeRecord {
 /** Peek at a record without creating one. */
 export function peekRuntime(serverName: string): McpRuntimeRecord | undefined {
   return registry().get(runtimeKey(serverName));
+}
+
+/** Another app is called so from now on. What still runs for the one before holds its own record. */
+export function forgetRuntime(serverName: string): void {
+  registry().delete(runtimeKey(serverName));
 }
 
 /** All records of the CURRENT workspace. */
@@ -439,7 +445,7 @@ export function getLifecycleDiagnostics(allWorkspaces = false): McpRuntimeDiagno
   const now = Date.now();
   const records = allWorkspaces ? listAllRuntimes() : listRuntimes();
   return records.map(record => ({
-    server: record.serverName,
+    server: newestName(record.serverName, record.workspace),
     workspace: record.workspace,
     state: record.state,
     generation: record.generation,

@@ -188,12 +188,14 @@ describe('saving what a local app starts (#1970)', () => {
     const mayStart: boolean[] = [];
     const internals = service as unknown as { clients: Map<string, unknown>; handleConnectionStateChange: () => Promise<void> };
     jest.spyOn(internals, 'handleConnectionStateChange').mockImplementation(async () => { mayStart.push(await mayStartHostProgram()); });
-    jest.spyOn(service, 'disconnectServer').mockResolvedValue({ success: true });
+    const disconnect = jest.spyOn(service, 'disconnectServer').mockResolvedValue({ success: true });
 
     await as(ids.anna, 'files', { name: 'stopped' });
-    internals.clients.set('stopped', {});
+    internals.clients.set('stopped', { transport: {} });
     await as(ids.anna, 'stopped', { name: 'running' });
-    expect(mayStart).toEqual([true]);
+    expect(await saved('running')).toBeDefined();
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(mayStart).toEqual([]);
   });
 
   it('a backup brings back everything but what a person without host access may not start', async () => {

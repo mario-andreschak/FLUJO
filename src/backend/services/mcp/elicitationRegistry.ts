@@ -3,6 +3,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import type { JsonSchemaType, JsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/types';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { isSameApp } from './connectionNames';
 import type { EmitFn, NodeRef, PendingElicitationPrompt } from '@/shared/types/execution/events';
 import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
 
@@ -184,7 +185,7 @@ export function completeServerUrlElicitation(serverName: string, serverElicitati
   for (const [key, pending] of registry) {
     const metadata = pending.metadata;
     if (pending.workspace === workspace && metadata?.mode === 'url'
-      && metadata.serverName === serverName && metadata.serverElicitationId === serverElicitationId) {
+      && metadata.serverName && isSameApp(metadata.serverName, serverName) && metadata.serverElicitationId === serverElicitationId) {
       return settle(key, pending, { action: 'accept' });
     }
   }

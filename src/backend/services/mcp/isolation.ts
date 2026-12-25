@@ -9,6 +9,7 @@ import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '
 import { ownerPolicySchema } from '../security/ownerCredentials';
 import { readPrivateApprovalAsync, trustedHostMcpApprovalAsync, TrustedHostMcpError, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
+import { isSameApp, newestName } from './connectionNames';
 import { serverConfigInUse } from './retiringServers';
 import { getLocalHostLaunch, localHostMcpAllowed } from './localHost';
 import {
@@ -225,9 +226,10 @@ export function attachMcpIsolation(transport: IsolationTransport, config: MCPStd
 
 /** Re-read policy/config at final tool dispatch; never treat stored approval as authority. */
 async function currentServerConfig(serverName: string): Promise<MCPServerConfig | undefined> {
-  const configs = await (await import('./config')).loadServerConfigs(serverName);
+  const name = newestName(serverName);
+  const configs = await (await import('./config')).loadServerConfigs(name);
   if (!Array.isArray(configs)) throw new McpIsolationError('ISOLATION_UNAVAILABLE');
-  return serverConfigInUse(configs, serverName);
+  return serverConfigInUse(configs, name);
 }
 
 function hasStdioTransport(transport: unknown): boolean {
@@ -291,7 +293,7 @@ export async function assertMcpIsolationDispatch(client: Client, serverName: str
   if (localLaunch) {
     try {
       const stored = await currentServerConfig(serverName);
-      if (!stored || stored.name !== serverName) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
+      if (!stored || !isSameApp(stored.name, serverName)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
       await localLaunch.assertCurrent(stored);
     } catch (error) {
       try { await client.close(); } catch { /* lifecycle receipts retain unknown cleanup */ }

@@ -6,6 +6,7 @@ import { extractAppHtml } from '@/shared/utils/mcpApps';
 import { mcpService } from '@/backend/services/mcp';
 import { getEffectiveMcpAppConsent } from '@/backend/mcpApps/appConsent';
 import { deriveVerifiedMcpAppOriginKey } from '@/backend/mcpApps/appOrigin';
+import { connectionName } from '@/backend/services/mcp/connectionNames';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
   deriveSandboxPublicUrl,
@@ -115,7 +116,7 @@ async function GET_handler(request: NextRequest) {
 
   const originKey = deriveVerifiedMcpAppOriginKey({
     workspace: getCurrentWorkspace(),
-    serverName,
+    serverName: connectionName(serverName),
     uri,
   });
 

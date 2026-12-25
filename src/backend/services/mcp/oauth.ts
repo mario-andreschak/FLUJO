@@ -3,6 +3,7 @@ import { OAuthClientMetadata, OAuthClientInformation, OAuthTokens, OAuthClientIn
 import { createLogger } from '@/utils/logger';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { loadServerConfigs, saveConfig } from './config';
+import { newestName } from './connectionNames';
 import { updateRetiringServer } from './retiringServers';
 import { withServerConfigTurn, type ServerConfigTurn } from './serverConfigTurn';
 import { resolveAndDecryptApiKey } from '@/backend/utils/resolveGlobalVars';
@@ -463,13 +464,14 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
       // A reconnect may hold an older config object than the interactive route.
       // Merge only this write into the latest record so refresh/registration
       // cannot roll back another request's pending nonce, verifier or tokens.
-      const current = configMap.get(this.config.name);
-      if (!current && await updateRetiringServer(this.config.name, update)) {
+      const name = newestName(this.config.name);
+      const current = configMap.get(name);
+      if (!current && await updateRetiringServer(name, update)) {
         Object.assign(this.config, update);
         return;
       }
       if (current?.transport !== 'streamable') throw new Error('OAuth server configuration changed');
-      configMap.set(this.config.name, { ...current, ...update });
+      configMap.set(name, { ...current, ...update });
       const result = await saveConfig(configMap, turn);
       if (!result.success) throw new Error('OAuth storage unavailable');
       Object.assign(this.config, update);
@@ -607,7 +609,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
     // pending sign-in instead of invalidating a consent page already open.
     await withAuthorizationLock(() => withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
-      const current = Array.isArray(configs) ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
+      const current = Array.isArray(configs) ? configs.find(config => config.name === newestName(this.config.name)) as MCPStreamableConfig | undefined : undefined;
       if (this.config.oauthState && current?.oauthState !== this.config.oauthState) {
         throw new Error('Sign-in was restarted or cancelled. Select Authenticate again.');
       }
@@ -631,7 +633,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
   private trySaveCodeVerifier(codeVerifier: string): Promise<boolean> {
     return withAuthorizationLock(() => withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
-      const pending = Array.isArray(configs) ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
+      const pending = Array.isArray(configs) ? configs.find(config => config.name === newestName(this.config.name)) as MCPStreamableConfig | undefined : undefined;
       if (pending?.oauthState && pending.oauthState !== this.config.oauthState
           && pending.serverUrl === this.config.serverUrl
           && matchesOAuthState(pending, pending.oauthState, getCurrentWorkspace())
@@ -688,9 +690,9 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
 
   /** Reuse a sign-in a connection already prepared for this server; see startOAuthAuthorization. */
   async resumePendingAuthorization(): Promise<boolean> {
-    const configs = await loadServerConfigs(this.config.name);
+    const configs = await loadServerConfigs(newestName(this.config.name));
     const pending = Array.isArray(configs)
-      ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
+      ? configs.find(config => config.name === newestName(this.config.name)) as MCPStreamableConfig | undefined : undefined;
     return pending?.transport === 'streamable' && this.adoptOpenAuthorization(pending, pending.oauthStateDiscovery);
   }
 

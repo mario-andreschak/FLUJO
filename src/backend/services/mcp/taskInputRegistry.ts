@@ -22,7 +22,8 @@
  */
 
 import { createLogger } from '@/utils/logger';
-import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { getCurrentWorkspace } from '@/utils/workspace';
+import { connectionCacheKey } from './connectionNames';
 
 const log = createLogger('backend/services/mcp/taskInputRegistry');
 
@@ -43,7 +44,7 @@ const registry: Map<string, TaskInputState> =
   (globalForRegistry.__flujoMcpTaskInputRegistry = new Map());
 
 function keyOf(serverName: string, taskId: string): string {
-  return workspaceCacheKey(serverName, taskId);
+  return connectionCacheKey(serverName, taskId);
 }
 
 /** Record that a related elicitation was received for a task. */

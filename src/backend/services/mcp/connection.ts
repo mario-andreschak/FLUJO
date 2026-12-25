@@ -6,6 +6,7 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { resolveTrustedHostLaunch, trustedHostBrokerEnvironment, attachTrustedHost } from './trustedHost';
 import { trustedHostMcpApprovalAsync, TrustedHostMcpError } from '../security/trustedHostMcp';
 import { attachLocalHostLaunch } from './localHost';
+import { connectionName } from './connectionNames';
 import { hostTerminalEnvironment } from './hostTerminalEnvironment';
 import {
   prepareMcpIsolation, isolatedSdkEnvironment, attachMcpIsolation, getManagedMcpIsolation, assertHostMcpLaunchAllowed,
@@ -183,7 +184,7 @@ function authorityRetirementsInFlight() {
   return globalThis.__flujo_mcp_authority_retirements ??= new Map<string, Set<Promise<void>>>();
 }
 function authorityRetirementKey(serverName: string, workspace = getCurrentWorkspace()) {
-  return `${workspace}\u0000${serverName}`;
+  return `${workspace}\u0000${connectionName(serverName, workspace)}`;
 }
 export function assertMcpRuntimeAuthorityRetired(serverName: string): void {
   const failed = authorityRetirementQuarantines().get(authorityRetirementKey(serverName));
