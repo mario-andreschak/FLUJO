@@ -8,13 +8,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey, type StatisticsDashboardFilters,
 } from '@/frontend/services/statistics';
-import type { StatisticsAggregateResponse, StatisticsDetailKind, StatisticsSort } from '@/shared/types/statistics';
+import type { StatisticsAggregateResponse, StatisticsDetailKind, StatisticsRankings, StatisticsSort } from '@/shared/types/statistics';
 import NothingUsed from '../NothingUsed';
 import NumbersSearch from '../NumbersSearch';
 import NumbersTable from '../NumbersTable';
 import { addressOfPeriod, periodNamed, type Period } from '../period';
 import PeriodChoice from '../PeriodChoice';
-import { ReadingBar, ReadingFailed, TimeZoneNote } from '../Reading';
+import { PreparingNote, ReadingBar, ReadingFailed, TimeZoneNote } from '../Reading';
 import { ALL_NUMBERS_PAGE, SEARCH, USAGE_PAGE, useUsageAddress } from '../useUsageAddress';
 import { useNumbers } from '../useNumbers';
 import type { NumbersColumnName } from '../useNumbersColumns';
@@ -23,7 +23,7 @@ import CompareVersions from './CompareVersions';
 import FilterSheet from './FilterSheet';
 import Overview from './Overview';
 import SingleCalls from './SingleCalls';
-import { FILTER_FIELDS } from './words';
+import { FILTER_FIELDS, ROWS_OF } from './words';
 
 interface Table {
   rows: 'flows' | 'personas' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines';
@@ -53,10 +53,18 @@ const VIEW_NAMES = Object.keys(VIEWS) as View[];
 interface Question {
   period: Period;
   filters: Omit<StatisticsDashboardFilters, 'range'>;
+  view: View;
 }
 
-const requestOf = ({ period: { from, to }, filters }: Question): StatisticsDashboardFilters => ({ ...filters, range: { from, to } });
-const read = (question: Question, signal: AbortSignal) => statisticsService.get(requestOf(question), signal);
+const requestOf = ({ period: { from, to }, filters }: Omit<Question, 'view'>): StatisticsDashboardFilters => ({ ...filters, range: { from, to } });
+
+/** The rows a view shows, and those with the names of what the numbers are limited to. */
+const rankingsOf = ({ view, filters }: Question): Array<keyof StatisticsRankings> => [...new Set([
+  ...VIEWS[view].map(({ rows }) => rows),
+  ...(view === 'compare' ? ['revisions' as const] : []),
+  ...FILTER_FIELDS.flatMap(field => (filters[field] && ROWS_OF[field]) ?? []),
+])];
+const read = (question: Question, signal: AbortSignal) => statisticsService.get(requestOf(question), rankingsOf(question), signal);
 
 const isEmpty = ({ summary }: StatisticsAggregateResponse): boolean =>
   summary.runs + summary.schedulerSkips + summary.providerAttempts + summary.nodeVisits + summary.toolCalls + summary.subflowCalls === 0;
@@ -65,11 +73,11 @@ const isEmpty = ({ summary }: StatisticsAggregateResponse): boolean =>
 export default function AllNumbersPage() {
   const { t } = useI18n();
   const { params, period, filters, hrefWith, hrefOfPeriod, change, choosePeriod, search, changeSearch } = useUsageAddress(ALL_NUMBERS_PAGE);
-  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, filters }, read);
   const [isFiltering, setIsFiltering] = useState(false);
   const [list, setList] = useState<StatisticsDetailKind>();
   const today = todayIn(ownTimeZone());
   const view = VIEW_NAMES.find(name => name === params.get('show')) ?? 'overview';
+  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, filters, view }, read);
   const request = useMemo(() => requestOf({ period, filters }), [period, filters]);
 
   const setFilter = (field: StatisticsArrayFilterKey, values: readonly string[]) => change({ [addressNameOf(field)]: values });
@@ -110,16 +118,16 @@ export default function AllNumbersPage() {
     return (
       <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key, [SEARCH]: null })}>
         <Stack spacing={3} aria-busy={isWaiting}>
-          {view === 'overview' && (
+          {question.view === 'overview' && (
             <Overview answer={answer} period={question.period} today={today} onList={setList} hrefOf={bar => hrefOfPeriod({ name: 'days', from: bar.from, to: bar.to })} />
           )}
-          {view === 'compare' && <CompareVersions versions={answer.rankings.revisions} filters={request} />}
+          {question.view === 'compare' && <CompareVersions versions={answer.rankings.revisions} filters={request} />}
           <NumbersSearch
             search={search}
-            tables={VIEWS[view].map(({ rows }) => ({ rows: answer.rankings[rows], nextCursor: answer.rankingCursors?.[rows] }))}
+            tables={VIEWS[question.view].map(({ rows }) => ({ rows: answer.rankings[rows], nextCursor: answer.rankingCursors?.[rows] }))}
             onSearch={changeSearch}
           />
-          {VIEWS[view].map(table => tableOf(table, question, answer))}
+          {VIEWS[question.view].map(table => tableOf(table, question, answer))}
         </Stack>
       </TabbedContent>
     );
@@ -145,6 +153,7 @@ export default function AllNumbersPage() {
       <ActiveFilters filters={filters} rankings={shown?.answer.rankings} onChange={setFilter} onClear={() => change(withoutFilters)} />
       {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
       <TimeZoneNote used={shown?.answer.timeZone} />
+      <PreparingNote isPreparing={shown?.answer.isPreparing} />
       <div>
         <ReadingBar isReading={isWaiting} />
         {content()}

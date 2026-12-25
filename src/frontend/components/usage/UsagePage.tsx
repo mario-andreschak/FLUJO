@@ -17,7 +17,7 @@ import { ALL_NUMBERS_PAGE, SEARCH, USAGE_PAGE, useUsageAddress } from './useUsag
 import type { NumbersColumnName } from './useNumbersColumns';
 import { useNumbers } from './useNumbers';
 import { isNotReported, useUsageWords } from './useUsageWords';
-import { ReadingBar, ReadingFailed, TimeZoneNote } from './Reading';
+import { PreparingNote, ReadingBar, ReadingFailed, TimeZoneNote } from './Reading';
 
 interface Table {
   filter: StatisticsArrayFilterKey;
@@ -67,6 +67,7 @@ export default function UsagePage() {
       <Stack spacing={3} aria-busy={isWaiting}>
         {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
         <TimeZoneNote used={answer.timeZone} />
+        <PreparingNote isPreparing={answer.isPreparing} />
         {plans.failed && !plans.isRead && <Alert severity="error">{t('models.allowance.failed')}</Alert>}
         {(plans.plans.length > 0 || answer.costs.length > 0) && (
           <NumberCards label={t('usage.cards')}>
