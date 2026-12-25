@@ -1,0 +1,64 @@
+import os from 'node:os';
+
+const mockVmStat = jest.fn();
+jest.mock('node:child_process', () => {
+  const actual = jest.requireActual('node:child_process');
+  const { promisify: promisified } = jest.requireActual('node:util');
+  return { ...actual, execFile: Object.assign(() => undefined, { [promisified.custom]: (...args: unknown[]) => mockVmStat(...args) }) };
+});
+
+/** Measured on a Mac of GitHub with 7 GB on December 25, 2026, after it had read many files. Node said 110 MB. */
+const BUSY_MAC = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     4411.
+Pages active:                                 186258.
+Pages inactive:                               182944.
+Pages speculative:                              3037.
+Pages wired down:                              57379.
+Pages purgeable:                                  30.
+File-backed pages:                            265594.
+Anonymous pages:                              106645.
+`;
+const HANDED_BACK = (265594 + 30 - 3037) * 16384;
+const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+const onPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { ...platform, value });
+const load = () => {
+  let loaded!: typeof import('@/utils/freeMemory');
+  jest.isolateModules(() => { loaded = jest.requireActual('@/utils/freeMemory'); });
+  return loaded;
+};
+
+describe('memory a program can have now', () => {
+  beforeEach(() => {
+    mockVmStat.mockReset().mockResolvedValue({ stdout: BUSY_MAC, stderr: '' });
+    jest.spyOn(process, 'availableMemory').mockReturnValue(110_000_000);
+    jest.spyOn(os, 'totalmem').mockReturnValue(7_516_192_768);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.defineProperty(process, 'platform', platform);
+  });
+
+  it('counts what a Mac hands back at once, which Node calls taken', async () => {
+    onPlatform('darwin');
+    const { measuredFreeMemoryBytes, freeMemoryBytes } = load();
+    await expect(measuredFreeMemoryBytes()).resolves.toBe(110_000_000 + HANDED_BACK);
+    expect(freeMemoryBytes()).toBe(110_000_000 + HANDED_BACK);
+  });
+
+  it('never says more than the computer has, and keeps what Node says when a Mac does not answer', async () => {
+    onPlatform('darwin');
+    jest.spyOn(process, 'availableMemory').mockReturnValue(6_000_000_000);
+    await expect(load().measuredFreeMemoryBytes()).resolves.toBe(7_516_192_768);
+    mockVmStat.mockRejectedValue(new Error('no answer'));
+    await expect(load().measuredFreeMemoryBytes()).resolves.toBe(6_000_000_000);
+  });
+
+  it('believes Node on Linux and Windows, where it counts that memory itself', async () => {
+    for (const other of ['linux', 'win32'] as const) {
+      onPlatform(other);
+      await expect(load().measuredFreeMemoryBytes()).resolves.toBe(110_000_000);
+    }
+    expect(mockVmStat).not.toHaveBeenCalled();
+  });
+});
