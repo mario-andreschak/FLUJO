@@ -156,7 +156,10 @@
 }
 
 .notice:not(:empty) {
+  width: 100%;
+  max-width: 808px;
   flex: none;
+  margin: 0 auto;
   padding: 8px 24px;
 }
 
