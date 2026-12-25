@@ -29,9 +29,9 @@ function WhatIsNew({ notes }: { notes: ReleaseNotes[] }) {
 }
 
 /** What becomes of the chats that work now; nothing while none does. */
-export function workGoesOn({ working, asksPassword }: VersionNews, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
+export function whatHappensToWork({ working, asksPassword }: VersionNews, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
   if (working === 0) return '';
-  return [tp('newVersion.chatsGoOn', working), asksPassword && t('newVersion.asksPassword')].filter(Boolean).join(' ');
+  return [tp('newVersion.chatsAtWork', working), asksPassword && t('newVersion.asksPassword')].filter(Boolean).join(' ');
 }
 
 function useNewsWords({ news, isAway }: { news: VersionNews; isAway: boolean }): string {
@@ -39,7 +39,7 @@ function useNewsWords({ news, isAway }: { news: VersionNews; isAway: boolean }):
   const { currentVersion: current, newest, problem, renewal } = news;
   if (renewal) {
     if (isAway || renewal.step === 'restarting') return t('newVersion.restarting', { version: renewal.version });
-    return [t('newVersion.fetching', { version: renewal.version }), workGoesOn(news, { t, tp })].filter(Boolean).join(' ');
+    return [t('newVersion.fetching', { version: renewal.version }), whatHappensToWork(news, { t, tp })].filter(Boolean).join(' ');
   }
   if (problem) return t(`newVersion.problem.${problem.reason}`, { version: problem.version, current });
   if (!newest) return '';

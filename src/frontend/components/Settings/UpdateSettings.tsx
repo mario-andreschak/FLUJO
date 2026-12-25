@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { NewVersionLine, workGoesOn } from '@/frontend/components/NewVersion/NewVersionLine';
+import { NewVersionLine, whatHappensToWork } from '@/frontend/components/NewVersion/NewVersionLine';
 import { useVersionNews, type KnownNews } from '@/frontend/components/NewVersion/useVersionNews';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
@@ -52,7 +52,7 @@ function Versions({ show, ...known }: KnownNews & { show: (news: KnownNews['news
       {before && !renewal && (
         <SettingRow
           label={t('settings.version.before')}
-          description={[t('settings.version.beforeHelp'), workGoesOn(news, words)].filter(Boolean).join(' ')}
+          description={[t('settings.version.beforeHelp'), whatHappensToWork(news, words)].filter(Boolean).join(' ')}
         >
           {({ labelId, descriptionId }) => (
             <QuietButton aria-describedby={`${labelId} ${descriptionId}`} disabled={doing !== undefined} loading={doing === 'back'} onClick={() => void act('back')}>
