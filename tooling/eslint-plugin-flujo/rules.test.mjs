@@ -345,6 +345,9 @@ tester.run('no-fixed-sleep-in-tests', rules['no-fixed-sleep-in-tests'], {
     'await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 10_000))]);',
     "import { setTimeout as delay } from 'node:timers/promises';\nawait Promise.race([exited, delay(5000)]);",
     "import { setInterval } from 'node:timers';\nsetInterval(tick, 20);",
+    'await waitUntil(() => calls.length > 0);',
+    'for (let turn = 0; turn < 20; turn += 1) await nextTurn();',
+    'for (let tries = 0; tries < 5 && !answer; tries += 1) answer = await ask();',
   ],
   invalid: [
     { code: 'await new Promise(resolve => setTimeout(resolve, 20));', errors: [{ messageId: 'fixedSleep' }] },
@@ -361,6 +364,9 @@ tester.run('no-fixed-sleep-in-tests', rules['no-fixed-sleep-in-tests'], {
     { code: "const timers = require('timers/promises');\nawait timers.setTimeout(20);", errors: [{ messageId: 'fixedSleep' }] },
     { code: "import { setTimeout } from 'node:timers';\nawait new Promise(resolve => setTimeout(resolve, 20));", errors: [{ messageId: 'fixedSleep' }] },
     { code: 'await Promise.all([work, new Promise(resolve => setTimeout(resolve, 20))]);', errors: [{ messageId: 'fixedSleep' }] },
+    { code: 'for (let i = 0; i < 50 && !done(); i++) await new Promise(resolve => setImmediate(resolve));', errors: [{ messageId: 'countedWait' }] },
+    { code: 'for (let i = 0; i < 50 && list().length === 0; i++) await Promise.resolve();', errors: [{ messageId: 'countedWait' }] },
+    { code: 'for (let i = 0; !done() && i <= 50; i++) { await tick(); jest.advanceTimersByTime(1); }', errors: [{ messageId: 'countedWait' }] },
   ],
 });
 

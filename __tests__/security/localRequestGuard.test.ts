@@ -105,6 +105,7 @@ jest.mock('@/utils/encryption/secure', () => ({
   encryptWithPassword: (...args: unknown[]) => encryptWithPasswordMock(...(args as [])),
   decryptWithPassword: (...args: unknown[]) => decryptWithPasswordMock(...(args as [])),
   isEncryptionInitialized: jest.fn(() => true),
+  isUserEncryptionEnabled: jest.fn(async () => false),
   initializeDefaultEncryption: jest.fn(async () => undefined),
 }));
 jest.mock('@/utils/shared', () => ({ isSecretEnvVar: () => true }));

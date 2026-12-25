@@ -12,6 +12,11 @@ happen waits for what would have come first (the queued fire settling, the
 state being cleared) instead of a pause. When the delay itself is the
 behaviour under test, drive it with jest fake timers.
 
+A loop that looks again for a number of event-loop turns guesses too: 2,000 turns
+are about 20 ms. `__tests__/ultrateam/teamRunner.test.ts` failed that way on a
+busy machine. The rule reports those loops; `waitUntil` waits as long as the test
+may run.
+
 The lint rule covers every file under `__tests__`, new folders included
 (#1627). The few real pauses left (a model's token pace, an endurance run, a
 retry of an OS check) each carry an `eslint-disable-next-line` with the reason.

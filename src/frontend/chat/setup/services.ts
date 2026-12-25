@@ -67,9 +67,6 @@ export interface SetupServices extends Connecting {
   /** The same `creationId` makes no second agent, for trying again after an answer that got lost. */
   saveAsAgent(creationId: string, name: string, setup: ChatSetup): Promise<AgentChoice>;
   hasNoPassword(): Promise<boolean>;
-  updateIsReady(): Promise<boolean>;
-  /** Resolves with whether this server now goes away for a moment and comes back. */
-  update(): Promise<boolean>;
 }
 
 const RUNNABLE_STEPS = new Set(['start', 'process', 'subflow']);
@@ -169,18 +166,6 @@ export function createSetupServices(): SetupServices {
         systemKey?: { available?: boolean };
       }>(await fetch('/api/encryption/secure', post({ action: 'status' })));
       return !initialized && !(protection === 'uninitialized' && systemKey?.available);
-    },
-
-    async updateIsReady() {
-      return (await jsonOf<{ updateAvailable?: boolean }>(await fetch('/api/update'))).updateAvailable === true;
-    },
-
-    async update() {
-      const { success, error, restarting } = await jsonOf<{ success?: boolean; error?: string; restarting?: boolean }>(
-        await fetch('/api/update', post({ action: 'apply' })),
-      );
-      if (success === false) throw new Error(error);
-      return restarting === true;
     },
   };
 }

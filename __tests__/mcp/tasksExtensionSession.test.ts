@@ -18,6 +18,7 @@ import {
   wasModernTasksExtensionClient,
   TasksExtensionRequestTimeoutError,
 } from '@/backend/services/mcp/tasksExtensionSession';
+import { waitUntil } from '../helpers/waitFor';
 
 const extension = 'io.modelcontextprotocol/tasks';
 const clientInfo = { name: 'flujo-wire-test', version: '1' };
@@ -468,7 +469,7 @@ test('cancellation while initial input waits terminates without a retry', async 
     const controller = new AbortController();
     const pending = getTasksExtensionSession(fixture.client)!.callTool({ name: 'initial-input' }, { signal: controller.signal });
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    for (let attempt = 0; attempt < 20 && !input.mock.calls.length; attempt++) await tick();
+    await waitUntil(() => input.mock.calls.length > 0);
     expect(input).toHaveBeenCalledTimes(1);
     controller.abort();
     await rejected;

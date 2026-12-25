@@ -59,9 +59,11 @@ export async function installedFlujo({ environment = process.env, platform = pro
   try { ({ installDir: directory } = await json(path.join(environment.LOCALAPPDATA, 'FLUJO-cli', 'install-manifest.json'))); }
   catch { return null; }
   if (typeof directory !== 'string' || !path.isAbsolute(directory)) return null;
+  const { use: chosen } = await json(path.join(directory, 'versions', 'start.json')).catch(() => ({}));
   for (const manifest of [path.join(directory, 'app', 'node_modules', 'flujo-ai', 'package.json'), path.join(directory, 'package.json')]) {
     try {
-      const { name, version } = await json(manifest);
+      const { name, version: installed } = await json(manifest);
+      const version = chosen && isNewer(chosen.version, installed) ? chosen.version : installed;
       if (name === 'flujo-ai') return { directory, version, data: { FLUJO_BOOTSTRAP_DIR: directory, FLUJO_DEFAULT_DATA_DIR: directory } };
     } catch { /* The other layout, or an install that was removed by hand. */ }
   }

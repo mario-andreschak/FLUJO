@@ -62,7 +62,7 @@ Windows VM. Restore a snapshot between scenarios when prerequisite state matters
 | Folder from an earlier source-building setup | Setup installs the package, keeps `workspaces\` and `.env.local`, removes the old program files and keeps files the owner added; with changed program files, stashes or own commits it leaves every old file in place. | |
 | Release provenance | The installed `app\node_modules\flujo-ai` version equals the release version, and the manifest records it. | |
 | Existing unrelated target | Installer rejects a folder with other files before package, launcher, or manifest mutations. | |
-| `scripts/update.ps1` and in-app updater | Development checkout passes identity/clean/ancestry checks before stop, then updates/builds/restarts. Stable detached installs show guidance to use a newer versioned installer without stopping the app. | |
+| Renewal from the start page | "Renew now" fetches the new version into `versions\`, starts it on the same port and data, and leaves `app\` as it is. Afterwards Settings → General offers the version before. Setup run again with a newer release starts that one. | |
 | Uninstall, keep optional tools | `DELETE` confirmation is required; FLUJO files, launcher, PATH entry, shortcut, and metadata are removed while declined prerequisites remain. | |
 | Uninstall, remove FLUJO-owned tools | Only explicitly selected tools are passed to winget/npm removal; preexisting tools default to keep. | |
 | Cancel uninstall | Any response other than uppercase `DELETE` makes no changes. | |

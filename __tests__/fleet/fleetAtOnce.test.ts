@@ -34,6 +34,7 @@ import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { describeThisMachine, forgetFleetDescriptions, getFleetOverview } from '@/backend/services/fleet/overview';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
+import packageJson from '../../package.json';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
@@ -93,6 +94,15 @@ it('answers before any of 40 machines has, asks each of them once, and tells the
     .every(({ state, resources, stillReading }) => state === 'online' && resources?.models === 3 && !stillReading), { waitingFor: 'all answers' });
   await quiet();
   expect(mockFleetJson).toHaveBeenCalledTimes(40);
+});
+
+it('says which machines run an older FLUJO than the newest one this FLUJO knows of', async () => {
+  const [older, current] = [link(1), link(2)];
+  current.card.flujoVersion = packageJson.version;
+  mockLinks = [older, current];
+  const { machines, thisMachine } = await overview();
+  expect(machines.map(({ newerVersion }) => newerVersion)).toEqual([packageJson.version, undefined]);
+  expect(thisMachine.newerVersion).toBeUndefined();
 });
 
 async function asksAgainAfter(ms: number) {

@@ -1,5 +1,6 @@
 import { serverLife } from '@/backend/execution/flow/conversationIndex';
 import type { ExecutionStreamSession } from '@/backend/execution/flow/engine/executionStream';
+import { runningBuild } from '@/backend/services/newVersions/installation';
 import type { ChatPageWord } from '@/shared/types/chatPage';
 import type { ChangeTopic, ChangeWord } from '@/shared/types/changes';
 import { followWorkspaceChanges, unchangedFor } from '@/utils/workspaceChanges';
@@ -29,7 +30,7 @@ export function followChanges(session: ExecutionStreamSession): void {
 /** The whole stream of a window that shows no chat list. */
 export function followOnlyChanges(session: ExecutionStreamSession): void {
   const say = (word: ChatPageWord) => session.sendNamed(word.type, word.data);
-  say({ type: 'hello', data: { life: serverLife, pingEvery: PING_EVERY_MS, from: {} } });
+  say({ type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, from: {} } });
   const pings = setInterval(() => say({ type: 'ping', data: { from: {} } }), PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));
   followChanges(session);

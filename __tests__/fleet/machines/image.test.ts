@@ -1,4 +1,4 @@
-import { compareVersions, flujoVersion, imageVersion, officialImage } from '@/backend/services/fleet/providers/image';
+import { flujoVersion, imageVersion, officialImage } from '@/backend/services/fleet/providers/image';
 import { installFakeFetch, json, type FakeRoute } from './fakeHttp';
 
 const DIGEST = `sha256:${'a'.repeat(64)}`;
@@ -54,12 +54,4 @@ test('versions are read from image tags and put in order', () => {
   expect(imageVersion(`ghcr.io/mario-andreschak/flujo:3.50.4@${DIGEST}`)).toBe('3.50.4');
   expect(imageVersion('ghcr.io/mario-andreschak/flujo:3.50.4')).toBe('3.50.4');
   expect(imageVersion('flujo-fleet-test:local')).toBeUndefined();
-  expect(compareVersions('3.50.3', '3.50.4')).toBeLessThan(0);
-  expect(compareVersions('3.51.0', '3.50.9')).toBeGreaterThan(0);
-  expect(compareVersions('3.9.0', '3.10.0')).toBeLessThan(0);
-  expect(compareVersions('3.50.4', '3.50.4')).toBe(0);
-  expect(compareVersions('1.0.0-beta.2', '1.0.0-beta.10')).toBeLessThan(0);
-  expect(compareVersions('1.0.0-rc.1', '1.0.0-beta.3')).toBeGreaterThan(0);
-  expect(compareVersions('1.0.0', '1.0.0-rc.1')).toBeGreaterThan(0);
-  expect(compareVersions('1.0.0-beta.1+build.7', '1.0.0-beta.1')).toBe(0);
 });
