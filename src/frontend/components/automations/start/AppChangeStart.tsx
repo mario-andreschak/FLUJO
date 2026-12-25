@@ -5,7 +5,7 @@ import { Autocomplete, Box, Stack, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { useReading } from '@/frontend/hooks/useReading';
 import { mcpService } from '@/frontend/services/mcp';
 import type { McpPollTriggerConfig } from '@/shared/types/plannedExecution';
 import { intervalMsToCron } from '@/utils/shared/cron';
@@ -61,8 +61,8 @@ async function toolsOf(app: string): Promise<Tool[]> {
 export default function AppChangeStart({ config, onChange }: AppChangeStartProps) {
   const { t } = useI18n();
   const { serverName, toolName } = config;
-  const offer = useAnswer(serverName || undefined, () => toolsOf(serverName));
-  const tools = offer.answer;
+  const offer = useReading(serverName || null, () => toolsOf(serverName));
+  const tools = offer.value;
   const tool = tools?.find(({ name }) => name === toolName);
 
   return (
@@ -70,9 +70,9 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
       <AppField app={serverName} offer={offer} onPick={app => onChange({ ...config, serverName: app, toolName: '', args: {} })} />
       <Autocomplete
         disabled={!serverName}
-        loading={!tools && !offer.isFailed}
+        loading={!tools && !offer.failure}
         loadingText={t('common.loading')}
-        noOptionsText={t(offer.isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
+        noOptionsText={t(offer.failure ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
         options={tools?.map(({ name }) => name) ?? []}
         value={toolName || null}
         onChange={(_event, picked) => onChange({ ...config, toolName: picked ?? '', args: {} })}

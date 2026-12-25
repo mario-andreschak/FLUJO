@@ -14,7 +14,8 @@ import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
-import { useFreshRead, useOnScreen } from '@/frontend/hooks/useFreshRead';
+import { useFreshRead } from '@/frontend/hooks/useFreshRead';
+import { useIsShown } from '@/frontend/hooks/useIsShown';
 import { meetingsService } from '@/frontend/services/meetings';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { meetingParticipantSourceLabel } from '@/frontend/components/Meetings/meetingParticipantPresentation';
@@ -79,7 +80,7 @@ const Consult: React.FC<{
   onProgress?: () => void;
 }> = ({ bundle, onChanged, onDraft, onProgress }) => {
   const { t, formatDate, formatList } = useI18n();
-  const onScreen = useOnScreen();
+  const isShown = useIsShown();
   const router = useRouter();
   const { meeting, events } = bundle;
   const bodyId = useId();
@@ -132,7 +133,7 @@ const Consult: React.FC<{
   });
   const openAsMeeting = () => void run(async () => {
     await meetingsService.promoteToMeeting(meeting.id, { includeHost: meeting.participants.length < 2 });
-    if (onScreen.current) router.push(`/meetings?meeting=${encodeURIComponent(meeting.id)}`);
+    if (isShown.current) router.push(`/meetings?meeting=${encodeURIComponent(meeting.id)}`);
   });
   const choose = (action: () => void) => () => { setMenuAnchor(null); action(); };
 

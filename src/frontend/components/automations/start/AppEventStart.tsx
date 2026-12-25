@@ -4,7 +4,7 @@ import { Autocomplete, FormControlLabel, MenuItem, Stack, Switch, Typography } f
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { useReading } from '@/frontend/hooks/useReading';
 import { mcpService } from '@/frontend/services/mcp';
 import {
   mcpEventDelivery,
@@ -40,8 +40,8 @@ interface AppEventStartProps {
 export default function AppEventStart({ config, onChange }: AppEventStartProps) {
   const { t } = useI18n();
   const { serverName } = config;
-  const offer = useAnswer(serverName || undefined, () => eventsOf(serverName));
-  const offered = offer.answer;
+  const offer = useReading(serverName || null, () => eventsOf(serverName));
+  const offered = offer.value;
   const isMessages = mcpEventSource(config) === 'claude-channel';
 
   const event = offered?.events.find(({ name }) => name === config.eventName);
@@ -56,9 +56,9 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
       {!isMessages && (
         <Autocomplete
           disabled={!serverName}
-          loading={!offered && !offer.isFailed}
+          loading={!offered && !offer.failure}
           loadingText={t('common.loading')}
-          noOptionsText={t(offer.isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
+          noOptionsText={t(offer.failure ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
           options={offered?.events.map(({ name }) => name) ?? []}
           value={config.eventName || null}
           onChange={(_event, picked) => onChange({
