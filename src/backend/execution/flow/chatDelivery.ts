@@ -22,7 +22,7 @@ import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { getConversationStates } from './conversationStateRegistry';
-import { loadConversationState } from './loadConversationState';
+import { forgetOutdatedCopy, loadConversationState } from './loadConversationState';
 import { isWaitingForPerson } from './pendingInputs';
 import { giveToPersona, hearsWhileItWorks, takeFromPersona, untilPersonaTookIt } from './personaChatDelivery';
 import { isAnsweredByPersona } from './personaConversationOwnership';
@@ -196,6 +196,7 @@ export async function takeFromAgent(chat: string, messageId: string): Promise<bo
 /** Call it while nobody works in the chat. What the last run left in its inbox waits again. */
 async function lookForNext(chat: string): Promise<{ state: SharedState; next: WaitingMessage } | undefined> {
   if (outboxOf(chat)?.messages.length === 0) return undefined;
+  await forgetOutdatedCopy(chat);
   const state = await loadConversationState(chat, { throwOnReadError: true });
   if (!state || isConversationDeleted(chat)) return undefined;
   return inOutboxLane(chat, async () => {

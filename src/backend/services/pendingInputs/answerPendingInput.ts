@@ -9,7 +9,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun, takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { forgetOutdatedCopy, loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   ancestorsOf, answerOpenCall, approvalResult, cutOffResult, dropAnsweredInputs, hasAllAnswers, hasResult, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
@@ -29,9 +29,13 @@ import { listPendingToolCalls, resolvePendingApproval } from '@/backend/executio
 import type { SharedState } from '@/backend/execution/flow/types';
 import { continueWorkOf } from '@/backend/services/accounts/context';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
-import { PersonaFlowDispatchStateError, resumePersonaFlowDispatch, type PersonaFlowDispatchIdentity } from '@/backend/services/enduringAgents/personaDispatcher';
+import {
+  isTerminalDispatch, PersonaFlowDispatchStateError, pumpPersonaFlowDispatches, resumePersonaFlowDispatch,
+  type PersonaFlowDispatchIdentity, type PersonaFlowDispatchState,
+} from '@/backend/services/enduringAgents/personaDispatcher';
 import { continueLinkedWork, linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { tellWhoWaited } from '@/backend/services/humanTasks/continueHumanTask';
+import { isPersonaTurnedOff } from '@/backend/services/enduringAgents/store';
 import { formResult } from '@/backend/services/mcp/elicitation';
 import { allowForGood } from '@/backend/services/approvals/permissions';
 import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
@@ -48,6 +52,8 @@ import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 
 const log = createLogger('backend/services/pendingInputs/answerPendingInput');
+
+const LOOK_AGAIN_MS = 100;
 
 export type PersonAnswer =
   | { kind: 'question'; resolution: QuestionResolution }
@@ -276,10 +282,13 @@ export function workOfPersona({ conversationId, personaAttribution }: SharedStat
   return { personaId, activityId, behaviorRevisionId, conversationId: conversationId! };
 }
 
-/** A Persona's chat takes answers and goes on only through its dispatcher. `first` happens under its authority. Stop can come before its run begins. */
+/**
+ * A Persona's chat takes answers and goes on only through its dispatcher. `first` happens under its authority. Stop can
+ * come before its run begins. Returns how its work stands. `first` did not happen while others have that work.
+ */
 async function continueThroughPersona(
   root: SharedState, first: (install: (state: SharedState) => void) => Promise<SharedState | undefined> = async () => root,
-): Promise<void> {
+): Promise<PersonaFlowDispatchState> {
   const work = workOfPersona(root);
   const { state } = await resumePersonaFlowDispatch({
     ...work, reason: 'approval',
@@ -294,6 +303,22 @@ async function continueThroughPersona(
     throw error;
   });
   if (state === 'cancelled') await endStandingPersonaRun(work.conversationId!, work.activityId);
+  return state;
+}
+
+/**
+ * Another FLUJO can have the work of an agent with memory at this moment, or have left it on its way. A person's answer
+ * waits until it is free again. One that is turned off takes none.
+ */
+async function whenWorkIsFree<Taken>(root: SharedState, waitMs: number, take: () => Promise<Taken | 'busy'>): Promise<Taken> {
+  for (const waitsUntil = Date.now() + waitMs; ;) {
+    const taken = await take();
+    if (taken !== 'busy') return taken;
+    const { personaId } = workOfPersona(root);
+    if (Date.now() >= waitsUntil || await isPersonaTurnedOff(personaId)) throw new Error('This agent with memory cannot go on with its work now.');
+    void pumpPersonaFlowDispatches(personaId).catch((error) => log.warn('The work of an agent with memory could not be looked at', { personaId, error }));
+    await new Promise((lookAgain) => setTimeout(lookAgain, LOOK_AGAIN_MS));
+  }
 }
 
 /** An agent with memory may have other work first, so nobody waits for the end of this. */
@@ -324,6 +349,7 @@ export function goOn(root: SharedState): void {
 
 /** One matter as it is now: the chat that asked, and `root`, whose run goes on with the answer. */
 async function findMatter(conversationId: string, inputId: string) {
+  await forgetOutdatedCopy(conversationId);
   const state = await askingChat(conversationId, inputId);
   const parents = state ? await loadWaitingParents(state) : [];
   return {
@@ -337,7 +363,7 @@ async function findMatter(conversationId: string, inputId: string) {
  * Answers one matter. The first answer counts and later ones get it back. A run that still waits
  * gets the answer at once; a chat whose program is gone gets it as the result of the open call and
  * goes on in the background, and so does an approved tool. A repeated answer also lets a chat go on
- * that could not before.
+ * that could not before. While another FLUJO has the work of an agent with memory, the answer waits.
  */
 export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer): Promise<AnswerOutcome> {
   const { state, parents, root, input, earlier } = await findMatter(conversationId, inputId);
@@ -372,7 +398,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     resolutionOf(state, input, answer, true);
     const receipt = await new Promise<{ answer?: PendingInputAnswer; repeat?: boolean } | undefined>((resolve, reject) => {
       const inTurn = answer.kind === 'approval' ? withDecidedRun : withConversationExecutionLock;
-      inTurn(throughPersona ? root.conversationId! : chat, async () => {
+      const take = () => inTurn(throughPersona ? root.conversationId! : chat, async () => {
         const { state, root, input, earlier } = await findMatter(conversationId, inputId);
         if (earlier) return { answer: earlier, repeat: true };
         if (!state || !root || !input) return undefined;
@@ -386,14 +412,16 @@ export async function answerPendingInput(conversationId: string, inputId: string
           return taken;
         }
         let answered: PendingInputAnswer | undefined;
-        await continueThroughPersona(root, async (install) => {
+        const stands = await continueThroughPersona(root, async (install) => {
           install(state);
           answered = await give();
           resolve({ answer: answered });
           return root;
         });
-        return answered && { answer: answered };
-      }).then(resolve).catch((error) => {
+        if (answered) return { answer: answered };
+        return isTerminalDispatch(stands) ? undefined : 'busy' as const;
+      });
+      whenWorkIsFree(root, answer.kind === 'pause' ? 0 : chatAdmissionWaitMs(), take).then(resolve).catch((error) => {
         log.warn('An answer could not be taken or its chat could not go on', { conversationId: chat, error });
         reject(error);
       });
@@ -402,7 +430,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
   } catch (error) {
     if (error instanceof InvalidQuestionAnswerError || error instanceof InvalidElicitationResponseError) return refused(400, error.message);
     if (persona) {
-      return refused(409, 'This Persona cannot take the answer right now. Try again in a moment.');
+      return refused(409, 'This agent cannot take the answer right now. Try again in a moment.');
     }
     throw error;
   }

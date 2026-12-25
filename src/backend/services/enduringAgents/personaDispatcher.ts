@@ -696,7 +696,7 @@ function leaseLostDispatchError(): PersonaFlowDispatchError {
   };
 }
 
-function isTerminalDispatch(state: PersonaFlowDispatchState): boolean {
+export function isTerminalDispatch(state: PersonaFlowDispatchState): boolean {
   return state === 'completed' || state === 'error' || state === 'cancelled';
 }
 

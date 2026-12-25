@@ -1,7 +1,10 @@
+import { promises as fs } from 'node:fs';
+import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { commitRecoveryCheckpoint, initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { loadRunState } from '@/backend/execution/flow/runStateLoading';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
@@ -77,6 +80,28 @@ describe('where a chat goes on', () => {
     const now = await opened(chat);
     expect(now).toMatchObject({ currentNodeId: 'helper', ...remembers });
     expect([now.debugPendingAction, now.handoffRequested]).toEqual([undefined, undefined]);
+  });
+});
+
+describe('a run in a chat', () => {
+  const begin = (id: string) => loadRunState({ source: 'chat' }, id, `conversations/${id}` as never, false);
+
+  it('begins with what another FLUJO did there since this one read the chat', async () => {
+    const mine = newChat('worked-on-elsewhere');
+    await addAndSave(mine, [says('first')]);
+    await restartFlujo('worked-on-elsewhere');
+    const theirs = (await loadConversationState('worked-on-elsewhere'))!;
+    initializeRecovery(theirs, 'their run').ownerId = 'another FLUJO';
+    await addAndSave(theirs, [says('second')]);
+    getConversationStates().set('worked-on-elsewhere', mine);
+    expect((await begin('worked-on-elsewhere')).loadedState!.messages.map(({ id }) => id)).toEqual(['first', 'second']);
+  });
+
+  it('does not begin from nothing when the chat cannot be read', async () => {
+    await addAndSave(newChat('damaged'), [says('question')]);
+    await restartFlujo('damaged');
+    await fs.writeFile(conversationStateFile('damaged'), '{"conversationId":');
+    await expect(begin('damaged')).rejects.toThrow();
   });
 });
 

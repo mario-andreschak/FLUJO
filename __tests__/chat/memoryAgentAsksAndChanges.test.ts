@@ -34,11 +34,21 @@ describe('a question he asks', () => {
     await waitUntil(async () => (await jim.dispatcher().listPersonaFlowDispatches(jim.setup.answerer.id)).some(({ state }) => state === 'waiting'),
       { waitingFor: 'Jim to be put aside' });
   };
+  const closedOnTheWay = async () => {
+    await park();
+    const [dispatch] = (await jim.dispatcher().listPersonaFlowDispatches(jim.setup.answerer.id)).filter(({ state }) => state === 'waiting');
+    const now = Date.now();
+    await jim.flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveCollectionItem('persona-flow-dispatches', dispatch.id, {
+      ...dispatch, state: 'queued', waitingReason: undefined, resumeRequestedAt: now, resumeSettledAt: undefined, resumeReason: 'approval',
+      resumeFromWaitingReason: 'approval', resumePreparationRequired: true, updatedAt: now,
+    });
+  };
   const moments: Array<[string, () => Promise<void>]> = [
     ['while he waits', async () => undefined],
     ['when he was put aside to save memory', park],
     ['after a restart', async () => { await isSaved(); await jim.flujo.restart(); }],
     ['when he was put aside and FLUJO started again', async () => { await park(); await jim.flujo.restart(); }],
+    ['when FLUJO was closed before an answer reached him', closedOnTheWay],
   ];
 
   it.each(moments)('is answered at once %s: he goes on with the answer, and what waits behind it goes out', async (_when, happens) => {
