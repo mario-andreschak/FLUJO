@@ -15,4 +15,6 @@ export interface StorageStatus {
   traceNotWritten: boolean;
   /** New work has been waiting for some time because FLUJO has too little free memory. */
   workWaitsForMemory: boolean;
+  /** People signed in here before, but nothing says any more whether they still should. */
+  didPeopleSignInBefore: boolean;
 }

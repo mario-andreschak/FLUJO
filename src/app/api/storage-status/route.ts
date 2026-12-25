@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { doesWorkWaitForMemory } from '@/backend/execution/flow/runAdmission';
+import { didPeopleSignInBefore } from '@/backend/services/accounts/earlierSignIn';
 import { isTurnTraceNotWritten } from '@/backend/execution/flow/turnTrace';
 import type { StorageStatus } from '@/shared/types/waitingSave';
 import { waitingSaves } from '@/utils/durableSave';
@@ -8,7 +9,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 
 export const runtime = 'nodejs';
 
-/** What FLUJO could not store yet, and why, and whether new work waits for memory. Answered from memory. */
+/** What FLUJO could not store yet, and why, whether new work waits for memory, and whether to ask about sign-in. */
 async function GET_handler(request: Request): Promise<Response> {
   const locked = await assertUnlocked();
   if (locked) return locked;
@@ -16,6 +17,7 @@ async function GET_handler(request: Request): Promise<Response> {
   if (notLocal) return notLocal;
   const status: StorageStatus = {
     waiting: waitingSaves(), traceNotWritten: isTurnTraceNotWritten(), workWaitsForMemory: doesWorkWaitForMemory(),
+    didPeopleSignInBefore: await didPeopleSignInBefore().catch(() => false),
   };
   return Response.json(status, { headers: { 'Cache-Control': 'no-store' } });
 }

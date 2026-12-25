@@ -3,7 +3,7 @@ import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { AccountsFile } from '@/shared/types/accounts';
 import { activeUser, decideBackgroundAccess, decideComputerSignInUse, hasHostAccess } from './access';
 import { currentAccountPrincipal, currentAutomationStarter } from './context';
-import { loadAccountsState } from './store';
+import { loadAccountsForWork } from './store';
 
 /**
  * Starting a program on the server machine (#574, step 574-4). Anyone who can
@@ -72,7 +72,7 @@ function starterHasHostAccess(accounts: AccountsFile, workspace: string, started
 /** Whether the current person may start a program on the server now; see the top of this file for who that is in background work. */
 export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
   if (isWorkerMode()) return true;
-  const state = await loadAccountsState();
+  const state = await loadAccountsForWork();
   if (state.mode === 'off') return true;
   if (state.mode === 'damaged') return false;
   const principal = currentAccountPrincipal();
@@ -99,7 +99,7 @@ export async function assertHostAccess(activity: HostActivity): Promise<void> {
  */
 export async function mayUseComputerSignIn(now = Date.now()): Promise<boolean> {
   if (isWorkerMode()) return true;
-  const state = await loadAccountsState();
+  const state = await loadAccountsForWork();
   if (state.mode === 'off') return true;
   if (state.mode === 'damaged') return false;
   return decideComputerSignInUse(state.accounts, currentAccountPrincipal(), getCurrentWorkspace(), now,

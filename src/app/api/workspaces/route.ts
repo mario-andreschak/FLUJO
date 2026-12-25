@@ -126,7 +126,7 @@ async function signedInPerson(request: Request | undefined): Promise<SignedIn | 
     if (!current) return null;
     return current.user ? current as SignedIn : denialResponse('sign-in-required', '');
   } catch (error) {
-    if (error instanceof AccountsDamagedError) return accountsDamagedResponse();
+    if (error instanceof AccountsDamagedError) return accountsDamagedResponse(error.problem);
     throw error;
   }
 }

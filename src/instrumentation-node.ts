@@ -65,6 +65,12 @@ export async function initializeNodeRuntime(): Promise<void> {
   // A failed preparation is tried again on its own (#1452); the startup sweep
   // waits for the attempt that succeeds instead of giving up with the first.
   void waitForWorkspaceLayoutReady({ deadline: Number.POSITIVE_INFINITY }).then(() => {
+    // From the first start on, a note beside the workspaces says whether people sign in here.
+    void untilItWorks('looking for the list of people', async () => {
+      const { loadAccountsState } = await import('@/backend/services/accounts/store');
+      await loadAccountsState();
+    });
+
     // MCP Apps (#97): bring up the separate-origin sandbox proxy listener only
     // after the storage barrier. If its port is unavailable, the main app stays
     // usable and reports the sandbox error normally.

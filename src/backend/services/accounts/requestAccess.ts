@@ -1,12 +1,14 @@
 import {
-  WORKSPACE_NAME_PATTERN, type AccountPrincipal, type AccountUser, type AccountsFile,
+  WORKSPACE_NAME_PATTERN, type AccountPrincipal, type AccountUser, type AccountsFile, type PeopleListProblem,
 } from '@/shared/types/accounts';
 import { createLogger } from '@/utils/logger';
 import { requiredOwnerScopes } from '@/backend/services/security/ownerAccess';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+import { getInstallMode } from '@/utils/paths';
 import { activeUser, decideRouteAccess, type AccessDenial } from './access';
 import { routeCapabilityFor } from './routeCapabilities';
-import { AccountsDamagedError, loadAccountsState } from './store';
+import { AccountsDamagedError, accountsFilePath, loadAccountsState } from './store';
 import { resolveSessionPrincipal } from './sessions';
 import { hasBearerToken, resolveTokenPrincipal } from './tokens';
 
@@ -29,10 +31,8 @@ export type AccountGate =
   | { readonly kind: 'off' }
   | {
     readonly kind: 'allowed';
-    readonly accounts: AccountsFile;
     /** `null` only for sign-in routes called while signed out, and for protocol routes. */
     readonly principal: AccountPrincipal | null;
-    readonly user: AccountUser | null;
   }
   | { readonly kind: 'denied'; readonly response: Response };
 
@@ -84,10 +84,17 @@ export function denialResponse(denial: AccessDenial, workspace: string): Respons
   return json(message, status, status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {});
 }
 
-export function accountsDamagedResponse(): Response {
+/** Only the person at this computer may say how it goes on without the list of people. */
+export function isAtThisComputer(request: Request): boolean {
+  return assertLocalRequest(request, { strictLoopback: true }) === null;
+}
+
+/** What every door answers while the list of people is not there. Where the list lies is told only at this computer. */
+export function accountsDamagedResponse(problem: PeopleListProblem, request?: Request): Response {
   return json({
-    error: 'Sign-in is unavailable because the accounts file is damaged. An admin can restore accounts.json or run "node bin/flujo.mjs users off" on the server.',
-    code: 'ACCOUNTS_DAMAGED',
+    error: `${new AccountsDamagedError(problem).message} Open FLUJO on the computer it runs on: it says how the list comes back.`,
+    code: 'ACCOUNTS_DAMAGED', problem, installMode: getInstallMode(),
+    ...(request && isAtThisComputer(request) ? { listBelongsAt: accountsFilePath() } : {}),
   }, 503, { 'Retry-After': '30' });
 }
 
@@ -110,7 +117,7 @@ export interface AccountRequestUser {
  */
 export async function accountRequestUser(request: Request, now = Date.now()): Promise<AccountRequestUser | null> {
   const state = await loadAccountsState();
-  if (state.mode === 'damaged') throw new AccountsDamagedError();
+  if (state.mode === 'damaged') throw new AccountsDamagedError(state.problem);
   if (state.mode === 'off') return null;
   const principal = await resolveRequestPrincipal(request, state.accounts, now);
   const user = activeUser(state.accounts, principal, now);
@@ -130,11 +137,15 @@ export async function gateAccountRequest(request: Request, now = Date.now()): Pr
   if (isWorkerMode()) return { kind: 'off' };
   const state = await loadAccountsState();
   if (state.mode === 'off') return { kind: 'off' };
-  if (state.mode === 'damaged') return { kind: 'denied', response: accountsDamagedResponse() };
-  noticeOwnerPolicyIgnored();
-  const accounts = state.accounts;
   let pathname = '/';
   try { pathname = new URL(request.url).pathname; } catch { /* relative test URL */ }
+  if (state.mode === 'damaged') {
+    const saysHowItGoesOn = pathname === '/api/accounts/mode' && request.method === 'POST' && isAtThisComputer(request);
+    return saysHowItGoesOn ? { kind: 'allowed', principal: null }
+      : { kind: 'denied', response: accountsDamagedResponse(state.problem, request) };
+  }
+  noticeOwnerPolicyIgnored();
+  const accounts = state.accounts;
   const route = routeCapabilityFor(pathname, request.method);
   const workspace = selectedWorkspace(request);
   const principal = await resolveRequestPrincipal(request, accounts, now);
@@ -148,6 +159,5 @@ export async function gateAccountRequest(request: Request, now = Date.now()): Pr
     requiredScopes: principal?.kind === 'api-token' ? requiredOwnerScopes(request) : [],
   }, now);
   if (!decision.allowed) return { kind: 'denied', response: denialResponse(decision.denial, workspace) };
-  const user = activeUser(accounts, principal, now);
-  return { kind: 'allowed', accounts, principal: user ? principal : null, user };
+  return { kind: 'allowed', principal: activeUser(accounts, principal, now) ? principal : null };
 }

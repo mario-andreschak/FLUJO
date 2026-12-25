@@ -273,6 +273,9 @@ export const accountsFileSchema = z.object({
 });
 export type AccountsFile = z.infer<typeof accountsFileSchema>;
 
+/** Why nobody can sign in although sign-in is on: the list is gone, cannot be read, or is not the one sign-in was turned on with. */
+export type PeopleListProblem = 'missing' | 'damaged' | 'other';
+
 /** One signed-in browser session. The cookie holds the token; only its digest is stored. */
 export const accountSessionSchema = z.object({
   id: z.string().regex(SESSION_ID_PATTERN),

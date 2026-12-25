@@ -2,16 +2,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { accountsFileSchema, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN } from '@/shared/types/accounts';
+import { accountsFileSchema, type AccountsFile, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN } from '@/shared/types/accounts';
 import { verifyPassword } from '@/backend/services/accounts/passwords';
 import { signIn } from '@/backend/services/accounts/signIn';
-import { loadAccountsState, loadSessions } from '@/backend/services/accounts/store';
+import { loadAccountsState, loadSessions, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import { useTemporaryDataDir } from './helpers';
 
 /**
  * The server command line (`node bin/flujo.mjs users …`, `npm run users`)
  * writes files the running server accepts, and is the way back in after a
- * forgotten admin password or a damaged accounts file (#574).
+ * forgotten admin password or a missing list of people (#574).
  */
 
 const CLI = path.join(process.cwd(), 'scripts', 'accounts-cli.mjs');
@@ -97,13 +97,61 @@ describe('users command line', () => {
     expect((await loadAccountsState()).mode).toBe('on');
   }, 120_000);
 
-  it('switches a damaged accounts file off so FLUJO works again', async () => {
-    await fs.writeFile(path.join(dir, 'accounts', 'accounts.json'), 'broken');
-    await fs.writeFile(path.join(dir, 'accounts', 'accounts.json.bak'), 'broken too');
-    expect((await loadAccountsState()).mode).toBe('damaged');
-    expect((await run(['list', '--data', dir])).stderr).toMatch(/damaged/);
-    const off = await run(['off', '--data', dir]);
-    expect(off).toMatchObject({ code: 0, stdout: expect.stringMatching(/moved to/) });
-    expect((await loadAccountsState()).mode).toBe('off');
+  describe('when the list of people is not there', () => {
+    const list = () => path.join(dir, 'accounts', 'accounts.json');
+    const passphrase = ['--data', '', '--password-stdin'];
+    beforeEach(async () => {
+      passphrase[1] = dir;
+      for (const place of ['accounts', path.join('workspaces', '.sign-in.json')]) await fs.rm(path.join(dir, place), { recursive: true, force: true });
+      resetAccountsStoreCache();
+      await run(['init', 'root', ...passphrase], 'the first admin passphrase\n');
+      expect((await loadAccountsState()).mode).toBe('on');
+    }, 60_000);
+
+    const lose = () => fs.rm(path.join(dir, 'accounts'), { recursive: true });
+    const damage = async () => { for (const file of [list(), `${list()}.bak`]) await fs.writeFile(file, 'broken'); };
+
+    it.each([['missing', lose], ['damaged', damage]] as const)('says what to do and changes nothing (%s)', async (problem, change) => {
+      await change();
+      expect(await loadAccountsState()).toMatchObject({ mode: 'damaged', problem });
+      for (const args of [['list'], ['on'], ['disable', 'root'], ['assign', 'old-work', 'root']]) {
+        const answer = await run([...args, '--data', dir]);
+        expect(answer.code).toBe(1);
+        expect(answer.stderr).toContain(list());
+        expect(answer.stderr).toMatch(/users init[^]*users off/);
+      }
+      expect((await loadAccountsState()).mode).toBe('damaged');
+    }, 60_000);
+
+    it.each([['missing', lose], ['damaged', damage]] as const)('turns sign-in off when asked to, and keeps what lay there (%s)', async (problem, change) => {
+      await change();
+      const off = await run(['off', '--data', dir]);
+      expect(off).toMatchObject({ code: 0, stdout: expect.stringMatching(/sign-in is off/) });
+      expect((await loadAccountsState()).mode).toBe('off');
+      const kept = (await fs.readdir(path.join(dir, 'accounts'))).filter(name => name.includes('.old-'));
+      expect(kept).toHaveLength(problem === 'damaged' ? 2 : 0);
+    }, 60_000);
+
+    it('makes a new first person, and the other workspaces wait for an owner', async () => {
+      await lose();
+      const init = await run(['init', 'mia', ...passphrase], 'a passphrase nobody guesses\n');
+      expect(init).toMatchObject({ code: 0, stdout: expect.stringMatching(/new list of people/) });
+      const state = await loadAccountsState();
+      expect(state.accounts).toMatchObject({ enabled: true, users: [{ name: 'mia', role: 'admin' }] });
+      expect(Object.keys(state.accounts!.workspaces)).toEqual(['default-workspace']);
+      expect((await run(['assign', 'old-work', 'mia', '--data', dir])).code).toBe(0);
+      expect((await loadAccountsState()).accounts!.workspaces['old-work']).toBeDefined();
+    }, 60_000);
+
+    it('goes on with another list only when asked to', async () => {
+      const other = JSON.parse(await fs.readFile(list(), 'utf8')) as AccountsFile;
+      const text = JSON.stringify(other).replaceAll(other.users[0].id, 'u_somebodyElse000000');
+      await damage();
+      await fs.writeFile(list(), text);
+      expect(await loadAccountsState()).toMatchObject({ mode: 'damaged', problem: 'other' });
+      expect((await run(['list', '--data', dir])).stderr).toMatch(/users on/);
+      expect((await run(['on', '--data', dir])).code).toBe(0);
+      expect(await loadAccountsState()).toMatchObject({ mode: 'on', accounts: { users: [{ id: 'u_somebodyElse000000' }] } });
+    }, 60_000);
   });
 });
