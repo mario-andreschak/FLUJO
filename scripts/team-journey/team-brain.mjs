@@ -3,7 +3,10 @@
 // the job into two parts; the builders message each other, tick off their checklists and hand in; the
 // reviewer sends part two back once (it has no title) and accepts the fixed version; part one has a test that
 // FLUJO runs after the review, and its first hand-in fails it; the lead puts the parts together; the chat writes the final answer. Nothing here is AI: never count it as proof of quality.
+// With `program`, part two has a test of its own that needs that program, and the program is deleted before the test is
+// due: the lead hears that the test cannot start and gives the part another one.
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 
 export const TEAM = {
   lead: 'boss',
@@ -25,6 +28,10 @@ const TEST_SOURCE = [
   '',
 ].join('\n');
 const TEST_GATE = { id: 'gas', command: '$node', args: ['--test', '--test-reporter=tap', TEST_FILE], adapter: 'node-tap', scope: 'development', timeoutMs: 60_000 };
+const TEST_WITH_PROGRAM = { id: 'title', args: ['part-2.md'], adapter: 'exit-code', scope: 'development', timeoutMs: 60_000 };
+export const NEW_TEST_REASON = 'The first test cannot start on this computer.';
+/** Part two's test after the change, which starts here. */
+export const NEW_TEST = { ...TEST_WITH_PROGRAM, command: '$node', args: ['-e', "process.exit(require('fs').readFileSync('part-2.md','utf8').startsWith('# ')?0:1)"] };
 export const QUESTION = 'Hi ben, I am writing part one, why bread rises. Which part are you writing?';
 export const ANSWER = 'Part two, how to knead. Thanks, ana!';
 export const FINAL_PREFIX = 'The team finished the guide:';
@@ -89,7 +96,7 @@ function chatPlan(tools, userText, results) {
 
 const nextOf = (results) => results.find((result) => result.name.endsWith('factory_workflow') && Array.isArray(result.value?.actions))?.value;
 
-function memberPlan(tools, name, results) {
+function memberPlan(tools, name, results, program) {
   if (!results.length) return call(tools, 'factory_workflow', { action: 'next' });
   const next = nextOf(results) ?? { actions: [] };
   const done = (suffix) => results.filter((result) => result.name.endsWith(suffix));
@@ -104,6 +111,10 @@ function memberPlan(tools, name, results) {
   if (name === 'ben' && question && !done('factory_message').length) {
     return call(tools, 'factory_message', { replyTo: question.messageId, text: ANSWER, kind: 'answer' });
   }
+  const stuck = inbox.find((message) => name === TEAM.lead && /cannot start/.test(message.text));
+  if (stuck && !done('factory_change_task').length) {
+    return call(tools, 'factory_change_task', { taskId: stuck.taskId, gates: [NEW_TEST], reason: NEW_TEST_REASON });
+  }
   if (!work) return say(unread ? 'Read my messages.' : 'Nothing for me right now.');
 
   if (name === TEAM.lead) {
@@ -116,7 +127,7 @@ function memberPlan(tools, name, results) {
             taskId: part.taskId, assignee: part.builder, parentTask: work.taskId,
             problem: `Write ${part.taskId === 'part-1' ? 'part one: why bread rises' : 'part two: how to knead'}.`,
             acceptance: 'A short part with a title.',
-            ...(part.taskId === 'part-1' ? { gates: [TEST_GATE], verificationPolicy: { mode: 'objective' } } : { verificationPolicy: { mode: 'review-only', reason: 'The reviewer reads it.' } }),
+            ...(part.taskId === 'part-1' || program ? { gates: [part.taskId === 'part-1' ? TEST_GATE : { ...TEST_WITH_PROGRAM, command: program }], verificationPolicy: { mode: 'objective' } } : { verificationPolicy: { mode: 'review-only', reason: 'The reviewer reads it.' } }),
             checklist: ['A title', 'Three short sentences'],
           });
         }
@@ -164,6 +175,7 @@ function memberPlan(tools, name, results) {
     if (!done('factory_task_progress').length) return call(tools, 'factory_task_progress', { taskId: part.taskId, items: [{ content: 'A title', status: 'done' }, { content: 'Three short sentences', status: 'done' }] });
     if (!done('factory_submit_workspace').length) {
       const revise = work.action === 'revise';
+      if (program && revise && part.taskId === 'part-2') rmSync(program, { force: true });
       // Part two's first hand-in forgets its title, so the reviewer sends it back once.
       const body = part.taskId === 'part-1' && !revise ? 'Yeast eats sugar. The bubbles make the dough rise.' : part.body;
       const content = part.taskId === 'part-2' && !revise ? `${body}\n` : `${part.title}\n\n${body}\n`;
@@ -177,13 +189,13 @@ function memberPlan(tools, name, results) {
 }
 
 /** The next assistant message for one chat-completions request. */
-export function planTeamCompletion(body) {
+export function planTeamCompletion(body, { program } = {}) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const tools = (Array.isArray(body?.tools) ? body.tools : []).map((tool) => tool?.function ?? tool).filter((tool) => tool?.name);
   const { userText, results } = turnOf(messages);
   if (tools.some((tool) => tool.name.endsWith('team_start'))) return chatPlan(tools, userText, results);
   const firstUser = text(messages.find((message) => message.role === 'user')?.content);
   const member = /You are ([A-Za-z0-9_.-]+), one agent of a FACTORY team/.exec(firstUser)?.[1];
-  if (member) return memberPlan(tools, member, results);
+  if (member) return memberPlan(tools, member, results, program);
   return say('Hello from the team stand-in.');
 }

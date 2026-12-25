@@ -5,6 +5,7 @@ import { goalAcceptance, repeatsText, type UltrateamChangeMaker, type UltrateamT
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { getLink } from '@/backend/services/fleet/links';
 import { UltrateamActionError } from './teamErrors';
+import { commandLine } from './teamGates';
 import { liveRecord, memberWhoTakesWork } from './teamMembers';
 import { withUltrateamBoard } from './teamRunner';
 import { ULTRATEAM_GOAL_TASK, keepUltrateamGoal, mutateUltrateam, type UltrateamRecord } from './teamStore';
@@ -37,7 +38,7 @@ const changeKey = (taskId: string, revision: number) => `${taskId}/${revision}`;
 function words(value: unknown, what: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !value.trim()) throw new UltrateamActionError(`${what}, in words.`);
-  return value.trim();
+  return value;
 }
 
 async function keepChangeMaker(teamId: string, { taskId, revision }: BoardTask, by: 'person' | 'chat'): Promise<void> {
@@ -52,7 +53,7 @@ async function keepChangeMaker(teamId: string, { taskId, revision }: BoardTask, 
 /** Changes the task for the person or the chat's agent; the answer is the new task made from it when it was done already. */
 export async function changeUltrateamTask(teamId: string, input: TaskChangeInput, by: 'person' | 'chat'): Promise<BoardTask> {
   const record = await liveRecord(teamId);
-  const taskId = words(input.taskId, 'taskId is the task on the team\'s board');
+  const taskId = words(input.taskId, 'taskId is the task on the team\'s board')?.trim();
   if (!taskId) throw new UltrateamActionError('taskId is the task on the team\'s board.');
   const problem = words(input.text, 'text is what should be done');
   let acceptance = words(input.acceptance, 'acceptance is what counts as done');
@@ -82,18 +83,20 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
   });
 }
 
-/** Adds to one task of the view what was changed about it, newest first, with the text it had before. */
+/** Adds to one task of the view what was changed about it, newest first, with the text and the tests it had before. */
 export async function addTaskChanges(view: UltrateamView, record: UltrateamRecord, team: FactoryTeam, taskId: string): Promise<void> {
   const task = [...view.tasks, ...(view.takenBack ?? [])].find((one) => one.taskId === taskId);
   if (!task?.changedAt) return;
   const { changes }: TaskHistory = await team.supervisor().call('factory_workflow', { action: 'history', taskId });
   task.changes = changes.slice(1).map((change, index): UltrateamTaskChange => {
-    const { problem, acceptance } = changes[index];
+    const { problem, acceptance, gates } = changes[index];
     const by: UltrateamChangeMaker | undefined = change.by && change.by !== 'root' ? { kind: 'member', name: change.by } : record.taskChangeMakers?.[changeKey(taskId, change.revision)];
     return {
       at: change.at, what: change.what, ...(by ? { by } : {}), ...(change.reason ? { reason: change.reason } : {}),
       ...(change.what.includes('assignee') && change.assignee ? { assignee: change.assignee } : {}),
       ...(change.what.includes('text') ? { before: { problem, acceptance } } : {}),
+      ...(change.what.includes('tests') ? { testsBefore: gates.map(commandLine) } : {}),
+      ...(change.countsAgain ? { countsAgain: true } : {}),
     };
   }).reverse();
 }

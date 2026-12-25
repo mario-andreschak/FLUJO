@@ -33,10 +33,10 @@ const problemName = (taskId: string) => `${taskId}/problem`;
 const textsOf = ({ title, problem = title, acceptance = '' }: UltrateamViewTask): Texts => ({ problem, acceptance });
 
 function whatOf(change: UltrateamTaskChange, t: Translator): string {
-  return change.what.map((what) => {
+  return [...change.what.map((what) => {
     if (what !== 'assignee') return what === 'given_out' ? '' : t(`ultrateam.task.changed.${what}`);
     return change.assignee ? t('ultrateam.task.changed.assignee', { name: change.assignee }) : t('ultrateam.task.changed.nobody');
-  }).filter(Boolean).join(', ');
+  }), change.countsAgain && t('ultrateam.task.changed.countsAgain')].filter(Boolean).join(', ');
 }
 
 function EarlierText({ problem, acceptance }: Texts) {
@@ -77,10 +77,11 @@ function History({ teamId, taskId, changedAt, machines }: { teamId: string; task
           <Typography variant="body2" color="textSecondary">
             {[whatOf(change, t), makerOf(change), change.at && formatDate(change.at, { dateStyle: 'short', timeStyle: 'short' }), change.reason].filter(Boolean).join(' · ')}
           </Typography>
-          {change.before && (
+          {(change.before || change.testsBefore) && (
             <Box sx={{ mt: 0.5 }}>
               <Typography variant="body2" sx={{ fontWeight: 570 }}>{t('ultrateam.task.before')}</Typography>
-              <EarlierText {...change.before} />
+              {change.before && <EarlierText {...change.before} />}
+              {change.testsBefore && <Typography variant="body2">{t('ultrateam.task.testsBefore', { tests: change.testsBefore.join(' · ') || t('ultrateam.task.noTests') })}</Typography>}
             </Box>
           )}
         </li>

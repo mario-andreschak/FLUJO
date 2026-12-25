@@ -77,7 +77,16 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
   });
 
   it('may be as long as the person writes them, and so may a message', async () => {
-    const heard = async () => (await mail('boss')).map(({ text }) => text.replace(/^\(Part \d+ of \d+\)\n/, '')).join('');
+    /** The lead's one message, read in the parts its inbox gives. */
+    const heard = async () => {
+      let [part] = (await team.member('boss').call('factory_inbox', { markRead: false })).messages;
+      let text: string = part.text;
+      while (part.done === false) {
+        [part] = (await team.member('boss').call('factory_inbox', { messageId: part.messageId, offset: part.nextOffset })).messages;
+        text += part.text;
+      }
+      return text;
+    };
     const task = `Fix it. ${'Every detail. '.repeat(20_000)}end`;
     await addUltrateamTask('team-1', { name: 'ana', text: task });
     expect(await get('fix-it-every-detail-every')).toMatchObject({ problem: task });
@@ -116,6 +125,28 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
       expect((await mail('ana')).at(-1)).toMatchObject({ taskId: 'fix-it', text: expect.stringContaining('Fix the menu instead') });
       await expect(handIn('ana', 'for-the-old-text')).rejects.toThrow('Fix the menu instead');
       expect(team.member('ana').pending().actions).toContainEqual(expect.objectContaining({ taskId: 'fix-it', action: 'continue' }));
+    });
+
+    it('get their first text back with Undo: what was handed in for it counts again, letter by letter', async () => {
+      const first = { text: 'Fix it on phones,\n', acceptance: 'It works. ' };
+      await change(first);
+      await team.member('ana').call('factory_inbox', {});
+      await handIn('ana', 'fix-1');
+      await change({ text: 'Fix the menu' });
+      expect(await shown()).toMatchObject({ column: 'todo' });
+      await change(first);
+      expect(await shown()).toMatchObject({ column: 'review', changes: [{ what: ['text'], countsAgain: true }, { what: ['text'] }, { what: ['text'] }] });
+      await team.member('rita').call('factory_review', { candidateId: 'fix-1', accepted: true, rationale: 'Good.' });
+      expect(await shown()).toMatchObject({ column: 'done' });
+    });
+
+    it('show the tests they had before the lead changed them', async () => {
+      const tests = { id: 'unit', command: '$node', args: ['--test', 'a.test.mjs'], adapter: 'exit-code', scope: 'development' };
+      await team.member('boss').call('factory_change_task', { taskId: 'fix-it', gates: [tests] });
+      await team.member('boss').call('factory_change_task', { taskId: 'fix-it', gates: [], reason: 'Nothing to run.' });
+      expect((await shown()).changes).toMatchObject([
+        { what: ['tests'], testsBefore: ['node --test a.test.mjs'], reason: 'Nothing to run.', by: { kind: 'member', name: 'boss' } }, { what: ['tests'], testsBefore: [] },
+      ]);
     });
 
     it('show who changed them: the person, the AI of the chat, another machine or a member', async () => {
