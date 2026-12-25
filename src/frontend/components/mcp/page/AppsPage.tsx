@@ -12,6 +12,7 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
+import { rowAfter } from '@/frontend/utils/rowAfter';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
@@ -82,10 +83,11 @@ export default function AppsPage() {
 
   const wanted = appNamed(address.openName, apps, newNames);
   // What is open beside the list stays open, with what was typed into it, while a new state, a new name or a search moves its row.
-  const [last, setLast] = useState<{ name?: string; visit: number }>({ visit: 0 });
+  const [last, setLast] = useState<{ name?: string; nextName?: string; visit: number }>({ visit: 0 });
   const lastOpened = appNamed(last.name, apps, newNames);
-  const opened = wanted ?? lastOpened ?? shown[0];
-  if (opened?.name !== last.name) setLast({ name: opened?.name, visit: opened === lastOpened ? last.visit : last.visit + 1 });
+  const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames) ?? shown[0];
+  const nextName = rowAfter(shown, app => app === opened)?.name;
+  if (opened?.name !== last.name || nextName !== last.nextName) setLast({ name: opened?.name, nextName, visit: opened === lastOpened ? last.visit : last.visit + 1 });
   const { openApp } = address;
   const newName = wanted?.name === address.openName ? undefined : wanted?.name;
   useEffect(() => { if (newName !== undefined) openApp(newName); }, [newName, openApp]);
@@ -116,8 +118,7 @@ export default function AppsPage() {
     if (refusal) setFailed({ text: t('apps.install.failed'), reason: refusal.hostAccessRequired ? NEEDS_HOST_ACCESS : refusal.error });
   };
   const remove = (names: readonly string[]) => {
-    const last = shown.findLastIndex(({ name }) => names.includes(name));
-    const next = shown[last + 1] ?? shown.findLast(({ name }) => !names.includes(name));
+    const next = rowAfter(shown, ({ name }) => names.includes(name));
     setLast(({ visit }) => ({ name: next?.name, visit: visit + 1 }));
     setFocusName(next?.name);
     if (wanted && names.includes(wanted.name)) address.close();

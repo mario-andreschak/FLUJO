@@ -6,6 +6,7 @@ import { pendingAllocationBytes, setAllocationReservation } from './allocationRe
 
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { CapacityWaitQueue, type CapacityWaitOptions } from '@/utils/capacityWaitQueue';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { testSetting } from '@/shared/testSetting';
 import { agentCapacityNow } from './agentCapacityNow';
 
@@ -14,6 +15,8 @@ const MIN_RESERVATION_BYTES = MiB;
 const INPUT_EXPANSION = 4;
 /** A helper's run waits this long for a place, then may share the one its parent keeps, one helper at a time. */
 const HELPER_WAIT_MS = 30_000;
+/** Waiting for memory is normal while other work ends. Only when it takes longer does every page say it. */
+const TELL_WAIT_AFTER_MS = 10_000;
 const CAPABILITY_FIELDS = new Set(['emit', 'abortSignal', 'executionAuthority', 'executionExtensionContext', 'behaviorToolRegistry']);
 
 /** Structural subset: all enumerable data fields are estimated, not just these examples. */
@@ -72,6 +75,8 @@ interface AdmissionRuntime {
   rejectedMemory: number;
   rejectedInput: number;
   waiting?: CapacityWaitQueue;
+  /** The runs that have waited for memory long enough that every page says it. */
+  shortOfMemory?: Set<object>;
 }
 const globalRuntime = globalThis as typeof globalThis & { __flujoFlowRunAdmission?: AdmissionRuntime };
 const runtime: AdmissionRuntime = globalRuntime.__flujoFlowRunAdmission ??= {
@@ -80,6 +85,7 @@ const runtime: AdmissionRuntime = globalRuntime.__flujoFlowRunAdmission ??= {
 };
 setAllocationReservation('run', runtime.bytes);
 const waiting = runtime.waiting ??= new CapacityWaitQueue();
+const shortOfMemory = runtime.shortOfMemory ??= new Set();
 
 function configured(name: string, fallback: number): number {
   const value = Number(testSetting(`FLUJO_RUN_ADMISSION_${name}`));
@@ -332,11 +338,19 @@ export function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmissionI
 
 async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitOptions, spare?: () => FlowRunAdmissionPermit | undefined): Promise<FlowRunAdmissionPermit> {
   let freed = false;
+  const run = {}, tellFrom = Date.now() + TELL_WAIT_AFTER_MS;
+  const tellShortOfMemory = (isShort: boolean) => {
+    const before = doesWorkWaitForMemory();
+    if (isShort) shortOfMemory.add(run);
+    else shortOfMemory.delete(run);
+    if (doesWorkWaitForMemory() !== before) tellChangeEverywhere('saving');
+  };
   try {
     return await waiting.acquire(
       () => quietRefusals.run(true, () => {
         try { return acquireFlowRunAdmission(input); }
         catch (error) {
+          tellShortOfMemory(isFlowRunPressureError(error) && error.code === 'FLOW_RUN_MEMORY' && Date.now() >= tellFrom);
           if (!freed && isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') {
             freed = freeWaitingSlot(error.code === 'FLOW_RUN_MEMORY' ? 'memory' : 'slots');
           }
@@ -350,6 +364,8 @@ async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitO
   } catch (error) {
     if (isFlowRunPressureError(error)) countRefusal(error.code);
     throw error;
+  } finally {
+    tellShortOfMemory(false);
   }
 }
 
@@ -390,6 +406,9 @@ export async function withClaimedFlowRunAdmission<T>(
     permit.release();
   }
 }
+
+/** Whether work has been waiting for some time because FLUJO has too little free memory. */
+export const doesWorkWaitForMemory = () => shortOfMemory.size > 0;
 
 /** Counts what the owner made of the input. A run that has its place keeps it, however large it grew. */
 export function recheckFlowRunAdmission<T extends FlowRunAdmissionInput>(permit: FlowRunAdmissionPermit, input: T): void {

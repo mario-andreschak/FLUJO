@@ -134,8 +134,7 @@ export class StartNode extends BaseNode<StartNodeParams, SharedState, StartNodeP
       return action;
     }
     
-    log.info('post() completed, returning default action');
-    return "default"; // Default fallback
+    return FINAL_RESPONSE_ACTION;
   }
 
   _clone(): BaseNode {

@@ -8,7 +8,7 @@ import { assertRequest, canonicalFilters } from './requests';
 export async function statisticsUsage(request: StatisticsRankingRequest): Promise<StatisticsUsageResponse> {
   assertRequest(request);
   const range = await totalsOf(request, [...new Set(['providers', request.dimension] as const)]);
-  const { rows, nextCursor } = rankingPage(range.totals, request.dimension, {
+  const { rows, nextCursor } = rankingPage(range.totals.rows(request.dimension), request.dimension, {
     ...request, sort: request.sort ?? { field: 'tokens', direction: 'desc' },
   });
   const services = await describedRows('providers', range.totals.rows('providers').map(({ id, name, totals }) => ({ id, name, ...numbersOf(totals) })));

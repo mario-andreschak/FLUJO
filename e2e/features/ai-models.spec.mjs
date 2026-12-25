@@ -43,6 +43,7 @@ test('a person finds, renames, deletes and brings back an AI with the keyboard a
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/edit=claude/);
   const name = page.getByLabel('Name', { exact: true });
+  await expect(name).toBeVisible({ timeout: 1 });
   await name.focus();
   await page.keyboard.press('End');
   await page.keyboard.type(' at home');

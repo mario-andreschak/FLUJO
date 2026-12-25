@@ -8,6 +8,7 @@ import { statisticsService, type StatisticsDashboardFilters } from '@/frontend/s
 import type { StatisticsComparisonMetric, StatisticsComparisonResponse, StatisticsRankingRow } from '@/shared/types/statistics';
 import { ReadingBar, ReadingFailed } from '../Reading';
 import { useNumbers } from '../useNumbers';
+import { useRowNames } from '../useRowNames';
 import { useUsageWords } from '../useUsageWords';
 import Breakdown from './Breakdown';
 
@@ -72,9 +73,10 @@ function Comparison({ pair }: { pair: Pair }) {
 export default function CompareVersions({ versions, filters }: { versions: readonly StatisticsRankingRow[]; filters: StatisticsDashboardFilters }) {
   const { t, tp } = useI18n();
   const words = useUsageWords();
+  const names = useRowNames()('revisions', versions);
   const [before, setBefore] = useState('');
   const [after, setAfter] = useState('');
-  const nameOf = ({ id, name, runs }: StatisticsRankingRow) => `${name ? `${name} · ${id.slice(-6)}` : id} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
+  const nameOf = ({ id, runs }: StatisticsRankingRow) => `${names.get(id)} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
   const known = (id: string) => versions.some(version => version.id === id);
 
   return (
