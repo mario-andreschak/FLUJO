@@ -91,13 +91,7 @@ export const messageRows = {
   'shell.workspaceNotFound.named': ['The workspace “{name}” in this link was not found. It may have been renamed or deleted.', 'No se encontró el espacio de trabajo «{name}» de este enlace. Puede que se haya renombrado o eliminado.', 'Der Arbeitsbereich „{name}“ aus diesem Link wurde nicht gefunden. Vielleicht wurde er umbenannt oder gelöscht.', 'L’espace de travail « {name} » de ce lien est introuvable. Il a peut-être été renommé ou supprimé.', 'Lo spazio di lavoro “{name}” di questo link non è stato trovato. Potrebbe essere stato rinominato o eliminato.', 'O espaço de trabalho “{name}” deste link não foi encontrado. Ele pode ter sido renomeado ou excluído.', '未找到此链接中的工作区“{name}”。它可能已被重命名或删除。'],
   'shell.workspaceNotFound.unnamed': ['The workspace in this link was not found.', 'No se encontró el espacio de trabajo de este enlace.', 'Der Arbeitsbereich aus diesem Link wurde nicht gefunden.', 'L’espace de travail de ce lien est introuvable.', 'Lo spazio di lavoro di questo link non è stato trovato.', 'O espaço de trabalho deste link não foi encontrado.', '未找到此链接中的工作区。'],
   'shell.workspaceNotFound.open': ['Open “{name}”', 'Abrir «{name}»', '„{name}“ öffnen', 'Ouvrir « {name} »', 'Apri “{name}”', 'Abrir “{name}”', '打开“{name}”'],
-  'nav.aiSetup': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
-  'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
-  'whereUsed.modelUsedBy': ['Used by {count}', 'Usado por {count}', 'Verwendet von {count}', 'Utilisé par {count}', 'Usato da {count}', 'Usado por {count}', '被 {count} 处使用'],
   'whereUsed.modelUnused': ['Not used yet', 'Aún sin usar', 'Noch nicht verwendet', 'Pas encore utilisé', 'Non ancora usato', 'Ainda não usado', '尚未使用'],
-  'whereUsed.subflowUsedBy': ['Subflow of {count}', 'Subflujo de {count}', 'Subflow von {count}', 'Sous-flux de {count}', 'Subflow di {count}', 'Subfluxo de {count}', '被 {count} 个调用为子流程'],
-  'whereUsed.subflowUnused': ['Not used as a subflow', 'No se usa como subflujo', 'Nicht als Subflow verwendet', 'Pas utilisé comme sous-flux', 'Non usato come subflow', 'Não usado como subfluxo', '未被用作子流程'],
-  'whereUsed.policy': ['Fallback policy', 'Política de respaldo', 'Fallback-Richtlinie', 'Politique de repli', 'Criterio di fallback', 'Política de fallback', '回退策略'],
   'nav.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'nav.quickActions': ['Quick actions', 'Acciones rápidas', 'Schnellaktionen', 'Actions rapides', 'Azioni rapide', 'Ações rápidas', '快捷操作'],
   'nav.quickActions.newChat': ['New chat', 'Nuevo chat', 'Neuer Chat', 'Nouveau chat', 'Nuova chat', 'Novo chat', '新聊天'],
@@ -112,7 +106,6 @@ export const messageRows = {
   'nav.quickActions.openApp': ['Open {app}', 'Abrir {app}', '{app} öffnen', 'Ouvrir {app}', 'Apri {app}', 'Abrir {app}', '打开 {app}'],
   'nav.quickActions.linkedTools': ['Linked tools for {app}', 'Herramientas vinculadas de {app}', 'Verknüpfte Tools für {app}', 'Outils liés à {app}', 'Strumenti collegati per {app}', 'Ferramentas vinculadas de {app}', '{app} 的关联工具'],
   'nav.quickActions.openTool': ['Start app for {tool}', 'Iniciar la aplicación para {tool}', 'App für {tool} starten', 'Démarrer l’application pour {tool}', 'Avvia l’app per {tool}', 'Iniciar aplicativo para {tool}', '为 {tool} 启动应用'],
-  'nav.quickActions.noTools': ['No linked tools', 'Sin herramientas vinculadas', 'Keine verknüpften Tools', 'Aucun outil lié', 'Nessuno strumento collegato', 'Sem ferramentas vinculadas', '无关联工具'],
   'language.title': ['Language', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Idioma', '语言'],
   'settings.title': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'settings.section.globalEnv': ['Values apps share', 'Valores que comparten las apps', 'Werte, die Apps teilen', 'Valeurs partagées par les apps', 'Valori condivisi dalle app', 'Valores que os apps compartilham', '应用共享的值'],
@@ -122,7 +115,6 @@ export const messageRows = {
   'settings.section.updates': ['Updates', 'Actualizaciones', 'Aktualisierungen', 'Mises à jour', 'Aggiornamenti', 'Atualizações', '更新'],
   'settings.section.privacy': ['Counting how many use FLUJO', 'Contar cuántos usan FLUJO', 'Zählen, wie viele FLUJO nutzen', 'Compter qui utilise FLUJO', 'Contare quanti usano FLUJO', 'Contar quantos usam o FLUJO', '统计有多少人使用 FLUJO'],
   'settings.section.limits': ['What the AI gets to read', 'Lo que recibe la IA para leer', 'Was die KI zu lesen bekommt', 'Ce que l’IA reçoit à lire', 'Cosa riceve da leggere l’IA', 'O que a IA recebe para ler', 'AI 会读到什么'],
-  "home.passwordOptional": ["Workspace files are stored on this device. Cloud AI and apps receive the requests you send. Protect stored credentials with a private password in","Los archivos del espacio se guardan en este dispositivo. La IA en la nube y las apps reciben las solicitudes que envías. Protege las credenciales guardadas con una contraseña privada en","Arbeitsbereichsdateien werden auf diesem Gerät gespeichert. Cloud-KI und Apps erhalten deine Anfragen. Schütze gespeicherte Zugangsdaten mit einem privaten Passwort unter","Les fichiers sont stockés sur cet appareil. L’IA cloud et les applications reçoivent vos requêtes. Protégez les identifiants stockés avec un mot de passe privé dans","I file vengono salvati su questo dispositivo. IA cloud e app ricevono le richieste inviate. Proteggi le credenziali salvate con una password privata in","Os arquivos ficam neste dispositivo. A IA na nuvem e os apps recebem suas solicitações. Proteja as credenciais salvas com uma senha privada em","工作区文件存储在此设备上。云端 AI 和应用会接收你发送的请求。请在以下位置设置私有密码以保护已存储的凭据："],
   'feedback.title': ['Are you happy with FLUJO?', '¿Estás satisfecho con FLUJO?', 'Bist du mit FLUJO zufrieden?', 'Êtes-vous satisfait de FLUJO ?', 'Sei soddisfatto di FLUJO?', 'Você está satisfeito com o FLUJO?', '你对 FLUJO 满意吗？'],
   'feedback.description': ['Tell us what is working—or what could be better.', 'Cuéntanos qué funciona o qué podría mejorar.', 'Sag uns, was gut funktioniert oder besser sein könnte.', 'Dites-nous ce qui fonctionne ou ce qui pourrait être amélioré.', 'Dicci cosa funziona o cosa potrebbe migliorare.', 'Conte o que está funcionando ou o que poderia melhorar.', '告诉我们哪些方面做得好，或哪些方面可以改进。'],
   'feedback.yes': ['Yes', 'Sí', 'Ja', 'Oui', 'Sì', 'Sim', '是'],
@@ -203,11 +195,3 @@ export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 export type PluralTranslationKey = {
   [Key in TranslationKey]: Key extends `${infer Base}.${PluralCategory}` ? Base : never;
 }[TranslationKey];
-
-/** Translator guidance for messages whose meaning is not obvious from the key. */
-export const messageContexts: Partial<Record<TranslationKey, string>> = {
-  'nav.quickActions': 'Title of the menu in the World with a couple of frequent actions.',
-  'nav.quickActions.mcpApp': 'Entry that drills into favorited MCP servers, their published apps and the tools linked to them.',
-  'nav.quickActions.linkedTools': 'Opens the child menu listing tools associated with one MCP App.',
-  'nav.quickActions.openTool': 'Starts or focuses the linked MCP App; it does not invoke the selected tool.',
-};

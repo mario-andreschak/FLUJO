@@ -17,7 +17,7 @@ import {
   pinMemoryToCore,
   promoteRunTodoToWorkItem,
   queryPersonaWorkItems,
-  rememberMemory,
+  storeMemoryCandidate,
   aggregateMemoryMaintenanceResults,
   renderMemoryMaintenanceConversationMessage,
   renderMemoryMaintenancePrompt,
@@ -297,7 +297,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
   it('remembers, searches, corrects, pins, unpins, supersedes, and forgets with provenance', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'memory-jim' });
-      const memory = await rememberMemory({
+      const memory = await storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',
@@ -344,7 +344,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
   it('corrects the newest text when an editor still shows a replaced Memory', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'correction-race-jim' });
-      const original = await rememberMemory({
+      const original = await storeMemoryCandidate({
         personaId: persona.id, kind: 'semantic', scope: 'persona', status: 'active',
         content: 'The review is on Monday.', confidence: 1, importance: 0.8,
         trust: 'explicit_user', sourceRefs: [{ kind: 'user_statement', id: 'review-original' }],
@@ -370,7 +370,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
   it('never activates untrusted external content and downgrades model tool writes to candidates', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'trust-jim' });
-      await expect(rememberMemory({
+      await expect(storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',
@@ -384,7 +384,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
 
       const claim = await claimAssignment(persona.id, 'memory-tool-activity');
       const fence = fenceForClaim(claim);
-      const candidate = await rememberMemory({
+      const candidate = await storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',
@@ -410,7 +410,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
         idempotencyKey: 'locked-memory-jim',
         autonomyLevel: 'locked',
       });
-      const manual = await rememberMemory({
+      const manual = await storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',
@@ -425,7 +425,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
 
       const claim = await claimAssignment(persona.id, 'locked-memory-tool-activity');
       const fence = fenceForClaim(claim);
-      await expect(rememberMemory({
+      await expect(storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',

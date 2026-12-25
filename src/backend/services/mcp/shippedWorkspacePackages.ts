@@ -9,6 +9,7 @@ import { consentDiagnosticStage } from '../security/bundledConsentDiagnostic';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, removeWithRetry, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { canonicalRealpath } from '@/utils/realpath';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/mcp/shippedWorkspacePackages');
 
@@ -683,7 +684,7 @@ async function takeUpdateLock(lock: string): Promise<string | undefined> {
   }
 }
 
-const copyQueues = new Map<string, Promise<void>>();
+const copyQueues = new Map<string, Promise<unknown>>();
 
 /**
  * Settle a stopped update and bring an unedited copy up to date. Calls for the
@@ -693,7 +694,7 @@ const copyQueues = new Map<string, Promise<void>>();
  */
 function maintainCopy(destination: string, source: string, appRoot: string, name: string): Promise<void> {
   const key = process.platform === 'win32' ? destination.toLowerCase() : destination;
-  const run = (copyQueues.get(key) ?? Promise.resolve()).then(async () => {
+  return oneAfterTheOther(copyQueues, key, async () => {
     const parent = path.dirname(destination);
     const lock = path.join(parent, `.flujo-lock-${name}`);
     const lockId = await takeUpdateLock(lock);
@@ -716,9 +717,6 @@ function maintainCopy(destination: string, source: string, appRoot: string, name
   }).catch(error => {
     log.warn(`Could not update the built-in ${name} server in ${destination}; it keeps its current version until the next start`, error);
   });
-  copyQueues.set(key, run);
-  void run.then(() => { if (copyQueues.get(key) === run) copyQueues.delete(key); });
-  return run;
 }
 
 /**

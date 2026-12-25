@@ -36,7 +36,7 @@ import {
   bashCallTool as uncheckedBashCallTool,
   _resetBashSessionsForTests,
   _resetBashShellCacheForTests,
-} from '@/backend/services/mcp/internal/bashTools';
+} from '../../mcp-servers/bash/src/tools';
 
 const mockedRoots = loadServerRoots as jest.Mock;
 const bashCallTool = (...args: Parameters<typeof uncheckedBashCallTool>) =>

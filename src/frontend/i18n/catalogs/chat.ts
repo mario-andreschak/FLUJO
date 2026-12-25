@@ -165,7 +165,6 @@ export const chatMessageRows = {
   'chat.step.now.usedInApp': ['Using {tool} in {app}', 'Usando {tool} en {app}', 'Benutzt {tool} in {app}', 'Utilisation de {tool} dans {app}', 'Usa {tool} in {app}', 'Usando {tool} em {app}', '正在 {app} 中使用 {tool}'],
   'chat.page.untitled': ['Chat without a name', 'Chat sin nombre', 'Chat ohne Namen', 'Chat sans nom', 'Chat senza nome', 'Chat sem nome', '未命名的聊天'],
   'chat.page.errorDetails': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详情'],
-  'chat.quick.noModels': ["Connect an AI to start", "Conecta una IA para empezar", "Verbinde eine KI, um zu starten", "Connectez une IA pour commencer", "Collega una IA per iniziare", "Conecte uma IA para começar", "连接 AI 即可开始"],
   'chat.attachments.text': ["Sent as text", "Se envía como texto", "Wird als Text gesendet", "Envoyé en texte", "Inviato come testo", "Enviado como texto", "以文本发送"],
   'chat.attachments.textExtracted': ["Text extracted", "Texto extraído", "Text herausgelesen", "Texte extrait", "Testo estratto", "Texto extraído", "已提取文本"],
   'chat.attachments.archive.one': ["{count} file listed, text read", "{count} archivo listado, texto leído", "{count} Datei aufgelistet, Text gelesen", "{count} fichier listé, texte lu", "{count} file elencato, testo letto", "{count} arquivo listado, texto lido", "已列出 {count} 个文件并读取文本"],
@@ -195,8 +194,6 @@ export const chatMessageRows = {
   'chat.input.modelDefault': ['Default', 'Predeterminado', 'Standard', 'Par défaut', 'Predefinito', 'Padrão', '默认'],
   'chat.input.creativityRange': ['Enter a number from {min} to {max}.', 'Introduce un número de {min} a {max}.', 'Gib eine Zahl von {min} bis {max} ein.', 'Saisissez un nombre de {min} à {max}.', 'Inserisci un numero da {min} a {max}.', 'Digite um número de {min} a {max}.', '请输入 {min} 到 {max} 之间的数字。'],
   'chat.input.maxTokensWhole': ['Enter a whole number above 0.', 'Introduce un número entero mayor que 0.', 'Gib eine ganze Zahl über 0 ein.', 'Saisissez un nombre entier supérieur à 0.', 'Inserisci un numero intero maggiore di 0.', 'Digite um número inteiro acima de 0.', '请输入大于 0 的整数。'],
-  'chat.target.loadingModels': ['Loading models…', 'Cargando modelos…', 'Modelle werden geladen…', 'Chargement des modèles…', 'Caricamento dei modelli…', 'Carregando modelos…', '正在加载模型…'],
-  'chat.target.modelsLoadFailed': ['Could not load models.', 'No se pudieron cargar los modelos.', 'Modelle konnten nicht geladen werden.', 'Impossible de charger les modèles.', 'Impossibile caricare i modelli.', 'Não foi possível carregar os modelos.', '无法加载模型。'],
   'chat.target.retry': ['Try again', 'Reintentar', 'Erneut versuchen', 'Réessayer', 'Riprova', 'Tentar novamente', '重试'],
   'chat.messages.downloadFile': ['Download generated file', 'Descargar archivo generado', 'Generierte Datei herunterladen', 'Télécharger le fichier généré', 'Scarica file generato', 'Baixar arquivo gerado', '下载生成的文件'],
   'chat.messages.you': ['You', 'Tú', 'Du', 'Vous', 'Tu', 'Você', '你'],
@@ -408,5 +405,3 @@ export const chatMessageRows = {
   'chat.a2a.loadFailed': ['Could not load the outside agents: {error}', 'No se pudieron cargar los agentes externos: {error}', 'Die externen Agenten konnten nicht geladen werden: {error}', 'Impossible de charger les agents externes : {error}', 'Impossibile caricare gli agenti esterni: {error}', 'Não foi possível carregar os agentes externos: {error}', '无法加载外部智能体：{error}'],
   'chat.a2a.loading': ['Loading outside agents…', 'Cargando agentes externos…', 'Externe Agenten werden geladen…', 'Chargement des agents externes…', 'Caricamento degli agenti esterni…', 'Carregando agentes externos…', '正在加载外部智能体…'],
 } satisfies Record<string, MessageRow>;
-
-export default chatMessageRows;

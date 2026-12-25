@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { CutText, Fold, ItemRow, LongList, MainButton, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { rolesService } from '@/frontend/services/roles';
@@ -30,8 +31,8 @@ export default function TemplateDetails({ template, appName, onUse, onUseWithMem
   const using = useDoing();
   const doing = useDoing();
   const [showsVersions, setShowsVersions] = useState(false);
-  const impact = useLoaded(readImpact, template.id);
-  const versions = useLoaded(readVersions, showsVersions ? template.id : null);
+  const impact = useReading(template.id, readImpact);
+  const versions = useReading(showsVersions ? template.id : null, readVersions);
   const users = impact.value?.personaCount ?? 0;
 
   return (
@@ -69,7 +70,7 @@ export default function TemplateDetails({ template, appName, onUse, onUseWithMem
                   trailing={current ? <Typography variant="body2" color="textSecondary">{t('agents.templates.now')}</Typography> : (
                     <QuietButton size="small" onClick={() => void doing.run(
                       () => rolesService.rollback(template.id, { sourceVersionId: id }),
-                      () => { onChanged(); versions.readAgain(); },
+                      () => { onChanged(); void versions.readAgain(); },
                     )}>{t('agentEdit.versions.use')}</QuietButton>
                   )}
                 />

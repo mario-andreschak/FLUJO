@@ -55,7 +55,6 @@ export const ultrateamMessageRows = {
   'ultrateam.messages.team': ["the team", "el equipo", "das Team", "l’équipe", "il team", "a equipe", "团队"],
   'ultrateam.messages.chat': ['this chat', 'este chat', 'diesen Chat', 'cette discussion', 'questa chat', 'este chat', '本聊天'],
   'ultrateam.result': ['The lead\'s accepted answer', 'La respuesta aceptada del líder', 'Die angenommene Antwort der Leitung', 'La réponse acceptée du chef', 'La risposta accettata del capo', 'A resposta aceita do líder', '负责人被接受的回答'],
-  'ultrateam.checklist': ['Checklist: {summary}', 'Lista: {summary}', 'Checkliste: {summary}', 'Liste : {summary}', 'Lista: {summary}', 'Lista: {summary}', '清单：{summary}'],
   'ultrateam.member.asleep': ["asleep (machine off)", "dormido (máquina apagada)", "schläft (Rechner aus)", "endormi (machine éteinte)", "dorme (macchina spenta)", "dormindo (máquina desligada)", "休眠（机器已关闭）"],
   'ultrateam.member.broken': ['stuck: needs a fresh start', 'atascado: necesita empezar de nuevo', 'hängt: braucht einen Neustart', 'bloqué : doit repartir de zéro', 'bloccato: deve ripartire', 'travado: precisa recomeçar', '卡住：需要重新开始'],
   'ultrateam.member.starting': ['starting', 'arrancando', 'startet', 'démarre', 'si avvia', 'iniciando', '启动中'],

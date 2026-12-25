@@ -58,7 +58,6 @@ import {
   withPersonaRuntimeLock,
 } from './runtimeLock';
 import {
-  getBehaviorBinding,
   getBehaviorRevision,
   getPersona,
   getPersonaDeletionTombstone,
@@ -788,30 +787,6 @@ async function requireReadyPersona(personaId: string, lock: PersonaRuntimeLock):
   return finishPersonaProvisioningWithinRuntimeLock(persona, lock);
 }
 
-async function resolveBehavior(
-  personaId: string,
-  slotKey: string,
-) {
-  if (slotKey === 'primary') {
-    const revision = await resolvePersonaCoreRevision(personaId);
-    const binding = await getBehaviorBinding(revision.behaviorId);
-    if (
-      !binding
-      || binding.personaId !== personaId
-      || binding.slotKey !== slotKey
-      || revision.personaId !== personaId
-      || revision.slotKey !== slotKey
-    ) {
-      throw new PersonaRuntimeCorruptionError(
-        personaId,
-        'Resolved Persona Core revision does not match its primary Behavior binding.',
-      );
-    }
-    return { binding, revision };
-  }
-  return resolveEffectiveBehaviorRevision(personaId, slotKey);
-}
-
 function sortEligibleMailboxItems(
   items: PersonaMailboxItem[],
   now: number,
@@ -1334,7 +1309,7 @@ async function claimQueuedItem(
     behaviorId = pinnedActivity.behaviorId;
     revision = pinnedRevision;
   } else {
-    const resolved = await resolveBehavior(persona.id, slotKey);
+    const resolved = await resolveEffectiveBehaviorRevision(persona.id, slotKey);
     behaviorId = resolved.binding.id;
     revision = resolved.revision;
   }
@@ -1551,7 +1526,7 @@ async function admitPersonaMailboxItem(
   }
 
   const persona = await requireReadyPersona(input.personaId, lock);
-  await resolveBehavior(persona.id, behaviorSlotKey);
+  await resolveEffectiveBehaviorRevision(persona.id, behaviorSlotKey);
 
   const existingItems = await listPersonaMailboxItems(persona.id);
   const sequences = new Set(existingItems.map((item) => item.sequence));

@@ -8,9 +8,11 @@ processors, before its time limit starts. The place is given back when the call
 ends in any way, so nothing stays taken after a run.
 
 Do not add a count that refuses a call. Work that must not all run at once goes
-through `WorkPlaces` (`src/utils/workPlaces.ts`).
+through `waitingLine(name)` (`src/utils/waitingLine.ts`): a program that hangs
+never holds the others up, because the oldest one goes ahead when nothing moved
+for a while.
 
 Enforced by:
 - `__tests__/executionExtensions/originalOwnerAuthority.test.ts`
 - `__tests__/flow/controllerNativeTools.test.ts`
-- `__tests__/utils/workPlaces.test.ts`
+- `__tests__/utils/waitingLine.test.ts`

@@ -5,7 +5,7 @@
 import {
   validateSchedule,
   scheduleNextRuns,
-  isCatchUpDue,
+  catchUpOccurrence,
   armSchedule,
 } from '@/backend/services/scheduler/triggers/schedule';
 
@@ -41,7 +41,7 @@ describe('scheduleNextRuns', () => {
   });
 });
 
-describe('isCatchUpDue', () => {
+describe('catchUpOccurrence', () => {
   const daily = { type: 'schedule' as const, cron: '0 9 * * *', timezone: 'UTC' };
 
   beforeEach(() => {
@@ -54,7 +54,7 @@ describe('isCatchUpDue', () => {
   it('is due when an occurrence fell between the last fire and now', () => {
     jest.setSystemTime(new Date('2026-10-05T09:00:36.000Z'));
     const twoDaysAgo = '2026-10-03T09:00:00.000Z';
-    expect(isCatchUpDue(daily, twoDaysAgo)).toBe(true);
+    expect(catchUpOccurrence(daily, twoDaysAgo) !== null).toBe(true);
   });
 
   it.each([
@@ -64,7 +64,7 @@ describe('isCatchUpDue', () => {
     { name: 'is not due after the 09:00 occurrence was recorded', now: '2026-10-05T09:00:36.000Z', lastFire: '2026-10-05T09:00:00.000Z', due: false },
   ])('$name', ({ now, lastFire, due }) => {
     jest.setSystemTime(new Date(now));
-    expect(isCatchUpDue(daily, lastFire)).toBe(due);
+    expect(catchUpOccurrence(daily, lastFire) !== null).toBe(due);
   });
 });
 

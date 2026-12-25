@@ -28,9 +28,6 @@ export const ENDURING_AGENT_COLLECTIONS = Object.freeze({
   deletionTombstones: 'persona-deletion-tombstones',
 } as const);
 
-export type EnduringAgentCollection =
-  (typeof ENDURING_AGENT_COLLECTIONS)[keyof typeof ENDURING_AGENT_COLLECTIONS];
-
 /** Which Roles are deleted. Kept beside them, so an earlier FLUJO can still read them and shows them as archived. */
 export const DELETED_ROLES_COLLECTION = 'deleted-roles';
 

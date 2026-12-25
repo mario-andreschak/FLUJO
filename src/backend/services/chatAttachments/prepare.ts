@@ -12,6 +12,7 @@ import { detectOfficeKind, extractOfficeText } from './officeText';
 import { extractPdfText, PdfReadError } from './pdfText';
 import { TextBudget, yieldToEventLoop } from './textBudget';
 import { openZip } from './zipEntries';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/chatAttachments/prepare');
 
@@ -93,14 +94,10 @@ async function officeDocument(
   return { kind: 'note', note: { code: 'legacy-office', values: { format: kind.format } } };
 }
 
-let lastReader: Promise<void> = Promise.resolve();
+const readers = new Map<string, Promise<unknown>>();
 
 /** One file is open at a time, so several large ones never share the memory; the others wait their turn. */
-function inTurn<T>(read: () => Promise<T>): Promise<T> {
-  const turn = lastReader.then(read);
-  lastReader = turn.then(() => undefined, () => undefined);
-  return turn;
-}
+const inTurn = <T>(read: () => Promise<T>): Promise<T> => oneAfterTheOther(readers, 'file', read);
 
 /** What a message can carry of a file. */
 export interface FileForMessage {

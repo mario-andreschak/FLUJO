@@ -57,11 +57,12 @@ function boot(id: string): Machine {
         writeCodexLogin: async (bytes: Buffer) => { actual.describeCodexLogin(bytes); machine.login = bytes; },
       };
     });
-    jest.doMock('@/backend/services/fleet/stateFile', () => ({
+    jest.doMock('@/backend/services/fleet/store', () => ({
+      ...jest.requireActual<object>('@/backend/services/fleet/store'),
       readFleetState: async (name: string, fallback: unknown) => structuredClone(machine.state.get(name) ?? fallback),
-      updateFleetState: async (name: string, fallback: unknown, change: (state: unknown) => Promise<{ state: unknown; result: unknown }> | { state: unknown; result: unknown }) => {
-        const { state, result } = await change(structuredClone(machine.state.get(name) ?? fallback));
-        machine.state.set(name, structuredClone(state));
+      updateFleetState: async (name: string, fallback: unknown, change: (state: unknown) => { value: unknown; result: unknown }) => {
+        const { value, result } = change(structuredClone(machine.state.get(name) ?? fallback));
+        machine.state.set(name, structuredClone(value));
         return result;
       },
     }));

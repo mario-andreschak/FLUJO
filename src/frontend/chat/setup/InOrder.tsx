@@ -13,14 +13,15 @@ import { answererOfAi, isFirstThisThenThat, nameOfAi, type Answerer } from './an
 import { Failed } from './Failed';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 /** First this AI, then that one: the next one steps in when the one before cannot answer. */
 export function InOrder({ onMade }: { onMade: (answerer: Answerer) => void }) {
   const { t } = useI18n();
   const { ais, connectInOrder } = useSetupServices();
-  const loaded = useLoaded(ais, 'ais');
+  const loaded = useReading('ais', ais);
   const [order, setOrder] = useState<readonly Model[]>([]);
   const making = useDoing();
   const canStandIn = (model: Model) =>

@@ -145,8 +145,6 @@ export function scoreMemoryCandidate(opts: {
   readonly core: boolean;
   readonly asOf: number;
   readonly semantic?: SemanticRankingInput;
-  /** @deprecated Prefer semantic, which represents availability explicitly. */
-  readonly semanticScore?: number;
   readonly weights?: MemoryRankingWeights;
 }): number {
   const {
@@ -154,13 +152,9 @@ export function scoreMemoryCandidate(opts: {
     terms,
     core,
     asOf,
+    semantic,
     weights = MEMORY_RANKING_WEIGHTS,
   } = opts;
-  const semantic = opts.semantic ?? (
-    opts.semanticScore === undefined
-      ? undefined
-      : { available: true, score: opts.semanticScore }
-  );
   const content = lowercaseMemoryContent(item);
   let lexical = (
     item.importance * weights.importanceWeight
@@ -190,26 +184,5 @@ export function scoreMemoryCandidate(opts: {
     * recencyMultiplier(item.updatedAt, asOf, { core, weights })
   );
   if (core) score += weights.coreBonus;
-  return score;
-}
-
-/**
- * @deprecated Use scoreMemoryCandidate. Kept for backwards compatibility with
- * the pre-recency lexical scorer.
- */
-export function lexicalScore(
-  item: MemoryRankingCandidate,
-  terms: readonly string[],
-  weights: MemoryRankingWeights = MEMORY_RANKING_WEIGHTS,
-): number {
-  const content = lowercaseMemoryContent(item);
-  let score = (
-    item.importance * weights.importanceWeight
-    + item.confidence * weights.confidenceWeight
-  );
-  for (const term of terms) {
-    if (content === term) score += weights.exactContentMatchBonus;
-    else if (content.includes(term)) score += weights.termHitBonus;
-  }
   return score;
 }

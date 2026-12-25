@@ -138,23 +138,6 @@ setTimeout(() => {
 
 ## Monitoring and Maintenance
 
-### Cache Statistics
-
-The cache service provides statistics for monitoring:
-
-```typescript
-const stats = modelCache.getStats();
-// Returns: { totalEntries, validEntries, expiredEntries }
-```
-
-### Cache Cleanup
-
-Automatic cleanup removes expired entries:
-
-```typescript
-modelCache.cleanup(); // Manual cleanup if needed
-```
-
 ### Logging
 
 Comprehensive logging is implemented at all levels:
