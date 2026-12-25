@@ -24,7 +24,7 @@ export function useAgentRests(chatId: string) {
     return answerer?.kind === 'memory' ? answerer : undefined;
   });
   const news = useChatStore(state => state.rows.get(chatId)?.updatedAt);
-  const [seen, setSeen] = useState<{ id: string; state: AgentState }>();
+  const [seen, setSeen] = useState<{ id: string; state: AgentState | undefined }>();
   const { isBusy, problem, run } = useDoing();
   const [visits, setVisits] = useState(0);
   const id = agent?.id;
