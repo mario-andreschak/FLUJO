@@ -228,6 +228,8 @@ describe('renewing', () => {
     await untilSettled();
     expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'offline' }, canRenew: true });
     expect(await versions()).toEqual([]);
+    await setRegistry({});
+    await expect(flujo.lookForNewest()).resolves.toBeUndefined();
   });
 
   it('stops when the person changed their mind, without calling that a problem', async () => {
