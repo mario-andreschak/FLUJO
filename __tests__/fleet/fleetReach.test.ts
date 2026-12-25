@@ -5,9 +5,12 @@ jest.mock('@/utils/paths', () => ({
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
+import { setEncryptedSetAddresses } from '@/backend/services/fleet/advertised';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { getThisMachine } from '@/backend/services/fleet/identity';
-import { applyReach, changeReachSettings, reachView, setReachDepsForTests, stopReach } from '@/backend/services/fleet/reach';
+import { handleCard } from '@/backend/services/fleet/protocol';
+import { applyReach, changeReachSettings, reachView, setReachDepsForTests, startReach, stopReach } from '@/backend/services/fleet/reach';
 import { parseReachPatch, readReach } from '@/backend/services/fleet/reachStore';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { waitUntil } from '../helpers/waitFor';
@@ -147,6 +150,32 @@ describe('reach settings', () => {
     expect(view.listener.state).toBe('off');
     expect(view.addresses).toEqual([]);
     await waitUntil(() => pids.every(pid => !isRunning(pid)), { waitingFor: 'cloudflared to stop', timeoutMs: 10_000 });
+  });
+
+  it('offers the address that was set as http:// encrypted as soon as the home network is on, and right after a restart', async () => {
+    process.env.FLUJO_FLEET_PUBLIC_URL = 'http://192.168.77.7:4210';
+    machine.run(() => setNoticeTransportForTests((async (input: string) => {
+      if ((await reachView()).listener.state !== 'on') throw new TypeError('fetch failed');
+      return handleCard(new Request(input));
+    }) as typeof fetch));
+    const isOffered = async () => (await machine.run(getThisMachine)).card.encryptedAddresses?.includes('https://192.168.77.7:4210') ?? false;
+    try {
+      expect(await isOffered()).toBe(false);
+      await machine.run(() => changeReachSettings({ network: true }));
+      await waitUntil(isOffered, { waitingFor: 'the encrypted address after the home network was turned on' });
+
+      await machine.run(async () => {
+        await stopReach();
+        setEncryptedSetAddresses([]);
+      });
+      expect(await isOffered()).toBe(false);
+      await machine.run(() => startReach());
+      await waitUntil(isOffered, { waitingFor: 'the encrypted address after a restart' });
+      await machine.run(() => changeReachSettings({ network: false }));
+    } finally {
+      delete process.env.FLUJO_FLEET_PUBLIC_URL;
+      machine.run(() => setNoticeTransportForTests(undefined));
+    }
   });
 
   it('says what is wrong with a change in plain words', () => {

@@ -1,5 +1,5 @@
 import type { FleetCardPower, FleetMachineCard, FleetReachAddressView } from '@/shared/types/fleet';
-import { byAddressKind, fleetAddressKind } from './addressKinds';
+import { byAddressKind, encryptedHomeAddress, fleetAddressKind } from './addressKinds';
 import { installState } from './store';
 
 /**
@@ -11,8 +11,15 @@ import { installState } from './store';
 
 type Source = FleetReachAddressView['source'];
 
-interface AdvertisedState { bySource: Map<Source, string[]>; power?: FleetCardPower; listeners: Set<() => void> }
-const shared = (): AdvertisedState => installState<AdvertisedState>('advertised', () => ({ bySource: new Map(), listeners: new Set() }));
+interface AdvertisedState {
+  bySource: Map<Source, string[]>;
+  /** The home-network addresses a person set (FLUJO_FLEET_PUBLIC_URL) where this machine answers encrypted, as `https://`. */
+  encryptedSet: string[];
+  power?: FleetCardPower;
+  listeners: Set<() => void>;
+}
+const shared = (): AdvertisedState => installState<AdvertisedState>('advertised', () => ({ bySource: new Map(), encryptedSet: [], listeners: new Set() }));
+const sameList = (left: readonly string[] = [], right: readonly string[] = []) => left.join(' ') === right.join(' ');
 
 function changed(state: AdvertisedState): void {
   for (const listener of state.listeners) listener();
@@ -22,11 +29,23 @@ function changed(state: AdvertisedState): void {
 export function setAdvertisedAddresses(source: Source, addresses: readonly string[]): void {
   const state = shared();
   const next = [...new Set(addresses)];
-  const previous = state.bySource.get(source) ?? [];
-  if (previous.length === next.length && previous.every((address, index) => address === next[index])) return;
+  if (sameList(state.bySource.get(source), next)) return;
   if (next.length === 0) state.bySource.delete(source);
   else state.bySource.set(source, next);
   changed(state);
+}
+
+export function setEncryptedSetAddresses(addresses: readonly string[]): void {
+  const state = shared();
+  if (sameList(state.encryptedSet, addresses)) return;
+  state.encryptedSet = [...addresses];
+  changed(state);
+}
+
+/** Where this machine answers encrypted on the home network. */
+export function encryptedHomeAddresses(): string[] {
+  const { bySource, encryptedSet } = shared();
+  return [...new Set([...encryptedSet, ...(bySource.get('network') ?? []).map(encryptedHomeAddress)])];
 }
 
 export function advertisedAddresses(): string[] {
@@ -43,8 +62,7 @@ export function samePower(a: FleetCardPower | undefined, b: FleetCardPower | und
 
 /** Whether two cards of one machine say the same about reaching it: its addresses and when it sleeps. */
 export function sameOffer(a: FleetMachineCard, b: FleetMachineCard): boolean {
-  const same = (left: readonly string[] = [], right: readonly string[] = []) => left.join(' ') === right.join(' ');
-  return same(a.addresses, b.addresses) && !a.encryptedAddresses === !b.encryptedAddresses && same(a.encryptedAddresses, b.encryptedAddresses)
+  return sameList(a.addresses, b.addresses) && !a.encryptedAddresses === !b.encryptedAddresses && sameList(a.encryptedAddresses, b.encryptedAddresses)
     && samePower(a.power, b.power);
 }
 

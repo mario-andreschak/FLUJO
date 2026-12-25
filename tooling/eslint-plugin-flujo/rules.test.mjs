@@ -513,6 +513,19 @@ tester.run('realpath-through-helper', rules['realpath-through-helper'], {
   ],
 });
 
+tester.run('free-memory-through-helper', rules['free-memory-through-helper'], {
+  valid: [
+    "import { freeMemoryBytes } from '@/utils/freeMemory'; const room = freeMemoryBytes();",
+    "import os from 'node:os'; const all = os.totalmem();",
+  ],
+  invalid: [
+    { code: "import os from 'node:os'; const room = os.freemem();", errors: [{ messageId: 'direct' }] },
+    { code: "import { freemem } from 'node:os';", errors: [{ messageId: 'direct' }] },
+    { code: 'const room = process.availableMemory();', errors: [{ messageId: 'direct' }] },
+    { code: 'const { availableMemory } = process;', errors: [{ messageId: 'direct' }] },
+  ],
+});
+
 tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
   valid: [
     "await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'storage-read' });",

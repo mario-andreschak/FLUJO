@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { buildLocalAgentCard, handleA2AJsonRpc } from '@/backend/services/a2a';
 import { callerIdForA2ARequest } from '@/backend/services/a2a/access';
+import { A2A_VERSION_HEADER } from '@/backend/services/a2a/versions';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -71,6 +72,7 @@ async function POST_handler(request: NextRequest) {
     origin: requestOrigin(request),
     callerId: callerIdForA2ARequest(request),
     agentRef,
+    version: request.headers.get(A2A_VERSION_HEADER),
   });
 
   if (outcome.kind === 'sse') {

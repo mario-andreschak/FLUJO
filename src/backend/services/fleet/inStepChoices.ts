@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   FLEET_KEPT_KINDS, type FleetCopyItem, type FleetKeepInStepChange, type FleetKeepInStepView,
 } from '@/shared/types/fleet';
@@ -61,7 +62,7 @@ export async function changeKeepInStep(machineId: string, body: Record<string, u
     if (kept.kinds.every(kind => kind === 'setting')) kept.withKeys = false;
     for (const item of change.replace ?? []) {
       const record = kept.items[itemKey(item)];
-      if (record?.open?.leftAlone) record.replace = true;
+      if (record?.open?.leftAlone) record.replace = randomUUID();
     }
     delete kept.problem;
   });

@@ -14,6 +14,7 @@ const mockCardAnswers = jest.fn();
 jest.mock('@/backend/services/fleet/machines', () => ({
   describeManaged: async () => ({ state: mockManagedState }),
   recentState: () => mockManagedState,
+  toldOf: () => undefined,
 }));
 jest.mock('@/backend/services/fleet/client', () => ({
   ...jest.requireActual('@/backend/services/fleet/client'),
