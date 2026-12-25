@@ -15,7 +15,7 @@ import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/continue/route');
 
@@ -88,7 +88,7 @@ async function POST_handler(
         reason: 'debug',
         flowInputPatch: {
           messages: sharedState.messages,
-          requireApproval: requireApprovalOf(sharedState.requireApproval),
+          requireApproval: approvalLevelOf(sharedState),
           debug: false,
           continueDebug: true,
           userTurn: false,
@@ -156,7 +156,7 @@ async function POST_handler(
 
     // 5. Call processChatCompletion with debugger stepping disabled.
     // Use the conversation's persisted requireApproval setting.
-    const useRequireApproval = requireApprovalOf(sharedState.requireApproval);
+    const useRequireApproval = approvalLevelOf(sharedState);
     log.info(`Calling processChatCompletion to continue execution`, {
         requestId,
         conversationId,

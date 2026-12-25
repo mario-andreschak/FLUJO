@@ -18,7 +18,7 @@ import {
   type FleetRunInfo,
   type FleetRunNotice,
 } from '@/shared/fleetModels';
-import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import { folderToTell } from '@/backend/execution/flow/workingFolder';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
@@ -180,7 +180,7 @@ const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-
   [LOCKED_ERROR_CODE, 'locked'],
 ]);
 
-function refusalText({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
+function errorTextOf({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
   if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, said };
   const known = REFUSAL_TEXTS.get(code);
   return known ? { code: known, machineName } : { code: 'refused', machineName, ...(said ? { said } : {}) };
@@ -190,11 +190,12 @@ function refusalText({ said, code, fleetProblem }: Refusal, machineName: string)
 const SEND_WHOLE_TURN = new Set(['previous_response_not_found', 'previous_response_id_not_supported']);
 
 /**
- * Whether the run on the other machine should ask before each tool: the "Require tool approvals" setting of this
- * conversation, read when the turn starts. The approvals it asks for are answered in this chat.
+ * When the run on the other machine asks: the level of this conversation, read when the turn starts. The approvals it
+ * asks for are answered in this chat. A machine that does not know `approvalLevel` yet asks before everything instead.
  */
-function asksBeforeTools(input: Pick<CompletionInput, 'requestToolApproval' | 'conversationId'>): boolean {
-  return Boolean(input.requestToolApproval) && approvalSettingNow(input.conversationId, true);
+function levelThere(input: Pick<CompletionInput, 'approvalLevel' | 'conversationId'>): Json {
+  const level = approvalLevelNow(input.conversationId, input.approvalLevel ?? 'never');
+  return { requireApproval: level === 'never' ? 'false' : 'true', ...(level === 'matters' ? { approvalLevel: level } : {}) };
 }
 
 /** What the chat says under an answer whose run did not simply finish on the other machine. */
@@ -354,7 +355,7 @@ export class FleetAdapter implements CompletionAdapter {
       model: model.fleet?.callAs ?? model.name,
       ...(tools.length ? { tools, parallel_tool_calls: true } : {}),
       stream: true,
-      metadata: { [FLEET_AGENT_METADATA]: 'true', requireApproval: asksBeforeTools(input) ? 'true' : 'false' },
+      metadata: { [FLEET_AGENT_METADATA]: 'true', ...levelThere(input) },
     };
     const history = fleetInput(input.messages, input.ephemeralTailCount);
     // An agent on an older machine runs without the tools this chat offers: stop as soon as its answer begins.
@@ -502,23 +503,24 @@ export class FleetAdapter implements CompletionAdapter {
 
   /**
    * Asks a person in this chat for each approval the run on the other machine waits for. Only a person answers
-   * these: this chat's own "Require tool approvals" setting covers the tools that run here, never the other
+   * these: the level of this chat covers the tools that run here, never the other
    * machine's. Null when nobody here can be asked: the run there keeps waiting, and its own chat can answer.
    */
   private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machine: { id: string; name: string }): Promise<Json[] | null> {
     const answers: Json[] = [];
     for (const request of requests) {
+      const name = `${request.name} · ${machine.name}`;
       const toolCallId = toolCallOfApprovalRequest(request.id);
-      const asked = {
-        id: request.stepId ?? request.id, name: `${request.name} · ${machine.name}`, args: argumentsOf(request.arguments), needsPerson: true,
+      const decision = await input.requestToolApproval!({
+        id: request.stepId ?? request.id, name, offeredAs: name, args: argumentsOf(request.arguments),
+        asks: { tool: request.name, reason: 'machine', about: machine.name },
         ...(toolCallId ? { standsFor: { machineId: machine.id, toolCallId } } : {}),
-      };
-      const approve = await input.requestToolApproval!(asked).catch((error: unknown) => {
+      }).catch((error: unknown) => {
         if (error instanceof ToolApprovalUnavailableError) return null;
         throw error;
       });
-      if (approve === null) return null;
-      answers.push({ type: 'mcp_approval_response', approval_request_id: request.id, approve });
+      if (decision === null) return null;
+      answers.push({ type: 'mcp_approval_response', approval_request_id: request.id, approve: decision.approved, ...(decision.said ? { reason: decision.said } : {}) });
     }
     return answers;
   }
@@ -535,7 +537,7 @@ export class FleetAdapter implements CompletionAdapter {
       return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the page Machines.`,
         { code: 'too-old', machineName: machine.name }, status, 'fleet_machine_too_old');
     }
-    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, refusalText(refusal, machine.name), status, refusal.code);
+    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, errorTextOf(refusal, machine.name), status, refusal.code);
   }
 
   private failed(outcome: FleetResponseOutcome, machineName: string): FleetModelError {

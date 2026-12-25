@@ -94,7 +94,7 @@ it('runs a real child of the parent with the parent step\'s AI and apps, and a c
   const input = runFlow.mock.calls[0][0];
   expect(input).toMatchObject({
     prompt: 'look around', todos: ['list files', 'report'], source: 'subflow', mode: 'conversation', parentRunId: 'parent',
-    conversationId: result.childConversationId, approvalConversationId: 'parent', requireApproval: true, depth: 1, title: 'Scout',
+    conversationId: result.childConversationId, approvalConversationId: 'parent', requireApproval: 'ask', depth: 1, title: 'Scout',
   });
   const step = input.flowDefinition.nodes.find((node: { type: string }) => node.type === 'process');
   expect(step.data.properties).toMatchObject({ boundModel: 'm1', enableTodoTool: true });

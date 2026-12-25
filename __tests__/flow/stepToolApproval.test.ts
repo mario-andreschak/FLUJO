@@ -6,6 +6,7 @@
  * nodes, runFlow and the adapter against a loopback provider that asks for tools. Only
  * the MCP layer is replaced, and its callTool is what must not fire before a decision.
  */
+import type { ApprovalLevel, ToolDecision } from '@/shared/types/approval';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { waitUntil } from '../helpers/waitFor';
@@ -52,11 +53,15 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveItem } from '@/utils/storage/backend';
 import { flowRequiresStepApproval } from '@/utils/shared/flowApproval';
+import { registerExecutionExtension } from '@/backend/execution/extensions';
+import { setAtLeast } from '@/backend/services/approvals/permissions';
+import { fixtureAdapter, mintFixture } from '../executionExtensions/fixtureAdapter';
 import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
 
 jest.setTimeout(30_000);
 
+interface GateCall { id: string; name: string; offeredAs?: string; args: Record<string, unknown> }
 const READ_TOOL = encodeToolName('srv', 'read_it');
 const WRITE_TOOL = encodeToolName('srv', 'write_it');
 const SILENT_TOOL = encodeToolName('srv', 'silent_it');
@@ -257,8 +262,8 @@ describe('real runs', () => {
 
       expect(await askedIn('root-view', 2)).toEqual([READ_TOOL, WRITE_TOOL]);
       expect(calledTools()).toEqual([]);
-      resolvePendingApproval('root-view', 'call_0', true);
-      resolvePendingApproval('root-view', 'call_1', false);
+      resolvePendingApproval('root-view', 'call_0', { approved: true });
+      resolvePendingApproval('root-view', 'call_1', { approved: false });
       const result = await run;
 
       expect(result.status).toBe('completed');
@@ -271,7 +276,7 @@ describe('real runs', () => {
       const run = start('sub-step', { requireApprovalFor: ['write_it'] }, { mode: 'ephemeral', approvalConversationId: 'root-view-2' });
 
       expect(await askedIn('root-view-2', 1)).toEqual([WRITE_TOOL]);
-      resolvePendingApproval('root-view-2', 'call_1', true);
+      resolvePendingApproval('root-view-2', 'call_1', { approved: true });
 
       expect((await run).status).toBe('completed');
       expect(calledTools().sort()).toEqual(['read_it', 'write_it']);
@@ -314,7 +319,7 @@ describe('models that run their own tool loop', () => {
     jest.restoreAllMocks();
   });
 
-  const gateFrom = async (requireToolApproval: boolean) => {
+  const gateFrom = async (approvalLevel: ApprovalLevel) => {
     const generate = spyOnGenerate();
     await ModelHandler.callModel({
       modelId: 'approval-model',
@@ -323,32 +328,32 @@ describe('models that run their own tool loop', () => {
       nodeName: 'Step',
       nodeId: 'process',
       conversationId: 'adapter-gate',
-      requireToolApproval,
+      approvalLevel,
       onApprovalRequired: 'fail',
       toolNameMap: {
         [READ_TOOL]: { server: 'srv', tool: 'read_it' },
         [WRITE_TOOL]: { server: 'srv', tool: 'write_it', requiresApproval: true },
       },
     } as never);
-    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean> } | undefined;
+    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: GateCall) => Promise<ToolDecision> } | undefined;
     return options?.requestToolApproval;
   };
 
   it('lets an uncovered tool through and asks for a covered one', async () => {
-    const gate = await gateFrom(false);
+    const gate = await gateFrom('never');
     expect(gate).toBeDefined();
-    await expect(gate!({ id: 'a', name: READ_TOOL, args: {} })).resolves.toBe(true);
+    await expect(gate!({ id: 'a', name: READ_TOOL, args: {} })).resolves.toEqual({ approved: true });
     await expect(gate!({ id: 'b', name: WRITE_TOOL, args: {} })).rejects.toThrow('requires approval');
   });
 
   it('also asks when the adapter uses its own spelling of the name', async () => {
-    const gate = await gateFrom(false);
-    await expect(gate!({ id: 'b', name: 'srv__write_it', args: {} })).rejects.toThrow('requires approval');
-    await expect(gate!({ id: 'a', name: 'srv__read_it', args: {} })).resolves.toBe(true);
+    const gate = await gateFrom('never');
+    await expect(gate!({ id: 'b', name: 'srv__write_it', offeredAs: WRITE_TOOL, args: {} })).rejects.toThrow('requires approval');
+    await expect(gate!({ id: 'a', name: 'srv__read_it', offeredAs: READ_TOOL, args: {} })).resolves.toEqual({ approved: true });
   });
 
   it('asks for everything when the run asks', async () => {
-    const gate = await gateFrom(true);
+    const gate = await gateFrom('ask');
     await expect(gate!({ id: 'a', name: READ_TOOL, args: {} })).rejects.toThrow('requires approval');
   });
 
@@ -360,10 +365,10 @@ describe('models that run their own tool loop', () => {
       messages: [{ role: 'user', content: 'Please work.' }],
       nodeName: 'Step',
       nodeId: 'process',
-      requireToolApproval: true,
+      approvalLevel: 'ask',
       toolNameMap: { [READ_TOOL]: { server: 'srv', tool: 'read_it' } },
     } as never);
-    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean> } | undefined;
+    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: GateCall) => Promise<ToolDecision> } | undefined;
 
     expect(options?.requestToolApproval).toBeDefined();
     await expect(options!.requestToolApproval!({ id: 'a', name: READ_TOOL, args: {} })).rejects.toThrow('no approver is available');
@@ -379,16 +384,17 @@ describe('models that run their own tool loop', () => {
       nodeId: 'process',
       conversationId: 'child-run',
       approvalConversationId: 'viewed-conv',
-      requireToolApproval: true,
+      approvalLevel: 'ask',
       toolNameMap: { [READ_TOOL]: { server: 'srv', tool: 'read_it' } },
     } as never);
-    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean> } | undefined;
+    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: GateCall) => Promise<ToolDecision> } | undefined;
 
     const decision = options!.requestToolApproval!({ id: 'sdk-1', name: READ_TOOL, args: {} });
+    await waitUntil(() => listPendingToolCalls('viewed-conv').length > 0, { waitingFor: 'the card' });
     expect(listPendingToolCalls('viewed-conv').map((call) => call.id)).toEqual(['sdk-1']);
     expect(listPendingToolCalls('child-run')).toEqual([]);
-    resolvePendingApproval('viewed-conv', 'sdk-1', true);
-    await expect(decision).resolves.toBe(true);
+    resolvePendingApproval('viewed-conv', 'sdk-1', { approved: true });
+    await expect(decision).resolves.toEqual({ approved: true });
   });
 
   const offGate = async (extra: Record<string, unknown>) => {
@@ -402,14 +408,31 @@ describe('models that run their own tool loop', () => {
       toolNameMap: { [READ_TOOL]: { server: 'srv', tool: 'read_it' } },
       ...extra,
     } as never);
-    const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean> } | undefined;
+    const options = generate.mock.lastCall?.[4] as { requestToolApproval?: (call: GateCall) => Promise<ToolDecision> } | undefined;
     return options?.requestToolApproval;
   };
 
-  it('adds no gate when nothing asks for one and nobody can change that during the run', async () => {
-    expect(await offGate({})).toBeUndefined();
-    expect(await offGate({ conversationId: 'adapter-headless', unattended: true })).toBeUndefined();
-    expect(await offGate({ conversationId: 'adapter-policy', onApprovalRequired: 'pause' })).toBeUndefined();
+  it('lets every call run when nothing asks for one', async () => {
+    for (const run of [{}, { conversationId: 'adapter-headless', unattended: true }, { conversationId: 'adapter-policy', onApprovalRequired: 'pause' }]) {
+      await expect((await offGate(run))!({ id: 'a', name: READ_TOOL, args: {} })).resolves.toEqual({ approved: true });
+    }
+  });
+
+  it('asks in a protected run what a step rule or this computer asks, and leaves its program alone where nothing can ask', async () => {
+    const owner = fixtureAdapter();
+    const restore = registerExecutionExtension(owner);
+    const guarded = { approvalLevel: 'never', onApprovalRequired: 'fail', executionExtensionContext: mintFixture(owner) };
+    const call = { id: 'a', name: READ_TOOL, args: {} };
+    try {
+      expect(await offGate(guarded)).toBeUndefined();
+      const byStep = await offGate({ ...guarded, toolNameMap: { [READ_TOOL]: { server: 'srv', tool: 'read_it', requiresApproval: true } } });
+      await expect(byStep!(call)).rejects.toThrow('requires approval');
+      await setAtLeast('ask');
+      await expect((await offGate(guarded))!(call)).rejects.toThrow('requires approval');
+    } finally {
+      await setAtLeast('never');
+      restore();
+    }
   });
 
   it('follows a change of the setting saved while the agent works: the next call asks (#1284)', async () => {
@@ -419,17 +442,18 @@ describe('models that run their own tool loop', () => {
     try {
       const gate = await offGate({ conversationId });
       expect(gate).toBeDefined();
-      await expect(gate!({ id: 'before', name: READ_TOOL, args: {} })).resolves.toBe(true);
+      await expect(gate!({ id: 'before', name: READ_TOOL, args: {} })).resolves.toEqual({ approved: true });
       expect(listPendingToolCalls(conversationId)).toEqual([]);
 
       live.requireApproval = true; // what saving the box during the run does
       const decision = gate!({ id: 'after', name: READ_TOOL, args: {} });
+      await waitUntil(() => listPendingToolCalls(conversationId).length > 0, { waitingFor: 'the card' });
       expect(listPendingToolCalls(conversationId).map((call) => call.id)).toEqual(['after']);
-      resolvePendingApproval(conversationId, 'after', false);
-      await expect(decision).resolves.toBe(false);
+      resolvePendingApproval(conversationId, 'after', { approved: false });
+      await expect(decision).resolves.toEqual({ approved: false });
 
       live.requireApproval = false;
-      await expect(gate!({ id: 'off-again', name: READ_TOOL, args: {} })).resolves.toBe(true);
+      await expect(gate!({ id: 'off-again', name: READ_TOOL, args: {} })).resolves.toEqual({ approved: true });
     } finally {
       FlowExecutor.conversationStates.delete(conversationId);
     }

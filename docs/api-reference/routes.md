@@ -202,6 +202,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/packages/scan-targets` | POST | [source](../../src/app/api/packages/scan-targets/route.ts) |
 | `/api/packages/search` | GET | [source](../../src/app/api/packages/search/route.ts) |
 | `/api/packages/uninstall` | POST | [source](../../src/app/api/packages/uninstall/route.ts) |
+| `/api/permissions` | DELETE, GET, PUT | [source](../../src/app/api/permissions/route.ts) |
 | `/api/persona-recovery` | POST | [source](../../src/app/api/persona-recovery/route.ts) |
 | `/api/planned-executions` | GET, PATCH, POST | [source](../../src/app/api/planned-executions/route.ts) |
 | `/api/planned-executions/preview-schedule` | POST | [source](../../src/app/api/planned-executions/preview-schedule/route.ts) |

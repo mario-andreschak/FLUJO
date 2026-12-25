@@ -124,7 +124,7 @@ mid-run and the loading stage fails with `ERR_CONNECTION_REFUSED`.
 
 ## Tool approval journey
 
-`npm run journey:tool-approval` checks "Require tool approvals" (#1284) the way a
+`npm run journey:tool-approval` checks when a chat asks before it uses a tool (#1284) the way a
 person uses it, with a local stand-in model and a local stand-in for Anthropic's
 service: off and on, mixed decisions on one card, each chat's own box, unticking
 while a call waits, reload and double click, Stop, a failed save, a sub-flow's

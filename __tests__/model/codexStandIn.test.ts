@@ -142,7 +142,7 @@ it('cancelling while a FLUJO tool waits for approval clears the approval, record
   try {
     const { alive, leftover, settled, transcript } = await cancelDuringTool({
       conversationId,
-      requestToolApproval: createLiveToolApproval({ conversationId, requireApproval: true }),
+      requestToolApproval: createLiveToolApproval({ conversationId, level: 'ask' }),
     }, () => listPendingToolCalls(conversationId).length === 1);
     expect(settled).not.toBe('returned');
     expect(mockCallTool).not.toHaveBeenCalled();

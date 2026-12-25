@@ -6,7 +6,6 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../../store/react';
 import { isSomebody } from '../answerers';
-import { levelWords } from '../LevelChooser';
 import styles from './Demo.module.css';
 
 /** The least a message box can be: words that are kept, what the chat is set to, and a button that sends. */
@@ -42,7 +41,7 @@ export function DemoBox({ ref, draft, setup, isLooking, onSend, onOpenSetup }: {
       <textarea ref={field} aria-label="Message" value={text} onChange={event => changeDraft(draft, { text: event.target.value })} />
       <div className={styles.tools}>
         <QuietButton size="small" aria-label={`${t('chat.setup.who')}: ${answerer}`} onClick={() => onOpenSetup()}>
-          {[answerer, setup?.folder?.name, setup && t(levelWords[setup.level].name)].filter(Boolean).join(' · ')}
+          {[answerer, setup?.folder?.name, setup && t(`chat.box.level.${setup.level}`)].filter(Boolean).join(' · ')}
         </QuietButton>
         {/* eslint-disable-next-line flujo/ui-text-from-catalogs -- this page is for tests and goes away with them */}
         <MainButton type="submit" size="small">Send</MainButton>

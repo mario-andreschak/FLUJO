@@ -97,7 +97,7 @@ FLUJO says so.
 Tests are commands an AI chose, and they run with FLUJO's rights on your computer.
 So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
 
-- the chat's **Require tool approvals** is on, or
+- the chat asks first ("When it asks you"), or
 - the chat's agent cannot run commands itself, or its step asks before it runs one, or
 - the lead marked the test as one for publishing, a release or a live system.
 

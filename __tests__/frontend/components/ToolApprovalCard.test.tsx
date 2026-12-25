@@ -65,3 +65,31 @@ it('lets each button say which tool it decides, and decides only that call', () 
   expect(onApprove).toHaveBeenCalledWith('call-read');
   expect(onReject).toHaveBeenCalledWith('call-write');
 });
+
+it('says why it asks, and offers "Always allow here" only where it means something', () => {
+  const onAlways = jest.fn();
+  const asks = { tool: 'delete_file', app: 'drive', reason: 'appDelete' } as const;
+  render(
+    <ThemeProvider theme={createAppTheme('light')}>
+      <ChatMessages
+        messages={[]}
+        conversationId="conversation-approval"
+        onToggleDisabled={() => undefined}
+        onSplitConversation={() => undefined}
+        pendingToolCalls={[
+          { ...call('call-delete', 'delete_file', {}), asks: { ...asks, always: { ...asks, place: { folder: '/shop' } } } },
+          { ...call('call-secret', 'read_file', {}), asks: { tool: 'read_file', reason: 'secret', about: '.env' } },
+        ]}
+        onAllowToolCallForGood={onAlways}
+      />
+    </ThemeProvider>,
+  );
+
+  expect(screen.getByText('By its name, delete_file deletes or ends something in drive, and that can be final.')).toBeInTheDocument();
+  expect(screen.getByText('“Always allow here” means: Deleting something in an app (delete_file · drive), in the folder /shop. You can take it back in the settings.')).toBeInTheDocument();
+  expect(screen.getByText(/shows the AI passwords, keys or other secrets \(\.env\)/)).toBeInTheDocument();
+  const always = screen.getByRole('button', { name: 'Always allow here' });
+  expect(always).toHaveAccessibleDescription('delete_file');
+  fireEvent.click(always);
+  expect(onAlways).toHaveBeenCalledWith('call-delete');
+});

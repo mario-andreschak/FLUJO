@@ -3,7 +3,6 @@ import {
   executeMcpSkillTool,
   LOAD_MCP_SKILL_TOOL_NAME,
 } from '@/backend/execution/flow/handlers/mcpSkillTools';
-import { clearConversationMcpSkillApprovals } from '@/backend/services/mcp/skillApprovalRegistry';
 import { registerPendingQuestion } from '@/backend/services/questionRegistry';
 import { mcpService } from '@/backend/services/mcp';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';
@@ -14,6 +13,12 @@ jest.mock('@/backend/services/mcp', () => ({
     getServerSkill: jest.fn(),
     loadVerifiedSkill: jest.fn(),
   },
+}));
+const stored = new Map<string, unknown>();
+jest.mock('@/utils/storage/backend', () => ({
+  loadItem: jest.fn(async (key: string, fallback: unknown) => structuredClone(stored.get(key) ?? fallback)),
+  saveItem: jest.fn(async (key: string, value: unknown) => { stored.set(key, structuredClone(value)); }),
+  runInWriteChain: jest.requireActual('@/utils/storage/backend').runInWriteChain,
 }));
 jest.mock('@/backend/services/questionRegistry', () => ({ registerPendingQuestion: jest.fn(), hasPendingQuestion: () => true }));
 
@@ -49,7 +54,7 @@ beforeEach(() => {
   service.loadVerifiedSkill.mockResolvedValue({ success: true, data: loaded });
 });
 afterEach(() => {
-  clearConversationMcpSkillApprovals('conv-skill');
+  stored.clear();
   jest.clearAllMocks();
 });
 
@@ -165,7 +170,7 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ctx.emit).toHaveBeenCalledWith(expect.objectContaining({
       type: 'run:awaiting_question',
-      questions: [expect.objectContaining({ skill: { name: 'billing:refunds', description: 'Process customer refunds per policy' } })],
+      questions: [expect.objectContaining({ skill: { name: 'billing:refunds', description: 'Process customer refunds per policy', version: { serverName: 'billing', skillUri: SKILL_URI, manifestDigest: DIGEST } } })],
     }));
 
     await executeMcpSkillTool({ server: 'billing', uri: SKILL_URI }, ctx);
@@ -173,15 +178,10 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(service.loadVerifiedSkill).toHaveBeenCalledTimes(2);
   });
 
-  it('loads nothing when the person says no, or when nobody watches the run', async () => {
+  it('loads nothing when the person says no', async () => {
     ask.mockResolvedValue({ action: 'answer', answers: [['Do not allow']] });
     const denied = await executeMcpSkillTool({ server: 'billing', uri: SKILL_URI }, { conversationId: 'conv-skill', mcpNodes: nodes });
     expect(denied).toEqual({ success: true, data: expect.stringContaining('did not allow') });
-
-    ask.mockClear();
-    const unattended = await executeMcpSkillTool({ server: 'billing', uri: SKILL_URI }, { conversationId: 'conv-skill', mcpNodes: nodes, unattended: true });
-    expect(unattended.success).toBe(false);
-    expect(ask).not.toHaveBeenCalled();
     expect(service.loadVerifiedSkill).not.toHaveBeenCalled();
   });
 

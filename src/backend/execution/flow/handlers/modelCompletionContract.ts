@@ -35,12 +35,8 @@ export type GenerateCompletionOptions = {
   outputSchema?: Record<string, unknown>;
   temperatureOverride?: number;
   modelOverrides?: ConversationModelOverrides;
-  requestToolApproval?: (call: {
-    id: string;
-    name: string;
-    args: Record<string, unknown>;
-    needsPerson?: boolean;
-  }) => Promise<boolean>;
+  approvalLevel?: CompletionInput['approvalLevel'];
+  requestToolApproval?: CompletionInput['requestToolApproval'];
   onTranscriptMessage?: (message: FlujoChatMessage) => void;
   consumeSteeringMessages?: () => FlujoChatMessage[];
   steering?: ModelSteering;

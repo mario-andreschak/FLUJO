@@ -1,6 +1,7 @@
 import {
   CUSTOM_OPTION_LABEL, DECLINED_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY,
 } from '@/shared/questionTool';
+import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { createLogger } from '@/utils/logger';
 import { ToolDefinition } from '../types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -137,6 +138,8 @@ export interface QuestionToolContext {
   programSignal?: AbortSignal;
   /** The model's tool call that gets the answer. */
   toolCallId?: string;
+  /** Lets the code that asks close the question again. */
+  questionId?: string;
   /** The logical run: an unattended run that saves no conversation is found by it. */
   runId?: string;
 }
@@ -211,8 +214,27 @@ function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionS
   return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
 }
 
-/** What a person's answer means for the tool call that asked, live or after a restart. */
-export function questionResult(questions: QuestionSpec[], resolution: QuestionResolution): PendingInputResolution {
+/** Whether the person said yes to a question of FLUJO itself: an agent asks for a permission or for a skill. */
+export function isAllowed({ permission, options }: QuestionSpec, resolution: QuestionResolution): boolean {
+  const answer = resolution.action === 'answer' ? resolution.answers[0]?.[0] : undefined;
+  return permission ? answer === PERMISSION_ANSWERS.agent || answer === PERMISSION_ANSWERS.everyone : answer === options[0];
+}
+
+/** The call that needed the permission goes on by itself, unless its run is gone. */
+function permissionResult(question: QuestionSpec, resolution: QuestionResolution, programIsGone: boolean): PendingInputResolution {
+  const allowed = isAllowed(question, resolution);
+  const { action } = resolution;
+  if (!programIsGone) return { action, toolGoesOn: true, toolResult: allowed ? 'The person allowed it.' : 'The person did not allow it.' };
+  return {
+    action, toolFailed: true, toolResult: allowed
+      ? 'The person allowed this, but the call did not run because FLUJO had to end it while it waited. Make the same call again: nobody is asked a second time.'
+      : 'The person did not allow this. Go on without it and do not ask again.',
+  };
+}
+
+/** What a person's answer means for the tool call that asked. `programIsGone`: its run ended before the answer came. */
+export function questionResult(questions: QuestionSpec[], resolution: QuestionResolution, programIsGone = false): PendingInputResolution {
+  if (questions[0]?.permission || questions[0]?.skill) return permissionResult(questions[0], resolution, programIsGone);
   return resolution.action === 'answer'
     ? { action: 'answer', value: resolution.answers, toolResult: formatAnswers(questions, resolution.answers) }
     : { action: resolution.action, toolResult: resolution.action === 'cancel' ? NEW_MESSAGE_REPLY : DECLINED_QUESTION_REPLY };
@@ -283,8 +305,7 @@ export async function askQuestions(
   questions: QuestionSpec[],
   ctx: QuestionToolContext & { conversationId: string },
 ): Promise<QuestionResolution> {
-  const { conversationId, node, programSignal } = ctx;
-  const questionId = crypto.randomUUID();
+  const { conversationId, node, programSignal, questionId = crypto.randomUUID() } = ctx;
   const state = liveRunState(ctx);
   const letGo = bindToCurrentWorkspace(() => {
     parkRun(conversationId);

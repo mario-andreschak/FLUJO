@@ -4,6 +4,7 @@ import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
 import AccessSettings from './AccessSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
 import AppearanceSettings from './AppearanceSettings';
+import ApprovalSettings from './ApprovalSettings';
 import AppsKeptReadySettings from './AppsKeptReadySettings';
 import CreateBackupSettings from './CreateBackupSettings';
 import EncryptionSettings from './EncryptionSettings';
@@ -82,6 +83,14 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.speech',
     words: ['settings.speech.enable', 'settings.speech.transcriptionModel', 'settings.speech.language', 'settings.words.speech'],
     Component: SpeechRecognitionSettings,
+  },
+  {
+    id: 'approvals',
+    group: 'access',
+    title: 'settings.section.approvals',
+    description: 'settings.section.approvalsDescription',
+    words: ['chat.box.level.ask', 'chat.box.level.matters', 'chat.box.level.never', 'chat.card.alwaysAllow', 'settings.words.approvals'],
+    Component: ApprovalSettings,
   },
   {
     id: 'folderAccess',

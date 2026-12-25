@@ -29,7 +29,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 }));
 const writeRunResource = jest.fn();
 jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
-jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }));
+jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined) }));
 const runs = { runner: undefined as number | undefined, ended: jest.fn(), recorded: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
   programsOfRunner: async () => null, endTestPrograms: async (runner: number) => { runs.ended(runner); }, endRunner: async () => undefined,
@@ -864,6 +864,8 @@ describe('the Ultrateam runner (#1706)', () => {
       board.tasks = [inVerification(), inVerification('part-2')];
       accepted();
       await until(() => board.tasks[1].status === 'accepted', 1_000);
+      await until(() => messages().length === 1, 1_000);
+      expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/ended 2 times without a result/) });
     });
 
     it('wait while the team is paused and run when it goes on, without counting the pause as a lost run', async () => {
@@ -892,7 +894,7 @@ describe('the Ultrateam runner (#1706)', () => {
         await until(() => cards().length === 1);
         expect(JSON.parse(cards()[0].function.arguments)).toEqual({ task: 'part-1', command: 'node --test unit.test.mjs' });
         expect(calls('start')).toEqual([]);
-        resolvePendingApproval('chat-1', cards()[0].id, true);
+        resolvePendingApproval('chat-1', cards()[0].id, { approved: true });
         await until(() => board.tasks[0].status === 'accepted', 1_000);
         expect(cards()).toEqual([]);
       });
@@ -905,7 +907,7 @@ describe('the Ultrateam runner (#1706)', () => {
         await until(() => cards().length === 1);
         const refused = cards()[0].id;
         expect((await viewUltrateam(records.get('team-t10')!)).waitingCalls).toEqual([refused]);
-        resolvePendingApproval('chat-1', refused, false);
+        resolvePendingApproval('chat-1', refused, { approved: false });
         await until(() => messages().length === 1);
         expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/did not allow the test "unit"[\s\S]*asks again when the team is paused and resumed/) });
         await ensureUltrateamRunning(records.get('team-t10')!);
@@ -916,6 +918,29 @@ describe('the Ultrateam runner (#1706)', () => {
         await until(() => cards().length === 1);
         // An open page hides a call it answered, so the new question needs a name of its own.
         expect(cards()[0].id).not.toBe(refused);
+      });
+
+      it('are asked under the same name after a restart, and a no given before it still counts', async () => {
+        chat.requireApproval = true;
+        await start('team-t23');
+        board.tasks = [inVerification()];
+        accepted();
+        await until(() => cards().length === 1);
+        const [{ id }] = cards();
+        const restart = async () => {
+          for (const kept of ['__flujoUltrateams', '__flujoToolApprovals'] as const) (globalThis as unknown as Record<string, Map<string, unknown>>)[kept].clear();
+          await ensureUltrateamRunning(records.get('team-t23')!);
+        };
+        await restart();
+        await until(() => cards().length === 1);
+        expect(cards()[0].id).toBe(id);
+        resolvePendingApproval('chat-1', id, { approved: false, said: 'Not on my computer.' });
+        await until(() => messages().length === 1);
+        expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringContaining('The person said: Not on my computer.') });
+        await restart();
+        await settled(20);
+        expect(cards()).toEqual([]);
+        expect(calls('start')).toEqual([]);
       });
 
       it('wait for the person as long as it takes', async () => {
@@ -930,7 +955,7 @@ describe('the Ultrateam runner (#1706)', () => {
         await settled(20);
         expect(listLiveApprovals()).toEqual([asked]);
         expect(messages()).toEqual([]);
-        resolvePendingApproval('chat-1', cards()[0].id, true);
+        resolvePendingApproval('chat-1', cards()[0].id, { approved: true });
         await until(() => board.tasks[0].status === 'accepted', 1_000);
       });
 
@@ -999,7 +1024,7 @@ describe('the Ultrateam runner (#1706)', () => {
       accepted();
       await until(() => listPendingToolCalls('chat-1').length === 1);
       expect(await shown(task)).toBe('asking');
-      resolvePendingApproval('chat-1', listPendingToolCalls('chat-1')[0].id, false);
+      resolvePendingApproval('chat-1', listPendingToolCalls('chat-1')[0].id, { approved: false });
       await until(() => messages().length === 1);
       clearPendingApprovals('chat-1');
       await settled(5);

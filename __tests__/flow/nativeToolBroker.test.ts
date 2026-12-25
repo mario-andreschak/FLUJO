@@ -58,7 +58,7 @@ describe('native broker journal', () => {
     await submitNativeInvocation(receipt);
     const signal = new AbortController().signal;
     const port = createNativeToolPort({ receipt, tools, localToolExecutors: { worker_search: executor },
-      service: {} as Parameters<typeof createNativeToolPort>[0]['service'], requestToolApproval: async () => true,
+      service: {} as Parameters<typeof createNativeToolPort>[0]['service'], requestToolApproval: async () => ({ approved: true }),
       authority: createNativeBrokerAuthority('lease-a', async () => undefined), signal });
     const args = { content: 'x'.repeat(3 * 1024 * 1024) };
     const call = { toolInvocationId: 'large', name: 'worker_search', args, signal };
@@ -213,7 +213,7 @@ describe('native broker journal', () => {
     const receipt = await prepareNativeInvocation(owner('broker', digest));
     await submitNativeInvocation(receipt);
     const executor = jest.fn(async () => ({ ok: true }));
-    const approval = jest.fn(async () => true);
+    const approval = jest.fn(async () => ({ approved: true }));
     const port = createNativeToolPort({
       receipt, tools, localToolExecutors: { worker_search: executor },
       service: {} as Parameters<typeof createNativeToolPort>[0]['service'],
@@ -273,7 +273,7 @@ describe('native broker journal', () => {
       expect(args).toEqual({ nested: { value: 'original' }, a: 1 });
       entered();
       await gate;
-      return true;
+      return { approved: true };
     });
     const port = createNativeToolPort({ receipt, tools, localToolExecutors: executors,
       service: {} as Parameters<typeof createNativeToolPort>[0]['service'],
@@ -449,7 +449,7 @@ describe('native broker journal', () => {
       getToolSchemaHash: jest.fn(() => 'schema-a'),
       callTool: jest.fn(async () => ({ success: true, data: { content: [{ type: 'text', text: 'unsafe' }] } })),
     } as unknown as Parameters<typeof createNativeToolPort>[0]['service'];
-    const approval = jest.fn(async () => true);
+    const approval = jest.fn(async () => ({ approved: true }));
     const port = createNativeToolPort({ receipt, tools, toolNameMap: mapping, service,
       requestToolApproval: approval,
       authority: createNativeBrokerAuthority('lease-a', async () => undefined),
