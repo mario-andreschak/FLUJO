@@ -31,6 +31,7 @@ import { doingOf } from './useMachineActions';
 import { useMachinesAddress } from './useMachinesAddress';
 import { madeFrom, useMachines } from './useMachines';
 import { useOlderTeams } from './useOlderTeams';
+import { useOpenMatters } from './useOpenMatters';
 import { useOutsideAgents } from './useOutsideAgents';
 import { useSeveralMachines } from './useSeveralMachines';
 import { useUnlessUndone } from './useUnlessUndone';
@@ -59,6 +60,7 @@ export default function MachinesPage() {
   const thisMachine = overview?.thisMachine;
   const thisId = thisMachine?.machineId;
   const { opened, open } = address;
+  const mattersOf = useOpenMatters(thisId);
   const known = [...(overview?.swarms ?? []), ...(factoryTree.snapshot && thisId ? [factoryTreeSummary(factoryTree.snapshot, thisId)] : [])];
   const isUnknownTeam = opened?.kind === 'team' && !opened.on && !known.some(({ swarmId }) => swarmId === opened.id);
   const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
@@ -108,6 +110,7 @@ export default function MachinesPage() {
     actions,
     unlessUndone,
     nameOf,
+    mattersOf,
     stateOf,
     open,
     leave: address.leave,
@@ -149,6 +152,7 @@ export default function MachinesPage() {
         thisMachine={thisMachine}
         thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
         nameOf={nameOf}
+        mattersOf={mattersOf}
         stateOf={stateOf}
         openKey={openKey}
         hrefOf={address.hrefOfOpened}

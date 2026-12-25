@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { matterViewer } from '@/app/api/needs-you/_viewer';
 import { followChatPage } from '@/backend/execution/flow/chatPageWindow';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { areConversationIds, openChats } from '@/backend/execution/flow/conversationList';
@@ -21,7 +22,7 @@ async function GET_handler(request: NextRequest) {
   if (notLocal) return notLocal;
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
-  const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
+  const viewer = await matterViewer(request);
   const { searchParams } = request.nextUrl;
   const numbers = Object.fromEntries(['list', 'matters', 'from'].flatMap(name => {
     const value = searchParams.get(name);
@@ -35,7 +36,7 @@ async function GET_handler(request: NextRequest) {
   if (changes !== null && changes !== 'only' && changes !== 'too') {
     return NextResponse.json({ error: 'The stream says changes only, or changes too.' }, { status: 400 });
   }
-  if (chat !== undefined && (await openChats(personas)).isHidden(chat)) {
+  if (chat !== undefined && (await openChats(viewer.personas)).isHidden(chat)) {
     return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
   }
   const release = executionStreamAdmission.reserve();
@@ -44,7 +45,7 @@ async function GET_handler(request: NextRequest) {
     () => ({ nextSeq: touchConversationsInIndex([]) }),
     async session => {
       if (changes === 'only') return followOnlyChanges(session);
-      await followChatPage({ personas, chat, ...numbers }, session);
+      await followChatPage({ viewer, chat, ...numbers }, session);
       if (changes === 'too') followChanges(session);
     });
   return new Response(stream, { headers: EXECUTION_SSE_HEADERS });

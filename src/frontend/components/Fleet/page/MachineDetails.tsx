@@ -18,6 +18,7 @@ import { MACHINE_CAN } from './machineCan';
 import { machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
+import NeedsYou from './NeedsYou';
 import type { PageParts } from './pageParts';
 import { StateWords } from './RowState';
 import { useMachineActions } from './useMachineActions';
@@ -97,6 +98,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t('machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
 
+      <NeedsYou matters={page.mattersOf(machine.machineId)} />
       <WorkingThere machine={machine} page={page} actions={actions} there={there} />
       <WhatItMayDo machine={machine} page={page} />
       <KeepInStep machine={machine} />
