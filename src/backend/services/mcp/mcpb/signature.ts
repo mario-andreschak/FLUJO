@@ -29,6 +29,8 @@ import {
   X509Certificate,
   type KeyObject,
 } from 'node:crypto';
+import { buffer } from 'node:stream/consumers';
+import type { ZipInput } from '@/backend/utils/zip/zipReader';
 import type { McpbSignature, McpbSignatureProblem, McpbSigner } from '@/shared/types/mcp/mcpb';
 import {
   certificateParts,
@@ -45,7 +47,6 @@ import {
 import { systemTrustedRoots } from './trustedRoots';
 
 const MIB = 1024 * 1024;
-const HASH_CHUNK_BYTES = 8 * MIB;
 const SIGNATURE_HEADER = Buffer.from('MCPB_SIG_V1', 'utf8');
 const SIGNATURE_FOOTER = Buffer.from('MCPB_SIG_END', 'utf8');
 const LENGTH_BYTES = 4;
@@ -86,27 +87,9 @@ const SIGNATURE_ALGORITHMS: ReadonlySet<string> = new Set([
   '1.3.101.112', // Ed25519
 ]);
 
-/** Feed `parts` to `consume` in chunks, yielding between them so a big bundle never stalls the app. */
-export async function feedInChunks(parts: readonly Buffer[], consume: (chunk: Buffer) => void): Promise<void> {
-  let first = true;
-  for (const part of parts) {
-    for (let offset = 0; offset < part.length; offset += HASH_CHUNK_BYTES) {
-      if (!first) await new Promise<void>((resolve) => setImmediate(resolve));
-      first = false;
-      consume(part.subarray(offset, offset + HASH_CHUNK_BYTES));
-    }
-  }
-}
-
-async function digestParts(parts: readonly Buffer[], algorithm: string): Promise<Buffer> {
-  const hash = createHash(algorithm);
-  await feedInChunks(parts, (chunk) => hash.update(chunk));
-  return hash.digest();
-}
-
 export interface SplitMcpbSignature {
-  /** The zip bytes before the signature block (all bytes when there is none). */
-  content: Buffer;
+  /** How many zip bytes come before the signature block (the whole file when there is none). */
+  contentLength: number;
   /** The PKCS#7 signature, when a complete block was found. */
   pkcs7?: Buffer;
   /** The file ends like a signature block, but the block is cut off or broken. */
@@ -114,19 +97,18 @@ export interface SplitMcpbSignature {
 }
 
 /** Find the signature block at the end of the file. Reads nothing else. */
-export function splitMcpbSignature(bytes: Buffer): SplitMcpbSignature {
-  const footerAt = bytes.length - SIGNATURE_FOOTER.length;
-  if (footerAt < 0 || !bytes.subarray(footerAt).equals(SIGNATURE_FOOTER)) return { content: bytes, damaged: false };
+export async function splitMcpbSignature(file: ZipInput): Promise<SplitMcpbSignature> {
+  const unsigned = { contentLength: file.size, damaged: false };
+  const footerAt = file.size - SIGNATURE_FOOTER.length;
+  if (footerAt < 0 || !(await file.read(footerAt, SIGNATURE_FOOTER.length)).equals(SIGNATURE_FOOTER)) return unsigned;
   const lowest = Math.max(0, footerAt - SIGNATURE_HEADER.length - LENGTH_BYTES - MAX_SIGNATURE_BYTES);
-  for (let at = footerAt - SIGNATURE_HEADER.length - LENGTH_BYTES; at >= lowest; at--) {
-    if (bytes[at] !== SIGNATURE_HEADER[0] || !bytes.subarray(at, at + SIGNATURE_HEADER.length).equals(SIGNATURE_HEADER)) continue;
-    const lengthAt = at + SIGNATURE_HEADER.length;
-    const length = bytes.readUInt32LE(lengthAt);
-    if (length > 0 && lengthAt + LENGTH_BYTES + length === footerAt) {
-      return { content: bytes.subarray(0, at), pkcs7: bytes.subarray(lengthAt + LENGTH_BYTES, footerAt), damaged: false };
-    }
+  const end = await file.read(lowest, footerAt - lowest);
+  for (let at = end.lastIndexOf(SIGNATURE_HEADER); at >= 0; at = at ? end.lastIndexOf(SIGNATURE_HEADER, at - 1) : -1) {
+    const signatureAt = at + SIGNATURE_HEADER.length + LENGTH_BYTES;
+    if (signatureAt >= end.length || signatureAt + end.readUInt32LE(signatureAt - LENGTH_BYTES) !== end.length) continue;
+    return { contentLength: lowest + at, pkcs7: end.subarray(signatureAt), damaged: false };
   }
-  return { content: bytes, damaged: true };
+  return { ...unsigned, damaged: true };
 }
 
 /**
@@ -134,21 +116,25 @@ export function splitMcpbSignature(bytes: Buffer): SplitMcpbSignature {
  * comment length by the size of the signature block after signing; when the
  * comment length points at the end of the whole file, put the old value back.
  */
-export function signedParts(bytes: Buffer, contentLength: number): Buffer[] {
-  const content = bytes.subarray(0, contentLength);
-  const blockLength = bytes.length - contentLength;
+export async function* signedBytes(file: ZipInput, contentLength: number): AsyncGenerator<Buffer> {
   const lowest = Math.max(0, contentLength - EOCD_BYTES - MAX_ZIP_COMMENT);
-  for (let at = contentLength - EOCD_BYTES; at >= lowest; at--) {
-    if (content[at] !== 0x50 || content.readUInt32LE(at) !== EOCD_SIGNATURE) continue;
-    const commentLength = content.readUInt16LE(at + EOCD_COMMENT_LENGTH_AT);
-    if (at + EOCD_BYTES + commentLength === contentLength) return [content];
-    if (blockLength > 0 && at + EOCD_BYTES + commentLength === bytes.length) {
-      const original = Buffer.alloc(2);
-      original.writeUInt16LE(commentLength - blockLength);
-      return [content.subarray(0, at + EOCD_COMMENT_LENGTH_AT), original, content.subarray(at + EOCD_COMMENT_LENGTH_AT + 2)];
-    }
+  const end = await file.read(lowest, contentLength - lowest);
+  for (let at = end.length - EOCD_BYTES; at >= 0; at--) {
+    if (end[at] !== 0x50 || end.readUInt32LE(at) !== EOCD_SIGNATURE) continue;
+    const commentLength = end.readUInt16LE(at + EOCD_COMMENT_LENGTH_AT);
+    if (lowest + at + EOCD_BYTES + commentLength === contentLength) break;
+    if (lowest + at + EOCD_BYTES + commentLength !== file.size) continue;
+    end.writeUInt16LE(commentLength - (file.size - contentLength), at + EOCD_COMMENT_LENGTH_AT);
+    break;
   }
-  return [content];
+  yield* file.range(0, lowest);
+  yield end;
+}
+
+async function digestSigned(content: AsyncIterable<Buffer>, algorithm: string): Promise<Buffer> {
+  const hash = createHash(algorithm);
+  for await (const chunk of content) hash.update(chunk);
+  return hash.digest();
 }
 
 type SignerId = { issuer: Buffer; serial: Buffer } | { keyId: Buffer };
@@ -261,13 +247,13 @@ function signatureMethod(parsed: ParsedSignature, key: KeyObject): SignatureMeth
   return { hash: type === 'ed25519' || type === 'ed448' ? null : digest };
 }
 
-async function signatureVerifies(parsed: ParsedSignature, key: KeyObject, method: SignatureMethod, content: readonly Buffer[]): Promise<boolean> {
+async function signatureVerifies(parsed: ParsedSignature, key: KeyObject, method: SignatureMethod, content: AsyncIterable<Buffer>): Promise<boolean> {
   const keyInput = method.pss ? { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: method.pss.saltLength } : key;
   try {
     if (parsed.signedAttributes) return verifySignature(method.hash, parsed.signedAttributes.signedBytes, keyInput, parsed.signature);
-    if (method.hash === null) return verifySignature(null, Buffer.concat(content), keyInput, parsed.signature);
+    if (method.hash === null) return verifySignature(null, await buffer(content), keyInput, parsed.signature);
     const verifier = createVerify(method.hash);
-    await feedInChunks(content, (chunk) => verifier.update(chunk));
+    for await (const chunk of content) verifier.update(chunk);
     return verifier.verify(keyInput, parsed.signature);
   } catch {
     return false;
@@ -354,7 +340,7 @@ export interface SignatureCheckOptions {
   trustedRoots?: () => Promise<readonly X509Certificate[]>;
 }
 
-async function checkPkcs7(bytes: Buffer, split: SplitMcpbSignature & { pkcs7: Buffer }, options: SignatureCheckOptions): Promise<McpbSignature> {
+async function checkPkcs7(file: ZipInput, split: SplitMcpbSignature & { pkcs7: Buffer }, options: SignatureCheckOptions): Promise<McpbSignature> {
   const parsed = parseSignature(split.pkcs7);
   const signerParts = findSigner(parsed);
   if (!signerParts) return { status: 'invalid', problem: parsed.certificates.length ? 'wrong-certificate' : 'damaged' };
@@ -366,13 +352,12 @@ async function checkPkcs7(bytes: Buffer, split: SplitMcpbSignature & { pkcs7: Bu
   const method = signatureMethod(parsed, signer.publicKey);
   const digest = DIGESTS[parsed.digestOid];
   if (!method || !digest) return invalid('unsupported-method');
-  const content = signedParts(bytes, split.content.length);
   if (parsed.signedAttributes) {
     const { messageDigest, contentTypeIsData } = parsed.signedAttributes;
     if (!messageDigest || !contentTypeIsData) return invalid('damaged');
-    if (!(await digestParts(content, digest)).equals(messageDigest)) return invalid('changed');
+    if (!(await digestSigned(signedBytes(file, split.contentLength), digest)).equals(messageDigest)) return invalid('changed');
   }
-  if (!(await signatureVerifies(parsed, signer.publicKey, method, content))) return invalid('wrong-certificate');
+  if (!(await signatureVerifies(parsed, signer.publicKey, method, signedBytes(file, split.contentLength)))) return invalid('wrong-certificate');
 
   const now = options.now ?? new Date();
   const dated = dateProblem(signer, now);
@@ -388,10 +373,10 @@ async function checkPkcs7(bytes: Buffer, split: SplitMcpbSignature & { pkcs7: Bu
 }
 
 /** Check the signature block found by {@link splitMcpbSignature}. */
-export async function checkMcpbSignature(bytes: Buffer, split: SplitMcpbSignature, options: SignatureCheckOptions = {}): Promise<McpbSignature> {
+export async function checkMcpbSignature(file: ZipInput, split: SplitMcpbSignature, options: SignatureCheckOptions = {}): Promise<McpbSignature> {
   if (!split.pkcs7) return split.damaged ? { status: 'invalid', problem: 'damaged' } : { status: 'unsigned' };
   try {
-    return await checkPkcs7(bytes, { ...split, pkcs7: split.pkcs7 }, options);
+    return await checkPkcs7(file, { ...split, pkcs7: split.pkcs7 }, options);
   } catch (error) {
     if (error instanceof DerError) return { status: 'invalid', problem: 'damaged' };
     throw error;
