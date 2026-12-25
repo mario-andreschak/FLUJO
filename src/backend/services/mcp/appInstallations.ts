@@ -322,10 +322,11 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
 
   const isOn = await startApps(job.changing ?? await placeOfFolder(job.folder));
   if (goesOnLater(signal)) return;
-  if (isInstalling(job)) job.state = 'finished';
-  else if (isOn && job.kind === 'install' && !job.isNew) job.needsInstall = undefined;
-  await report({ step: undefined, changing: undefined });
-  return job.state === 'failed' || job.needsInstall || (job.keptAs && (await appsOf(job.folder)).length) ? undefined : 'forget';
+  const isInstalled = isInstalling(job);
+  if (!isInstalled && isOn && job.kind === 'install' && !job.isNew) job.needsInstall = undefined;
+  const isWorthTelling = job.state === 'failed' || job.needsInstall || (job.keptAs && (await appsOf(job.folder)).length > 0);
+  if (!isWorthTelling) return 'forget';
+  await report({ step: undefined, changing: undefined, state: isInstalled ? 'finished' : job.state });
 }
 
 /** The version before is back, or the row of the app says that the new one is not installed. */
