@@ -6,6 +6,7 @@ import { Field, GrowingList, ItemRow, MoreMenu, QuietButton } from '@/frontend/c
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FactoryFleet } from '@/shared/types/factoryFleets';
 import type { Ask } from './FactorySettings';
+import type { FactoryChange } from './useFactoryRequests';
 
 /** The issues in the order they are taken: the set order first, then the others on the board. */
 function queueOf(team: FactoryFleet): number[] {
@@ -14,13 +15,12 @@ function queueOf(team: FactoryFleet): number[] {
   return [...new Set([...first, ...others])];
 }
 
-/** What the team takes next. Each change of the order is asked for at once. */
-export default function FactoryQueue({ team, ask }: { team: FactoryFleet; ask: Ask }) {
+/** What the team takes next. A new order is asked for at once and shown while it is on its way. */
+export default function FactoryQueue({ team, changes, ask }: { team: FactoryFleet; changes: readonly FactoryChange[]; ask: Ask }) {
   const { t } = useI18n();
-  const [asked, setAsked] = useState<number[] | null>(null);
   const [typed, setTyped] = useState('');
   const { controls = {}, repo, intake } = team;
-  const order = asked ?? queueOf(team);
+  const order = changes.findLast(({ kind, finishedAt }) => kind === 'set-priority' && !finishedAt)?.fields.issues ?? queueOf(team);
   const isHeld = intake?.paused === 'on request';
   const intakeKind = isHeld ? 'resume-intake' : 'pause-intake';
   const mayOrder = controls['set-priority']?.available;
@@ -30,8 +30,7 @@ export default function FactoryQueue({ team, ask }: { team: FactoryFleet; ask: A
   const put = (issue: number, at: number) => {
     const next = order.filter((entry) => entry !== issue);
     next.splice(at, 0, issue);
-    setAsked(next);
-    void ask('set-priority', { issues: next }, t('ultrateam.fleet.kind.set-priority')).then((isSent) => { if (!isSent) setAsked(null); });
+    void ask('set-priority', { issues: next }, t('ultrateam.fleet.kind.set-priority'));
   };
   const first = Number(typed);
 

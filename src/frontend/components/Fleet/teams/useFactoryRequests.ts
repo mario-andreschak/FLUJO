@@ -4,11 +4,14 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { FACTORY_FLEET_REQUEST_FINAL, type FactoryFleetRequestKind, type FactoryFleetRequestStatus } from '@/shared/types/factoryFleets';
 
+export interface FactoryRequestFields { why?: string; text?: string; machines?: number; machine?: string; reasoningEffort?: string; issues?: number[]; taskId?: string; freshTeam?: boolean }
+
 /** A change the person asked for, as it goes: sending → waiting/queued/running → done/failed/refused. */
 export interface FactoryChange {
   key: string;
   fleetId: string;
   kind: FactoryFleetRequestKind;
+  fields: FactoryRequestFields;
   /** What the page says it is, e.g. "New size" or "Cancel velita-412". */
   label: string;
   requestId: string | null;
@@ -33,9 +36,9 @@ export function useFactoryRequests(onFinished: () => void) {
   const finished = useLatest(onFinished);
   const update = (key: string, patch: Partial<FactoryChange>) => setChanges((all) => all.map((change) => change.key === key ? { ...change, ...patch } : change));
 
-  const file = useCallback(async (fleetId: string, kind: FactoryFleetRequestKind, fields: Record<string, unknown>, label: string): Promise<boolean> => {
+  const file = useCallback(async (fleetId: string, kind: FactoryFleetRequestKind, fields: FactoryRequestFields, label: string): Promise<void> => {
     const key = newRequestId();
-    setChanges((all) => [...all, { key, fleetId, kind, label, requestId: null, status: 'sending', text: '' }]);
+    setChanges((all) => [...all, { key, fleetId, kind, fields, label, requestId: null, status: 'sending', text: '' }]);
     try {
       const response = await fetch(FACTORY_CONTROL_URL, {
         method: 'POST', cache: 'no-store', headers: OWNER_ACTION_HEADERS,
@@ -44,13 +47,11 @@ export function useFactoryRequests(onFinished: () => void) {
       const body = await response.json().catch(() => null) as { request?: { id: string; status: FactoryFleetRequestStatus; text: string }; error?: { message?: string } } | null;
       if (!response.ok || !body?.request) {
         update(key, { status: 'not-sent', text: body?.error?.message ?? `HTTP ${response.status}`, finishedAt: Date.now() });
-        return false;
+        return;
       }
       update(key, { requestId: body.request.id, status: body.request.status, text: body.request.text });
-      return true;
     } catch {
       update(key, { status: 'not-sent', text: '', finishedAt: Date.now() });
-      return false;
     }
   }, []);
 

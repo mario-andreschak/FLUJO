@@ -54,7 +54,7 @@ import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type C
 export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'directCompletion'>): FleetModelError | null {
   const peer = linkedMachineCaller();
   if (peer) {
-    return new FleetModelError(`The linked machine ${peer} started this work, and a model that runs on another machine `
+    return new FleetModelError(`The connected machine ${peer} started this work, and a model that runs on another machine `
       + 'of this FLUJO\'s fleet is only for the person on this machine. Use the model on the machine it runs on, or '
       + 'choose a model of this machine.', { code: 'not-for-linked-work' }, 403, 'fleet_model_not_for_linked_work');
   }

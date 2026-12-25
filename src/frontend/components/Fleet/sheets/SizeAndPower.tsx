@@ -9,7 +9,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProvider } from '@/shared/types/fleet';
 import { sameSize, type SizeChoice } from '../cloudSteps';
 import FleetProblemAlert from '../FleetProblemAlert';
-import { formatCost, formatSize } from '../fleetText';
+import { dollars, formatCost, formatSize } from '../fleetText';
 import type { MachineActions } from '../page/useMachineActions';
 import { useMachinesInfo } from '../useMachinesInfo';
 import { MAX_IDLE_MINUTES, MIN_IDLE_MINUTES, POWER_HELP, clampIdleMinutes, typedIdleMinutes } from './power';
@@ -20,8 +20,7 @@ const SIZE_LABELS: Record<string, TranslationKey> = { small: 'fleet.size.small',
 
 export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoice[]; value: FleetMachineSize | null; onChange: (size: FleetMachineSize) => void; name: string }) {
   const words = useI18n();
-  const { t, formatNumber } = words;
-  const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
+  const { t } = words;
   return (
     <RadioGroup aria-label={name} value={sizes.findIndex((preset) => value && sameSize(preset.size, value))} onChange={(event) => onChange(sizes[Number(event.target.value)].size)}>
       {sizes.map(({ id, size, providerType, cost }, index) => {
@@ -32,7 +31,7 @@ export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoic
             key={id}
             value={index}
             label={id === 'medium' ? `${label} · ${t('fleet.size.recommended')}` : label}
-            lines={[about, ...(providerType && !about.includes(providerType) ? [providerType] : []), ...formatCost(cost, t, money)]}
+            lines={[about, ...(providerType && !about.includes(providerType) ? [providerType] : []), ...formatCost(cost, t, (amount) => dollars(amount, words))]}
           />
         );
       })}

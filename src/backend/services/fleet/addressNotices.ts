@@ -196,7 +196,7 @@ function needPeer(principal: FleetPrincipal | null, scope: FleetScope): FleetPri
     throw FleetError.of('SCOPE_DENIED', 'Only a connected machine can send this.', { action: 'Connect the machines on the page Machines first.' });
   }
   if (!principal.scopes.includes(scope) && !principal.scopes.includes('impersonate')) {
-    throw FleetError.of('SCOPE_DENIED', `This link does not allow "${SCOPE_NAMES[scope]}" on this machine.`, { action: `Allow "${SCOPE_NAMES[scope]}" for that machine on the page Machines.` });
+    throw FleetError.of('SCOPE_DENIED', `This connection does not allow "${SCOPE_NAMES[scope]}" on this machine.`, { action: `Allow "${SCOPE_NAMES[scope]}" for that machine on the page Machines.` });
   }
   return principal;
 }

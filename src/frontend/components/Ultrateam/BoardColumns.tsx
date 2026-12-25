@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Box, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
-export const BOARD_COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
+const BOARD_COLUMNS = ['todo', 'doing', 'review', 'done'] as const;
 export type BoardColumn = typeof BOARD_COLUMNS[number];
 
 const SIDE_BY_SIDE = '@container (min-width: 720px)';

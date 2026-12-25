@@ -18,7 +18,7 @@ export function reserveWindow(): Window | null {
   return typeof window !== 'undefined' && typeof window.open === 'function' ? window.open('about:blank', '_blank') : null;
 }
 
-/** The chat a team works in, as a path on the machine that hosts it. */
+/** A chat as a path on the machine that holds it. */
 export function chatPath(conversationId: string, workspace?: string): string {
   const query = new URLSearchParams({ conversation: conversationId });
   if (workspace) query.set('workspace', workspace);

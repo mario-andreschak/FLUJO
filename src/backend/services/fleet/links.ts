@@ -141,7 +141,7 @@ async function readInvitingCard(machineId: string, address: string): Promise<Fle
   if (!response.ok) {
     throw FleetError.of('PEER_REFUSED', 'The address in the invite did not answer as a FLUJO.', {
       detail: `${response.status}: ${textBody.replace(/\s+/g, ' ').slice(0, 300)}`,
-      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot link.' : 'Check the address in the invite.',
+      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot connect.' : 'Check the address in the invite.',
     });
   }
   let signed: { card?: unknown; signature?: unknown } | null = null;
@@ -249,9 +249,9 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
         action: 'Check that FLUJO is running there, then try again.',
       });
     }
-    throw FleetError.of('PEER_REFUSED', 'The other machine refused the link.', {
+    throw FleetError.of('PEER_REFUSED', 'The other machine refused the connection.', {
       detail: `${response.status}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`,
-      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot link.' : undefined,
+      action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot connect.' : undefined,
     });
   }
   const answer = body as Partial<FleetPairResponse> | null;

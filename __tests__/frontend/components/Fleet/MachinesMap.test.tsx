@@ -58,6 +58,13 @@ it('leaves a click with Ctrl to the browser, which opens a new tab', async () =>
   expect(openedAt()).toBe('?view=map');
 });
 
+it('writes a long name with its end, where names such as "Worker 07" and "Worker 08" differ', async () => {
+  const { place } = await showMap({ prepare: ({ overview }) => { overview.machines[0].name = 'Fleet worker node 07'; } });
+  const [start, end] = place('Fleet worker node 07').querySelectorAll('[aria-hidden] span');
+  expect(start).toHaveStyle({ textOverflow: 'ellipsis' });
+  expect([start.textContent, end.textContent]).toEqual(['Fleet worker no', 'de 07']);
+});
+
 it('lights the way of a call for a moment', async () => {
   await showMap();
   const lit = () => screen.queryAllByTestId('lit-links').flatMap((group) => [...group.querySelectorAll('path')]);

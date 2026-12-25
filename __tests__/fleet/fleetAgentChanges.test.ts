@@ -253,7 +253,7 @@ describe('fleet_remove', () => {
   });
 
   it('says so when the FLUJO there is too old to delete for another machine', async () => {
-    jest.mocked(fleetJson).mockRejectedValueOnce(FleetError.of('SCOPE_DENIED', 'This link does not allow "impersonate" on that machine.', { detail: 'POST /api/fleet/remove needs the "impersonate" scope.' }));
+    jest.mocked(fleetJson).mockRejectedValueOnce(FleetError.of('SCOPE_DENIED', 'This connection does not allow "impersonate" on that machine.', { detail: 'POST /api/fleet/remove needs the "impersonate" scope.' }));
     expect((await tool('fleet_remove', { kind: 'model', name: 'My GPT' })).text).toContain('Update FLUJO on Studio PC');
   });
 });

@@ -12,7 +12,7 @@ import {
 import { FLEET_API } from '../api';
 import { FALLBACK_SIZES, STEP_LABELS, defaultSize, sameSize } from '../cloudSteps';
 import FleetProblemAlert from '../FleetProblemAlert';
-import { PROVIDER_NAMES } from '../fleetText';
+import { PROVIDER_NAMES, dollars } from '../fleetText';
 import type { PageParts } from '../page/pageParts';
 import { PROVIDER_INFO } from '../providers';
 import type { useMachinesInfo } from '../useMachinesInfo';
@@ -41,7 +41,8 @@ interface CloudPartProps {
 
 /** Everything about the new machine once its account works. */
 function CloudForm({ provider, accounts, page, building, onStarted }: Omit<CloudPartProps, 'onAccountsChanged'> & { provider: FleetProvider }) {
-  const { t, formatNumber } = useI18n();
+  const words = useI18n();
+  const { t } = words;
   const [accountId, setAccountId] = useState(accounts[0].accountId);
   const [name, setName] = useState('');
   const [region, setRegion] = useState('');
@@ -120,7 +121,7 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
       <Fold
         open={isCopyOpen}
         onToggle={setIsCopyOpen}
-        title={chosen.length > 0 ? t('machines.cloud.copyChosen', { count: formatNumber(chosen.length) }) : t('fleet.cloud.copyTitle')}
+        title={chosen.length > 0 ? t('machines.cloud.copyChosen', { count: words.formatNumber(chosen.length) }) : t('fleet.cloud.copyTitle')}
       >
         <CopyPicker
           items={items}
@@ -134,7 +135,7 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
       </Fold>
       {problem && <FleetProblemAlert problem={problem} onRetry={ask} retrying={isStarting} />}
       <Typography color="textSecondary">
-        {perHour === undefined ? t('fleet.cloud.costUnknown') : t('fleet.cloud.costSummary', { amount: formatNumber(perHour, { style: 'currency', currency: 'USD', maximumFractionDigits: perHour < 1 ? 3 : 2 }) })}
+        {perHour === undefined ? t('fleet.cloud.costUnknown') : t('fleet.cloud.costSummary', { amount: dollars(perHour, words) })}
       </Typography>
       <SheetButtons>
         <MainButton type="submit" disabled={isStarting || !chosenSize}>{isStarting ? t('fleet.cloud.startingButton') : t('fleet.cloud.start', { provider: PROVIDER_NAMES[provider] })}</MainButton>

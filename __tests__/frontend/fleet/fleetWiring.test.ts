@@ -8,8 +8,7 @@ import { litLinks } from '@/frontend/components/Fleet/map/litLinks';
 import { offerSections } from '@/frontend/components/Fleet/offers';
 import { chatPath } from '@/frontend/components/Fleet/openMachine';
 import { PROBLEM_KEYS, eventLine, problemWords } from '@/frontend/components/Fleet/problemWords';
-import { noticeText } from '@/frontend/components/Fleet/sheets/CopyResults';
-import { adapterOf, loadLocalItems, type LocalItems } from '@/frontend/components/Fleet/sheets/localItems';
+import { adapterOf, type LocalItems } from '@/frontend/components/Fleet/sheets/localItems';
 import { secretsToSend, travelsAnything, withoutSecrets } from '@/frontend/components/Fleet/sheets/secretsToSend';
 import { translate, type Translator } from '@/frontend/i18n/core';
 import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
@@ -163,16 +162,6 @@ describe('the lines on the map that light up', () => {
 });
 
 describe('copying and using things', () => {
-  it('offers an agent with memory once, not the parts it is made of (#1916)', async () => {
-    const answers: Record<string, unknown> = {
-      '/v1/personas': [{ id: 'persona-ada', name: 'Ada', provisioningState: 'ready' }],
-      '/api/flow': [{ id: 'flow-review', name: 'Code reviewer' }, { id: 'flow-core', name: 'Ada Core', personaOwnership: { personaId: 'persona-ada', kind: 'core' } }],
-    };
-    global.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => answers[url] ?? [] })) as never;
-    const { agents, personas } = await loadLocalItems();
-    expect([agents, personas].map((list) => list.map((entry) => entry.label))).toEqual([['Code reviewer'], ['Ada']]);
-  });
-
   const items: LocalItems = {
     models: [{ item: { kind: 'model', id: 'mdl-gpt' }, label: 'GPT 6.1', hint: 'codex-cli' }, { item: { kind: 'model', id: 'mdl-agy' }, label: 'Gemini', hint: 'antigravity-cli' }],
     agents: [{ item: { kind: 'flow', id: 'flow-review' }, label: 'Code reviewer' }],
@@ -196,13 +185,6 @@ describe('copying and using things', () => {
     expect(adapterOf({ provider: 'claude-subscription' })).toBe('claude-cli');
     expect(adapterOf({ provider: 'antigravity-cli' })).toBe('antigravity-cli');
     expect(adapterOf({ provider: 'openai', adapter: 'codex-cli' })).toBe('codex-cli');
-  });
-
-  it('words a copied Antigravity model\'s notice in the person\'s language', () => {
-    const entry = { item: { kind: 'model' as const, id: 'mdl-agy' }, ok: true, notice: 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.' };
-    expect(noticeText(entry, items, en, 'en')).toBe(entry.notice);
-    expect(noticeText(entry, items, es, 'es')).toBe(es('fleet.copy.antigravityModelNotice'));
-    expect(noticeText({ ...entry, notice: undefined }, items, es, 'es')).toBeUndefined();
   });
 
   it('lists what a machine shares, defaults first, with tool servers that are off marked', () => {

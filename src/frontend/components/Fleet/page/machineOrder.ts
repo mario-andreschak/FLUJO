@@ -47,16 +47,20 @@ function wordsIn(entry: Entry, words: Words): string[] {
 
 const newestFirst = (a: FleetSwarmSummary, b: FleetSwarmSummary) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
 
-export function sectionsOf({ thisMachine, machines, teams, outside }: Everything, show: ShownPart, search: string, words: Words): EntrySection[] {
+/** Teams that are over stand in the list only when somebody looks for them, or while one is open. */
+export function sectionsOf({ thisMachine, machines, teams, outside }: Everything, show: ShownPart, search: string, words: Words, openKey?: string): EntrySection[] {
   const wanted = search.trim().toLowerCase();
   const found = (entries: Entry[]) => (wanted ? entries.filter((entry) => wordsIn(entry, words).some((text) => text.toLowerCase().includes(wanted))) : entries);
   const isShown = (part: ShownPart) => show === 'all' || show === part;
   const isOver = (team: FleetSwarmSummary) => teamState(team, words).isOver;
   const teamEntries = (over: boolean) => teams.filter((team) => isOver(team) === over).toSorted(newestFirst).map((team): Entry => ({ kind: 'team', team }));
+  const inTrouble = new Set(machines.filter((machine) => machineState(machine, words).state === 'failed'));
+  const troubleFirst = (a: FleetMachineView, b: FleetMachineView) => Number(inTrouble.has(b)) - Number(inTrouble.has(a)) || byName(a, b);
+  const isOpen = (entry: Entry) => keyOf(openedOf(entry, thisMachine.machineId)) === openKey;
   const sections: EntrySection[] = [
-    { key: 'machines', entries: isShown('machines') ? [thisMachine, ...machines.toSorted(byName)].map((machine): Entry => ({ kind: 'machine', machine })) : [] },
+    { key: 'machines', entries: isShown('machines') ? [thisMachine, ...machines.toSorted(troubleFirst)].map((machine): Entry => ({ kind: 'machine', machine })) : [] },
     { key: 'teams', entries: isShown('teams') ? teamEntries(false) : [] },
-    { key: 'endedTeams', entries: show === 'teams' || wanted ? teamEntries(true) : [] },
+    { key: 'endedTeams', entries: show === 'teams' || wanted ? teamEntries(true) : isShown('teams') ? teamEntries(true).filter(isOpen) : [] },
     { key: 'outside', entries: isShown('outside') ? outside.map((agent): Entry => ({ kind: 'outside', agent })) : [] },
   ];
   return sections.map((section) => ({ ...section, entries: found(section.entries) })).filter(({ entries }) => entries.length > 0);

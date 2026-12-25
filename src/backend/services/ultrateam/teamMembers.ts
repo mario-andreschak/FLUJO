@@ -66,7 +66,7 @@ async function isLinkedMachine(machineId: string): Promise<boolean> {
 export async function checkMemberMachine(machineId: string): Promise<void> {
   const caller = linkedMachineCaller();
   if (caller && machineId !== caller) {
-    throw new UltrateamActionError(`The linked machine ${caller} asked for this change, and it can place members only on the team's machine or on itself, not on ${machineId}. The person on the team's machine can place members on its other machines.`, 403);
+    throw new UltrateamActionError(`The connected machine ${caller} asked for this change, and it can place members only on the team's machine or on itself, not on ${machineId}. The person on the team's machine can place members on its other machines.`, 403);
   }
   if (!await isLinkedMachine(machineId)) {
     throw new UltrateamActionError(`The machine ${machineId} is not connected to this FLUJO. Connect it on the page Machines first, or leave the member on this machine.`, 409);

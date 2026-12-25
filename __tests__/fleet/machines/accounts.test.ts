@@ -4,10 +4,11 @@ import path from 'node:path';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 
 const mockCheck = jest.fn();
+const mockHolds = jest.fn();
 const mockLinks: FleetLinkRecord[] = [];
 
 jest.mock('@/backend/services/fleet/providers', () => ({
-  adapterFor: () => ({ check: (...args: unknown[]) => mockCheck(...args) }),
+  adapterFor: () => ({ check: (...args: unknown[]) => mockCheck(...args), holds: (...args: unknown[]) => mockHolds(...args) }),
   allSizes: () => ({ docker: [], modal: [], runpod: [], fly: [] }),
 }));
 jest.mock('@/backend/services/fleet/links', () => ({
@@ -35,6 +36,7 @@ beforeEach(async () => {
   delete process.env.MODAL_TOKEN_SECRET;
   delete process.env.MODAL_PROFILE;
   mockCheck.mockReset();
+  mockHolds.mockReset();
   mockLinks.length = 0;
 });
 
@@ -136,24 +138,120 @@ test('missing fields are refused before the provider is asked', async () => {
   expect(mockCheck).not.toHaveBeenCalled();
 });
 
-test('an account that machines were made with can be removed, and linking it again gives them back', async () => {
-  mockCheck.mockResolvedValue({ identity: 'Mario (personal)' });
-  const view = await saveAccount({ provider: 'fly', secret: { token: 'fo1_x' } });
-  mockLinks.push({
-    machineId: 'm1', card: { protocol: 1, machineId: 'm1', publicKey: 'k', name: 'Night shift', kind: 'fly', flujoVersion: '3.50.3', platform: 'linux', addresses: [], issuedAt: 'x' },
+describe('an account that machines were made with', () => {
+  const link = (machineId: string, accountId: string, machineKey = `key-${machineId}`): FleetLinkRecord => ({
+    machineId, card: { protocol: 1, machineId, publicKey: 'k', name: `Machine ${machineId}`, kind: 'runpod', flujoVersion: '3.50.3', platform: 'linux', addresses: [], issuedAt: 'x' },
     scopesGranted: [], scopesHeld: [], pairedAt: 'x',
-    managed: { provider: 'fly', accountId: view.accountId, providerMachineId: 'f1', resources: {}, size: { cpus: 1, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 30, image: 'i', createdAt: 'x' },
+    managed: { provider: 'runpod', accountId, providerMachineId: `pod-${machineId}`, resources: { machineKey }, size: { cpus: 1, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 30, image: 'i', createdAt: 'x' },
   });
-  await deleteAccount(view.accountId);
-  expect(await listAccountViews()).toEqual([]);
-  await expect(openAccount(view.accountId)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
-  expect(await fs.readFile(accountsFile(), 'utf8')).not.toContain('sealedSecret');
+  const connect = (apiKey: string) => saveAccount({ provider: 'runpod', secret: { apiKey } });
+  const secretFor = async (accountId: string) => (await openAccount(accountId)).secret;
+  const machinesOf = async (accountId: string) => (await accountViewsKeptFresh()).find((view) => view.accountId === accountId)?.machines;
+  const removedAccounts = async () => (JSON.parse(await fs.readFile(accountsFile(), 'utf8')) as { removed?: unknown[] }).removed ?? [];
 
-  mockCheck.mockResolvedValue({ identity: 'Somebody else' });
-  expect((await saveAccount({ provider: 'fly', secret: { token: 'fo1_other' } })).accountId).not.toBe(view.accountId);
-  mockCheck.mockResolvedValue({ identity: 'Mario (personal)' });
-  expect((await saveAccount({ provider: 'fly', secret: { token: 'fo1_y' } })).accountId).toBe(view.accountId);
-  expect((await openAccount(view.accountId)).secret).toEqual({ token: 'fo1_y' });
+  async function connectedAndRemoved(identity?: string): Promise<string> {
+    mockCheck.mockResolvedValue({ identity });
+    const { accountId } = await connect('first');
+    mockLinks.push(link('m1', accountId));
+    await deleteAccount(accountId);
+    return accountId;
+  }
+
+  test('can be removed, and connecting the same one again gives them back', async () => {
+    const before = await connectedAndRemoved('owner@example.com');
+    expect(await listAccountViews()).toEqual([]);
+    await expect(openAccount(before)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
+    expect(await fs.readFile(accountsFile(), 'utf8')).not.toContain('sealedSecret');
+
+    mockCheck.mockResolvedValue({ identity: 'other@example.com' });
+    const other = await connect('other');
+    expect(await machinesOf(other.accountId)).toBeUndefined();
+    await expect(openAccount(before)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
+
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com' });
+    const again = await connect('second');
+    expect(await secretFor(before)).toEqual({ apiKey: 'second' });
+    expect(await machinesOf(again.accountId)).toEqual(['Machine m1']);
+    expect(mockHolds).not.toHaveBeenCalled();
+    expect(await removedAccounts()).toEqual([]);
+  });
+
+  test('gives them back again after it was removed twice', async () => {
+    const first = await connectedAndRemoved('owner@example.com');
+    const second = await connect('second');
+    mockLinks.push(link('m2', second.accountId));
+    await deleteAccount(second.accountId);
+    const third = await connect('third');
+    expect(await secretFor(first)).toEqual({ apiKey: 'third' });
+    expect(await secretFor(second.accountId)).toEqual({ apiKey: 'third' });
+    expect(await machinesOf(third.accountId)).toEqual(['Machine m2', 'Machine m1']);
+  });
+
+  test('is known again by its name as soon as the provider tells it', async () => {
+    const before = await connectedAndRemoved('owner@example.com');
+    mockCheck.mockResolvedValue({});
+    mockHolds.mockResolvedValue(false);
+    const again = await connect('second');
+    await expect(openAccount(before)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com' });
+    await checkAccount(again.accountId);
+    expect(await secretFor(before)).toEqual({ apiKey: 'second' });
+  });
+
+  test('is known by its machines when the provider never tells its name, and never mixed up with another account', async () => {
+    const before = await connectedAndRemoved();
+    mockHolds.mockResolvedValue(false);
+    await connect('somebody else');
+    await expect(openAccount(before)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
+    mockHolds.mockResolvedValue(true);
+    await connect('second');
+    expect(mockHolds).toHaveBeenLastCalledWith(expect.objectContaining({ secret: { apiKey: 'second' } }), 'key-m1', { machineKey: 'key-m1' }, expect.anything());
+    expect(await secretFor(before)).toEqual({ apiKey: 'second' });
+  });
+
+  test('that could not be asked while it was connected gives them back at the next reading, and open pages hear of it', async () => {
+    const before = await connectedAndRemoved('owner@example.com');
+    mockCheck.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'RunPod did not answer.'));
+    const again = await connect('second');
+    expect(again.status).toBe('unchecked');
+    await expect(openAccount(before)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
+
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com' });
+    await checkAccount(again.accountId);
+    expect(await secretFor(before)).toEqual({ apiKey: 'second' });
+    expect(await machinesOf(again.accountId)).toEqual(['Machine m1']);
+  });
+
+  test('is asked again when the provider could not say whether it has the machines', async () => {
+    const before = await connectedAndRemoved();
+    mockHolds.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'RunPod did not answer.'));
+    const again = await connect('second');
+    expect(again.status).toBe('linked');
+    expect(await removedAccounts()).toHaveLength(1);
+    mockHolds.mockResolvedValue(true);
+    await checkAccount(again.accountId);
+    expect(await secretFor(before)).toEqual({ apiKey: 'second' });
+  });
+
+  test('is forgotten for good once none of them is left', async () => {
+    await connectedAndRemoved('owner@example.com');
+    expect(await removedAccounts()).toHaveLength(1);
+    mockLinks.length = 0;
+    mockCheck.mockResolvedValue({ identity: 'other@example.com' });
+    await connect('other');
+    expect(await removedAccounts()).toEqual([]);
+  });
+
+  test('names also the machines still being made or cleaned up', async () => {
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com' });
+    const { accountId } = await connect('first');
+    mockLinks.push(link('m1', accountId));
+    const creation = (name: string, state: string, machineId?: string) => ({ creationId: name, accountId, name, machineKey: name, state, resources: {}, calls: [], ...(machineId ? { machineId } : {}) });
+    await fs.writeFile(path.join(dataDir, 'fleet', 'machines-journal.json'), JSON.stringify({
+      version: 1, machines: [], creations: [creation('Being made', 'running'), creation('Cleaned up', 'cleaning-up'), creation('Machine m1', 'running', 'm1'), creation('Gone', 'cleaned-up')],
+    }), 'utf8');
+    expect(await machinesOf(accountId)).toEqual(['Machine m1', 'Being made', 'Cleaned up']);
+  });
 });
 
 test('a damaged accounts file is never read as empty: the last good copy is used', async () => {

@@ -15,7 +15,7 @@ import type { FleetProviderAccountView } from '@/shared/types/fleet';
 import { FLEET_API } from '../api';
 import { BUILDING_PREFIX } from '../creations';
 import type { PageParts } from '../page/pageParts';
-import type { AddPage, MachinesAddress } from '../page/useMachinesAddress';
+import type { AddPage, MachinesAddress, Opened } from '../page/useMachinesAddress';
 import type { useMachinesInfo } from '../useMachinesInfo';
 import AgentPart from './AgentPart';
 import CloudPart from './CloudPart';
@@ -57,7 +57,10 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
   const { t } = useI18n();
   const { addPage, add } = address;
   const [uncompared, setUncompared] = useState<LinkedMachine | null>(null);
-  const { subscribe, open, say, refresh, actions, close } = page;
+  const { subscribe, say, refresh, actions } = page;
+  const isAdding = useLatest(addPage !== undefined);
+  /** Who closed the window meanwhile finds what is new in the list. */
+  const open = (opened: Opened, part?: string) => { if (isAdding.current) page.open(opened, part); };
 
   const show = ({ machineId, name }: LinkedMachine) => {
     setUncompared(null);
@@ -70,7 +73,6 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
     setUncompared(null);
     say(result.ok ? t('machines.unlinked', { name }) : result.problem.message);
     void refresh();
-    close();
     address.closeAdd();
   };
 
@@ -102,7 +104,7 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
     }
   };
   return (
-    <Sheet open={Boolean(addPage)} title={t(TITLES[addPage ?? 'choose'])} onClose={() => { setUncompared(null); address.closeAdd(); }}>
+    <Sheet open={Boolean(addPage)} title={t(TITLES[addPage ?? 'choose'])} onClose={() => { if (uncompared) show(uncompared); else address.closeAdd(); }}>
       <Stack spacing={1.5}>
         {addPage && addPage !== 'choose' && addPage !== 'agent' && !uncompared && (
           <div><QuietButton size="small" sx={{ ml: -1 }} startIcon={<ArrowBackRounded />} onClick={() => add('choose')}>{t('ui.back')}</QuietButton></div>

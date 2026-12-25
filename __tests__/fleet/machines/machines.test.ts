@@ -29,6 +29,7 @@ const mockLinkWithInvite = jest.fn();
 const mockOfficialImage = jest.fn(async () => 'ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc');
 const mockCopyToMachine = jest.fn();
 const mockReadAccountSoon = jest.fn();
+const mockOpenAccount = jest.fn(async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }));
 
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => mockAdapter,
@@ -40,7 +41,7 @@ jest.mock('@/backend/services/fleet/providers/image', () => ({
   flujoVersion: async () => '3.50.4',
 }));
 jest.mock('@/backend/services/fleet/accounts', () => ({
-  openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }),
+  openAccount: (accountId: string) => mockOpenAccount(accountId),
   readAccountSoon: (accountId: string) => mockReadAccountSoon(accountId),
 }));
 jest.mock('@/backend/services/fleet/copy', () => ({ copyToMachine: (...args: unknown[]) => mockCopyToMachine(...args) }));
@@ -67,6 +68,7 @@ import { FleetError } from '@/backend/services/fleet/errors';
 import { nextTurn, waitUntil } from '../../helpers/waitFor';
 import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
 import { openFleetSecret, sealFleetSecret } from '@/backend/services/fleet/sealing';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 let dataDir: string;
 let cardServer: http.Server;
@@ -215,11 +217,11 @@ test('a link that finds nobody at the new machine\'s address for a moment is tri
 test('a link refused for good says what the new machine last wrote', async () => {
   mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
   mockAdapter.logs.mockResolvedValue(['Workspace migration: FAILED', 'FLUJO data root must be a real directory']);
-  mockLinkWithInvite.mockRejectedValue(FleetError.of('PEER_REFUSED', 'The other machine refused the link.', { detail: '403: no' }));
+  mockLinkWithInvite.mockRejectedValue(FleetError.of('PEER_REFUSED', 'The other machine refused the connection.', { detail: '403: no' }));
   const { creationId } = await createCloudMachine(request);
   await settled(creationId);
   const [creation] = await listCreations();
-  expect(creation.problem).toMatchObject({ code: 'PEER_REFUSED', message: 'The other machine refused the link.' });
+  expect(creation.problem).toMatchObject({ code: 'PEER_REFUSED', message: 'The other machine refused the connection.' });
   expect(creation.problem?.detail).toContain('403: no');
   expect(creation.problem?.detail).toContain('FLUJO data root must be a real directory');
   expect(mockLinkWithInvite).toHaveBeenCalledTimes(1);
@@ -530,6 +532,16 @@ describe('after FLUJO restarts', () => {
     expect((await listCreations())[0]).toMatchObject({ state: 'cleaned-up', problem: { code: 'MACHINE_BOOT_FAILED', message: 'The machine did not answer within 8 minutes.' } });
   });
 
+  test('a removal waits until the account it needs is connected again', async () => {
+    await writeJournal({ creationId: 'create_wait', calls: [{ key: 'create-pod', state: 'done', at: 'x' }], resources: { pod: 'pod-1' } });
+    mockOpenAccount.mockRejectedValueOnce(FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.'));
+    expect(await resumeCreations()).toBe(false);
+    expect((await listCreations())[0]).toMatchObject({ state: 'cleaning-up', problem: { detail: expect.stringContaining('not connected here') } });
+    expect(await resumeCreations()).toBe(true);
+    expect((await listCreations())[0].state).toBe('cleaned-up');
+    expect(mockAdapter.cleanup).toHaveBeenCalledTimes(1);
+  });
+
   test('a removal the provider refuses for good ends as failed, names what is left, and is not tried again', async () => {
     await writeJournal({ creationId: 'create_refused', calls: [{ key: 'create-pod', state: 'pending', at: 'x' }], resources: { pod: 'pod-9' } });
     mockAdapter.cleanup.mockRejectedValue(FleetError.of('PROVIDER_AUTH_REJECTED', 'RunPod refused the API key.'));
@@ -574,6 +586,15 @@ describe('a machine Fleet made', () => {
       problem: { code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('answers as another machine') },
     });
   }, 30_000);
+
+  test('the pages hear when a machine begins to fall asleep and when it sleeps', async () => {
+    await linked('m-heard', refFor('k'));
+    const heard = new Set<string | undefined>();
+    const stop = followWorkspaceChanges((topic) => { if (topic === 'fleet') heard.add(powerEntry('m-heard').state); });
+    await machineAction('m-heard', { action: 'sleep' });
+    stop();
+    expect([...heard]).toEqual(['stopping', 'sleeping']);
+  });
 
   test('sleep, power mode and delete go through the provider', async () => {
     await linked('m-life', refFor('k'));

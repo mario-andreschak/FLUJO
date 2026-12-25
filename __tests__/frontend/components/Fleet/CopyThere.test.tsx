@@ -1,7 +1,7 @@
 /** Copying what is here to another machine (#1888): what travels, what stays here and what happened to each item. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { choose, details, showPage, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { answerOnce, choose, details, showPage, speak, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const COPY = `/api/fleet/machines/${IDS.laptop}/copy`;
 const OPEN = `/api/fleet/machines/${IDS.laptop}/open`;
@@ -11,6 +11,29 @@ async function openCopy() {
   await choose(await details('Travel laptop'), 'Travel laptop', t('fleet.control.copy'));
   return screen.findByRole('dialog', { name: t('fleet.copy.title', { name: 'Travel laptop' }) });
 }
+
+it('offers an agent with memory once, not the parts it is made of (#1916)', async () => {
+  answerOnce('GET /api/flow', { status: 200, body: [{ id: 'flow-review', name: 'Code reviewer' }, { id: 'flow-core', name: 'Travel planner Core', personaOwnership: { personaId: 'p-travel', kind: 'core' } }] });
+  const sheet = await openCopy();
+  await openKind(sheet, 'machines.has.agents', 1);
+  expect((await within(sheet).findAllByRole('checkbox')).map((box) => box.getAttribute('aria-label'))).toEqual(['Code reviewer']);
+});
+
+it('words the note on a copied Antigravity model in the language of the person', async () => {
+  const notice = 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.';
+  const es = speak('es');
+  answerOnce(`POST ${COPY}`, { status: 200, body: { results: [{ item: { kind: 'model', id: 'mdl-agy' }, ok: true, notice }] } });
+  showPage({ at: `?machine=${IDS.laptop}` });
+  fireEvent.click(within(await details('Travel laptop')).getByRole('button', { name: es('machines.more', { name: 'Travel laptop' }) }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: es('fleet.control.copy') }));
+  const sheet = await screen.findByRole('dialog', { name: es('fleet.copy.title', { name: 'Travel laptop' }) });
+  fireEvent.click(await within(sheet).findByRole('button', { name: `${es('machines.has.models')} (4)` }));
+  fireEvent.click(await within(sheet).findByRole('checkbox', { name: /Gemini/ }));
+  fireEvent.click(within(sheet).getByRole('button', { name: /^Copiar 1/ }));
+  expect(await within(sheet).findByText(es('fleet.copy.antigravityModelNotice'))).toBeInTheDocument();
+  expect(within(sheet).queryByText(notice)).toBeNull();
+});
+
 async function openKind(sheet: HTMLElement, kind: Parameters<typeof t>[0], count: number) {
   fireEvent.click(await within(sheet).findByRole('button', { name: `${t(kind)} (${count})` }));
 }

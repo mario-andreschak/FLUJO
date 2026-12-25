@@ -14,4 +14,4 @@ export const COPYABLE_SETTINGS: readonly StorageKey[] = [
 export const RETIRED_SETTINGS: readonly string[] = ['experimental_settings'];
 
 export const CLAUDE_LOGIN_NOTICE = 'This is your own Claude subscription (the token from "claude setup-token"). '
-  + 'It is copied only between your own linked machines, and Claude Code runs unchanged on each of them.';
+  + 'It is copied only between your own connected machines, and Claude Code runs unchanged on each of them.';

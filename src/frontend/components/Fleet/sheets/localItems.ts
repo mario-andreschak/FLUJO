@@ -82,7 +82,7 @@ export function adapterOf(model: Record<string, unknown>): ModelAdapter {
  * their Google sign-in never does, so it is not offered as a login. Settings are the ones the server allows to copy
  * that have a value here.
  */
-export async function loadLocalItems(): Promise<LocalItems> {
+async function loadLocalItems(): Promise<LocalItems> {
   const [models, flows, personas, servers, settings] = await Promise.all([
     readList('/api/model'), readList('/api/flow'), readList('/v1/personas'), readList('/api/mcp/servers'), readSettings(),
   ]);

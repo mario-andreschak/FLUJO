@@ -378,6 +378,12 @@ export const flyAdapter: FleetProviderAdapter = {
     };
   },
 
+  async holds(account, _machineKey, { app }, options = {}) {
+    if (!app) return false;
+    const { status } = await call(account, 'GET', `/v1/apps/${app}`, { ...options, doing: 'look for the app', allow: [403, 404] });
+    return status === 200;
+  },
+
   async cleanup(account, _machineKey, partial, options = {}) {
     const app = partial.app;
     if (!app) return;

@@ -36,7 +36,7 @@ export function fleetToolDefinitions(): Tool[] {
   return [
     {
       name: 'fleet_machines',
-      description: 'List the other FLUJO machines linked to this one (desktops, Docker, cloud machines): their name, id, '
+      description: 'List the other FLUJO machines connected to this one (desktops, Docker, cloud machines): their name, id, '
         + 'whether they are online, asleep or failing, and what each offers — its agents and models (use the name with '
         + 'fleet_ask) and its tool servers. Call this first to find a machine for fleet_ask or fleet_start_team.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -44,7 +44,7 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_ask',
-      description: 'Ask an agent or a model on another linked machine and wait for its answer. Name an agent OR a model '
+      description: 'Ask an agent or a model on another connected machine and wait for its answer. Name an agent OR a model '
         + 'from fleet_machines; with neither, that machine\'s default agent answers. The result has the answer and a '
         + 'conversationId: pass it again to continue the same conversation there. Use it to hand work to a machine '
         + 'that has the right files, programs, models or more power. Wakes a sleeping cloud machine first.',
@@ -65,7 +65,7 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_start_team',
-      description: 'Start a team of agents (an Ultrateam) on another linked machine to work on a goal together. A team '
+      description: 'Start a team of agents (an Ultrateam) on another connected machine to work on a goal together. A team '
         + 'has exactly one lead (splits the job and puts the pieces together), exactly one reviewer (checks the work) '
         + 'and at least one builder (does the work). Each member gets a short name and one of those roles, '
         + 'optionally a model, an effort and its own instructions. Returns the teamId; follow it with fleet_team.',
@@ -122,7 +122,7 @@ export function fleetToolDefinitions(): Tool[] {
           name: { type: 'string', description: 'The member to add, change, replace, retire or stop, or who gets the task (change-task: "" for nobody).' },
           model: { type: 'string', description: 'add-member, set-member, replace-member: the member\'s model ("" for the default).' },
           effort: { type: 'string', description: 'add-member, set-member, replace-member: low, medium, high or max ("" for the model\'s own).' },
-          memberMachineId: { type: 'string', description: 'add-member, set-member, replace-member: the id (m_…) of a machine linked to the team\'s machine to run this member on ("" for the team\'s own machine).' },
+          memberMachineId: { type: 'string', description: 'add-member, set-member, replace-member: the id (m_…) of a machine connected to the team\'s machine to run this member on ("" for the team\'s own machine).' },
           instructions: { type: 'string', description: 'add-member, set-member: what this member in particular should do ("" clears it).' },
         },
         required: ['machine', 'teamId', 'action'],
@@ -132,7 +132,7 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_copy',
-      description: 'Copy agents, AI models or apps (MCP servers) from this FLUJO to another linked machine. What '
+      description: 'Copy agents, AI models or apps (MCP servers) from this FLUJO to another connected machine. What '
         + 'an agent needs (its models, apps and the agents it calls) goes along, and an agent with memory (a persona) also '
         + 'takes along what it remembers. Something that is there already is updated, so change it here and copy again to '
         + 'change it there. The person can take these changes back on that machine, but not a sign-in to ChatGPT Codex that '
@@ -167,7 +167,7 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_remove',
-      description: 'Delete an agent, an AI model or an app (MCP server) on another linked machine, also while it is in use. '
+      description: 'Delete an agent, an AI model or an app (MCP server) on another connected machine, also while it is in use. '
         + 'The answer names what uses it there, so you can give it something else. The person can take the deletion back '
         + 'on that machine, and then everything that used it works as before. Use it only when the person wants the thing gone.',
       inputSchema: {
@@ -332,7 +332,7 @@ export async function resolveMachine(wanted: unknown): Promise<DirectoryEntry> {
   if (byName.length === 1) return byName[0];
   const names = machines.map(machine => `"${machine.name}" (${machine.machineId})`).join(', ') || 'none';
   if (byName.length > 1) throw new FleetToolError(`Several machines are called "${key}". Use the id instead: ${names}.`);
-  throw new FleetToolError(`There is no linked machine called "${key}". Linked machines: ${names}.`);
+  throw new FleetToolError(`There is no connected machine called "${key}". Connected machines: ${names}.`);
 }
 
 function text(value: unknown, isError = false): CallToolResult {

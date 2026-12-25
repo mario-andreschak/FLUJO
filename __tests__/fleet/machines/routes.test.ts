@@ -8,6 +8,8 @@ const mockCreate = jest.fn();
 const mockInfo = jest.fn();
 const mockAction = jest.fn();
 const mockStartPower = jest.fn();
+const mockUnlink = jest.fn();
+const mockForget = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
@@ -26,23 +28,28 @@ jest.mock('@/backend/services/fleet/machines', () => ({
   machineAction: (...args: unknown[]) => mockAction(...args),
 }));
 
+jest.mock('@/backend/services/fleet/links', () => ({ unlink: (...args: unknown[]) => mockUnlink(...args) }));
+jest.mock('@/backend/services/fleet/overview', () => ({ forgetFleetDescriptions: (...args: unknown[]) => mockForget(...args) }));
+
 import * as accountsRoute from '@/app/api/fleet/accounts/route';
 import * as accountRoute from '@/app/api/fleet/accounts/[accountId]/route';
 import * as checkRoute from '@/app/api/fleet/accounts/[accountId]/check/route';
 import * as modalRoute from '@/app/api/fleet/accounts/modal-profile/route';
 import * as machinesRoute from '@/app/api/fleet/machines/route';
 import * as actionsRoute from '@/app/api/fleet/machines/[machineId]/actions/route';
+import * as severalRoute from '@/app/api/fleet/machines/actions/route';
 import { FleetError } from '@/backend/services/fleet/errors';
 
 const own = { host: '127.0.0.1:4200', 'content-type': 'application/json', 'x-flujo-owner-action': '1', 'sec-fetch-site': 'same-origin' };
 const send = (url: string, method: string, headers: Record<string, string>, body?: unknown) =>
   new Request(`http://127.0.0.1:4200${url}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+const [HOME, STUDIO, CLOUD] = ['h', 's', 'c'].map((letter) => `m_${letter.repeat(26)}`);
 const params = <T>(value: T) => ({ params: Promise.resolve(value) });
 
 const saved = { ...process.env };
 beforeEach(() => {
   process.env.FLUJO_EXPOSURE_MODE = 'localhost';
-  for (const mock of [mockSaveAccount, mockListAccounts, mockDeleteAccount, mockCheckAccount, mockOffer, mockImport, mockCreate, mockInfo, mockAction, mockStartPower]) mock.mockReset();
+  for (const mock of [mockSaveAccount, mockListAccounts, mockDeleteAccount, mockCheckAccount, mockOffer, mockImport, mockCreate, mockInfo, mockAction, mockStartPower, mockUnlink, mockForget]) mock.mockReset();
 });
 afterEach(() => { process.env = { ...saved }; });
 
@@ -65,12 +72,14 @@ test('another site or a request without the owner\'s marks changes nothing', asy
     expect((await machinesRoute.POST(send('/api/fleet/machines', 'POST', headers, {}))).status).toBe(403);
     expect((await accountRoute.DELETE(send('/api/fleet/accounts/acct_1', 'DELETE', headers), params({ accountId: 'acct_1' }))).status).toBe(403);
     expect((await actionsRoute.POST(send('/api/fleet/machines/m1/actions', 'POST', headers, { action: 'delete' }), params({ machineId: 'm1' }))).status).toBe(403);
+    expect((await severalRoute.POST(send('/api/fleet/machines/actions', 'POST', headers, { action: 'disconnect', machineIds: [HOME] }))).status).toBe(403);
     expect((await modalRoute.POST(send('/api/fleet/accounts/modal-profile', 'POST', headers, {}))).status).toBe(403);
   }
   expect(mockSaveAccount).not.toHaveBeenCalled();
   expect(mockCreate).not.toHaveBeenCalled();
   expect(mockDeleteAccount).not.toHaveBeenCalled();
   expect(mockAction).not.toHaveBeenCalled();
+  expect(mockUnlink).not.toHaveBeenCalled();
   expect(mockImport).not.toHaveBeenCalled();
 });
 
@@ -106,4 +115,40 @@ test('checking an account and acting on a machine pass the ids from the path', a
   const answer = await actionsRoute.POST(send('/api/fleet/machines/m1/actions', 'POST', own, { action: 'sleep' }), params({ machineId: 'm1' }));
   expect(await answer.json()).toEqual({ machineId: 'm1', state: 'sleeping' });
   expect(mockAction).toHaveBeenCalledWith('m1', { action: 'sleep' });
+});
+
+describe('one action for several machines', () => {
+  const act = (body: unknown) => severalRoute.POST(send('/api/fleet/machines/actions', 'POST', own, body));
+
+  test('is done on each of them at the same time, and one that cannot does not stop the others', async () => {
+    const waiting: Array<() => void> = [];
+    mockAction.mockImplementation(async (machineId: string) => {
+      await new Promise<void>((resolve) => { waiting.push(resolve); if (waiting.length === 3) waiting.forEach((go) => go()); });
+      if (machineId === STUDIO) throw FleetError.of('PROVIDER_UNAVAILABLE', 'Fly.io did not answer.');
+      return { machineId, state: 'sleeping' };
+    });
+    const answer = await act({ action: 'sleep', machineIds: [HOME, STUDIO, CLOUD, HOME] });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ results: [
+      { machineId: HOME },
+      { machineId: STUDIO, problem: expect.objectContaining({ code: 'PROVIDER_UNAVAILABLE', message: 'Fly.io did not answer.' }) },
+      { machineId: CLOUD },
+    ] });
+    expect(mockAction.mock.calls).toEqual([HOME, STUDIO, CLOUD].map((machineId) => [machineId, { action: 'sleep' }]));
+  });
+
+  test('disconnects them, which forgets what they told', async () => {
+    expect(await (await act({ action: 'disconnect', machineIds: [HOME, CLOUD] })).json()).toEqual({ results: [{ machineId: HOME }, { machineId: CLOUD }] });
+    expect(mockUnlink.mock.calls).toEqual([[HOME], [CLOUD]]);
+    expect(mockForget.mock.calls).toEqual([[HOME], [CLOUD]]);
+    expect(mockAction).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [{ action: 'sleep', machineIds: [] }], [{ action: 'sleep' }], [{ action: 'sleep', machineIds: ['../x'] }], [{ action: 'delete', machineIds: [HOME] }], [null],
+  ])('%j is not understood and changes nothing', async (body) => {
+    expect((await act(body)).status).toBe(400);
+    expect(mockAction).not.toHaveBeenCalled();
+    expect(mockUnlink).not.toHaveBeenCalled();
+  });
 });

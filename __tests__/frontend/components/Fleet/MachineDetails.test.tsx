@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { fleetActionLimitMs, type FleetMachineView } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, choose, closeToast, details, fixture, mock, noRow, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, choose, closeToast, details, fixture, hold, mock, noRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const NEWER_VERSION = '9.0.0';
 type Options = NonNullable<Parameters<typeof showPage>[0]>;
@@ -50,9 +50,25 @@ describe('what a machine can be told', () => {
     ].map((key) => t(key as Parameters<typeof t>[0])));
   });
 
-  it('offers no team where this computer may not run one', async () => {
-    await showMachine(IDS.flyBackup, { withoutOperate: IDS.flyBackup });
-    expect(await offeredFor('Fly backup')).not.toContain(t('fleet.team.button'));
+  it.each([
+    ['fleet.team.button', 'fleet.control.why.noOperate', { withoutOperate: IDS.flyBackup }],
+    ['fleet.control.copy', 'fleet.control.why.noCopyScope', { controlsOff: { [IDS.flyBackup]: { copy: { available: false, reason: 'no-copy-scope', why: 'Not allowed.' } } } }],
+    ['fleet.control.resize', 'fleet.control.why.fixedDisk', { controlsOff: { [IDS.flyBackup]: { resize: { available: false, reason: 'fixed-disk', why: 'Its disk.' } } } }],
+  ] as const)('says at %s why it is off, and nothing happens on a click', async (choice, why, options: Options) => {
+    await showMachine(IDS.flyBackup, options);
+    fireEvent.click(screen.getByRole('button', { name: t('machines.more', { name: 'Fly backup' }) }));
+    const item = await screen.findByRole('menuitem', { name: startsWith(t(choice)) });
+    expect(item).toHaveTextContent(`${t(choice)}${t(why)}`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(item).toBeInTheDocument();
+  });
+
+  it('says when it has restarted', async () => {
+    const edge = await showMachine(IDS.flyEdge);
+    await choose(edge, 'Fly edge', t('fleet.control.restart'));
+    expect(await screen.findByText(t('machines.did.restart', { name: 'Fly edge' }))).toBeInTheDocument();
   });
 
   it('updates a rented machine that has an older FLUJO', async () => {
@@ -70,12 +86,7 @@ describe('what a machine can be told', () => {
   it.each(['update', 'restart'] as const)('waits for %s as long as FLUJO may work on it, and says so meanwhile', async (action) => {
     const limits = jest.spyOn(AbortSignal, 'timeout');
     const docker = await showMachine(IDS.docker, { prepare: ({ overview }) => { overview.thisMachine.flujoVersion = NEWER_VERSION; } });
-    let finish: () => void = () => {};
-    const realFetch = global.fetch;
-    global.fetch = jest.fn(async (...args: Parameters<typeof fetch>) => {
-      if (String(args[0]).endsWith('/actions')) await new Promise<void>((resolve) => { finish = resolve; });
-      return realFetch(...args);
-    }) as typeof fetch;
+    const finish = hold(`POST ${FLEET_API.machineAction(IDS.docker)}`);
     if (action === 'update') fireEvent.click(within(docker).getByRole('button', { name: t('fleet.update.button', { version: NEWER_VERSION }) }));
     else await choose(docker, 'Docker sandbox', t('fleet.control.restart'));
     expect(await within(docker).findByText(t(`machines.doing.${action}`))).toBeInTheDocument();
@@ -102,6 +113,8 @@ describe('what a machine can be told', () => {
     expect(actionsOn(IDS.flyEdge)).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: t('fleet.control.delete') }));
     await waitFor(() => expect(actionsOn(IDS.flyEdge)).toEqual([expect.objectContaining({ body: { action: 'delete' } })]));
+    expect(await screen.findByText(t('machines.did.delete', { name: 'Fly edge' }))).toBeInTheDocument();
+    expect(openedAt()).toBe('');
   });
 
   it('gets another size', async () => {
@@ -156,6 +169,45 @@ describe('what it may do here', () => {
     await waitFor(() => expect(writes(FLEET_API.link(IDS.home))).toEqual([
       expect.objectContaining({ method: 'PATCH', body: { scopesGranted: ['read', 'chat', 'models', 'tools', 'operate', 'impersonate'] }, ownerHeader: true }),
     ]));
+  });
+
+  it('stays open for the next permission after one is saved', async () => {
+    const sheet = await openScopes(IDS.home);
+    const toggle = async (scope: Parameters<typeof t>[0]) => {
+      await waitFor(() => expect(within(sheet).getByRole('switch', { name: t(scope) })).toBeEnabled());
+      fireEvent.click(within(sheet).getByRole('switch', { name: t(scope) }));
+    };
+    await toggle('fleet.scope.impersonate');
+    await waitFor(() => expect(mock.overview().machines.find(({ machineId }) => machineId === IDS.home)!.scopesGranted).toContain('impersonate'));
+    await toggle('fleet.scope.chat');
+    await waitFor(() => expect(writes(FLEET_API.link(IDS.home)).map(({ body }) => body)).toEqual([
+      { scopesGranted: ['read', 'chat', 'models', 'tools', 'operate', 'impersonate'] },
+      { scopesGranted: ['read', 'models', 'tools', 'operate', 'impersonate'] },
+    ]));
+    await waitFor(() => expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).toBeEnabled());
+    expect(sheet).toBeVisible();
+    expect(within(sheet).getByRole('switch', { name: t('fleet.scope.impersonate') })).toBeChecked();
+    expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).not.toBeChecked();
+  });
+
+  it('keeps the keyboard where it is while one is saved, and saves the next one after it', async () => {
+    const sheet = await openScopes(IDS.home);
+    const answer = hold(`PATCH ${FLEET_API.link(IDS.home)}`);
+    const open = within(sheet).getByRole('switch', { name: t('fleet.scope.impersonate') });
+    await act(async () => {
+      open.focus();
+      fireEvent.click(open);
+    });
+    await act(async () => { fireEvent.click(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })); });
+    expect(open).toHaveFocus();
+    expect(open).toBeEnabled();
+    expect(global.fetch).not.toHaveBeenCalledWith(FLEET_API.link(IDS.home), expect.objectContaining({ body: JSON.stringify({ scopesGranted: ['read', 'models', 'tools', 'operate', 'impersonate'] }) }));
+    await act(async () => answer());
+    await waitFor(() => expect(writes(FLEET_API.link(IDS.home)).map(({ body }) => body)).toEqual([
+      { scopesGranted: ['read', 'chat', 'models', 'tools', 'operate', 'impersonate'] },
+      { scopesGranted: ['read', 'models', 'tools', 'operate', 'impersonate'] },
+    ]));
+    expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).not.toBeChecked();
   });
 
   it('goes back and says why when it could not be saved', async () => {
@@ -315,6 +367,19 @@ describe('what it has', () => {
     fireEvent.click(within(modal).getByRole('button', { name: t('machines.has.wake') }));
     expect(await within(modal).findByRole('button', { name: `${t('machines.has.models')} (3)` })).toBeInTheDocument();
     expect(asked()).toEqual(['']);
+  });
+
+  it('never offers to wake a computer that is switched off, only to look again', async () => {
+    const isOff = ({ overview }: typeof fixture) => {
+      const home = overview.machines.find(({ machineId }) => machineId === IDS.home)!;
+      Object.assign(home, { state: 'offline', problem: undefined });
+      home.controls.wake = { available: false, reason: 'not-managed', why: 'Not made here.' };
+    };
+    const home = await showMachine(IDS.home, { prepare: isOff });
+    expect(within(home).getByText(t('machines.has.away'))).toBeInTheDocument();
+    expect(within(home).queryByRole('button', { name: t('machines.has.wake') })).toBeNull();
+    fireEvent.click(within(home).getByRole('button', { name: t('ui.tryAgain') }));
+    expect(await within(home).findByRole('button', { name: `${t('machines.has.models')} (3)` })).toBeInTheDocument();
   });
 
   it('is used here with one click, and says under which name', async () => {

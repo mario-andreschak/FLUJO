@@ -207,7 +207,7 @@ describe('fleet_ask', () => {
   it('names the linked machines when the one asked for does not exist', async () => {
     const result = await callFleetTool('fleet_ask', { machine: 'Toaster', message: 'hi' });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('There is no linked machine called "Toaster"');
+    expect(textOf(result)).toContain('There is no connected machine called "Toaster"');
     expect(textOf(result)).toContain('"Laptop"');
     expect(textOf(await callFleetTool('fleet_ask', { machine: 'GPU Box' }))).toBe('Say what to ask (message).');
   });

@@ -4,17 +4,16 @@ import type { FleetMachineView } from '@/shared/types/fleet';
 import { Facts } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { Box } from '@mui/material';
-import { ROUTE_HELP_KEYS, formatCost, formatSize, powerText } from '../fleetText';
+import { ROUTE_HELP_KEYS, dollars, formatCost, formatSize, powerText } from '../fleetText';
 import { scopeText } from './MayDo';
 import { clock, systemName } from './machineWords';
 
 /** What few people need to know about a machine. */
 export default function AboutMachine({ machine }: { machine: FleetMachineView }) {
   const words = useI18n();
-  const { t, formatNumber } = words;
+  const { t } = words;
   const { managed, introducedBy } = machine;
-  const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
-  const costs = formatCost(machine.cost, t, money);
+  const costs = formatCost(machine.cost, t, (amount) => dollars(amount, words));
   return (
     <Facts
       facts={[

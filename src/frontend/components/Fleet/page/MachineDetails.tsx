@@ -4,17 +4,18 @@ import { useId, useState } from 'react';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { DetailsHead, Fold, MoreMenu, Question, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { FleetMachineView } from '@/shared/types/fleet';
+import type { FleetControlReason, FleetControlState, FleetMachineView } from '@/shared/types/fleet';
 import CopySheet from '../sheets/CopySheet';
 import UseHereSheet from '../sheets/UseHereSheet';
 import FleetProblemAlert from '../FleetProblemAlert';
-import { CONTROL_KEYS, NOT_ENCRYPTED_KEYS, controlWhy, isOlderVersion } from '../fleetText';
+import { CONTROL_KEYS, NOT_ENCRYPTED_KEYS, controlWhy } from '../fleetText';
 import KeepInStep from '../KeepInStep';
 import MachineAddresses from '../MachineAddresses';
 import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
-import { machineState, machineWhat } from './machineWords';
+import { MACHINE_CAN } from './machineCan';
+import { machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
 import NeedsYou from './NeedsYou';
@@ -28,7 +29,10 @@ import WorkingThere from './WorkingThere';
 
 type Opened = 'copy' | 'use' | 'size' | 'power' | 'team' | 'delete' | 'name';
 
-export default function MachineDetails({ machine, page, onShowOnMap }: { machine: FleetMachineView; page: PageParts; onShowOnMap: () => void }) {
+/** With these there is nothing to do, so there is nothing to say either. */
+const NOTHING_TO_SAY: ReadonlySet<FleetControlReason | undefined> = new Set<FleetControlReason>(['not-managed', 'awake', 'not-running', 'this-flujo']);
+
+export default function MachineDetails({ machine, page, onShowOnMap }: { machine: FleetMachineView; page: PageParts; onShowOnMap?: () => void }) {
   const words = useI18n();
   const { t } = words;
   const id = useId();
@@ -39,24 +43,30 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
   const { name, controls, managed, routes = [], homeNetworkNotEncrypted } = machine;
   const close = () => setOpened(null);
   const thisVersion = page.thisMachine.flujoVersion;
-  const shown = doing ? { state: 'working' as const, text: doing } : machineState(machine, words);
+  const shown = page.stateOf(machine);
   const trouble = problem ?? machine.problem;
   const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && trouble === machine.problem;
-  const isUpdatable = managed && controls.update.available && isOlderVersion(machine.flujoVersion, thisVersion);
-  const mayStartTeams = machine.scopesHeld.includes('operate');
+  const isUpdatable = MACHINE_CAN.update(machine, thisVersion);
 
-  const items = ([
-    [controls.sleep.available, 'sleep', CONTROL_KEYS.sleep, () => void act({ action: 'sleep' })],
-    [controls.restart.available, 'restart', CONTROL_KEYS.restart, () => void act({ action: 'restart' })],
-    [mayStartTeams, 'team', 'fleet.team.button', () => setOpened('team')],
-    [controls.copy.available, 'copy', CONTROL_KEYS.copy, () => setOpened('copy')],
-    [controls.resize.available, 'size', CONTROL_KEYS.resize, () => setOpened('size')],
-    [controls['set-power'].available, 'power', CONTROL_KEYS['set-power'], () => setOpened('power')],
-    [true, 'map', 'machines.showOnMap', onShowOnMap],
-    [controls.rename.available, 'name', CONTROL_KEYS.rename, () => setOpened('name')],
-    [controls.unlink.available, 'unlink', CONTROL_KEYS.unlink, actions.unlink],
-    [controls.delete.available, 'delete', CONTROL_KEYS.delete, () => setOpened('delete')],
-  ] as const).flatMap(([isPossible, key, label, onSelect]): MoreMenuItem[] => (isPossible ? [{ key, label: t(label), onSelect }] : []));
+  const choice = (key: string, control: FleetControlState, label: string, onSelect: () => void): MoreMenuItem[] => {
+    if (control.available) return [{ key, label, onSelect }];
+    const why = NOTHING_TO_SAY.has(control.reason) ? undefined : controlWhy(control, t);
+    return why ? [{ key, label, why }] : [];
+  };
+  const unlessBusy = (control: FleetControlState): FleetControlState => (doing ? { available: false, why: doing } : control);
+  const mayRunTeams: FleetControlState = machine.scopesHeld.includes('operate') ? { available: true } : { available: false, why: t('fleet.control.why.noOperate') };
+  const items = [
+    ...choice('sleep', unlessBusy(controls.sleep), t(CONTROL_KEYS.sleep), () => { void act({ action: 'sleep' }); }),
+    ...choice('restart', unlessBusy(controls.restart), t(CONTROL_KEYS.restart), () => { void act({ action: 'restart' }); }),
+    ...choice('team', mayRunTeams, t('fleet.team.button'), () => setOpened('team')),
+    ...choice('copy', controls.copy, t(CONTROL_KEYS.copy), () => setOpened('copy')),
+    ...choice('size', controls.resize, t(CONTROL_KEYS.resize), () => setOpened('size')),
+    ...choice('power', controls['set-power'], t(CONTROL_KEYS['set-power']), () => setOpened('power')),
+    ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap }] : []),
+    ...choice('name', controls.rename, t(CONTROL_KEYS.rename), () => setOpened('name')),
+    ...choice('unlink', controls.unlink, t(CONTROL_KEYS.unlink), actions.unlink),
+    ...choice('delete', controls.delete, t(CONTROL_KEYS.delete), () => setOpened('delete')),
+  ];
 
   return (
     <Stack component="section" aria-labelledby={id} data-machine={machine.machineId} spacing={2.5}>
@@ -68,21 +78,20 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
           onSave={(next) => { void actions.rename(next).then((isSaved) => { if (isSaved) close(); }); }}
         />
       ) : (
-        <DetailsHead id={id} name={name} about={machineWhat(machine, words, thisVersion)}>
+        <DetailsHead id={id} name={name} about={machineWhat(machine, words, thisVersion)} menu={<MoreMenu label={t('machines.more', { name })} items={items} />}>
           <Button variant="outlined" color="inherit" disabled={!controls.open.available || actions.isOpening()} onClick={() => { void actions.open(); }}>{t(CONTROL_KEYS.open)}</Button>
-          {controls.wake.available && machine.state !== 'online' && (
+          {MACHINE_CAN.wake(machine, thisVersion) && (
             <Button variant="outlined" color="inherit" disabled={Boolean(doing)} onClick={() => { void act({ action: 'wake' }); }}>{t(CONTROL_KEYS.wake)}</Button>
           )}
           {isUpdatable && (
             <Button variant="outlined" color="inherit" disabled={Boolean(doing)} onClick={() => { void act({ action: 'update' }); }}>{t('fleet.update.button', { version: thisVersion ?? '' })}</Button>
           )}
-          <MoreMenu label={t('machines.more', { name })} items={items} />
         </DetailsHead>
       )}
       <Stack spacing={0.5}>
         <Box aria-live="polite">
           {!isStateInTrouble && <StateWords shown={shown} />}
-          {'detail' in shown && shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
+          {shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
           {trouble && <FleetProblemAlert dense problem={trouble} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
@@ -91,7 +100,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
 
       <NeedsYou matters={page.mattersOf(machine.machineId)} />
       <WorkingThere machine={machine} page={page} actions={actions} there={there} />
-      <WhatItMayDo key={machine.scopesGranted.join()} machine={machine} page={page} />
+      <WhatItMayDo machine={machine} page={page} />
       <KeepInStep machine={machine} />
       <WhatItHas machine={machine} actions={actions} there={there} onUseHere={() => setOpened('use')} />
       <WhatHappened page={page} of={machine.machineId} />
@@ -115,7 +124,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         description={t('machines.delete.text')}
         actionLabel={t(CONTROL_KEYS.delete)}
         safeLabel={t('fleet.common.cancel')}
-        onAction={() => { close(); void act({ action: 'delete' }).then((isDeleted) => { if (isDeleted) page.close(); }); }}
+        onAction={() => { close(); void act({ action: 'delete' }); }}
         onClose={close}
       />
     </Stack>

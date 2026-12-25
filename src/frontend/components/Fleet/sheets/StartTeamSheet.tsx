@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Box, IconButton, MenuItem, Stack, Typography } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
@@ -11,6 +11,7 @@ import type { UltrateamModelChoice } from '@/shared/types/ultrateam';
 import { FLEET_API, fleetRequest, made } from '../api';
 import FleetProblemAlert from '../FleetProblemAlert';
 import { roleName } from '../fleetText';
+import { problemWords } from '../problemWords';
 import type { PageParts } from '../page/pageParts';
 import SheetButtons from './SheetButtons';
 import { MAX_TEAM_MEMBERS, TEAM_ROLES, defaultTeam, teamFormProblems, teamStartRequest, type TeamMemberDraft, type TeamRole } from './teamForm';
@@ -34,8 +35,13 @@ function useTeamModels(machineId: string) {
 }
 
 function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page: PageParts; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { machineId, name } = machine;
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => { isShown.current = false; };
+  }, []);
   const [goal, setGoal] = useState('');
   const [members, setMembers] = useState<TeamMemberDraft[]>(defaultTeam);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
@@ -55,10 +61,16 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
       method: 'POST', body: teamStartRequest(goal, members), timeoutMs: TEAM_TIMEOUT_MS,
     });
     if (!result.ok || !result.data?.teamId) {
-      setProblem(result.ok ? made('INTERNAL', t('fleet.problem.unreadable'), { action: t('fleet.problem.tryAgainAction') }) : result.problem);
+      const failure = result.ok ? made('INTERNAL', t('fleet.problem.unreadable'), { action: t('fleet.problem.tryAgainAction') }) : result.problem;
+      if (isShown.current) setProblem(failure);
+      else page.say(t('machines.several.reason', { machines: name, reason: problemWords(failure, t, locale).title }));
       return;
     }
     await page.refresh({ fresh: true });
+    if (!isShown.current) {
+      page.say(t('machines.team.started', { name }));
+      return;
+    }
     onClose();
     page.open({ kind: 'team', id: result.data.teamId, on: machineId });
   };

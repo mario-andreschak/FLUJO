@@ -16,18 +16,18 @@ import SheetButtons from './SheetButtons';
 
 const REACH_TIMEOUT_MS = 90_000;
 
-export function countdownText(ms: number): string {
+function countdownText(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /** The address other machines call this one at: without it an invitation cannot work. */
-export function inviteAddress(invite: Pick<FleetInvite, 'inviteLink'>): string | null {
+function inviteAddress(invite: Pick<FleetInvite, 'inviteLink'>): string | null {
   return parseFleetInviteLink(invite.inviteLink)?.address ?? null;
 }
 
 /** The home network is switched on, yet this computer has no address other computers at home can use. */
-export function networkOnWithoutAddress(reach: Pick<FleetReachView, 'settings' | 'addresses' | 'listener'>): boolean {
+function networkOnWithoutAddress(reach: Pick<FleetReachView, 'settings' | 'addresses' | 'listener'>): boolean {
   return reach.settings.network && !reach.listener.problem && !reach.addresses.some((entry) => entry.source === 'network');
 }
 

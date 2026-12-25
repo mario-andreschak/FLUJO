@@ -3,6 +3,7 @@ import type { FleetEvent, FleetMachineView, FleetSwarmSummary } from '@/shared/t
 import type { OpenWindow } from '../openMachine';
 import type { FleetActionRunner } from '../useFleetAction';
 import type { FleetEventListener } from '../useFleetOverview';
+import type { Shown } from './machineWords';
 import type { Opened } from './useMachinesAddress';
 import type { UnlessUndone } from './useUnlessUndone';
 
@@ -19,9 +20,13 @@ export interface PageParts {
   nameOf: (machineId: string) => string | null;
   /** What waits for the person on a machine. */
   mattersOf: (machineId: string) => readonly Matter[];
+  /** What a machine does now; while it was told to do something here, that. */
+  stateOf: (machine: FleetMachineView) => Shown;
   open: (opened: Opened, part?: string) => void;
-  close: () => void;
-  refresh: (options?: { fresh?: boolean }) => Promise<unknown>;
+  /** Closes the details of something that is gone. */
+  leave: (id: string) => void;
+  /** Answers whether the machines could be read. */
+  refresh: (options?: { fresh?: boolean }) => Promise<boolean>;
   /** One quiet line at the top of the page. */
   say: (text: string) => void;
   openWindow: OpenWindow;

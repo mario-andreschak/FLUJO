@@ -214,6 +214,10 @@ const COST_NOTE_KEYS: Record<FleetCostNoteCode, TranslationKey> = {
   'exact-rate-later': 'fleet.cost.note.exactRateLater',
 };
 
+/** An amount as the providers bill it; under a dollar its thousandths count too. */
+export const dollars = (amount: number, { formatNumber }: { formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string }): string =>
+  formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
+
 /** "5 minutes ago", "just now", in the person's language. */
 export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = Date.now()): string {
   if (!iso) return t('fleet.time.never');

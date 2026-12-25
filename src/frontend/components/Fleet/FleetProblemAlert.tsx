@@ -15,6 +15,7 @@ export interface FleetProblemAlertProps {
   severity?: 'error' | 'warning';
   /** Shown above the problem, such as what it means for the page. */
   heading?: string;
+  onClose?: () => void;
 }
 
 /** Problems a person can fix by waiting or topping up, rather than errors in FLUJO. */
@@ -24,7 +25,7 @@ const WARNING_CODES = new Set<FleetProblem['code']>(['PROVIDER_BALANCE_LOW', 'PR
  * One problem in plain words and in the person's language: what happened, what to do next, a link to where it is
  * fixed, and, on request, the provider's or other machine's own words.
  */
-export default function FleetProblemAlert({ problem, onRetry, retrying = false, dense = false, severity, heading }: FleetProblemAlertProps) {
+export default function FleetProblemAlert({ problem, onRetry, retrying = false, dense = false, severity, heading, onClose }: FleetProblemAlertProps) {
   const { t, locale } = useI18n();
   const { title, action, details } = problemWords(problem, t, locale);
   const small = dense ? 'body2' : 'body1';
@@ -33,6 +34,7 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
       severity={severity ?? (WARNING_CODES.has(problem.code) ? 'warning' : 'error')}
       data-problem-code={problem.code}
       sx={{ py: dense ? 0.25 : 0.75, overflowWrap: 'anywhere' }}
+      onClose={onClose}
       action={onRetry && <QuietButton size="small" disabled={retrying} onClick={onRetry}>{t('ui.tryAgain')}</QuietButton>}
     >
       <Typography variant={small} sx={{ fontWeight: 570 }}>{heading ?? title}</Typography>

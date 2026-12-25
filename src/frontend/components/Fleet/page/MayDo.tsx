@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Box, Link as MuiLink, Stack, Switch, Typography } from '@mui/material';
 import Link from 'next/link';
 import { Fold, QuietButton, Section, SettingRow, Sheet } from '@/frontend/components/ui';
@@ -23,22 +23,22 @@ export function scopeText(scopes: readonly FleetScope[], { t, formatList }: Pick
 /** What a linked machine may do here. Each switch saves by itself. */
 function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: PageParts }) {
   const { t } = useI18n();
-  const [chosen, setChosen] = useState<readonly FleetScope[]>(machine.scopesGranted);
+  const [saving, setSaving] = useState<readonly FleetScope[] | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
-  const key = `${machine.machineId}:scopes`;
+  const lastSave = useRef(Promise.resolve());
+  const chosen = saving ?? machine.scopesGranted;
 
-  const choose = async (scope: FleetScope, isOn: boolean) => {
-    const before = chosen;
+  const save = async (scopesGranted: readonly FleetScope[]) => {
+    const result = await page.actions.run(`${machine.machineId}:scopes`, FLEET_API.link(machine.machineId), { method: 'PATCH', body: { scopesGranted } });
+    if (!result.ok) setProblem(result.problem);
+    else if (!(await page.refresh())) return;
+    setSaving((now) => (now === scopesGranted ? null : now));
+  };
+  const choose = (scope: FleetScope, isOn: boolean) => {
     const scopesGranted = FLEET_SCOPES.filter((entry) => (entry === scope ? isOn : chosen.includes(entry)));
-    setChosen(scopesGranted);
+    setSaving(scopesGranted);
     setProblem(null);
-    const result = await page.actions.run(key, FLEET_API.link(machine.machineId), { method: 'PATCH', body: { scopesGranted } });
-    if (!result.ok) {
-      setChosen(before);
-      setProblem(result.problem);
-      return;
-    }
-    await page.refresh();
+    lastSave.current = lastSave.current.then(() => save(scopesGranted));
   };
 
   return (
@@ -50,8 +50,7 @@ function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: Pag
             <Switch
               id={id}
               checked={chosen.includes(scope)}
-              disabled={page.actions.isPending(key)}
-              onChange={(event) => { void choose(scope, event.target.checked); }}
+              onChange={(event) => choose(scope, event.target.checked)}
               slotProps={{ input: { 'aria-describedby': descriptionId } }}
             />
           )}

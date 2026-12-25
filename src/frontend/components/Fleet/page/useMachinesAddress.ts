@@ -1,5 +1,4 @@
-import { useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePageAddress, type AddressChanges } from '@/frontend/hooks/usePageAddress';
 
 export type Opened =
   | { kind: 'machine'; id: string }
@@ -7,11 +6,10 @@ export type Opened =
   | { kind: 'team'; id: string; on?: string }
   | { kind: 'outside'; id: string };
 
-export const ADD_PAGES = ['choose', 'invite', 'paste', 'cloud', 'agent'] as const;
+const ADD_PAGES = ['choose', 'invite', 'paste', 'cloud', 'agent'] as const;
 export type AddPage = typeof ADD_PAGES[number];
 
-type Changes = Record<string, string | null>;
-const NOTHING_OPEN: Changes = { machine: null, team: null, on: null, outside: null, show: null };
+const NOTHING_OPEN: AddressChanges = { machine: null, team: null, on: null, outside: null, show: null, beside: null };
 
 export function openedIn(params: URLSearchParams): Opened | undefined {
   const machine = params.get('machine');
@@ -22,7 +20,7 @@ export function openedIn(params: URLSearchParams): Opened | undefined {
   return outside ? { kind: 'outside', id: outside } : undefined;
 }
 
-function changesFor(opened: Opened): Changes {
+function changesFor(opened: Opened): AddressChanges {
   switch (opened.kind) {
     case 'machine': return { ...NOTHING_OPEN, machine: opened.id };
     case 'team': return { ...NOTHING_OPEN, team: opened.id, on: opened.on ?? null };
@@ -38,50 +36,32 @@ const addPageOf = (value: string | null): AddPage | undefined =>
  * `?add=invite` and `?accounts=1`. Back closes it.
  */
 export function useMachinesAddress() {
-  const params = useSearchParams();
-  /** How many steps back stay on this page. */
-  const ourSteps = useRef(0);
+  const { params, hrefOf, goTo, open, exchange, close, replace } = usePageAddress('/fleet');
   const opened = openedIn(params);
-  const hrefOf = (changes: Changes) => {
-    const next = new URLSearchParams(params);
-    for (const [name, value] of Object.entries(changes)) {
-      if (value === null) next.delete(name);
-      else next.set(name, value);
-    }
-    const query = next.toString();
-    return `/fleet${query ? `?${query}` : ''}`;
-  };
-  const replace = (changes: Changes) => window.history.replaceState(null, '', hrefOf(changes));
-  const push = (changes: Changes) => {
-    ourSteps.current += 1;
-    window.history.pushState(null, '', hrefOf(changes));
-  };
-  const close = (changes: Changes) => {
-    if (ourSteps.current) {
-      ourSteps.current -= 1;
-      window.history.back();
-    } else replace(changes);
-  };
-  const isMap = params.get('view') === 'map';
+  const isBeside = params.has('beside');
   const addPage = addPageOf(params.get('add'));
   return {
-    isMap,
-    showMap: (map: boolean) => window.history.pushState(null, '', hrefOf({ view: map ? 'map' : null })),
+    isMap: params.get('view') === 'map',
+    /** What is open stays marked, but its details never cover the map or the list the person asked for. */
+    showMap: (isMap: boolean) => goTo({ view: isMap ? 'map' : null, beside: opened ? '1' : null }),
     opened,
+    /** `&beside=1`: the details only stand beside the list or the map, and stay away where there is no room for both. */
+    isBeside,
     /** The part of the details an address leads to, such as `reach`. */
     part: params.get('show') ?? undefined,
     hrefOfOpened: (next: Opened) => hrefOf({ ...changesFor(next), add: null, accounts: null }),
-    open: (next: Opened, part?: string) => {
-      const changes = { ...changesFor(next), show: part ?? null, add: null, accounts: null };
-      if (opened || addPage) replace(changes);
-      else push(changes);
-    },
+    open: (next: Opened, part?: string) =>
+      ((opened && !isBeside) || addPage ? exchange : open)({ ...changesFor(next), show: part ?? null, add: null, accounts: null }),
+    /** The same thing has another address now. */
+    becomes: (next: Opened) => exchange({ ...changesFor(next), beside: isBeside ? '1' : null }),
     close: () => close(NOTHING_OPEN),
+    /** For something that is gone: closes its details, if they are still the open ones, and no step leads to them. */
+    leave: (id: string) => { if (openedIn(new URLSearchParams(window.location.search))?.id === id) replace(NOTHING_OPEN); },
     addPage,
-    add: (page: AddPage) => (addPage ? replace({ add: page }) : push({ add: page })),
+    add: (page: AddPage) => (addPage ? exchange : open)({ add: page }),
     closeAdd: () => close({ add: null }),
     isAccountsOpen: params.has('accounts'),
-    openAccounts: () => push({ accounts: '1' }),
+    openAccounts: () => open({ accounts: '1' }),
     closeAccounts: () => close({ accounts: null }),
   };
 }

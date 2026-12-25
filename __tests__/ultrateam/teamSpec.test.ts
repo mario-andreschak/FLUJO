@@ -82,7 +82,7 @@ describe('Ultrateam proposals (#1706)', () => {
     }
     const wrong = (member: Record<string, unknown>) => checkUltrateamMember(member, { taken: new Set(['boss']) });
     expect(wrong({ name: 'x', role: 'builder', effort: 'enormous' })).toEqual({ ok: false, error: expect.stringMatching(/^x: effort is one of minimal, low, medium, high, xhigh, max, ultra\.$/) });
-    expect(wrong({ name: 'x', role: 'builder', machineId: 'no spaces allowed' })).toEqual({ ok: false, error: expect.stringMatching(/machineId is the id of a linked machine/) });
+    expect(wrong({ name: 'x', role: 'builder', machineId: 'no spaces allowed' })).toEqual({ ok: false, error: expect.stringMatching(/machineId is the id of a connected machine/) });
     expect(wrong({ name: 'x', role: 'builder', machineId: 'laptop-2', apps: ['filesystem'] })).toEqual({ ok: false, error: expect.stringMatching(/apps are this computer's own/) });
     expect(wrong({ name: 'Boss', role: 'builder' })).toEqual({ ok: false, error: 'Boss: two members have this name.' });
   });

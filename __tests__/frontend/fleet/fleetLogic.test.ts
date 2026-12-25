@@ -7,7 +7,6 @@ import {
   controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, powerText, PROVIDER_NAMES, relativeTime, roleName,
   swarmState,
 } from '@/frontend/components/Fleet/fleetText';
-import { countdownText } from '@/frontend/components/Fleet/sheets/InvitePart';
 import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/sheets/power';
 import { runpodStorage } from '@/frontend/components/Fleet/sheets/runpodStorage';
 import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/sheets/teamForm';
@@ -170,11 +169,8 @@ describe('cloud machine progress', () => {
 describe('words on the page', () => {
   const fixture = fleetFixture(NOW);
 
-  it('splits the four words and counts down the invite', () => {
+  it('splits the four words', () => {
     expect(fingerprintWords(' cedar  lantern quartz-river ')).toEqual(['cedar', 'lantern', 'quartz', 'river']);
-    expect(countdownText(14 * 60_000 + 5_000)).toBe('14:05');
-    expect(countdownText(999)).toBe('0:01');
-    expect(countdownText(-5_000)).toBe('0:00');
   });
 
   it('says how long ago, sizes, costs and power in plain words', () => {
@@ -248,6 +244,15 @@ describe('calling the fleet routes', () => {
     expect(writeInit?.body).toBe('{}');
     expect(readInit?.headers).toEqual({ Accept: 'application/json' });
     expect(readInit?.body).toBeUndefined();
+  });
+
+  it('asks the browser to go on after the page closes, except for a body it would refuse for that', async () => {
+    const fetchMock = answer(200, {});
+    installFetch(fetchMock);
+    for (const count of [1, 3_000]) {
+      await fleetRequest(FLEET_API.machinesAction, { method: 'POST', body: { machineIds: Array.from({ length: count }, (_, index) => `m_a_machine_id_${index}`) }, keepalive: true }, t);
+    }
+    expect(fetchMock.mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, false]);
   });
 
   it('passes the server problem on unchanged', async () => {

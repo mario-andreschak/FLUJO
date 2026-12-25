@@ -5,7 +5,8 @@ import { Alert } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamViewMember } from '@/shared/types/ultrateam';
-import { chatPath, openOnMachine } from './api';
+import { chatPath, defaultOpenWindow, reserveWindow } from '../Fleet/openMachine';
+import { openOnMachine } from './api';
 import { errorText } from './teamText';
 import type { TeamMachines } from './useTeam';
 
@@ -26,10 +27,9 @@ export default function OpenMemberChat({ member, machines }: { member: Ultrateam
   const open = async () => {
     setProblem(null);
     setIsOpening(true);
-    const popup = window.open('about:blank', '_blank');
+    const popup = reserveWindow();
     try {
-      const url = await openOnMachine(host, path);
-      if (popup && !popup.closed) { popup.opener = null; popup.location.href = url; } else window.open(url, '_blank', 'noopener');
+      defaultOpenWindow(await openOnMachine(host, path), popup);
     } catch (error) {
       popup?.close();
       setProblem(t('ultrateam.member.openChatFailed', { machine, error: errorText(error) }));

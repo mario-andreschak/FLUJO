@@ -206,6 +206,15 @@ export const ultrateamMessageRows = {
   "ultrateam.fleet.connection.policy": ["{fleet}: model list (policy/…)", "{fleet}: lista de modelos (policy/…)", "{fleet}: Modell-Liste (policy/…)", "{fleet} : liste de modèles (policy/…)", "{fleet}: lista di modelli (policy/…)", "{fleet}: lista de modelos (policy/…)", "{fleet}：模型列表（policy/…）"],
   "ultrateam.fleet.connection.repo": ["{fleet}: GitHub repository (owner/name)", "{fleet}: repositorio de GitHub (dueño/nombre)", "{fleet}: GitHub-Repository (Besitzer/Name)", "{fleet} : dépôt GitHub (propriétaire/nom)", "{fleet}: repository GitHub (proprietario/nome)", "{fleet}: repositório do GitHub (dono/nome)", "{fleet}：GitHub 仓库（所有者/名称）"],
   "ultrateam.fleet.connection.fromEnv": ["Set by this server's environment; saving here replaces it.", "Lo fija el entorno de este servidor; guardar aquí lo reemplaza.", "Von der Umgebung dieses Servers gesetzt; hier speichern ersetzt sie.", "Défini par l’environnement de ce serveur ; enregistrer ici le remplace.", "Impostato dall’ambiente di questo server; salvare qui lo sostituisce.", "Definido pelo ambiente deste servidor; salvar aqui o substitui.", "由此服务器的环境变量设置；在此保存会替换它。"],
+  'ultrateam.fleet.connection.unread': [
+    'What is saved here could not be read, so it cannot be changed right now.',
+    'No se pudo leer lo guardado aquí, así que ahora no se puede cambiar.',
+    'Das hier Gespeicherte war nicht lesbar und lässt sich deshalb gerade nicht ändern.',
+    'Ce qui est enregistré ici n’a pas pu être lu et ne peut donc pas être modifié pour le moment.',
+    'Non è stato possibile leggere ciò che è salvato qui, quindi ora non si può modificare.',
+    'Não foi possível ler o que está salvo aqui, por isso não dá para alterar agora.',
+    '无法读取此处已保存的内容，因此暂时不能更改。',
+  ],
   "ultrateam.fleet.connection.saved": ["Saved", "Guardado", "Gespeichert", "Enregistré", "Salvato", "Salvo", "已保存"],
   "ultrateam.fleet.connection.failed": ["Not saved: {message}", "No guardado: {message}", "Nicht gespeichert: {message}", "Non enregistré : {message}", "Non salvato: {message}", "Não salvo: {message}", "未保存：{message}"],
   "ultrateam.fleet.localOnly": [

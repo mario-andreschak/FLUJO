@@ -69,6 +69,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/fleet/local/describe` | GET | [source](../../src/app/api/fleet/local/describe/route.ts) |
 | `/api/fleet/logins/codex` | POST | [source](../../src/app/api/fleet/logins/codex/route.ts) |
 | `/api/fleet/machines` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/route.ts) |
+| `/api/fleet/machines/actions` | POST | [source](../../src/app/api/fleet/machines/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
 | `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |

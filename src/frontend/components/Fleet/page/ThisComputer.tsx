@@ -27,7 +27,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
   /** The person was sent here for how others reach this computer. */
   showsReach: boolean;
   onInvite: () => void;
-  onShowOnMap: () => void;
+  onShowOnMap?: () => void;
 }) {
   const words = useI18n();
   const { t, formatNumber } = words;
@@ -55,15 +55,17 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
           id={id}
           name={t('machines.thisComputer')}
           about={[machineWhat(thisMachine, words), memory && t('machines.memoryFree', { free: inGb(memory.free), total: inGb(memory.total) })].filter(Boolean).join(' · ')}
+          menu={(
+            <MoreMenu
+              label={t('machines.more', { name: t('machines.thisComputer') })}
+              items={[
+                { key: 'name', label: t(CONTROL_KEYS.rename), onSelect: () => setIsNaming(true) },
+                ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap }] : []),
+              ]}
+            />
+          )}
         >
-          <Button variant="outlined" color="inherit" onClick={onInvite}>{t('machines.inviteAnother')}</Button>
-          <MoreMenu
-            label={t('machines.more', { name: t('machines.thisComputer') })}
-            items={[
-              { key: 'name', label: t(CONTROL_KEYS.rename), onSelect: () => setIsNaming(true) },
-              { key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap },
-            ]}
-          />
+          <Button variant="outlined" color="inherit" onClick={onInvite}>{t('machines.add.invite')}</Button>
         </DetailsHead>
       )}
       {problem && <FleetProblemAlert dense problem={problem} />}
@@ -76,7 +78,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
         <Fold title={t('fleet.reach.title')} defaultOpen={showsReach}>
           <ReachSettings onShown={showsReach ? () => reach.current?.scrollIntoView({ block: 'start' }) : undefined} />
         </Fold>
-        <IntroductionSetting />
+        {page.machines.length > 0 && <IntroductionSetting />}
       </Box>
     </Stack>
   );

@@ -468,9 +468,9 @@ const runningCreations = (runState.__flujoFleetCreations ??= new Map());
 /** Creations that could not be checked or removed yet, with the last problem told about each. */
 const waitingTold = (runState.__flujoFleetWaitingTold ??= new Map());
 
-/** Failures that pass by themselves (the network, the provider's API or Docker comes back), so the call is tried again. */
+/** Failures that pass (the network, the provider's API or Docker comes back, the account is connected again), so the call is tried again. */
 const PASSING: ReadonlySet<FleetErrorCode> = new Set<FleetErrorCode>([
-  'PROVIDER_UNAVAILABLE', 'DOCKER_NOT_RUNNING', 'PEER_TIMEOUT', 'PEER_UNREACHABLE', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY',
+  'PROVIDER_UNAVAILABLE', 'DOCKER_NOT_RUNNING', 'PEER_TIMEOUT', 'PEER_UNREACHABLE', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY', 'ACCOUNT_NOT_LINKED',
 ]);
 
 function stepEvent(record: Pick<CreationRecord, 'creationId'>, step: FleetCreationStep, text: string, extra: { problem?: FleetProblem; machineId?: string } = {}): void {
@@ -678,10 +678,11 @@ export async function machinesInfo(): Promise<FleetMachinesInfo> {
   return { creations: await listCreations(), sizes: allSizes() };
 }
 
-/** Names of machines still being made with an account, so the account is not removed under them. */
-export async function creationsUsingAccount(accountId: string): Promise<string[]> {
-  const journal = await readJournal();
-  return journal.creations.filter((record) => record.accountId === accountId && (record.state === 'running' || record.state === 'cleaning-up')).map((record) => record.name);
+/** What is not connected yet and still being made, or being cleaned up. */
+export async function unfinishedCreations(): Promise<Array<Pick<CreationRecord, 'accountId' | 'name' | 'machineKey' | 'resources'>>> {
+  const { creations } = await readJournal();
+  return creations.filter(({ state, machineId }) => state === 'cleaning-up' || (state === 'running' && !machineId))
+    .map(({ accountId, name, machineKey, resources, ref }) => ({ accountId, name, machineKey, resources: { ...resources, ...ref?.resources } }));
 }
 
 const restartProblem = (): FleetProblem => fleetProblem('MACHINE_BOOT_FAILED', 'FLUJO was closed while the machine was being made.', {
@@ -787,9 +788,11 @@ export function noteActivity(machineId: string): void {
 
 function setState(machineId: string, state: FleetMachineState, cost?: FleetCostHint): void {
   const entry = powerEntry(machineId);
+  const isNew = entry.state !== state;
   entry.state = state;
   entry.stateAt = Date.now();
   if (cost) entry.cost = cost;
+  if (isNew) tellChangeEverywhere('fleet');
 }
 
 /** States in which a call cannot reach the machine until it is woken. */

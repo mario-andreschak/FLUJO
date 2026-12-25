@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { answerAlways, answerOnce, choose, closeToast, details, mock, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { answerAlways, answerOnce, choose, closeToast, details, hold, mock, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const HERE = '/api/ultrateam/team-relaunch';
 const THERE = `/api/fleet/machines/${IDS.laptop}/teams/team-docs`;
@@ -34,16 +34,32 @@ describe('a team of this computer', () => {
     const stop = async () => {
       fireEvent.click(within(await details('Website relaunch')).getByRole('button', { name: t('ui.moreOptions') }));
       fireEvent.click(await screen.findByRole('menuitem', { name: t('ultrateam.action.stop') }));
-      expect(await screen.findByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }))).toBeInTheDocument();
+      const notice = await screen.findByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }));
+      return within(notice.parentElement!).getByRole('button', { name: t('ui.undo') });
     };
-    await stop();
-    fireEvent.click(screen.getByRole('button', { name: t('ui.undo') }));
+    fireEvent.click(await stop());
     await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'pause' }, { action: 'resume' }]));
-    fireEvent.click(await row('Website relaunch'));
+    await within(await details('Website relaunch')).findByRole('button', { name: t('ultrateam.action.pause') });
     await stop();
     await waitFor(() => expect(bodies(HERE)).toHaveLength(3));
     await closeToast();
     await waitFor(() => expect(bodies(HERE).at(-1)).toEqual({ action: 'stop' }));
+  });
+
+  it('that is being stopped can only be brought back with Undo, so nothing is stopped behind the back of the person', async () => {
+    showPage({ at: '?team=team-relaunch' });
+    const team = () => within(screen.getByRole('region', { name: 'Website relaunch' }));
+    await details('Website relaunch');
+    fireEvent.click(team().getByRole('button', { name: t('ui.moreOptions') }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('ultrateam.action.stop') }));
+    await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'pause' }]));
+    expect(await team().findByText(t('fleet.swarm.state.stopped'))).toBeInTheDocument();
+    expect(await row('Website relaunch')).toHaveTextContent(t('fleet.swarm.state.stopped'));
+    expect(team().getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(team().getByRole('button', { name: t('ui.undo') }));
+    expect(await screen.findByRole('button', { name: t('ultrateam.action.pause') })).toBeInTheDocument();
+    expect(screen.queryByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }))).toBeNull();
+    expect(bodies(HERE)).toEqual([{ action: 'pause' }, { action: 'resume' }]);
   });
 
   it('names the role of each member in German', async () => {
@@ -102,6 +118,36 @@ describe('a team on another machine', () => {
       body: { goal: 'Tidy the docs folder', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }, { name: 'Grace', role: 'reviewer' }] },
     })]);
     expect(mock.calls.some((call) => call.path === '/api/fleet' && call.search === '?refresh=1')).toBe(true);
+  });
+});
+
+describe('a team that starts while its window is closed', () => {
+  const START = `/api/fleet/machines/${IDS.home}/teams`;
+  async function startAndClose() {
+    showPage({ at: `?machine=${IDS.home}` });
+    await choose(await details('Home server'), 'Home server', t('fleet.team.button'));
+    const sheet = await screen.findByRole('dialog', { name: t('fleet.team.title', { name: 'Home server' }) });
+    fireEvent.change(within(sheet).getByLabelText(t('fleet.team.goal')), { target: { value: 'Tidy the docs folder' } });
+    const answer = hold(`POST ${START}`);
+    fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.team.start') }));
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    await waitFor(() => expect(sheet).not.toBeInTheDocument());
+    return answer;
+  }
+
+  it('is in the list and named in one line, and what the person looks at stays open', async () => {
+    const answer = await startAndClose();
+    await act(async () => answer());
+    expect(await screen.findByText(t('machines.team.started', { name: 'Home server' }))).toBeInTheDocument();
+    expect(await row('Tidy the docs folder')).toBeInTheDocument();
+    expect(openedAt()).toBe(`?machine=${IDS.home}`);
+  });
+
+  it('says why when it could not start', async () => {
+    const answer = await startAndClose();
+    answerOnce(`POST ${START}`, { status: 500, body: { problem: { code: 'INTERNAL', message: 'The disk is full.', at: new Date().toISOString() } } });
+    await act(async () => answer());
+    expect(await screen.findByText('Home server: The disk is full.')).toBeInTheDocument();
   });
 });
 
@@ -197,6 +243,37 @@ describe('a team of FACTORY', () => {
     await waitFor(() => expect(bodies(CONTROL).at(-1)).toMatchObject({ kind: 'resize', machines: 4 }));
   });
 
+  it('shows the order asked for while it is on its way, and FACTORY’s own once it answered', async () => {
+    let issues = [7, 412];
+    const team = await showFactory(() => ({ observedAt: 'now', control: true, by: 'owner', fleets: [factoryTeam(false, { controls: { ...factoryTeam(false).controls, 'set-priority': { available: true, issues } } })] }));
+    const orderShown = () => within(team).getAllByRole('link', { name: /^#\d+$/ }).map((link) => link.textContent);
+    openFold(team, t('ultrateam.fleet.queue'));
+    expect(orderShown()).toEqual(['#7', '#412']);
+    answerAlways(`GET ${CONTROL}?fleet=shop-a&request=req-1`, () => {
+      issues = [412, 9, 7];
+      return { status: 200, body: { request: { id: 'req-1', kind: 'set-priority', status: 'done', text: '' } } };
+    });
+    await choose(team, '#412', t('ultrateam.fleet.queuePut'));
+    await waitFor(() => expect(orderShown()).toEqual(['#412', '#7']));
+    await waitFor(() => expect(orderShown()).toEqual(['#412', '#9', '#7']), { timeout: 8_000 });
+  }, 15_000);
+
+  it('has its connection changed only once what is saved could be read', async () => {
+    const saved = { source: 'setting', url: 'http://127.0.0.1:4344/v1/fleets', hasViewerToken: true, hasControlToken: false, by: 'owner', fleets: { 'shop-a': { repo: 'example/shop' } } };
+    answerOnce(`GET ${CONTROL}?settings`, { status: 500, body: {} }, { status: 200, body: saved });
+    showPage();
+    await row('This computer');
+    fireEvent.click(screen.getByRole('button', { name: t('ui.list.more') }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('ultrateam.fleet.connection') }));
+    const sheet = within(await screen.findByRole('dialog', { name: t('ultrateam.fleet.connection') }));
+    expect(await sheet.findByText(t('ultrateam.fleet.connection.unread'))).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: t('ultrateam.fleet.save') })).toBeDisabled();
+    fireEvent.click(sheet.getByRole('button', { name: t('ui.tryAgain') }));
+    expect(await sheet.findByDisplayValue(saved.url)).toBeInTheDocument();
+    expect(sheet.queryByText(t('ultrateam.fleet.connection.unread'))).toBeNull();
+    expect(sheet.getByRole('button', { name: t('ultrateam.fleet.save') })).toBeEnabled();
+  });
+
   it('is only looked at where this FLUJO may not change it', async () => {
     const team = await showFactory(() => ({ observedAt: 'now', control: false, by: null, fleets: [factoryTeam(false, { controls: undefined })] }));
     expect(within(team).getByText(t('ultrateam.fleet.readOnly'))).toBeInTheDocument();
@@ -226,6 +303,7 @@ describe('the team FACTORY runs by itself', () => {
     factoryId: 'world-swarm', observedAt: '2026-10-08T00:00:00.000Z', revision: 42, mission: 'Run the bakery', status: 'active', unresolvedEffects: 0,
     cells: [
       { id: 'lead', parentId: 'root', depth: 1, role: 'coordinator', status: 'ready', purpose: 'Bread' },
+      { id: 'packer', parentId: 'root', depth: 1, role: 'developer', status: 'retired', purpose: 'Boxes' },
       { id: 'root', parentId: null, depth: 0, role: 'coordinator', status: 'ready', purpose: 'Everything' },
     ],
     tasks: [{ id: 'case-1', owner: 'lead', status: 'running', projectId: 'bakery' }],
@@ -237,7 +315,7 @@ describe('the team FACTORY runs by itself', () => {
     fireEvent.click(await row('Run the bakery'));
     const team = await details('Run the bakery');
     const names = within(within(team).getByRole('region', { name: t('ultrateam.members') })).getAllByRole('listitem').map((item) => item.textContent);
-    expect(names).toEqual([expect.stringContaining('Everything'), expect.stringContaining('Bread')]);
+    expect(names).toEqual([expect.stringContaining('Everything'), expect.stringMatching(/Bread.*1 task/), expect.stringMatching(/Boxes.*Retired/)]);
   });
 
   it('keeps what it knew when it cannot be read again, and says so', async () => {

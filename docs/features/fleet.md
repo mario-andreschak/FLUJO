@@ -766,8 +766,8 @@ $0.10). The key is read from the file and never printed.
   checked yet (the provider or the account cannot be reached) is checked again
   on every power sweep until it can, and its problem is shown once. A creation
   that fails removes what it made. When the removal cannot reach the provider
-  for now (`PROVIDER_UNAVAILABLE`, `DOCKER_NOT_RUNNING`, a timeout or a rate
-  limit), the creation stays `cleaning-up` and every power sweep tries the
+  for now (`PROVIDER_UNAVAILABLE`, `DOCKER_NOT_RUNNING`, a timeout, a rate
+  limit, or its account is not connected here at the moment), the creation stays `cleaning-up` and every power sweep tries the
   removal again until it is done, during this run and after a restart; its
   problem says so, names the parts left and is shown once per new reason. When
   the provider refuses the removal for good (a revoked key, a refusal), the
@@ -792,7 +792,9 @@ $0.10). The key is read from the file and never printed.
   while it still runs.
 - `update` (the "Update to <version>" button on a machine Fleet made that runs an older FLUJO) starts the machine
   again on the image of this FLUJO's version
-  (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; the link
+  (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; chats that
+  are working there stop, which the page says beside the button and, with their
+  number, under "Choose several". The link
   stores the image it now runs (`managed.image`). It is refused with
   `IMAGE_NOT_PUBLISHED` when that image does not exist, before the machine is
   touched. Docker makes a new container from the new image on the same volume
@@ -918,11 +920,23 @@ whether Docker is running.
 Routes (#1886): `GET`/`POST /api/fleet/accounts` (`FleetAccountsInfo`;
 `FleetAccountRequest` → `{account}`), `DELETE /api/fleet/accounts/[accountId]`
 (machines made with it stay; FLUJO can change them again once the same account
-is linked again),
+is connected again),
 `POST /api/fleet/accounts/[accountId]/check`, and
 `GET`/`POST /api/fleet/accounts/modal-profile` (`FleetModalProfileOffer`;
 `POST` imports). A refused key is not saved; when the provider cannot be
 reached the account is saved as `unchecked` with the problem.
+
+An account removed while machines need it stays in `accounts.json` as `removed`,
+without its key. Every answer of a provider settles which removed account the
+one that was read is: by its name at the provider (`identity`) when both are
+known, otherwise by asking the provider whether it has one of those machines or
+its data (`holds` of the adapter). So connecting it again gives the machines
+back at once, or with the next reading when the provider could not be asked or
+did not tell a name. The new account then also answers to the former id its
+machines were made with (`formerIds`); another account never does. A removed
+account whose machines are all gone is forgotten. `machines` in the overview
+names what was made with each account, also what is still being made or cleaned
+up.
 
 The shown status and balance follow the provider by themselves (#1976).
 Reading the overview (`GET /api/fleet`, or `GET /api/fleet/accounts`) reads an
@@ -2188,6 +2202,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `DELETE /api/fleet/machines` | `{creationId}` | `{ok: true}`; takes a creation that stopped off the list for good; `MACHINE_BUSY` while it is still being made | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
+| `POST /api/fleet/machines/actions` | `FleetMachinesActionRequest` `{ machineIds, action }` with `update`, `wake`, `sleep` or `disconnect`, from "Choose several" | `FleetMachinesActionResult`: one line for each machine, with `problem` where it did not work. They are asked at the same time, and one that cannot does not stop the others | #1972 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
 | `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
 | `GET /api/fleet/machines/[machineId]/in-step` | | `FleetKeepInStepView`: what of this workspace is kept in step there, what waits, what was left alone and what failed | #1892 |

@@ -68,6 +68,13 @@ const instead = new Map<string, () => FleetMockAnswer | undefined>();
 /** What a route such as `POST /api/a2a/peers` answers instead: these one after the other, then the recorded one again. */
 export function answerOnce(route: string, ...answers: FleetMockAnswer[]) { instead.set(route, () => answers.shift()); }
 export function answerAlways(route: string, answer: () => FleetMockAnswer) { instead.set(route, answer); }
+const held = new Map<string, Promise<void>>();
+/** Lets a route wait with its answer until the returned function is called. */
+export function hold(route: string): () => void {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  held.set(route, promise);
+  return resolve;
+}
 const withoutWorkspace = (url: string) => url.replace(/[?&]workspace=[^&]*/, '');
 
 export function installFetch(options: FleetMockOptions = {}) {
@@ -77,7 +84,9 @@ export function installFetch(options: FleetMockOptions = {}) {
     const method = init?.method ?? 'GET';
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    const answer = instead.get(`${method} ${withoutWorkspace(String(input))}`)?.()
+    const route = `${method} ${withoutWorkspace(String(input))}`;
+    if (held.has(route)) await held.get(route);
+    const answer = instead.get(route)?.()
       ?? mock.answer(method, String(input), body, headers['X-Flujo-Owner-Action'] === OWNER_ACTION_HEADERS['X-Flujo-Owner-Action'])
       ?? { status: 404, body: { error: 'Not found' } };
     const text = JSON.stringify(answer.body);
@@ -150,5 +159,6 @@ afterEach(() => {
   global.fetch = realFetch;
   FakeEventSource.instances = [];
   instead.clear();
+  held.clear();
   window.localStorage.clear();
 });

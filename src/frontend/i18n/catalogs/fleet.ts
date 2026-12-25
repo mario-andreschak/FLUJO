@@ -130,7 +130,7 @@ export const fleetMessageRows = {
 
   'fleet.scope.all': ['Everything', 'Todo', 'Alles', 'Tout', 'Tutto', 'Tudo', '全部'],
   'fleet.scope.none': ['Nothing yet', 'Nada todavía', 'Noch nichts', 'Rien pour l’instant', 'Ancora niente', 'Nada ainda', '暂无'],
-  'fleet.scope.read': ['See what it has', 'Ver lo que tiene', 'Sehen, was es hat', 'Voir ce qu’il contient', 'Vedere cosa contiene', 'Ver o que tem', '查看内容'],
+  'fleet.scope.read': ['See what it has', 'Ver lo que tiene', 'Sehen, was er hat', 'Voir ce qu’il contient', 'Vedere cosa contiene', 'Ver o que tem', '查看内容'],
   'fleet.scope.chat': ['Chat', 'Chatear', 'Chatten', 'Discuter', 'Chattare', 'Conversar', '对话'],
   'fleet.scope.models': ['Use AI models', 'Usar modelos de IA', 'KI-Modelle nutzen', 'Utiliser les modèles d’IA', 'Usare i modelli di IA', 'Usar modelos de IA', '使用 AI 模型'],
   'fleet.scope.tools': ["Use apps", "Usar apps", "Apps nutzen", "Utiliser les applis", "Usare le app", "Usar apps", "使用应用"],
@@ -707,6 +707,15 @@ export const fleetMessageRows = {
     "Non accetta copie da questo computer. Consenti lì “Cambiare le impostazioni”, in Macchine, e anche “Copiare gli accessi” per chiavi e accessi.",
     "Ela não aceita cópias deste computador. Permita lá “Mudar configurações”, em Máquinas, e também “Copiar logins” para chaves e logins.",
     "它不接受来自这台电脑的复制。请在那台机器的“机器”页面中允许“更改设置”；若要包含密钥和登录，还需允许“复制登录”。",
+  ],
+  'fleet.control.why.noOperate': [
+    "It lets this computer start no teams. Allow “Run agents and teams” there, under Machines.",
+    "No deja que este ordenador inicie equipos. Permite allí «Iniciar agentes y equipos de IA», en Máquinas.",
+    "Von hier aus lassen sich dort keine Teams starten. Erlaube dort unter „Rechner“, „Agenten und Teams starten“.",
+    "Elle ne laisse pas cet ordinateur lancer des équipes. Autorisez là-bas « Lancer des agents et des équipes », dans Machines.",
+    "Non permette a questo computer di avviare team. Consenti lì “Avviare agenti e team”, in Macchine.",
+    "Ela não deixa este computador iniciar equipes. Permita lá “Iniciar agentes e equipes”, em Máquinas.",
+    "它不允许这台电脑启动团队。请在那台机器的“机器”页面中允许“运行智能体和团队”。",
   ],
   'fleet.control.why.thisFlujo': [
     "This is the computer FLUJO runs on.",

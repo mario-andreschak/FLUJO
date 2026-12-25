@@ -9,6 +9,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import type { FleetMachineView } from '@/shared/types/fleet';
 import FleetProblemAlert from '../FleetProblemAlert';
 import MachinesMap from '../map/MachinesMap';
 import { defaultOpenWindow } from '../openMachine';
@@ -17,17 +18,22 @@ import AddSheet from '../sheets/AddSheet';
 import FactoryConnection from '../teams/FactoryConnection';
 import { stoppedTeam } from '../teams/TeamDetails';
 import { factoryTreeSummary, useFactoryTree } from '../teams/useFactoryTree';
+import { isBuilding } from '../creations';
 import { useFleetAction } from '../useFleetAction';
 import MachineList from './MachineList';
 import { keyOf, openedOf, sectionsOf, type Entry, type ShownPart } from './machineOrder';
+import { machineState, type Shown } from './machineWords';
 import Notices from './Notices';
 import OpenedDetails, { removedAgent } from './OpenedDetails';
 import type { PageParts } from './pageParts';
+import SeveralBar, { SeveralFailed } from './SeveralBar';
+import { doingOf } from './useMachineActions';
 import { useMachinesAddress } from './useMachinesAddress';
 import { madeFrom, useMachines } from './useMachines';
 import { useOlderTeams } from './useOlderTeams';
 import { useOpenMatters } from './useOpenMatters';
 import { useOutsideAgents } from './useOutsideAgents';
+import { useSeveralMachines } from './useSeveralMachines';
 import { useUnlessUndone } from './useUnlessUndone';
 
 const SAID_MS = 8_000;
@@ -60,14 +66,15 @@ export default function MachinesPage() {
   const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
 
   const became = opened?.kind === 'machine' ? madeFrom(opened.id, building.info?.creations) : undefined;
-  const openNow = useLatest(open);
-  useEffect(() => { if (became) openNow.current({ kind: 'machine', id: became }); }, [became, openNow]);
+  const becomes = useLatest(address.becomes);
+  useEffect(() => { if (became) becomes.current({ kind: 'machine', id: became }); }, [became, becomes]);
 
   const readBuilding = building.reload;
   const refreshAll = useCallback((options?: { fresh?: boolean }) => {
     readBuilding();
     return refresh(options);
   }, [refresh, readBuilding]);
+  const several = useSeveralMachines({ actions, refresh: refreshAll, unlessUndone, leave: address.leave, say: setSaid });
 
   const title = t('machines.page.title');
   if (!thisMachine) {
@@ -83,6 +90,11 @@ export default function MachinesPage() {
     );
   }
 
+  const doing = (machine: FleetMachineView) => doingOf(actions, machine, thisMachine.flujoVersion);
+  const stateOf = (machine: FleetMachineView): Shown => {
+    const told = doing(machine);
+    return told ? { state: 'working', text: t(told) } : machineState(machine, words);
+  };
   const everything = {
     thisMachine,
     machines: allMachines.filter(({ machineId }) => !unlessUndone.isDone(machineId)),
@@ -99,8 +111,9 @@ export default function MachinesPage() {
     unlessUndone,
     nameOf,
     mattersOf,
+    stateOf,
     open,
-    close: address.close,
+    leave: address.leave,
     refresh: refreshAll,
     say: setSaid,
     openWindow: defaultOpenWindow,
@@ -114,49 +127,57 @@ export default function MachinesPage() {
   const openedEntry = opened && entries.find((entry) => keyOf(openedOf(entry, thisMachine.machineId)) === keyOf(opened));
   const isReadingStill = building.loading || !outside.isRead || (isUnknownTeam && !older.isRead);
   const isGone = opened && !openedEntry && !became && !isReadingStill;
-  const { isMap } = address;
+  const { isMap, isBeside } = address;
   const shownEntry = openedEntry ?? (isMap ? undefined : entries[0]);
   const openKey = shownEntry && keyOf(openedOf(shownEntry, thisMachine.machineId));
   const isAlone = entries.length === 1;
 
   const add = <MainButton onClick={() => address.add('choose')}>{t('machines.page.add')}</MainButton>;
+  const listsMachines = !isMap && !several.chosen && (show === 'all' || show === 'machines');
   const more: MoreMenuItem[] = [
+    ...(listsMachines && overview.machines.length > 1 ? [{ key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => several.choose([]) }] : []),
     { key: 'accounts', label: t('fleet.accounts.title'), onSelect: address.openAccounts },
     { key: 'agent', label: t('fleet.outside.connect'), onSelect: () => address.add('agent') },
     { key: 'factory', label: t('ultrateam.fleet.connection'), onSelect: () => setIsFactoryOpen(true) },
   ];
+  const sections = sectionsOf(everything, several.chosen ? 'machines' : show, search, words, openKey);
+  const choosable = sections.flatMap((section) => section.entries)
+    .flatMap((entry) => (entry.kind === 'machine' && !entry.machine.isThis && !isBuilding(entry.machine) ? [entry] : []));
   const list = isMap ? (
-    <MachinesMap thisMachine={thisMachine} machines={everything.machines} teams={everything.teams} openKey={openKey} hrefOf={address.hrefOfOpened} onOpen={open} subscribe={subscribe} />
+    <MachinesMap thisMachine={thisMachine} machines={everything.machines} teams={everything.teams} openKey={openKey} hrefOf={address.hrefOfOpened} onOpen={open} stateOf={stateOf} subscribe={subscribe} />
   ) : (
     <>
       <MachineList
-        sections={sectionsOf(everything, show, search, words)}
+        sections={several.chosen ? [{ key: 'machines', entries: choosable }] : sections}
         thisMachine={thisMachine}
         thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
         nameOf={nameOf}
         mattersOf={mattersOf}
+        stateOf={stateOf}
         openKey={openKey}
         hrefOf={address.hrefOfOpened}
-        onOpen={open}
+        onSelect={several.chosen ? ({ id }) => several.toggle(id) : open}
+        chosen={several.chosen}
         search={search}
         onSearch={setSearch}
-        show={show}
-        onShow={setShow}
+        show={several.chosen ? 'machines' : show}
+        onShow={(part) => { several.end(); setShow(part); }}
         more={more}
       />
+      {several.chosen && <SeveralBar several={several} listed={choosable.map(({ machine }) => machine)} isBusy={(machine) => doing(machine) !== undefined} thisVersion={thisMachine.flujoVersion} />}
       {isAlone && <EmptyState title={t('machines.page.alone')} action={add} />}
     </>
   );
 
   return (
     <>
-      <PageHead title={title} action={!isAlone && add} />
+      <PageHead title={title} action={(isMap || !isAlone) && add} />
       <Box sx={{ mt: 2 }}>
         <TabbedContent
           label={title}
           tabs={VIEWS.map((key) => ({ key, label: t(`machines.page.tab.${key}`) }))}
           selected={isMap ? 'map' : 'list'}
-          onSelect={(key) => address.showMap(key === 'map')}
+          onSelect={(key) => { several.end(); address.showMap(key === 'map'); }}
           action={(
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
               <Typography role="status" variant="body2" color="textSecondary">{said}</Typography>
@@ -166,7 +187,8 @@ export default function MachinesPage() {
         >
           <Box sx={{ pt: 2 }}>
             <Notices fleet={fleet} building={building} outsideProblem={outside.problem} />
-            {unlessUndone.problem && <Box sx={{ mb: 2 }}><FleetProblemAlert dense problem={unlessUndone.problem} /></Box>}
+            {unlessUndone.problem && <Box sx={{ mb: 2 }}><FleetProblemAlert dense problem={unlessUndone.problem} onClose={unlessUndone.forgetProblem} /></Box>}
+            {several.failed && <Box sx={{ mb: 2 }}><SeveralFailed failed={several.failed} onClose={several.forgetFailed} /></Box>}
             {isGone && <Alert severity="info" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
             <ListAndDetails
               list={list}
@@ -182,8 +204,8 @@ export default function MachinesPage() {
                   onAgentRemoved={outside.load}
                 />
               )}
-              detailsOpen={openedEntry !== undefined}
-              suggested={shownEntry !== undefined && !openedEntry}
+              detailsOpen={openedEntry !== undefined && !isBeside}
+              suggested={shownEntry !== undefined}
               onBack={address.close}
             />
           </Box>

@@ -61,6 +61,8 @@ interface StoredAccount {
   /** The last read could not reach the provider: the values above are from `checkedAt`. Cleared by the next answer. */
   failedRead?: { at: string; problem: FleetProblem };
   createdAt: string;
+  /** What this same account was called here before it was removed. Its machines still name it like that. */
+  formerIds?: string[];
 }
 
 type KnownAccount = Pick<StoredAccount, 'accountId' | 'provider' | 'identity'>;
@@ -68,7 +70,7 @@ type KnownAccount = Pick<StoredAccount, 'accountId' | 'provider' | 'identity'>;
 interface AccountsFile {
   version: 1;
   accounts: StoredAccount[];
-  /** Removed while machines made with them exist. Linking the same account again gives FLUJO those machines back. */
+  /** Removed while machines made with them exist. Connecting the same account again gives FLUJO those machines back. */
   removed?: KnownAccount[];
 }
 
@@ -87,6 +89,9 @@ function checkFile(value: unknown): AccountsFile | null {
 
 const emptyFile = (): AccountsFile => ({ version: 1, accounts: [] });
 
+const accountIn = ({ accounts }: AccountsFile, id: string): StoredAccount | undefined =>
+  accounts.find(({ accountId, formerIds }) => accountId === id || formerIds?.includes(id));
+
 function viewOf(account: StoredAccount): FleetProviderAccountView {
   return {
     accountId: account.accountId, provider: account.provider, label: account.label, status: account.status,
@@ -102,6 +107,59 @@ function viewOf(account: StoredAccount): FleetProviderAccountView {
 export async function listAccountViews(): Promise<FleetProviderAccountView[]> {
   const file = await readFleetFile(FILE, checkFile, emptyFile);
   return file.accounts.map(viewOf);
+}
+
+// ---------- The machines of an account ----------
+
+/** The machines made with each account, also those still being made or cleaned up. */
+async function machinesByAccount() {
+  const { unfinishedCreations } = await import('./machines');
+  const linked = (await listLinks()).flatMap(({ managed, revokedAt, localName, card }) => (managed && !revokedAt
+    ? [{ accountId: managed.accountId, name: localName || card.name, machineKey: managed.resources.machineKey ?? '', resources: managed.resources }]
+    : []));
+  return Map.groupBy([...linked, ...await unfinishedCreations()], ({ accountId }) => accountId);
+}
+
+/** A removed account that needs no place in the list any more: it is `same` as the one that was just read, or has no machine left. */
+interface Settled { accountId: string; same: boolean }
+
+/** Which removed accounts were this one: known by their name or, where the provider gives none, by the machines this one has. */
+async function settleRemoved(account: ProviderAccount, identity: string | undefined): Promise<Settled[]> {
+  const { removed = [] } = await readFleetFile(FILE, checkFile, emptyFile);
+  const candidates = removed.filter(({ provider }) => provider === account.provider);
+  if (candidates.length === 0) return [];
+  const machines = await machinesByAccount();
+  const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+  const hasOneOf = async (accountId: string) => {
+    for (const { machineKey, resources } of machines.get(accountId) ?? []) {
+      if (await adapterFor(account.provider).holds?.(account, machineKey, resources, { signal })) return true;
+    }
+    return false;
+  };
+  const settled: Settled[] = [];
+  for (const before of candidates) {
+    if (!machines.has(before.accountId)) {
+      settled.push({ accountId: before.accountId, same: false });
+      continue;
+    }
+    try {
+      const same = before.identity && identity ? before.identity === identity : await hasOneOf(before.accountId);
+      if (same) settled.push({ accountId: before.accountId, same });
+    } catch (error) {
+      log.warn(`Fleet: could not see whether ${PROVIDER_NAMES[account.provider]} account ${before.accountId} is connected again; the next reading asks again`, error);
+    }
+  }
+  return settled;
+}
+
+function withSettled(file: AccountsFile, accountId: string, settled: readonly Settled[]): AccountsFile {
+  if (settled.length === 0) return file;
+  const former = settled.flatMap((before) => (before.same ? [before.accountId] : []));
+  return {
+    ...file,
+    accounts: file.accounts.map((account) => (account.accountId === accountId ? { ...account, formerIds: [...(account.formerIds ?? []), ...former] } : account)),
+    removed: file.removed?.filter((account) => !settled.some((before) => before.accountId === account.accountId)),
+  };
 }
 
 // ---------- Reading accounts again (#1976) ----------
@@ -143,13 +201,17 @@ function inBackground(accountId: string, read: Promise<unknown>): void {
  * (one read per account at a time); the answer never waits for it and says `reading` until the next overview read.
  */
 export async function accountViewsKeptFresh(now = Date.now()): Promise<FleetProviderAccountView[]> {
-  const file = await readFleetFile(FILE, checkFile, emptyFile);
-  return file.accounts.map((account) => {
+  const { accounts } = await readFleetFile(FILE, checkFile, emptyFile);
+  if (accounts.length === 0) return [];
+  const machines = await machinesByAccount();
+  return accounts.map((account) => {
     const state = reads();
+    const names = [account.accountId, ...(account.formerIds ?? [])].flatMap((id) => machines.get(id) ?? []).map(({ name }) => name);
+    const view = { ...viewOf(account), ...(names.length > 0 ? { machines: names } : {}) };
     if (!state.running.has(account.accountId) && now - lastAskedAt(account) >= FRESH_FOR_MS[account.provider]) {
       inBackground(account.accountId, readOnce(account.accountId));
     }
-    return state.running.has(account.accountId) ? { ...viewOf(account), reading: true } : viewOf(account);
+    return state.running.has(account.accountId) ? { ...view, reading: true } : view;
   });
 }
 
@@ -176,15 +238,14 @@ export function readAccountSoon(accountId: string): void {
   inBackground(accountId, readAccountAfterChange(accountId));
 }
 
-/** The account with its secret opened, and the sealed secret it was opened from. */
-async function openStored(accountId: string): Promise<{ account: ProviderAccount; sealedSecret: string }> {
-  const file = await readFleetFile(FILE, checkFile, emptyFile);
-  const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
+/** The account with its secret opened, and what it was opened from. */
+async function openStored(accountId: string): Promise<{ account: ProviderAccount; stored: StoredAccount }> {
+  const stored = accountIn(await readFleetFile(FILE, checkFile, emptyFile), accountId);
   if (!stored) {
     throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.', { action: 'Connect the account again: Machines, “…”, Cloud accounts.' });
   }
   const secret = JSON.parse(await openFleetSecret(stored.sealedSecret)) as Record<string, string>;
-  return { account: { accountId: stored.accountId, provider: stored.provider, secret }, sealedSecret: stored.sealedSecret };
+  return { account: { accountId: stored.accountId, provider: stored.provider, secret }, stored };
 }
 
 /** The account with its secret opened, for one provider call. Never sent to the browser. */
@@ -255,16 +316,17 @@ function defaultLabel(provider: FleetProvider, identity?: string): string {
 export async function saveAccount(request: FleetAccountRequest): Promise<FleetProviderAccountView> {
   const clean = cleanAccountRequest(request);
   const accountId = clean.provider === 'docker' ? 'docker' : `acct_${randomUUID()}`;
-  const outcome = await runCheck({ accountId, provider: clean.provider, secret: clean.secret });
+  const account: ProviderAccount = { accountId, provider: clean.provider, secret: clean.secret };
+  const outcome = await runCheck(account);
   if (outcome.status === 'invalid' && outcome.problem) throw new FleetError(outcome.problem);
+  const settled = outcome.status === 'linked' ? await settleRemoved(account, outcome.result?.identity) : [];
   const sealedSecret = await sealFleetSecret(JSON.stringify(clean.secret));
   const now = new Date().toISOString();
   const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
-    const isSame = (account: KnownAccount) => account.provider === clean.provider
-      && (clean.provider === 'docker' || (outcome.result?.identity !== undefined && account.identity === outcome.result.identity));
-    const sameIdentity = file.accounts.find(isSame);
+    const sameIdentity = file.accounts.find(({ provider, identity }) => provider === clean.provider
+      && (clean.provider === 'docker' || (outcome.result?.identity !== undefined && identity === outcome.result.identity)));
     const stored: StoredAccount = {
-      accountId: sameIdentity?.accountId ?? file.removed?.find(isSame)?.accountId ?? accountId,
+      accountId: sameIdentity?.accountId ?? accountId,
       provider: clean.provider,
       label: clean.label ?? sameIdentity?.label ?? defaultLabel(clean.provider, outcome.result?.identity),
       sealedSecret,
@@ -274,11 +336,12 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
       checkedAt: now,
       ...(outcome.problem ? { problem: outcome.problem } : {}),
       createdAt: sameIdentity?.createdAt ?? now,
+      ...(sameIdentity?.formerIds ? { formerIds: sameIdentity.formerIds } : {}),
     };
     const accounts = sameIdentity
       ? file.accounts.map((account) => (account.accountId === sameIdentity.accountId ? stored : account))
       : [...file.accounts, stored];
-    return { value: { ...file, accounts, removed: file.removed?.filter((account) => !isSame(account)) }, result: viewOf(stored) };
+    return { value: withSettled({ ...file, accounts }, stored.accountId, settled), result: viewOf(stored) };
   });
   tellChangeEverywhere('fleet');
   return view;
@@ -321,41 +384,37 @@ function afterRead(stored: StoredAccount, outcome: CheckOutcome, now: string): S
 }
 
 async function readAndStore(accountId: string): Promise<FleetProviderAccountView> {
-  const { account, sealedSecret } = await openStored(accountId);
+  const { account, stored: before } = await openStored(accountId);
   const outcome = await runCheck(account);
+  const settled = outcome.status === 'linked' ? await settleRemoved(account, outcome.result?.identity ?? before.identity) : [];
   const now = new Date().toISOString();
   let different = false;
   const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
-    const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
+    const stored = accountIn(file, accountId);
     if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.');
-    if (stored.sealedSecret !== sealedSecret) return { value: file, result: viewOf(stored) };
+    if (stored.sealedSecret !== before.sealedSecret) return { value: file, result: viewOf(stored) };
     const next = afterRead(stored, outcome, now);
-    different = lastingWords(viewOf(next)) !== lastingWords(viewOf(stored));
-    return { value: { ...file, accounts: file.accounts.map((candidate) => (candidate.accountId === accountId ? next : candidate)) }, result: viewOf(next) };
+    different = settled.some(({ same }) => same) || lastingWords(viewOf(next)) !== lastingWords(viewOf(stored));
+    const accounts = file.accounts.map((candidate) => (candidate === stored ? next : candidate));
+    return { value: withSettled({ ...file, accounts }, stored.accountId, settled), result: viewOf(next) };
   });
   if (different) tellChangeEverywhere('fleet');
   return view;
 }
 
-async function hasMachines(accountId: string): Promise<boolean> {
-  const links = await listLinks();
-  if (links.some((link) => !link.revokedAt && link.managed?.accountId === accountId)) return true;
-  const { creationsUsingAccount } = await import('./machines');
-  return (await creationsUsingAccount(accountId)).length > 0;
-}
-
-/** Forgets an account and its key. Machines made with it stay. */
+/** Forgets an account and its key. Machines made with it stay. There is only one Docker, so nothing has to be found again. */
 export async function deleteAccount(accountId: string): Promise<void> {
-  const isNeeded = await hasMachines(accountId);
+  const machines = await machinesByAccount();
   const isRemoved = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
     const account = file.accounts.find((candidate) => candidate.accountId === accountId);
     if (!account) return { value: file, result: false };
-    const { provider, identity } = account;
+    const { provider, identity, formerIds = [] } = account;
+    const needed = provider === 'docker' ? [] : [accountId, ...formerIds].filter((id) => machines.has(id));
     return {
       value: {
         ...file,
         accounts: file.accounts.filter((candidate) => candidate !== account),
-        removed: [...(file.removed ?? []), ...(isNeeded ? [{ accountId, provider, identity }] : [])],
+        removed: [...(file.removed ?? []), ...needed.map((id) => ({ accountId: id, provider, identity }))],
       },
       result: true,
     };

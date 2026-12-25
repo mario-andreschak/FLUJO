@@ -313,7 +313,7 @@ async function startServer(machineId: string): Promise<OpenServer> {
   });
   server.on('upgrade', (_request: http.IncomingMessage, socket: Socket) => {
     socket.end('HTTP/1.1 501 Not Implemented\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\n'
-      + 'Live connections (WebSocket) are not carried over a fleet link.\r\n');
+      + 'Live connections (WebSocket) are not carried over to another machine.\r\n');
   });
   server.unref();
   return state;

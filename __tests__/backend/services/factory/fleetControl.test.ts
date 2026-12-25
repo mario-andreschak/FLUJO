@@ -13,7 +13,7 @@ const code = (fn: () => unknown) => { try { fn(); } catch (error) { return (erro
 test('checks each kind the way the control door does, before anything is sent', () => {
   expect(checkFleetRequest({ fleet: 'velita-a', kind: 'pause', why: ' Checking the bill ' })).toEqual({ fleet: 'velita-a', body: { kind: 'pause', why: 'Checking the bill' } });
   expect(checkFleetRequest({ fleet: 'velita-a', kind: 'resume', requestId: 'flujo-abc-123' }).body).toEqual({ kind: 'resume', requestId: 'flujo-abc-123' });
-  expect(checkFleetRequest({ fleet: 'velita-a', kind: 'resize', machines: 12 }).body).toEqual({ kind: 'resize', machines: 12 });
+  expect(checkFleetRequest({ fleet: 'velita-a', kind: 'resize', machines: 300 }).body).toEqual({ kind: 'resize', machines: 300 });
   expect(checkFleetRequest({ fleet: 'velita-a', kind: 'rollout', reasoningEffort: 'xhigh' }).body).toEqual({ kind: 'rollout', reasoningEffort: 'xhigh' });
   expect(checkFleetRequest({ fleet: 'velita-a', kind: 'clear', machine: 'm3' }).body).toEqual({ kind: 'clear', machine: 'm3' });
   expect(checkFleetRequest({ fleet: 'velita-a', kind: 'set-goal', text: 'Make the first minute say wow' }).body).toEqual({ kind: 'set-goal', text: 'Make the first minute say wow' });
