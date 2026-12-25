@@ -1,0 +1,111 @@
+/** The work of an agent with memory goes on by itself: after a restart, a sleep of the computer and a used-up plan. */
+import type { StorageKey } from '@/shared/types/storage';
+import { chatWithJim } from '../helpers/chatWithJim';
+import { realSetup } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.setTimeout(120_000);
+
+const jim = chatWithJim();
+const refusal = 'You have reached your usage limit. Try again in 3 hours.';
+const { now } = Date;
+afterEach(() => { Date.now = now; });
+
+const begin = async (chat: string, more: object = { autonomyLevel: 'locked' }) => {
+  jim.chat = chat;
+  jim.setup = await jim.newJim(chat, more);
+  jim.flujo.ai.thinks = true;
+  await jim.send('first', { text: `first for ${chat}` });
+  await jim.isThinkingAbout(`first for ${chat}`);
+};
+const talk = async () => (await jim.open()).messages.filter(({ flujoNotice }) => !flujoNotice).map(({ content }) => content);
+const isTold = (...texts: string[]) => waitUntil(async () => (await talk()).join() === texts.join(), { waitingFor: `the talk to be ${texts.join()}` });
+
+it('is not kept from the next message by the upkeep of his memory when the plan of his AI is used up', async () => {
+  await begin('before-upkeep', {});
+  await jim.flujo.ai.goOn('first for before-upkeep');
+  await jim.flujo.ai.goOn('only supplied evidence', { refusal });
+  jim.chat = 'after-upkeep';
+  await jim.send('second', { text: 'second for Jim' });
+  await jim.flujo.ai.goOn('second for Jim');
+  await isTold('second for Jim', 'Done.');
+});
+
+describe('the plan of his AI is used up', () => {
+  const threeHoursLater = () => { Date.now = () => now() + 3 * 60 * 60_000 + 60_000; };
+  const look = () => jim.flujo.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>('backend/services/pendingInputs/goOnAfterRestart')
+    .goOnAfterRestart({ full: false });
+  let tests = 0;
+  let asked = '';
+  beforeEach(async () => {
+    const chat = `plan-empty-${tests += 1}`;
+    asked = `first for ${chat}`;
+    await begin(chat);
+    await jim.flujo.ai.goOn(asked, { refusal });
+    jim.flujo.ai.finishAll();
+    await waitUntil(async () => (await jim.open()).row.resumesAt !== undefined, { waitingFor: 'the chat to stand still' });
+    await waitUntil(async () => (await jim.dispatcher().listPersonaFlowDispatches(jim.setup.answerer.id)).some(({ state }) => state === 'waiting'),
+      { waitingFor: 'Jim to put the work aside' });
+  });
+
+  it.each(['running', 'restarted'])('he goes on by himself when it is full again (%s)', async kind => {
+    if (kind === 'restarted') await jim.flujo.restart();
+    await look();
+    expect(await talk()).toEqual([asked]);
+    threeHoursLater();
+    await look();
+    await isTold(asked, 'Done.');
+    await jim.isDone();
+    expect((await jim.open()).row).not.toHaveProperty('resumesAt');
+  });
+
+  it('he does not when the person pressed Stop', async () => {
+    await jim.flujo.api().stopChat(jim.chat, { messages: ['first'] });
+    threeHoursLater();
+    await look();
+    await jim.isDone();
+    expect(await talk()).toEqual([asked]);
+    expect((await jim.open()).row).not.toHaveProperty('resumesAt');
+  });
+
+  it('another agent goes on when the person chooses one', async () => {
+    await jim.flujo.api().changeSetup(jim.chat, realSetup);
+    await isTold(asked, 'Done.');
+    expect((await jim.open()).messages.at(-1)!.answeredBy).toMatchObject({ kind: 'agent' });
+  });
+});
+
+it('works on after the computer slept', async () => {
+  await begin('slept');
+  Date.now = () => now() + 8 * 60 * 60_000;
+  expect((await fetch(`/v1/personas/${jim.setup.answerer.id}`)).status).toBe(200);
+  jim.flujo.ai.finishAll();
+  await isTold('first for slept', 'Done.');
+});
+
+describe('FLUJO is killed while he works', () => {
+  const saveSetting = (goOnAfterRestart: boolean) =>
+    jim.flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveItem('speech_settings' as StorageKey, { goOnAfterRestart });
+
+  it('he goes on with what he had begun, and then with what waited for him', async () => {
+    await begin('killed');
+    await jim.send('later');
+    await jim.flujo.restart();
+    await jim.flujo.ai.goOn('first for killed', 'Begun again.');
+    jim.flujo.ai.finishAll();
+    await isTold('first for killed', 'Begun again.', 'later for Jim', 'Done.');
+    expect((await jim.open()).messages.filter(({ flujoNotice }) => flujoNotice === 'restarted')).toHaveLength(1);
+  });
+
+  it('he does nothing more when the person does not want that, and takes the next message', async () => {
+    await begin('killed-for-good');
+    await saveSetting(false);
+    await jim.flujo.restart();
+    await waitUntil(async () => (await jim.open()).row.status === 'error', { waitingFor: 'the chat to say that the work stopped' });
+    expect(jim.flujo.ai.isThinkingAbout('first for killed-for-good')).toBe(false);
+    await jim.send('second', { when: 'now' });
+    await jim.flujo.ai.goOn('second for Jim');
+    await isTold('first for killed-for-good', 'second for Jim', 'Done.');
+    await saveSetting(true);
+  });
+});

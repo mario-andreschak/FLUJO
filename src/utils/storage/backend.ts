@@ -5,7 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
 import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
@@ -856,7 +856,9 @@ async function readPersonaShardDirectory(collection: PersonaShardedCollection, p
   const folder = await openPersonaRecordFolder(shardDir, storageDir());
   if (!folder) return [];
   const records: OwnedRecord[] = [];
-  const texts = readAhead(recordIdsAmong(await fs.readdir(shardDir)), async recordId => ({ recordId, text: await folder.read(`${recordId}.json`) }));
+  const deletedMeanwhile = (error: unknown) => { if (isNotThere(error)) return null; throw error; };
+  const texts = readAhead(recordIdsAmong(await fs.readdir(shardDir)),
+    async recordId => ({ recordId, text: await folder.read(`${recordId}.json`).catch(deletedMeanwhile) }));
   for await (const { recordId, text } of texts) {
     if (text) records.push(parsePersonaShardRecord<OwnedRecord>(text.content, collection, personaId, recordId));
   }
