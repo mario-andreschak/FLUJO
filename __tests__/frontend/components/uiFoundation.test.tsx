@@ -276,6 +276,16 @@ describe('CutText', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
   });
 
+  it('can keep the end of a name, where similar names differ, and still tells the whole one', async () => {
+    renderUi(<CutText keepEnd={3} data-testid="name">Worker of the night shift 07</CutText>);
+    const text = screen.getByTestId('name');
+    expect(text).toHaveTextContent(/^Worker of the night shift 07$/);
+    expect(text.lastElementChild).toHaveTextContent('07');
+    setTextWidth(text.firstElementChild as HTMLElement, 400, 120);
+    fireEvent.mouseOver(text);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Worker of the night shift 07');
+  });
+
   it('is ordinary text when the name fits', () => {
     jest.useFakeTimers();
     renderUi(<CutText>{NAME}</CutText>);

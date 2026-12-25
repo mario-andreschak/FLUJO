@@ -200,7 +200,7 @@ describe('pausing, resuming and stopping a swarm from the Fleet map', () => {
     });
     await a.run(() => actOnSwarm('night-fleet', { machineId: ids.a, action: 'resume' }));
     expect(mockFiled).toEqual([
-      { fleet: 'night-fleet', body: { kind: 'pause', why: 'Paused from Fleet in FLUJO.' } },
+      { fleet: 'night-fleet', body: { kind: 'pause', why: 'Paused in FLUJO.' } },
       { fleet: 'night-fleet', body: { kind: 'resume' } },
     ]);
     await expect(a.run(() => actOnSwarm('night-fleet', { machineId: ids.a, action: 'stop' }))).rejects.toMatchObject({
@@ -242,7 +242,7 @@ describe('pausing, resuming and stopping a swarm from the Fleet map', () => {
     const params = { params: Promise.resolve({ swarmId: TEAM }) };
     const relayed = await a.run(async () => swarmActionRoute(await fromB(ids.c), params));
     expect(relayed.status).toBe(403);
-    expect((await relayed.json()).problem).toMatchObject({ code: 'SCOPE_DENIED', message: expect.stringContaining('only change the swarms of the machine it calls') });
+    expect((await relayed.json()).problem).toMatchObject({ code: 'SCOPE_DENIED', message: expect.stringContaining('only change the teams of the machine it calls') });
     expect(remoteCalls).toEqual([]);
     const own = await a.run(async () => swarmActionRoute(await fromB(ids.a), params));
     expect(own.status).toBe(200);
@@ -259,6 +259,7 @@ describe('pausing, resuming and stopping a swarm from the Fleet map', () => {
       { machineId: ids.a, toMachineId: undefined, swarmId: TEAM },
       { machineId: undefined, toMachineId: ids.b, swarmId: TEAM },
     ]);
+    expect(seen.map(event => event.text)).toEqual(['Paused a team.', expect.stringMatching(/^Paused a team on (?!m_)\S.*\.$/)]);
   });
 
   it('the route checks what it is sent and answers every failure as a fleet problem', async () => {

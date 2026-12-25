@@ -15,7 +15,7 @@ export function reachesAnotherMachine(participant: Pick<MeetingParticipant, 'fle
 
 function refusal(peer: string, what: string): MeetingActionError {
   return new MeetingActionError(
-    `The linked machine ${peer} started this work, so it cannot ${what}: only the person on this machine reaches its other machines and outside agents. Use a model or agent of this machine, or ask the person here to do it.`,
+    `The connected machine ${peer} started this work, so it cannot ${what}: only the person on this machine reaches its other machines and outside agents. Use a model or agent of this machine, or ask the person here to do it.`,
     403,
   );
 }
@@ -32,7 +32,7 @@ export function assertMayReachAnotherMachine(peer = linkedMachineCaller()): void
 export function meetingWorkCaller(meeting: Pick<MeetingRecord, 'startedByMachine' | 'participants'>): string | undefined {
   const caller = linkedMachineCaller();
   if (caller && meeting.startedByMachine && caller !== meeting.startedByMachine) {
-    throw refusal(caller, 'change a meeting another linked machine started');
+    throw refusal(caller, 'change a meeting another connected machine started');
   }
   const peer = meeting.startedByMachine ?? caller;
   if (peer && meeting.participants.some((seat) => seat.status !== 'left' && reachesAnotherMachine(seat))) {

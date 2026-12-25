@@ -124,8 +124,8 @@ export async function listFleetSwarms(options: ListFleetSwarmsOptions = {}): Pro
       noted.__flujoFleetSwarmProblem = { detail, at: now };
       log.warn('The FACTORY fleets could not be read; the map shows this machine\'s teams only', { error });
       recordFleetEvent({
-        kind: 'problem', machineId, text: 'The FACTORY fleets could not be read.',
-        problem: fleetProblem('PEER_UNREACHABLE', 'The FACTORY fleets could not be read.', { detail, action: 'Check the fleet address and token under Automations, Teams at work.' }),
+        kind: 'problem', machineId, text: 'The FACTORY teams could not be read.',
+        problem: fleetProblem('PEER_UNREACHABLE', 'The FACTORY teams could not be read.', { detail, action: 'Check the address and the key under Machines, “…”, FACTORY connection.' }),
       });
     }
   }

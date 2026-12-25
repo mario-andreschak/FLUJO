@@ -101,11 +101,11 @@ it('shows a machine that cannot be asked with what is wrong and what to do', asy
   show();
   const fly = await screen.findByRole('group', { name: 'Fly.io 1' });
   expect(within(fly).getByRole('alert')).toHaveTextContent(/asleep/);
-  expect(within(fly).getByRole('link', { name: 'Open Fleet' })).toHaveAttribute('href', '/fleet');
+  expect(within(fly).getByRole('link', { name: 'Open Machines' })).toHaveAttribute('href', '/fleet');
   const laptop = screen.getByRole('group', { name: 'Laptop' });
   expect(within(laptop).getByRole('alert')).toHaveTextContent('Laptop');
-  expect(within(laptop).getByRole('link', { name: 'Open Fleet' })).toBeInTheDocument();
-  expect(within(screen.getByRole('group', { name: 'Docker 1' })).getByRole('alert')).toHaveTextContent(/cannot be reached.*What to do:/);
+  expect(within(laptop).getByRole('link', { name: 'Open Machines' })).toBeInTheDocument();
+  expect(within(screen.getByRole('group', { name: 'Docker 1' })).getByRole('alert')).toHaveTextContent(/cannot be reached.*Check that it is switched on/);
 });
 
 it('still offers the saved models of a sleeping machine, which wake it', async () => {
@@ -121,7 +121,7 @@ it('says that the list of machines could not be read instead of showing none', a
   directory = () => json({ error: 'The fleet file is damaged.' }, 500);
   show();
   expect(await screen.findByRole('alert')).toBeInTheDocument();
-  expect(screen.queryByText('No other FLUJO machine is linked yet.')).not.toBeInTheDocument();
+  expect(screen.queryByText('No other machine is connected yet.')).not.toBeInTheDocument();
 });
 
 it('lets a guest be a whole outside agent or one skill of it, and marks what is picked', async () => {
@@ -145,5 +145,5 @@ it('offers an outside agent as a whole when it is to lead the chat, and leads to
   show({ purpose: 'lead' });
   const agent = await screen.findByRole('group', { name: 'Research peer' });
   expect(within(agent).getAllByRole('button')).toHaveLength(1);
-  expect(await screen.findByRole('link', { name: 'Connect an outside agent' })).toHaveAttribute('href', '/fleet');
+  expect(await screen.findByRole('link', { name: 'Connect an agent of another program' })).toHaveAttribute('href', '/fleet');
 });

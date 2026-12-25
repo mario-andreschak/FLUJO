@@ -115,8 +115,8 @@ function keyStoreProblem(error: unknown): FleetKeysWaitingError {
   return new FleetKeysWaitingError({
     code: 'KEY_STORE_LOCKED',
     message: answered
-      ? 'Fleet\'s keys are kept by the system key store, which cannot hand them over here.'
-      : 'Fleet\'s keys are kept by the system key store, which did not answer just now.',
+      ? 'The keys of your machines are kept by the system key store, which cannot hand them over here.'
+      : 'The keys of your machines are kept by the system key store, which did not answer just now.',
     detail: error instanceof Error ? error.message : String(error),
     action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings, Password and keys). FLUJO tries again on its own and nothing is lost.',
     at: new Date().toISOString(),
@@ -128,7 +128,7 @@ function missingSecretProblem(source: 'operator-file' | 'environment'): FleetKey
   if (source === 'environment') {
     return new FleetKeysWaitingError({
       code: 'KEY_SECRET_MISSING',
-      message: 'Fleet\'s keys are protected by the sealing secret this machine was given, and FLUJO was started without it.',
+      message: 'The keys of your machines are protected by the sealing secret this machine was given, and FLUJO was started without it.',
       action: 'Start FLUJO again with the same FLUJO_FLEET_SEAL_SECRET as before. Nothing is lost.',
       at,
     });
@@ -136,14 +136,14 @@ function missingSecretProblem(source: 'operator-file' | 'environment'): FleetKey
   if (process.env.FLUJO_ENCRYPTION_SECRET_FILE === undefined) {
     return new FleetKeysWaitingError({
       code: 'KEY_SECRET_MISSING',
-      message: 'Fleet\'s keys are protected by a private secret file, and FLUJO was started without it.',
+      message: 'The keys of your machines are protected by a private secret file, and FLUJO was started without it.',
       action: 'Start FLUJO again with FLUJO_ENCRYPTION_SECRET_FILE naming the same private file as before. Nothing is lost.',
       at,
     });
   }
   return new FleetKeysWaitingError({
     code: 'KEY_SECRET_MISSING',
-    message: 'Fleet cannot read the private secret file FLUJO was started with.',
+    message: 'FLUJO cannot read the private secret file it was started with.',
     action: 'Make FLUJO_ENCRYPTION_SECRET_FILE name the same private file as before, outside the data folder and readable only by this user. FLUJO tries again on its own and nothing is lost.',
     at,
   });
@@ -220,7 +220,7 @@ async function createKeyFile(): Promise<SealKeyFile> {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
       const existing = await readFleetFile(KEY_FILE, parseKeyFile);
       if (existing) return existing;
-      throw FleetError.of('INTERNAL', 'Another FLUJO process is creating Fleet\'s key.', { action: 'Try again in a moment.' });
+      throw FleetError.of('INTERNAL', 'Another FLUJO process is creating the key for your machines.', { action: 'Try again in a moment.' });
     }
     await writePrivateFile(file, keyFileText(created), 'fleet-seal-key');
   } finally {
@@ -242,8 +242,8 @@ async function fleetKey(create: boolean): Promise<string | null> {
     const secret = await secretOf(file.protection);
     const key = secret === null ? null : openWith(secret, file.sealedKey);
     if (key === null) {
-      throw FleetError.of('INTERNAL', `Fleet's key is locked with ${LABELS[file.protection]}, which cannot open it here.`, {
-        action: 'Start FLUJO the way it was started when Fleet was set up, or link your machines again. This happens when the data folder came from another computer.',
+      throw FleetError.of('INTERNAL', `The key for your machines is locked with ${LABELS[file.protection]}, which cannot open it here.`, {
+        action: 'Start FLUJO the way it was started when the first machine was connected, or connect your machines again. This happens when the data folder came from another computer.',
       });
     }
     state.key = key;
@@ -340,7 +340,7 @@ export async function sealFleetSecret(plain: string): Promise<string> {
   const strong = await strongProtector();
   if (strong) return sealWith(strong.secret, plain, FORMAT);
   const key = await fleetKey(true);
-  if (key === null) throw FleetError.of('INTERNAL', 'This computer could not create Fleet\'s key.');
+  if (key === null) throw FleetError.of('INTERNAL', 'This computer could not create the key for your machines.');
   return sealWith(key, plain, KEY_FILE_FORMAT);
 }
 
@@ -360,7 +360,7 @@ async function openSealedDirectly(sealed: string): Promise<string | null> {
 
 export async function openFleetSecret(sealed: string): Promise<string> {
   const format = formatOf(sealed);
-  if (!format) throw FleetError.of('INTERNAL', 'A saved fleet secret has an unknown format.');
+  if (!format) throw FleetError.of('INTERNAL', 'A saved secret of your machines has an unknown format.');
   let plain: string | null;
   if (format === KEY_FILE_FORMAT) {
     const key = await fleetKey(false);
@@ -369,7 +369,7 @@ export async function openFleetSecret(sealed: string): Promise<string> {
     plain = await openSealedDirectly(sealed);
   }
   if (plain !== null) return plain;
-  throw FleetError.of('INTERNAL', 'A saved fleet secret cannot be opened with this machine\'s key.', {
-    action: 'Link the account or machine again. This happens when the data folder was moved to another computer.',
+  throw FleetError.of('INTERNAL', 'A saved secret of your machines cannot be opened with this machine\'s key.', {
+    action: 'Connect the account or machine again. This happens when the data folder was moved to another computer.',
   });
 }

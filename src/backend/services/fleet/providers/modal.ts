@@ -367,6 +367,18 @@ export const modalAdapter: FleetProviderAdapter = {
     });
   },
 
+  async holds(account, machineKey, partial) {
+    return withModal(account, 'look for the machine', async (client) => {
+      try {
+        await bounded(client.volumes.fromName(partial.volume ?? volumeName(machineKey)), CALL_TIMEOUT_MS, 'find the data volume');
+        return true;
+      } catch (error) {
+        if (isNotFound(error)) return false;
+        throw error;
+      }
+    });
+  },
+
   async cleanup(account, machineKey, partial, options = {}) {
     await withModal(account, 'delete the machine', async (client) => {
       const sandboxIds = new Set(Object.entries(partial).filter(([key]) => key === 'sandbox').map(([, value]) => value));

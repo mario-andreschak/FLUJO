@@ -38,7 +38,7 @@ export async function askToSendKeys(agent: FleetAgentCall, machine: string, item
   } catch (error) {
     if (!(error instanceof ToolApprovalUnavailableError)) throw error;
     throw FleetError.of('INVALID_REQUEST', 'Keys leave this machine only when the person says yes, and nobody can be asked here. Nothing was copied.', {
-      action: `Copy again without keys, or ask the person to copy it to ${machine} on the Fleet page.`,
+      action: `Copy again without keys, or ask the person to copy it to ${machine} on the page Machines.`,
     });
   } finally {
     goOn?.();
