@@ -1,3 +1,7 @@
+var __defProp = Object.defineProperty;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
 // src/client/Eyes.tsx
 import { useEffect, useRef } from "react";
 
@@ -322,7 +326,84 @@ function createAcceptedTaskNarrationTransport(base, binding) {
     }
   });
 }
+
+// src/client/duplexMultimodalTransport.ts
+var DuplexMultimodalClient = class {
+  constructor(config) {
+    __publicField(this, "endpoint");
+    __publicField(this, "fetchImpl");
+    __publicField(this, "headers");
+    __publicField(this, "minFrameIntervalMs");
+    __publicField(this, "activeController", null);
+    __publicField(this, "latestFrame", null);
+    __publicField(this, "lastFrameAt", 0);
+    this.endpoint = config.endpoint;
+    this.fetchImpl = config.fetchImpl ?? fetch;
+    this.headers = config.headers ?? (() => ({ "Content-Type": "application/json" }));
+    this.minFrameIntervalMs = Math.max(100, config.minFrameIntervalMs ?? 400);
+  }
+  /** Stores a freshly captured screen/camera frame subject to rate throttling. */
+  pushFrame(frame) {
+    if (this.lastFrameAt && frame.at - this.lastFrameAt < this.minFrameIntervalMs) return false;
+    this.latestFrame = frame;
+    this.lastFrameAt = frame.at;
+    return true;
+  }
+  /** Instant client-side barge-in: aborts the active streamed turn immediately. */
+  interrupt(cb) {
+    if (!this.activeController) return false;
+    this.activeController.abort();
+    this.activeController = null;
+    cb?.onInterrupted?.();
+    return true;
+  }
+  /** Streams one full-duplex turn (text + optional audio + newest screen frame) over NDJSON. */
+  async sendTurn(input, cb = {}) {
+    this.interrupt(cb);
+    const controller = new AbortController();
+    this.activeController = controller;
+    const frame = this.latestFrame;
+    this.latestFrame = null;
+    try {
+      const res = await this.fetchImpl(this.endpoint, {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({
+          ...input,
+          ...frame ? { frame } : {}
+        }),
+        signal: controller.signal
+      });
+      if (!res.ok || !res.body) throw new Error(`duplex_http_${res.status}`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      try {
+        for (; ; ) {
+          const { value, done } = await reader.read();
+          if (done || controller.signal.aborted) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const ev = JSON.parse(line);
+            if (ev.type === "text" && ev.delta) cb.onTextDelta?.(ev.delta);
+            else if (ev.type === "audio" && ev.data) cb.onAudioChunk?.(ev.data, ev.transcript ?? "");
+            else if (ev.type === "tool_delta" && ev.name) cb.onToolDelta?.(ev.name, ev.argumentsDelta ?? "");
+            else if (ev.type === "done") cb.onDone?.();
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } finally {
+      if (this.activeController === controller) this.activeController = null;
+    }
+  }
+};
 export {
+  DuplexMultimodalClient,
   Eyes,
   FactoryAvatar,
   WorldSky,

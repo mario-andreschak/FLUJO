@@ -2,7 +2,7 @@ import { createNativeTurns } from '@/vendor/avatar/server/native-turns.mjs';
 import { streamNativeTurn, validateNativeTurn } from '@/vendor/avatar/server/openrouter-native.mjs';
 import { transcribe, validateTranscription } from '@/vendor/avatar/server/transcription.mjs';
 import { PublicError } from '@/vendor/avatar/server/support.mjs';
-import { synthesizePocket, validatePocketSpeech, POCKET_MAX_TEXT } from '@/vendor/avatar/server/pocket-speech.mjs';
+import { pocketPieces, synthesizePocket, validatePocketSpeech } from '@/vendor/avatar/server/pocket-speech.mjs';
 import { createHash } from 'node:crypto';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
@@ -27,7 +27,7 @@ export interface TrustedAvatarVoiceContext {
   readonly revokeSignal: AbortSignal;
   readonly recheck: () => Promise<void>;
 }
-interface ResultProvenance { conversationId: string; messageId: string; digest: string; expires: number }
+interface ResultProvenance { conversationId: string; messageId: string; digest: string }
 interface Session {
   ledger: Ledger; touched: number; results: Set<string>;
   receipts: Map<string, ResultProvenance>; epoch: number; scope: string | null;
@@ -40,9 +40,11 @@ const speaking = waitingLine('voice: speaking', { placesPerGroup: () => 1 });
 const listening = waitingLine('voice: listening', { placesPerGroup: () => 3 });
 const FINISHED = ['completed', 'awaiting_tool_approval', 'paused_debug', 'capped', 'error'];
 const LOOK_AGAIN_MS = 250;
-/** The avatar's conversation takes a reply up to this length. */
-const REPLY_LENGTH = 8000;
-const GOES_ON = '\n[This reply goes on in the chat.]';
+const UNSPEAKABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g;
+/** What a listener hears of Markdown: the words, not the signs, addresses and code around them. */
+const spokenWords = (markdown: string) => markdown.replace(/^ *(```|~~~)[\s\S]*?(^ *\1|$(?![\s\S]))/gm, '')
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^ *(?:#{1,6}|>|[-+*]) +/gm, '').replace(/[*`|]|__|~~/g, ' ').replace(/[ \t]+/g, ' ');
+const FORGOTTEN_AFTER_MS = 24 * 60 * 60_000;
 
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
 const revoked = () => new PublicError(403, 'voice_access_revoked', 'Voice session ended.');
@@ -66,14 +68,13 @@ function sessionFor(request: Request, trusted?: TrustedAvatarVoiceContext) {
   if (!client || !CLIENT.test(client)) throw new PublicError(400, 'invalid_voice_request', 'Start a voice session.');
   const scope = trusted ? JSON.stringify([trusted.workspace, trusted.scopeKey]) : null;
   const owner = JSON.stringify([scope ? 'authenticated' : 'local', getCurrentWorkspace(), scope, client]), now = Date.now();
-  for (const [key, session] of sessions) if (now - session.touched > 30 * 60_000) removeSession(key, session);
+  for (const [key, session] of sessions) if (!session.controllers.size && now - session.touched > FORGOTTEN_AFTER_MS) removeSession(key, session);
   let session = sessions.get(owner);
   if (!session) {
     session = { ledger: createNativeTurns(), touched: now, results: new Set(), receipts: new Map(), epoch: 0, scope, controllers: new Set(), revokeListeners: new Map() };
     session.ledger.bind(owner); sessions.set(owner, session);
   }
   session.touched = now;
-  for (const [id, provenance] of session.receipts) if (provenance.expires <= now) session.receipts.delete(id);
   if (trusted && scope && !session.revokeListeners.has(trusted.revokeSignal)) {
     // Active calls retain their own revocation listeners. Keep only the latest
     // idle lifetime listener so new ingress contexts cannot grow this map.
@@ -138,9 +139,8 @@ async function finishedReply(state: SharedState, conversationId: string, message
   const latest = visibleMessages(messages).at(-1);
   if (latest?.id !== messageId || latest.role !== 'assistant') throw notCurrent();
   const content = typeof latest.content === 'string' ? latest.content : Array.isArray(latest.content) ? latest.content.flatMap(part => 'text' in part ? [part.text] : []).join('\n') : '';
-  const whole = content.replace(/<flujo-ui-actions>[\s\S]*?<\/flujo-ui-actions>/g, '').trim();
-  if (!whole) throw new PublicError(409, 'result_unavailable', 'There is no public reply to speak.');
-  const reply = whole.length > REPLY_LENGTH ? `${whole.slice(0, REPLY_LENGTH - GOES_ON.length)}${GOES_ON}` : whole;
+  const reply = content.replace(/<flujo-ui-actions>[\s\S]*?<\/flujo-ui-actions>/g, '').replace(UNSPEAKABLE, '').trim();
+  if (!reply) throw new PublicError(409, 'result_unavailable', 'There is no public reply to speak.');
   return { reply, mode: 'flujo', status: state.status === 'awaiting_tool_approval' || state.status === 'paused_debug' ? 'waiting_for_input' : 'completed' };
 }
 
@@ -198,7 +198,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       if (isAtWork(state, conversationId)) throw notCurrent();
       const result = await abortable(finishedReply(state, conversationId, messageId), owned.signal);
       await check();
-      if (provenance.expires <= Date.now() || resultDigest(result) !== provenance.digest) throw notCurrent();
+      if (resultDigest(result) !== provenance.digest) throw notCurrent();
     }
   };
   // Both provider headers and provider reads are scoped. Even a fetch double
@@ -256,22 +256,21 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
     }
     if (action === 'native-played') return Response.json(session.ledger.played(body));
     if (action === 'local-speech') {
-      let speech, reply: Omit<ResultProvenance, 'expires'> | undefined;
+      let speech, reply: ResultProvenance | undefined, pieces = 1;
       if ('conversationId' in body || 'messageId' in body) {
-        if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale'].includes(key)) || typeof body.conversationId !== 'string' || typeof body.messageId !== 'string')
+        if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale', 'piece'].includes(key)) || typeof body.conversationId !== 'string' || typeof body.messageId !== 'string')
           throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded reply.');
         const result = await abortable(canonicalVoiceResult(body.conversationId, body.messageId, owned.signal), owned.signal); await check();
         reply = { conversationId: body.conversationId, messageId: body.messageId, digest: resultDigest(result) };
-        // The conversation flow must author a short utterance. Never turn a
-        // background report into speech by clipping its first paragraph.
-        if (result.reply.length > POCKET_MAX_TEXT) throw new PublicError(409, 'conversation_reply_required', 'A short conversation reply is needed before speaking. The full work result stays in Chat.');
-        speech = validatePocketSpeech({ text: result.reply, locale: body.locale });
+        const spoken = [spokenWords(result.reply), result.reply].map(pocketPieces).find(({ length }) => length) ?? [];
+        pieces = spoken.length;
+        speech = validatePocketSpeech({ text: spoken[Number(body.piece ?? 0)], locale: body.locale });
       } else speech = validatePocketSpeech(body);
       await takeTurn(speaking, owner); await check();
-      if (reply) provenance = { ...reply, expires: Date.now() + 60_000 };
+      provenance = reply;
       const audio = await abortable(synthesizePocket(speech, process.env.FLUJO_AVATAR_POCKET_ORIGIN, scopedFetch, owned.signal), owned.signal);
       await checkResult();
-      return new Response(new Uint8Array(audio), { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' } });
+      return new Response(new Uint8Array(audio), { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'x-speech-pieces': String(pieces) } });
     }
     const config = { openrouterKey: await abortable(avatarVoiceKey(), owned.signal), openrouterSttModel: 'openai/whisper-large-v3' }; await check();
     if (!config.openrouterKey) throw new PublicError(503, 'voice_unconfigured', 'Voice is unavailable. You can type and connect your work AI.');
@@ -288,23 +287,18 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       const taskId = session.ledger.receipt(result, owner);
       if (!taskId) throw new PublicError(409, 'result_unavailable', 'The result is unavailable.');
       session.results.add(resultKey); if (session.results.size > 64) session.results.delete(session.results.values().next().value!);
-      session.receipts.set(taskId, { conversationId, messageId, digest, expires: Date.now() + 120_000 });
-      while (session.receipts.size > 4) session.receipts.delete(session.receipts.keys().next().value!);
+      session.receipts.set(taskId, { conversationId, messageId, digest });
       return Response.json({ taskId });
     }
     await takeTurn(listening, owner); await check();
     if (action === 'native-input') {
-      let started;
       const timer = setTimeout(abort, 45_000);
       try {
         const value = validateNativeTurn(body);
         if (!('audio' in value)) throw new PublicError(400, 'invalid_voice_request', 'Send a WAV recording.');
-        started = session.ledger.begin(value, owner, owned);
-        const turn = session.ledger.claimObserver({ audio: value.audio, format: 'wav', locale: value.locale, turnId: started.turn.id }, owned);
         const result = await abortable(transcribe({ audio: value.audio, format: 'wav', language: value.locale }, config, scopedFetch, owned.signal), owned.signal); await check();
-        if (!session.ledger.observed(turn, result.text)) throw new PublicError(409, 'native_turn_ended', 'This recording is no longer current.');
         return Response.json(result);
-      } finally { if (started) session.ledger.finish(started.turn, null); clearTimeout(timer); release(); }
+      } finally { clearTimeout(timer); release(); }
     }
     if (action === 'native-observe') {
       let turn;
@@ -325,14 +319,14 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       }
       const result = action === 'native-result' ? session.ledger.consumeReceipt(body, owner) : undefined;
       if (result) session.receipts.delete(String(body.taskId));
-      const value = result ? { message: 'Answer directly using the supplied reply. Give only the answer, without an introduction. Do not claim more than it states.', avatar: body.avatar, locale: body.locale } : validateNativeTurn(body);
+      const value = result ? { message: 'Speak the supplied reply. Give only the answer, without an introduction. Do not claim more than it states.', avatar: body.avatar, locale: body.locale } : validateNativeTurn(body);
       const models = await abortable(modelService.loadModels(), owned.signal); await check();
       const selected = await abortable(readAvatarWorkModel(models), owned.signal); await check();
       const discovery = !result && !selected?.ready ? await abortable(discoverAvatarConnections(models), owned.signal) : null; await checkResult();
       const setupFacts = JSON.stringify({ findAIButton: value.locale === 'pt' ? 'Encontrar minha IA' : value.locale === 'es' ? 'Encontrar mi IA' : 'Find my AI',
         checkedAt: Date.now(), workAI: selected?.ready ? { label: selected.label, model: models.find(model => model.id === selected.modelId)?.name, verified: true } : null,
         ...(discovery ? { options: discovery.candidates.filter(candidate => candidate.kind !== 'saved-model').map(candidate => ({ label: candidate.label, runtime: candidate.runtime, login: candidate.authentication, nextAction: candidate.nextAction })) } : {}),
-        instruction: result ? 'Give the answer alone, in the fewest natural words. Omit every introduction.' : selected?.ready ? 'Work is handled by the selected Flujo AI. Do not recommend models or repeat setup confirmation.' : 'Use the visible Find my AI button. No work AI is connected yet. Do not recommend a particular model.' });
+        instruction: result ? 'Give the answer alone, in the fewest natural words, or speak a text to listen to in full. Omit every introduction.' : selected?.ready ? 'Work is handled by the selected Flujo AI. Do not recommend models or repeat setup confirmation.' : 'Use the visible Find my AI button. No work AI is connected yet. Do not recommend a particular model.' });
       const started = session.ledger.begin(value, owner, owned);
       let streamController!: TransformStreamDefaultController<Uint8Array>;
       const stream = new TransformStream<Uint8Array, Uint8Array>({ start(controller) { streamController = controller; } }), writer = stream.writable.getWriter(), encoder = new TextEncoder();
@@ -343,6 +337,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       owned.signal.addEventListener('abort', stopStream, { once: true });
       const emit = async (event: unknown) => {
         await checkResult();
+        currentSession.ledger.deliver(started.turn, event);
         if (!admitted) { admitted = true; admit(); }
         try { await abortable(writer.write(encoder.encode(JSON.stringify(event) + '\n')), owned.signal); await check(); }
         catch (error) { owned.abort(); throw error; }

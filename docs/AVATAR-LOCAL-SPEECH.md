@@ -22,7 +22,9 @@ routes. Set server-only `FLUJO_AVATAR_POCKET_ORIGIN=http://127.0.0.1:43947` in F
 configuration alone does not establish readiness.
 
 The server holds one language model at a time, two inference threads and one active
-request with no queue. Text is limited to 600 characters and output to 31 seconds.
+request with no queue; the adapter waits while it is busy. A reply of any length is
+spoken piece by piece (`pocketPieces`): the browser fetches the next piece while one
+plays, and the person can stop at any time. One piece holds at most 600 characters.
 Language changes reload cached models. Output is mono 24kHz PCM16 WAV. Browser stop
 aborts retrieval and playback; bounded CPU synthesis can finish after disconnection.
 Failures never trigger paid online synthesis automatically.
@@ -33,10 +35,9 @@ result narration and recheck ownership before returning audio. UI guidance may u
 short plain text. Browser recognition, where used, can require its browser vendor's
 network service; this option does not claim fully offline conversation.
 
-Pocket is an output renderer. A foreground conversation model must author brief
-spoken replies and delegate substantial work to a separate background flow. The
-local route rejects replies longer than 600 characters instead of clipping work
-reports. The draft `docs/examples/avatar-conversation.flowspec.json` expresses
+Pocket is an output renderer. The local route speaks the saved reply to its end, so
+a foreground conversation model should author brief spoken replies and delegate
+substantial work to a separate background flow. The draft `docs/examples/avatar-conversation.flowspec.json` expresses
 that split using stock detached-subflow tools. Its two workspace model IDs must be
 bound to tested Codex subscription configurations: `o-conversation-codex` targets
 `gpt-6-luna` with low reasoning; `o-background-codex` targets `gpt-6.1-sol` with high

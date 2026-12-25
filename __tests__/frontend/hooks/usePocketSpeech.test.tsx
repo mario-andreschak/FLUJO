@@ -25,6 +25,18 @@ describe('local speech lifetime',()=>{
     expect(result.current.speaking).toBe(true);expect(audio.play).toHaveBeenCalledTimes(1);
     unmount();expect(audio.pause).toHaveBeenCalled();expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-test');
   });
+  it('speaks every piece of a long reply, fetching the next one while one plays',async()=>{
+    let sound=0;URL.createObjectURL=jest.fn(()=>`blob:piece-${sound++}`);
+    const players:Array<{onended:null|(()=>void)}>=[];
+    Object.defineProperty(global,'Audio',{configurable:true,value:jest.fn(()=>{const player={pause:jest.fn(),play:async()=>{},onended:null,onerror:null};players.push(player);return player;})});
+    const request=jest.fn(async(_result:{piece?:number})=>({...waveResponse(),headers:{get:(name:string)=>name==='x-speech-pieces'?'3':'audio/wav'}}) as unknown as Response);
+    const {result}=renderHook(()=>usePocketSpeech(request));
+    await act(async()=>{result.current.enable();result.current.speak({conversationId:'saved',messageId:'reply',locale:'en'});});
+    expect(request.mock.calls.map(([asked])=>asked.piece)).toEqual([undefined,1]);
+    for(let piece=0;piece<3;piece++){expect(players).toHaveLength(piece+1);expect(result.current.speaking).toBe(true);await act(async()=>{players[piece].onended!();});}
+    expect(request).toHaveBeenCalledTimes(3);expect(result.current.speaking).toBe(false);expect(result.current.error).toBe('');
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3);
+  });
   it('reports local failure with no paid provider retry',async()=>{
     const request=jest.fn(async()=>({ok:false} as Response));
     const {result}=renderHook(()=>usePocketSpeech(request));

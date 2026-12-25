@@ -37,7 +37,9 @@ UUID. A supplied workspace query/header must agree with the policy grant.
 Storage selection uses the trusted grant, never an identity claimed by the caller.
 
 The JSON request body is bounded to 12 MiB before and during reading. WAV
-validation retains the existing mono 16-bit PCM, 8–48 kHz and 30.1-second limits.
+validation retains the existing mono 16-bit PCM, 8–48 kHz and 30.1-second limits for one recording. Longer speech arrives as several
+recordings, and `native-turn` takes the words recognized before the last one as `said`.
+An answer streams as long as the provider sends sound.
 Audio output uses `application/x-ndjson`, with start/audio/caption/complete or
 terminal error events, cumulative captions and exact playback sample counts.
 The existing 24 kHz output assumption is unchanged and is not a measured provider
@@ -78,8 +80,8 @@ capacity exhaustion fails closed. State is process-local. Use one backend instan
 or explicit affinity; a restart drops voice receipts and requires reconnection.
 
 Narration resolves the canonical root public reply with existing execution access
-checks. A receipt binds conversation/message IDs and a reply/status digest, lasts
-two minutes and is single-use. Currency and authority are checked before receipt
+checks. A receipt binds conversation/message IDs and a reply/status digest
+and is single-use. It stays valid while an answer before it is still spoken. Currency and authority are checked before receipt
 consumption, before provider entry and while publishing audio/qualification.
 Changing the latest reply, editing its content or revoking access stops narration.
 No browser-supplied success claim or tool content becomes a narration result.
@@ -87,8 +89,7 @@ No browser-supplied success claim or tool content becomes a narration result.
 Receipt requests may additionally supply `expectedResultDigest`, exactly 64
 lowercase hexadecimal characters. It is SHA-256 over the UTF-8 bytes of
 `JSON.stringify({reply,mode:'flujo',status})` in that property order, using the
-canonical resolver's exact stripped, trimmed and 8000 UTF-16-unit bounded reply
-and status. This is not a stable-key JSON digest or a hash of the unprojected
+canonical resolver's exact stripped and trimmed reply and status. This is not a stable-key JSON digest or a hash of the unprojected
 assistant message. A mismatch returns 409 before any receipt is offered. The
 existing receipt then retains that matching digest and rechecks canonical
 currency before provider entry and during output. Requests omitting this field
