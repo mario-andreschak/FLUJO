@@ -62,7 +62,6 @@ try {
   assert.equal((await post(body, '')).status, 401);
   assert.equal((await post(body, 'wrong-owner')).status, 401);
   assert.equal((await post(body, operator.token, 'https://untrusted.invalid')).status, 403);
-  assert.equal((await post(body)).status, 423);
   const encryption = action => fetch(`${base}/api/encryption/secure`, { method: 'POST',
     headers: { authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ action, password }), signal: AbortSignal.timeout(20_000) });

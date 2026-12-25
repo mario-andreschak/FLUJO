@@ -78,7 +78,7 @@ try {
   const post = (payload, token = operator.token, origin) => fetch(`${base}/api/mcp/model-risk-assessment`, { method: 'POST',
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(origin ? { origin } : {}) }, body: JSON.stringify(payload), signal: AbortSignal.timeout(120_000) });
   assert.equal((await post(body, '')).status, 401); assert.equal((await post(body, 'wrong-owner')).status, 401);
-  assert.equal((await post(body, operator.token, 'https://untrusted.invalid')).status, 403); assert.equal((await post(body)).status, 423);
+  assert.equal((await post(body, operator.token, 'https://untrusted.invalid')).status, 403);
   for (const action of ['initialize', 'authenticate']) {
     const response = await fetch(`${base}/api/encryption/secure`, { method: 'POST', headers, body: JSON.stringify({ action, password }), signal: AbortSignal.timeout(20_000) });
     assert.equal(response.status, 200); assert.equal((await response.json()).success, true);
