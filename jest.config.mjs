@@ -63,6 +63,8 @@ const esmOnlyTestPackages = [
   "pkce-challenge",
   "@modelcontextprotocol/ext-tasks",
   "unpdf",
+  // The official A2A library signs cards with it.
+  "jose",
   // The Antigravity CLI's ACP client library (ESM only).
   "@agentclientprotocol/sdk",
   // The Codex SDK, run for real against the model stand-in.

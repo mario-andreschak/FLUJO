@@ -5,7 +5,7 @@ import type { FleetMachineView, FleetMachinesAction, FleetMachinesActionResult, 
 import { FLEET_API, fleetRequest } from '../api';
 import { CONTROL_KEYS } from '../fleetText';
 import type { PageParts } from './pageParts';
-import { actionKey, actionTimeoutMs } from './useMachineActions';
+import { actionKey } from './useMachineActions';
 
 export const SEVERAL_LABELS: Record<FleetMachinesAction, TranslationKey> = {
   update: CONTROL_KEYS.update,
@@ -20,18 +20,17 @@ export interface FailedOnSome {
 }
 
 /** The machines a person chose in the list, and one thing done with all of them. */
-export function useSeveralMachines({ actions, refresh, unlessUndone, leave, say }: Pick<PageParts, 'actions' | 'refresh' | 'unlessUndone' | 'leave' | 'say'>) {
+export function useSeveralMachines({ actions, refresh, unlessUndone, leave }: Pick<PageParts, 'actions' | 'refresh' | 'unlessUndone' | 'leave'>) {
   const { t, tp } = useI18n();
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [failed, setFailed] = useState<FailedOnSome | null>(null);
 
-  /** Answers on how many it worked. */
-  const tell = async (action: FleetMachinesAction, machines: readonly FleetMachineView[]): Promise<number> => {
+  const tell = async (action: FleetMachinesAction, machines: readonly FleetMachineView[]): Promise<void> => {
     setFailed(null);
     const result = await fleetRequest<FleetMachinesActionResult>(FLEET_API.machinesAction, {
       method: 'POST',
       body: { action, machineIds: machines.map(({ machineId }) => machineId) },
-      ...(action === 'disconnect' ? { keepalive: true } : { timeoutMs: actionTimeoutMs(action) }),
+      keepalive: action === 'disconnect',
     }, t);
     const problems = new Map(result.ok ? result.data.results.map(({ machineId, problem }) => [machineId, problem]) : machines.map(({ machineId }) => [machineId, result.problem]));
     const without = machines.flatMap(({ machineId, name }) => {
@@ -39,7 +38,6 @@ export function useSeveralMachines({ actions, refresh, unlessUndone, leave, say 
       return problem ? [{ name, problem }] : [];
     });
     if (without.length > 0) setFailed({ action, machines: without });
-    return machines.length - without.length;
   };
 
   const act = async (action: FleetMachinesAction, machines: readonly FleetMachineView[]): Promise<void> => {
@@ -55,12 +53,10 @@ export function useSeveralMachines({ actions, refresh, unlessUndone, leave, say 
       });
       return;
     }
-    const count = await actions.during(ids.map((id) => actionKey(id, action)), async () => {
-      const done = await tell(action, machines);
+    await actions.during(ids.map((id) => actionKey(id, action)), async () => {
+      await tell(action, machines);
       await refresh();
-      return done;
     });
-    if (count > 0) say(tp('machines.several.done', count, { what: t(SEVERAL_LABELS[action]) }));
   };
 
   return {
