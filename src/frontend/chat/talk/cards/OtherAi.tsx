@@ -56,3 +56,10 @@ export function useOtherAi(props: OtherAiProps) {
     choice: canChoose && isChoosing && <OtherAi {...props} onClose={() => setChoosing(false)} />,
   };
 }
+
+/** While its AI does not answer, the chat can go on with another one. The choice stays when that AI is asked again meanwhile. */
+export function useOtherAiMeanwhile(chatId: string) {
+  const isUnanswered = useChatStore(state => state.chats.get(chatId)?.run?.retryAt !== undefined);
+  const { button, choice } = useOtherAi({ chatId });
+  return choice || (isUnanswered && button);
+}
