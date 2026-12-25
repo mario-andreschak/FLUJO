@@ -58,11 +58,12 @@ it('leaves a click with Ctrl to the browser, which opens a new tab', async () =>
   expect(openedAt()).toBe('?view=map');
 });
 
-it('writes a long name with its end, where names such as "Worker 07" and "Worker 08" differ', async () => {
-  const { place } = await showMap({ prepare: ({ overview }) => { overview.machines[0].name = 'Fleet worker node 07'; } });
-  const [start, end] = place('Fleet worker node 07').querySelectorAll('[aria-hidden] span');
-  expect(start).toHaveStyle({ textOverflow: 'ellipsis' });
-  expect([start.textContent, end.textContent]).toEqual(['Fleet worker no', 'de 07']);
+it('writes a long name in full, and in few words what a long message is about', async () => {
+  const { place } = await showMap({ prepare: ({ overview }) => { overview.machines[0].name = 'Fleet worker node in the cellar 07'; } });
+  const name = (of: string) => place(of).querySelector('[aria-hidden]:not(svg, svg *)');
+  expect(name('Fleet worker node')).toHaveTextContent('Fleet worker node in the cellar 07');
+  expect(name('RunPod GPU')).toHaveTextContent(`RunPod GPU${t('fleet.state.failed')}`);
+  expect(place('RunPod GPU')).toHaveAttribute('title', expect.stringContaining('the RunPod balance is too low'));
 });
 
 it('lights the way of a call for a moment', async () => {
