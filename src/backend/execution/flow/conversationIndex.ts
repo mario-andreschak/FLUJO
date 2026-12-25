@@ -18,7 +18,8 @@ import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
-import { chatFolderOf, lineOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
+import { lineOf } from '@/shared/utils/lineOf';
+import { chatFolderOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/conversationIndex');
@@ -204,7 +205,8 @@ function withWhatWasKnown(summary: ConversationSummary, before: ConversationSumm
   const next = { ...summary };
   if (before.ai && !next.ai) next.ai = before.ai;
   if (next.folder) next.folder = sameFolder(next.folder, before.folder);
-  if (next.finishedAt && before.finishedAt) next.finishedAt = before.finishedAt;
+  const isNewWork = (next.lastUserMessageAt ?? 0) > (before.lastUserMessageAt ?? 0);
+  if (next.finishedAt && before.finishedAt && !isNewWork) next.finishedAt = before.finishedAt;
   if (next.waitingFor && next.waitingFor === before.waitingFor && next.waitingText === before.waitingText) {
     next.waitingSince = before.waitingSince;
   }

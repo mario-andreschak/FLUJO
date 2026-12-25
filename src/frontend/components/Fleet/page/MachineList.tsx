@@ -9,7 +9,7 @@ import type { Opened } from './useMachinesAddress';
 
 type Line = { heading: Exclude<EntrySection['key'], 'machines'> } | { entry: Entry };
 
-export interface MachineListProps extends Pick<EntryRowProps, 'thisMachine' | 'thisNote' | 'nameOf' | 'stateOf'> {
+export interface MachineListProps extends Pick<EntryRowProps, 'thisMachine' | 'thisNote' | 'nameOf' | 'stateOf' | 'mattersOf'> {
   sections: readonly EntrySection[];
   /** The entry whose details stand beside the list. */
   openKey?: string;
@@ -24,7 +24,7 @@ export interface MachineListProps extends Pick<EntryRowProps, 'thisMachine' | 't
   more: MoreMenuItem[];
 }
 
-export default function MachineList({ sections, thisMachine, thisNote, nameOf, stateOf, openKey, hrefOf, onSelect, chosen, search, onSearch, show, onShow, more }: MachineListProps) {
+export default function MachineList({ sections, thisMachine, thisNote, nameOf, stateOf, mattersOf, openKey, hrefOf, onSelect, chosen, search, onSearch, show, onShow, more }: MachineListProps) {
   const { t } = useI18n();
   const lines = sections.flatMap(({ key, entries }): Line[] => [...(key === 'machines' ? [] : [{ heading: key }]), ...entries.map((entry) => ({ entry }))]);
   const openedIn = (line: Line) => ('entry' in line ? openedOf(line.entry, thisMachine.machineId) : undefined);
@@ -53,7 +53,7 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, s
             const opened = openedOf(line.entry, thisMachine.machineId);
             return (
               <li key={keyOf(opened)}>
-                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} stateOf={stateOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
+                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} stateOf={stateOf} mattersOf={mattersOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
               </li>
             );
           }}

@@ -54,8 +54,10 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
   { methods: READS, pattern: '/v1/flows/*/readiness', scope: 'chat' },
   { methods: '*', pattern: '/v1/tasks/**', scope: 'chat' },
   { methods: '*', pattern: '/api/chat/attachments', scope: 'chat' },
+  { methods: '*', pattern: '/api/chat/attachments/*', scope: 'chat' },
   { methods: '*', pattern: '/api/approvals/**', scope: 'chat' },
   { methods: '*', pattern: '/api/human-tasks/**', scope: 'chat' },
+  { methods: ['GET', 'POST'], pattern: '/api/needs-you/**', scope: 'chat' },
   { methods: READS, pattern: '/api/runs/active', scope: 'chat' },
   // tools: tool servers through the MCP proxy and the flows server
   { methods: '*', pattern: '/mcp-proxy/**', scope: 'tools' },
