@@ -8,6 +8,7 @@ import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import { SharedState, MCPNodeParams, MCPNodePrepResult, MCPNodeExecResult } from '../types';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/MCPNode');
@@ -19,7 +20,7 @@ export class MCPNode extends BaseNode<MCPNodeParams, SharedState, MCPNodePrepRes
     // Extract properties from node_params
     const nodeId = node_params?.id || '';
     const mcpServer = node_params?.properties?.boundServer;
-    const enabledTools = node_params?.properties?.enabledTools || [];
+    const enabledTools = node_params?.properties?.enabledTools;
     // Node-level workspace folders (MCP roots, issue 46) — additive overlay on the
     // bound server's own roots. An empty list clears this node's previous overlay.
     const nodeRoots = node_params?.properties?.roots || [];
@@ -42,7 +43,7 @@ export class MCPNode extends BaseNode<MCPNodeParams, SharedState, MCPNodePrepRes
     
     log.info('prep() completed', { 
       mcpServer,
-      enabledToolsCount: enabledTools.length,
+      enabledToolsCount: enabledTools?.length,
       nodeRootsCount: nodeRoots.length
     });
     
@@ -142,7 +143,7 @@ export class MCPNode extends BaseNode<MCPNodeParams, SharedState, MCPNodePrepRes
       }
       // Filter available tools based on enabled tools
       const availableTools = execResult.tools
-        .filter(tool => execResult.enabledTools?.includes(tool.name))
+        .filter(tool => mayUseTool(execResult.enabledTools, tool.name))
         .map(tool => {
           const presetArgs = mergeToolParameterPresets(
             serverConfig?.toolParameterPresets,

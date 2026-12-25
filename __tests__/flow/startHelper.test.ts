@@ -52,6 +52,7 @@ import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacity
 import { acquireBackgroundPlace } from '@/backend/execution/flow/backgroundPlaces';
 import { startHelper } from '@/backend/execution/flow/helperAgents/startHelper';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { waitUntil } from '../helpers/waitFor';
 
 const parentFlow = compileFlowSpec({
   name: 'Parent',
@@ -191,8 +192,7 @@ it('waits for a free place and says so, then runs', async () => {
   runFlow.mockResolvedValue(answer('done after waiting'));
   const states: string[] = [];
   const pending = startHelper({ parentConversationId: 'parent', prompt: 'p' }, { onProgress: (event) => states.push(event.state) });
-  for (let i = 0; i < 50 && !states.includes('waiting'); i++) await new Promise(resolve => setImmediate(resolve));
-  expect(states).toContain('waiting');
+  await waitUntil(() => states.includes('waiting'));
   expect(runFlow).not.toHaveBeenCalled();
   holder.release();
   expect(await pending).toMatchObject({ status: 'completed', text: 'done after waiting' });
@@ -205,7 +205,7 @@ it('stops with its caller', async () => {
   }));
   const controller = new AbortController();
   const pending = startHelper({ parentConversationId: 'parent', prompt: 'p', signal: controller.signal });
-  for (let i = 0; i < 50 && !runFlow.mock.calls.length; i++) await new Promise(resolve => setImmediate(resolve));
+  await waitUntil(() => runFlow.mock.calls.length > 0);
   controller.abort();
   expect(await pending).toMatchObject({ status: 'cancelled' });
 });

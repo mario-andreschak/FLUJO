@@ -1,40 +1,36 @@
-# Roles
+# Templates for agents
 
 Routes: `/roles`, `/roles/new`, `/roles/[roleId]`, `/roles/[roleId]/edit`
 
-Roles are reusable job descriptions for Personas: a name, instructions saying what the Role should do, and a list of suggested Apps (tool servers). Every Persona starts from a Role. The user can browse and search Roles, create a new one, open a Role to see its required behaviors, suggested Apps and how many Personas use it, edit it (each save becomes a new version, and existing Personas stay on the version they already use), go back to an older version, duplicate it, archive or restore it, or delete it, also while Personas use it: they keep their own copy. Roles stand under Agents in the left column.
+A template says what an agent does and how it works: a name, a text and the apps it should have. FLUJO brings some, and a person writes their own. Templates have no page of their own: they stand in "New agent" → "Start from a template". Each one can become an agent with steps ("Create an agent") or an agent with memory ("Create one with memory"). The addresses of the earlier pages lead there. An agent with memory keeps its own copy, so changing or deleting a template never changes it.
 
 ## Sub-features
 
-- `roles-gallery`: heading "Roles" with one card per Role, a "Search Roles" box, "Refresh" and the "Show archived Roles" checkbox.
-- `roles-create`: "New Role" opens "Create a Role" with the fields "Role name" and "What should this Role do?", "Choose Apps", "Cancel" and "Save Role".
-- `roles-choose-apps`: "Choose Apps" opens a picker of connected tool servers with a "Search Apps" box; chosen Apps show as removable chips.
-- `roles-detail`: a Role page shows its instructions, "Required behaviors", "Suggested Apps" and "Used by Personas", with "All Roles" to go back.
-- `roles-edit`: "Edit" opens "Edit Role"; a note says saving creates a new version.
-- `roles-actions`: the "Role actions" menu offers "Duplicate", "Archive" (or "Restore" when archived) and "Delete", which works at once and offers "Undo".
-- `roles-history`: the "Advanced and history" section lists versions, each with "Use this version" and a confirmation dialog.
+- `roles-list`: "Start from a template" with "Search templates" and one row for each: its name and how it begins. "Recently deleted" stands below.
+- `roles-create`: "New template" has the fields "Name" and "What it does and how it works", "Apps it should have" and "Save".
+- `roles-choose-apps`: "Apps it should have" is a choice of the connected apps; an agent made from the template gets the chosen ones.
+- `roles-detail`: a click on a template shows its whole text, the apps it brings, how many agents with memory use it and its "Abilities", with "Back" to the list.
+- `roles-use`: "Create an agent" makes an agent whose AI step has the text and the apps and opens its page. "Create one with memory" goes on to [An agent with memory](personas.md) with the template chosen.
+- `roles-edit`: "More for <name>" → "Edit" opens the same fields; "Save" makes a new version.
+- `roles-actions`: "More for <name>" has "Edit", "Duplicate" and "Delete", which works at once and offers "Undo".
+- `roles-history`: "Versions" at the end of a template lists all of them, "In use now" on the present one and "Use this version" on the others.
 
 ## How to get to it (user POV)
 
-- Choose "Agents" in the left column, then "Roles", which stands under it while one of its pages is open.
-- From the "Create a Persona" wizard, step "Role": "Create a simple Role" opens `/roles/new` in a new tab.
-- Open `http://127.0.0.1:<port>/roles` or `/roles/new` directly.
+- "Agents" → "New agent" → "Start from a template", or "Agents" → "More for this list" → "Templates".
+- Open `http://127.0.0.1:<port>/flows?new=template`. `/roles` leads there, `/roles/new` to a new template, `/roles/<id>` and `/roles/<id>/edit` to that one.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. No model is needed to create a Role. Suggested Apps only list tool servers that already exist on the page "Apps".
+Preconditions: a throwaway instance from the verify-flujo skill. No model is needed to write a template. "Apps it should have" is missing while no app is connected.
 
-- **Open the gallery**: `node scripts/flujo-drive.mjs open /roles` → heading "Roles" and the Role cards ("No Roles match this view." when there are none).
-- **Open the form**: `node scripts/flujo-drive.mjs click /roles --role link --name "New Role" --then-shot roles-new.png` → "Create a Role".
-- **Create a Role**: use `steps /roles/new --file <steps.json>`: fill label "Role name", fill label "What should this Role do?", click button "Save Role" → the new Role's page with its name as the heading.
-- **Open the actions menu**: `node scripts/flujo-drive.mjs click /roles/<id> --role button --name "Role actions" --then-aria roles-actions.aria.txt` → menu items "Duplicate", "Archive", "Delete".
-- **Proof**: an ARIA snapshot and a screenshot of the saved Role's page.
+- **Open the list**: `node scripts/flujo-drive.mjs open "/flows?new=template"` → "Start from a template" with "New template".
+- **Write one, use it, delete it and bring it back**: `node scripts/flujo-drive.mjs steps /roles --file docs/feature-map/steps/roles-template.json` starts at the old address, writes the template "Reader", makes an agent from it whose step says what the template says, then deletes the template and takes that back with "Undo".
+- **Proof**: a screenshot of the template and of the agent made from it.
 
 ## Gotchas
 
-- "Save Role" stays disabled until both "Role name" and "What should this Role do?" have text.
-- The driver does not print a new Role's id. Reach the Role by clicking its card on `/roles` (role `link`; the name contains the Role's name), or keep going inside the same `steps` run after saving.
-- Archived Roles are hidden from the gallery until "Show archived Roles" is ticked. An archived Role can still be edited.
-- A Role that Personas use can be deleted. They stay as they are, and "Recently deleted" on `/roles` keeps the Role for 30 days.
-- Two windows can save the same Role: changes to different parts are both in the newest version.
-- "Cancel" in the editor goes back in browser history, so in a fresh driver session it may leave FLUJO's pages entirely. The browser also asks before leaving a form with unsaved changes.
+- "Save" stays off until both fields have text.
+- A template that agents with memory use can be deleted. They stay as they are, and "Recently deleted" keeps the template for 30 days.
+- Two windows can save the same template: changes to different fields are both in the newest version.
+- "Archive" is gone, because "Delete" can be taken back. Templates put away in an earlier FLUJO stand under "Archived" at the end of the list, each with "Bring back".

@@ -1,57 +1,36 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import PackageFlowPreview from '@/frontend/components/Packages/PackageFlowPreview';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import type { PackageFlowInfo } from '@/shared/types/package/install';
 
 jest.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  ReactFlow: () => <div data-testid="flow-canvas" />,
+  ReactFlow: () => <div data-testid="map" />,
 }));
-jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes', () => ({
-  StartNode: () => null, ProcessNode: () => null, FinishNode: () => null, MCPNode: () => null,
-  SubflowNode: () => null, ResourceNode: () => null, SignalNode: () => null, TriggerNode: () => null, StaticNode: () => null,
-}));
-jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges', () => ({
-  CustomEdge: () => null, MCPEdge: () => null, ResourceEdge: () => null,
-}));
-jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({
-    formatNumber: (value: number) => String(value),
-    t: (key: string, values?: Record<string, string>) => {
-      const names: Record<string, string> = {
-        'packages.install.nodesEdges': `${values?.nodes} nodes, ${values?.edges} edges`,
-        'packages.install.showGraph': 'Show graph',
-        'packages.install.showList': 'Show list',
-        'packages.install.graphUnavailable': 'Graph unavailable',
-        'packages.install.graphAria': `Graph for ${values?.name}`,
-        'packages.install.outlineAria': `Outline for ${values?.name}`,
-        'packages.install.emptyFlow': 'Empty flow',
-      };
-      return names[key] ?? key;
-    },
-  }),
-}));
+jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes', () => ({ nodeTypes: {}, edgeTypes: {} }));
 
-const flow = {
-  name: 'Example flow', effectiveName: 'Example flow', nodeCount: 1, edgeCount: 0,
-  nodeSummary: [{ id: 'start', type: 'start', label: 'Start' }],
-  graph: { nodes: [{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: {} }], edges: [] },
+const agent: PackageFlowInfo = {
+  localId: 'writer', name: 'Writer', effectiveName: 'Writer', nodeCount: 2, edgeCount: 0,
+  nodeSummary: [{ id: 'a', type: 'process', label: 'Write the summary' }, { id: 'b', type: 'human', label: 'Human step' }],
+  graph: { nodes: [{ id: 'a', type: 'process', position: { x: 0, y: 0 }, data: {} }], edges: [] },
 };
+const show = (flow: PackageFlowInfo) => render(<I18nProvider><PackageFlowPreview flow={flow} /></I18nProvider>);
 
 describe('PackageFlowPreview', () => {
-  it('switches between a read-only graph and textual outline', () => {
-    render(<PackageFlowPreview flow={flow as never} />);
-    expect(screen.getByRole('img', { name: 'Graph for Example flow' })).toBeInTheDocument();
+  it('shows the steps of an agent as a map or as a list, in the words of the app', () => {
+    show(agent);
+    expect(screen.getByRole('img', { name: 'Map of Writer' })).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show list' }));
-    expect(screen.getByLabelText('Outline for Example flow')).toBeInTheDocument();
-    expect(screen.getByText('Start')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show as a list' }));
+    expect(screen.getByRole('list', { name: 'Steps of Writer' })).toHaveTextContent('Write the summary · AIAsk me');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show graph' }));
-    expect(screen.getByTestId('flow-canvas')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show as a map' }));
+    expect(screen.getByTestId('map')).toBeVisible();
   });
 
-  it('falls back to an accessible outline for an unavailable graph', () => {
-    render(<PackageFlowPreview flow={{ ...flow, graph: undefined, graphError: 'invalid' } as never} />);
-    expect(screen.getByText('Graph unavailable')).toBeInTheDocument();
-    expect(screen.getByLabelText('Outline for Example flow')).toBeInTheDocument();
+  it('lists the steps when they cannot be drawn', () => {
+    show({ ...agent, graph: null, graphError: 'invalid' });
+    expect(screen.getByRole('list', { name: 'Steps of Writer' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show as a map' })).toBeNull();
   });
 });

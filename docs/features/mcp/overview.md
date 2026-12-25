@@ -10,8 +10,8 @@ An MCP server exposes tools, resources, prompts, or interactive Apps to FLUJO. A
 5. Add the tools your agent needs in **Agents**.
 
 An app that is saved has not proven anything yet. **Works** in the list says that it started; only a tool you tried
-says that it does what you need. In Agents, choose **Start simple**, bind the tested AI and the tool, save, and use
-**Try my agent**. Tool approvals, the Expert graph, the debugger and the way for outside programs stay available.
+says that it does what you need. In Agents, give the step of an agent the tested AI and the app, and use **Try it**.
+Tool approvals, the map of steps, the debugger and the way for outside programs stay available.
 
 What an app may do, the values its tools always get, the way for outside programs and the technical details stand
 folded at the end of its details. Everything there saves itself; only what starts or reaches the app has

@@ -20,10 +20,18 @@ const COPY_TIMEOUT_MS = 5 * 60_000;
 /** Where a person signs in to Antigravity and other AI logins on the other machine. */
 const MODELS_PATH = '/models';
 
-function CopyForm({ machine, page, onClose }: { machine: FleetMachineView; page: PageParts; onClose: () => void }) {
+interface CopyFormProps {
+  machine: FleetMachineView;
+  page: Pick<PageParts, 'actions' | 'openWindow'>;
+  /** What is chosen already when it opens. */
+  initial?: readonly FleetCopyItem[];
+  onClose: () => void;
+}
+
+function CopyForm({ machine, page, initial = [], onClose }: CopyFormProps) {
   const { t, tp } = useI18n();
   const items = useLocalItems();
-  const [chosen, setChosen] = useState<FleetCopyItem[]>([]);
+  const [chosen, setChosen] = useState<FleetCopyItem[]>([...initial]);
   const [withSecrets, setWithSecrets] = useState(false);
   const [withMemories, setWithMemories] = useState(true);
   const [isAsking, setIsAsking] = useState(false);
@@ -87,7 +95,7 @@ function CopyForm({ machine, page, onClose }: { machine: FleetMachineView; page:
 }
 
 /** Copies what is here to another machine; each item answers on its own. */
-export default function CopySheet({ isOpen, onClose, ...form }: { isOpen: boolean; machine: FleetMachineView; page: PageParts; onClose: () => void }) {
+export default function CopySheet({ isOpen, onClose, ...form }: CopyFormProps & { isOpen: boolean }) {
   const { t } = useI18n();
   return (
     <Sheet open={isOpen} title={t('fleet.copy.title', { name: form.machine.name })} onClose={onClose}>

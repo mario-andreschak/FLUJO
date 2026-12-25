@@ -2105,7 +2105,6 @@
     "src/app/api/flow/repair/route.ts",
     "src/app/api/flow/route.ts",
     "src/app/api/setup/ai-cli/route.ts",
-    "src/app/api/flow/[id]/convert-process-to-subflow/route.ts",
     "src/app/api/runtime-environment/route.ts",
     "src/app/api/planned-executions/[id]/run/route.ts",
     "src/app/api/planned-executions/[id]/route.ts",

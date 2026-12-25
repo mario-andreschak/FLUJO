@@ -15,9 +15,10 @@ const mockSubscribeToEvents = jest.fn();
 const mockStartCompletion = jest.fn();
 const mockRespond = jest.fn();
 const mockRename = jest.fn();
+const mockReplace = jest.fn();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
 }));
 
 jest.mock('@mui/material', () => ({
@@ -229,6 +230,26 @@ describe('a run whose end this page never heard about', () => {
 
       expect(chatStatus()).toBe('completed');
     } finally { view.unmount(); }
+  });
+
+  it('keeps its address in the browser, but never takes it back after the person went back to another page', async () => {
+    const changes = installChangeStream();
+    window.history.replaceState(null, '', '/chat');
+    const view = await joinRunningChat();
+    try {
+      expect(mockReplace).toHaveBeenLastCalledWith(`/chat?conversation=${CONVERSATION_ID}`);
+      window.history.replaceState(null, '', '/personas/alex');
+      mockReplace.mockClear();
+      serverReports(finished);
+      changes.changed('chats');
+      await waitSeconds(45);
+
+      expect(chatStatus()).toBe('completed');
+      expect(mockReplace).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('shows the chats at once after the password, without the old error', async () => {

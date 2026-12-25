@@ -108,7 +108,7 @@ describe('synthesizeQuickChatFlow', () => {
     expect(flow?.id).toBe('8e7a0b5b-cb8a-44be-9e42-a88117958da2');
     expect(flow?.name).toBe('GPT_Agent');
     expect(flow?.id.startsWith('quickchat-')).toBe(false);
-    expect(chatNode(flow!).data.properties?.boundModel).toBe('model-1');
+    expect(chatNode(flow!).data.properties).toMatchObject({ boundModel: 'model-1', promptTemplate: 'Be precise.' });
   });
 
   it('resolves a model given by display name to its id', () => {

@@ -1313,7 +1313,7 @@ export function compileFlowSpec(
             warn('server-unknown', `Node "${key}": MCP server "${serverName}" is not configured in FLUJO.`, key);
           }
           const known = serverTools[serverName];
-          let enabledTools: string[];
+          let enabledTools: string[] | undefined;
           if (Array.isArray(ref.tools)) {
             enabledTools = ref.tools.filter((t) => typeof t === 'string' && t);
             if (known) {
@@ -1323,9 +1323,8 @@ export function compileFlowSpec(
               }
             }
           } else {
-            // Tools omitted → enable everything we know about (empty if the server is
-            // unknown/offline — the builder is where the user refines this).
-            enabledTools = known ? [...known] : [];
+            // Tools omitted → enable everything we know about. Without a list the step may use all of them.
+            enabledTools = known && [...known];
           }
           const mcpNode: FlowNode = {
             id: uuidv4(),
@@ -1334,7 +1333,7 @@ export function compileFlowSpec(
             data: {
               label: serverName,
               type: 'mcp',
-              properties: { boundServer: serverName, enabledTools },
+              properties: { boundServer: serverName, ...(enabledTools ? { enabledTools } : {}) },
             },
           };
           flowNodes.push(mcpNode);

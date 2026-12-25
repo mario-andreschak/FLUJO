@@ -18,7 +18,7 @@ describe('Living Watershed scene map', () => {
     ['/flows', 'flows'],
     ['/chat', 'chat'],
     ['/automation/triggers', 'automations'],
-    ['/packages', 'packages'],
+    ['/personas/persona-1', 'flows'],
     ['/statistics', 'statistics'],
     ['/docs', 'docs'],
     ['/settings', 'settings'],
@@ -34,7 +34,7 @@ describe('Living Watershed scene map', () => {
 
   it('normalizes harmless pathname variations', () => {
     expect(resolveRiverScene('chat/')).toBe(RIVER_SCENES.chat);
-    expect(resolveRiverScene('//packages///installed/?tab=updates#available')).toBe(RIVER_SCENES.packages);
+    expect(resolveRiverScene('//models///installed/?tab=updates#available')).toBe(RIVER_SCENES.models);
   });
 
   it('falls back to the overlook for unknown or absent paths', () => {

@@ -1,0 +1,65 @@
+'use client';
+
+import { Alert, Stack, Typography } from '@mui/material';
+import { Fold, MainButton, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { InstallSummary } from '@/frontend/services/packages';
+import type { InstallStep, InstallStepStatus } from '@/shared/types/package/install';
+
+const STATUS: Record<InstallStepStatus, TranslationKey> = {
+  ok: 'packages.install.status.ok',
+  created: 'packages.install.status.created',
+  updated: 'packages.install.status.updated',
+  adopted: 'packages.install.status.adopted',
+  skipped: 'packages.install.status.skipped',
+  disabled: 'packages.install.status.disabled',
+  'needs-key': 'packages.install.status.needsKey',
+  failed: 'packages.install.status.failed',
+};
+const NOTES = { 'old-app-stays': 'packages.install.oldAppStays', 'automation-off': 'packages.install.automationOff' } as const;
+const NEEDS_A_LOOK: readonly InstallStepStatus[] = ['skipped', 'disabled', 'needs-key', 'failed'];
+
+function Steps({ steps }: { steps: InstallStep[] }) {
+  const { t, formatList } = useI18n();
+  const about = ({ note, needs, detail }: InstallStep) => {
+    if (note) return t(NOTES[note], { reason: detail ?? '' });
+    return needs ? t('packages.install.needsKeyHelp', { names: formatList(needs) }) : detail;
+  };
+  return steps.map(step => (
+    <div key={`${step.order}:${step.name}`}>
+      <Typography sx={{ overflowWrap: 'anywhere' }}>{step.name} · {t(STATUS[step.status])}</Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{about(step)}</Typography>
+    </div>
+  ));
+}
+
+/** What an installation did, first what a person should look at. */
+export default function InstallResult({ result, name, onShow, onAgain, onClose }: {
+  result: InstallSummary;
+  name: string;
+  onShow: (agentId: string) => void;
+  onAgain: () => void;
+  onClose: () => void;
+}) {
+  const { t, formatList } = useI18n();
+  const steps = result.steps ?? [];
+  const open = steps.filter(({ status }) => NEEDS_A_LOOK.includes(status));
+  const agent = [...result.created, ...result.updated].find(({ type, id }) => type === 'flow' && id);
+  return (
+    <Stack spacing={2}>
+      {result.ok
+        ? <Alert severity={open.length > 0 ? 'warning' : 'success'}>{t(open.length > 0 ? 'packages.install.partial' : 'packages.install.success', { name })}</Alert>
+        : <Alert severity="error">{t('packages.install.failed')}{result.errors.map(error => <div key={error}>{error}</div>)}</Alert>}
+      <Steps steps={open} />
+      {result.missingGlobals.length > 0 && <Alert severity="warning">{t('packages.install.missingGlobals', { names: formatList(result.missingGlobals) })}</Alert>}
+      {steps.length > open.length && <Fold title={t('packages.install.stepsTitle')}><Stack spacing={1}><Steps steps={steps.filter(step => !open.includes(step))} /></Stack></Fold>}
+      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+        {result.ok
+          ? agent?.id && <MainButton onClick={() => onShow(agent.id!)}>{t('agents.new.show')}</MainButton>
+          : <MainButton onClick={onAgain}>{t('ui.tryAgain')}</MainButton>}
+        <QuietButton onClick={onClose}>{t('ui.close')}</QuietButton>
+      </Stack>
+    </Stack>
+  );
+}

@@ -14,6 +14,7 @@ One record per deleted thing, in the storage collection `trash`: its kind, id, n
 | `mcp-server` | the app's settings | the unpacked files of an MCP bundle |
 | `model` | the AI model and its place in the list | |
 | `package` | the install record; the agents, apps, AI models and automations of the package are records of their own that name it as `parentId` | |
+| `harness-run` | the test of an agent with every answer; one that was at work goes on after a restore | |
 | `persona` | the Persona | its memory, tasks, history, own agents and home folder |
 | `persona-task` | the tasks or goals deleted together | |
 | `persona-draft` | the unfinished Persona | |

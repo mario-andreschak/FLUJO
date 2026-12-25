@@ -5,7 +5,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { v4 as uuidv4 } from 'uuid';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { TOUR_STEPS } from '@/frontend/components/Tour/tourSteps';
-import { BIG_TUTORIAL_STEP_BY_ID } from '@/frontend/components/Tour/bigTutorialSteps';
+import { atKnownStep, BIG_TUTORIAL_STEP_BY_ID } from '@/frontend/components/Tour/bigTutorialSteps';
 import {
   BIG_TUTORIAL_EVENT,
   emitBigTutorialEvent,
@@ -58,7 +58,6 @@ interface TourContextType {
   bigTutorialBusy: boolean;
   bigTutorialError: string | null;
   bigTutorialRunStatus: 'running' | 'completed' | 'error' | null;
-  bigTutorialConnectedServer: string | null;
   startBigTutorial: () => Promise<void>;
   resumeBigTutorial: () => Promise<void>;
   nextBigTutorial: () => Promise<void>;
@@ -83,7 +82,6 @@ const TourContext = createContext<TourContextType>({
   bigTutorialBusy: false,
   bigTutorialError: null,
   bigTutorialRunStatus: null,
-  bigTutorialConnectedServer: null,
   startBigTutorial: async () => {},
   resumeBigTutorial: async () => {},
   nextBigTutorial: async () => {},
@@ -122,7 +120,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [bigTutorialBusy, setBigTutorialBusy] = useState(false);
   const [bigTutorialError, setBigTutorialError] = useState<string | null>(null);
   const [bigTutorialRunStatus, setBigTutorialRunStatus] = useState<'running' | 'completed' | 'error' | null>(null);
-  const [bigTutorialConnectedServer, setBigTutorialConnectedServer] = useState<string | null>(null);
 
   const persistTourSettings = useCallback((update: (current: Settings) => Settings) => {
     updateSettings(update).catch((error) => log.warn('Failed to persist guided tour settings', error));
@@ -285,7 +282,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const progress: TutorialProgress = { ...DEFAULT_BIG_PROGRESS };
     setIsActive(false);
     setBigTutorialError(null);
-    setBigTutorialConnectedServer(null);
     setBigTutorialRunStatus(null);
     await commitBigProgress(progress);
     setIsBigTutorialActive(true);
@@ -298,7 +294,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const resumeBigTutorial = useCallback(async () => {
     const stored = settingsRef.current.onboarding?.tutorials?.bigTutorialStage1;
     const progress = stored && stored.status === 'paused'
-      ? { ...stored, status: 'active' as const }
+      ? { ...atKnownStep(stored), status: 'active' as const }
       : { ...DEFAULT_BIG_PROGRESS };
     setIsActive(false);
     setBigTutorialError(null);
@@ -327,7 +323,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [moveBigTutorialTo]);
 
   const checkForWebApp = useCallback(async () => {
-    setBigTutorialConnectedServer(null);
     let progress = bigProgressRef.current;
     if (!progress.flowId || !progress.processNodeId) progress = await ensureTutorialChat();
     const flow = progress.flowId ? await flowService.getFlow(progress.flowId) : null;
@@ -387,11 +382,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
         status: 'active',
         recommendedServerName: ranked[0].name,
         nestedTutorialId: undefined,
-        stepId: alreadyConnected
-          ? 'app-instructions'
-          : progress.nestedTutorialId
-            ? 'return-to-app-picker'
-            : 'connect-app',
+        stepId: alreadyConnected ? 'app-instructions' : 'connect-app',
       };
       await commitBigProgress(next);
       return;
@@ -482,8 +473,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (event.detail.conversationId === bigProgressRef.current.conversationId) {
           setBigTutorialRunStatus(event.detail.status);
         }
-      } else if (event.detail.type === 'app-connected') {
-        setBigTutorialConnectedServer(event.detail.serverName);
       }
     };
     window.addEventListener(BIG_TUTORIAL_EVENT, listener);
@@ -509,9 +498,10 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // restore a tutorial that the user explicitly started and left active.
     const stored = settings.onboarding?.tutorials?.bigTutorialStage1;
     if (stored?.status === 'active') {
-      setBigTutorialProgress(stored);
+      const progress = atKnownStep(stored);
+      setBigTutorialProgress(progress);
       setIsBigTutorialActive(true);
-      setRestoredTutorial(stored);
+      setRestoredTutorial(progress);
     }
   }
 
@@ -553,7 +543,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bigTutorialBusy,
       bigTutorialError,
       bigTutorialRunStatus,
-      bigTutorialConnectedServer,
       startBigTutorial,
       resumeBigTutorial,
       nextBigTutorial,

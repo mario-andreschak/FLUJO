@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkMultiUser } from '../check-multi-user.mjs';
 import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
+import { SAVED, newAgentSteps } from '../first-journey/build-agent.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 
 const EVIDENCE = 'multi-user';
@@ -48,29 +49,11 @@ const fill = (label, value, extra = {}) => ({ do: 'fill', label, value, exact: t
 const see = (text, extra = {}) => ({ do: 'expect-text', text, ...extra });
 const waitFor = (role, name, extra = {}) => ({ do: 'wait-for', role, name, timeout: WAIT, ...extra });
 
-/** Saves a new agent in the simple builder of the open workspace. */
-function buildAgent(name, goal) {
-  return [
-    click('button', 'Start simple'),
-    fill('Workflow goal', goal, { exact: false }),
-    click('button', 'Create goal step'),
-    fill('Agent name', name, { exact: false }),
-    click('button', 'Save agent'),
-    SAVED,
-  ];
-}
-
-/** The editor's save chip; a one-step agent reads "1 agent step Saved" (and "… Unsaved" before). */
-const SAVED = { do: 'expect-text', text: 'agent step Saved' };
+const BEN_TEXT = 'Notes for the whole team.';
 const BEN_TASK = 'Ben: keep notes for the weekly meeting.';
 const ANNA_TASK = 'Anna: keep notes for the planning day.';
-const conflictDialog = { role: 'dialog', name: 'Someone else saved first' };
-const historyDialog = { role: 'dialog', name: 'Who changed this agent' };
-
-/** Changes what the agent's AI step does, in the simple builder; the change applies when the field is left. */
-function changeTask(text) {
-  return [fill('What should the AI do?', text), { do: 'press', key: 'Tab' }];
-}
+const ANNA_AGAIN = 'Anna: keep notes for every meeting.';
+const instructions = (text) => fill('What should it do?', text);
 
 /** Each stage acts in one person's browser and checks what that person sees. */
 export function teamStages(people) {
@@ -80,8 +63,8 @@ export function teamStages(people) {
   const inTeam = inWorkspace(workspace);
   const inOwn = inWorkspace(ben.name);
   const copyDialog = `Copy “${people.benFlow}” to another workspace`;
-  const openAgent = (who, name) => [goto(inTeam('/flows')), click('button', 'Edit', { exact: true, within: { role: 'article', name, exact: true } }),
-    waitFor('button', 'Save agent')];
+  const openAgent = [goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build')];
+  const buildAgent = (inPlace, name, text) => [goto(inPlace('/flows?new=agent')), ...newAgentSteps({ name, instructions: text })];
   return [
     { id: 'anna-turns-on-sign-in', who: 'anna', title: 'Anna turns on sign-in for several people in Settings', steps: [
       goto('/settings?section=users'),
@@ -110,49 +93,40 @@ export function teamStages(people) {
       click('button', 'Make team workspace', { within: teamSection }),
       click('button', `Open ${workspace}`, { within: teamSection }),
     ] },
-    { id: 'anna-builds-team-agent', who: 'anna', title: 'Anna saves an agent in the team workspace', steps: [
-      goto(inTeam('/flows')), ...buildAgent(people.flow, 'Keep notes for the team.'),
-    ] },
+    { id: 'anna-builds-team-agent', who: 'anna', title: 'Anna makes an agent in the team workspace', steps: buildAgent(inTeam, people.flow, 'Keep notes for the team.') },
     { id: 'ben-opens-team-workspace', who: 'ben', title: 'Ben opens the team workspace and finds Anna’s agent', steps: [
-      goto(inTeam('/flows')), waitFor('article', people.flow, { exact: true }),
+      goto(inTeam('/flows')), waitFor('link', people.flow),
     ] },
     { id: 'both-open-the-agent', who: 'both', title: 'Both open the agent and each sees the other is editing it', steps: {
-      anna: openAgent('anna', people.flow),
-      ben: [...openAgent('ben', people.flow), see(`${anna.display} is editing this too.`)],
-      annaAfter: [see(`${ben.display} is editing this too.`, { timeout: 60_000 })],
+      before: openAgent,
+      ben: [...openAgent, see(`Also here: ${anna.display}.`)],
+      anna: [see(`Also here: ${ben.display}.`, { timeout: 60_000 })],
     } },
-    { id: 'conflict', who: 'both', title: 'Ben saves first; Anna is asked what to keep and saves hers anyway', steps: {
-      ben: [...changeTask(BEN_TASK), click('button', 'Save agent'), SAVED],
-      anna: [...changeTask(ANNA_TASK), click('button', 'Save agent'),
-        waitFor('dialog', conflictDialog.name), see(`${ben.display} saved this`, { within: conflictDialog }),
-        click('button', 'Compare', { within: conflictDialog }),
-        waitFor('table', 'Differences between your version and theirs'),
-        click('button', 'Save mine anyway', { within: conflictDialog }), SAVED],
+    { id: 'both-change-it', who: 'both', title: 'Ben says what it does, Anna writes its instructions: both changes are in the agent', steps: {
+      ben: [click('button', 'Add what this agent does'), fill('What this agent does', BEN_TEXT), { do: 'press', key: 'Enter' }, SAVED],
+      anna: [instructions(ANNA_TASK), SAVED, ...openAgent, see(BEN_TEXT), see(ANNA_TASK)],
     } },
-    { id: 'history-and-restore', who: 'anna', title: 'The change history names both, and Ben’s version comes back as a new version', steps: [
-      click('button', 'More actions'), click('menuitem', 'Who changed what'), waitFor('dialog', historyDialog.name),
-      see(`${anna.display}, `, { within: historyDialog }), see(`${ben.display}, `, { within: historyDialog }),
-      see('Saved a change (newest)', { within: historyDialog }), see('Created it', { within: historyDialog }),
-      // Newest first: Anna's save, then Ben's, whose "Restore this version" comes first.
-      click('button', 'Restore this version', { within: historyDialog }),
-      // The dialog closes and the editor shows Ben's version again.
-      { do: 'expect-no-text', text: historyDialog.name }, see(BEN_TASK),
-      click('button', 'More actions'), click('menuitem', 'Who changed what'), waitFor('dialog', historyDialog.name),
-      see('Brought back an older version (newest)', { within: historyDialog }),
-      click('button', 'View', { exact: true, within: historyDialog }),
-      see(BEN_TASK, { within: historyDialog }),
-      click('button', 'Close', { exact: true, within: historyDialog }),
+    { id: 'same-text', who: 'both', title: 'Both write the same field: the newest text counts, the earlier one stays under Versions', steps: {
+      ben: [...openAgent, instructions(BEN_TASK), SAVED],
+      anna: [...openAgent, see(BEN_TASK), instructions(ANNA_AGAIN), SAVED],
+    } },
+    { id: 'history-and-restore', who: 'anna', title: 'Versions names both, and Ben’s version comes back', steps: [
+      click('tab', 'Versions'), see(`, ${anna.display}`), see(`, ${ben.display}`),
+      // Newest first: Anna's text is in use, and Ben's is the first one that can come back.
+      click('button', 'Compare', { exact: true }), waitFor('dialog', 'compared with now'), see(BEN_TASK, { within: { role: 'dialog', name: 'compared with now' } }),
+      click('button', 'Use this version', { exact: true, within: { role: 'dialog', name: 'compared with now' } }),
+      click('tab', 'Build'), see(BEN_TASK),
     ] },
     { id: 'ben-copies-into-team', who: 'ben', title: 'Ben copies an agent of his own into the team workspace, without his keys', steps: [
-      goto(inOwn('/flows')), ...buildAgent(people.benFlow, 'Remember what Ben asked.'),
-      goto(inOwn('/flows')), click('button', `Copy to a team workspace: ${people.benFlow}`),
+      ...buildAgent(inOwn, people.benFlow, 'Remember what Ben asked.'),
+      click('tab', 'Share'), click('button', `Copy to a team workspace: ${people.benFlow}`),
       waitFor('dialog', copyDialog),
       see('Keys, passwords and sign-ins are not copied.', { within: { role: 'dialog', name: copyDialog } }),
       { do: 'select', label: 'Copy into', option: workspace, within: { role: 'dialog', name: copyDialog } },
       click('button', 'Copy', { exact: true, within: { role: 'dialog', name: copyDialog } }),
       see(`Copied “${people.benFlow}” to ${workspace}.`, { within: { role: 'dialog', name: copyDialog } }),
       click('button', 'Done', { exact: true, within: { role: 'dialog', name: copyDialog } }),
-      goto(inTeam('/flows')), waitFor('article', people.benFlow, { exact: true }),
+      goto(inTeam('/flows')), waitFor('link', people.benFlow),
     ] },
     { id: 'anna-removes-ben', who: 'anna', title: 'Anna removes Ben from the team; his next visit to the team workspace is refused', steps: [
       goto('/settings?section=users'), waitFor('region', `Team ${team}`, { exact: true }),
@@ -196,15 +170,10 @@ export async function runTeamJourney({ baseUrl, viewport, log, report, people = 
       const started = Date.now();
       try {
         if (stage.who === 'both') {
-          const { anna, ben, annaAfter = [] } = stage.steps;
-          if (stage.id === 'conflict') {
-            await runSteps(persons.ben.page, ben, baseUrl, 'Ben');
-            await runSteps(persons.anna.page, anna, baseUrl, 'Anna');
-          } else {
-            await runSteps(persons.anna.page, anna, baseUrl, 'Anna');
-            await runSteps(persons.ben.page, ben, baseUrl, 'Ben');
-            await runSteps(persons.anna.page, annaAfter, baseUrl, 'Anna');
-          }
+          const { before = [], ben, anna } = stage.steps;
+          await runSteps(persons.anna.page, before, baseUrl, 'Anna');
+          await runSteps(persons.ben.page, ben, baseUrl, 'Ben');
+          await runSteps(persons.anna.page, anna, baseUrl, 'Anna');
         } else await runSteps(persons[stage.who].page, stage.steps, baseUrl, stage.who === 'anna' ? 'Anna' : 'Ben');
         for (const who of stage.who === 'both' ? ['anna', 'ben'] : [stage.who]) {
           await save(persons[who].page, 'shot', path.join(EVIDENCE, 'team', `${stage.id}-${who}.png`), () => {});

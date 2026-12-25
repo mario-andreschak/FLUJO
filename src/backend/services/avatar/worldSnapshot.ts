@@ -41,7 +41,7 @@ export async function getAvatarWorldSnapshot(): Promise<AvatarWorldSnapshot> {
       href: `/chat?conversation=${encodeURIComponent(resource.conversationId)}`,
       resource: { conversationId: resource.conversationId, id: resource.id, kind: resource.kind, mimeType: resource.mimeType, size: resource.size, createdAt: resource.createdAt },
     })))),
-    listInstalledPackages().then(packages => limit('packages', packages.map(pkg => ({ id: pkg.packageName, name: pkg.packageName, kind: 'package', state: `v${pkg.version}`, href: '/packages' })))),
+    listInstalledPackages().then(packages => limit('packages', packages.map(pkg => ({ id: pkg.packageName, name: pkg.packageName, kind: 'package', state: `v${pkg.version}`, href: '/flows?new=package' })))),
   ]);
   sections.forEach((section, index) => { if (section.status === 'rejected') unavailable.push(['models', 'flows', 'apps', 'personas', 'automations', 'meetings', 'artifacts', 'packages'][index]); });
   return { checkedAt: Date.now(), workModel, objects: objects.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id)), unavailable, truncated };

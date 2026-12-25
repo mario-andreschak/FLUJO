@@ -1,14 +1,11 @@
 [
-  { "do": "wait-for", "role": "button", "name": "Uninstall", "exact": true },
-  { "do": "expect-text", "text": "Feature check helpers" },
-  { "do": "click", "role": "button", "name": "Uninstall", "exact": true },
+  { "do": "click", "role": "button", "name": "More for Feature check helpers" },
+  { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
   { "do": "expect-text", "text": "Deleted." },
   { "do": "wait-for", "role": "button", "name": "Undo" },
-  { "do": "expect-no-text", "text": "Uninstall “Feature check helpers”?" },
-  { "do": "expect-text", "text": "No packages installed yet." },
+  { "do": "expect-text", "text": "Nothing from the directory is installed yet." },
   { "do": "shot", "out": "packages/uninstall-in-use.png" },
   { "do": "aria", "out": "packages/uninstall-in-use.yml" },
   { "do": "click", "role": "button", "name": "Undo" },
-  { "do": "wait-for", "role": "button", "name": "Uninstall", "exact": true },
-  { "do": "expect-text", "text": "Feature check helpers" }
+  { "do": "wait-for", "role": "button", "name": "More for Feature check helpers" }
 ]

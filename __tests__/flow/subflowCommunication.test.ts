@@ -37,6 +37,7 @@ import { readRunResource } from '@/backend/services/runResources';
 import { executeSubflowCommunicationTool as execute, waitForActiveSubflows, publishSubflowCompletion, resumeSubflowOrchestrator } from '@/backend/execution/flow/subflowCommunication';
 import { takeSteeringMessages, peekSteeringMessages, clearSteeringInbox, markSteeringDelivered } from '@/backend/execution/flow/steeringInbox';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { waitUntil } from '../helpers/waitFor';
 
 function state(id: string, parent?: string): SharedState {
   const value = { conversationId: id, flowId: `flow-${id}`, logicalRunId: `run-${id}`, status: 'running', messages: [],
@@ -249,7 +250,7 @@ describe('family messages (#1706 step 6)', () => {
     state('parent'); task(); state('child', 'parent');
     const sent = await execute('subflow_send_message', { target: 'task-child', message: 'One more thing' }, { conversationId: 'parent', toolCallId: 'call-late' });
     expect(sent).toMatchObject({ success: true });
-    for (let step = 0; step < 100 && !tasks.get(`${getCurrentWorkspace()}:task-child`)?.messageReceipts; step += 1) await new Promise((resolve) => setImmediate(resolve));
+    await waitUntil(() => Boolean(tasks.get(`${getCurrentWorkspace()}:task-child`)?.messageReceipts));
     expect(tasks.get(`${getCurrentWorkspace()}:task-child`)?.messageReceipts?.[0]).toMatchObject({ from: 'parent', to: 'child', status: 'queued' });
     takeSteeringMessages('child');
     FlowExecutor.conversationStates.get('child')!.status = 'completed';

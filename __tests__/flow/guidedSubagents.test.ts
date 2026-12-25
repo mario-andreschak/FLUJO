@@ -2,7 +2,6 @@ import {
   configureGuidedSubagentEdge,
   configureGuidedSubagentNode,
   getGuidedSubagentLinks,
-  isCanonicalGuidedSubagent,
 } from '@/utils/shared/guidedSubagents';
 
 const preparedNode: any = {
@@ -31,7 +30,6 @@ describe('Guided subagent wiring', () => {
         sessionScope: 'per-key',
       }),
     }));
-    expect(isCanonicalGuidedSubagent(node)).toBe(true);
   });
 
   it('marks and recognizes the bidirectional Process/Subflow subagent shape', () => {

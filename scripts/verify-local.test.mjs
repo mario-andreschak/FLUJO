@@ -8,7 +8,7 @@ test('local qualification installs and builds once, then tests real files', () =
  assert.ok(commands.find(command => command.args.includes('--runTestsByPath')));
  const critical = commands.filter(command => command.args.includes('--runTestsByPath'));
  assert.ok(critical.some(command => command.args.includes('node')));
- assert.ok(critical.some(command => command.args.includes('jsdom') && command.args.includes('__tests__/frontend/components/PersonaCreationWizard.test.tsx')));
+ assert.ok(critical.some(command => command.args.includes('jsdom') && command.args.includes('__tests__/frontend/agents/agentsPage.test.tsx')));
 });
 test('full local work remains explicit and isolation requires prepared full qualification', () => {
  const commands = localVerificationCommands({ full: true, isolated: true }, { FLUJO_TEST_AGY: '/checked/agy' });

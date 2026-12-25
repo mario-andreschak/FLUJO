@@ -66,10 +66,8 @@ describe('one frame for all pages', () => {
     await openPage(threeChats());
     const found = new Set<string>();
     const look = () => screen.getAllByRole('link').forEach(link => found.add(link.getAttribute('href')!));
-    for (const address of ['/flows', '/automation/triggers']) {
-      await go(address);
-      look();
-    }
+    await go('/automation/triggers');
+    look();
     for (const address of ['/models', '/chat']) {
       await go(address);
       fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
@@ -79,8 +77,7 @@ describe('one frame for all pages', () => {
       await pass(1_000);
     }
     expect([...found]).toEqual(expect.arrayContaining([
-      '/', '/flows', '/personas', '/roles', '/harness', '/packages', '/automation/triggers',
-      '/mcp', '/models', '/fleet', '/statistics', '/settings', '/docs',
+      '/', '/flows', '/automation/triggers', '/mcp', '/models', '/fleet', '/statistics', '/settings', '/docs',
     ]));
   });
 
@@ -90,10 +87,10 @@ describe('one frame for all pages', () => {
       await go(address);
       return screen.getAllByRole('link').filter(link => link.hasAttribute('aria-current')).map(link => link.textContent);
     };
-    expect(await open('/personas/anna')).toEqual(['Agents', 'With memory']);
-    expect(document.title).toBe('With memory · FLUJO');
-    expect(await open('/roles')).toEqual(['Agents', 'Roles']);
-    expect(await open('/packages')).toEqual(['Agents', 'Packages']);
+    for (const address of ['/personas/anna', '/roles', '/packages', '/harness']) {
+      expect(await open(address)).toEqual(['Agents']);
+      expect(document.title).toBe('Agents · FLUJO');
+    }
     expect(await open('/executions')).toEqual(['Automations']);
     expect(await open('/waves')).toEqual(['Automations']);
     expect(await open('/mcp?tab=installed')).toEqual(['Apps']);

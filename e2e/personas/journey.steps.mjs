@@ -5,33 +5,23 @@ export const names = Object.freeze({
   prompt: 'Carry out the requested local acceptance task, using only the granted receipt App and specialist Behavior.',
 });
 
-export async function createRole(page) {
-  await page.getByRole('link', { name: /^(New Role|Neue Rolle)$/ }).click();
-  await page.getByRole('textbox', { name: /^(Role name|Name der Rolle)$/ }).fill(names.role);
-  await page.getByRole('textbox', { name: /^(What should this Role do\?|Was soll diese Rolle tun\?)$/ }).fill(names.prompt);
-  await page.getByRole('button', { name: /^(Choose Apps|Apps auswählen)$/ }).click();
-  await page.getByRole('checkbox', { name: 'Journey receipt App', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Journey alternate App', exact: true }).click();
-  await closeSheet(page);
-  await page.getByRole('button', { name: /^(Save Role|Rolle speichern)$/ }).click();
-  await page.getByRole('heading', { name: names.role, exact: true }).waitFor({ state: 'visible' });
+export async function writeTemplate(page) {
+  await page.getByRole('button', { name: /^(New template|Neue Vorlage)$/ }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(names.role);
+  await page.getByRole('textbox', { name: /^(What it does and how it works|Was er tut und wie er arbeitet)/ }).fill(names.prompt);
+  await page.getByRole('combobox', { name: /^(Apps it should have|Apps, die er haben soll)/ }).click();
+  await page.getByRole('option', { name: 'Journey receipt App', exact: true }).click();
+  await page.getByRole('option', { name: 'Journey alternate App', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^(Save|Speichern)$/ }).click();
+  await page.getByRole('dialog', { name: names.role }).getByText(names.prompt, { exact: true }).waitFor({ state: 'visible' });
 }
 
-export async function createPersona(page) {
-  await page.getByRole('navigation').getByRole('link', { name: /^(With memory|Mit Gedächtnis)$/ }).click();
-  await page.getByRole('button', { name: /^(Create Persona|Persona erstellen)$/ }).first().click();
+export async function makeAgentWithMemory(page) {
+  await page.getByRole('button', { name: /^(Create one with memory|Einen mit Gedächtnis anlegen)$/ }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(names.persona);
-  await page.getByRole('textbox', { name: /^(One-sentence purpose \(optional\)|Aufgabe in einem Satz \(optional\))$/ }).fill('Verify the local teammate journey.');
-  const next = () => page.getByRole('button', { name: /^(Next|Weiter)$/ }).click();
-  await next();
-  await page.getByRole('radio', { name: names.role, exact: true }).click();
-  await next();
-  // The Role's suggestions are preselected; retain one and replace the other.
-  await page.getByRole('checkbox', { name: 'Journey alternate App', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Journey replacement App', exact: true }).click();
-  await next();
-  await page.getByRole('button', { name: /^(Skip|Überspringen)$/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^(Create Persona|Persona erstellen)$/ }).click();
+  await page.getByRole('textbox', { name: /^(What is it there for\?|Wofür ist er da\?)/ }).fill('Verify the local teammate journey.');
+  await page.getByRole('button', { name: /^(Create it|Anlegen)$/ }).click();
   await page.getByRole('heading', { name: names.persona, exact: true }).waitFor({ state: 'visible' });
 }
 
@@ -42,6 +32,13 @@ const openTab = (page, name) => page.getByRole('main').getByRole('tab', { name }
 async function fromMore(page, item, action) {
   await page.getByRole('button', { name: item }).click();
   await page.getByRole('menuitem', { name: action }).click();
+}
+
+export async function replaceApp(page) {
+  await openTab(page, /^(Setup|Einrichtung)$/);
+  await fromMore(page, /^(More for|Mehr zu) Journey alternate App$/, /^(Use another app instead|Stattdessen eine andere App nehmen)$/);
+  await page.getByRole('dialog').getByRole('button', { name: /^Journey replacement App/ }).click();
+  await dialogClosed(page);
 }
 
 export async function configureFlows(page) {

@@ -58,7 +58,7 @@ async function inParallel(jobs) {
 }
 
 /** The saved work of a person who has used FLUJO for years. Everything is finished. */
-async function seedFinishedWork(dataDir, size = 1) {
+export async function seedFinishedWork(dataDir, size = 1) {
   const amount = (full) => Math.max(1, Math.round(full * size));
   const workspace = path.join(dataDir, 'workspaces', 'default-workspace');
   const db = path.join(workspace, 'db');
@@ -104,7 +104,7 @@ async function seedFinishedWork(dataDir, size = 1) {
       const kind = index % 4;
       if (kind === 0) {
         save(`persona-activities/${personaId}`, `activity_${suffix}`, {
-          ...own, schemaVersion: 2, id: `activity_${suffix}`, kind: 'assignment', status: 'completed', source: { kind: 'user' }, completedAt: at + 1,
+          ...own, schemaVersion: 2, id: `activity_${suffix}`, kind: 'assignment', status: 'completed', source: { kind: 'assignment' }, startedAt: at, completedAt: at + 1,
         });
       } else if (kind === 1) {
         save(`persona-work-items/${personaId}`, `work_${suffix}`, {
@@ -113,7 +113,7 @@ async function seedFinishedWork(dataDir, size = 1) {
       } else if (kind === 2) {
         save(`persona-mailbox/${personaId}`, `mail_${suffix}`, {
           ...own, schemaVersion: 1, id: `mail_${suffix}`, idempotencyKey: index.toString(16).padStart(64, '0'), sequence: index + 1, kind: 'assignment',
-          priority: 'normal', status: 'completed', source: { kind: 'user' }, claimedActivityId: `activity_${suffix}`, completedAt: at + 1,
+          priority: 'normal', status: 'completed', source: { kind: 'assignment' }, claimedActivityId: `activity_${suffix}`, completedAt: at + 1,
         });
       } else {
         save(`persona-memories/${personaId}`, `memory_${suffix}`, {

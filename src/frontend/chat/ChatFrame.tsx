@@ -5,7 +5,6 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppFrame, UndoToast } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
 import { chatAddress, isChatPage, isTodaysChatPage } from './addresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, useUndo } from './list';
@@ -35,16 +34,13 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   useEffect(() => rememberPage(pathname), [pathname]);
 
   const open = useCallback((chatId?: string) => {
-    const go = () => {
-      const here = window.location;
-      const address = chatAddress(chatId, here.pathname);
-      const token = createQuickActionToken();
-      if (chatId === undefined && isTodaysChatPage(here.pathname)) emitNewChatRequest(token);
-      else if (chatId === undefined && isTodaysChatPage(address)) router.push(newChatPath(token));
-      else if (!isChatPage(here.pathname)) router.push(address);
-      else if (`${here.pathname}${here.search}` !== address) window.history.pushState(null, '', address);
-    };
-    if (!interceptNavigation(go)) go();
+    const here = window.location;
+    const address = chatAddress(chatId, here.pathname);
+    const token = createQuickActionToken();
+    if (chatId === undefined && isTodaysChatPage(here.pathname)) emitNewChatRequest(token);
+    else if (chatId === undefined && isTodaysChatPage(address)) router.push(newChatPath(token));
+    else if (!isChatPage(here.pathname)) router.push(address);
+    else if (`${here.pathname}${here.search}` !== address) window.history.pushState(null, '', address);
   }, [router]);
 
   return (

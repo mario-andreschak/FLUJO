@@ -118,6 +118,7 @@ export interface ChangeRecord {
   readonly after: unknown;
   readonly restoredFrom?: string;
   readonly copiedFrom?: HistoryEntry['copiedFrom'];
+  readonly goesOn?: boolean;
 }
 
 /** Write one history entry for a change a person made. Does nothing without an editor; never throws. */
@@ -134,5 +135,6 @@ export async function recordChange(editor: SharedEditor | null, change: ChangeRe
     snapshot: historySnapshot(change.kind, has(change.after) ? change.after : change.before),
     ...(change.restoredFrom ? { restoredFrom: change.restoredFrom } : {}),
     ...(change.copiedFrom ? { copiedFrom: change.copiedFrom } : {}),
+    goesOn: change.goesOn,
   });
 }

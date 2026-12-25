@@ -237,7 +237,7 @@ export function synthesizeQuickChatFlow(
         key: 'start',
         type: 'start',
         label: 'Start',
-        ...(selection.systemPrompt ? { prompt: selection.systemPrompt } : {}),
+        ...(selection.systemPrompt && !identity ? { prompt: selection.systemPrompt } : {}),
       },
       {
         key: 'chat',
@@ -248,7 +248,7 @@ export function synthesizeQuickChatFlow(
         // agents converted from a model keep their authored setting.
         // ... and offers workflows when the person asks for them (#1706).
         ...(identity || elsewhere ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
-        ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : {}),
+        ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : identity && selection.systemPrompt ? { prompt: selection.systemPrompt } : {}),
         ...(serverRefs.length > 0 ? { servers: serverRefs } : {}),
       },
       ...(answerEndsTurn ? [] : [{ key: 'finish', type: 'finish' as const, label: 'Finish' }]),

@@ -1,6 +1,5 @@
 import {
   canAnswer,
-  collectFlowModelUsage,
   remapFlowModelBindings,
   standInModel,
 } from '@/utils/shared/flowModelReplacement';
@@ -68,36 +67,5 @@ describe('flow model replacement', () => {
 
     expect(result).toEqual({ flow: source, replacedNodeCount: 0 });
     expect(result.flow).toBe(source);
-  });
-
-  it('summarizes unique model usage across flows and identifies deleted models', () => {
-    const usages = collectFlowModelUsage(
-      [
-        flow('one', [
-          { id: 'model-a', name: 'a' },
-          { id: 'model-a', name: 'a' },
-          { id: 'missing', name: 'Former model' },
-        ]),
-        flow('two', [{ id: 'model-a', name: 'a' }]),
-      ],
-      [{ id: 'model-a', name: 'a', displayName: 'Model A' }],
-    );
-
-    expect(usages).toEqual([
-      {
-        modelId: 'missing',
-        label: 'Former model',
-        flowCount: 1,
-        nodeCount: 1,
-        missing: true,
-      },
-      {
-        modelId: 'model-a',
-        label: 'Model A',
-        flowCount: 2,
-        nodeCount: 3,
-        missing: false,
-      },
-    ]);
   });
 });

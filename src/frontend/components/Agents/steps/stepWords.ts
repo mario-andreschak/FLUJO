@@ -1,0 +1,51 @@
+import type { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Translator } from '@/frontend/i18n/core';
+import type { FlowNode, NodeType } from '@/shared/types/flow';
+import { readPrompt } from '@/utils/shared/handoffPrompt';
+
+export type StepData = FlowNode['data'];
+export type Words = Pick<ReturnType<typeof useI18n>, 't' | 'formatList'>;
+
+const KINDS = ['process', 'human', 'subflow', 'static', 'signal', 'start', 'finish', 'mcp', 'resource', 'trigger'] as const;
+type Kind = typeof KINDS[number];
+
+/** Names FLUJO gave steps nobody has named. They are shown in the words of the person. */
+const GIVEN_NAMES = new Set(['', 'Process Node', 'Human step', 'Subflow Node', 'Static Node', 'Signal Node', 'Start Node', 'Start', 'Finish Node', 'Finish', 'MCP Node', 'Resource Node', 'Trigger Node']);
+
+const kindOf = (type: string): Kind => KINDS.find(kind => kind === type) ?? 'process';
+
+export const kindName = (type: NodeType | string, t: Translator) => t(`agentEdit.kind.${kindOf(type)}`);
+
+const textOf = (value: unknown): string => typeof value === 'string' ? value : '';
+const firstLineOf = (text: string): string => text.split('\n').map(line => line.replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
+const listOf = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+
+const ownName = ({ data }: Pick<FlowNode, 'data'>) => {
+  const name = textOf(data.label).trim();
+  return GIVEN_NAMES.has(name) ? '' : name;
+};
+
+export const stepName = (step: Pick<FlowNode, 'data'>, t: Translator): string => ownName(step) || kindName(step.data.type, t);
+
+export const hasOwnName = (step: Pick<FlowNode, 'data'>) => ownName(step) !== '';
+
+/** What a person wrote or chose for a step, as one line. */
+function wordsOf({ type, properties = {} }: StepData, agentNames: ReadonlyMap<string, string>, { t, formatList }: Words): string {
+  switch (type) {
+    case 'human': return textOf(properties.prompt);
+    case 'signal': return textOf(properties.topic);
+    case 'resource': return textOf(properties.uri) || textOf(properties.runName);
+    case 'subflow': return formatList([properties.subflowId, ...listOf(properties.parallelSubflowIds)].flatMap(id => agentNames.get(textOf(id)) ?? []));
+    case 'mcp': return Array.isArray(properties.enabledTools) ? formatList(properties.enabledTools.map(textOf).filter(Boolean)) : t('agentEdit.app.allTools');
+    case 'static': {
+      const first = listOf(properties.entries).find(entry => typeof entry === 'object' && entry !== null) as { content?: unknown; toolName?: unknown; text?: unknown } | undefined;
+      return textOf(first?.content) || textOf(first?.toolName) || textOf(first?.text);
+    }
+    default: return readPrompt(properties.promptTemplate).text;
+  }
+}
+
+/** One line that says what a step does, from the step alone. */
+export function aboutStep(data: StepData, agentNames: ReadonlyMap<string, string>, words: Words): string {
+  return firstLineOf(textOf(data.description)) || firstLineOf(wordsOf(data, agentNames, words)) || (hasOwnName({ data }) ? kindName(data.type, words.t) : '');
+}

@@ -2042,11 +2042,12 @@ const Chat: React.FC = () => {
    * query stays untouched and remains the source of truth.
    *
    * `replace` (not `push`) so a session of sidebar clicks does not bury the
-   * previous page under one history entry per conversation.
+   * previous page under one history entry per conversation. After Back the
+   * address belongs to another page while this one is still on screen.
    */
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (isLoadingHistory || deepLinkMaterializingRef.current) return;
+    if (isLoadingHistory || deepLinkMaterializingRef.current || window.location.pathname !== '/chat') return;
 
     const params = new URLSearchParams(window.location.search);
 
