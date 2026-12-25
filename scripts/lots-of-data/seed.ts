@@ -1,6 +1,7 @@
-import { saveConversationIndexNow } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { ChatSeeder, LONGEST_CHAT_WORDS, messagesOf } from './chats';
 import { Dice, atMoment, takeOverClockAndIds } from './repeatable';
 import { SIZES, type SizeName } from './sizes';
@@ -54,7 +55,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }).all());
   await step('A deleted agent', () => flowService.deleteFlow(agents[agents.length - 1].id));
   await step('Automations go on', () => getSchedulerService().setPaused(false));
-  await step('The list of chats', () => saveConversationIndexNow());
+  await step('The small lists of what is saved', () => openCollectionIndexes().then(saveIndexesNow));
 
   const speeds = ['stand-in-never', 'stand-in-slow', 'stand-in-many-tools'];
   return {

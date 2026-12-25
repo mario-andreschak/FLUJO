@@ -164,7 +164,6 @@ describe('from a phone in the same network', () => {
 it('lists the other chats when one cannot be read', async () => {
   await save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question] });
   await save('damaged', { status: 'awaiting_tool_approval', pendingInputs: [form] });
-  await matters();
   getConversationStates().delete('damaged');
   await fs.writeFile(conversationStateFile('damaged'), '{"id":');
   expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);

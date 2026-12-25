@@ -15,7 +15,8 @@ const KIND_OF_FOLDER: ReadonlyArray<readonly [RegExp, StorageKind]> = [
 ];
 
 export function storageKindOf(name: string): StorageKind {
-  return KIND_OF_FOLDER.find(([folder]) => folder.test(name))?.[1] ?? 'other';
+  const listed = name.replace(/^db\/indexes\//, 'db/');
+  return KIND_OF_FOLDER.find(([folder]) => folder.test(listed))?.[1] ?? 'other';
 }
 
 export async function storageUsage(): Promise<StorageUsage> {

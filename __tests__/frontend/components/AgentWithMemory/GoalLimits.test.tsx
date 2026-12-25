@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
-import { catalogs } from '@/frontend/i18n/messages';
+import { catalogs } from '../../../helpers/catalogs';
 import { openAgent, serve } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);

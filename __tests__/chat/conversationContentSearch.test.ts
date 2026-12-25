@@ -67,7 +67,7 @@ afterEach(async () => {
   await closeConversationSearch();
   await ownerFixture?.restore();
   ownerFixture = undefined;
-  await (await import('@/backend/execution/flow/conversationIndex')).saveConversationIndexNow();
+  await (await import('@/utils/storage/folderIndex')).saveIndexesNow();
   delete process.env.FLUJO_DATA_DIR;
   await fs.rm(tmpDir, { recursive: true, force: true });
 });

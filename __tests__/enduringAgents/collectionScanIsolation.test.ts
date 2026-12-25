@@ -212,7 +212,7 @@ describe('indexed collection scan isolation', () => {
       for (const record of [own, forgotten, foreign]) {
         await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, record);
       }
-      await getMemoryIndex();
+      await getMemoryIndex(own.personaId);
       invalidatePersonaRecordCache(ENDURING_AGENT_COLLECTIONS.memoryItems, own.personaId);
       const payloadPaths = [own, forgotten, foreign].map(record => path.resolve(
         getShardedCollectionItemPath(ENDURING_AGENT_COLLECTIONS.memoryItems, record.personaId, record.id),

@@ -9,6 +9,7 @@ import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { newestKnownVersion } from '@/backend/services/newVersions';
 import { createLogger } from '@/utils/logger';
+import { inTurn } from '@/utils/shortTurn';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { tellChange, tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { accountViewsKeptFresh } from './accounts';
@@ -525,7 +526,7 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   const asOf = last && !isCurrent && Date.now() - last.at > SHOWN_WITH_TIME_MS ? new Date(last.at).toISOString() : undefined;
   if (!isCurrent && !asking.has(link.machineId)) {
     asking.add(link.machineId);
-    void machineView(link, myPublicKey).then((answer) => {
+    void inTurn(() => machineView(link, myPublicKey)).then((answer) => {
       if (!last || asOf || lastingWords(view) !== lastingWords(answer)) tellChangeEverywhere('fleet');
     }).catch(error => log.warn(`Fleet: ${linkName(link)} could not be asked`, error)).finally(() => asking.delete(link.machineId));
   }
@@ -619,14 +620,13 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
   await startFleetEvents();
   const local = ask ? await describeThisMachine() : await knownThisMachine();
   const links = await listLinks();
-  const [views, accounts, introductions, secrets] = await Promise.all([
-    ask
-      ? Promise.all(links.map(link => machineView(link, local.card.publicKey, { force: true })))
-      : links.map(link => knownMachineView(link, local.card.publicKey)),
+  const [asked, accounts, introductions, secrets] = await Promise.all([
+    ask ? Promise.all(links.map(link => machineView(link, local.card.publicKey, { force: true }))) : undefined,
     accountViews(),
     introductionsView().catch(() => undefined),
     fleetSecretsView(),
   ]);
+  const views = asked ?? links.map(link => knownMachineView(link, local.card.publicKey));
   const machines = views.map(machine => namedIntroducer(machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
   const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));

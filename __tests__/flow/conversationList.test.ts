@@ -65,7 +65,7 @@ describe('what needs the person', () => {
     const parked = { status: 'awaiting_tool_approval' as const, pendingToolCalls: [call('c1', 'pay')] as never };
     await saveChat(server, 'chat', { ...parked, updatedAt: 5_000 });
     await saveChat(server, 'chat', { ...parked, title: 'Renamed', updatedAt: 9_000 });
-    await server.index.saveConversationIndexNow();
+    await server.indexes.saveIndexesNow();
     server = startServer();
     expect(await row('chat')).toMatchObject({ title: 'Renamed', waitingFor: 'approval', waitingSince: 5_000, waitingText: 'pay' });
   });

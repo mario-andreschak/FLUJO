@@ -5,11 +5,14 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { archiveModelDispatch } from '@/backend/execution/flow/modelTurnArchive';
 import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
+import { saveWorkflowRun, workflowRunIndex, type WorkflowRunRecord } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { readRunResource, writeRunResource } from '@/backend/services/runResources';
 import { storageUsage, tidyUp, tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { createTask, getTask, patchTask } from '@/backend/services/subflowTasks';
 import type { RunResourceEntry } from '@/shared/types/runResources';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
+import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 
 const DAY = 24 * 60 * 60 * 1_000;
 const GB = 1024 ** 3;
@@ -25,6 +28,7 @@ describe('what is stored', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
+    forgetCachedWorkspace(getCurrentWorkspace());
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
     await fs.rm(dir, { recursive: true, force: true });
@@ -92,6 +96,19 @@ describe('what is stored', () => {
     expect(await getTask(task!.taskId)).toBeNull();
   });
 
+  it('is not misled by the saved lists, which name every chat with a workflow', async () => {
+    const gone = randomUUID();
+    const uri = await result(gone, 'from the workflow', 900);
+    await saveWorkflowRun({ version: 1, runId: 'run', conversationId: gone, status: 'completed', finishedAt: 1 } as WorkflowRunRecord);
+    const old = new Date(Date.now() - 30 * DAY);
+    await fs.utimes(at('db', 'conversation-workflows', 'run.json'), old, old);
+    await workflowRunIndex.checked();
+    await saveIndexesNow();
+    expect(await fs.readFile(at('db', 'indexes', 'conversation-workflows.json'), 'utf8')).toContain(gone);
+    expect((await tidyUp()).removed).toBe(1);
+    expect(await readRunResource(uri)).toBeNull();
+  });
+
   it('does nothing by itself while the disk has room, and stops as soon as it has room again', async () => {
     const [older, newer] = [randomUUID(), randomUUID()];
     const ofNewer = await result(newer, 'newer', 400);
@@ -139,10 +156,12 @@ describe('what is stored', () => {
     await put(`db/conversations/${randomUUID()}.json`, 'x'.repeat(300));
     await put('db/statistics/2026-01-01.jsonl', 'x'.repeat(200));
     await put('db/planned-execution-runs/plan.json', 'x'.repeat(100));
+    await put('db/persona-memories/agent/note.json', 'x'.repeat(50));
+    await put('db/indexes/persona-memories/agent.records.json', 'x'.repeat(50));
     disk(2 * GB);
     const usage = await storageUsage();
     expect(usage.kinds).toEqual(expect.arrayContaining([
-      { kind: 'chats', bytes: 300 }, { kind: 'statistics', bytes: 200 }, { kind: 'automations', bytes: 100 },
+      { kind: 'chats', bytes: 300 }, { kind: 'statistics', bytes: 200 }, { kind: 'automations', bytes: 100 }, { kind: 'agentMemory', bytes: 100 },
     ]));
     expect(usage.disk).toEqual({ free: 2 * GB, total: 1000 * GB, short: true });
   });

@@ -1,11 +1,21 @@
 # Persona record indexes
 
-Persona memory, mailbox, Activity, work-item, and lease-history collections use
-workspace-local JSON sidecars under `db/`. The sidecars are derived data;
-collection records remain the source of truth. Lease history uses
-`persona-lease-history.index.json` with
-`persona-lease-history.generation.json`, and its source records are sharded at
-`db/persona-lease-history/<personaId>/<recordId>.json`.
+Persona memory, mailbox, Activity, work-item, and lease-history collections have
+an index for each Persona. It is derived data; the records in
+`db/<collection>/<personaId>/<recordId>.json` remain the source of truth. In
+`db/indexes/<collection>/` lie
+
+- `<personaId>.json`, the index, and `<personaId>.generation.json` beside it;
+- `<personaId>.records.json`, a copy of the records themselves, as soon as many
+  of them were read at once (see "The first look after a start").
+
+A Persona that has nothing in a collection has none of these files. They go with
+the folder of its records when the Persona is deleted. Up to version 3.51 one
+index held all Personas (`db/<collection>.index.json`). The first use of an index in
+a newer version takes it apart, without opening the records, and everybody waits for
+that, so nothing is saved beside it. When that file is there again although there are
+indexes for each Persona, somebody went back to an older version in between. Then
+everything in `db/indexes/<collection>/` is removed and made again from the records.
 
 ## Ownership
 
@@ -32,7 +42,7 @@ A validated empty index is valid and is not confused with a missing sidecar.
 ## Freshness and recovery
 
 Each index has a small generation file. An indexed mutation is serialized per
-workspace and collection:
+workspace, collection and Persona:
 
 1. persist the next generation with `dirty: true`;
 2. atomically save or delete the source record;
@@ -44,19 +54,32 @@ unsorted, or dirty index is rebuilt from the source collection on the next read.
 This protocol deliberately makes interrupted writes self-healing instead of allowing
 a committed record to remain silently absent from indexed reads.
 
-Legacy workspaces with records but no index or generation files rebuild
-transparently on first read. Legacy v1 index records have an explicit
-`PersonaRecordIndex` migration for tooling and fixtures; on-disk sidecars without
-freshness metadata are conservatively rebuilt.
+Workspaces with records but no index or generation files rebuild transparently on
+first read. Version 1 of the index record has an explicit `PersonaRecordIndex`
+migration for tooling and fixtures.
 
-Warm reads filter index entries by Persona before opening source record files. A
-malformed record owned by another Persona is therefore outside the read set and
-cannot block the target Persona. Runtime storage statistics consume these bounded
-Persona reads for mailbox, Activity, and lease history; flow-dispatch statistics
-remain workspace-global until that collection has its own index.
+A read or a save for one Persona opens the index of that Persona only. What
+another Persona has, damaged or not, can neither slow it down nor block it.
+
+## The first look after a start
+
+An agent can have thousands of notes, each in a file of its own. When more of
+them are needed than are read at once, `utils/storage/personaCopies.ts` answers
+from the one file with the copies. A copy counts only while its record has the
+same time and size, so a changed record is read itself, and nothing has to be done
+when a record is saved. The next such look brings the file up to date. Deleting a
+record removes the file. The copies are only a help: when they cannot be written, they
+are dropped, and the next look tries it again.
+
+## Finished work
+
+`dispatchIndex.ts` keeps for each dispatch what never changes and whether it is
+still open: whose it is, which chats it belongs to, and what it maintains. It is an
+index like those of [the other lists](./quiet-at-rest.md). The work that comes next,
+the upkeep and the page of an agent open only the dispatches that concern them.
 
 Persona gallery projections use the memory, mailbox, Activity, and work-item
-sidecars for the requested page, and open only the record of what a Persona does
+indexes of the Personas on the requested page, and open only the record of what a Persona does
 right now. Role versions, behavior bindings and app grants are global collections;
 a small index of owners ([quiet at rest](./quiet-at-rest.md)) names the bindings
 and grants of the Personas on the page, so only those are read.

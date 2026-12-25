@@ -35,8 +35,9 @@ async function GET_handler(request: Request): Promise<Response> {
     const { searchParams } = new URL(request.url);
     if (searchParams.get('machines') === 'none') viewer.machines = false;
     const list = searchParams.get('workspaces') === 'all' && await mayUseEveryWorkspace() ? listMattersOfEveryWorkspace : listOpenMatters;
+    const matters = await list(viewer);
     if (viewer.machines) askForMatters().catch(error => log.warn('Could not ask the linked machines what waits there', error));
-    return Response.json(await list(viewer), { headers: { 'Cache-Control': 'private, no-store' } });
+    return Response.json(matters, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     log.error('Could not list what waits for a person', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });
