@@ -21,7 +21,7 @@ function serverWithMeeting() {
     ...Array.from({ length: 60 }, (_, index) => voiceOf(names[index % 3], String(index + 3), `Third Pot. Reason number ${index + 1}: it is short, and nobody else has it.`)),
     newsLine('70', { type: 'participant:error', participantId: 'guest 40', participantName: 'Guest 40', error: 'raw words', errorCode: 'gone' }),
   ];
-  server.addChat({ id: 'names', title: 'A name for the tea shop', source: 'meeting', setup: meetingSetup(names), messages });
+  server.addChat({ id: 'names', title: 'Tea shop', source: 'meeting', setup: meetingSetup(names), messages });
   server.meetings.set('names', meetingNamed('names', [...people.slice(0, -1), { ...people.at(-1)!, status: 'error' }], {
     status: 'running', phase: 'discussion', moderatorParticipantId: people[1].id,
     activeRound: {
@@ -94,7 +94,7 @@ test('forty take part: who works is named, the others wait their turn, and the p
   await expect(now.getByRole('button')).toHaveCount(2);
   await expect(now).toContainText('Next: Guest 3, Guest 4, Guest 5, and 34 more');
   await page.getByRole('button', { name: 'Everybody' }).click();
-  await page.getByRole('menuitemradio', { name: 'Ana' }).click();
+  await page.getByRole('button', { name: 'Ana', exact: true }).click();
   await page.getByLabel(/^(Message|Say something)/).first().fill('And if the shop is very small?');
   await page.keyboard.press('Enter');
   await expect.poll(() => server.gotText('And if the shop is very small?')).toBe(true);

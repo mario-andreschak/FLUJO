@@ -22,7 +22,7 @@ Connecting a server and getting a successful tool result are separate checks. At
 
 Open **Agents → New agent**. Describe what it should do and let an AI build it, or start with an empty agent and write its steps yourself. Choose an AI for each step and add the apps it needs. Everything saves by itself; **Try it** opens a chat beside the steps. To talk to it later, use **Chat** in the list of agents, or open **New chat** and choose it below the text of the message box.
 
-The **Map** shows the steps as boxes for branching, loops and handoffs, and an agent can ask another one for help. In a chat, **Ask first** makes the agent ask before each action, and **Details** shows its progress, files, steps and requests to the AI, and can hold the work before each step. You can edit messages, branch from any message, and add files, pictures or speech. Experimental Meetings bring multiple agents into a shared conversation.
+The **Map** shows the steps as boxes for branching, loops and handoffs, and an agent can ask another one for help. In a chat, **Ask first** makes the agent ask before each action, and **Details** shows its progress, files, steps and requests to the AI, and can hold the work before each step. You can edit messages, branch from any message, and add files, pictures or speech. In a **Meeting** several agents and AIs talk something over with you.
 
 [Build flows](../features/flows/README.md) · [Run and debug](../features/flows/running-flows.md)
 

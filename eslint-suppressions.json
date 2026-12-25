@@ -97,11 +97,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/Ultrateam/UltrateamTeamView.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/mcp/GlobalMcpAppsHost.tsx": {
     "flujo/no-cut-text-without-full-text": {
       "count": 1
