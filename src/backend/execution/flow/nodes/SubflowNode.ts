@@ -36,7 +36,7 @@ import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { resolveDataTemplate, resolveRunVars } from '@/utils/shared/resolveRunVars';
 import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { findPromptRefs } from '@/utils/shared/promptRefs';
-import { latestAssistantText, upsertMessagesById } from '../conversationMessages';
+import { answerEndingAt, latestAssistantText, upsertMessagesById } from '../conversationMessages';
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { resolveKvNodeRefs, captureKvValue } from '../resolveKvNodeRefs';
 import {
@@ -121,20 +121,18 @@ async function takeTurns<T, R>(items: readonly T[], task: (item: T, index: numbe
  * history would replace/duplicate the memory we are trying to preserve. */
 export function buildSessionFollowupInput(input: SubflowRunInput): SubflowRunInput {
   if ('prompt' in input) return { prompt: input.prompt };
-  let latest: FlujoChatMessage | undefined;
-  for (let index = input.messages.length - 1; index >= 0; index--) {
-    const message = input.messages[index];
-    if ((message.role === 'user' || message.role === 'assistant')
-      && (hasContent(message.content) || (message.media?.length ?? 0) > 0)) { latest = message; break; }
-  }
-  if (!latest) return { prompt: '' };
+  const last = input.messages.findLastIndex(message => (message.role === 'user' || message.role === 'assistant')
+    && (hasContent(message.content) || (message.media?.length ?? 0) > 0));
+  if (last < 0) return { prompt: '' };
+  const latest = answerEndingAt(input.messages, last);
+  const media = latest.flatMap(message => message.media ?? []);
   return {
     messages: [{
       role: 'user',
-      content: followupText(latest.content),
+      content: latest.map(message => followupText(message.content)).join('\n\n'),
       id: crypto.randomUUID(),
       timestamp: Date.now(),
-      ...(latest.media?.length ? { media: structuredClone(latest.media) } : {}),
+      ...(media.length ? { media: structuredClone(media) } : {}),
     }],
   };
 }
@@ -231,16 +229,10 @@ function sanitizeForSubflow(messages: FlujoChatMessage[]): FlujoChatMessage[] {
  * but keeps the subflow fed).
  */
 function latestUserMessage(sanitized: FlujoChatMessage[]): FlujoChatMessage[] {
-  let lastUserIdx = -1;
-  for (let i = sanitized.length - 1; i >= 0; i--) {
-    if (sanitized[i].role === 'user') { lastUserIdx = i; break; }
-  }
-  if (lastUserIdx === -1) return sanitized;
-  let lastAssistant: FlujoChatMessage | undefined;
-  for (let i = sanitized.length - 1; i > lastUserIdx; i--) {
-    if (sanitized[i].role === 'assistant') { lastAssistant = sanitized[i]; break; }
-  }
-  return lastAssistant ? [sanitized[lastUserIdx], lastAssistant] : [sanitized[lastUserIdx]];
+  const lastUser = sanitized.findLastIndex(({ role }) => role === 'user');
+  if (lastUser < 0) return sanitized;
+  const last = sanitized.length - 1;
+  return [sanitized[lastUser], ...(last > lastUser ? answerEndingAt(sanitized, last) : [])];
 }
 
 function buildMediaArtifactSummary(media: ModelMediaPart[]): string {

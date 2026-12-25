@@ -69,6 +69,13 @@ export function upsertMessagesById(messages: readonly FlujoChatMessage[], update
   return updated;
 }
 
+/** The answer whose last message is the one at `end`: a step whose helpers did several jobs writes one message per job. */
+export function answerEndingAt(messages: readonly FlujoChatMessage[], end: number): FlujoChatMessage[] {
+  let start = end;
+  while (start > 0 && (messages[start - 1].subflowResult?.laneIndex ?? Infinity) < (messages[start].subflowResult?.laneIndex ?? 0)) start--;
+  return messages.slice(start, end + 1);
+}
+
 /** The last words of an AI that did not call a tool with them. */
 export function latestAssistantText(messages: readonly FlujoChatMessage[]): string {
   for (let index = messages.length - 1; index >= 0; index--) {

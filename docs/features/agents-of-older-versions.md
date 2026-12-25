@@ -12,9 +12,12 @@ in this one. Nothing has to be converted by hand.
 - Immutable copies, such as the chosen version of an agent with memory, stay
   untouched. The engine reads them in today's form when they run, so their hash
   still says whether someone edited the agent.
+- One thing is different: a step that gave a helper several jobs and was saved
+  with one joined answer (`resultPresentation: 'joined'`) now writes one message
+  per job. The next step still gets all of them, also when it asks only for the
+  latest message.
 - Settings that no longer do anything stay in the file and are ignored, because
-  taking them out would look like an edit: `resultPresentation` (every job
-  answers with its own message), `allowCallerFanout` and `invocationMode` (an
+  taking them out would look like an edit: `resultPresentation`, `allowCallerFanout` and `invocationMode` (an
   AI can always give a helper several jobs, wait for it or let it work in the
   background) and `env` on an app step (values belong to the app itself).
 
