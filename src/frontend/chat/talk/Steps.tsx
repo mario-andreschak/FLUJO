@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
@@ -13,7 +13,7 @@ import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { GapMark } from './GapMark';
-import { useTalk } from './talkContext';
+import { TalkContext, useTalk } from './talkContext';
 import { turnsOf } from './turns';
 import { textOf } from './messageContent';
 import type { StepGap, TalkHelper, TalkStep } from './types';
@@ -144,9 +144,12 @@ export function FoldLine({ isOpen, onToggle, children }: { isOpen: boolean; onTo
   );
 }
 
-/** Opens or closes something that is known by any of these ids. */
+/** Opens or closes something that is known by any of these ids. The talk remembers what is open; a card on Start does so itself. */
 export function useUnfold(ids: readonly string[]): [isOpen: boolean, toggle: () => void] {
-  const { unfolded, onUnfold } = useTalk();
+  const talk = useContext(TalkContext);
+  const [isOpenHere, setOpenHere] = useState(false);
+  if (!talk) return [isOpenHere, () => setOpenHere(!isOpenHere)];
+  const { unfolded, onUnfold } = talk;
   const open = ids.filter(id => unfolded.has(id));
   return [open.length > 0, () => {
     if (open.length) open.forEach(id => onUnfold(id, false));

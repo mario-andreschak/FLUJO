@@ -166,7 +166,7 @@ const waiting: Matter[] = [
     },
   }),
   matter('decision', 'error', {
-    text: 'The AI could not answer.', actions: ['retry'],
+    text: 'The AI could not answer.', actions: ['retry', 'put-away'],
     options: {
       error: { message: 'Error: 401 invalid x-api-key', code: 'authentication_error', httpStatus: 401, errorClass: 'authentication' },
       ai: { id: 'demo', name: 'Demo' },

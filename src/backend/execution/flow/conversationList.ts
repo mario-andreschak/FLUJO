@@ -51,7 +51,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const runIsGone = saved === 'running' && !hasRunHere(summary.id)
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
   const { lastError, waitingFor, waitingSince, waitingText, waitingAbout, finishedAt, ...rest } = summary;
-  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText, waitingAbout } : savedWaitOf(live);
+  const waits = waitingFor || !live || saved === 'error' ? { waitingFor, waitingSince, waitingText, waitingAbout } : savedWaitOf(live);
   const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
@@ -72,7 +72,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     ...(live?.personaArchived ? { personaArchived: true as const } : {}),
     ...(!stopped && lastError ? { lastError } : {}),
     ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
-    ...(status === 'awaiting_tool_approval' ? waits : {}),
+    ...(status === 'awaiting_tool_approval' || (status === 'error' && !stopped && waits.waitingFor === 'decision') ? waits : {}),
   };
 }
 
@@ -243,6 +243,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(waiting ?? asking[0] ?? {}),
       ...(activity ? { activity } : {}),
       ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),
+      ...(chat.lastError ? { lastError: chat.lastError } : {}),
       ...(helpers.length ? {
         helpers: {
           total: helpers.length,

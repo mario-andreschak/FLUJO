@@ -104,7 +104,8 @@ it('"Try again" at a refused message brings the cursor back into the text', asyn
   const { server, network, send } = await openNewChat();
   network.refuseNext('sendMessage', 400);
   await send('Hello');
-  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(textsOf(server)).toEqual([['Hello']]));
   await waitFor(() => expect(messageField()).toHaveFocus());
 });

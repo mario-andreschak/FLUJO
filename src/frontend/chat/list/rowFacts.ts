@@ -1,6 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { waitingWords } from '@/frontend/utils/waitingWords';
+import { endedWords, waitingWords } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
@@ -19,7 +19,7 @@ type I18n = ReturnType<typeof useI18n>;
 type RowFact =
   | { kind: 'elsewhere' | 'answered'; machine: MatterMachine }
   | { kind: 'asks'; row: ConversationListItem }
-  | { kind: 'failed'; text?: string }
+  | { kind: 'failed'; row: ConversationListItem }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'archived' }
@@ -35,7 +35,7 @@ export interface WorthSaying {
 function stateFact(row: ConversationListItem, state: ChatState): RowFact | undefined {
   switch (state) {
     case 'needs-you': return { kind: 'asks', row };
-    case 'failed': return { kind: 'failed', text: row.waitingText };
+    case 'failed': return { kind: 'failed', row };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
     case 'working': return row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
     case 'done': return undefined;
@@ -70,7 +70,10 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
     case 'asks': return sayAsked(fact.row, t);
-    case 'failed': return fact.text ? t('chat.list.notFinished', { text: fact.text }) : t('chat.list.stoppedEarly');
+    case 'failed': {
+      const text = endedWords(fact.row, t);
+      return text ? t('chat.list.notFinished', { text }) : t('chat.list.stoppedEarly');
+    }
     case 'paused':
       if (fact.until === undefined) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });

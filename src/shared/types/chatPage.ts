@@ -49,6 +49,8 @@ export interface ConversationListItem {
   waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'>;
   activity?: ChatActivity;
   finishedAt?: number;
+  /** Why it ended, when it ended with an error. */
+  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass'>;
   helpers?: {
     total: number;
     working: number;
@@ -434,6 +436,9 @@ export interface Matter {
   answeredAt?: number;
 }
 
+/** The matter of a chat that ended before its work was done. It may be answered also when nobody is asked: after Stop. */
+export const matterOfEnd = (chat: string): string => `${chat}~ended`;
+
 export const chatNameOf = ({ chatTitle, title }: Matter): string => chatTitle ?? title;
 
 /** The linked machine in front of the id of a matter or a chat that is not here. */
@@ -466,8 +471,8 @@ export interface MatterOptions {
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   task: HumanTaskCallArguments;
-  /** Work that stopped: an error, or a step of which nobody knows whether it happened. */
-  decision: { error?: NormalizedChatError; ai?: { id: string; name: string } } & Partial<MatterOptions['approval']>;
+  /** Work that stopped: an error, FLUJO that was closed, or a step of which nobody knows whether it happened. */
+  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval']>;
 }
 
 export interface MatterAnswer {
