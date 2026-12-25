@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { packageService, type InstallSummary } from '@/frontend/services/packages';
-import type { PackageSecretInfo } from '@/shared/types/package/install';
+import type { PackageValueUse } from '@/shared/types/package/install';
 import { useNewNames } from './useNewNames';
 
 /** Values more than one agent uses are kept in Settings. */
@@ -32,8 +32,11 @@ export function useInstall({ packageId, version, onInstalled }: { packageId: str
 
   /** One of the AIs here, or '' for the one the package brings. */
   const aiFor = (id: string) => ais[id] ?? inside?.modelMappings?.[id] ?? inside?.installedModels[0]?.id ?? '';
-  const isUsed = ({ usedBy }: PackageSecretInfo) =>
-    usedBy.length === 0 || usedBy.some(({ type, name }) => type !== 'model' || (inside?.models ?? []).some(model => model.displayName === name && aiFor(model.id) === ''));
+  const isInstalled = ({ type, name }: PackageValueUse) =>
+    type !== 'model' || (inside?.models ?? []).some(model => model.displayName === name && aiFor(model.id) === '');
+  /** An AI the person replaced with one of the AIs here gets nothing. */
+  const needed = <Info extends { usedBy: PackageValueUse[] }>(all: Info[] = []): Info[] =>
+    all.flatMap(info => info.usedBy.length === 0 || info.usedBy.some(isInstalled) ? [{ ...info, usedBy: info.usedBy.filter(isInstalled) }] : []);
 
   const install = async () => {
     await saveValues(Object.fromEntries((inside?.globalDetails ?? [])
@@ -57,9 +60,10 @@ export function useInstall({ packageId, version, onInstalled }: { packageId: str
     names,
     aiFor,
     chooseAi: (id: string, ai: string) => setAis(now => ({ ...now, [id]: ai })),
-    neededKeys: (inside?.secretDetails ?? []).filter(isUsed),
+    neededKeys: needed(inside?.secretDetails),
     keys,
     typeKey: (key: string, value: string) => setKeys(now => ({ ...now, [key]: value })),
+    neededValues: needed(inside?.globalDetails),
     values,
     typeValue: (name: string, value: string) => setValues(now => ({ ...now, [name]: value })),
     isBusy: doing.isBusy,

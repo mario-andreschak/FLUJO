@@ -122,13 +122,23 @@ export interface PackageTriggerInfo {
   details: Array<{ label: string; value: string }>;
 }
 
+/** What in the package gets a value, and where it sends or keeps it. */
+export interface PackageValueUse {
+  type: PackageEntityType;
+  name: string;
+  /** The addresses the value goes to, when the package names them. */
+  addresses?: string[];
+  /** An app that runs on this computer. */
+  runsHere?: boolean;
+}
+
 export interface PackageSecretInfo {
   key: string;
   description?: string;
   required: boolean;
   provided: boolean;
   /** Entities that stop working (or install disabled) without this secret. */
-  usedBy: Array<{ type: PackageEntityType; name: string }>;
+  usedBy: PackageValueUse[];
 }
 
 export interface PackageGlobalInfo {
@@ -138,7 +148,7 @@ export interface PackageGlobalInfo {
   isSecret: boolean;
   /** True when this host already has the global set in Settings. */
   present: boolean;
-  usedBy: Array<{ type: PackageEntityType; name: string }>;
+  usedBy: PackageValueUse[];
 }
 
 export interface PackageIdentityInfo {
