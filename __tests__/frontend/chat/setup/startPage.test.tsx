@@ -142,27 +142,79 @@ test('who chooses an AI before writing sends nothing with it', async () => {
   await waitFor(() => expect(document.activeElement).toBe(box()));
 });
 
-test('an AI that needs a sign-in opens the way to it, and the words wait', async () => {
-  const { server } = await start({ isNew: true });
+test('an AI that needs a sign-in opens the way to it, and the words go out when one is connected', async () => {
+  const { server, setupOf } = await start({ isNew: true });
   write('Hello');
   send();
   await question();
   fireEvent.click(screen.getByRole('button', { name: 'ChatGPT: Use and send' }));
-  const sheet = within(await screen.findByRole('dialog', { name: 'Connect an AI' }));
-  expect(sheet.getByText('codex login')).toBeTruthy();
-  fireEvent.click(sheet.getByRole('button', { name: 'I am signed in' }));
-  expect(await sheet.findByText(/does not see your sign-in on this computer yet/)).toBeTruthy();
+  const sheet = await sheetOf('Connect an AI');
+  expect(sheet.getByText(/^Your message waits\. /)).toBeTruthy();
+  expect(await sheet.findByRole('link', { name: 'Sign in with ChatGPT' })).toBeTruthy();
   expect(opened()).toBeNull();
 
   fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
   fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
   fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
-  await screen.findByRole('button', { name: 'Who answers: openrouter-paid' });
-  expect(opened()).toBeNull();
-  expect(box()).toHaveProperty('value', 'Hello');
-  send();
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
+  expect(setupOf().answerer).toMatchObject({ id: 'openrouter-paid' });
+});
+
+test('an AI connected before writing sends nothing', async () => {
+  const { store } = await start({ isNew: true });
+  write('Not finished yet');
+  fireEvent.click(screen.getByRole('button', { name: 'Who answers: Choose an AI' }));
+  await question();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  const sheet = await sheetOf('Connect an AI');
+  expect(sheet.queryByText(/^Your message waits/)).toBeNull();
+  fireEvent.click(sheet.getByRole('button', { name: /^OpenAI/ }));
+  fireEvent.change(sheet.getByLabelText('OpenAI key'), { target: { value: 'made-up' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
+  await screen.findByRole('button', { name: 'Who answers: openai' });
+  expect(opened()).toBeNull();
+  expect(store.getState().drafts.get(NEW_CHAT)?.text).toBe('Not finished yet');
+});
+
+test('on a computer without an AI the main ways stand right there, and the message says that it waits', async () => {
+  await start({ isNew: true, services: { subscriptions: async () => [] } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(ways.getByText(/^Your message waits\. /)).toBeTruthy();
+  await ways.findByRole('button', { name: 'ChatGPT: Sign in' });
+  expect(ways.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+    'ChatGPT: Sign in', 'Claude: Sign in', 'With a key: Connect', 'An AI that runs here: Connect', 'All ways',
+  ]);
+  expect(ways.queryByText('Another AI')).toBeNull();
+  fireEvent.click(ways.getByRole('button', { name: 'With a key: Connect' }));
+  const sheet = await sheetOf('Connect an AI');
+  expect(sheet.getAllByRole('button', { name: /key/ })[0].textContent).toMatch(/^Claude/);
+  fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
+  expect(sheet.getByRole('button', { name: /^Google Antigravity/ })).toBeTruthy();
+});
+
+test.each([
+  ['no program may run', { mayUsePrograms: false, maySignIn: false }, []],
+  ['the sign-in belongs to somebody else', { mayUsePrograms: true, maySignIn: false }, ['Claude: Sign in']],
+])('no sign-in is offered that cannot be used: %s', async (_why, may, offered) => {
+  const computer = async () => ({ canInstall: false, hasClaude: false, isContainer: true, ...may });
+  await start({ isNew: true, services: { subscriptions: async () => [], computer } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  await ways.findByRole('button', { name: 'With a key: Connect' });
+  await waitFor(() => expect(ways.queryAllByRole('button', { name: /: Sign in$/ }).map(button => button.getAttribute('aria-label'))).toEqual(offered));
+});
+
+test('nothing else wants an answer while a message waits for its first AI', async () => {
+  await start({ isNew: true, services: { keysHaveNoPassword: async () => true } });
+  expect(await screen.findByText(/^Your saved keys have no password yet/)).toBeTruthy();
+  write('Hello');
+  send();
+  await question();
+  expect(screen.queryByText(/^Your saved keys have no password yet/)).toBeNull();
 });
 
 test('a way that fails says so and can be tried again', async () => {
