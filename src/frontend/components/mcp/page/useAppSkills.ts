@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
-import { useSteadyWhilePressed } from '@/frontend/hooks/useSteadyWhilePressed';
 import { mcpService } from '@/frontend/services/mcp';
 import {
   getActiveMcpSkillConversation, getConversationMcpSkills, reconcileConversationMcpSkills, recordConversationMcpSkill, subscribeMcpSkillSession,
@@ -37,7 +36,8 @@ const skillsInUse = () => {
 /** The skills an app offers. One is only used in the chat the person loads it for. */
 export function useAppSkills(name: string | null) {
   const [chat, ...used] = JSON.parse(useSyncExternalStore(subscribeMcpSkillSession, skillsInUse, () => '[]')) as string[];
-  const value = useSteadyWhilePressed(useLoaded(listSkills, name).value);
+  const loaded = useLoaded(listSkills, name);
+  const { value } = loaded;
   const keyOf = useCallback((entry: McpSkillEntry) => {
     const digest = digestOf(entry);
     return digest && name ? mcpSkillCacheKey(name, entry.uri, digest) : undefined;

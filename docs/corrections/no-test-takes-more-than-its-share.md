@@ -30,7 +30,12 @@ room. Two helpers already share expensive work: `__tests__/helpers/runSources.cj
 per run for the processes tests start, and `__tests__/helpers/derivedKeys.ts`
 derives each key once per test file.
 
+Tests run with the Node arguments of the FLUJO server (`serverNodeArgs` in `scripts/run-local-jest.cjs`). Without them
+Node 22 visits every `AsyncLocalStorage` for every promise, and a test that starts FLUJO several times gets slower with
+every start.
+
 Enforced by:
+- `scripts/run-local-jest.test.mjs` (the Node arguments of the server)
 - `scripts/slowest-tests.test.mjs`
 - `tooSlow` in `scripts/slowest-tests.cjs`
 - `findRaisedTimeLimits` in `scripts/check-lint-ratchet.mjs`

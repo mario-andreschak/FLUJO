@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { testPatternsForRoot } from '../jest.testMatch.mjs';
+import { serverNodeArgs } from './launch-next.mjs';
 
 const require = createRequire(import.meta.url);
 const { globsToMatcher, replacePathSepForGlob } = require('jest-util');
@@ -164,7 +165,7 @@ test('actual Jest cannot silently succeed after omitting one explicitly selected
   assert.match(run.stderr, /Explicitly selected suite did not run exactly once/);
 });
 
-test('local runner renders React with the test runtime when its caller uses production', (t) => {
+test('local runner uses the Node arguments of the FLUJO server, and the React test runtime when its caller uses production', (t) => {
   const f = fixture(t);
   const file = path.join(f.realRoot, '__tests__/productionCaller.test.ts');
   writeFileSync(file, `
@@ -178,6 +179,7 @@ test('production caller still receives the React test runtime', () => {
   expect(container.querySelector('button').textContent).toBe('Ready');
   React.act(() => root.unmount());
   expect(process.env.NODE_ENV).toBe('test');
+  expect(process.execArgv).toEqual(${JSON.stringify(serverNodeArgs())});
   expect(process.env.FLUJO_RUNNER_ENV_WITNESS).toBe('preserved');
 });
 `);

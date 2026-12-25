@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { storePerWorkspace, useChangesStore } from '@/frontend/hooks/useChangesStore';
-import { useSteadyWhilePressed } from '@/frontend/hooks/useSteadyWhilePressed';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { mcpService } from '@/frontend/services/mcp';
 import { AppsStore } from './appsStore';
@@ -13,6 +12,5 @@ export function useApps() {
   const { view: { items: apps, ...view }, change } = useChangesStore(store);
   useUpToDate(['servers'], store.refresh);
   useUpToDate(['agents', 'automations', 'personas', 'servers'], store.readUsage);
-  const usage = useSteadyWhilePressed(view.usage);
-  return { store, apps, ...view, usage, change };
+  return { store, apps, ...view, change };
 }
