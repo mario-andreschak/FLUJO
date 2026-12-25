@@ -6,6 +6,8 @@ import type { FollowedEvent } from './chatNews';
 /** What a chat works on at this moment, and the messages of the person that this work answers. */
 interface ChatWork {
   run?: ChatRun;
+  /** The id this run had before it had really begun. */
+  earlierId?: string;
   messages: Set<string>;
 }
 
@@ -31,11 +33,19 @@ export function noteChatWork(event: FollowedEvent): void {
     return;
   }
   const run = chatRunAfter(known?.run, event);
-  if (run !== known?.run) works.set(key, { messages: known?.messages ?? new Set(), run });
+  if (run === known?.run) return;
+  const earlierId = known?.run && known.run.id !== run?.id ? known.run.id : known?.earlierId;
+  works.set(key, { messages: known?.messages ?? new Set(), run, earlierId });
 }
 
 export function chatRunOf(chat: string): ChatRun | undefined {
   return works.get(keyOf(chat))?.run;
+}
+
+/** The work of this chat is the run with this id, also when it has another one since it really began. */
+export function isWorkOf(chat: string, runId: string): boolean {
+  const { run, earlierId } = works.get(keyOf(chat)) ?? {};
+  return run !== undefined && (run.id === runId || earlierId === runId);
 }
 
 export function isWorkingOn(chat: string, messageId: string): boolean {

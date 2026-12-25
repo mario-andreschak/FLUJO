@@ -159,7 +159,7 @@ describe('chat slash commands (#1225)', () => {
       ]),
     });
     const notice = await host.run('goal', '');
-    expect(notice?.title).toBe('Goals of this Persona');
+    expect(notice?.title).toBe('Goals of this agent');
     expect(notice?.lines?.slice(0, 2)).toEqual(['New (Ongoing goal)', 'Old (Goal paused)']);
   });
 
@@ -278,6 +278,14 @@ describe('chat slash commands (#1225)', () => {
         .toBe('The agent starts on it once the current reply is done, and keeps going until it says the goal is met.');
     });
 
+    it('says the agent starts now when the goal is what it answers', async () => {
+      const { host } = setup({ ...flowChat, isAnsweringGoal: true }, {
+        setChatGoal: jest.fn(async () => ({ goal: chatGoal(), running: true })),
+      });
+      expect((await host.run('goal', 'Ship the release notes'))?.lines?.[0])
+        .toBe('The agent starts now and keeps going until it says the goal is met.');
+    });
+
     it('shows the goal, where it stands and what to do next', async () => {
       const none = setup(flowChat);
       expect(await none.host.run('goal', '')).toEqual({
@@ -344,7 +352,7 @@ describe('chat slash commands (#1225)', () => {
 
     it('never turns a control word into a Persona goal', async () => {
       const { host, services } = setup(personaChat);
-      expect((await host.run('goal', 'clear'))?.lines).toEqual(["Pause, change or stop goals on the Persona's page."]);
+      expect((await host.run('goal', 'clear'))?.lines).toEqual(["Pause, change or stop goals on the agent’s page."]);
       expect(services.createGoal).not.toHaveBeenCalled();
       expect(services.clearChatGoal).not.toHaveBeenCalled();
     });

@@ -1,4 +1,5 @@
 import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
+import { startWaitingApps } from '@/backend/services/mcp/startWaitingApps';
 import { stableStringify } from '@/backend/services/sharedItems/kinds';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import { MASKED_API_KEY, MASKED_STRING } from '@/shared/types/constants';
@@ -8,8 +9,11 @@ import { isRecord } from '@/shared/utils/records';
 import {
   decryptWithPassword, encryptWithPassword, initializeDefaultEncryption, isEncryptionInitialized,
 } from '@/utils/encryption/secure';
+import { createLogger } from '@/utils/logger';
 import { isSecretEnvVar } from '@/utils/shared';
 import { inItemTurn, loadItem } from '@/utils/storage/backend';
+
+const log = createLogger('backend/services/globalValues');
 
 interface StoredValue {
   value: string;
@@ -135,6 +139,7 @@ export async function changeGlobalValues({ set = {}, remove = [], renames = {}, 
       const apps = await appsKeepingSharedValues(stored, next);
       if (apps.length > 0) return { status: 'apps-start-with-it', apps };
       await save(next);
+      void startWaitingApps(stored, next).catch(error => log.warn('Apps that waited for a value start with their next use', error));
     }
     return { status: 'saved', values: await allShown(next) };
   });

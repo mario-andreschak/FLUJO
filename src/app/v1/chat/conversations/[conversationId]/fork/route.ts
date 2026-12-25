@@ -2,6 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { isStorableChatId } from '@/backend/services/projects/chatProjectBindings';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -11,7 +12,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 /**
  * Copies a chat up to a message (`head`) or from it on (`tail`) into a new chat. A run that is
- * going on is not waited for: the copy holds what the chat shows at this moment.
+ * going on is not waited for: the copy holds what the chat shows at this moment. With an `id` the copy
+ * gets that one, and the same request again answers with the same copy.
  */
 async function POST_handler(
   request: NextRequest,
@@ -23,12 +25,13 @@ async function POST_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  const { messageId, half = 'head', title } = await readJsonBodyOr(request, {}) as {
-    messageId?: unknown; half?: unknown; title?: unknown;
+  const { messageId, half = 'head', title, id } = await readJsonBodyOr(request, {}) as {
+    messageId?: unknown; half?: unknown; title?: unknown; id?: unknown;
   };
   if (typeof messageId !== 'string' || !messageId || (half !== 'head' && half !== 'tail')) {
     return NextResponse.json({ error: 'messageId and half ("head" or "tail") are required' }, { status: 400 });
   }
+  if (id !== undefined && !isStorableChatId(id)) return NextResponse.json({ error: 'id is not the id of a chat' }, { status: 400 });
 
   const saved = await loadConversationStateReadOnly(conversationId);
   if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
@@ -47,7 +50,7 @@ async function POST_handler(
   const copyId = await copyConversation(
     source,
     half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),
-    typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
+    { id, title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined },
   );
   return NextResponse.json({ conversationId: copyId }, { status: 201 });
 }

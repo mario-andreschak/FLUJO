@@ -92,7 +92,12 @@ reports its question to the owner.
 `GET /api/needs-you` lists every open question, form, approval and Human step of
 all chats, helpers, Personas, meetings and automations. An entry keeps its `id`
 until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions` and
-replies with the answer that counts. The shapes are `Matter`, `MattersAnswer` and
+replies with the answer that counts. A chat a person leads whose work ended with an
+error is an entry too (`{chat}~ended`): `retry` begins the same turn again with all
+the chat has, without a new message, and `put-away` leaves it at that
+(`endedChat.ts`). An error that was there before FLUJO asked about errors does not
+begin to ask: its chat only says so itself. `retry` also works for a chat that was stopped, or that failed and
+asks nobody, such as the run of an automation. The shapes are `Matter`, `MattersAnswer` and
 `AnsweredMatter` in `src/shared/types/chatPage.ts`. The list and the reply carry
 the number of the last change of this list, and a window hears every change after it
 (`chat-sending.md`). When FLUJO is open to other devices, both work

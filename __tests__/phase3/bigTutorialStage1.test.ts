@@ -1,10 +1,10 @@
 import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
-  atKnownStep,
   resolveBigTutorialTarget,
   resolveBigTutorialText,
   resolveBigTutorialWait,
+  whereItGoesOn,
 } from '@/frontend/components/Tour/bigTutorialSteps';
 import { translate } from '@/frontend/i18n/core';
 import {
@@ -45,18 +45,23 @@ describe('big tutorial — Stage 1', () => {
 
   it('can restore modal steps and keeps the same tutorial conversation', () => {
     const progress = { status: 'active' as const, stepId: 'choose-chat', conversationId: 'conversation-1' };
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('choose-chat')?.onEnter).toBe('open-chat-flow-picker');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.route?.(progress)).toBe('/mcp?add=menu');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('enable-app')?.route?.({ ...progress, recommendedServerName: 'Brave Search' })).toBe('/mcp?server=Brave%20Search');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('flow-picker-explain')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('plain-chat')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-navigation')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
   });
 
-  it('goes on at the page of the agent when it was left at a step of the earlier editor', () => {
-    const progress = { status: 'paused' as const, stepId: 'finish-node', flowId: 'agent-1' };
-    expect(atKnownStep(progress)).toEqual({ ...progress, stepId: 'agents-overview' });
+  it('goes on where the agent opens, or where the chat begins, when it was left at a step that is gone', () => {
+    const progress = { status: 'paused' as const, stepId: 'finish-node', flowId: 'agent-1', conversationId: 'conversation-1' };
+    expect(whereItGoesOn(progress)).toEqual({ ...progress, stepId: 'agents-overview' });
     expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-overview')?.route?.(progress)).toBe('/flows?flow=agent-1');
-    expect(atKnownStep({ ...progress, stepId: 'connect-app' }).stepId).toBe('connect-app');
+    expect(whereItGoesOn({ ...progress, stepId: 'connect-app' }).stepId).toBe('connect-app');
+    expect(whereItGoesOn({ status: 'paused', stepId: 'new-conversation', flowId: 'agent-1' }).stepId).toBe('go-to-chat');
+  });
+
+  it('opens the list again for who comes back to a step inside of it', () => {
+    expect(whereItGoesOn({ status: 'active', stepId: 'choose-chat', flowId: 'agent-1' }).stepId).toBe('open-flow-picker');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('chat-overview')?.back).toBe('open-flow-picker');
   });
 
   it('shows steps in the chosen language with the saved progress filled in', () => {

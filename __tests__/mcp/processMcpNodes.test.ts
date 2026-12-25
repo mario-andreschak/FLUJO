@@ -20,6 +20,7 @@ jest.mock('@/backend/services/mcp', () => ({
 }));
 
 jest.mock('@/shared/types/runResources', () => ({
+  ...jest.requireActual('@/shared/types/runResources'),
   DEFAULT_RUN_RESOURCE_SETTINGS: {
     textThresholdChars: 8192,
     autoCaptureEnabled: true,
@@ -101,7 +102,7 @@ describe('ToolHandler.processMCPNodes', () => {
 
   it('goes on without the apps that cannot be used, and says why', async () => {
     mockService.loadServerConfigs.mockResolvedValue([
-      { name: 'off', disabled: true }, { name: 'waits', requiredValues: ['API_KEY'], env: { API_KEY: '' } },
+      { name: 'off', disabled: true }, { name: 'waits', transport: 'stdio', requiredValues: ['API_KEY'], env: { API_KEY: '' } },
       { name: 'asks' }, { name: 'updates' }, { name: 'broken' }, { name: 'silent' }, { name: 'demo-mcp-server' },
     ]);
     mockService.connectServer.mockImplementation(async (name: string) => {

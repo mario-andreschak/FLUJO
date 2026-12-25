@@ -19,7 +19,6 @@ export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
 /** Capabilities that are still experimental. Each must be marked so in README and project status. */
 export const EXPERIMENTAL_CAPABILITIES = Object.freeze([
   { id: 'agents-with-memory', name: 'agents with memory' },
-  { id: 'meetings', name: 'Meetings' },
 ]);
 
 /** Ways of running FLUJO that are not supported yet. Each must be named as such in README and project status. */

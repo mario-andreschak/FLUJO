@@ -6,12 +6,13 @@ import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { goesOnLater, LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { uploadPath } from '@/backend/services/uploads';
-import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPServerSource, MCPStdioConfig } from '@/shared/types/mcp';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import { StorageKey } from '@/shared/types/storage';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { copyFolder } from '@/utils/copyFolder';
+import { isRepositoryGone } from '@/utils/git/repositoryGone';
 import { createLogger } from '@/utils/logger';
 import { parseRepositoryConfig } from '@/utils/mcp/configparse';
 import { folderForRepository, repositoryLink } from '@/utils/mcp/repositoryLink';
@@ -31,7 +32,7 @@ import { peekRuntime, waitUntilUnused } from './lifecycleCoordinator';
 import { unpackMcpbArchive } from './mcpb/archive';
 import { mcpbRoot, moveDir, pathExists, removeTree } from './mcpb/files';
 import { prepareMcpbBundle, removeOldMcpbVersion, type McpbInstallInput, type PreparedMcpbBundle } from './mcpb/install';
-import { downloadNews, downloadRepository, inTurn, isFlujoAppRepo, placeOfFolder, putNewsInPlace, resolveRepoRoot } from './repositoryFolder';
+import { downloadNews, downloadRepository, inTurn, isAsBrought, isFlujoAppRepo, placeOfFolder, putNewsInPlace, rememberAsBrought, resolveRepoRoot } from './repositoryFolder';
 import { letAppsRest } from './restingApps';
 
 const log = createLogger('backend/services/mcp/appInstallations');
@@ -52,6 +53,8 @@ interface Installation extends AppInstallation, LastingJob {
   news?: string;
   /** The folder whose files change: of the app, or of the whole repository. From then on the apps in there rest. */
   changing?: string;
+  /** FLUJO downloaded the files, and nobody else had changed them before this began. */
+  isAsBrought?: boolean;
   /** What runs right now. */
   command?: StartedProgram;
   /** It did not work or was stopped. What is left to do is to put the version before back. */
@@ -210,7 +213,7 @@ async function download(job: Installation, signal: AbortSignal, onStarted: (prog
   if (job.repository && (job.isNew || !isThere)) {
     const { url, branch, subfolder } = job.repository;
     const wanted = downloadFolderOf(job);
-    const { folder, news } = await downloadRepository(`${url}.git`, await placeOfFolder(wanted), branch, { signal, onStarted });
+    const { folder, news } = await downloadRepository(`${url.replace(/\.git$/, '')}.git`, await placeOfFolder(wanted), branch, { signal, onStarted });
     job.news = news;
     const root = path.posix.join(path.posix.dirname(wanted.replace(/\\/g, '/')), path.basename(folder));
     if (path.basename(folder) !== path.basename(wanted)) await moveNewApps(job, subfolder ? `${root}/${subfolder}` : root);
@@ -265,7 +268,9 @@ async function setUpNewApps(job: Installation): Promise<void> {
     const { config: found } = await parseRepositoryConfig({ repoPath: app.place, repoName: app.givenName ?? app.name });
     const example = await fs.readFile(path.join(app.place, '.env.example'), 'utf8').catch(() => '');
     const result = await mcpService.updateServerConfig(app.name, {
-      ...found, name: app.name, rootPath: app.rootPath, env: { ...found?.env, ...variablesIn(example), ...app.env },
+      ...found, name: app.name, rootPath: app.rootPath, args: [...(found as Partial<MCPStdioConfig> | undefined)?.args ?? [], ...app.args ?? []],
+      _installCommand: app._installCommand || found?._installCommand, _buildCommand: app._buildCommand || found?._buildCommand,
+      env: { ...found?.env, ...variablesIn(example), ...app.env },
     } as Partial<MCPServerConfig>);
     if ('error' in result) throw new Error(result.error);
   }
@@ -277,7 +282,10 @@ async function startApps(area: string): Promise<boolean> {
   return started.every(({ success }) => success);
 }
 
-const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+const whyFailed = (error: unknown) => {
+  const reason = error instanceof Error ? error.message : String(error);
+  return { error: reason, isGone: isRepositoryGone(reason) };
+};
 
 async function work(job: Installation, signal: AbortSignal): Promise<void | 'forget'> {
   let letGo = () => {};
@@ -324,6 +332,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
           }
           if (job.step === 'download' && job.bundle) await useBundle(job, job.bundle);
           else if (job.step === 'download') {
+            await report({ isAsBrought: await isAsBrought(area) });
             await removeLeftOver(area);
             const hasCopy = Boolean(job.news) && (job.isNew || !job.needsInstall) && await keepCopy(area, signal);
             if (!hasCopy) await report({ needsInstall: true });
@@ -354,7 +363,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
     } catch (error) {
       if (goesOnLater(signal)) return;
       if (!signal.aborted) log.warn('An app could not be installed', { folder: job.folder, kind: job.kind, step: job.step, error });
-      await report(signal.aborted ? { ending: 'stopped' } : { ending: 'failed', error: reasonOf(error) });
+      await report(signal.aborted ? { ending: 'stopped' } : { ending: 'failed', ...whyFailed(error) });
     }
     if (job.ending) {
       await endUnfinished(job, job.ending);
@@ -371,6 +380,9 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
     letGo();
   }
 
+  if (job.isAsBrought && job.changing && !goesOnLater(signal)) {
+    await rememberAsBrought(job.changing).catch(error => log.warn('The files of an app stay when it is deleted', { folder: job.folder, error }));
+  }
   const isOn = await startApps(job.changing ?? await placeOfFolder(job.folder));
   if (goesOnLater(signal)) return;
   if (job.before) await startApps(job.before).then(() => removeOldMcpbVersion(job.before!));
@@ -397,7 +409,7 @@ async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Pr
 /* What people ask for. */
 
 /** A job that is saved goes on by itself, so its bundle lies in its folder before that. */
-async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'>, before?: Installation, bundleFile?: string): Promise<Installation> {
+async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'> & Partial<Pick<Installation, 'state'>>, before?: Installation, bundleFile?: string): Promise<Installation> {
   const job: Installation = { id: randomUUID(), state: 'waiting', startedBy: currentAccountPrincipal()?.userId, ...given };
   if (bundleFile) {
     await fs.mkdir(jobs.folderOf(job.id), { recursive: true });
@@ -464,6 +476,30 @@ export async function installFromRepository(link: string): Promise<Awaited<Retur
   });
 }
 
+export type UnfinishedApp = Partial<MCPStdioConfig> & Required<Pick<MCPStdioConfig, 'name' | 'rootPath'>> & { source: MCPServerSource & { type: 'github' } };
+
+/** Adds an app that could not be downloaded, installed or built. Its row says why, and goes on from there when a person tries again. */
+export async function addUnfinishedApp(app: UnfinishedApp, reason: string): Promise<Awaited<ReturnType<typeof mcpService.updateServerConfig>>> {
+  const { rootPath: folder, source: { repositoryUrl, ref, subdirectory } } = app;
+  const place = await placeOfFolder(folder);
+  return asking(place, async () => {
+    const letGo = letAppsRest(place);
+    try {
+      const added = await mcpService.updateServerConfig(app.name, app);
+      if (!('error' in added)) {
+        await begin({
+          kind: 'install', isNew: true, needsInstall: true, state: 'failed', ...whyFailed(reason),
+          folder, repository: { url: repositoryUrl, branch: ref, subfolder: subdirectory ?? '' },
+        }, await jobOf(folder));
+        tellChange('servers');
+      }
+      return added;
+    } finally {
+      letGo();
+    }
+  });
+}
+
 /** Adds the app in a bundle that was uploaded and reviewed, or brings the one that is here to its version. */
 export const installFromBundle = (uploadId: string, input: Omit<McpbInstallInput, 'file'>): Promise<{ serverName: string; isNew: boolean }> => asking(mcpbRoot(), async () => {
   const file = uploadPath(uploadId);
@@ -519,9 +555,9 @@ export async function withInstallations(statuses: AppStatuses): Promise<AppStatu
   for (const { name, place } of await localApps()) {
     const job = all.find(entry => isSamePlace(entry.place, place))?.job;
     if (!job || !shown[name]) continue;
-    const { id, kind, state, error, missingFolder, keptAs, needsInstall, isNew } = job;
+    const { id, kind, state, error, isGone, missingFolder, keptAs, needsInstall, isNew } = job;
     const step = job.bundle && job.step === 'download' ? 'install' : job.step;
-    shown[name] = { ...shown[name], installation: { id, kind, state, step, error, missingFolder, keptAs, needsInstall, isNew } };
+    shown[name] = { ...shown[name], installation: { id, kind, state, step, error, isGone, missingFolder, keptAs, needsInstall, isNew } };
   }
   return shown;
 }

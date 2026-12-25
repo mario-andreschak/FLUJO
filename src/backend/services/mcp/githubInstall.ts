@@ -4,14 +4,17 @@ import path from 'path';
 import fs from 'fs/promises';
 import { createHash } from 'crypto';
 import { spawn } from 'child_process';
-import { simpleGit } from 'simple-git';
+import { simpleGit, type SimpleGitOptions } from 'simple-git';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { isSafeRepoUrl, isSafeBranchName, normalizedRemoteUrl } from '@/utils/git/validation';
 import { killProcessTree } from '@/utils/process/killProcessTree';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
 import { mcpService } from '@/backend/services/mcp';
-import type { EnvVarValue, MCPServerConfig, MCPServerSource } from '@/shared/types/mcp';
+import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
+import type { UnfinishedApp } from './appInstallations';
 import type { McpArgTemplate } from '@/shared/types/package';
+import { createLogger } from '@/utils/logger';
+import { isAsBrought, rememberAsBrought } from './repositoryFolder';
 import { canonicalRealpath } from '@/utils/realpath';
 import { PastedSourceError } from '@/utils/mcp/pastedSource';
 
@@ -43,9 +46,12 @@ export interface GithubInstallResult {
 export interface PreparedGithubServerRuntime extends GithubInstallResult {
   /** Runtime configuration only; preparation never saves or connects a server. */
   config?: Partial<MCPServerConfig>;
+  /** The app without a program, when the reason can be gone the next time: no network, a full disk, a repository that is being moved. */
+  unfinished?: UnfinishedApp;
 }
 
 
+const log = createLogger('backend/services/mcp/githubInstall');
 const INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 const OUTPUT_TAIL_LIMIT = 8_000;
 
@@ -204,19 +210,19 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-async function resolveWorkingDirectory(repoPath: string, subdirectory?: string): Promise<string> {
-  const realRepoPath = await canonicalRealpath(repoPath);
-  if (!subdirectory || subdirectory.trim() === '.') return realRepoPath;
-
-  const portable = subdirectory.trim().replace(/\\/g, '/');
-  if (
-    path.isAbsolute(portable) ||
-    portable.split('/').some((segment) => segment === '..')
-  ) {
+function folderInRepository(subdirectory = ''): string {
+  const portable = subdirectory.trim().replace(/\\/g, '/').replace(/^\.\/+|\/+$/g, '');
+  if (path.isAbsolute(portable) || portable.split('/').includes('..')) {
     throw new Error('GitHub server subdirectory must stay inside the repository');
   }
+  return portable === '.' ? '' : portable;
+}
 
-  const realWorkingDirectory = await canonicalRealpath(path.resolve(realRepoPath, portable));
+async function resolveWorkingDirectory(repoPath: string, subfolder: string): Promise<string> {
+  const realRepoPath = await canonicalRealpath(repoPath);
+  if (!subfolder) return realRepoPath;
+
+  const realWorkingDirectory = await canonicalRealpath(path.resolve(realRepoPath, subfolder));
   const relative = path.relative(realRepoPath, realWorkingDirectory);
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error('GitHub server subdirectory resolves outside the repository');
@@ -291,12 +297,18 @@ function applyArgumentTemplates(entry: string, templates: McpArgTemplate[] = [])
   return args;
 }
 
+/** Git says what is wrong, in English, instead of asking somebody who is not there. */
+const quietGit = (options: Partial<SimpleGitOptions> = {}) =>
+  simpleGit({ ...options, allowEnvironment: ['GIT_TERMINAL_PROMPT'] }).env({ ...createMcpInstallerEnvironment(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' });
+
+/** Tells whether FLUJO downloaded the repository and nobody changed it. */
 async function prepareRepository(
   repositoryUrl: string,
   ref: string | undefined,
   repoPath: string,
-): Promise<void> {
+): Promise<boolean> {
   const alreadyCloned = await pathExists(path.join(repoPath, '.git'));
+  const isBrought = !alreadyCloned || await isAsBrought(repoPath);
   if (!alreadyCloned) {
     let contents: string[] = [];
     try {
@@ -309,11 +321,10 @@ async function prepareRepository(
       throw new Error(`Refusing to clone into non-empty directory: ${repoPath}`);
     }
     await assertBundledFlujoWorkloadEffectCurrent();
-    await simpleGit().env(createMcpInstallerEnvironment()).clone(repositoryUrl, repoPath, { '--depth': 1 });
+    await quietGit().clone(repositoryUrl, repoPath, { '--depth': 1 });
   }
 
-  const git = simpleGit({ baseDir: repoPath, timeout: { block: 120_000 } })
-    .env(createMcpInstallerEnvironment());
+  const git = quietGit({ baseDir: repoPath, timeout: { block: 120_000 } });
   const remoteUrl = String(await git.remote(['get-url', 'origin'])).trim();
   if (normalizedRemoteUrl(remoteUrl) !== normalizedRemoteUrl(repositoryUrl)) {
     throw new Error('Existing clone origin does not match the requested GitHub repository');
@@ -330,6 +341,7 @@ async function prepareRepository(
     await assertBundledFlujoWorkloadEffectCurrent();
     await git.raw(['checkout', '--detach', 'FETCH_HEAD']);
   }
+  return isBrought;
 }
 
 /**
@@ -340,9 +352,11 @@ async function prepareRepository(
  */
 export async function prepareGithubServerRuntime(input: GithubInstallInput): Promise<PreparedGithubServerRuntime> {
   let parsed: ParsedRepositoryReference;
+  let subfolder: string;
   try {
     assertMcpHostInstallationAllowed(input);
     parsed = parseGithubRepositoryReference(input.repositoryUrl, input.ref);
+    subfolder = folderInRepository(input.subdirectory);
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError) throw error;
     return { installed: false, error: error instanceof Error ? error.message : String(error) };
@@ -354,12 +368,34 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
     .filter((value): value is string => Boolean(value));
   const cloneRoot = path.join(getWorkspaceDataDir(), 'mcp-servers');
   const repoPath = path.join(cloneRoot, repoSlug(parsed.repositoryUrl, parsed.ref));
+  const source: UnfinishedApp['source'] = {
+    type: 'github',
+    repositoryUrl: parsed.repositoryUrl,
+    ...(parsed.ref ? { ref: parsed.ref } : {}),
+    ...(subfolder ? { subdirectory: subfolder } : {}),
+  };
+  const env: Record<string, EnvVarValue> = Object.fromEntries(
+    Object.entries(input.env).map(([name, value]) => [
+      name,
+      secretNames.has(name) ? { value, metadata: { isSecret: true } } : value,
+    ]),
+  );
+  const app = {
+    name: input.name,
+    transport: 'stdio' as const,
+    env,
+    ...(input.requiredValues?.length ? { requiredValues: input.requiredValues } : {}),
+    disabled: input.disabled ?? false,
+    folder: input.folder,
+    source,
+  };
 
+  let isBrought = false;
   try {
     await assertBundledFlujoWorkloadEffectCurrent();
     await fs.mkdir(cloneRoot, { recursive: true });
-    await prepareRepository(parsed.repositoryUrl, parsed.ref, repoPath);
-    const workingDirectory = await resolveWorkingDirectory(repoPath, input.subdirectory);
+    isBrought = await prepareRepository(parsed.repositoryUrl, parsed.ref, repoPath);
+    const workingDirectory = await resolveWorkingDirectory(repoPath, subfolder);
 
     const packageJsonPath = path.join(workingDirectory, 'package.json');
     if (!await pathExists(packageJsonPath)) {
@@ -388,29 +424,11 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
       throw new Error(`GitHub server entry point was not produced by the build: ${entry}`);
     }
 
-    const source: MCPServerSource = {
-      type: 'github',
-      repositoryUrl: parsed.repositoryUrl,
-      ...(parsed.ref ? { ref: parsed.ref } : {}),
-      ...(input.subdirectory ? { subdirectory: input.subdirectory } : {}),
-    };
-    const persistedEnv: Record<string, EnvVarValue> = Object.fromEntries(
-      Object.entries(input.env).map(([name, value]) => [
-        name,
-        secretNames.has(name) ? { value, metadata: { isSecret: true } } : value,
-      ]),
-    );
     const config: Partial<MCPServerConfig> = {
-      name: input.name,
-      transport: 'stdio',
+      ...app,
       command: 'node',
       args: applyArgumentTemplates(entry, input.argTemplates),
       rootPath: workingDirectory,
-      env: persistedEnv,
-      ...(input.requiredValues?.length ? { requiredValues: input.requiredValues } : {}),
-      disabled: input.disabled ?? false,
-      folder: input.folder,
-      source,
       _installCommand: installCommand,
       _buildCommand: buildCommand,
     };
@@ -418,15 +436,28 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError) throw error;
     const message = error instanceof Error ? error.message : String(error);
-    return { installed: false, error: redact(message, secretValues) };
+    return {
+      installed: false,
+      error: redact(message, secretValues),
+      unfinished: {
+        ...app,
+        command: '',
+        args: (input.argTemplates ?? []).filter(({ index }) => index > 0).sort((a, b) => a.index - b.index).map(({ value }) => value),
+        rootPath: subfolder ? path.join(repoPath, subfolder) : repoPath,
+        ...(input.installCommand === undefined ? {} : { _installCommand: input.installCommand }),
+        ...(input.buildCommand === undefined ? {} : { _buildCommand: input.buildCommand }),
+      },
+    };
+  } finally {
+    if (isBrought) await rememberAsBrought(repoPath).catch((error) => log.warn('The files of an app stay when it is deleted', { repoPath, error }));
   }
 }
 
 /** Install using the same runtime preparation used when restoring a workspace. */
-export async function installGithubServer(input: GithubInstallInput): Promise<GithubInstallResult> {
+export async function installGithubServer(input: GithubInstallInput): Promise<Omit<PreparedGithubServerRuntime, 'config'>> {
   const prepared = await prepareGithubServerRuntime(input);
   if (!prepared.installed || !prepared.config) {
-    return { installed: false, ...(prepared.error ? { error: prepared.error } : {}) };
+    return prepared;
   }
   try {
     const saved = await mcpService.updateServerConfig(input.name, prepared.config, { add: true });

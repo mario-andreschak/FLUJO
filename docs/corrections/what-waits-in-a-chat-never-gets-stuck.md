@@ -14,6 +14,11 @@ changed, and after a restart it was refused as unknown.
   them: `stopConversationRun(…, 'new-message')` holds nothing back.
 - Stop waits for work that begins only when the agent has the message already
   (`stopStart`). It breaks off everything before that.
+- The work of an agent with memory never waits for `inOutboxLane`: whoever takes a
+  message back holds the lane until that work has let go of it, and both would wait
+  forever. `isStillAsked` reads the file instead.
+- One chat that is held up never keeps another one waiting: `startChatDelivery` and
+  `goOnAfterRestart` go on with the others.
 - Whose turn it is decides `nextMessage` alone, also after a restart. Do not
   leave out a chat before asking it.
 - A damaged file is set aside once (`readOutbox`). What fails for a moment is

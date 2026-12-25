@@ -24,6 +24,7 @@
 /* The world is the primary surface; controls and the full record appear on demand. */
 .world{background:#050607;--ink:#f1f3ee;--muted:#899196;--line:#ffffff16;--panel:#13181b}
 .worldScene{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.farLights{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:#e4e8de}
 .grain{z-index:1;opacity:.035}
 .topbar{padding:24px 30px}.wordmark{font-size:18px;opacity:.65}.wordmark span{font-size:13px}
 .topActions{gap:14px}.world .mapToggle,.world .menuToggle{border:0;background:transparent!important;padding:7px!important;opacity:.6;border-radius:50%;font-size:21px!important}

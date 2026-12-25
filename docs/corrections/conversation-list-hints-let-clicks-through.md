@@ -1,11 +1,11 @@
-# The hints in the conversation list let clicks through
+# The hint in the list of chats lets clicks through
 
-Conversation rows in the Talk sidebar are stacked closely. A hovered row's
-`Tooltip` opens directly over the row below it; with MUI's default interactive
-popper it stays open as the pointer moves onto the next row and catches the
-click, so switching between adjacent conversations stalls until the pointer
-leaves the hint. Give every `Tooltip` in `ChatHistory.tsx` `disableInteractive`.
+The rows of the chats are stacked closely. A hint that opens over the row below,
+or stays open as the pointer moves onto it, catches the click there, so changing
+between two chats stalls until the pointer leaves the hint. The list has one
+hint for all rows (`CutNameHint`). It stands beside the row and is
+`disableInteractive`.
 
 Enforced by:
-- `__tests__/frontend/components/ChatHistory.test.tsx`
-- `scripts/tool-approval-journey/run.mjs`
+- `__tests__/frontend/components/chatList/list.test.tsx`
+- `disableInteractive` in `src/frontend/chat/list/CutNameHint.tsx`

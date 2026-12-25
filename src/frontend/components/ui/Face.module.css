@@ -1,0 +1,12 @@
+.face.face {
+  width: var(--size);
+  height: var(--size);
+  background-color: oklch(from var(--accent) l c calc(h + var(--turn)) / 0.26);
+  color: var(--text);
+  font-size: calc(var(--size) * 0.46);
+  font-weight: 640;
+}
+
+.face.face[data-picture] {
+  background-color: transparent;
+}

@@ -11,7 +11,7 @@ import type { TranslationKey } from '@/frontend/i18n';
 export default function TourRows() {
   const { t } = useI18n();
   const {
-    startTour, canStartTour, startBigTutorial, resumeBigTutorial, restartBigTutorial, bigTutorialProgress, isBigTutorialActive,
+    startTour, startBigTutorial, resumeBigTutorial, restartBigTutorial, bigTutorialProgress, isBigTutorialActive,
   } = useTour();
   const { status } = bigTutorialProgress;
   const actions: Partial<Record<typeof status, TranslationKey>> = {
@@ -22,7 +22,7 @@ export default function TourRows() {
     <>
       <SettingRow label={t('help.tour.short')} description={t('settings.onboarding.description')}>
         {({ labelId, descriptionId }) => (
-          <QuietButton aria-describedby={`${labelId} ${descriptionId}`} disabled={!canStartTour} onClick={startTour}>{t('help.tour.start')}</QuietButton>
+          <QuietButton aria-describedby={`${labelId} ${descriptionId}`} onClick={startTour}>{t('help.tour.start')}</QuietButton>
         )}
       </SettingRow>
       <SettingRow label={t('tour.big.stage')} description={t('tour.big.settings.description')}>

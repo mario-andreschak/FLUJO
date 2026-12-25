@@ -9,10 +9,8 @@ import {
 
 // SSR-safe, synchronous localStorage-backed persistence for small presentational
 // UI preferences (sort option, group mode, view mode, which sections are
-// collapsed, ...). This intentionally mirrors the synchronous window.localStorage
-// pattern already used in Chat/index.tsx (flujo-chat-sidebar-*) rather than the
-// server-backed useLocalStorage: these prefs are per-browser and cheap, and
-// reading them during the lazy initializer avoids a flash-of-default on mount.
+// collapsed, ...). They belong to this browser and are read while the page is first
+// drawn, so nothing flashes; the server-backed useLocalStorage would answer later.
 //
 // Keys are namespaced with the existing `flujo-` prefix, e.g. `flujo-ui:flows:sort`.
 

@@ -8,19 +8,11 @@ import type { MessageRow } from '../schema';
  */
 export const ticketsMessageRows = {
   'tickets.section.title': ['Tickets for you', 'Tickets para ti', 'Tickets für dich', 'Tickets pour vous', 'Ticket per te', 'Tickets para você', '给你的工单'],
-  'tickets.section.subtitle': [
-    'Messages your agents left for you',
-    'Mensajes que tus agentes te dejaron',
-    'Nachrichten, die deine Agenten hinterlassen haben',
-    'Messages laissés par vos agents',
-    'Messaggi lasciati dai tuoi agenti',
-    'Mensagens que seus agentes deixaram para você',
-    '你的智能体留给你的消息',
-  ],
   'tickets.section.seeAll': ['See all ({count})', 'Ver todos ({count})', 'Alle ansehen ({count})', 'Tout voir ({count})', 'Vedi tutti ({count})', 'Ver todos ({count})', '查看全部（{count}）'],
   'tickets.section.empty': ['No open tickets', 'No hay tickets abiertos', 'Keine offenen Tickets', 'Aucun ticket ouvert', 'Nessun ticket aperto', 'Nenhum ticket aberto', '没有未处理的工单'],
   'tickets.dialog.title': ['Agent tickets', 'Tickets de agentes', 'Agenten-Tickets', 'Tickets des agents', 'Ticket degli agenti', 'Tickets de agentes', '智能体工单'],
   'tickets.dialog.empty': ['No tickets match your filters', 'Ningún ticket coincide con tus filtros', 'Keine Tickets entsprechen deinen Filtern', 'Aucun ticket ne correspond à vos filtres', 'Nessun ticket corrisponde ai filtri', 'Nenhum ticket corresponde aos seus filtros', '没有符合筛选条件的工单'],
+  'tickets.action.openChat': ['Open chat', 'Abrir chat', 'Chat öffnen', 'Ouvrir le chat', 'Apri la chat', 'Abrir chat', '打开聊天'],
   'tickets.search.placeholder': ['Search tickets', 'Buscar tickets', 'Tickets durchsuchen', 'Rechercher des tickets', 'Cerca ticket', 'Pesquisar tickets', '搜索工单'],
   'tickets.filter.all': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],
   'tickets.filter.open': ['Open', 'Abiertos', 'Offen', 'Ouverts', 'Aperti', 'Abertos', '未处理'],
@@ -29,7 +21,6 @@ export const ticketsMessageRows = {
   'tickets.filter.allLabels': ['All labels', 'Todas las etiquetas', 'Alle Labels', 'Toutes les étiquettes', 'Tutte le etichette', 'Todas as etiquetas', '所有标签'],
   'tickets.filter.label': ['Label', 'Etiqueta', 'Label', 'Étiquette', 'Etichetta', 'Etiqueta', '标签'],
   'tickets.status.done': ['Done', 'Hecho', 'Erledigt', 'Terminé', 'Completato', 'Concluído', '已完成'],
-  'tickets.action.openConversation': ['Open conversation', 'Abrir conversación', 'Unterhaltung öffnen', 'Ouvrir la conversation', 'Apri conversazione', 'Abrir conversa', '打开对话'],
   'tickets.action.openFlow': ['Open agent', 'Abrir agente', 'Agenten öffnen', 'Ouvrir l’agent', 'Apri l’agente', 'Abrir agente', '打开智能体'],
   'tickets.action.askFlujo': ['Ask FLUJO', 'Preguntar a FLUJO', 'FLUJO fragen', 'Demander à FLUJO', 'Chiedi a FLUJO', 'Perguntar ao FLUJO', '询问 FLUJO'],
   'tickets.action.reportBug': ['Report a bug', 'Informar de un error', 'Fehler melden', 'Signaler un bug', 'Segnala un bug', 'Relatar um bug', '报告错误'],

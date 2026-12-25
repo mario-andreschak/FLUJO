@@ -22,6 +22,8 @@ export interface CapacityWaitOptions {
   /** `Date.now()` value after which the caller gets the last refusal; without it the wait has no end. */
   deadline?: number;
   signal?: AbortSignal;
+  /** Called when there is no room at once. */
+  onWait?: () => void;
 }
 
 export interface CapacityRules {
@@ -69,6 +71,7 @@ export class CapacityWaitQueue {
         firstRefusal = refusal;
       }
     }
+    options.onWait?.();
     return new Promise<T>((resolve, reject) => {
       const finish = () => {
         this.waiters.delete(waiter);

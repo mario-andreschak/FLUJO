@@ -5,8 +5,8 @@ has it, and is done. The work of the agent begins afterwards and belongs to
 nobody's request. A page that is closed, a cut connection or a restart never
 costs a message, and no message arrives twice.
 
-These routes are for the new chat page (`src/shared/types/chatPage.ts`). The old
-page goes on with `/v1/chat/completions`. Both can be used in the same chat.
+These routes are for the chat page (`src/shared/types/chatPage.ts`). Other
+programs use `/v1/chat/completions`. Both can be used in the same chat.
 
 | Request | What it does |
 | --- | --- |
@@ -168,7 +168,7 @@ notes what it adds to its turn, so the page can say how that turn began and ends
   against FLUJO itself.
 - `__tests__/chat/sendingIsSafe.test.ts`: the connection cut at every step of 100
   messages, two senders, restarts, Stop, deleting, a full disk, a damaged file,
-  files, several people, and the old page's way beside this one.
+  files, several people, and the way of other programs beside this one.
 - `__tests__/chat/sendingToMemoryAgent.test.ts`: agents with memory, whether or
   not they may be interrupted, and Stop.
 - `__tests__/chat/memoryAgentSwitchedOff.test.ts` and

@@ -1,4 +1,5 @@
 /** Every chat has a setup that can be changed at any time, and every answer keeps what it was made with. */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -14,6 +15,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { addProject, removeProject } from '@/backend/services/projects/projectStore';
+import { QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
 import { makeLocalRequest } from '../utils/localRequest';
@@ -54,6 +56,31 @@ describe('the record of an answer', () => {
     expect(second).toEqual(first);
     expect(chats.asked.at(-1)!.said).toContain('Answer in rhyme.');
     expect(JSON.stringify(chats.asked.at(-1))).not.toContain('answeredBy');
+  });
+
+  it('names the steps of an agent as they were called then, also when it is changed or deleted later', async () => {
+    const agent = await chats.saveAgent('crew', 'one', 'You work together.');
+    const [, writer] = agent.nodes;
+    const named = (label: string, id = writer.id) => ({ ...writer, id, data: { ...writer.data, label } });
+    const [begins, ends] = agent.edges;
+    const crew = (first: string, second: string) => flowService.saveFlow({
+      ...agent,
+      nodes: [agent.nodes[0], named(first), named(second, 'checks'), agent.nodes[2]],
+      edges: [begins, { ...ends, id: 'on', target: 'checks' }, { ...ends, id: 'end', source: 'checks' }],
+    });
+    await crew('Writer', 'Checker');
+    await chats.newChat('crew');
+    await chats.setup('crew', { answerer: { kind: 'agent', id: 'crew' } });
+    await chats.ask('crew', 'Write');
+    await chats.setup('crew', { options: { startAt: 'checks' } });
+    await chats.ask('crew', 'Check');
+    const namesAbove = async () => (await chats.read('crew')).messages.flatMap(({ role, processNodeId }, index, all) =>
+      role === 'assistant' ? [records(all.slice(0, index + 1)).at(-1)!.steps![processNodeId!]] : []);
+    expect(await namesAbove()).toEqual(['Writer', 'Checker']);
+    await crew('Poet', 'Critic');
+    expect(await namesAbove()).toEqual(['Writer', 'Checker']);
+    await flowService.deleteFlow('crew');
+    expect(await namesAbove()).toEqual(['Writer', 'Checker']);
   });
 
   it('cannot be written or changed by whoever sends a message', async () => {
@@ -228,7 +255,7 @@ describe('changing the setup', () => {
     expect((await answersOf('unsaved')).map(({ id }) => id)).toEqual(['one', 'one']);
   });
 
-  it('keeps no chat in memory that was only set up or renamed', async () => {
+  it('keeps no chat in memory that has its answer or was only set up or renamed', async () => {
     const inMemory = () => {
       const { entries, evictableEntries } = getConversationCacheDiagnostics();
       return entries - evictableEntries;
@@ -236,6 +263,8 @@ describe('changing the setup', () => {
     await chats.newChat('at-rest');
     await chats.setup('at-rest', { answerer: ai('one') });
     await chats.ask('at-rest', 'Hello');
+    expect((await loadConversationFile<SharedState | undefined>('at-rest', undefined))!.recovery!.owner).toMatchObject({ pid: process.pid });
+    expect(inMemory()).toBe(0);
     await chats.restart('at-rest');
     await chats.setup('at-rest', { level: 'ask' });
     expect(inMemory()).toBe(0);
@@ -273,6 +302,19 @@ describe('changing the setup', () => {
     expect((await chats.read('unknown')).setup).toEqual(before);
     expect((await chats.changeSetup('no-such-chat', { level: 'ask' })).status).toBe(404);
   });
+});
+
+it('ends well with an agent whose last step is an app', async () => {
+  const flow = await chats.saveAgent('app-at-the-end', 'one', 'You help.');
+  const [start] = flow.nodes;
+  await flowService.saveFlow({
+    ...flow, nodes: [start, { ...start, id: 'app', type: 'mcp', data: { ...start.data, type: 'mcp', properties: { boundServer: 'an-app' } } }],
+    edges: [{ ...flow.edges[0], target: 'app' }],
+  });
+  await chats.newChat('ends-at-app');
+  await chats.setup('ends-at-app', { answerer: agent('app-at-the-end') });
+  await chats.ask('ends-at-app', 'Hello');
+  expect((await loadConversationFile<SharedState | undefined>('ends-at-app', undefined))!.status).toBe('completed');
 });
 
 describe('an agent that was changed or deleted', () => {
@@ -443,8 +485,10 @@ it('saves the setup of a chat as an agent and leaves the chat as it is', async (
   await chats.newChat('saved');
   const setup = await chats.setup('saved', { answerer: ai('two'), instructions: 'Answer like a pirate.', options: { effort: 'high' } });
   const { POST } = await import('@/app/v1/chat/conversations/[conversationId]/save-as-agent/route');
-  const save = (name: string) => POST(makeLocalRequest({ body: { name } }), { params: Promise.resolve({ conversationId: 'saved' }) });
-  const response = await save('Pirate');
+  const save = (name: string, creationId?: string) =>
+    POST(makeLocalRequest({ body: { name, creationId } }), { params: Promise.resolve({ conversationId: 'saved' }) });
+  const creationId = '6d8f6e0e-6a53-4bb1-9f0a-3c9d5a4b7e11';
+  const response = await save('Pirate', creationId);
   expect(response.status).toBe(201);
   const { agent: made } = await response.json();
   expect((await chats.read('saved')).setup).toEqual(setup);
@@ -453,7 +497,9 @@ it('saves the setup of a chat as an agent and leaves the chat as it is', async (
   await chats.ask('with-saved', 'Ahoy');
   expect(chats.asked.at(-1)).toMatchObject({ model: 'two', said: expect.stringContaining('Answer like a pirate.') });
   expect(await flowService.getFlow(made.id)).toMatchObject({ name: 'Pirate' });
+  expect((await (await save('Pirate', creationId)).json()).agent).toEqual(made);
   expect((await (await save('Pirate')).json()).agent.name).not.toBe('Pirate');
+  expect((await save('Pirate', 'my-id')).status).toBe(400);
   expect((await save(' ')).status).toBe(400);
 });
 
@@ -490,6 +536,30 @@ describe('apps', () => {
       expect(toolsIn(chat)).toBeUndefined();
       expect((await chats.changeSetup(chat, { apps: [{ server: 'mail' }] })).status).toBe(404);
     });
+
+  it('are found by an agent as by the chat or the AI it was made of, with a checklist and its instructions', async () => {
+    connected.push({
+      ...mail, name: 'FLUJO', command: 'node', args: ['./dist/index.js'], source: { type: 'marketplace', id: '@mario.andreschak/mcp-flujo' },
+    });
+    await chats.newChat('finds-apps');
+    await chats.setup('finds-apps', { answerer: ai('one'), instructions: 'Be brief.', options: { effort: 'high' } });
+    const { POST } = await import('@/app/v1/chat/conversations/[conversationId]/save-as-agent/route');
+    const response = await POST(makeLocalRequest({ body: { name: 'Of a chat' } }), { params: Promise.resolve({ conversationId: 'finds-apps' }) });
+    const { createModelAgent } = await import('@/backend/services/flow/modelAgent');
+    const made = await createModelAgent({
+      creationId: randomUUID(), modelId: 'one', name: 'Of an AI', systemPrompt: 'Be brief.', options: { effort: 'high' },
+    });
+    const partsOf = async (id: string) => (await flowService.getFlow(id))!.nodes
+      .map(({ type, data }) => [type, data.properties]).sort(([left], [right]) => String(left).localeCompare(String(right)));
+    const ofChat = await partsOf((await response.json()).agent.id);
+    expect(ofChat).toEqual([
+      ['finish', expect.anything()],
+      ['mcp', expect.objectContaining({ boundServer: 'FLUJO', enabledTools: QUICK_CHAT_DISCOVERY_TOOLS })],
+      ['process', expect.objectContaining({ enableTodoTool: true, reasoningEffort: 'high' })],
+      ['start', expect.objectContaining({ promptTemplate: 'Be brief.' })],
+    ]);
+    expect(await partsOf((made as { flowId: string }).flowId)).toEqual(ofChat);
+  });
 
   it('go away for good although the AI could not use them', async () => {
     await chats.connectAi('no-tools', { supportsTools: false });

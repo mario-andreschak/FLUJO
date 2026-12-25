@@ -6,8 +6,8 @@ import type { ListActions, ListQuestion } from './useListActions';
 export function ListQuestions({ question, actions }: { question?: ListQuestion; actions: ListActions }) {
   const { t, tp } = useI18n();
   if (!question) return null;
-  const isForGood = question.about === 'empty-trash';
-  const count = isForGood ? question.count : question.ids.length;
+  const isForGood = question.about !== 'delete';
+  const count = question.about === 'empty-trash' ? question.count : question.ids.length;
   return (
     <Question
       open

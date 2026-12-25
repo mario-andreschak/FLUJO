@@ -13,4 +13,5 @@ Enforced by:
 - `__tests__/mcp/stdioServers.test.ts`
 - `__tests__/flow/mcpResourceTools.test.ts`
 - `__tests__/projects/foldersForToolCall.test.ts`
-- `__tests__/frontend/components/ChatInputReferenceSuggestions.test.tsx`
+- `__tests__/api/referenceSearchAppsRoute.test.ts`
+- `__tests__/frontend/components/chatBox/namesAndCommands.test.tsx`

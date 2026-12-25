@@ -17,9 +17,6 @@ import { makeLocalRequest } from '../utils/localRequest';
 jest.mock('@/utils/encryption/lockGate', () => ({
   assertUnlocked: jest.fn(async () => undefined),
 }));
-// Type-only frontend import somewhere in the backend graph; stub it so the
-// React tree never enters this node test.
-jest.mock('@/frontend/components/Chat', () => ({}));
 
 type Route = typeof import('@/app/v1/chat/conversation-chains/route');
 

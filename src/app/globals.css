@@ -53,7 +53,7 @@
   --strip-bottom: 0px;
   --page-top: calc(var(--strip-top) + var(--global-mcp-dock-top));
   --page-bottom: calc(var(--strip-bottom) + var(--global-mcp-dock-bottom));
-  --page-height: calc(100dvh - var(--page-top) - var(--page-bottom));
+  --page-height: calc(100dvh - var(--page-top) - var(--page-bottom) - var(--landscape-below, 0px));
   --global-mcp-dock-left: 0px;
   --global-mcp-dock-right: 0px;
   --global-mcp-dock-top: 0px;

@@ -29,62 +29,6 @@ beforeEach(() => {
 });
 
 describe('chatService REST methods', () => {
-  it('countConversations: uses the lightweight presence endpoint', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(200, { count: 3 }));
-
-    const result = await chatService.countConversations();
-
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations?presence=1');
-    expect(result).toBe(3);
-  });
-
-  it('listConversations: GET /v1/chat/conversations', async () => {
-    const list = [{ id: 'a', title: 'A', flowId: 'f', createdAt: 1, updatedAt: 2 }];
-    fetchMock.mockResolvedValueOnce(makeResponse(200, list));
-
-    const result = await chatService.listConversations();
-
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations');
-    expect(result).toEqual(list);
-  });
-
-  it('getConversationChains: GET the read-only chain projection (#405)', async () => {
-    const chains = {
-      chains: [{ rootId: 'r', title: 'R', updatedAt: 2, activeNodeCount: 1, totalNodeCount: 1, truncated: false, nodes: [] }],
-      totalChains: 1,
-      truncated: false,
-      activeStatuses: ['running'],
-      generatedAt: 5,
-    };
-    fetchMock.mockResolvedValueOnce(makeResponse(200, chains));
-
-    const result = await chatService.getConversationChains();
-
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversation-chains', undefined);
-    expect(result).toEqual(chains);
-  });
-
-  it('getConversationChains: encodes the root filter and forwards an abort signal', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(200, { chains: [], totalChains: 0, truncated: false, activeStatuses: [], generatedAt: 1 }));
-    const controller = new AbortController();
-
-    await chatService.getConversationChains({ rootId: 'a b&c', limit: 3, signal: controller.signal });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/v1/chat/conversation-chains?root=a+b%26c&limit=3',
-      { signal: controller.signal },
-    );
-  });
-
-  it('getConversationChains: maps a non-2xx response to ChatApiError', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(400, { error: 'Invalid root conversation id' }));
-
-    await expect(chatService.getConversationChains({ rootId: 'nope' })).rejects.toMatchObject({
-      name: 'ChatApiError',
-      status: 400,
-    });
-  });
-
   it('listConversationPage: sends the cursor paging contract', async () => {
     const page = {
       items: [{ id: 'a', title: 'A', flowId: null, createdAt: 1, updatedAt: 2 }],
@@ -158,42 +102,6 @@ describe('chatService REST methods', () => {
     expect(result).toEqual(page);
   });
 
-  it('listAllConversationPages: follows cursors until the collection is complete', async () => {
-    fetchMock
-      .mockResolvedValueOnce(makeResponse(200, {
-        items: [{ id: 'a' }], total: 2, hasMore: true, nextCursor: 'cursor-2',
-      }))
-      .mockResolvedValueOnce(makeResponse(200, {
-        items: [{ id: 'b' }], total: 2, hasMore: false,
-      }));
-
-    const result = await chatService.listAllConversationPages();
-
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      '/v1/chat/conversations?paged=1&limit=200',
-      '/v1/chat/conversations?paged=1&limit=200&cursor=cursor-2',
-    ]);
-    expect(result).toEqual([{ id: 'a' }, { id: 'b' }]);
-  });
-
-  it('listAllConversationPages: stops before requesting another page when aborted', async () => {
-    const controller = new AbortController();
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      text: async () => {
-        controller.abort();
-        return JSON.stringify({
-          items: [{ id: 'a' }], total: 2, hasMore: true, nextCursor: 'cursor-2',
-        });
-      },
-    } as Response);
-
-    await expect(chatService.listAllConversationPages({ signal: controller.signal }))
-      .rejects.toMatchObject({ name: 'AbortError' });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
   it('getConversation: GET with encoded id', async () => {
     const conv = { id: 'x/y', title: 'T', messages: [], flowId: 'f', createdAt: 1, updatedAt: 2 };
     fetchMock.mockResolvedValueOnce(makeResponse(200, conv));
@@ -252,48 +160,6 @@ describe('chatService REST methods', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }));
-  });
-
-  it('updateConversationFlow: PATCH with only flowId', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(200, { id: 'c', flowId: 'f2' }));
-
-    await chatService.updateConversationFlow('c', 'f2');
-
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations/c', expect.objectContaining({
-      method: 'PATCH',
-      body: JSON.stringify({ flowId: 'f2' }),
-    }));
-  });
-
-  it('deleteConversation: resolves on 204 with no body', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(204));
-
-    await expect(chatService.deleteConversation('c')).resolves.toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations/c', expect.objectContaining({
-      method: 'DELETE',
-    }));
-  });
-
-  it('deleteConversations: DELETE collection route with ids body', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(200, { deleted: 2, errors: 0 }));
-    await chatService.deleteConversations(['a', 'b']);
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations', expect.objectContaining({
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: ['a', 'b'] }),
-    }));
-  });
-
-  it('respondToToolCall: POST action + toolCallId, returns parsed data', async () => {
-    fetchMock.mockResolvedValueOnce(makeResponse(200, { status: 'running' }));
-
-    const data = await chatService.respondToToolCall('c', 'approve', 'tc1');
-
-    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations/c/respond', expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({ action: 'approve', toolCallId: 'tc1' }),
-    }));
-    expect(data).toEqual({ status: 'running' });
   });
 
   it('debugStep / debugContinue: POST to the debug routes', async () => {

@@ -18,7 +18,7 @@ const LONGEST_WAIT_OF_A_RUN_MS = 5 * 60_000;
  * that it does not keep its agent from the person, and is begun again later.
  */
 export function isLedElsewhere(state: SharedState): boolean {
-  return Boolean(state.debugMode || state.personaArchived || state.executionExtensionOwned || state.meetingParticipant)
+  return Boolean(state.debugMode || state.personaArchived || state.executionExtensionOwned || state.meetingParticipant || state.meetingRoom)
     || Boolean(state.executionAuthority?.commitPersonaMemoryMaintenance) || state.modelCaller === 'outside-app' || isWorkerMode();
 }
 

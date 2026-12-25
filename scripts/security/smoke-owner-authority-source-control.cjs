@@ -42,6 +42,7 @@ let failureStage = 'UNKNOWN';
       // directory before the operator helper runs. chmod alone cannot fix it.
       const executable = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
       const result = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', String.raw`
+$env:PSModulePath = "$PSHOME\Modules"
 $ErrorActionPreference='Stop'
 $request=[Console]::In.ReadToEnd()|ConvertFrom-Json
 $directory=[IO.DirectoryInfo]::new([string]$request.directory)

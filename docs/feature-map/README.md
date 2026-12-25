@@ -101,8 +101,8 @@ fails when an entry has no bullet the sweep can run.
 `npm run journey:first-use` walks the path a new user takes, in one browser
 session on a throwaway instance: Home → connect an AI by hand → test it (with
 its tool round-trip) → inspect the built-in `filesystem` app and test one tool →
-build an agent on its page and try it → run it with tool approval on
-and approve the call → open the executed steps → call the agent through `/v1`
+build an agent on its page and open its chat → run it with "Ask first" and
+allow the call → open the steps it took → call the agent through `/v1`
 → expose the app and call it through the MCP proxy from an outside MCP client.
 It starts a free local stub model (`scripts/first-journey/stub-model.mjs`), so
 no account or key is needed; a pass proves the wiring, not the quality of a
@@ -126,9 +126,10 @@ mid-run and the loading stage fails with `ERR_CONNECTION_REFUSED`.
 
 `npm run journey:tool-approval` checks when a chat asks before it uses a tool (#1284) the way a
 person uses it, with a local stand-in model and a local stand-in for Anthropic's
-service: off and on, mixed decisions on one card, each chat's own box, unticking
-while a call waits, reload and double click, Stop, a failed save, a sub-flow's
-wait in the parent chat and in the approval inbox, keyboard use, a Claude
+service: "Don't ask", "Ask first" and "Ask when it matters", mixed decisions on
+several calls, "Always allow here" and taking it back, each chat's own choice, a
+freer choice while a call waits, reload and double click, Stop, a failed save, a
+sub-flow's wait in the parent chat and in the approval inbox, keyboard use, a Claude
 subscription model and a paused automation. It always starts its own FLUJO from
 the production build and removes it afterwards. Evidence lands in
 `tool-approval-journey/`. The steps are listed in [Chats](talk.md)
@@ -144,6 +145,17 @@ answers first and open the conversation again. Like the first-use journey it
 drives a `launch` instance while one runs, or else starts its own FLUJO from the
 production build and removes it afterwards. Evidence lands in
 `human-step-journey/`. The steps are listed in [Agents](agents.md).
+
+## Meetings journey
+
+`npm run journey:meetings` holds two meetings the way a person does, on two
+throwaway FLUJOs from the production build that are linked to each other, with
+the free local stand-in model: it opens the panel "Meeting" on the other machine
+from the page Machines, chooses an agent with memory and AIs of both, follows the
+meeting from the first machine until it is over, opens it again, and then brings
+an agent of the other machine into a meeting on this one. `--proof-dir <folder>`
+keeps the pictures. The steps are listed in [Meetings](meetings.md) and
+[Machines](fleet.md) (`fleet-meetings`).
 
 ## Step files and the two-person journey
 
@@ -199,25 +211,27 @@ and opens the busiest pages again while twenty answers arrive. It writes
 `results.md`, `results.json` and a screenshot of each page to the evidence
 folder (`--size`, `--only /chat,/flows` and `--out DIR` change what it does).
 It fails when a page or a step in the chat fails, lets the person wait for more
-than 5 seconds or blocks the server for more than a second. Compare every other number with an earlier run on the
-same computer.
+than 5 seconds (one second for a place or a word in the longest chat), blocks
+the server for more than a second, or when the page holds more than 400 MB of
+the longest chat or more and more of it. Compare every other number with an
+earlier run on the same computer.
 
 ## Features
 
 The order below doubles as the sweep order for a broad "did we break the app" pass.
 
-- [Home](home.md): the three first steps (connect an AI, create an agent, talk to it).
+- [Start](home.md): "What should we do?", the message box, what waits for you and what works, and the first steps of a new FLUJO.
 - [AI models](ai-setup.md): connect and manage the AI models every agent uses.
 - [Apps](connected-apps.md): add apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the list of all agents, making a new one, and the page of one agent.
-- [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
+- [Chats](talk.md): chat with an AI or a saved agent: the list, the talk, the message box, the setup and the details.
 - [Machines](fleet.md): every computer FLUJO works with, what it does and what it has; add computers, rent machines, watch the AI teams.
 - [Automations](automations.md): agents that work by themselves, as a list, over a day and as a map (also at `/executions` and `/waves`).
 - [Meetings](meetings.md): several agents discussing a question in rounds.
 - [Agents with memory](personas.md): agents that stay, remember and work on their own tasks.
 - [Templates for agents](roles.md): written descriptions an agent starts from.
 - [Packages](packages.md): install agents other people made, and share your own.
-- [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
+- [Connected chats](chain-chat.md): the map of a chat and all chats of its helpers.
 - [Usage](statistics.md): what is left of each plan, what was spent, and what each AI, agent and app did.
 - [World](world.md): a full-screen, playful front door with an animated companion.
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.

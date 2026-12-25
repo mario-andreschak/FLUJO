@@ -1,6 +1,6 @@
 import type { ArchivedMediaParameter, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import { ArchivedModelTurnValue } from '@/frontend/services/chat/modelTurnInspection';
-import type { ChatMessage } from './index';
+import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
 
 export interface ModelTurnChat {
   /** System prompt text, shown apart from the bubbles like the live debugger does. */

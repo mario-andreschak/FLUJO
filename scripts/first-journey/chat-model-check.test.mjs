@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { STAGES, main } from './chat-model-check.mjs';
 
-test('the chat model check walks every promise of the Models tab', () => {
+test('the check about who answers walks every promise of the setup', () => {
   assert.deepEqual(STAGES.map((stage) => stage.id), [
-    'models-tab', 'settings', 'reload', 'switch-model', 'while-answering', 'copy', 'other-chats', 'switched-off',
+    'first-ai', 'settings', 'reload', 'another-ai', 'while-answering', 'copy', 'agent-to-ai', 'agents-only',
   ]);
   for (const stage of STAGES) assert.ok(stage.title && typeof stage.run === 'function', stage.id);
 });
