@@ -158,6 +158,35 @@ describe('deleting', () => {
     expect(device.drafts.get('chat-1')?.text).toBe('Half a thought');
   });
 
+  it('can be undone right before the page goes away, while the deletion has no answer yet', async () => {
+    const server = new StandInServer();
+    server.addChats(2);
+    const page = await openWindow(server);
+    page.network.held = [];
+    void page.store.deleteChats(['chat-0']);
+    void page.store.restoreChats(['chat-0']);
+    await settle();
+    expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([1, 0]);
+    window.dispatchEvent(new Event('pagehide'));
+    expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([1, 1]);
+    page.network.release();
+    await settle();
+    expect(server.wholeList().sort()).toEqual(['chat-0', 'chat-1']);
+  });
+
+  it('that waits for its next try is asked for once more when the page goes away', async () => {
+    const server = new StandInServer();
+    server.addChats(1);
+    const page = await openWindow(server);
+    page.network.refuseNext('deleteChats', 503);
+    void page.store.deleteChats(['chat-0']);
+    await settle(1);
+    window.dispatchEvent(new Event('pagehide'));
+    await settle(1);
+    expect(server.wholeList()).toEqual([]);
+    page.stop();
+  });
+
   it('a message sent right after Undo goes out when the chat is back', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
