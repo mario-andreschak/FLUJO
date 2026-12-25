@@ -2,13 +2,13 @@ const assertLocalRequestMock = jest.fn<
   Response | null,
   [Request, { strictLoopback?: boolean; ownerGate?: boolean }?]
 >();
-const ensureBackendInitializedMock = jest.fn();
+const startBackendInBackgroundMock = jest.fn();
 const schedulerListMock = jest.fn();
 const schedulerIsPausedMock = jest.fn();
 const loadFlowsMock = jest.fn();
 const loadPackagesMock = jest.fn();
 const resolveAutomationMapMock = jest.fn();
-const scheduleNextRunsMock = jest.fn();
+const plannedNextRunMock = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({
   withWorkspaceRoute: (handler: unknown) => handler,
@@ -24,7 +24,7 @@ jest.mock('@/utils/http/localRequest', () => ({
 }));
 
 jest.mock('@/backend/init', () => ({
-  ensureBackendInitialized: (...args: unknown[]) => ensureBackendInitializedMock(...args),
+  startBackendInBackground: () => startBackendInBackgroundMock(),
 }));
 
 jest.mock('@/backend/services/scheduler', () => ({
@@ -35,7 +35,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 }));
 
 jest.mock('@/backend/services/scheduler/triggers/schedule', () => ({
-  scheduleNextRuns: (...args: unknown[]) => scheduleNextRunsMock(...args),
+  plannedNextRun: (...args: unknown[]) => plannedNextRunMock(...args),
 }));
 
 jest.mock('@/backend/services/flow', () => ({
@@ -85,12 +85,11 @@ const personaTombstoneEntry = {
 beforeEach(() => {
   jest.clearAllMocks();
   assertLocalRequestMock.mockReturnValue(new Response('forbidden', { status: 403 }));
-  ensureBackendInitializedMock.mockResolvedValue(undefined);
   schedulerListMock.mockResolvedValue([legacyEntry, personaEntry]);
   schedulerIsPausedMock.mockResolvedValue(true);
   loadFlowsMock.mockResolvedValue([{ id: 'flow-1', name: 'Flow 1', nodes: [], edges: [] }]);
   loadPackagesMock.mockResolvedValue([{ name: 'Pkg', flowIds: ['flow-1'], executionIds: ['legacy-plan'] }]);
-  scheduleNextRunsMock.mockReturnValue(['2026-08-09T01:00:00.000Z']);
+  plannedNextRunMock.mockReturnValue('2026-08-09T01:00:00.000Z');
   resolveAutomationMapMock.mockImplementation((input: { executions: unknown[] }) => ({
     paused: true,
     generatedAt: '2026-08-09T00:00:00.000Z',
@@ -111,7 +110,7 @@ describe('Automation Map route', () => {
     expect(response.status).toBe(200);
     expect(assertLocalRequestMock).toHaveBeenCalledWith(expect.any(Request), { strictLoopback: true, ownerGate: true });
     expect(schedulerListMock).toHaveBeenCalledTimes(1);
-    expect(ensureBackendInitializedMock).not.toHaveBeenCalled();
+    expect(startBackendInBackgroundMock).not.toHaveBeenCalled();
     expect(loadPackagesMock).toHaveBeenCalledTimes(1);
     expect(resolveAutomationMapMock).toHaveBeenCalledWith(expect.objectContaining({
       paused: true,
@@ -121,22 +120,17 @@ describe('Automation Map route', () => {
       })],
       packages: [expect.objectContaining({ name: 'Pkg' })],
     }));
-    expect(scheduleNextRunsMock).toHaveBeenCalledWith('0 * * * *', 'America/Bogota', 1);
+    expect(plannedNextRunMock).toHaveBeenCalledWith(legacyEntry.execution.trigger);
   });
 
-  test('preflights before initialization and includes Persona plans for a strict caller', async () => {
+  test('includes Persona plans for a strict caller, and starts what waits for the start without waiting for it', async () => {
     assertLocalRequestMock.mockReturnValue(null);
-    schedulerListMock
-      .mockResolvedValueOnce([legacyEntry, personaEntry])
-      .mockResolvedValueOnce([legacyEntry, personaEntry]);
 
     const response = await GET(new Request('http://localhost/api/automation-map'));
 
     expect(response.status).toBe(200);
-    expect(schedulerListMock).toHaveBeenCalledTimes(2);
-    expect(ensureBackendInitializedMock).toHaveBeenCalledTimes(1);
-    expect(schedulerListMock.mock.invocationCallOrder[0])
-      .toBeLessThan(ensureBackendInitializedMock.mock.invocationCallOrder[0]);
+    expect(schedulerListMock).toHaveBeenCalledTimes(1);
+    expect(startBackendInBackgroundMock).toHaveBeenCalledTimes(1);
     expect(resolveAutomationMapMock).toHaveBeenCalledWith(expect.objectContaining({
       executions: [
         expect.objectContaining({ execution: expect.objectContaining({ id: 'legacy-plan' }) }),
@@ -151,7 +145,7 @@ describe('Automation Map route', () => {
     const response = await GET(new Request('https://flujo.example.com/api/automation-map'));
 
     expect(response.status).toBe(200);
-    expect(ensureBackendInitializedMock).not.toHaveBeenCalled();
+    expect(startBackendInBackgroundMock).not.toHaveBeenCalled();
     expect(resolveAutomationMapMock).toHaveBeenCalledWith(expect.objectContaining({
       executions: [expect.objectContaining({
         execution: expect.objectContaining({ id: 'legacy-plan' }),

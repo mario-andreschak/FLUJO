@@ -192,8 +192,7 @@ export default function AiModelsPage() {
   const openState = open && stateOf(open);
   const missingId = wanted ? undefined : address.openId;
   const forgetMissing = () => { forgetGone(); if (missingId) address.close(); };
-  const problemText = deletion.failed
-    ?? (missingId && !gone && !leaving.has(missingId) ? t('magicLink.notFound') : undefined);
+  const isMissing = missingId !== undefined && !gone && !leaving.has(missingId);
 
   return (
     <>
@@ -209,11 +208,8 @@ export default function AiModelsPage() {
             <div><QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton></div>
           </Alert>
         )}
-        {problemText && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={missingId ? address.close : deletion.forgetFailure}>
-            {problemText}
-          </Alert>
-        )}
+        {isMissing && <Alert severity="error" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
+        <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
         <Failed reason={failed}>{t('models.saveFailed')}</Failed>
         {models.length === 0 ? (
           <EmptyState
@@ -281,7 +277,7 @@ export default function AiModelsPage() {
                 draft={drafts[open.id]}
                 onDraft={draft => setDrafts(others => ({ ...others, [open.id]: draft }))}
                 onChange={changes => change(open.id, changes)}
-                onSaveConnection={changes => saveTogether(open.id, changes)}
+                onSaveConnection={changes => saveTogether(open.id, changes).then(({ problem }) => problem?.message)}
                 onRepair={() => { if (openState) repair(open, openState); }}
                 onTest={test.openTest}
                 onRestored={() => void load()}

@@ -1,6 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
-import { flushConversationLog, withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { flushConversationLog, foldConversationLog } from '@/backend/execution/flow/conversationLog';
 import type { ModelTurnIndexEntry, ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -16,27 +16,21 @@ async function GET_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  const state = await loadConversationStateReadOnly(conversationId);
-  if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!(await loadConversationMetadataReadOnly(conversationId))) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
 
   // Include in-flight appends; an earlier failed write must not hide the history.
   try { await flushConversationLog(conversationId); } catch { /* reported to the run that made it */ }
-  return withConversationLogEvents(conversationId, async events => {
-    const turns: ModelTurnIndexEntry[] = [];
-    const indexById = new Map<string, number>();
-    for (const event of events ?? []) {
-      if (event.type === 'model:dispatch') {
-        indexById.set(event.turn.id, turns.length);
-        turns.push({ ...event.turn, timestamp: event.timestamp || event.turn.timestamp });
-      } else if (event.type === 'model:dispatch-result') {
-        const index = indexById.get(event.dispatchId);
-        if (index != null) turns[index] = { ...turns[index], outcome: event.outcome };
-      }
+  const turns = new Map<string, ModelTurnIndexEntry>();
+  await foldConversationLog(conversationId, undefined, event => {
+    if (event.type === 'model:dispatch') {
+      turns.set(event.turn.id, { ...event.turn, timestamp: event.timestamp || event.turn.timestamp });
+    } else if (event.type === 'model:dispatch-result') {
+      const turn = turns.get(event.dispatchId);
+      if (turn) turn.outcome = event.outcome;
     }
-
-    return NextResponse.json({ conversationId, turns } satisfies ModelTurnTimelineResponse, {
-      headers: { 'Cache-Control': 'no-store' },
-    });
+  });
+  return NextResponse.json({ conversationId, turns: [...turns.values()] } satisfies ModelTurnTimelineResponse, {
+    headers: { 'Cache-Control': 'no-store' },
   });
 }
 

@@ -10,11 +10,15 @@ import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInServer } from '../standInServer';
 import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
 
 beforeAll(letTheBrowserMeasure);
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  installChangeStream();
+});
 
 const claude: ChatSetup = {
   answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' },

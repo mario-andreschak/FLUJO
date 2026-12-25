@@ -7,7 +7,7 @@ import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } f
 import { translate } from '@/frontend/i18n/core';
 import { WORKSPACE_CHANGED_EVENT } from '@/frontend/utils/workspaceSelection';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
-import { getModelService } from '@/frontend/services/model';
+import { getModelService, MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { Model } from '@/shared/types';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -37,6 +37,25 @@ const originalFetch = global.fetch;
 beforeEach(() => { fetchMock.mockReset(); global.fetch = fetchMock; window.localStorage.clear(); });
 afterEach(() => { global.fetch = originalFetch; jest.useRealTimers(); });
 const respond = (data: WorkspaceAllowance) => ({ ok: true, json: async () => data });
+
+test('a page that shows no allowance asks for nothing, also when models change or the vault opens', async () => {
+  fetchMock.mockResolvedValue(respond(snapshot()));
+  render(<AllowanceProvider><p>Another page</p></AllowanceProvider>);
+  await act(async () => {
+    window.dispatchEvent(new Event(ENCRYPTION_UNLOCKED_EVENT));
+    window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
+    await Promise.resolve();
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('a check nobody clicked leaves out what another window has just had checked', async () => {
+  const old = snapshot([row('old', { observedAt: new Date(now - 24 * hour).toISOString() })]);
+  fetchMock.mockResolvedValue(respond(old));
+  render(<AllowanceProvider><AllowanceBar modelIds={['old']} /></AllowanceProvider>);
+  await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'POST')).toBe(true));
+  expect(JSON.parse(fetchMock.mock.calls.find(call => call[1].method === 'POST')![1].body)).toEqual({ modelIds: ['old'], onlyOutdated: true });
+});
 
 test.each(['codex', 'claude'] as const)('saving the first %s subscription reveals its allowance without a page reload', async provider => {
   const model: Model = { id: 'first', name: 'first', provider: provider === 'claude' ? 'claude-subscription' : 'codex', adapter: provider === 'claude' ? 'claude-cli' : 'codex-cli', ApiKey: '' };

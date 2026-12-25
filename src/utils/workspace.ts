@@ -224,9 +224,9 @@ export async function remapLegacyDefaultWorkspaceReference(
   const direct = await remapLegacyDefaultWorkspacePath(candidate, subtree);
   if (direct !== candidate) return direct;
 
-  try {
-    const url = new URL(candidate);
-    if (url.protocol === 'file:') {
+  if (/^\s*file:/i.test(candidate)) {
+    try {
+      const url = new URL(candidate);
       const originalPath = fileURLToPath(url);
       const remappedPath = await remapLegacyDefaultWorkspacePath(originalPath, subtree);
       if (remappedPath !== originalPath) {
@@ -235,9 +235,9 @@ export async function remapLegacyDefaultWorkspaceReference(
         remappedUrl.hash = url.hash;
         return remappedUrl.href;
       }
+    } catch {
+      // Not a complete URL; it may still be a flag assignment below.
     }
-  } catch {
-    // Not a complete URL; it may still be a flag assignment below.
   }
 
   const equals = candidate.indexOf('=');

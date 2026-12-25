@@ -47,7 +47,7 @@ page can take minutes while dev mode compiles it. `warm` with routes
 (`warm flows chat`) compiles only those.
 
 A fresh instance is not empty: it has the built-in agent "FLUJO" and four
-built-in Connected Apps, but no AI model, so anything that needs a reply from a model cannot pass.
+built-in apps, but no AI model, so anything that needs a reply from a model cannot pass.
 
 A page that is empty or holds three things says little about one somebody has
 used for a year. When you change anything that shows a list, a chat, a name or
@@ -111,7 +111,7 @@ instance:
 node scripts/flujo-drive.mjs steps chat --file journey.json
 ```
 
-For anything on the path a new user takes (Home, AI models, Connected Apps,
+For anything on the path a new user takes (Home, AI models, Apps,
 the simple builder, Talk, `/v1`, the MCP proxy), also run the whole first-use
 journey. It brings its own free stub model, so the reply steps can pass. It
 drives your `launch` instance while that runs; otherwise it starts its own

@@ -253,4 +253,11 @@ describe.each([
     await signIn(name, origin);
     expect(await callText(await connect(name, generation), 'read_note')).toMatch(WRITTEN_NOTE);
   });
+
+  it('signs in again when the saved sign-in cannot be read, as after a backup from another computer', async () => {
+    const foreign = { format: 'flujo-oauth-v1', ciphertext: 'v2:from-another-computer' } as const;
+    await store({ ...await storedConfig(name), oauthTokens: foreign, oauthClientInformation: foreign });
+    await signIn(name, origin);
+    expect(await callText(await connect(name, generation), 'read_note')).toMatch(WRITTEN_NOTE);
+  });
 });

@@ -29,6 +29,20 @@ A page may still ask on a timer while something it shows is running and has no e
 or a deletion changes the entry with the thing itself. The index is made from the files when it is first needed, and
 again when it is missing. The chats have their own: [Conversation list](./conversation-list-index.md).
 
+The same indexes keep FLUJO quick with much data: what looks one thing up asks for that one, and a page opens only the
+records it shows. Where files are read one after the other, `utils/readAhead.ts` reads a few at a time.
+
+## A page never waits for what it lists
+
+A page is answered with what FLUJO knows already. The start of FLUJO, an app, a machine or a provider that still has to
+say something is asked beside the answer, and `tellChange` tells the page when that made a difference:
+
+- Automations are listed from their file before they are armed; until then `status.notArmedReason` is `starting`.
+- `GET /api/mcp/status` gives the state of all apps in one answer and asks none of them.
+- `GET /api/fleet` gives what each machine said last. `?refresh=1` waits for all of them.
+- `GET /api/model/allowance` gives the known numbers. A window then has the old ones checked (`onlyOutdated`), and windows
+  that ask at the same moment share one check.
+
 ## Regular checks look at open work only
 
 Goals, workflows, teams and questions to people are checked every minute from these indexes, so finished ones cost

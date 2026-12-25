@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
-import { Link as TextLink, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
+import UsedByList from '@/frontend/components/shared/UsedByList';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
 import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -15,14 +15,14 @@ import { modelApiName } from '@/shared/types/model/apiName';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
-import { whereUsedHref, type WhereUsedRef } from '@/utils/shared/whereUsed';
+import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import type { ConnectionDraft } from './connectionDraft';
 import ConnectionForm from './ConnectionForm';
 import MainSettings from './MainSettings';
 import { connectionLine, connectionOf } from './modelFacts';
 import { nameOfModel } from './modelOrder';
 import { useStateText, type ModelState } from './modelState';
-import type { SaveProblem } from './modelsStore';
+import type { SaveProblem } from '@/frontend/utils/changesStore';
 import MoreSettings from './MoreSettings';
 import OrderSettings from './OrderSettings';
 
@@ -54,23 +54,6 @@ export interface ModelDetailsProps {
   onRestored: () => void;
 }
 
-function UsedBy({ refs }: { refs: readonly WhereUsedRef[] }) {
-  const { t, tp } = useI18n();
-  if (!refs.length) return <Typography variant="body2" color="textSecondary">{t('whereUsed.modelUnused')}</Typography>;
-  return (
-    <div>
-      <Typography component="h4" sx={{ fontWeight: 570 }}>{tp('aiModels.usedBy', refs.length, { count: refs.length })}</Typography>
-      <Stack component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {refs.map(ref => (
-          <li key={`${ref.kind}:${ref.id}`}>
-            <TextLink component={Link} href={whereUsedHref(ref)} sx={{ display: 'inline-block', py: 0.5, overflowWrap: 'anywhere' }}>{ref.name}</TextLink>
-          </li>
-        ))}
-      </Stack>
-    </div>
-  );
-}
-
 /** What an AI can do, as far as its provider says. */
 function Abilities({ model }: { model: Model }) {
   const { t, formatList, formatNumber } = useI18n();
@@ -89,7 +72,7 @@ function Abilities({ model }: { model: Model }) {
 /** Everything about one AI. Every change is saved by itself. */
 export default function ModelDetails(props: ModelDetailsProps) {
   const { model, models, state, problem, usedBy, menu, repairing, onChange } = props;
-  const { t, formatList } = useI18n();
+  const { t, tp, formatList } = useI18n();
   const stateText = useStateText();
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true, { registerBase: false });
@@ -123,9 +106,9 @@ export default function ModelDetails(props: ModelDetailsProps) {
           )}
           <div aria-live="polite">
             {others.length > 0 && (
-              <Typography variant="body2" color="textSecondary">{t('aiModels.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
+              <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
             )}
-            {problem && !problem.refused && <Typography variant="body2" color="error">{t('aiModels.savesLater')}</Typography>}
+            {problem && !problem.refused && <Typography variant="body2" color="error">{t('ui.savesLater')}</Typography>}
             {problem?.refused && <Failed reason={problem.message}>{t('aiModels.notSaved')}</Failed>}
           </div>
         </div>
@@ -162,7 +145,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
           </Fold>
         </>
       )}
-      {usedBy && <UsedBy refs={usedBy} />}
+      {usedBy && <UsedByList refs={usedBy} title={tp('aiModels.usedBy', usedBy.length, { count: usedBy.length })} unused={t('whereUsed.modelUnused')} />}
       {hasManyPeople && (
         <>
           <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start' }}>{t('common.whoChangedWhat')}</QuietButton>

@@ -262,28 +262,32 @@ test('an app and a map in full screen lie above everything else, and an app open
         .every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
     });
   };
-  const openApp = async within => {
-    await within.getByRole('button', { name: 'Open MCP Apps dashboard' }).click();
-    await within.getByRole('button', { name: 'Open app' }).click();
+  const openView = async within => {
+    await within.getByRole('button', { name: 'Look: Synthetic receipt App', exact: true }).click();
+    await within.getByRole('button', { name: 'Open it', exact: true }).click();
     const app = within.getByTestId('global-mcp-app-host');
     await expect(app.locator('iframe')).toBeInViewport();
     return app;
   };
+  const appsPage = `/mcp?server=${encodeURIComponent('Feature HTTP fixture')}`;
   await open(page, '/chain-chat');
   await page.getByRole('button', { name: 'Full screen', exact: true }).click();
   await expect.poll(isOnTop).toBe(true);
 
-  await open(page, '/mcp');
-  const app = await openApp(page);
-  await app.getByRole('button', { name: 'Full screen', exact: true }).click();
-  await expect.poll(isOnTop).toBe(true);
+  await open(page, appsPage);
+  const app = await openView(page);
+  for (const view of [page.getByRole('main'), app]) {
+    await view.getByRole('button', { name: 'Full screen', exact: true }).click();
+    await expect.poll(isOnTop).toBe(true);
+    await view.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+  }
 
   await page.evaluate(address => {
     const panel = Object.assign(document.createElement('iframe'), { src: address, name: 'panel', width: 700, height: 600 });
     panel.dataset.flujoAvatarPanel = 'true';
     document.body.replaceChildren(panel);
-  }, `${environment.baseURL}/mcp`);
-  await openApp(page.frameLocator('iframe[name="panel"]'));
+  }, environment.baseURL + appsPage);
+  await openView(page.frameLocator('iframe[name="panel"]'));
 });
 
 test('a chat in the column opens on the page of the chats, and Back returns', async ({ page }) => {

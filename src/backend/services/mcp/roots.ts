@@ -448,7 +448,7 @@ async function freshestConfig(connectTimeConfig: MCPServerConfig): Promise<MCPSe
   try {
     // Dynamic import to keep module init order flat (roots.ts is imported by connection.ts).
     const { loadServerConfigs } = await import('./config');
-    const configs = await loadServerConfigs();
+    const configs = await loadServerConfigs(connectTimeConfig.name);
     if (Array.isArray(configs)) {
       const current = serverConfigInUse(configs, connectTimeConfig.name);
       if (current && isMcpTransport(current.transport)) return current;

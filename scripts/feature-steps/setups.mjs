@@ -66,12 +66,12 @@ export function callingAgent(id, name, calls) {
   };
 }
 
-/** An agent whose AI step uses one Connected App. */
+/** An agent whose AI step uses one app. */
 export function appAgent(id, name, server, tools = ['hello']) {
   return aiAgent(id, name, [node(`${id}-app`, 'mcp', { boundServer: server, enabledTools: tools }, server)], [edge(`${id}-ai`, `${id}-app`, 'mcp')]);
 }
 
-/** An agent whose AI step always offers code mode (`run_tool_script`) over one Connected App. */
+/** An agent whose AI step always offers code mode (`run_tool_script`) over one app. */
 export function codeModeAgent(id, name, server, tools = ['hello']) {
   const agent = appAgent(id, name, server, tools);
   return {

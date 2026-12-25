@@ -49,6 +49,16 @@ interface StorageContextType {
   updateSettings: (change: (current: Settings) => Settings) => Promise<void>;
 }
 
+/** FLUJO starts by itself. Nothing on the page waits for its apps and automations. */
+async function makeSureFlujoStarts(): Promise<void> {
+  try {
+    const response = await fetch('/api/init');
+    if (!response.ok) log.warn('Storage initialization warning:', (await response.json() as { error?: string }).error);
+  } catch (error) {
+    log.warn('Storage initialization could not be asked for:', error);
+  }
+}
+
 const StorageContext = createContext<StorageContextType>({
   setKey: async () => {},
   changeKey: async () => false,
@@ -273,15 +283,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const loadData = async () => {
       log.debug('loadData: Entering method');
       try {
-        // Call the initialization API to verify storage
-        log.info('Calling initialization API to verify storage');
-        const initResponse = await fetch('/api/init');
-        if (!initResponse.ok) {
-          const errorData = await initResponse.json();
-          log.warn('Storage initialization warning:', errorData.error);
-        } else {
-          log.info('Storage initialization completed successfully');
-        }
+        void makeSureFlujoStarts();
         
         // First ensure encryption is initialized
         const isEncryptionInit = await isEncryptionInitialized();
