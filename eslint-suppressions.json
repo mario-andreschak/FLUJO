@@ -212,22 +212,9 @@
       "count": 1
     }
   },
-  "src/frontend/components/mcp/MCPServerManager/ServerCard.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/mcp/MCPServerManager/ServerLogo.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 2
-    }
-  },
-  "src/frontend/components/mcp/MCPServerManager/TransportBadge.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
     }
   },
   "src/frontend/components/models/list/ModelCard.tsx": {
@@ -251,11 +238,6 @@
   },
   "src/frontend/components/shared/AllowanceBar.tsx": {
     "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/CardPickerDialog.tsx": {
-    "flujo/dialog-through-shell": {
       "count": 1
     }
   },
