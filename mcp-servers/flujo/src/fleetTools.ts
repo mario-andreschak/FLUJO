@@ -1,7 +1,7 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { askingRun, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { askingRun, askerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 
 /**
  * Fleet tools (#1890): an agent on this FLUJO can see the person's other machines, ask their agents and models,
@@ -279,7 +279,7 @@ export async function fleetRequest<T>(
         'x-flujo-workspace': flujoWorkspace(),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...((init.method ?? 'GET') === 'GET' ? {} : { 'x-flujo-owner-action': '1' }),
-        ...fleetCallerHeaders(),
+        ...askerHeaders(),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });

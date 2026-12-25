@@ -1,7 +1,6 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import type { AccountsFile } from '@/shared/types/accounts';
-import { activeUser, decideBackgroundAccess, decideComputerSignInUse, hasHostAccess } from './access';
+import { activeUser, decideBackgroundAccess, decideComputerSignInUse, hasHostAccess, peopleBehind } from './access';
 import { currentAccountPrincipal, currentAutomationStarter } from './context';
 import { loadAccountsState } from './store';
 
@@ -51,24 +50,6 @@ export class HostAccessRequiredError extends Error {
   }
 }
 
-function workspaceOwnerHasHostAccess(accounts: AccountsFile, workspace: string): boolean {
-  const owner = Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace) ? accounts.workspaces[workspace] : undefined;
-  if (!owner) return false;
-  if (owner.ownerType === 'user') {
-    const user = accounts.users.find(candidate => candidate.id === owner.ownerId);
-    return user !== undefined && hasHostAccess(user);
-  }
-  const team = accounts.teams.find(candidate => candidate.id === owner.ownerId);
-  return team?.members.some(member => member.state === 'member' && member.role === 'owner'
-    && accounts.users.some(user => user.id === member.userId && hasHostAccess(user))) === true;
-}
-
-function starterHasHostAccess(accounts: AccountsFile, workspace: string, startedBy: string, now: number): boolean {
-  const starter = accounts.users.find(user => user.id === startedBy);
-  return starter !== undefined && hasHostAccess(starter)
-    && decideBackgroundAccess(accounts, workspace, { kind: 'background', startedBy }, now).allowed;
-}
-
 /** Whether the current person may start a program on the server now; see the top of this file for who that is in background work. */
 export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
   if (isWorkerMode()) return true;
@@ -81,9 +62,9 @@ export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
     return user !== null && hasHostAccess(user);
   }
   const startedBy = currentAutomationStarter();
-  return startedBy
-    ? starterHasHostAccess(state.accounts, getCurrentWorkspace(), startedBy, now)
-    : workspaceOwnerHasHostAccess(state.accounts, getCurrentWorkspace());
+  const workspace = getCurrentWorkspace();
+  if (startedBy && !decideBackgroundAccess(state.accounts, workspace, { kind: 'background', startedBy }, now).allowed) return false;
+  return peopleBehind(state.accounts, workspace, { kind: 'background', startedBy }).some(hasHostAccess);
 }
 
 /** Throw {@link HostAccessRequiredError} unless {@link mayStartHostProgram}. Call right before the program starts. */

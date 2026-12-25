@@ -1,11 +1,12 @@
 import {
-  WORKSPACE_NAME_PATTERN, type AccountPrincipal, type AccountUser, type AccountsFile,
+  WORKSPACE_NAME_PATTERN, type AccountPrincipal, type AccountUser, type AccountsFile, type BackgroundActor,
 } from '@/shared/types/accounts';
 import { createLogger } from '@/utils/logger';
 import { requiredOwnerScopes } from '@/backend/services/security/ownerAccess';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { activeUser, decideRouteAccess, type AccessDenial } from './access';
+import { activeUser, decideBackgroundRouteAccess, decideRouteAccess, type AccessDenial } from './access';
 import { routeCapabilityFor } from './routeCapabilities';
+import { RUN_SIGN_HEADER, runSignOpens, signedRequest } from './runSign';
 import { AccountsDamagedError, loadAccountsState } from './store';
 import { resolveSessionPrincipal } from './sessions';
 import { hasBearerToken, resolveTokenPrincipal } from './tokens';
@@ -21,7 +22,8 @@ const log = createLogger('backend/services/accounts/requestAccess');
  * keeps today's behaviour exactly. With the mode on, the person comes only
  * from the session cookie or an `Authorization: Bearer` API token; the
  * workspace named by the browser (query or `x-flujo-workspace` header) only
- * selects, and the access rules in `access.ts` decide. Another person's
+ * selects, and the access rules in `access.ts` decide. FLUJO's own tool server
+ * shows the sign of the request it answers instead (`runSign.ts`). Another person's
  * workspace answers exactly like a workspace that does not exist.
  */
 
@@ -33,6 +35,8 @@ export type AccountGate =
     /** `null` only for sign-in routes called while signed out, and for protocol routes. */
     readonly principal: AccountPrincipal | null;
     readonly user: AccountUser | null;
+    /** Set when FLUJO's own tool server asks for an automation or an agent, so nobody is signed in. */
+    readonly background?: BackgroundActor;
   }
   | { readonly kind: 'denied'; readonly response: Response };
 
@@ -137,7 +141,16 @@ export async function gateAccountRequest(request: Request, now = Date.now()): Pr
   try { pathname = new URL(request.url).pathname; } catch { /* relative test URL */ }
   const route = routeCapabilityFor(pathname, request.method);
   const workspace = selectedWorkspace(request);
-  const principal = await resolveRequestPrincipal(request, accounts, now);
+  const sign = request.headers.get(RUN_SIGN_HEADER);
+  const signed = sign === null ? undefined : signedRequest(sign);
+  if (sign !== null && (!signed || !runSignOpens(route?.pattern))) return { kind: 'denied', response: denialResponse('sign-in-required', workspace) };
+  if (signed && signed.workspace !== workspace) return { kind: 'denied', response: denialResponse('not-found', workspace) };
+  if (signed?.actor.kind === 'background') {
+    const allowed = decideBackgroundRouteAccess(accounts, signed.actor, workspace, { kind: route?.kind, workspaceAction: route?.workspaceAction ?? 'admin' }, now);
+    return allowed.allowed ? { kind: 'allowed', accounts, principal: null, user: null, background: signed.actor }
+      : { kind: 'denied', response: denialResponse(allowed.denial, workspace) };
+  }
+  const principal = signed ? signed.actor : await resolveRequestPrincipal(request, accounts, now);
   const decision = decideRouteAccess(accounts, principal, {
     kind: route?.kind,
     workspace: route?.kind === 'workspace' || route?.kind === 'host'
