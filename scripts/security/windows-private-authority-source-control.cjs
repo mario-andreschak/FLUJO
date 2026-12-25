@@ -35,8 +35,9 @@ async function stampInCodePage(codePage, file) {
 }
 function configure(mode) {
   const script = String.raw`
+  $env:PSModulePath = "$PSHOME\Modules"
   $ErrorActionPreference='Stop'
-  $request=[Console]::In.ReadToEnd()|Microsoft.PowerShell.Utility\ConvertFrom-Json
+  $request=[Console]::In.ReadToEnd()|ConvertFrom-Json
   $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
   if ($request.mode -eq 'private') {
     $acl=[IO.DirectoryInfo]::new([string]$request.directory).GetAccessControl()

@@ -149,8 +149,9 @@ type CaptureRequest = {
  * there is no way for a call's arguments to change what code executes.
  */
 const WINDOWS_SCRIPT = `
-Microsoft.PowerShell.Utility\\Add-Type -AssemblyName System.Windows.Forms
-Microsoft.PowerShell.Utility\\Add-Type -AssemblyName System.Drawing
+$env:PSModulePath = "$PSHOME\\Modules"
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 $mode = $env:FLUJO_CAPTURE_MODE
 $out = $env:FLUJO_CAPTURE_OUT
 $bounds = $null
@@ -159,16 +160,16 @@ if ($mode -eq 'region') {
   $y = [int]$env:FLUJO_CAPTURE_Y
   $w = [int]$env:FLUJO_CAPTURE_W
   $h = [int]$env:FLUJO_CAPTURE_H
-  $bounds = Microsoft.PowerShell.Utility\\New-Object System.Drawing.Rectangle($x, $y, $w, $h)
+  $bounds = New-Object System.Drawing.Rectangle($x, $y, $w, $h)
 } elseif ($mode -eq 'display') {
   $idx = [int]$env:FLUJO_CAPTURE_DISPLAY
   $screens = [System.Windows.Forms.Screen]::AllScreens
-  if ($idx -lt 0 -or $idx -ge $screens.Length) { Microsoft.PowerShell.Utility\\Write-Error "Display index out of range"; exit 2 }
+  if ($idx -lt 0 -or $idx -ge $screens.Length) { Write-Error "Display index out of range"; exit 2 }
   $bounds = $screens[$idx].Bounds
 } else {
   $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
 }
-$bmp = Microsoft.PowerShell.Utility\\New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
 $graphics = [System.Drawing.Graphics]::FromImage($bmp)
 try {
   $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::new(0, 0), $bounds.Size)

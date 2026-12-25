@@ -87,6 +87,7 @@ export function concludeOperatorAttempt({ failure, budget, requests, checks, gen
 // Open and retain the original Next process handle before accepting a generation.
 // Windows Kill() is a forced termination. No PID/tree lookup occurs at stop time.
 const windowsNextHandle = String.raw`
+$env:PSModulePath = "$PSHOME\Modules"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $original = $null
@@ -98,15 +99,15 @@ try {
   if ($original.HasExited) { throw 'exited' }
   $binary = [IO.Path]::GetFullPath($original.MainModule.FileName)
   if ($binary -ne [IO.Path]::GetFullPath([Environment]::GetEnvironmentVariable('FLUJO_ACCEPTANCE_NODE_PATH'))) { throw 'binary' }
-  $relation = CimCmdlets\Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $nextId)
+  $relation = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $nextId)
   if ($relation.ParentProcessId -ne $launcherId) { throw 'parent' }
   $birth = $original.StartTime.ToUniversalTime().ToString('o')
-  [Console]::WriteLine((@{kind='original-next-handle';pid=$nextId;launcherPid=$launcherId;startedAt=$birth} | Microsoft.PowerShell.Utility\ConvertTo-Json -Compress))
+  [Console]::WriteLine((@{kind='original-next-handle';pid=$nextId;launcherPid=$launcherId;startedAt=$birth} | ConvertTo-Json -Compress))
   if ([Console]::ReadLine() -ne 'force') { throw 'stop' }
   $forced = -not $original.HasExited
   if ($forced) { $original.Kill() }
   if (-not $original.WaitForExit(15000)) { throw 'wait' }
-  [Console]::WriteLine((@{kind='original-next-exit';pid=$nextId;startedAt=$birth;forced=$forced;exitCode=$original.ExitCode} | Microsoft.PowerShell.Utility\ConvertTo-Json -Compress))
+  [Console]::WriteLine((@{kind='original-next-exit';pid=$nextId;startedAt=$birth;forced=$forced;exitCode=$original.ExitCode} | ConvertTo-Json -Compress))
 } catch {
   [Console]::WriteLine('{"kind":"original-next-observation-failed"}')
   [Environment]::Exit(1)

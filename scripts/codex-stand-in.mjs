@@ -300,7 +300,7 @@ export async function listProcesses() {
   const listing = await new Promise((resolve, reject) => {
     const command = process.platform === 'win32'
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'CimCmdlets\\Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })`t$($_.Name)`t$($_.CommandLine -replace \'\\s+\', \' \')" }']]
+        '$env:PSModulePath = "$PSHOME\\Modules"; Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })`t$($_.Name)`t$($_.CommandLine -replace \'\\s+\', \' \')" }']]
       : ['ps', ['-A', '-o', 'pid=,ppid=,stat=,args=']];
     lister = spawn(command[0], command[1], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let output = '';

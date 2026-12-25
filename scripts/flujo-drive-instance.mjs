@@ -226,7 +226,7 @@ export function parseCimProcesses(text) {
 export async function readProcessTable(platform = process.platform) {
   try {
     if (platform === 'win32') {
-      const script = String.raw`CimCmdlets\Get-CimInstance Win32_Process | Microsoft.PowerShell.Utility\Select-Object ProcessId,ParentProcessId,PrivatePageCount | Microsoft.PowerShell.Utility\ConvertTo-Json -Compress`;
+      const script = String.raw`$env:PSModulePath = "$PSHOME\Modules"; Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,PrivatePageCount | ConvertTo-Json -Compress`;
       const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
         maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 120_000,
       });

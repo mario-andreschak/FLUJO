@@ -82,8 +82,9 @@ function checkSecret(kind: SystemKeyStoreKind, secret: string): string {
 // "entropy" ties a protected copy to its key id. Exit 3 means "this user
 // cannot open it"; exit 4 means the protection API is not available.
 const DPAPI_SCRIPT = (method: 'Protect' | 'Unprotect') => [
+  '$env:PSModulePath = "$PSHOME\\Modules"',
   "$ErrorActionPreference = 'Stop'",
-  'try { Microsoft.PowerShell.Utility\\Add-Type -AssemblyName System.Security } catch { exit 4 }',
+  'try { Add-Type -AssemblyName System.Security } catch { exit 4 }',
   '$lines = [Console]::In.ReadToEnd() -split "`n"',
   '$data = [Convert]::FromBase64String($lines[0].Trim())',
   '$entropy = [Text.Encoding]::UTF8.GetBytes($lines[1].Trim())',

@@ -15,8 +15,8 @@ const MS_FROM_1601_TO_1970 = 11_644_473_600_000;
 /** A time of this computer in the unit of `WindowsProgram.started`. @param {number} milliseconds */
 export const windowsTime = (milliseconds) => (milliseconds + MS_FROM_1601_TO_1970) * 10_000;
 
-const WINDOWS_LISTING = String.raw`$windows = @{}; foreach ($p in Microsoft.PowerShell.Management\Get-Process) { if ($p.MainWindowHandle -ne 0) { $windows[$p.Id] = 1 } }
-CimCmdlets\Get-CimInstance Win32_Process FILTER -ErrorAction Stop | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) $($_.KernelModeTime + $_.UserModeTime) $(if ($windows[[int]$_.ProcessId]) { 1 } else { 0 }) $($_.Name)" }`;
+const WINDOWS_LISTING = String.raw`$env:PSModulePath = "$PSHOME\Modules"; $windows = @{}; foreach ($p in Get-Process) { if ($p.MainWindowHandle -ne 0) { $windows[$p.Id] = 1 } }
+Get-CimInstance Win32_Process FILTER -ErrorAction Stop | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) $($_.KernelModeTime + $_.UserModeTime) $(if ($windows[[int]$_.ProcessId]) { 1 } else { 0 }) $($_.Name)" }`;
 
 /** The programs that list for `windowsPrograms` just now. @type {Set<import('node:child_process').ChildProcess>} */
 const listers = new Set();
