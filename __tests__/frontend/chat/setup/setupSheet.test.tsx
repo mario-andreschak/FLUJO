@@ -472,7 +472,8 @@ test('leaving a field does not write its old words over newer ones from another 
 });
 
 test('what could not be read says so and can be read again', async () => {
-  const agents = jest.fn().mockRejectedValueOnce(new Error('gone')).mockResolvedValue([{ id: 'a', name: 'Mail helper' }]);
+  const no = Object.assign(new Error('No'), { status: 400 });
+  const agents = jest.fn().mockRejectedValueOnce(no).mockResolvedValue([{ id: 'a', name: 'Mail helper' }]);
   const { sheet } = await openSetup({}, { agents });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
   expect(await sheet.findByText('Your agents could not be loaded.')).toBeTruthy();

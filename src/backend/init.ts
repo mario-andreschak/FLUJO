@@ -10,7 +10,7 @@ import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { sweepUnfinishedFolders } from '@/backend/services/workspace/unfinishedFolders';
 import { startConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
@@ -86,6 +86,7 @@ declare global {
   var __flujo_human_task_cron: Cron | undefined;
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
+  var __flujo_go_on_cron: Cron | undefined;
   var __flujo_backup_cron: Cron | undefined;
   var __flujo_app_installation_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
@@ -303,6 +304,17 @@ function armRetentionSweep(): void {
     global.__flujo_chat_goal_cron = new Cron('* * * * *', { unref: true }, () => { void sweepGoals(); });
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
+  }
+  // Chats that FLUJO worked on when it ended go on by themselves. Once now, then every
+  // minute, because another FLUJO that uses the same data can end at any time.
+  if (!global.__flujo_go_on_cron) {
+    const sweepChats = (full: boolean) => sweepEveryWorkspace('chat that was cut off', async () => {
+      const { goOnAfterRestart } = await import('@/backend/services/pendingInputs/goOnAfterRestart');
+      return goOnAfterRestart({ full });
+    });
+    global.__flujo_go_on_cron = new Cron('* * * * *', { unref: true }, () => { void sweepChats(false); });
+    void sweepChats(true);
+    log.info('Armed sweep of chats that were cut off (every minute)');
   }
   if (!global.__flujo_backup_cron) {
     const sweepBackups = () => sweepEveryWorkspace('backup', async () => {
@@ -576,6 +588,7 @@ async function runInitialization(): Promise<void> {
   // Arm shutdown BEFORE anything spawns a child process, so an early Ctrl+C
   // during a slow startup sweep still tears down whatever already connected.
   registerProcessShutdownHooks();
+  await learnRunOwner().catch(error => log.warn('Could not learn which process this is; the next look at cut-off chats tries again:', error));
 
   // Verify storage first - if this throws, callers (e.g. the route) surface it.
   await verifyStorage();
@@ -710,8 +723,6 @@ function startSecretDependentServices(): Promise<void> {
       } catch (error) {
         log.error('Failed to start Persona Flow dispatcher:', error);
       }
-
-      void startChatDelivery().catch(error => log.error('The messages that waited in chats were not looked for:', error));
 
       try {
         (await import('@/backend/services/harness/worker')).startHarnessWorker();

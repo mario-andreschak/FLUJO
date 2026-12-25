@@ -58,7 +58,7 @@ import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowC
 import { randomUUID } from 'node:crypto';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
-import { waitingHandoffText } from './flowToolContinuations';
+import { handOverWaitingRun } from './flowToolContinuations';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
 import { deleteFlowAndMoveUses, findFlowUsage, flowInUseBody } from '@/backend/services/flow/flowDeletion';
 import { explainCompiledFlow } from '@/backend/services/flow/explainFlow';
@@ -646,7 +646,7 @@ async function resolveFlow(ref: string) {
   return theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
 }
 
-async function executeFlow(args: Record<string, unknown>): Promise<CallToolResult> {
+async function executeFlow(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
@@ -681,7 +681,7 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
     }
     if (result.status === 'awaiting_tool_approval' && conversationId) {
       // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
-      return textResult(waitingHandoffText(conversationId, result.sharedState).text);
+      return textResult((await handOverWaitingRun(conversationId, result.sharedState, ownerScope)).text);
     }
     return textResult(result.outputText ?? '');
   });
@@ -1957,6 +1957,7 @@ export async function internalCallTool(
   toolName: string,
   args: Record<string, unknown>,
   source: ToolCallSource = 'host',
+  ownerScope?: string,
 ): Promise<CallToolResult> {
   try {
     if (isAuthoringTool(toolName)) {
@@ -1976,7 +1977,7 @@ export async function internalCallTool(
       case 'discover_capabilities':
         return await discoverCapabilities(service, args, source);
       case 'execute_flow':
-        return await executeFlow(args);
+        return await executeFlow(args, ownerScope);
       case 'explain_flow':
         return await explainFlow(args);
       case 'read_flow':

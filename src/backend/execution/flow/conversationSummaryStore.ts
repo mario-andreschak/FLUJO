@@ -15,20 +15,12 @@ const log = createLogger('backend/execution/flow/conversationSummaryStore');
 async function writeSummary(id: string, state: SharedState): Promise<void> {
   assertSafeCollectionId(id);
   if (isExecutionProtectedState(state) && !state.executionExtensionContext) return;
-  if (state.personaAttribution && !state.executionAuthority) {
-    throw new Error(
-      'Persona-attributed conversation summaries require current execution authority.',
-    );
-  }
   const write = async () => {
     await indexSavedConversation(id, state, await fs.stat(conversationStateFile(id)));
   };
   if (state.executionExtensionContext) {
     await commitExecutionExtensionMutation(state.executionExtensionContext, write);
-  } else if (state.executionAuthority?.commitWhileCurrent) {
-    await state.executionAuthority.commitWhileCurrent(write);
   } else {
-    await state.executionAuthority?.assertCurrent();
     await write();
   }
 }

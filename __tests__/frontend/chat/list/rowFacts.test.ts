@@ -33,6 +33,7 @@ describe('what a row says', () => {
     [{ waitingFor: 'question', waitingText: 'English', waitingAbout: { permission: 'screen' } }, 'Asks: This agent wants to see your screen.', 'question'],
     [{ waitingFor: 'question', waitingText: 'English', waitingAbout: { skill: { name: 'Invoices', description: '' } } }, 'Asks: The agent wants to use the skill “Invoices”.', 'question'],
     [{ waitingFor: 'approval', waitingText: 'run_command' }, 'Wants to use run command', 'approval'],
+    [{ waitingFor: 'decision', waitingText: 'send_it' }, 'Asks: FLUJO was closed while this ran. Did it happen?', 'approval'],
     [{ waitingFor: 'question' }, 'Asks you something', 'question'],
     [{ status: 'error', waitingFor: 'decision', waitingText: '401', lastError: { message: '401', errorClass: 'network' } }, 'Could not finish: The AI could not be reached', 'failed'],
     [{ status: 'error', lastError: { message: 'E_RAW' } }, 'Could not finish: Something went wrong', 'failed'],
@@ -51,10 +52,17 @@ describe('what a row says', () => {
     expect(signOf(chat(more))).toBe(sign);
   });
 
+  it('names the time at which a paused chat goes on only as long as it lies ahead', () => {
+    const inAnHour = Date.now() + 60 * 60 * 1000;
+    expect(say({ status: 'running', resumesAt: inAnHour })).toMatch(/^Goes on: /);
+    expect(say({ status: 'running', resumesAt: inAnHour - 2 * 60 * 60 * 1000 })).toBe('Paused');
+  });
+
   it('is said in the language of the person, also for a chat that works', () => {
     const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
     expect(say({ status: 'running', activity }, nothing, 'de')).toContain('page.tsx');
     expect(say({ status: 'running', activity }, nothing, 'de')).toBe('Liest page.tsx');
+    expect(say({ waitingFor: 'decision', waitingText: 'FLUJO was closed while this ran.' }, nothing, 'de')).toBe('Fragt: FLUJO wurde geschlossen, während das lief. Ist es passiert?');
   });
 
   it('has the folder and the archive only where they tell chats apart', () => {

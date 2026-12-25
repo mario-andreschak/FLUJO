@@ -36,7 +36,7 @@ const STATUS: Partial<Record<AntigravityProblemCode, number>> = {
   quota_exhausted: 429, rate_limited: 429,
 };
 const TRANSIENT: ReadonlySet<AntigravityProblemCode> = new Set<AntigravityProblemCode>([
-  'agy_start_failed', 'agy_stopped', 'google_unavailable', 'network', 'protocol', 'memory_wait_expired', 'sign_in_in_progress',
+  'agy_start_failed', 'agy_stopped', 'rate_limited', 'google_unavailable', 'network', 'protocol', 'memory_wait_expired', 'sign_in_in_progress',
 ]);
 
 const UPDATE_RANGE = `${ANTIGRAVITY_MINIMUM_VERSION} or newer in the 1.x series`;

@@ -604,6 +604,12 @@ export function getPersona(id: string): Promise<Persona | null> {
   });
 }
 
+/** What is asked of it waits until somebody turns it on again. */
+export async function isPersonaTurnedOff(id: string): Promise<boolean> {
+  const lifecycleState = (await getPersona(id))?.lifecycleState;
+  return lifecycleState === 'disabled' || lifecycleState === 'sleeping';
+}
+
 export function listPersonas(): Promise<Persona[]> {
   return listRecords({
     collection: ENDURING_AGENT_COLLECTIONS.personas,
