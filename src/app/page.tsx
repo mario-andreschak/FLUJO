@@ -267,23 +267,7 @@ export default function HomePage() {
   return (
     <Container maxWidth={false} disableGutters>
       <Box sx={{ width: 'min(100%, 1320px)', mx: 'auto', px: { xs: 2, sm: 3, lg: 5 }, pb: { xs: 7, md: 10 } }}>
-        <Stack spacing={1.2} sx={{ pt: { xs: 2, md: 3 } }}>
-          {!tourActive && <UsageSignalNotice />}
-          {!tourActive && <NewVersionNotice />}
-          {!encryptionKeySet ? (
-            <Alert severity="warning" icon={<ShieldRounded />}>
-              {t('home.passwordRequired')}{' '}
-              <Link href="/settings?section=encryption" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
-            </Alert>
-          ) : !isUserEncryption && !passwordHintDismissed ? (
-            <Alert severity="info" icon={<LockRounded />} onClose={() => setPasswordHintDismissed(true)} closeText={t('common.close')}>
-              {t('home.passwordOptional')}{' '}
-              <Link href="/settings?section=encryption" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
-            </Alert>
-          ) : null}
-        </Stack>
-
-        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3, visibility: showsSetup || setupChecked ? 'visible' : 'hidden' }}>
+        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3, visibility: showsSetup || setupChecked ? 'visible' : 'hidden', '& [data-menu-button]': { visibility: 'visible' } }}>
           <PageHead
             title={t(showsSetup ? 'home.heading' : 'home.readyHeading')}
             description={t(showsSetup ? 'home.intro' : 'home.readyIntro')}
@@ -299,6 +283,22 @@ export default function HomePage() {
             )}
           />
         </Box>
+
+        <Stack spacing={1.2} sx={{ pb: 3, '&:empty': { display: 'none' } }}>
+          {!tourActive && <UsageSignalNotice />}
+          {!tourActive && <NewVersionNotice />}
+          {!encryptionKeySet ? (
+            <Alert severity="warning" icon={<ShieldRounded />}>
+              {t('home.passwordRequired')}{' '}
+              <Link href="/settings?section=encryption" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
+            </Alert>
+          ) : !isUserEncryption && !passwordHintDismissed ? (
+            <Alert severity="info" icon={<LockRounded />} onClose={() => setPasswordHintDismissed(true)} closeText={t('common.close')}>
+              {t('home.passwordOptional')}{' '}
+              <Link href="/settings?section=encryption" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
+            </Alert>
+          ) : null}
+        </Stack>
 
         {showsSetup && (
         <Box

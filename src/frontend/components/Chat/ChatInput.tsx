@@ -26,7 +26,6 @@ import {
   useTheme,
   useMediaQuery,
 } from '@mui/material';
-import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import SendIcon from '@mui/icons-material/Send';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
@@ -1551,7 +1550,6 @@ const ChatInput: React.FC<ChatInputProps> = ({
                 top: 8,
               }}
             >
-              <AskFlujoButton />
               <BugReportButton variant="icon" />
               <IconButton
                 aria-label={t('common.close')}

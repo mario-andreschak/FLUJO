@@ -84,6 +84,14 @@ export function buildBugReportContext(input: BugReportContextInput = {}): SafeBu
   };
 }
 
+const HELP_PAGE = '/docs';
+let pageBeforeHelp: string | undefined;
+
+/** Reports are written on Help; the page with the problem is the one before it. */
+export function rememberPage(pathname: string): void {
+  if (pathname !== HELP_PAGE) pageBeforeHelp = pathname;
+}
+
 /**
  * Browser-side collector. Fetches only non-secret metadata from existing endpoints and
  * feeds the pure builder. Any fetch failure degrades gracefully to 'unknown'.
@@ -107,10 +115,8 @@ export async function collectBugReportContext(): Promise<SafeBugContext> {
 
   // Relative page location ONLY (pathname + hash). Never the origin/host, and the
   // query string is dropped in the builder so no token-bearing `?...` can leak.
-  const pageUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.pathname}${window.location.hash}`
-      : 'unknown';
+  const { pathname, hash } = window.location;
+  const pageUrl = pathname === HELP_PAGE ? pageBeforeHelp : `${pathname}${hash}`;
 
   return buildBugReportContext({
     appVersion,

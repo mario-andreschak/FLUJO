@@ -23,7 +23,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 ## How to get to it (user POV)
 
 - Open `http://127.0.0.1:<port>/`.
-- Choose the FLUJO logo (accessible name "FLUJO home") in the top bar.
+- Choose "FLUJO" at the top of the left column (accessible name "FLUJO: start").
 
 ## Driving it with flujo-drive
 

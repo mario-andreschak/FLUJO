@@ -8,67 +8,42 @@ import LivingWorldGate from './AmbientWorld/LivingWorldGate';
 import { HealAfterChunkFailure, isChunkLoadError, lazyEssential, lazyOptional } from '@/frontend/lazy';
 import { createLogger } from '@/utils/logger';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n';
 import { AskFlujoProvider } from '@/frontend/contexts/AskFlujoContext';
 import WorkspaceBootstrap from './WorkspaceBootstrap';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
-import './AvatarWorld/embed.css';
-import { usesNewFrame } from '@/frontend/chat/addresses';
+import { isChatPage } from '@/frontend/chat/addresses';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import AppLoading from './AppLoading';
+import { WORLD } from './ui/columnWidth';
 import MainButton from './ui/MainButton';
+import PageRoom from './ui/PageRoom';
 
 const log = createLogger('frontend/components/AppWrapper');
 
-function AppLoading({ message = 'shell.loading.preparing', compact = false }: { message?: TranslationKey; compact?: boolean }) {
-  const { t } = useI18n();
-  const label = t(message);
-  if (compact) {
-    return (
-      <div
-        aria-label={label}
-        style={{
-          height: 'var(--app-bar-height)',
-          borderBottom: '1px solid var(--border)',
-          background: 'var(--side)',
-        }}
-      />
-    );
-  }
-
-  return (
-    <div className="app-loading" role="status" aria-live="polite">
-      <div className="app-loading__content">
-        <div className="app-loading__mark" aria-hidden="true"><span>F</span></div>
-        <span>{label}</span>
-      </div>
-    </div>
-  );
-}
-
 const ThemeProvider = lazyEssential(() => import('../contexts/ThemeContext').then(mod => mod.ThemeProvider), {
   name: 'ThemeProvider',
-  loading: () => <AppLoading message="shell.loading.theme" />,
+  loading: () => <AppLoading />,
 });
 
 const StorageProvider = lazyEssential(() => import('../contexts/StorageContext').then(mod => mod.StorageProvider), {
   name: 'StorageProvider',
-  loading: () => <AppLoading message="shell.loading.workspace" />,
-});
-
-const Navigation = lazyEssential(() => import('./Navigation'), {
-  name: 'Navigation',
-  loading: () => <AppLoading message="shell.loading.navigation" compact />,
+  loading: () => <AppLoading />,
 });
 
 const ChatFrame = lazyEssential(() => import('@/frontend/chat/ChatFrame'), {
   name: 'ChatFrame',
-  loading: () => <AppLoading message="shell.loading.navigation" />,
+  loading: () => <AppLoading />,
 });
 
 const TourProvider = lazyEssential(() => import('../contexts/TourContext').then(mod => mod.TourProvider), {
   name: 'TourProvider',
+  loading: () => <AppLoading />,
+});
+
+const ChatStoreProvider = lazyEssential(() => import('@/frontend/chat/store/react').then(mod => mod.ChatStoreProvider), {
+  name: 'ChatStoreProvider',
   loading: () => null,
 });
 
@@ -77,7 +52,6 @@ const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'To
 const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
-const AskFlujoDock = lazyOptional(() => import('./AskFlujo/AskFlujoDock'), { name: 'AskFlujoDock' });
 const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
 const ChatNotifier = lazyOptional(() => import('@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
 const GlobalMcpAppsHost = lazyOptional(() => import('./mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
@@ -151,8 +125,8 @@ export default function AppWrapper({ children, phoneHost = false }: AppWrapperPr
     <I18nProvider>
       <ErrorBoundary>
         <Suspense fallback={<AppLoading />}>
-          <PhoneHostBoundary enabled={phoneHost} fallback={<AppLoading message="shell.loading.workspace" />}>
-          <WorkspaceBootstrap fallback={<AppLoading message="shell.loading.workspace" />}>
+          <PhoneHostBoundary enabled={phoneHost} fallback={<AppLoading />}>
+          <WorkspaceBootstrap fallback={<AppLoading />}>
             <ThemeProvider>
               <StorageProvider>
                 <AllowanceProvider>
@@ -178,24 +152,23 @@ const isAvatarPanelFrame = () => window.frameElement?.getAttribute('data-flujo-a
 
 function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
+  const isAlone = useBrowserValue(isAvatarPanelFrame, false);
   const pathname = usePathname();
-  const embedded = useBrowserValue(isAvatarPanelFrame, false);
-  const world = pathname === '/world';
-  const alone = world || embedded;
-  const framed = !alone && usesNewFrame(pathname);
+  const isWorld = pathname === WORLD;
   const page = <main id="main-content" className="app-main" tabIndex={-1}>{children}</main>;
-  const notices = (
-    <>
-      <EncryptionAuthDialog />
-      {!alone && <StorageNotice />}
-      {!embedded && <WorkspaceElsewhereNotice />}
-      {!alone && <AskFlujoDock />}
-      {!embedded && <UsageSignal />}
-      {!embedded && <ChatNotifier />}
-    </>
-  );
+  if (isAlone) {
+    return (
+      <div className="app-shell">
+        <EncryptionAuthDialog />
+        <AvatarPanelBridge />
+        <PageRoom below={<GlobalMcpAppsHost />}>
+          {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+        </PageRoom>
+      </div>
+    );
+  }
   return (
-    <div className={`app-shell ${world ? 'avatar-world-shell' : ''} ${embedded ? 'avatar-panel-shell' : ''}`}>
+    <div className="app-shell">
       <Link
         className="skip-link"
         href="#main-content"
@@ -204,22 +177,23 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
       >
         {t('shell.skipToContent')}
       </Link>
-      {framed ? <ChatFrame>{notices}{page}</ChatFrame> : (
-        <>
-          {!alone && <LivingWorldGate />}
-          <Suspense fallback={<AppLoading message="shell.loading.navigation" compact />}>
-            {!alone && <Navigation />}
-            {notices}
-          </Suspense>
-          {embedded && <AvatarPanelBridge />}
-          {page}
-        </>
-      )}
-      {/* Persistent owner for Quick Actions MCP Apps. It remains mounted across
-          route changes, so a live iframe/bridge is never reparented or lost. */}
-      <GlobalMcpAppsHost />
-      {!alone && <TourOverlay />}
-      {!alone && <BigTutorialOverlay />}
+      <ChatFrame
+        above={(
+          <>
+            <StorageNotice />
+            <WorkspaceElsewhereNotice />
+          </>
+        )}
+        below={<GlobalMcpAppsHost />}
+      >
+        {!isWorld && <LivingWorldGate />}
+        {page}
+        <EncryptionAuthDialog />
+        <UsageSignal />
+        <ChatNotifier />
+        {!isWorld && <TourOverlay />}
+        {!isWorld && <BigTutorialOverlay />}
+      </ChatFrame>
     </div>
   );
 }

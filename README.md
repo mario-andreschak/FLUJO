@@ -193,7 +193,7 @@ Failed tools, provider limits and approvals can need attention. Schedule catch-u
 
 ### Meetings — experimental
 
-Bring multiple agents into a shared conversation around a topic. Choose participants and facilitation in **More → Meetings**.
+Bring multiple agents into a shared conversation around a topic. Open **All meetings** in the **…** menu at the top of the left column, then choose participants and facilitation.
 
 [![The meeting wizard shows Topic, Participants, Facilitation and Review](githubpages/film/media/walkthrough/act5-meeting-setup.png)](githubpages/film/media/walkthrough/act5-meeting-setup.png)
 
@@ -208,7 +208,7 @@ Bring multiple agents into a shared conversation around a topic. Choose particip
 
 ### Personas and Roles — experimental
 
-A Persona is an ongoing helper with a name, a Role, memories, conversations and goals. Review its work and memories, adjust its setup, and pause or stop ongoing goals. Find Personas under **More → Experimental**.
+A Persona is an ongoing helper with a name, a Role, memories, conversations and goals. Review its work and memories, adjust its setup, and pause or stop ongoing goals. Find Personas under **Agents → With memory**.
 
 [![Maya's Persona desk shows memory, conversations, tasks, activity history and recently finished work](githubpages/film/media/walkthrough/act5-maya-desk.png)](githubpages/film/media/walkthrough/act5-maya-desk.png)
 

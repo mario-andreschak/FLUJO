@@ -5485,13 +5485,7 @@ const Chat: React.FC = () => {
       }
       sx={{
         display: 'flex',
-        height: `calc(
-          100dvh
-          - var(--app-bar-height)
-          - var(--active-subnav-height)
-          - var(--global-mcp-dock-top)
-          - var(--global-mcp-dock-bottom)
-        )`,
+        height: 'var(--page-height)',
         minHeight: 0,
         overflow: 'hidden',
         position: 'relative',

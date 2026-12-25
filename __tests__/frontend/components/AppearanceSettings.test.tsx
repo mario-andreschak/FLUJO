@@ -15,7 +15,6 @@ jest.mock('@/frontend/contexts/ThemeContext', () => ({
     isDarkMode: false,
     landscapeMode: 'start',
     themeHydrated: true,
-    toggleTheme: jest.fn(),
     setMode,
     setLandscapeMode,
   }),

@@ -12,7 +12,7 @@ Cloud API calls, connection tests and scheduled runs may incur provider charges.
 
 Set a private encryption password in **Settings**. The public default password provides obfuscation, not a private vault. Older plaintext records require explicit repair; follow the [encryption and migration guide](../../src/utils/encryption/README.md).
 
-Store keys in connection fields or **More → Settings → Running and limits → Values apps share**, then bind them where needed. Do not put secrets in prompts, screenshots or issue reports.
+Store keys in connection fields or **Settings → Running and limits → Values apps share**, then bind them where needed. Do not put secrets in prompts, screenshots or issue reports.
 
 Backups and portable-worker snapshots can contain credentials. Keep them private and use the [workspace transfer guide](../features/hot-clone-workspace.md) before moving them to another machine.
 

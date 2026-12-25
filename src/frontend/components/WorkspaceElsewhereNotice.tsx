@@ -1,10 +1,11 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { Alert, Box, Button, Snackbar, Typography } from '@mui/material';
+import { Alert, Box } from '@mui/material';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
-import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
 import {
   dismissWorkspaceSwitchedElsewhere,
   followWorkspaceSwitchedElsewhere,
@@ -25,29 +26,18 @@ export default function WorkspaceElsewhereNotice() {
 
 function ElsewhereNotice({ next }: { next: string }) {
   const { t } = useI18n();
-  const names = distinctWorkspaceNames(useWorkspaces().workspaces);
-  const shownName = (workspace: string) => names.get(workspace) ?? workspace;
-  // Under the top bar, so it never covers the message box at the bottom.
-  const belowAppBar = 'calc(var(--app-bar-height, 72px) + 8px)';
+  const nameOf = useWorkspaceNames(useWorkspaces().workspaces);
   return (
-    <Snackbar
-      open
-      anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      sx={{ maxWidth: 720, top: { xs: belowAppBar, sm: belowAppBar } }}
-    >
-      <Alert severity="info" variant="filled" sx={{ width: '100%' }}>
-        <Typography variant="body2">
-          {t('shell.workspaceElsewhere.body', { current: shownName(getSelectedWorkspace()), next: shownName(next) })}
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
-          <Button color="inherit" size="small" variant="outlined" onClick={followWorkspaceSwitchedElsewhere}>
-            {t('shell.workspaceElsewhere.switch')}
-          </Button>
-          <Button color="inherit" size="small" onClick={dismissWorkspaceSwitchedElsewhere}>
-            {t('shell.workspaceElsewhere.stay')}
-          </Button>
-        </Box>
-      </Alert>
-    </Snackbar>
+    <Alert severity="info" sx={{ borderRadius: 0 }}>
+      {t('shell.workspaceElsewhere.body', { current: nameOf(getSelectedWorkspace()), next: nameOf(next) })}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', ml: -1.5 }}>
+        <QuietButton size="small" onClick={followWorkspaceSwitchedElsewhere}>
+          {t('shell.workspaceElsewhere.switch')}
+        </QuietButton>
+        <QuietButton size="small" onClick={dismissWorkspaceSwitchedElsewhere}>
+          {t('shell.workspaceElsewhere.stay')}
+        </QuietButton>
+      </Box>
+    </Alert>
   );
 }

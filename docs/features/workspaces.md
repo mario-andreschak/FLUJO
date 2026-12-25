@@ -259,8 +259,8 @@ show the folder's name beside it ("Research (research-2)").
 
 ### UI
 
-When more than one workspace exists, colored workspace tabs appear in the navbar
-(and as a chip row in the mobile drawer). The selection is persisted per browser
+The workspace menu at the top of the left column shows the current workspace and
+leads to the others. The selection is persisted per browser
 under `flujo-ui:workspace` and is attached automatically to every same-origin
 `/api/...` and `/v1/...` request. Switching reloads the page so no cached record
 from the previous workspace can survive the switch. If a persisted workspace no

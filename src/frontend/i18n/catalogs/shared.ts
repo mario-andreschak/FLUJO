@@ -136,7 +136,6 @@ export const sharedMessageRows = {
   'teamCopy.done': ['Done', 'Listo', 'Fertig', 'Terminé', 'Fatto', 'Concluído', '完成'],
   'teamCopy.copying': ['Copying…', 'Copiando…', 'Wird kopiert…', 'Copie…', 'Copia in corso…', 'Copiando…', '正在复制…'],
   'teamCopy.copy': ['Copy', 'Copiar', 'Kopieren', 'Copier', 'Copia', 'Copiar', '复制'],
-  'nav.newChat': ['New chat', 'Chat nuevo', 'Neuer Chat', 'Nouvelle discussion', 'Nuova chat', 'Novo chat', '新对话'],
   'ui.list.search': ['Search', 'Buscar', 'Suchen', 'Rechercher', 'Cerca', 'Buscar', '搜索'],
   'ui.list.show': ['Show', 'Mostrar', 'Anzeigen', 'Afficher', 'Mostra', 'Mostrar', '显示'],
   'ui.list.more': ['More for this list', 'Más para esta lista', 'Mehr für diese Liste', 'Plus pour cette liste', 'Altro per questo elenco', 'Mais para esta lista', '此列表的更多操作'],
