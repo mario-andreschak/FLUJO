@@ -1,4 +1,5 @@
 // Disposable Source process: no installed-runtime acceptance claim.
+const { once } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const { root } = require('../../helpers/runSources.cjs');
@@ -10,7 +11,8 @@ const { root } = require('../../helpers/runSources.cjs');
       checkpoint: async step => {
         if (step !== input.holdAt) return;
         process.stdout.write('RECIPIENT_HOLDS\n');
-        while (!fs.existsSync(input.goOnFile)) await new Promise(resolve => { setTimeout(resolve, 20); });
+        await once(process, 'message');
+        process.disconnect();
       },
     });
     process.stdout.write('RECIPIENT_SOURCE_PASS\n');

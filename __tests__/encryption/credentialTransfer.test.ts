@@ -19,6 +19,7 @@ import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyri
 import { unlockServer } from '@/utils/encryption/session';
 import { getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
 const recipientPassword = 'recipient-envelope-test-passphrase';
@@ -160,13 +161,14 @@ test('a fresh recipient OS process restores and a third process unlocks after re
 
 async function restoreElsewhere(workspace: string) {
   const file = path.join(root, 'transfer.flujo-transfer');
-  const goOnFile = path.join(root, 'go-on');
   await fs.writeFile(file, await exported(), { mode: 0o600 });
-  const flujo = spawn(process.execPath, [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs')], { env: process.env, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const flujo = spawn(process.execPath, [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs')], { env: process.env, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit', 'ipc'] });
   const ended = once(flujo, 'exit');
-  flujo.stdin.end(JSON.stringify({ operation: 'restore', file, transferPassphrase: recipientPassword, workspace, localPassphrase: localPassword, holdAt: 'file_written', goOnFile }));
-  await once(flujo.stdout, 'data');
-  return { flujo, ended, goOn: () => fs.writeFile(goOnFile, '') };
+  flujo.stdin!.end(JSON.stringify({ operation: 'restore', file, transferPassphrase: recipientPassword, workspace, localPassphrase: localPassword, holdAt: 'file_written' }));
+  let said = '';
+  flujo.stdout!.on('data', chunk => { said += chunk; });
+  await waitUntil(() => said.includes('RECIPIENT_HOLDS'));
+  return { flujo, ended, goOn: () => flujo.send('go on') };
 }
 const halfFinished = async () => (await fs.readdir(path.join(root, 'workspaces'))).filter(name => name.startsWith('.credential-transfer-'));
 
@@ -184,7 +186,7 @@ test('a look leaves the folder alone that a second FLUJO is filling', async () =
   const { ended, goOn } = await restoreElsewhere('second');
   await sweepUnfinishedFolders();
   expect(await halfFinished()).toHaveLength(1);
-  await goOn();
+  goOn();
   expect(await ended).toEqual([0, null]);
   await expect(fs.stat(path.join(getWorkspaceDir('second'), 'db/models.json'))).resolves.toBeDefined();
 });
