@@ -740,6 +740,26 @@ describe('MeetingEngine Persona integration', () => {
     );
   });
 
+  it('takes the ability the person chose for an agent with memory when it goes on the next time', async () => {
+    const meeting = await createMixedMeeting();
+    await meetingEngine.runToCompletion(meeting.id);
+    listBindingsMock.mockResolvedValue(['primary', 'research'].map((slotKey) => ({
+      id: `behavior_${slotKey}`, personaId: 'persona_council', slotKey, activeRevisionId: `revision_${slotKey}`,
+    })));
+    getRevisionMock.mockImplementation(async (id: string) => ({
+      ...behaviorRevision(id), slotKey: id.replace('revision_', ''), behaviorId: id.replace('revision_', 'behavior_'),
+    }));
+    const [living, legacy] = meeting.participants.map(({ id, name, personaId, flowId }) => ({ id, name, ...(personaId ? { personaId } : { flowId }) }));
+
+    await meetingEngine.changePlan(meeting.id, { participants: [{ ...living, behaviorSlotKey: 'research', behaviorName: 'Research' }, legacy] });
+    reserveMock.mockImplementation(async ({ id }: { id: string }) => [{ ...personaReservation(id, 'living'), revision: { ...behaviorRevision('revision_research'), slotKey: 'research' } }]);
+    await meetingEngine.resume(meeting.id);
+    await waitUntil(async () => !meetingEngine.isRunning(meeting.id));
+
+    expect((await getMeeting(meeting.id))!.participants[0])
+      .toMatchObject({ behaviorSlotKey: 'research', behaviorName: 'Research', behaviorRevisionId: 'revision_research' });
+  });
+
   it('goes on without an agent with memory whose work was stopped in the middle of the meeting', async () => {
     const meeting = await createMixedMeeting();
     await meetingEngine.changePlan(meeting.id, { policy: { maxRounds: 2, allSilentBehavior: 'continue' } });

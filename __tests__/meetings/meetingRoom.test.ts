@@ -38,10 +38,15 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { deletedConversations, emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { outboxEntries } from '@/backend/execution/flow/chatOutbox';
 import { sendMessage, stopWork } from '@/backend/execution/flow/chatMessages';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
+import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { flowService } from '@/backend/services/flow';
@@ -207,6 +212,45 @@ describe('the chat of a meeting', () => {
     expect(await linesOf(chat)).toEqual(expect.arrayContaining(['(participant:joined)', '(participant:left)', 'Cleo: Cleo 2']));
     const { meeting } = await setupOfChat(chat, await roomOf(chat));
     expect(meeting).toMatchObject({ participants: [{ id: 'ada' }, { id: 'cleo' }], policy: { maxRounds: 3 } });
+  });
+
+  it('calls somebody by the name the person gives them, also in a meeting that goes on', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    await changeSetupOfChat(chat, (now) => ({
+      ...now, meeting: { ...now.meeting!, participants: now.meeting!.participants.map((one) => (one.id === 'ben' ? { ...one, name: 'Critic' } : one)) },
+    }));
+    turns = [];
+    await send(chat, 'second', 'And now?');
+    await waitUntil(() => turns.length === 2);
+    await isOver(chat);
+    expect((await linesOf(chat)).at(-2)).toBe('Critic: Critic 1');
+    expect(await linesOf(chat)).toContain('Ben: Ben 1');
+  });
+
+  it('says in the list from which chat it began', async () => {
+    const origin = newChat();
+    await createChat(origin, { answerer: { kind: 'ai', id: '', name: '' }, apps: [], level: 'ask' }, 'Plan the summer party');
+    const id = newChat();
+    await meetingEngine.create({ id, title: 'The menu', openingPrompt: 'What do we eat?', origin: { conversationId: origin }, ...plan(['Ada', 'Ben']) });
+    await meetingEngine.runToCompletion(id);
+    await isOver(id);
+    expect((await chatsInList({}, true)).rows.find((row) => row.id === id)).toMatchObject({ title: 'The menu', from: 'Plan the summer party' });
+  });
+
+  it('gives a copy of its talk to whoever the person chooses for it, who hears whose words they are', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name fits best?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    const room = await withLoggedMessages(await roomOf(chat));
+    const copy = (await loadConversationState(await copyConversation(room, shownMessages(room))))!;
+
+    expect(copy).toMatchObject({ source: 'chat', status: 'completed' });
+    expect(copy.meetingRoom).toBeUndefined();
+    expect((await setupOfChat(copy.conversationId!, copy)).answerer).toMatchObject({ id: '' });
+    expect(toApiMessages(copy.messages).map(({ content }) => content))
+      .toEqual(expect.arrayContaining(['Which name fits best?', '[Ada in the meeting]\nAda 1', '[Ben in the meeting]\nBen 1']));
   });
 
   it('gives a second one with the same name a name of its own', async () => {
