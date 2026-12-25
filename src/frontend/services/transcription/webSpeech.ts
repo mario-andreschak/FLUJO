@@ -237,19 +237,3 @@ export function startLiveTranscription(
     },
   };
 }
-
-/**
- * Simple check to see if Web Speech API is working in this browser.
- */
-export function checkWebSpeechSupport(): { supported: boolean; message?: string } {
-  if (typeof window === 'undefined') {
-    return { supported: false, message: 'Not in browser environment' };
-  }
-
-  return {
-    supported: isSpeechRecognitionSupported(),
-    message: isSpeechRecognitionSupported()
-      ? 'Web Speech API is supported'
-      : 'Web Speech API is not supported in this browser',
-  };
-}

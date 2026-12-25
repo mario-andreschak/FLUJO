@@ -99,25 +99,6 @@ export interface A2ATask {
   metadata?: Record<string, unknown>;
 }
 
-export interface A2ATaskStatusUpdateEvent {
-  kind: 'status-update';
-  taskId: string;
-  contextId: string;
-  status: A2ATaskStatus;
-  final: boolean;
-  metadata?: Record<string, unknown>;
-}
-
-export interface A2ATaskArtifactUpdateEvent {
-  kind: 'artifact-update';
-  taskId: string;
-  contextId: string;
-  artifact: A2AArtifact;
-  append?: boolean;
-  lastChunk?: boolean;
-  metadata?: Record<string, unknown>;
-}
-
 export interface A2AJsonRpcError {
   code: number;
   message: string;

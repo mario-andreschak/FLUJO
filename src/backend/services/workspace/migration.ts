@@ -986,8 +986,6 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
   return promise;
 }
 
-export const ensureWorkspaceLayoutReady = migrateWorkspaceLayout;
-
 function browserStartUrl(): string {
   const configured = process.env.FLUJO_BROWSER_URL?.trim()
     || process.env.FLUJO_BASE_URL?.trim();

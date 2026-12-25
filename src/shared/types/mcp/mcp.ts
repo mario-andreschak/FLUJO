@@ -322,11 +322,6 @@ export interface MCPTaskHandle {
   error?: string;
 }
 
-/** Top-level result shape from tools/call when the server returns a task */
-export interface MCPTaskCallResponse {
-  task: MCPTaskHandle;
-}
-
 /** `errorCode` when a protected server was asked with `${global:NAME}`, which it never gets. */
 export const GLOBAL_VARIABLE_NOT_SENT = 'GLOBAL_VARIABLE_NOT_SENT';
 

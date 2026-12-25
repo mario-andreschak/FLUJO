@@ -978,9 +978,6 @@ export interface FleetTeamStartResult {
   conversationId?: string;
 }
 
-export type FleetTeamAction = 'status' | 'message' | 'pause' | 'resume' | 'stop'
-  | 'add-member' | 'set-member' | 'replace-member' | 'retire-member' | 'stop-member';
-
 /** The changes `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` passes on, with the same bodies as `PATCH /api/ultrateam/[teamId]`. */
 export const FLEET_TEAM_CHANGES = ['message', 'add-task', 'change-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member'] as const;
 export type FleetTeamChange = (typeof FLEET_TEAM_CHANGES)[number];
@@ -1317,7 +1314,6 @@ export interface FleetRpcReplyChunk {
 export type FleetCpuSizePresetId = 'small' | 'medium' | 'large';
 /** `gpu`: a machine with a graphics card (RunPod), which can keep its data on its own disk. */
 export type FleetSizePresetId = FleetCpuSizePresetId | 'gpu';
-export const FLEET_SIZE_PRESET_IDS: readonly FleetSizePresetId[] = ['small', 'medium', 'large', 'gpu'];
 
 /** A size the person can pick for a new cloud machine, with the provider's own machine type and an honest cost hint. */
 export interface FleetSizePreset {
