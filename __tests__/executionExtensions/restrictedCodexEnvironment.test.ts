@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { readCodexAuthForTransfer } from '@/backend/services/model/adapters/codexAuth';
 import { assertRestrictedCodexProfile, prepareRestrictedCodexRuntimeEnvironment } from '@/backend/services/model/adapters/codexRestrictedProfile';
 import type { RestrictedCodexProfile } from '@/backend/services/model/adapters/codexRestrictedProfile';
+import { waitUntil } from '../helpers/waitFor';
 
 let mockWorkspaceRoot: string;
 const mockExecFile = jest.fn();
@@ -184,10 +185,11 @@ describe('restricted Codex credential/runtime isolation', () => {
     // Preserve length and mtime: ctime is still part of the sharing identity.
     const original = await fs.stat(profile.verifiedCliPath!);
     await fs.writeFile(profile.verifiedCliPath!, 'x'.repeat(original.size));
-    await fs.utimes(profile.verifiedCliPath!, original.atime, original.mtime);
-    const rewritten = await fs.stat(profile.verifiedCliPath!);
-    expect(rewritten.mtimeMs).toBe(original.mtimeMs);
-    expect(rewritten.ctimeMs).not.toBe(original.ctimeMs);
+    await waitUntil(async () => {
+      await fs.utimes(profile.verifiedCliPath!, original.atime, original.mtime);
+      return (await fs.stat(profile.verifiedCliPath!)).ctimeMs !== original.ctimeMs;
+    }, { waitingFor: 'the next tick of the clock of the file system' });
+    expect((await fs.stat(profile.verifiedCliPath!)).mtimeMs).toBe(original.mtimeMs);
     const changed = assertRestrictedCodexProfile(profile, 'gpt-6-sol');
     const changedResult = Promise.allSettled([changed]);
     gate.release();

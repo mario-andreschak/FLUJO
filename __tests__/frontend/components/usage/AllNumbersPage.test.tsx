@@ -31,6 +31,26 @@ it('shows only what a chosen name did, and everything again without it', async (
   expect(screen.queryByText('Agent: Newsletter')).not.toBeInTheDocument();
 });
 
+it('asks only for the tables it shows and for the names of what the numbers are limited to', async () => {
+  const asked = answers(() => aggregate({ rankings: { apps: [row('files')] } }));
+  open('/statistics/all?personId=person-1&status=error');
+  fireEvent.click(await screen.findByRole('tab', { name: 'Apps and tools' }));
+  expect(await screen.findByRole('table', { name: 'Apps' })).toBeInTheDocument();
+  expect(asked.map(({ searchParams }) => searchParams.getAll('rankings'))).toEqual([['people'], ['apps', 'tools', 'people']]);
+});
+
+it('says so while older days are still being added up', async () => {
+  let isPreparing: true | undefined = true;
+  answers(() => aggregate({ isPreparing }));
+  const { unmount } = open();
+  expect(await screen.findByText(/The numbers are right/)).toBeInTheDocument();
+  unmount();
+  isPreparing = undefined;
+  open();
+  await screen.findByRole('tab', { name: 'Overview' });
+  expect(screen.queryByText(/The numbers are right/)).not.toBeInTheDocument();
+});
+
 it('sorts by a column and keeps that in the address', async () => {
   const asked = answers(() => aggregate({ rankings: { models: [row('claude')] } }));
   open('/statistics/all?show=models');

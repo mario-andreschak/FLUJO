@@ -1,6 +1,6 @@
 import type { StatisticsFilters } from '@/shared/types/statistics';
 import { isWhole, runMoment, runTally, slotOf, type DayRecords, type RunPart } from './dayRecords';
-import { isPeak, METRICS, type Tally } from './numbers';
+import { METRICS, numberLists, sharedLists, type Tally } from './numbers';
 import {
   CALL_FIELDS,
   CALL_KINDS,
@@ -118,14 +118,8 @@ class Writer {
   }
 
   table(rows: readonly Row[]): Table {
-    const numbers = new Map<number, number[]>();
     const spread = new Map<number, { values: Places<number>; rows: number[]; places: number[]; times: number[] }>();
-    for (const [index, { tally: { n, s = [] } }] of rows.entries()) {
-      for (let position = 0; position < n.length; position += 2) {
-        let values = numbers.get(n[position]);
-        if (!values) numbers.set(n[position], values = new Array<number>(rows.length).fill(0));
-        values[index] = n[position + 1];
-      }
+    for (const [index, { tally: { s = [] } }] of rows.entries()) {
       for (let position = 0; position < s.length; position += 3) {
         let seen = spread.get(s[position]);
         if (!seen) spread.set(s[position], seen = { values: new Places(), rows: [], places: [], times: [] });
@@ -137,8 +131,8 @@ class Writer {
     return {
       length: rows.length,
       slots: this.store(rows.map(row => row.slot - this.firstSlot)),
-      numbers: shared([...numbers].map(([metric, values]) => [metric, { values: this.store(values) }])),
-      spread: shared([...spread].map(([metric, seen]) => [metric, {
+      numbers: sharedLists(numberLists(rows.map(({ tally }) => tally)).map(([metric, values]) => [metric, { values: this.store(values) }])),
+      spread: sharedLists([...spread].map(([metric, seen]) => [metric, {
         values: seen.values.values,
         rows: this.store(seen.rows),
         places: this.store(seen.places),
@@ -146,12 +140,6 @@ class Writer {
       }])),
     };
   }
-}
-
-/** Puts metrics with the same lists together; the one that is no sum stays by itself. */
-function shared<Lists>(entries: ReadonlyArray<[metric: number, lists: Lists]>): Array<Lists & { metrics: number[] }> {
-  return [...Map.groupBy(entries, ([metric, lists]) => JSON.stringify([isPeak(metric), lists])).values()]
-    .map(same => ({ ...same[0][1], metrics: same.map(([metric]) => metric) }));
 }
 
 export function columnsOf({ runs, skips, names }: DayRecords): DayColumns {

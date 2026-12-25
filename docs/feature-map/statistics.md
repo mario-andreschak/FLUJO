@@ -20,6 +20,7 @@ Usage answers four questions: what is left of each plan, what was spent, how muc
 - `statistics-details`: "Single runs", "Single tool uses" and "Single calls of helpers" on the overview open a side sheet, the newest first, with "Show more". Old single uses make room on the disk after a while; the sheet says from which day on there are any.
 - `statistics-compare`: "Compare versions" shows two saved versions of an agent side by side as soon as both are chosen (each by the agent's name and its runs, with the end of its ID where the name is not enough; a version recorded without a name is called "Version of" and the first of all days it ran on, here and in the filters), and warns when one of them has too few runs.
 - `statistics-address`: the days, the tab, the filters and the order stand in the address, so Back, reload and a copied link keep them.
+- `statistics-preparing`: after an update, FLUJO adds up older days in the background. Until that is done, both pages show the right numbers and a line that says so; when a first look takes longer than five seconds, a line says why.
 - `statistics-current`: both pages read the numbers again every minute while someone looks. When that fails, the last numbers stay, a line says so (also when they are still those from before the last choice), and FLUJO tries again every ten seconds.
 
 ## How to get to it (user POV)
