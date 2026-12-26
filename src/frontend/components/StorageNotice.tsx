@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { StorageStatus } from '@/shared/types/waitingSave';
+import DockerNotice from './DockerNotice';
 
 async function readStatus(): Promise<StorageStatus | null> {
   try {
@@ -15,7 +16,7 @@ async function readStatus(): Promise<StorageStatus | null> {
   }
 }
 
-/** Says on every page what FLUJO could not save yet, why, and that it keeps trying. Also that new work waits for memory. */
+/** Says on every page what FLUJO could not save yet, why, and that it keeps trying. Also that new work waits for memory, and what is missing in Docker. */
 export default function StorageNotice() {
   const { t } = useI18n();
   const [status, setStatus] = useState<StorageStatus | null>(null);
@@ -40,6 +41,7 @@ export default function StorageNotice() {
       ))}
       {status?.workWaitsForMemory && <Alert severity="warning" sx={{ borderRadius: 0 }}>{t('storage.workWaitsForMemory')}</Alert>}
       {status?.traceNotWritten && <Alert severity="warning" sx={{ borderRadius: 0 }}>{t('storage.traceNotWritten')}</Alert>}
+      {status && <DockerNotice lostWithContainer={status.lostWithContainer} isComputerUnknown={status.isComputerUnknown} />}
     </Box>
   );
 }

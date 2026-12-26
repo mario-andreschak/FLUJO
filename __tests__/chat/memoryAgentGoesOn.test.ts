@@ -1,4 +1,7 @@
 /** The work of an agent with memory goes on by itself: after a restart, a sleep of the computer and a used-up plan. */
+import { promises as fs } from 'node:fs';
+import type { SharedState } from '@/backend/execution/flow/types';
+import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
@@ -81,6 +84,38 @@ it('works on after the computer slept', async () => {
   expect((await fetch(`/v1/personas/${jim.setup.answerer.id}`)).status).toBe(200);
   jim.flujo.ai.finishAll();
   await isTold('first for slept', 'Done.');
+});
+
+it('goes on with a helper that has its answer when FLUJO was killed before he was told', async () => {
+  const { flujo } = jim;
+  const step = (id: string, type: string, properties: object) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+  const line = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, data: { edgeType: 'standard' } });
+  const flows = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
+  await flows.saveFlow({
+    id: 'asks-helper', name: 'Asks a helper',
+    nodes: [
+      step('start', 'start', {}), step('work', 'process', { boundModel: 'played', promptTemplate: 'You ask the helper.' }),
+      step('helper_step', 'subflow', { subflowId: 'agent', name: 'helper_step' }),
+    ],
+    edges: [line('start', 'work'), line('work', 'helper_step')],
+  } as unknown as Flow);
+  await begin('has-helper', { coreFlowRef: 'asks-helper', autonomyLevel: 'locked' });
+  await flujo.ai.goOn('first for has-helper', [{ name: 'call_subflow_helper_step', args: { task: 'Look at the garden.' } }]);
+  await flujo.ai.goOn('Look at the garden.', [{ name: 'question', args: { questions: [{ prompt: 'Which one?', options: ['Mine'] }] } }]);
+  const saved = async (id: string) => JSON.parse(await fs.readFile(flujo.inDb('conversations', `${id}.json`), 'utf8')) as SharedState;
+  await waitUntil(async () => (await saved(jim.chat)).pendingInputs?.length === 1, { waitingFor: 'the question of the helper in the chat' });
+  const [{ id: asked, helper }] = (await saved(jim.chat)).pendingInputs!;
+
+  await flujo.restart(async () => {
+    const { settlePendingInput } = require('@/backend/execution/flow/pendingInputs') as typeof import('@/backend/execution/flow/pendingInputs');
+    const chat = await saved(helper!.conversationId);
+    settlePendingInput(chat, asked, { action: 'answer', toolResult: 'The person says "Mine"' });
+    await fs.writeFile(flujo.inDb('conversations', `${chat.conversationId}.json`), JSON.stringify(chat));
+  });
+  await flujo.ai.goOn('The person says', 'The garden is fine.');
+  await flujo.ai.goOn('The garden is fine.', 'All is well.');
+  await waitUntil(async () => (await talk()).at(-1) === 'All is well.', { waitingFor: 'Jim to say what the helper found' });
+  expect(await flujo.api().needsYou()).toMatchObject({ matters: [] });
 });
 
 describe('FLUJO is killed while he works', () => {

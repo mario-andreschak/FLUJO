@@ -182,6 +182,13 @@ const withApp = (execution: PlannedExecution, from: string, to: string): Planned
   updatedAt: new Date().toISOString(),
 });
 
+/** An automation from that time, with the names its apps have now. */
+async function withAppsAsNow(execution: PlannedExecution, at: number): Promise<PlannedExecution> {
+  const apps = appsOf(execution);
+  const now = await appNamesAsNow(apps, at);
+  return apps.reduce((current, app, index) => now[index] === app ? current : withApp(current, app, now[index]), execution);
+}
+
 function runtimeConfiguration(execution: PlannedExecution): string {
   const config: Partial<PlannedExecution> = { ...execution };
   delete config.folder;
@@ -1619,13 +1626,11 @@ export class SchedulerService {
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
   async restore(deleted: PlannedExecution, at: number): Promise<void> {
-    const apps = appsOf(deleted);
-    const now = await appNamesAsNow(apps, at);
-    apps.forEach((app, index) => { if (now[index] !== app) deleted = withApp(deleted, app, now[index]); });
+    const back = await withAppsAsNow(deleted, at);
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
-      const taken = file.executions.some((execution) => execution.id === deleted.id);
-      const execution = { ...deleted, ...(taken ? { id: uuidv4() } : {}), updatedAt: new Date().toISOString() };
+      const taken = file.executions.some((execution) => execution.id === back.id);
+      const execution = { ...back, ...(taken ? { id: uuidv4() } : {}), updatedAt: new Date().toISOString() };
       await lock.assertOwned();
       await this.saveFile({ ...file, executions: [...file.executions, execution] });
       return execution;
@@ -1638,7 +1643,7 @@ export class SchedulerService {
    * Only one that is on here, or was when it was deleted here, is on again: any other may still run on the computer
    * the backup comes from.
    */
-  async bringBack(archived: readonly unknown[]): Promise<AutomationsBack & { count: number; refused: string[] }> {
+  async bringBack(archived: readonly unknown[], madeAt: number): Promise<AutomationsBack & { count: number; refused: string[] }> {
     const back = { count: 0, refused: [] as string[], switchedOff: 0, newAddress: 0 };
     const deleted = await readTrashItems<PlannedExecution>({ kind: 'automation' });
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
@@ -1658,14 +1663,15 @@ export class SchedulerService {
           back.refused.push(typeof saved?.name === 'string' ? saved.name : '');
           continue;
         }
-        const trigger = withKeysOf(known?.trigger, saved.trigger);
+        const named = await withAppsAsNow(saved, madeAt);
+        const trigger = withKeysOf(known?.trigger, named.trigger);
         const enabled = saved.enabled && known?.enabled === true;
         const now = new Date().toISOString();
         if (saved.enabled && !enabled) back.switchedOff += 1;
         if (trigger.type === 'webhook' && !trigger.token) back.newAddress += 1;
         if (!current) added.push(id.id);
         executions.set(id.id, {
-          ...withStartRestrictions(saved), id: id.id, trigger: this.normalizeTrigger(trigger), enabled,
+          ...withStartRestrictions(named), id: id.id, trigger: this.normalizeTrigger(trigger), enabled,
           generationId: current ? this.executionGenerationId(current) : uuidv4(),
           createdAt: current?.createdAt ?? saved.createdAt ?? now, updatedAt: now,
         });

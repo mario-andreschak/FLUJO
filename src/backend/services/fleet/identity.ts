@@ -5,6 +5,7 @@ import { createPrivateKey, createPublicKey, generateKeyPair, randomUUID, sign, v
 import packageJson from '../../../../package.json';
 import { isMachineId } from '@/shared/fleetModels';
 import { createLogger } from '@/utils/logger';
+import { getInstallMode } from '@/utils/paths';
 import {
   FLEET_PROTOCOL_VERSION, type FleetMachineCard, type FleetMachineKind, type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
@@ -247,13 +248,19 @@ export function thisMachineAddresses(env: NodeJS.ProcessEnv = process.env): stri
   return [...new Set(addresses)];
 }
 
+/** Without a name of its own a container has its number for a name, and gets another one with every update. */
+function computerName(): string {
+  const name = os.hostname();
+  return getInstallMode() === 'container' && /^[0-9a-f]{12}$/.test(name) ? 'FLUJO in Docker' : name || 'FLUJO';
+}
+
 function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'> {
   const power = advertisedPower();
   return {
     protocol: FLEET_PROTOCOL_VERSION,
     machineId: identity.machineId,
     publicKey: identity.publicKey,
-    name: identity.name?.trim() || givenMachineName() || os.hostname() || 'FLUJO',
+    name: identity.name?.trim() || givenMachineName() || computerName(),
     kind: thisMachineKind(),
     flujoVersion: packageJson.version,
     platform: `${process.platform}-${process.arch}`,

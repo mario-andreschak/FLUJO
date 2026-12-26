@@ -28,7 +28,7 @@ import type {
   McpbUserConfigValue,
 } from '@/shared/types/mcp/mcpb';
 import { assertFreeSpace, openMcpbArchive, type OpenedMcpbArchive } from './archive';
-import { isMcpbServerDir, mcpbInstallDir, mcpbRoot, removeMcpbServerFiles } from './files';
+import { isMcpbServerDir, mcpbInstallDir, mcpbRoot, pathExists, removeMcpbServerFiles } from './files';
 import {
   buildLaunchPlan,
   checkUserConfig,
@@ -226,6 +226,7 @@ export async function reviewMcpbBundle(file: string): Promise<McpbReview> {
   const { command, bundledFile } = resolveCommand(plan, installDir, archive, process.platform);
   assertEntryPoint(manifest, plan, installDir, archive, bundledFile);
   const existingSource = mcpbSource(suggestion.existing);
+  const existingFolder = suggestion.existing?.rootPath;
 
   return {
     digest: archive.digest,
@@ -270,6 +271,7 @@ export async function reviewMcpbBundle(file: string): Promise<McpbReview> {
         existing: {
           serverName: suggestion.existing.name,
           version: existingSource.version,
+          hasFiles: existingFolder !== undefined && await pathExists(existingFolder),
           ...(existingSource.signer ? { signer: existingSource.signer.name } : {}),
         },
       }

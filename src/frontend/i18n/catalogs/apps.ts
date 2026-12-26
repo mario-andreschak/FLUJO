@@ -66,6 +66,8 @@ export const appsMessageRows = {
   'apps.state.notInstalled': ['Not installed yet', 'Aún no instalada', 'Noch nicht installiert', 'Pas encore installée', 'Non ancora installata', 'Ainda não instalado', '尚未安装'],
   'apps.state.newNotInstalled': ['The new version is here but not installed', 'La nueva versión está aquí, pero no instalada', 'Die neue Version ist da, aber nicht installiert', 'La nouvelle version est là, mais pas installée', 'La nuova versione c’è, ma non è installata', 'A nova versão está aqui, mas não instalada', '新版本已下载，但尚未安装'],
   'apps.state.startUnknown': ['FLUJO does not know how it starts', 'FLUJO no sabe cómo se inicia', 'FLUJO weiß nicht, wie sie startet', 'FLUJO ne sait pas comment elle se lance', 'FLUJO non sa come si avvia', 'O FLUJO não sabe como ele inicia', 'FLUJO 不知道如何启动它'],
+  'apps.state.noAddress': ['The address is missing', 'Falta la dirección', 'Die Adresse fehlt', 'L’adresse manque', 'Manca l’indirizzo', 'Falta o endereço', '缺少地址'],
+  'apps.enterAddress': ['Enter the address', 'Escribir la dirección', 'Adresse eingeben', 'Saisir l’adresse', 'Inserisci l’indirizzo', 'Digitar o endereço', '输入地址'],
   'apps.toolCount.one': ['1 tool', '1 herramienta', '1 Werkzeug', '1 outil', '1 strumento', '1 ferramenta', '1 个工具'],
   'apps.toolCount.other': ['{count} tools', '{count} herramientas', '{count} Werkzeuge', '{count} outils', '{count} strumenti', '{count} ferramentas', '{count} 个工具'],
   'apps.usedByAgents.one': ['used by 1 agent', 'la usa 1 agente', 'von 1 Agent benutzt', 'utilisée par 1 agent', 'usata da 1 agente', 'usado por 1 agente', '1 个智能体在用'],

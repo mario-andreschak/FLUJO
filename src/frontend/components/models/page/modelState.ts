@@ -9,7 +9,7 @@ import { serverNow } from '@/frontend/services/serverClock';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
-import { connectionOf } from './modelFacts';
+import { connectionOf, missingOf } from '@/shared/types/model/connection';
 
 export type TestOutcome = 'works' | 'noTools' | 'fails';
 
@@ -21,9 +21,16 @@ export type ModelState =
   | { kind: 'noKey' }
   /** The machine it runs on is not connected any more. */
   | { kind: 'noMachine'; machine: GoneThing }
+  | { kind: 'noAddress' }
   | { kind: 'works' }
   | { kind: 'noTools' }
   | { kind: 'fails' };
+
+type BrokenState = Extract<ModelState, { kind: 'signedOut' | 'noKey' | 'noAddress' | 'fails' }>;
+const BROKEN: ReadonlySet<ModelState['kind']> = new Set<BrokenState['kind']>(['signedOut', 'noKey', 'noAddress', 'fails']);
+
+/** The person has something to do before this AI answers. */
+export const isBroken = (state: ModelState | undefined): state is BrokenState => state !== undefined && BROKEN.has(state.kind);
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
@@ -37,9 +44,11 @@ export function stateOf(model: Model, { allowance, now, signIns, tested, goneMac
 }): ModelState | undefined {
   const machine = goneMachines.find(({ id }) => id === model.fleet?.machineId);
   if (machine) return { kind: 'noMachine', machine };
+  const missing = missingOf(model);
+  if (missing === 'address') return { kind: 'noAddress' };
   if (tested === 'fails' || tested === 'noTools') return { kind: tested };
+  if (missing === 'key') return { kind: 'noKey' };
   const connection = connectionOf(model);
-  if (connection.kind === 'key' && connection.isMissing) return { kind: 'noKey' };
   if (connection.kind === 'plan') {
     const [row] = allowance ? groupAllowances([allowance], now) : [];
     const limit = row && tightestLimit(row);

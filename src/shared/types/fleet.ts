@@ -243,6 +243,8 @@ export interface FleetReachView {
     program?: string;
     problem?: FleetProblem;
   };
+  /** FLUJO runs in a container (Docker) whose addresses no other computer reaches, and nobody has set the one to use. */
+  isInsideContainer?: boolean;
   /** Every address this machine's card offers now. */
   addresses: FleetReachAddressView[];
   /** Linked machines that have not heard about the newest addresses yet. */
