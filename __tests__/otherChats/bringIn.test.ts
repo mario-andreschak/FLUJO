@@ -184,6 +184,25 @@ it('goes on after a restart without half a chat or a chat twice', async () => {
   for (const { chat } of job.came) expect(await textsOf(chat)).toEqual(words);
 });
 
+it('waits while the disk is full, says so, and goes on by itself', async () => {
+  await writeTalk('full', ['Hello', 'Hi']);
+  await otherChatsHere();
+  const open = fs.open.bind(fs);
+  const refuse = async () => { throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
+  const disk = jest.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => {
+    const handle = await open(file, flags, mode);
+    if (String(file).includes('conversation-messages')) Object.assign(handle, { write: refuse, writev: refuse, writeFile: refuse, appendFile: refuse });
+    return handle;
+  });
+  const { id } = await startBringingIn({ chats: [{ id: 'claude-code:full', title: 'Hello' }] });
+  await waitUntil(async () => (await jobNow(id)).state === 'disk-full');
+  expect((await jobNow(id)).came).toEqual([]);
+  disk.mockRestore();
+  const job = await finished(id);
+  expect(job).toMatchObject({ state: 'finished', notRead: [] });
+  expect(await textsOf(job.came[0].chat)).toEqual(['Hello', 'Hi']);
+});
+
 it('names what it cannot read, and brings the others', async () => {
   await writeTalk('good', ['Hello', 'Hi']);
   await fs.writeFile(path.join(claude, 'strange.jsonl'), '{"kind":"turn","version":"9.0.0"}\n');
