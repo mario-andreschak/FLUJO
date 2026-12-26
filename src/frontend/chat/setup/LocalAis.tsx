@@ -9,9 +9,9 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import type { LocalAiCapability, LocalAiLoading, LocalAiOffer } from '@/shared/types/model/localAis';
 import { answererOfAi, type Answerer } from './answerers';
-import { Failed } from './Failed';
+import { ConnectFailed, Failed } from './Failed';
+import { LocalRows } from './LocalRows';
 import { useSetupServices } from './services';
-import { ConnectFailed } from './SignInPages';
 import { useDoing } from './useDoing';
 import { useLooking } from './useLooking';
 import styles from './Setup.module.css';
@@ -23,44 +23,6 @@ type OnConnected = (answerer: Answerer) => void;
 function useGigabytes() {
   const { formatNumber } = useI18n();
   return (bytes: number, digits = 1) => formatNumber(bytes / 1e9, { maximumFractionDigits: digits });
-}
-
-/** The AIs that are ready on this computer, each with one click. */
-export function LocalRows({ names, about, action = 'chat.connect.use', onConnected }: {
-  names: readonly string[];
-  about?: string;
-  action?: 'chat.connect.use' | 'chat.connect.useAndSend';
-  onConnected: OnConnected;
-}) {
-  const { t } = useI18n();
-  const { connectLocal } = useSetupServices();
-  const [chosen, setChosen] = useState<string>();
-  const connecting = useDoing();
-  return (
-    <>
-      {names.map(name => (
-        <li key={name}>
-          <span>
-            <strong>{name}</strong>
-            {about && <span className={styles.value}>{about}</span>}
-          </span>
-          <QuietButton
-            className={styles.wayButton}
-            loading={connecting.isBusy && name === chosen}
-            disabled={connecting.isBusy && name !== chosen}
-            aria-label={`${name}: ${t(action)}`}
-            onClick={() => {
-              setChosen(name);
-              void connecting.run(() => connectLocal(name), ai => onConnected(answererOfAi(ai)));
-            }}
-          >
-            {t(action)}
-          </QuietButton>
-        </li>
-      ))}
-      {connecting.failed !== undefined && <li><ConnectFailed reason={connecting.failed} /></li>}
-    </>
-  );
 }
 
 /** Loads one, or joins the loading that is under way, and connects it at the end. */
