@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import styles from './ChatList.module.css';
 
-/** The name of a chat while it is changed in its row. Enter and going away keep the new name, Escape the old one. */
+/** The name of a chat while it is changed in its row. Enter and going away keep the new name, Escape the old one. The key ends here: it does not press what gets the focus next. */
 export function NameField({ title, onEnd }: {
   title: string;
   /** `isByKey`: the focus was still in the field, and has to go on from it. */
@@ -34,9 +34,9 @@ export function NameField({ title, onEnd }: {
       onBlur={() => end(true, false)}
       onKeyDown={event => {
         event.stopPropagation();
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === 'Enter') end(true, true);
-        if (event.key === 'Escape') end(false, true);
+        if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+        event.preventDefault();
+        end(event.key === 'Enter', true);
       }}
     />
   );

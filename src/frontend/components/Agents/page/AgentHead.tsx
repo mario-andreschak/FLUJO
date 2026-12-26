@@ -58,6 +58,7 @@ function TextToChange({ value, label, placeholder, isRequired = false, isNew = f
           if (isKept) keep();
           else if (event.key === 'Escape') setTyped(undefined);
           else return;
+          event.preventDefault();
           focusButton();
         }}
         slotProps={{ htmlInput: { 'aria-label': label } }}
