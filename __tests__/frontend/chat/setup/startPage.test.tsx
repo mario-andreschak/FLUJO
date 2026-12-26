@@ -274,6 +274,21 @@ test('an AI that is ready on this computer comes first, with one click', async (
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
 });
 
+test('an AI that Ollama only passes on is offered with where the chat goes, and one that runs here stays on offer', async () => {
+  await start({ isNew: true, services: {
+    subscriptions: async () => [],
+    localAis: async () => localAisNow({ passedOn: [{ name: 'gemma4:cloud', host: 'ollama.com' }] }),
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByText('Answers on the internet: what you write goes to ollama.com. It uses your Ollama account.')).toBeTruthy();
+  expect(ways.queryByText(/^Ready on this computer\./)).toBeNull();
+  expect(ways.getByRole('button', { name: 'gemma4:cloud: Use and send' }).className).toContain('MuiButton-contained');
+  expect(ways.getByRole('button', { name: 'ChatGPT: Sign in' }).className).not.toContain('MuiButton-contained');
+  expect(ways.getByRole('button', { name: /^An AI that runs here/ })).toBeTruthy();
+});
+
 test('an AI of another computer is not called one of this computer', async () => {
   await start({ isNew: true, services: {
     subscriptions: async () => [],

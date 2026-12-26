@@ -138,6 +138,8 @@ export interface NormalizedModel {
   /** Codex speed tiers the model lists (for example `priority`, shown as Fast). */
   serviceTiers?: string[];
   description?: string;
+  /** The host an Ollama passes the questions to this model on to. */
+  passedOnTo?: string;
   /** Provider-advertised input context limit, in tokens. */
   contextWindow?: number;
   /** Provider-advertised maximum completion size, in tokens. */

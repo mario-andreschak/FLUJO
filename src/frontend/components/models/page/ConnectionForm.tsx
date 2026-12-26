@@ -70,7 +70,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const setName = (name: string) => {
     if (name === draft.name) return;
     const chosen = listedModel(listed, name);
-    set({ ...draft, name, ...(chosen ? { facts: { ...draft.facts, ...factsOfListed(chosen, true) } } : {}) });
+    set({ ...draft, name, facts: { ...draft.facts, ...(chosen ? factsOfListed(chosen, true) : { passedOnTo: undefined }) } });
   };
 
   const save = async () => {

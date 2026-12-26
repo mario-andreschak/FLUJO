@@ -12,7 +12,7 @@ import type { LocalAiCapability, LocalAiLoading, LocalAiOffer } from '@/shared/t
 import { answererOfAi, type Answerer } from './answerers';
 import type { SetupComputer } from './connecting';
 import { Failed } from './Failed';
-import { LocalRows } from './LocalRows';
+import { LocalRows, PassedOnRows } from './LocalRows';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import { useLooking } from './useLooking';
@@ -143,7 +143,7 @@ function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected 
 }) {
   const { t, formatList } = useI18n();
   const gigabytes = useGigabytes();
-  const { ollamaReachable, isOllamaHere, installedModels, wholeContext, offers, freeDiskBytes, loading } = local;
+  const { ollamaReachable, isOllamaHere, installedModels, wholeContext, passedOn, offers, freeDiskBytes, loading } = local;
   const underWay = loading[0]?.model;
   /** It stays until it is connected, also when Ollama has it before that. */
   const [chosen, setChosen] = useState<string | undefined>(underWay);
@@ -185,7 +185,7 @@ function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected 
     );
   }
   if (!isOllamaHere) {
-    return <Typography>{t(ollamaReachable ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning', { address: local.ollamaUrl })}</Typography>;
+    return !passedOn.length && <Typography>{t(ollamaReachable ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning', { address: local.ollamaUrl })}</Typography>;
   }
   if (!offers.length) {
     return (
@@ -211,6 +211,17 @@ function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected 
         </ul>
       </section>
     </>
+  );
+}
+
+/** What Ollama offers without running it, apart from the AIs whose chats stay where Ollama is. */
+function OnTheInternet({ passedOn, onConnected }: Pick<LocalAiCapability, 'passedOn'> & { onConnected: OnConnected }) {
+  const { t } = useI18n();
+  return passedOn.length > 0 && (
+    <section className={styles.chooser} aria-label={t('chat.connect.passedOn')}>
+      <Typography component="h3" variant="body2" color="textSecondary">{t('chat.connect.passedOn')}</Typography>
+      <ul className={styles.ways}><PassedOnRows passedOn={passedOn} onConnected={onConnected} /></ul>
+    </section>
   );
 }
 
@@ -243,6 +254,7 @@ export function LocalAis({ onOpenFree, onConnected }: {
               {t(local.isOllamaHere ? 'chat.connect.localHelp' : 'chat.connect.localHelpAt', { address: local.ollamaUrl })}
             </Typography>
             <OnThisComputer key={looks} {...{ local, computer, onOpenFree, onConnected }} onLookAgain={lookAgain} />
+            <OnTheInternet passedOn={local.passedOn} onConnected={onConnected} />
             <QuietButton className={styles.flush} onClick={lookAgain}>
               {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
             </QuietButton>

@@ -57,6 +57,8 @@ export interface Model {
     description?: string;
     ApiKey: string;
     baseUrl?: string;
+    /** The host an Ollama passes the questions to this AI on to, for example its own cloud. Its name does not always tell. */
+    passedOnTo?: string;
     /** Azure OpenAI data-plane API version (for example `2024-10-21`). */
     azureApiVersion?: string;
     provider?: ModelProvider;

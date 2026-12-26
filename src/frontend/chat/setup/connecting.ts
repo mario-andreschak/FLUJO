@@ -270,11 +270,11 @@ export function createConnecting(): Connecting {
     },
 
     async connectLocal(name) {
-      const { model, contextWindow, url } = await jsonOf<{ model: string; contextWindow: number; url: string }>(
+      const { model, contextWindow, passedOnTo, url } = await jsonOf<{ model: string; contextWindow: number; passedOnTo?: string; url: string }>(
         await fetch('/api/local-models/whole-context', post({ model: name })),
       );
       const [local] = buildGuidedModels({ kind: 'ollama', ollamaModel: model, ollamaUrl: url });
-      return save([{ ...local, displayName: name, contextWindow }]);
+      return save([{ ...local, displayName: name, contextWindow, passedOnTo }]);
     },
 
     async connectInOrder(models) {

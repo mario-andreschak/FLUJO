@@ -11,7 +11,7 @@ import type { Answerer } from './answerers';
 import { signInsOn, useConnectionTitle, type Connection } from './connections';
 import type { ConnectPlace } from './ConnectSheet';
 import { canBeUsed, FoundHere, programs } from './FoundHere';
-import { LocalRows } from './LocalRows';
+import { LocalRows, PassedOnRows } from './LocalRows';
 import { useSetupServices } from './services';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
@@ -27,11 +27,13 @@ const claudeToInstall: Way = { at: 'claude', about: 'chat.connect.claudeNeedsPro
 const signIns: readonly ConnectPlace[] = ['chatgpt', 'claude'];
 
 /** The main ways to a first AI, for a computer where none can be used yet. */
-function MainWays({ mine, hasClaude, hasLocal, signedOut, onConnect }: {
+function MainWays({ mine, hasClaude, hasLocal, hasMain, signedOut, onConnect }: {
   mine: readonly ConnectPlace[];
   hasClaude: boolean;
   /** One that runs on this computer stands above, ready. */
   hasLocal: boolean;
+  /** The main button stands above. */
+  hasMain: boolean;
   /** Their program is on this computer, without a sign-in. */
   signedOut: readonly ConnectPlace[];
   onConnect: (at: ConnectPlace) => void;
@@ -50,7 +52,7 @@ function MainWays({ mine, hasClaude, hasLocal, signedOut, onConnect }: {
     <>
       {open.map(({ at, about, action }, index) => {
         const name = at === 'keys' ? t('chat.connect.withKey') : titleOf(at);
-        const Button = index === 0 && !hasLocal ? MainButton : QuietButton;
+        const Button = index === 0 && !hasMain ? MainButton : QuietButton;
         return (
           <li key={at}>
             <span>
@@ -85,8 +87,10 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
   const local = useReading(mayUseComputer ? 'local' : null, services.localAis);
   /** The newest is the one the person got last. The others are behind "All ways". */
   const ready = local.value?.wholeContext.slice(0, 1) ?? [];
+  const passedOn = ready.length ? [] : local.value?.passedOn.slice(0, 1) ?? [];
   const isKnown = mine !== undefined && (!mayUseComputer || local.value !== undefined || local.failure !== undefined);
   const isNothingReady = found.value ? !found.value.some(canBeUsed) : found.failure !== undefined;
+  const first = { isMain: isNothingReady, action: isSending ? 'chat.connect.useAndSend' : 'chat.connect.use', onConnected: onUse } as const;
   const isTheirs = ({ next }: DetectedSubscription) => next === 'not-allowed';
   const signedOut = (found.value ?? []).filter(one => !isTheirs(one)).map(({ provider }) => programs[provider].connection);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -104,12 +108,11 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
             <LocalRows
               names={ready}
               about={local.value && t(local.value.isOllamaHere ? 'chat.connect.localReady' : 'chat.connect.localReadyAt', { address: local.value.ollamaUrl })}
-              isMain={isNothingReady}
-              action={isSending ? 'chat.connect.useAndSend' : 'chat.connect.use'}
-              onConnected={onUse}
+              {...first}
             />
+            <PassedOnRows passedOn={passedOn} {...first} />
             {isNothingReady ? (
-              <MainWays {...{ mine, signedOut, onConnect }} hasClaude={computer.value?.hasClaude !== false} hasLocal={ready.length > 0} />
+              <MainWays {...{ mine, signedOut, onConnect }} hasClaude={computer.value?.hasClaude !== false} hasLocal={ready.length > 0} hasMain={ready.length + passedOn.length > 0} />
             ) : (
               <li>
                 <span>

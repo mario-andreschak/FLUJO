@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ConnectPage } from '@/frontend/chat/setup/ConnectPages';
 import { ConnectSheet } from '@/frontend/chat/setup/ConnectSheet';
 import type { SetupServices } from '@/frontend/chat/setup/services';
@@ -156,4 +156,13 @@ test('somebody who pays for no AI is led to a key step by step, and the free AIs
   fireEvent.change(screen.getByLabelText('OpenRouter API key'), { target: { value: 'sk-or-made-up' } });
   fireEvent.click(await button('Connect'));
   await waitFor(() => expect(connectWithKey).toHaveBeenCalledWith('openrouter-free', { apiKey: 'sk-or-made-up' }));
+});
+
+test('an AI that Ollama passes on stands apart and says where the chat goes', async () => {
+  const { onConnected } = await open({ wholeContext: ['qwen3.5:9b'], passedOn: [{ name: 'gemma4:cloud', host: 'ollama.com' }] });
+  const inCloud = within(await screen.findByRole('region', { name: 'On the internet, through Ollama' }));
+  expect(inCloud.getByText('Answers on the internet: what you write goes to ollama.com. It uses your Ollama account.')).toBeInTheDocument();
+  expect(inCloud.queryByText('qwen3.5:9b')).not.toBeInTheDocument();
+  fireEvent.click(inCloud.getByRole('button', { name: 'gemma4:cloud: Use' }));
+  await waitFor(() => expect(onConnected).toHaveBeenCalled());
 });

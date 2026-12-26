@@ -115,6 +115,7 @@ export const packagedModelSchema = z
 export const packagedModelExtrasSchema = z
   .object({
     azureApiVersion: z.string().optional(),
+    passedOnTo: z.string().optional(),
     standInId: publicPackageString.min(1).optional(),
     fallbackPolicy: z
       .object({
