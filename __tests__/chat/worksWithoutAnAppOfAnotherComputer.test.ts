@@ -37,6 +37,12 @@ const heard = (text: string) => waitUntil(() => flujo.ai.isThinkingAbout(text), 
 const talk = async () => (await flujo.api().openChat(chat, {})).messages;
 const missing = async () => (await talk()).flatMap(({ missingApps = [] }) => missingApps);
 const status = () => flujo.withApps((apps) => apps.getServerStatus(app));
+/** The laptop answers again, and FLUJO notices it. */
+const comesBack = async () => {
+  refusal = undefined;
+  await flujo.withApps(() => flujo.part<typeof import('@/backend/services/mcp/appsThere')>('backend/services/mcp/appsThere').startAppsOf(LAPTOP));
+  expect(await status()).toMatchObject({ status: 'connected' });
+};
 const send = (text: string, setup: ChatSetup) => flujo.api().sendMessage(chat, { clientId: text.replaceAll(' ', '-'), text, when: 'after', setup });
 const withAgent = (): ChatSetup => ({ answerer: { kind: 'agent', id: agent, name: agent }, apps: [], level: 'never' });
 
@@ -93,7 +99,7 @@ beforeEach(async () => {
 });
 
 describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
-  const away = { machineId: LAPTOP, machine: 'Laptop', code, said: expect.any(String), since: SINCE, ...more };
+  const away = { machineId: LAPTOP, app: expect.stringMatching(/^app-/), machine: 'Laptop', code, said: expect.any(String), since: SINCE, ...more };
 
   it('a chat goes on without its app, says why, and has it again when the laptop is back', async () => {
     refusal = answer;
@@ -103,13 +109,12 @@ describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
     expect(await missing()).toEqual([{ name: app, why: 'away', away }]);
     expect(await status()).toMatchObject({ status: 'error', errorCode: code, away });
 
-    refusal = undefined;
+    await comesBack();
     await flujo.ai.goOn('begin', 'All done.');
     await waitUntil(async () => (await talk()).some(({ content }) => content === 'All done.'), { waitingFor: 'the answer' });
     await send('and again', withAgent());
     await flujo.ai.goOn('and again', [{ name: encodeToolName(), args: {} }]);
     await heard('answer of the laptop');
-    expect(await status()).toMatchObject({ status: 'connected' });
   });
 
   it('a new chat starts with its app chosen, and has it when the laptop is back', async () => {
@@ -119,7 +124,7 @@ describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
     await heard('hello');
     expect(await missing()).toContainEqual({ name: app, why: 'away', away });
 
-    refusal = undefined;
+    await comesBack();
     await flujo.ai.goOn('hello', 'Hello.');
     await waitUntil(async () => (await talk()).some(({ content }) => content === 'Hello.'), { waitingFor: 'the answer' });
     await send('use it', chosen);
@@ -138,6 +143,20 @@ describe.each(WAYS)('while the laptop %s', (_, answer, code, more = {}) => {
     expect((await run).record).toMatchObject({ status: 'completed', outputText: 'Looked.' });
     expect(flujo.ai.told.at(-1)).toContain('is on the computer');
   });
+});
+
+it('does not try for long to reach a laptop that has been away, and has its app in the step after it is back unnoticed', async () => {
+  refusal = refusedWith('PEER_UNREACHABLE');
+  await send('begin', withAgent());
+  await flujo.ai.goOn('begin', 'All done.');
+  await waitUntil(async () => (await talk()).some(({ content }) => content === 'All done.'), { waitingFor: 'the answer' });
+  refusal = undefined;
+  await send('and again', withAgent());
+  await heard('and again');
+  expect(JSON.stringify(flujo.ai.told.at(-1))).toContain('All done.');
+  await waitUntil(async () => (await status()).status === 'connected', { waitingFor: 'the app to start beside the work' });
+  await flujo.ai.goOn('and again', [{ name: encodeToolName(), args: {} }]);
+  await heard('answer of the laptop');
 });
 
 it('asks to sign in only when the app itself asks for it', async () => {

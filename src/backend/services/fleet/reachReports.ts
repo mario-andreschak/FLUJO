@@ -92,7 +92,8 @@ export function reportLinkProblem(link: FleetLinkRecord, problem: FleetProblem, 
     reported.add(key);
     state.reported.set(link.machineId, reported);
   }
-  recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${linkName(link)}: ${problem.message}`, problem });
+  const name = linkName(link);
+  recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: problem.message.startsWith(name) ? problem.message : `${name}: ${problem.message}`, problem });
 }
 
 /**

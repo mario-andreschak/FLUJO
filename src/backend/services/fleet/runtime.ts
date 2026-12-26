@@ -1,4 +1,5 @@
 import type { FleetLinkRecord } from '@/shared/types/fleet';
+import { startAppsOf } from '@/backend/services/mcp/appsThere';
 import { createLogger } from '@/utils/logger';
 import { noteIncomingCall, onFleetActivity } from './activity';
 import { noteLinkProblem, noteLinkSeen, passOn } from './client';
@@ -156,6 +157,9 @@ export async function startFleetRuntime(): Promise<void> {
   state.started = true;
   state.unsubscribe.push(subscribeFleetEvents(event => {
     if (event.kind === 'machine.linked' || event.kind === 'machine.unlinked') reconsiderSoon();
+    if (event.kind === 'machine.reachable' && event.machineId) {
+      void startAppsOf(event.machineId).catch(error => log.warn('Could not start the apps of a machine that is back', error));
+    }
   }));
   state.unsubscribe.push(onFleetActivity(machineId => {
     if (runningInboxKeepers().includes(machineId)) return;

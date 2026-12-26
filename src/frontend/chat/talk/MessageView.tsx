@@ -37,8 +37,8 @@ function WorksWithout({ app: { name, why, values = [], away } }: { app: MissingA
   if (away) {
     return (
       <p className={styles.worksWithout}>
-        {t('chat.messages.worksWithout.away', { name, reason: awayWords(away, t, locale) })}{' '}
-        <ShowMachine away={away} />
+        {t('chat.messages.worksWithout.away', { name: away.app, reason: awayWords(away, t, locale) })}{' '}
+        <ShowMachine away={away} size="small" />
       </p>
     );
   }

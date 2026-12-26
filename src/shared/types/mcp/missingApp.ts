@@ -3,7 +3,9 @@ import type { FleetErrorCode } from '@/shared/types/fleet';
 /** The other computer an app is on, and why it cannot be used there. */
 export interface AppAway {
   machineId: string;
-  /** Its name; missing when it is not connected any more. */
+  /** What the pages call the app. */
+  app: string;
+  /** The name of the computer; missing when it is not connected any more. */
   machine?: string;
   code: FleetErrorCode;
   /** The same as one sentence, in English. */

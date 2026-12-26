@@ -12,7 +12,7 @@ import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 import { ToolDefinition } from '../types';
 import { encodeToolName, hashSchema } from './toolNamespace';
-import { isBackSoon } from './isBackSoon';
+import { isAwayForLonger, isBackSoon } from './isBackSoon';
 import { buildMCPResourceTools } from './mcpResourceTools';
 import { buildMcpSkillTools } from './mcpSkillTools';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
@@ -55,10 +55,12 @@ export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
 }
 
 /** Why an app cannot be used, as far as that is known without starting it. */
-function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): MissingApp | undefined {
+async function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): Promise<MissingApp | undefined> {
   if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
-  const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in', 'away'].includes(app.why));
+  const { away } = await mcpService.getServerStatus(name);
+  const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in', 'away'].includes(app.why))
+    ?? (away && isAwayForLonger(away) ? { name, why: 'away' as const, away } : undefined);
   if (!before || mcpService.getClient(name)) return undefined;
   void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
   return before;
@@ -297,7 +299,7 @@ export class ToolHandler {
           const serverConfig = serverConfigInUse(serverConfigs ?? [], boundServer);
 
           const goesOnWithout = !input.executionExtensionContext && !isProtectedExecutionServer(boundServer);
-          const missing = goesOnWithout && missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input.triedApps);
+          const missing = goesOnWithout && await missingWithoutStart(boundServer, serverConfig, serverConfigs !== undefined, input.triedApps);
           if (missing) {
             missingApps.push(missing);
             continue;
