@@ -14,6 +14,7 @@ import { automationAiGate, tellOf, type PlannedExecution } from '@/shared/types/
 import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
+import MonthUse from './MonthUse';
 import NextStart, { type Pause } from './NextStart';
 import StateText from './StateText';
 import TechnicalText from './TechnicalText';
@@ -132,6 +133,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       </Section>
       <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
+        <MonthUse id={execution.id} />
         <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRunAgain={runId => void run(runId)} onRunNow={() => void run()} />
       </Section>
     </Stack>

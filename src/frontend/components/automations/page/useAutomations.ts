@@ -17,6 +17,7 @@ const MINUTE = 60_000;
 interface Loaded {
   entries: PlannedExecutionListEntry[];
   paused: boolean;
+  goesOnAt?: string;
   timezone?: string;
   folder?: string;
   /** "3 hours ago" counts from here. */
@@ -44,9 +45,9 @@ export function useAutomations() {
     const read = ++lastRead.current;
     const isCurrent = () => read === lastRead.current;
     isReading.current = true;
-    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone, folder }) => {
+    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, goesOnAt, timezone, folder }) => {
       if (!isCurrent()) return true;
-      setLoaded({ entries: executions, paused, timezone, folder, at: serverNow() });
+      setLoaded({ entries: executions, paused, goesOnAt, timezone, folder, at: serverNow() });
       setIsStale(false);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
       return true;
@@ -104,7 +105,7 @@ export function useAutomations() {
 
   const setPaused = async (paused: boolean) => {
     setPauseInDoubt(undefined);
-    setLoaded(shown => shown && { ...shown, paused });
+    setLoaded(shown => shown && { ...shown, paused, goesOnAt: undefined });
     const answer = await write(() => plannedExecutionsService.setPaused(paused));
     if (!answer.success) setPauseInDoubt(paused);
   };
@@ -112,6 +113,7 @@ export function useAutomations() {
   return {
     entries: loaded?.entries,
     paused: loaded?.paused ?? false,
+    goesOnAt: loaded?.goesOnAt,
     at: loaded?.at ?? 0,
     timezone: loaded?.timezone,
     folder: loaded?.folder,

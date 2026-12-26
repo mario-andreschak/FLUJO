@@ -16,6 +16,7 @@ import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
+import type { StatisticsSummary } from '@/shared/types/statistics';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { entry, NOW } from './automations';
 
@@ -42,7 +43,7 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null, ais = [] }: {
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null, ais = [], month = {} }: {
   address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; timezone?: string;
   /** For a window that knows no agents yet. */
   readFlows?: () => Promise<Flow[]>;
@@ -50,6 +51,8 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   ais?: Model[];
   /** `null` without the desktop app. */
   startsWithComputer?: boolean | null;
+  /** What the runs of this month used. */
+  month?: Partial<StatisticsSummary>;
 } = {}) {
   const flujo = { entries: saved, paused: false, trash: new Map<string, PlannedExecutionListEntry>(), runs };
   const changed = (id: string, changes: PlannedExecutionPatch) => {
@@ -85,7 +88,10 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   let starts = startsWithComputer;
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PUT') ({ starts } = JSON.parse(String(init.body)) as { starts: boolean });
-    return { ok: true, status: 200, json: async () => (url === '/api/start-with-computer' ? { starts } : { tickets: [] }) } as Response;
+    const answer = url === '/api/start-with-computer' ? { starts }
+      : url.startsWith('/api/statistics?') ? { summary: { runs: 0, usage: { totalTokens: 0 }, ...month } }
+      : { tickets: [] };
+    return { ok: true, status: 200, json: async () => answer } as Response;
   }) as typeof fetch;
   window.localStorage.setItem('flujo.locale', locale);
   if (before) {

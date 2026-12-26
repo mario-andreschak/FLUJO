@@ -54,11 +54,11 @@ function ThingField({ label, values, names, onChange }: ThingFieldProps) {
 
 const readAll = ({ from, to }: Period, signal: AbortSignal) => statisticsService.get({ range: { from, to } }, Object.values(ROWS_OF), signal);
 
-function ThingFields({ period, filters, onChange }: Pick<FilterSheetProps, 'period' | 'filters' | 'onChange'>) {
+function ThingFields({ period, filters, seesPeople, onChange }: Pick<FilterSheetProps, 'period' | 'filters' | 'seesPeople' | 'onChange'>) {
   const { t } = useI18n();
   const namesOf = useRowNames();
   const rankings = useNumbers(period, readAll).shown?.answer.rankings;
-  return THING_FIELDS.map((field) => {
+  return THING_FIELDS.filter(field => field !== 'personIds' || seesPeople).map((field) => {
     const kind = ROWS_OF[field];
     return (
       <ThingField
@@ -74,6 +74,8 @@ function ThingFields({ period, filters, onChange }: Pick<FilterSheetProps, 'peri
 
 export interface FilterSheetProps {
   open: boolean;
+  /** Whether there are several people, and this one may see who used how much. */
+  seesPeople: boolean;
   period: Period;
   filters: Omit<StatisticsDashboardFilters, 'range'>;
   onChange: (field: StatisticsArrayFilterKey, values: readonly string[]) => void;
@@ -82,7 +84,7 @@ export interface FilterSheetProps {
 }
 
 /** Everything the numbers can be limited to. Each choice counts at once. */
-export default function FilterSheet({ open, period, filters, onChange, onSort, onClose }: FilterSheetProps) {
+export default function FilterSheet({ open, seesPeople, period, filters, onChange, onSort, onClose }: FilterSheetProps) {
   const { t } = useI18n();
   const sort = filters.sort ?? { field: 'activity', direction: 'desc' };
   return (
@@ -114,7 +116,7 @@ export default function FilterSheet({ open, period, filters, onChange, onSort, o
           <Typography component="h3" variant="h3">{t('usage.filter.things')}</Typography>
           <Typography variant="body2" color="textSecondary">{t('usage.filter.thingsHelp')}</Typography>
         </div>
-        <ThingFields period={period} filters={filters} onChange={onChange} />
+        <ThingFields period={period} filters={filters} seesPeople={seesPeople} onChange={onChange} />
       </Stack>
     </Sheet>
   );

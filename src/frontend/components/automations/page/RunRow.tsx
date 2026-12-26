@@ -33,7 +33,7 @@ export default function RunRow({ record, at, names, name, before = 0, onSelect, 
   onRunNow?: () => void;
 }) {
   const i18n = useI18n();
-  const { durationOf } = useRunFacts();
+  const { durationOf, costOf } = useRunFacts();
   const { state, text, detail } = runState(record, i18n, names);
   const problems = record.problemReports?.length ?? 0;
   const answer = plainLineOf(withoutHelperNotes(record.outputText ?? ''));
@@ -42,6 +42,7 @@ export default function RunRow({ record, at, names, name, before = 0, onSelect, 
   const facts = [
     record.missed && record.missed.count > 1 ? i18n.tp('automations.run.leftOutSeveral', record.missed.count) : text,
     ...(state === 'done' ? [durationOf(record)] : []),
+    costOf(record),
     ...(before ? [i18n.tp('automations.plan.ranOften', before)] : []),
     ...(due ? [i18n.t('automations.run.plannedFor', { when: dayAndTime(due, at, i18n) })] : []),
     ...(record.stalled ? [i18n.t('automations.run.stalled')] : []),

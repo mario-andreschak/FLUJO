@@ -10,6 +10,7 @@ import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/f
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
 import type { Persona } from '@/shared/types/enduringAgent';
+import type { StatisticsSummary } from '@/shared/types/statistics';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../helpers/changeStream';
@@ -864,4 +865,14 @@ it('keeps to the clock of this person when an automation gets another start', as
   click(await screen.findByRole('radio', { name: 'At a set time' }));
   await press('Save');
   await waitFor(() => expect(update).toHaveBeenCalledWith('report', { trigger: { type: 'schedule', cron: '0 9 * * *', timezone: own } }));
+});
+
+it('says what an automation used this month, and nothing about money nobody reported', async () => {
+  const used = { runs: 10, usage: { totalTokens: 12_000 } } as StatisticsSummary;
+  const page = renderPage([mail()], { address: '/automation/triggers?automation=mail', month: { ...used, cost: { usd: 0.12 } } as StatisticsSummary });
+  expect(await screen.findByRole('link', { name: /^This month: .*0\.12.*10 runs$/ })).toHaveAttribute('href', expect.stringContaining('plannedExecutionId=mail'));
+  page.unmount();
+  renderPage([mail()], { address: '/automation/triggers?automation=mail', month: used });
+  const line = await screen.findByRole('link', { name: /^This month: .*10 runs$/ });
+  expect(line).not.toHaveTextContent(/\$|USD|not reported/);
 });

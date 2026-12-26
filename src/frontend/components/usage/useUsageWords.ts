@@ -51,8 +51,7 @@ export function useUsageWords() {
     cost: ({ billing, cost }: Pick<StatisticsRankingRow, 'billing' | 'cost'>) => {
       if (billing === 'subscription') return t('usage.cost.plan');
       if (billing === 'local') return t('usage.cost.nothing');
-      if (cost) return words.money(cost.usd);
-      return billing === 'api' ? t('usage.notReported') : nothing;
+      return cost ? words.money(cost.usd) : nothing;
     },
   };
   return words;

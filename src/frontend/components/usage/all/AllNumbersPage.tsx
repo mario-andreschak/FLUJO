@@ -26,7 +26,7 @@ import SingleCalls from './SingleCalls';
 import { FILTER_FIELDS, ROWS_OF } from './words';
 
 interface Table {
-  rows: 'flows' | 'personas' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines';
+  rows: 'people' | 'flows' | 'personas' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines';
   field: StatisticsArrayFilterKey;
   columns: NumbersColumnName[];
 }
@@ -39,7 +39,8 @@ const VIEWS = {
   overview: [],
   models: [{ rows: 'models', field: 'modelIds', columns: REQUESTS }],
   flows: [{ rows: 'flows', field: 'flowIds', columns: RUNS }, { rows: 'personas', field: 'personaIds', columns: RUNS }],
-  automations: [{ rows: 'plannedExecutions', field: 'plannedExecutionIds', columns: ['runs', 'worked', 'failed', 'skipped', 'tokens', 'runTime'] }],
+  automations: [{ rows: 'plannedExecutions', field: 'plannedExecutionIds', columns: ['runs', 'worked', 'failed', 'skipped', 'tokens', 'cost', 'runTime'] }],
+  people: [{ rows: 'people', field: 'personIds', columns: RUNS }],
   apps: [{ rows: 'apps', field: 'appIds', columns: USES }, { rows: 'tools', field: 'toolIds', columns: USES }],
   services: [{ rows: 'providers', field: 'providerIds', columns: REQUESTS }, { rows: 'credentials', field: 'credentialIds', columns: REQUESTS }],
   machines: [{ rows: 'machines', field: 'machineIds', columns: ['requests', 'tokens', 'requestTime', 'uses', 'toolsFailed'] }],
@@ -116,7 +117,7 @@ export default function AllNumbersPage() {
       );
     }
     return (
-      <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key, [SEARCH]: null })}>
+      <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.filter(key => key !== 'people' || answer.viewer?.seesPeople).map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key, [SEARCH]: null })}>
         <Stack spacing={3} aria-busy={isWaiting}>
           {question.view === 'overview' && (
             <Overview answer={answer} period={question.period} today={today} onList={setList} hrefOf={bar => hrefOfPeriod({ name: 'days', from: bar.from, to: bar.to })} />
@@ -156,7 +157,7 @@ export default function AllNumbersPage() {
         <ReadingBar isReading={isWaiting} />
         {content()}
       </div>
-      <FilterSheet open={isFiltering} period={period} filters={filters} onChange={setFilter} onSort={setSort} onClose={() => setIsFiltering(false)} />
+      <FilterSheet open={isFiltering} seesPeople={shown?.answer.viewer?.seesPeople ?? false} period={period} filters={filters} onChange={setFilter} onSort={setSort} onClose={() => setIsFiltering(false)} />
       <SingleCalls kind={list} filters={request} onClose={() => setList(undefined)} />
     </Stack>
   );

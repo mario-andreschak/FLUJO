@@ -44,9 +44,7 @@ const DETAIL_KINDS = new Set<StatisticsDetailKind>(['runs', 'tools', 'subflows']
 const SORT_FIELDS = new Set<StatisticsSortField>(STATISTICS_SORT_FIELDS);
 
 export class StatisticsRequestError extends Error {
-  readonly status = 400;
-
-  constructor(readonly code: string, message: string) {
+  constructor(readonly code: string, message: string, readonly status = 400) {
     super(message);
     this.name = 'StatisticsRequestError';
   }
@@ -237,6 +235,14 @@ export function parseStatisticsRequest(searchParams: URLSearchParams, now = new 
   return { ...parseAggregateRequest(searchParams, now), ...parseRankings(searchParams) };
 }
 
+/** `workspaces=all` */
+function parseWorkspaces(searchParams: URLSearchParams): { everyWorkspace?: true } {
+  const wanted = searchParams.getAll('workspaces');
+  if (wanted.length === 0) return {};
+  if (wanted.length > 1 || wanted[0] !== 'all') throw new StatisticsRequestError('invalid_workspaces', 'workspaces can only be "all".');
+  return { everyWorkspace: true };
+}
+
 function parseDimension(searchParams: URLSearchParams, key: 'dimension' | 'by'): StatisticsDimension {
   const dimension = searchParams.get(key) ?? 'models';
   if (!STATISTICS_DIMENSIONS.includes(dimension as StatisticsDimension)) {
@@ -246,20 +252,22 @@ function parseDimension(searchParams: URLSearchParams, key: 'dimension' | 'by'):
 }
 
 export function parseStatisticsRankingRequest(searchParams: URLSearchParams, now = new Date()): StatisticsRankingRequest {
-  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'dimension', 'search');
+  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'dimension', 'search', 'workspaces');
   const search = searchParams.getAll('search').map(text => text.trim()).filter(Boolean);
   return {
     ...parseAggregateRequest(searchParams, now),
     ...(search.length > 0 ? { search } : {}),
+    ...parseWorkspaces(searchParams),
     dimension: parseDimension(searchParams, 'dimension'),
     ...parsePage(searchParams, STATISTICS_RANKING_PAGE_ROWS),
   };
 }
 
 export function parseStatisticsUsageRequest(searchParams: URLSearchParams, now = new Date()): StatisticsRankingRequest {
-  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'by');
+  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'by', 'workspaces');
   return {
     ...parseAggregateRequest(searchParams, now),
+    ...parseWorkspaces(searchParams),
     dimension: parseDimension(searchParams, 'by'),
     ...parsePage(searchParams, STATISTICS_RANKING_PAGE_ROWS),
   };

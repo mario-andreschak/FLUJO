@@ -848,12 +848,23 @@ export interface StatisticsRankingRow extends StatisticsNumbers {
   since?: string;
   /** How an AI model is paid, when rows are AI models that still exist. */
   billing?: ModelAllowance['billing'];
+  /** It was deleted. The name is the last one it had, as far as it is known. */
+  isGone?: true;
 }
 
 /** The first rows for everything but chats, which can be many thousands. */
 export type StatisticsRankings = Record<Exclude<StatisticsDimension, 'chats'>, StatisticsRankingRow[]>;
 
+/** What this person may also ask for. */
+export interface StatisticsViewer {
+  /** Who used how much is for the owners of the workspace, and only a question where there are several people. */
+  seesPeople: boolean;
+  /** Whoever looks after the whole FLUJO may add up all of its workspaces. */
+  seesEveryWorkspace: boolean;
+}
+
 export interface StatisticsAggregateResponse {
+  viewer?: StatisticsViewer;
   range: StatisticsDateRange;
   timeZone?: string;
   filters: StatisticsFilters;
@@ -873,6 +884,8 @@ export interface StatisticsAggregateResponse {
 
 export interface StatisticsRankingRequest extends StatisticsAggregateRequest {
   dimension: StatisticsDimension;
+  /** All workspaces of this FLUJO together. */
+  everyWorkspace?: true;
   /** Only rows with one of these in their name or id. */
   search?: string[];
   cursor?: string;
@@ -1045,6 +1058,7 @@ export interface StatisticsUsageResponse {
   /** AI services that reported prices in this range. */
   costs: Array<{ id: string; name?: string } & StatisticsCost>;
   by: StatisticsDimension;
+  viewer?: StatisticsViewer;
   rows: StatisticsRankingRow[];
   /** `view=ranking` with this cursor goes on. */
   nextCursor?: string;

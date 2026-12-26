@@ -486,6 +486,8 @@ export interface PlannedExecutionsFile {
   /** Global pause switch — when true nothing is armed. */
   paused: boolean;
   pausedAt?: string;
+  /** All of them go on by themselves then: the amount for the month was spent. */
+  goesOnAt?: string;
   executions: PlannedExecution[];
 }
 

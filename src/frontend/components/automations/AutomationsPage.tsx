@@ -43,7 +43,7 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, timezone, folder, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { entries, paused, goesOnAt, at, timezone, folder, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const isNotRead = useIsReached() && isStale;
   const { agents, names } = useAutomationNames(entries, timezone);
   const rest = useRest(entries, change);
@@ -167,7 +167,9 @@ export default function AutomationsPage() {
           <Box sx={{ pt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
             {paused && (
               <Alert severity="info" action={<QuietButton changes size="small" onClick={() => void setPaused(false)}>{t('automations.page.goOn')}</QuietButton>}>
-                {t('automations.page.paused')}
+                {goesOnAt
+                  ? t('automations.page.pausedForMonth', { date: i18n.formatDate(goesOnAt, { day: 'numeric', month: 'long' }) })
+                  : t('automations.page.paused')}
                 {working && <Box sx={{ mt: 0.5 }}>{working.text} <QuietButton size="small" onClick={() => void working.stop().then(load)}>{working.label}</QuietButton></Box>}
               </Alert>
             )}

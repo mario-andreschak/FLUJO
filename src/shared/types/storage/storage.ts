@@ -18,6 +18,8 @@ export enum StorageKey {
   TRASH = 'trash',
   /** Deleted things that something still needs, although the person said that it may rest: which places rest, by thing. */
   MISSING_THINGS_AT_REST = 'missing_things_at_rest',
+  /** After how much money in a month the person wants to be told. */
+  MONTH_AMOUNT = 'month_amount',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
   // The Modern theme's animated landscape is an independent, default-on

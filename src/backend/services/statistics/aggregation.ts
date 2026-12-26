@@ -36,6 +36,7 @@ import {
   StatisticsRequestError,
 } from './requests';
 import { localDay, localDays, type LocalDays } from './timeZones';
+import { listWorkspaces, runWithWorkspace } from '@/utils/workspace';
 
 const DAY_MS = 86_400_000;
 const CACHE_TTL_MS = 5 * 60_000;
@@ -174,6 +175,21 @@ export async function totalsOf(
   return { ...opened, totals: await totals.settle(), isPreparing: known.isPreparing };
 }
 
+/** The same of all workspaces together, one after the other. */
+export async function totalsOfRequest(
+  request: StatisticsRankingRequest, wanted: readonly StatisticsDimension[],
+): Promise<{ totals: RangeTotals; isPreparing: boolean; firstDay: string | null }> {
+  if (!request.everyWorkspace) return totalsOf(request, wanted);
+  const together = { totals: new RangeTotals(wanted, () => undefined), isPreparing: false, firstDay: null as string | null };
+  for (const { name } of await listWorkspaces()) {
+    const { totals, isPreparing, firstDay } = await runWithWorkspace(name, () => totalsOf(request, wanted));
+    together.totals.addTotals(totals);
+    together.isPreparing ||= isPreparing;
+    together.firstDay = [together.firstDay, firstDay].filter(day => day !== null).sort()[0] ?? null;
+  }
+  return together;
+}
+
 /** One entry per day of the range, also for days on which nothing happened. */
 export function dailyOf({ local, totals }: Range & { totals: RangeTotals }): StatisticsDailyBucket[] {
   return local.days.map(date => ({ date, summary: numbersOf(totals.buckets.get(date) ?? emptyTotals()) }));
@@ -211,13 +227,13 @@ export function rankingPage(
 
 export async function statisticsRanking(request: StatisticsRankingRequest): Promise<StatisticsRankingResponse> {
   assertRequest(request);
-  const { totals } = await totalsOf(request, [request.dimension]);
-  const rows = await foundRows(request.dimension, totals.rows(request.dimension), request.search ?? []);
+  const { totals } = await totalsOfRequest(request, [request.dimension]);
+  const rows = await foundRows(request.dimension, totals.rows(request.dimension), request.search ?? [], request.everyWorkspace);
   const page = rankingPage(rows, request.dimension, request);
-  return { ...page, rows: await describedRows(request.dimension, page.rows) };
+  return { ...page, rows: await describedRows(request.dimension, page.rows, request.everyWorkspace) };
 }
 
-const FIRST_ROWS = STATISTICS_DIMENSIONS.filter(
+export const FIRST_ROWS = STATISTICS_DIMENSIONS.filter(
   (dimension): dimension is keyof StatisticsRankings => dimension !== 'chats',
 );
 

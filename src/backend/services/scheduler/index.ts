@@ -641,7 +641,7 @@ export class SchedulerService {
     const { meantToStart } = this;
     this.meantToStart = new Set(file.executions.filter(execution => !file.paused && isSwitchedOn(execution) && !rests(execution)).map(({ id }) => id));
     answerWhoMayTryAgain((id, conversationId) => this.mayTryAgain(id, conversationId));
-    this.lookWhenPausesEnd(file.executions);
+    this.lookWhenPausesEnd(file);
     void this.endWhatOnlyWaits().catch(error => log.warn('Could not end the runs that only wait for their next try', error));
     for (const [id, trigger] of this.armed) {
       if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
@@ -697,9 +697,12 @@ export class SchedulerService {
     log.info(`Scheduler armed ${this.armed.size} execution(s)`);
   }
 
-  private lookWhenPausesEnd(executions: readonly PlannedExecution[]): void {
+  private lookWhenPausesEnd({ executions, goesOnAt }: PlannedExecutionsFile): void {
     clearTimeout(this.pauseTimer);
-    const ends = executions.filter(execution => execution.enabled && restsUntilLater(execution)).map(({ pausedUntil }) => Date.parse(pausedUntil!));
+    const ends = [
+      ...executions.filter(execution => execution.enabled && restsUntilLater(execution)).map(({ pausedUntil }) => Date.parse(pausedUntil!)),
+      ...(goesOnAt ? [Date.parse(goesOnAt)] : []),
+    ];
     if (!ends.length) return;
     this.pauseTimer = setTimeout(this.bindToWorkspace(() => {
       this.reconcile().catch(error => log.error('Could not go on after a pause', error));
@@ -1266,10 +1269,12 @@ export class SchedulerService {
       EMPTY_FILE
     );
     // Defensive defaults so a hand-edited file can't crash the scheduler.
+    const paused = file.paused === true && !(file.goesOnAt && Date.parse(file.goesOnAt) <= Date.now());
     return {
       version: 1,
-      paused: file.paused === true,
-      ...(file.paused && file.pausedAt ? { pausedAt: file.pausedAt } : {}),
+      paused,
+      ...(paused && file.pausedAt ? { pausedAt: file.pausedAt } : {}),
+      ...(paused && file.goesOnAt ? { goesOnAt: file.goesOnAt } : {}),
       executions: Array.isArray(file.executions)
         ? file.executions.map(withStartRestrictions)
         : [],
@@ -1309,11 +1314,22 @@ export class SchedulerService {
     return (await this.loadFile()).paused;
   }
 
-  async setPaused(paused: boolean): Promise<void> {
+  /** Until when all of them rest, when they go on by themselves. */
+  async goesOnAt(): Promise<string | undefined> {
+    return (await this.loadFile()).goesOnAt;
+  }
+
+  /** What a person paused stays paused until a person lets it go on. */
+  async pauseUntil(time: Date): Promise<void> {
+    if (await this.isPaused()) return;
+    await this.setPaused(true, time.toISOString());
+  }
+
+  async setPaused(paused: boolean, goesOnAt?: string): Promise<void> {
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       await lock.assertOwned();
-      await this.saveFile({ ...file, paused, pausedAt: !paused ? undefined : file.pausedAt ?? new Date().toISOString() });
+      await this.saveFile({ ...file, paused, pausedAt: !paused ? undefined : file.pausedAt ?? new Date().toISOString(), goesOnAt });
     });
     await this.reconcile();
   }
@@ -3069,6 +3085,11 @@ export class SchedulerService {
         const chat = (await openConversationIndex()).get(conversationId);
         const reason: AutomationReason | undefined = chat?.recovery?.classification === 'cancelled' ? { kind: 'stopped' } : reasonOfEnd(chat?.lastError);
         if (reason) record = { ...record, reason };
+      }
+      if (!asks) {
+        const { loadConversationState } = await import('@/backend/execution/flow/loadConversationState');
+        const chat = await loadConversationState(record.conversationId).catch(() => undefined);
+        if (chat?.usage) record = { ...record, usage: chat.usage };
       }
       record = await this.finishFireRecord(execution, payload, record, projection.id);
       if (

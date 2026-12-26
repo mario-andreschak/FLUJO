@@ -38,6 +38,7 @@ const log = createLogger('frontend/components/AppWrapper');
 const EncryptionAuthDialog = lazyOptional(() => import(/* webpackChunkName: "beside" */ './EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
 const TourOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/TourOverlay'), { name: 'TourOverlay' });
 const StorageNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './StorageNotice'), { name: 'StorageNotice' });
+const MonthAmountNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './MonthAmountNotice'), { name: 'MonthAmountNotice' });
 const HeldBackNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './HeldBackNotice'), { name: 'HeldBackNotice' });
 const LeftOutNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './LeftOutNotice'), { name: 'LeftOutNotice' });
 const OtherFolderNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './OtherFolderNotice'), { name: 'OtherFolderNotice' });
@@ -203,6 +204,7 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
               {hasStartNews && <LeftOutNotice />}
               {hasStartNews && <OtherFolderNotice />}
               <StorageNotice />
+              <MonthAmountNotice />
               <RenewedNotice />
               <WorkspaceElsewhereNotice />
             </>

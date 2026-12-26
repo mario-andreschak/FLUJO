@@ -52,6 +52,8 @@ export interface PlannedExecutionListResponse {
   /** Where an automation works that names no folder. */
   folder?: string;
   paused: boolean;
+  /** All go on by themselves then: the amount for the month was spent. */
+  goesOnAt?: string;
   executions: PlannedExecutionListEntry[];
 }
 
