@@ -1,4 +1,4 @@
-import type { BackupJob } from '@/shared/types/backup';
+import type { BackupJob, BackupPreview } from '@/shared/types/backup';
 
 export const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 
@@ -13,8 +13,10 @@ export function serve(backups: BackupJob[]) {
     backups,
     calls: [] as Array<{ method: string; url: URL; body: unknown }>,
     received: new Map<string, number>(),
-    start: (body: { from?: unknown }): Response => {
-      const next = job({ id: `started-${server.backups.length}`, state: 'running', kind: body.from ? 'restore' : 'backup' });
+    preview: { isOfAnother: false, parts: [{ selection: 'flows', inFile: 3, replaced: 1 }] } as BackupPreview,
+    start: (body: { from?: unknown; look?: boolean }): Response => {
+      const asks = body.look ? { state: 'review' as const, preview: server.preview } : { state: 'running' as const };
+      const next = job({ id: `started-${server.backups.length}`, kind: body.from ? 'restore' : 'backup', ...asks });
       server.backups = [next, ...server.backups];
       return answer({ backup: next }, 202);
     },
@@ -36,6 +38,7 @@ export function serve(backups: BackupJob[]) {
     if (url.pathname === '/api/backups' && method === 'POST') return server.start(JSON.parse(String(init.body)));
     if (url.pathname === '/api/backups') return answer({ backups: [...server.backups] });
     if (method === 'DELETE') { server.backups = server.backups.filter(({ id }) => !url.pathname.endsWith(id)); return answer(undefined, 204); }
+    server.backups = server.backups.map(backup => (url.pathname.endsWith(`/${backup.id}`) && backup.state !== 'finished' || String(init.body).includes('"undo"') ? { ...backup, state: 'running' } : backup));
     return answer({ backup: server.backups[0] }, 202);
   }) as unknown as typeof fetch;
   return server;

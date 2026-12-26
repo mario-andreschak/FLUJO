@@ -28,7 +28,7 @@ const USUALLY: Status = {
   protection: 'os-store',
   locked: false,
   lostKeys: false,
-  systemKey: { available: 'windows', keptIn: 'windows', recoveryKeySaved: true, problem: null },
+  systemKey: { available: 'windows', keptIn: 'windows', recoveryKeySaved: false, problem: null },
 };
 
 async function readStatus(address: string): Promise<Status> {

@@ -54,7 +54,7 @@ export default function PersonaRecoverySettings() {
   const reviewed = backups.find(({ id, state }) => id === toReview && state === 'review');
   const destination = typed?.workspace === workspace ? typed.name : workspace;
 
-  const attempt = async (task: () => Promise<void>) => {
+  const attempt = async (task: () => Promise<unknown>) => {
     setProblem(null);
     try {
       await task();

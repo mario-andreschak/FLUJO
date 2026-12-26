@@ -8,6 +8,9 @@ export function isSafeId(id: string): boolean {
   try { assertSafeCollectionId(id); return true; } catch { return false; }
 }
 
+export const chatIdsIn = (names: Iterable<string>): string[] => [...names]
+  .filter(name => name.startsWith(CHATS) && name.endsWith('.json')).map(name => name.slice(CHATS.length, -'.json'.length)).filter(isSafeId);
+
 /** How much of an entry is on the disk already, so that bringing it back takes no more room for that. */
 async function bytesHere(wanted: readonly StoredZipMember[], filesOfChats: ReadonlyMap<string, readonly StoredZipMember[]>, signal?: AbortSignal) {
   const here = new Map<string, number>();
