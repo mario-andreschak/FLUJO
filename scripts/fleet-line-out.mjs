@@ -47,18 +47,17 @@ async function waitFor(what, look, isThere, limitMs) {
   }
 }
 
-/** The line from A to B. Cut, nobody answers at once; silent, it swallows everything, as a pulled cable does. */
+/** The line from A to B. Cut, every connection ends; silent, nobody hears that they are dead, as with a pulled cable. */
 async function layLine(target) {
   const open = new Set();
   let state = 'open';
   const server = net.createServer((here) => {
-    if (state === 'cut') return here.destroy();
+    if (state !== 'open') return here.destroy();
     const there = net.connect(target(), '127.0.0.1');
     const pair = [here, there];
     open.add(pair);
     here.pipe(there);
     there.pipe(here);
-    if (state === 'silent') for (const end of pair) end.pause();
     for (const end of pair) end.on('error', () => undefined).on('close', () => { open.delete(pair); here.destroy(); there.destroy(); });
   });
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
@@ -66,10 +65,7 @@ async function layLine(target) {
     port: server.address().port,
     cut() { state = 'cut'; for (const pair of open) for (const end of pair) end.destroy(); },
     silence() { state = 'silent'; for (const [here, there] of open) { here.unpipe(there); there.unpipe(here); here.pause(); there.pause(); } },
-    mend() {
-      if (state === 'silent') for (const [here, there] of open) { here.pipe(there); there.pipe(here); }
-      state = 'open';
-    },
+    mend() { state = 'open'; },
     close() { this.cut(); return new Promise((resolve) => { server.close(resolve); }); },
   };
 }
@@ -80,6 +76,8 @@ const KEY = /(chat|steps|automation|ask|meeting)-\d+/;
 /** The stand-in AI. The one of Worker thinks after its first note until it is let go. */
 class StandIn {
   thinking = new Map();
+  /** Who heard that a tool still runs, and waits for it. */
+  told = [];
   isLetGo = false;
 
   think(key) {
@@ -87,7 +85,11 @@ class StandIn {
     return new Promise((resolve) => { this.thinking.set(key, [...this.thinking.get(key) ?? [], resolve]); });
   }
 
-  hold() { this.isLetGo = false; this.thinking.clear(); }
+  hold() {
+    this.isLetGo = false;
+    this.thinking.clear();
+    this.told = [];
+  }
 
   letGo() {
     this.isLetGo = true;
@@ -118,9 +120,11 @@ class StandIn {
     }
     if (rules.includes('You are Last')) return isNoted('last') ? say(`WHOLE ${key}`) : use(tool('note'), { key: `${key}/last` });
     if (rules.includes('You are Asker')) {
-      const answer = messages.findLast(({ role }) => role === 'tool');
+      const answer = textOf(messages.findLast(({ role }) => role === 'tool')?.content);
       if (!answer) return use(tool('fleet_ask'), { machine: B_NAME, agent: 'Worker', message: `Work on ${key}` });
-      return say(textOf(answer.content).includes(`WHOLE ${key}`) ? `WHOLE ${key}` : `Heard: ${textOf(answer.content).slice(0, 300)}`);
+      if (!answer.startsWith('{"running":true')) return say(answer.includes(`WHOLE ${key}`) ? `WHOLE ${key}` : `Heard: ${answer.slice(0, 300)}`);
+      this.told.push(key);
+      return use(tool('wait_tool_call'), { toolCallId: JSON.parse(answer).toolCallId, timeout: 20 });
     }
     return say('I agree.');
   };
@@ -200,19 +204,15 @@ async function begin(a, round, { worker, machineId }) {
     policy: { maxRounds: 1 },
   });
   const made = await send(a, '/api/planned-executions', {
-    name: `Automation ${round}`, enabled: false, flowId: 'far', prompt: `Work on automation-${round}`, trigger: { type: 'schedule', cron: '0 9 1 1 *' },
+    name: `Automation ${round}`, enabled: false, saveConversations: true, flowId: 'far', prompt: `Work on automation-${round}`, trigger: { type: 'schedule', cron: '0 9 1 1 *' },
   });
   const automation = made.execution?.id ?? made.id;
   await send(a, `/api/planned-executions/${automation}/run`, { wait: false });
-  begun.automation = await waitFor('the chat of the automation', async () => (await call(a.port, '/v1/chat/conversations')).json
-    ?.find?.(({ title, source }) => source !== 'chat' && title?.includes(`automation-${round}`))?.id, Boolean, 60_000)
-    ?? await runOf(a, automation);
+  begun.automation = await waitFor('the chat of the automation', async () => {
+    const { groups, rows } = (await call(a.port, '/v1/chat/conversations/list')).json;
+    return [...groups.needsYou, ...groups.working, ...rows].find((row) => row.plannedExecutionId === automation)?.id;
+  }, Boolean, 60_000);
   return begun;
-}
-
-async function runOf(a, automation) {
-  const { json } = await call(a.port, `/api/planned-executions/${automation}/runs`);
-  return (json?.runs ?? json)?.[0]?.conversationId;
 }
 
 const open = async (instance, chat) => (await call(instance.port, `/v1/chat/conversations/${chat}/open?limit=200`, { timeoutMs: 20_000 }).catch(() => undefined))?.json;
@@ -335,6 +335,10 @@ async function main() {
       'B 15 s': () => restart(b, 15),
       'B 120 s': () => restart(b, 120),
       'A 15 s': () => restart(a, 15, () => ai.letGo()),
+      'A 15 s after three minutes': async () => {
+        await waitFor('the AI to hear that fleet_ask still runs', async () => ai.told.length, Boolean, 240_000);
+        await restart(a, 15, () => ai.letGo());
+      },
     };
     let number = 0;
     for (const [name, fault] of Object.entries(rounds)) {
