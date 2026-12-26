@@ -10,6 +10,7 @@ import { createLogger } from '@/utils/logger';
 import { missingStart } from '@/utils/mcp/values';
 import { currentAppNames } from './appNames';
 import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
+import { settleNames } from './connectionNames';
 import { repairBuiltInApps } from './shippedServerMigration';
 import { withServerConfigTurn } from './serverConfigTurn';
 
@@ -56,6 +57,7 @@ export async function restoreServerConfigs(data: unknown, madeAt: number): Promi
       else saved.set(name, app);
     }
     await saveItem(StorageKey.MCP_SERVERS, Object.fromEntries(saved));
+    settleNames(new Set(saved.keys()));
   });
   await repairBuiltInApps().catch(error => log.warn('The next start repairs the built-in apps that came back', { error }));
   return { keptAsIs };

@@ -15,7 +15,7 @@ jest.setTimeout(180_000);
  * got another name since, and writes here how it does.
  */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
-  'gets the new name in followServerRename (services/mcp/serverRename.ts)': [
+  'gets the new name in followServerRenames (services/mcp/serverRename.ts)': [
     'mcpApps/appConsent.ts', 'services/approvals/permissions.ts', 'services/mcp/skillApprovalRegistry.ts', 'services/packages/installRecords.ts',
     'services/scheduler/index.ts', 'services/sharedItems/history.ts', 'services/enduringAgents/store.ts', 'services/enduringAgents/personaCopy.ts',
   ],
@@ -25,7 +25,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   ],
   'saves the apps themselves': [
     'services/mcp/config.ts', 'services/mcp/headerAuthScopes.ts', 'services/mcp/index.ts', 'services/mcp/oauth.ts', 'services/mcp/runtimeHomeIsolation.ts',
-    'services/mcp/serverConfigUpdate.ts', 'services/mcp/serverDeletion.ts', 'services/mcp/shippedServerMigration.ts',
+    'services/mcp/serverConfigUpdate.ts', 'services/mcp/serverDeletion.ts', 'services/mcp/serverRename.ts', 'services/mcp/shippedServerMigration.ts',
     'services/mcp/shippedWorkspacePackages.ts', 'services/workspace/migration.ts',
   ],
   'brings apps here from another place, each with everything that names it': [
@@ -59,6 +59,7 @@ const DIGEST = `sha256:${'a'.repeat(64)}` as const;
 let flujo: RealChatServer;
 const mcp = () => flujo.part<typeof import('@/backend/services/mcp')>('backend/services/mcp').mcpService;
 const flows = () => flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
+const renames = () => flujo.part<typeof import('@/backend/services/mcp/serverRename')>('backend/services/mcp/serverRename');
 const versions = () => flujo.part<typeof import('@/backend/services/flow/flowVersions')>('backend/services/flow/flowVersions');
 const trash = () => flujo.part<typeof import('@/backend/services/trash')>('backend/services/trash');
 const deleted = () => flujo.part<typeof import('@/backend/services/trash/entityRestore')>('backend/services/trash/entityRestore');
@@ -161,9 +162,10 @@ it('the fixed revision an agent with memory works from, which is still the one t
   expect(hashBehaviorFlow(once)).not.toBe(hashBehaviorFlow(fixed));
 });
 
-it('an older version of an agent', async () => {
-  const [older] = (await versions().listFlowVersions('used')).slice(-1);
-  expect(appOf((await versions().getFlowVersion('used', older.versionId))?.flow)).toEqual(RENAMED);
+it('every older version of an agent, the one before its app was renamed, too', async () => {
+  const older = await versions().listFlowVersions('used');
+  expect(older).toHaveLength(2);
+  for (const { versionId } of older) expect(appOf((await versions().getFlowVersion('used', versionId))?.flow)).toEqual(RENAMED);
 });
 
 it('an agent and an automation that come back from the trash', async () => {
@@ -209,4 +211,27 @@ it('a task that the app still works on', async () => {
   const { resumeRemoteMcpTasks } = flujo.part<typeof import('@/backend/services/mcp/remoteTaskResume')>('backend/services/mcp/remoteTaskResume');
   expect(await resumeRemoteMcpTasks()).toEqual({ resumed: 0, failedClosed: 0, skipped: 1 });
   expect(await tasks().getRemoteTaskRecord(taskId)).toMatchObject({ status: 'working', diagnostic: 'server-disconnected' });
+});
+
+it('all of them, also when FLUJO stops while they get the new name, and before another app gets the old one', async () => {
+  const agents = jest.spyOn(flows(), 'loadFlows').mockRejectedValueOnce(new Error('disk full'));
+  const automations = jest.spyOn(scheduler(), 'renameApp').mockRejectedValueOnce(new Error('disk full'));
+  expect(await mcp().updateServerConfig(NOW, { name: 'post' })).toMatchObject({ name: 'post' });
+  expect(await waitsFor('poll')).toMatchObject({ serverName: NOW });
+  agents.mockRestore();
+  automations.mockRestore();
+
+  await flujo.restart();
+  await renames().followServerRenames();
+  expect(await waitsFor('poll')).toMatchObject({ serverName: 'post' });
+  expect(appOf(await flows().getFlow('used'))?.at(-1)).toBe('post');
+  expect((await consents().listMcpAppConsents()).map(({ serverName }) => serverName)).toEqual(['post']);
+
+  jest.spyOn(scheduler(), 'renameApp').mockRejectedValueOnce(new Error('disk full'));
+  await mcp().updateServerConfig('post', { name: NOW });
+  expect(await waitsFor('poll')).toMatchObject({ serverName: 'post' });
+  await mcp().updateServerConfig('post', { ...app('a-third-server') as object, name: 'post' }, { add: true });
+  expect(await waitsFor('poll')).toMatchObject({ serverName: NOW });
+  const saved = await storage().loadItem<Record<string, { formerNames?: object[] }>>('mcp_servers' as StorageKey, {});
+  expect(JSON.stringify(saved)).not.toContain('stillUsed');
 });

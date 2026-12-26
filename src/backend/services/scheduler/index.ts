@@ -1560,18 +1560,18 @@ export class SchedulerService {
     const renamed = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const changed = new Map(file.executions.filter(execution => appOf(execution) === from).map(execution => [execution, withApp(execution, to)]));
-      if (changed.size === 0) return changed;
-      await lock.assertOwned();
-      await this.saveFile({ ...file, executions: file.executions.map(execution => changed.get(execution) ?? execution) });
-      return changed;
-    });
-    for (const [{ id, trigger }, now] of renamed) {
-      if (trigger.type === 'mcp-event' && now.trigger.type === 'mcp-event') {
-        const [before, after] = [mcpEventFingerprint(trigger), mcpEventFingerprint(now.trigger)];
-        await updateExecutionState(id, state => state.eventCursorFor === before ? { ...state, eventCursorFor: after } : state);
+      if (changed.size > 0) {
+        await lock.assertOwned();
+        await this.saveFile({ ...file, executions: file.executions.map(execution => changed.get(execution) ?? execution) });
       }
-      await this.reconcileCommitted(now);
+      return { changed, all: file.executions.map(execution => changed.get(execution) ?? execution) };
+    });
+    for (const { id, trigger } of renamed.all) {
+      if (trigger.type !== 'mcp-event' || trigger.serverName !== to) continue;
+      const [before, after] = [mcpEventFingerprint({ ...trigger, serverName: from }), mcpEventFingerprint(trigger)];
+      await updateExecutionState(id, state => state.eventCursorFor === before ? { ...state, eventCursorFor: after } : state);
     }
+    for (const now of renamed.changed.values()) await this.reconcileCommitted(now);
   }
 
   /** Moves an automation to the trash. What runs goes on; what waits keeps its place until the automation is back. */

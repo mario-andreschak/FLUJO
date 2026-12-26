@@ -1,10 +1,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
+import sortBy from 'lodash/sortBy';
+import uniqBy from 'lodash/uniqBy';
 import { z } from 'zod';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
-import { deletePackedPages, historyPage, listPackedPages, packEntries, readPackedPage, recentCount, type HistoryPage } from '@/utils/storage/packedPages';
+import { deletePackedPages, historyPage, listPackedPages, movePackedPages, packEntries, readPackedPage, recentCount, type HistoryPage } from '@/utils/storage/packedPages';
 import { createLogger } from '@/utils/logger';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { SHARED_ITEM_KINDS } from './kinds';
@@ -190,7 +192,7 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
   }
   const file = historyFilePath(input.kind, input.itemId);
   try {
-    await runInWriteChain(`history/${input.kind}/${path.basename(file)}`, async () => {
+    await inTurnOf(input.kind, file, async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
       if (input.goesOn && await writeOverLast(file, entry)) return;
       // A line cut short by a crash must not swallow this entry: start on a new line.
@@ -234,18 +236,24 @@ export async function historyFiles(kind: HistoryKind): Promise<string[]> {
   return names.filter(name => name.endsWith('.jsonl')).map(name => path.join(folder, name));
 }
 
-/** What was changed goes on under the new id of the item. */
+const inTurnOf = <T>(kind: HistoryKind, file: string, task: () => Promise<T>): Promise<T> =>
+  runInWriteChain(`history/${kind}/${path.basename(file)}`, task);
+
+/** What was changed goes on under the new id of the item, together with what is recorded there already. */
 export async function renameHistory(kind: HistoryKind, from: string, to: string): Promise<void> {
   const [before, after] = [historyFilePath(kind, from), historyFilePath(kind, to)];
-  const entries = await readEntries(before, kind, from);
-  if (entries.length === 0) return;
-  await removeHistoryFile(kind, after);
-  await runInWriteChain(`history/${kind}/${path.basename(after)}`, () =>
-    writeFileAtomic(after, entries.map(entry => lineOf({ ...entry, itemId: to })).join('')));
-  await withRetry(() => fs.rename(pagesDir(before), pagesDir(after))).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-  });
-  await removeHistoryFile(kind, before);
+  await inTurnOf(kind, before, () => inTurnOf(kind, after, async () => {
+    const entries = (await readEntries(before, kind, from)).map(entry => ({ ...entry, itemId: to }));
+    if (entries.length > 0) {
+      if ((await listPackedPages(pagesDir(after))).length > 0) await packEntries(pagesDir(before), entries, entryIdOf);
+      else {
+        const all = sortBy(uniqBy([...entries, ...await readEntries(after, kind, to)], entryIdOf), 'at');
+        await writeFileAtomic(after, all.map(lineOf).join(''));
+      }
+      await withRetry(() => fs.rm(before, { force: true }));
+    }
+    await movePackedPages(pagesDir(before), pagesDir(after));
+  }));
 }
 
 export function removeHistory(kind: HistoryKind, itemId: string): Promise<void> {
@@ -253,7 +261,7 @@ export function removeHistory(kind: HistoryKind, itemId: string): Promise<void> 
 }
 
 export async function removeHistoryFile(kind: HistoryKind, file: string): Promise<void> {
-  await runInWriteChain(`history/${kind}/${path.basename(file)}`, async () => {
+  await inTurnOf(kind, file, async () => {
     await withRetry(() => fs.rm(file, { force: true }));
     await deletePackedPages(pagesDir(file));
   });

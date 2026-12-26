@@ -12,7 +12,7 @@ import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
-import { appCalled, formerNamesOf } from "./appNames";
+import { appCalled, formerNamesOf, namesStillUsed } from "./appNames";
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
@@ -90,6 +90,8 @@ export async function updateServerConfig(
   }
   log.debug(`updateServerConfig: Entering method for server ${serverName}`);
 
+  await leaveNameToAnotherApp(updates.name ?? serverName);
+
   const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
   if (!('updatedConfig' in saved)) return saved;
   serverName = saved.config.name;
@@ -100,7 +102,7 @@ export async function updateServerConfig(
   // managed root explicitly. A failure here must never block the config update.
   await host.ensureManagedServerRootDir(updatedConfig);
 
-  if (isRename) await (await import('./serverRename')).followServerRename(serverName, updatedConfig.name);
+  if (isRename) await (await import('./serverRename')).followServerRenames();
 
   if (isRename && startsAgainWithNewName) {
     // Approvals of protected, isolated and trusted apps are given to a name, so such an app begins again under the new one.
@@ -135,6 +137,11 @@ export async function updateServerConfig(
     `updateServerConfig: Successfully updated config for ${serverName}${isRename ? ` (renamed to ${updatedConfig.name})` : ""}`,
   );
   return updatedConfig;
+}
+
+/** Whatever still uses the name follows the app that had it, before another app can get it. */
+async function leaveNameToAnotherApp(name: string): Promise<void> {
+  if ((await namesStillUsed()).some(({ from }) => from === name)) await (await import('./serverRename')).followServerRenames();
 }
 
 type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean; startsAgainWithNewName: boolean };
@@ -206,7 +213,7 @@ async function saveUpdate(
     typeof updates.name === "string" &&
     updates.name !== serverName;
 
-  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!) });
+  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!, { until: Date.now(), stillUsed: true }) });
 
   if (!config && updates.name && mayAdd) {
     // New HTTP servers must not inherit the stdio launch surface.
@@ -449,6 +456,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 
 /** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
 export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
+  await leaveNameToAnotherApp(deleted.name);
   const restored = await withServerConfigTurn(async (turn) => {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
@@ -456,7 +464,7 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
     const inItsPlace = name === deleted.name ? undefined : configs.find((config) => config.name === deleted.name);
     const config = {
       ...deleted, name, ...(givenName ? { givenName } : {}),
-      ...(name === deleted.name ? {} : { formerNames: formerNamesOf(deleted, inItsPlace?.nameSince) }),
+      ...(name === deleted.name ? {} : { formerNames: formerNamesOf(deleted, { until: inItsPlace?.nameSince ?? Date.now() }) }),
     };
     if (!retiringServerConfig(name)) await freeForAnotherApp(host, name);
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);

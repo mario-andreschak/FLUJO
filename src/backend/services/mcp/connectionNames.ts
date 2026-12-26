@@ -22,6 +22,12 @@ export const connectionCacheKey = (name: string, ...parts: string[]): string => 
 export const laterNames = (connection: string, workspace = getCurrentWorkspace()): string[] =>
   namesIn(workspace).filter(entry => entry.connection === connection).map(({ name }) => name);
 
+/** Every name of the same app, `name` first and then the newest. Which one is saved right now, only the app list knows. */
+export const namesOfSameApp = (name: string): string[] => {
+  const connection = connectionName(name);
+  return [...new Set([name, ...laterNames(connection).toReversed(), connection])];
+};
+
 /** What the app is called now that was called `name` when its connection began or later. */
 export const newestName = (name: string, workspace = getCurrentWorkspace()): string =>
   laterNames(connectionName(name, workspace), workspace).at(-1) ?? name;
@@ -35,6 +41,18 @@ export function connectionGoesOnAs(from: string, to: string): void {
 export function forgetName(name: string): void {
   const workspace = getCurrentWorkspace();
   global.__flujo_mcp_app_names = (global.__flujo_mcp_app_names ?? []).filter(entry => entry.workspace !== workspace || entry.name !== name);
+}
+
+/** The app list as it is saved now. Two of its apps never share a connection, and an app that got a former name back has that one again. */
+export function settleNames(saved: ReadonlySet<string>): void {
+  const workspace = getCurrentWorkspace();
+  for (const connection of new Set(namesIn(workspace).map(entry => entry.connection))) {
+    const later = laterNames(connection, workspace).filter(name => saved.has(name));
+    const now = saved.has(connection) ? connection : later.at(-1);
+    if (now === undefined) continue;
+    later.filter(name => name !== now).forEach(forgetName);
+    connectionGoesOnAs(now, now);
+  }
 }
 
 /** A map by the name of an app that finds the same entry under every name the app had since it was started. */

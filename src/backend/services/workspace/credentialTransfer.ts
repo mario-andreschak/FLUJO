@@ -110,7 +110,11 @@ export async function exportCredentialTransfer(passphrase: string): Promise<Buff
 }
 
 export async function restoreCredentialTransfer(envelope: Uint8Array, transferPassphrase: string,
-  workspace: string, localPassphrase: string, options: { signal?: AbortSignal; checkpoint?: (step: string) => Promise<void> } = {}): Promise<string> {
+  workspace: string, localPassphrase: string, options: {
+    signal?: AbortSignal; checkpoint?: (step: string) => Promise<void>;
+    /** Runs once the name is known to be free, right before anybody can see the workspace. */
+    beforePublish?: (name: string) => Promise<void>;
+  } = {}): Promise<string> {
   const name = assertValidWorkspaceName(workspace);
   if (typeof localPassphrase !== 'string' || localPassphrase.length < 12
       || Buffer.byteLength(localPassphrase) > 1024 || localPassphrase === DEFAULT_PASSWORD || localPassphrase === transferPassphrase) throw new RecipientTransferError();
@@ -187,6 +191,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
       await options.checkpoint?.('before_publish');
       if ((await fs.readdir(root)).some(entry => entry.toLowerCase() === name.toLowerCase())) throw new RecipientTransferError('name-taken');
       options.signal?.throwIfAborted();
+      await options.beforePublish?.(name);
       await fs.rename(staging, getWorkspaceDir(name));
       published = true;
       if (process.platform !== 'win32') {

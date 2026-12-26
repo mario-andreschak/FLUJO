@@ -9,7 +9,7 @@ import os from 'node:os';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { runWithWorkspace } from '@/utils/workspace';
 import {
-  HISTORY_PACK_AT_ENTRIES, HISTORY_RECENT_ENTRIES, changedOnlyBy, getHistoryEntry, historyFilePath, listHistory, loadHistoryPage, recordHistory,
+  HISTORY_PACK_AT_ENTRIES, HISTORY_RECENT_ENTRIES, changedOnlyBy, getHistoryEntry, historyFilePath, listHistory, loadHistoryPage, recordHistory, renameHistory,
   type HistoryEntry,
 } from '@/backend/services/sharedItems/history';
 import { recentCount } from '@/utils/storage/packedPages';
@@ -110,6 +110,38 @@ describe('history files', () => {
     const entries = await inWorkspace(() => listHistory('flow', 'typing'));
     expect(entries.map(({ revision, previousRevision, snapshot }) => [revision, previousRevision, snapshot])).toEqual([['f1', 'f0', 'üüüüü'], ['f4', 'f1', 'üüü'], ['f5', 'f4', 'üüü']]);
     expect((await fs.readFile(historyFilePath('flow', 'typing', 'sales-ws'), 'utf8')).split('\n')).toHaveLength(4);
+  });
+
+  it('goes on under a new name, with what is recorded there already', async () => {
+    const save = (itemId: string, revision: string, actor = anna) => inWorkspace(() => recordHistory({
+      kind: 'mcp-server', itemId, action: 'saved', actor, revision, previousRevision: null, snapshot: null,
+    }));
+    const recordedAs = async (itemId: string) => {
+      const found: string[] = [];
+      for (let before: number | undefined | null; before !== null;) {
+        const page = await inWorkspace(() => loadHistoryPage('mcp-server', itemId, before ?? undefined));
+        found.unshift(...page.entries.map(({ revision }) => revision!));
+        before = page.older;
+      }
+      return found;
+    };
+    await save('one', 'a');
+    await save('two', 'b', ben);
+    await Promise.all([inWorkspace(() => renameHistory('mcp-server', 'one', 'two')), save('two', 'c', ben)]);
+    expect(await recordedAs('two')).toEqual(['a', 'b', 'c']);
+    expect(await recordedAs('one')).toEqual([]);
+
+    const many = async (itemId: string, prefix: string) => {
+      const first = (await save(itemId, `${prefix}0`))!;
+      const more = Array.from({ length: HISTORY_PACK_AT_ENTRIES }, (_, index) => ({ ...first, entryId: `${first.entryId.slice(0, 14)}${prefix}-${String(index).padStart(6, '0')}`, revision: `${prefix}${index + 1}` }));
+      await fs.appendFile(historyFilePath('mcp-server', itemId, 'sales-ws'), more.map(item => `${JSON.stringify(item)}\n`).join(''));
+      await save(itemId, `${prefix}last`);
+      return [`${prefix}0`, ...more.map(({ revision }) => revision), `${prefix}last`];
+    };
+    const [older, newer] = [await many('old', 'o'), await many('new', 'n')];
+    await inWorkspace(() => renameHistory('mcp-server', 'old', 'new'));
+    expect(await recordedAs('new')).toEqual([...older, ...newer]);
+    expect(await recordedAs('old')).toEqual([]);
   });
 
   it('packs large versions earlier', () => {

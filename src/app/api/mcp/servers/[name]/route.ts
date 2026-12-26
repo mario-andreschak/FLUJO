@@ -90,14 +90,8 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const result = await mcpService.updateServerConfig(name, withoutSignIn(updates));
 
     if ('error' in result) {
-      const errMsg = typeof result.error === 'string' ? result.error : '';
-      const status = result.statusCode === 403
-        ? 403
-        : errMsg.includes('not found')
-          ? 404
-          : 400;
       log.warn(`Error updating config for ${name}:`, result.error);
-      return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
+      return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, result.statusCode ?? 400);
     }
     if (editor) {
       const finalName = 'transport' in result ? result.name : name;

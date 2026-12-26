@@ -4,6 +4,11 @@ import path from 'node:path';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { MCPService } from '@/backend/services/mcp';
+import { isSameApp } from '@/backend/services/mcp/connectionNames';
+import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { beginWorkspaceSnapshotBoundary } from '@/backend/services/workspace/workspaceMutationGate';
+import { StorageKey } from '@/shared/types/storage';
+import { loadItem } from '@/utils/storage/backend';
 import { _resetLifecycleForTests, listRuntimes, runtimeKey } from '@/backend/services/mcp/lifecycleCoordinator';
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';
 import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
@@ -62,6 +67,45 @@ it('goes on under each new name, with the call that runs, and is found under the
 
   await service.updateServerConfig('journal', { name: 'notes' });
   expect(await answerOf('notes')).toBe(pid);
+});
+
+it('goes on when it is called and listed while its new name is being saved', async () => {
+  const pid = await answerOf('notes');
+  const file = path.join(folder, 'go');
+  const running = answerOf('notes', { until: file });
+  await waitUntil(() => listRuntimes().some(({ leases }) => leases === 1));
+
+  const held = await beginWorkspaceSnapshotBoundary(undefined, 30_000);
+  const renamed = service.updateServerConfig('notes', { name: 'diary' });
+  await waitUntil(() => isSameApp('notes', 'diary'));
+  const meanwhile = Promise.all([answerOf('notes'), service.listServerTools('notes')]);
+  await waitUntil(() => listRuntimes().some(({ leases }) => leases === 2));
+  held.release();
+
+  expect(await renamed).toMatchObject({ name: 'diary' });
+  expect(await meanwhile).toMatchObject([pid, { tools: [{ name: 'wait' }, { name: 'stop' }] }]);
+  await fs.writeFile(file, '');
+  expect(await running).toBe(pid);
+  expect(await started('notes')).toEqual([pid]);
+});
+
+it('works under its old name when a backup from before the new name is brought back', async () => {
+  const pid = await answerOf('notes');
+  const backup = structuredClone(await loadItem(StorageKey.MCP_SERVERS, {}));
+  await service.updateServerConfig('notes', { name: 'diary' });
+  await restoreServerConfigs(backup);
+  expect(await answerOf('notes')).toBe(pid);
+  expect(listRuntimes()).toEqual([expect.objectContaining({ key: runtimeKey('notes') })]);
+});
+
+it('is not taken for another app of the backup that has its new name', async () => {
+  const pid = await answerOf('notes');
+  const { args, env, ...rest } = app('other') as MCPServerConfig & { args: string[] };
+  const backup = { ...await loadItem(StorageKey.MCP_SERVERS, {}), diary: { ...rest, args, env } };
+  await service.updateServerConfig('notes', { name: 'diary' });
+  await restoreServerConfigs(backup);
+  expect(await answerOf('notes')).toBe(pid);
+  expect([await answerOf('diary')]).toEqual(await started('other'));
 });
 
 it('starts again under its new name when it stops by itself', async () => {

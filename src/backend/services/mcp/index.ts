@@ -71,7 +71,7 @@ import {
   type AcquireResult,
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
-import { ByApp, connectionName, newestName } from "./connectionNames";
+import { ByApp, connectionName } from "./connectionNames";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
 import { currentServerName } from "./appNames";
 import { observeHostRequests } from "./runtimeActivity";
@@ -456,7 +456,6 @@ export class MCPService {
     }
 
     const config = serverConfigInUse(configs, serverName);
-    if (!config && newestName(serverName) !== serverName) return this.getServerConfig(newestName(serverName));
     if (!config) log.warn(`getServerConfig: Server ${serverName} not found in configs`);
     return config ?? null;
   }

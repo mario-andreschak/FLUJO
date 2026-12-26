@@ -222,6 +222,20 @@ describe('An agent while a person works on it', () => {
       expect(document.getState().saving).toBe('saved');
     });
 
+    it('has every sentence once when the answer to a save got lost', async () => {
+      const long = text('look', 'Be kind. Answer briefly.')(first);
+      const all = server(long);
+      const save = all.save.getMockImplementation()!;
+      all.save.mockImplementationOnce(async (...edit) => { await save(...edit); throw new Error('no answer'); });
+      const document = new AgentDocument(long, all.save);
+      document.change(text('look', 'Be kind. Say hello. Answer briefly.'));
+      await document.flush();
+      document.change(text('look', 'Be kind. Say hello. Answer briefly. Use lists.'));
+      await document.flush();
+      expect(textOf(all.stored, 'look')).toBe('Be kind. Say hello. Answer briefly. Use lists.');
+      expect(document.getState()).toMatchObject({ saving: 'saved', putAside: [] });
+    });
+
     it('keeps the sentences of both', async () => {
       const long = text('look', 'One. Two. Three.')(first);
       const all = server(long);

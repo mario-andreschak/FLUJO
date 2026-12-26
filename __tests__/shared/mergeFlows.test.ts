@@ -125,8 +125,19 @@ describe('one text of two people', () => {
     ['one word', 'one', 'two', 'three'],
     ['both write on at the end', 'One.', 'One. Mine.', 'One. Theirs.'],
     ['one rewrote all of it', 'One. Two.', 'Something else.', 'One. Two!'],
+    ['one put a sentence in where the other wrote', 'One. Two.', 'One. Mine. Two.', 'One. Two!'],
+    ['one goes on after the sentence the other took out', 'One. Two.', 'One.', 'One. Two. Three.'],
   ])('leaves it to a person: %s', (_what, base, mine, theirs) => {
     expect(mergeTexts(base, mine, theirs)).toBeUndefined();
+  });
+
+  it.each([
+    ['a sentence between', 'One. Two.', 'One. New. Two. More.', 'One. New. Two.'],
+    ['the same one more at the end', 'One. Two.', 'One. New. Two. More.', 'One. Two. More.'],
+    ['the same other sentence', 'One. Two.', 'One! Two. More.', 'One! Two.'],
+  ])('is the text that already has the change of the other: %s', (_what, base, further, earlier) => {
+    expect(mergeTexts(base, further, earlier)).toBe(further);
+    expect(mergeTexts(base, earlier, further)).toBe(further);
   });
 
   it('is my text when they changed nothing', () => {

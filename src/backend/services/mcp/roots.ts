@@ -12,7 +12,7 @@ import { StorageKey, type Settings } from '@/shared/types/storage';
 import { isMcpTransport } from './transportAdmission';
 import { assertHostMcpLaunchAllowed } from './isolation';
 import { serverConfigInUse } from './retiringServers';
-import { isSameApp, newestName } from './connectionNames';
+import { isSameApp } from './connectionNames';
 import { getManagedTrustedHost } from './trustedHost';
 import {
   bindToCurrentWorkspace,
@@ -449,10 +449,9 @@ async function freshestConfig(connectTimeConfig: MCPServerConfig): Promise<MCPSe
   try {
     // Dynamic import to keep module init order flat (roots.ts is imported by connection.ts).
     const { loadServerConfigs } = await import('./config');
-    const name = newestName(connectTimeConfig.name);
-    const configs = await loadServerConfigs(name);
+    const configs = await loadServerConfigs(connectTimeConfig.name);
     if (Array.isArray(configs)) {
-      const current = serverConfigInUse(configs, name);
+      const current = serverConfigInUse(configs, connectTimeConfig.name);
       if (current && isMcpTransport(current.transport)) return current;
     }
   } catch {
