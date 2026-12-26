@@ -19,7 +19,7 @@ export function WhoIsNext({ chatId }: { chatId: string }) {
   });
   return now && next && (
     <div role="status" className={styles.alongside}>
-      <CutText variant="inherit" className={styles.part}>{t('chat.box.takesOver', { now, next })}</CutText>
+      <CutText variant="inherit" lines={2} className={styles.part}>{t('chat.box.takesOver', { now, next })}</CutText>
     </div>
   );
 }
