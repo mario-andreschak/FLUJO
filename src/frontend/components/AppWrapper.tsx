@@ -32,17 +32,17 @@ import PageRoom from './ui/PageRoom';
 
 const log = createLogger('frontend/components/AppWrapper');
 
-const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
-const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
-const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
-const HeldBackNotice = lazyOptional(() => import('./HeldBackNotice'), { name: 'HeldBackNotice' });
-const RenewedNotice = lazyOptional(() => import('./NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
-const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
-const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
-const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
-const ChatNotifier = lazyOptional(() => import('@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
-const PhoneUpkeep = lazyOptional(() => import('@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
-const GlobalMcpAppsHost = lazyOptional(() => import('./mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
+const EncryptionAuthDialog = lazyOptional(() => import(/* webpackChunkName: "beside" */ './EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
+const TourOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/TourOverlay'), { name: 'TourOverlay' });
+const StorageNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './StorageNotice'), { name: 'StorageNotice' });
+const HeldBackNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './HeldBackNotice'), { name: 'HeldBackNotice' });
+const RenewedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
+const WorkspaceElsewhereNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
+const BigTutorialOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
+const UsageSignal = lazyOptional(() => import(/* webpackChunkName: "beside" */ './UsageSignal'), { name: 'UsageSignal' });
+const ChatNotifier = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
+const PhoneUpkeep = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
+const GlobalMcpAppsHost = lazyOptional(() => import(/* webpackChunkName: "beside" */ './mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
 
 interface ErrorBoundaryState {
   failure: { error: unknown } | null;
