@@ -7,12 +7,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
-import { freeName } from '@/shared/apiNames';
 import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
-import { appCalled, formerNamesOf, namesStillUsed } from "./appNames";
+import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } from "./appNames";
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
@@ -55,13 +54,6 @@ export type ServerConfigUpdateHost = {
  * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
  */
 export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
-
-/** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
-function freeNames(asked: string, others: readonly MCPServerConfig[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
-  const taken = new Set(others.map(config => config.name.toLowerCase()));
-  const name = freeName(asked, candidate => taken.has(candidate.toLowerCase()));
-  return { name, givenName: name === asked ? undefined : asked };
-}
 
 /** What a page adds to an app while showing it. None of it belongs to the saved config. */
 const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
@@ -454,18 +446,14 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
   return saveResult;
 }
 
-/** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
+/** Brings a deleted app back. */
 export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
   await leaveNameToAnotherApp(deleted.name);
   const restored = await withServerConfigTurn(async (turn) => {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
-    const { name, givenName = deleted.givenName } = freeNames(deleted.name, configs);
-    const inItsPlace = name === deleted.name ? undefined : configs.find((config) => config.name === deleted.name);
-    const config = {
-      ...deleted, name, ...(givenName ? { givenName } : {}),
-      ...(name === deleted.name ? {} : { formerNames: formerNamesOf(deleted, { until: inItsPlace?.nameSince ?? Date.now() }) }),
-    };
+    const config = withFreeName(deleted, configs);
+    const { name } = config;
     if (!retiringServerConfig(name)) await freeForAnotherApp(host, name);
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);

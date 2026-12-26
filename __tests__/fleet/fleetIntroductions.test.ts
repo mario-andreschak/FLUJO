@@ -7,6 +7,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 
+import os from 'node:os';
 import { acceptPeerCard, sendAddressNotices, setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
 import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { FleetError } from '@/backend/services/fleet/errors';
@@ -579,6 +580,21 @@ describe('names (#1946)', () => {
     await hub.machine.run(() => updateLink(x.id, link => ({ ...link, scopesHeld: ['manage', 'read', 'chat'] })));
     await hub.machine.run(() => sweepIntroductions());
     expect((await x.machine.run(getThisMachine)).card.name).toBe('Renamed');
+  });
+
+  it('does not take the number of a container for its name, because every update gives it another one', async () => {
+    const { FLUJO_CONTAINER: before } = process.env;
+    const number = jest.spyOn(os, 'hostname').mockReturnValue('3f2a9c01b7de');
+    process.env.FLUJO_CONTAINER = '1';
+    try {
+      const fresh = await makeMachine('contained');
+      expect((await fresh.run(getThisMachine)).card.name).toBe('FLUJO in Docker');
+      number.mockReturnValue('kitchen');
+      expect((await fresh.run(getThisMachine)).card.name).toBe('kitchen');
+    } finally {
+      number.mockRestore();
+      if (before === undefined) delete process.env.FLUJO_CONTAINER; else process.env.FLUJO_CONTAINER = before;
+    }
   });
 
   it('starts a new machine with the name in FLUJO_FLEET_NAME and keeps it', async () => {

@@ -86,7 +86,7 @@ export default function BundlePage({ bundle, onAdded }: { bundle: WaitingBundle;
             wrong={wrong}
             onChange={(key, value) => setValues(before => ({ ...before, [key]: value }))}
           />
-          <MainButton type="submit" loading={adding.isBusy} sx={{ alignSelf: 'flex-start' }}>{t(review.existing ? 'apps.update.now' : 'apps.offer.add')}</MainButton>
+          <MainButton type="submit" loading={adding.isBusy} sx={{ alignSelf: 'flex-start' }}>{t(review.existing?.hasFiles ? 'apps.update.now' : 'apps.offer.add')}</MainButton>
         </>
       )}
       <AddFailed reason={adding.failed} />

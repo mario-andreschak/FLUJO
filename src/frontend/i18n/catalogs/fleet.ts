@@ -790,6 +790,16 @@ export const fleetMessageRows = {
     "Seus outros computadores podem alcançar este, mas ele não tem um endereço que eles possam usar, por exemplo no ponto de acesso de um celular ou em uma rede de visitantes. Use o Tailscale ou um túnel.",
     "其他电脑可以连接这台电脑，但它没有可用的地址，例如在手机热点或访客网络中。请改用 Tailscale 或隧道。",
   ],
+  'fleet.invite.container': [
+    "FLUJO runs in Docker here. Other machines find it once you have given it the address of this computer.",
+    "Aquí FLUJO funciona en Docker. Las otras máquinas lo encuentran cuando le hayas dado la dirección de este ordenador.",
+    "FLUJO läuft hier in Docker. Andere Rechner finden es, sobald du ihm die Adresse dieses Rechners gegeben hast.",
+    "Ici, FLUJO tourne dans Docker. Les autres machines le trouvent dès que vous lui avez donné l’adresse de cet ordinateur.",
+    "Qui FLUJO è in esecuzione in Docker. Le altre macchine lo trovano dopo che gli hai dato l’indirizzo di questo computer.",
+    "Aqui o FLUJO roda no Docker. As outras máquinas o encontram depois que você der a ele o endereço deste computador.",
+    "FLUJO 在这台电脑上运行于 Docker 中。你告诉它这台电脑的地址后，其他机器就能找到它。",
+  ],
+  'fleet.invite.setAddress': ['Give the address', 'Dar la dirección', 'Adresse angeben', 'Donner l’adresse', 'Indica l’indirizzo', 'Informar o endereço', '填写地址'],
   'fleet.invite.firewallHint': [
     "Let FLUJO through this computer’s firewall for private networks, or use Tailscale or a tunnel.",
     "Permite FLUJO en el cortafuegos de este ordenador para redes privadas, o usa Tailscale o un túnel.",

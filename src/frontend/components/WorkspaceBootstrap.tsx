@@ -102,6 +102,11 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
         setStatus('error');
         return;
       }
+      if (outcome.kind === 'not-open-here') {
+        setError({ key: outcome.itsComputer ? 'shell.bootstrap.onlyItsComputer' : 'shell.bootstrap.notAtThisAddress' });
+        setStatus('error');
+        return;
+      }
       // Data providers stay unmounted until discovery succeeds, so they never
       // fall back to a guessed workspace or fire a storm of 404s.
       if (outcome.kind === 'unavailable') {
@@ -156,6 +161,7 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
     return <div className="app-loading" role="alert">
       <div className="app-loading__content">
         <span>{folderProblem ? t(`folders.${folderProblem.kind}`, { folder: folderProblem.folder }) : t('folders.unknown')}</span>
+        {folderProblem?.command && <code>{folderProblem.command}</code>}
         <span>{t('folders.goesOn')}</span>
         {folderProblem && <details><summary>{t('ui.details')}</summary>{folderProblem.reason}</details>}
       </div>
@@ -204,7 +210,7 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
         <div className="app-loading__content">
           <span>{t(error.key)}</span>
           {error.command && <code>{error.command}</code>}
-          {isHeldBack && <span>{t('people.start.onlyHere')}</span>}
+          {isHeldBack && error.key !== 'shell.bootstrap.onlyItsComputer' && <span>{t('people.start.onlyHere')}</span>}
           <button type="button" onClick={() => window.location.reload()}>{t('shell.bootstrap.retry')}</button>
         </div>
       </div>

@@ -27,6 +27,8 @@ export type DiscoveryOutcome =
   /** FLUJO cannot use the file with the owner's sign-in, or nothing in it is valid any more. */
   | { kind: 'owner-file-unusable' }
   | { kind: 'unavailable' }
+  /** FLUJO answers, but not at this address: `itsComputer` when it opens only on the computer it runs on. */
+  | { kind: 'not-open-here'; itsComputer: boolean }
   | { kind: 'cancelled' };
 
 export interface DiscoveryOptions {
@@ -97,6 +99,9 @@ export async function discoverWorkspaces({
       if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') return { kind: 'accounts-damaged' };
       if (response.status === 503 && payload?.code === 'SIGN_IN_NOT_SET_UP') return { kind: 'no-sign-in' };
       if (response.status === 503 && payload?.code === 'OWNER_AUTH_UNAVAILABLE') return { kind: 'owner-file-unusable' };
+      if (response.status === 403 && (payload?.code === 'ONLY_ITS_COMPUTER' || payload?.code === 'ADDRESS_NOT_OPEN')) {
+        return { kind: 'not-open-here', itsComputer: payload.code === 'ONLY_ITS_COMPUTER' };
+      }
       if (response.status === 503 && (payload?.code === 'WORKSPACE_LAYOUT_PREPARING' || payload?.code === 'WORKSPACE_LAYOUT_UNAVAILABLE')) {
         failures = 0;
         failingSince = undefined;

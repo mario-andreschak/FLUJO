@@ -10,6 +10,7 @@ import {
   remapLegacyDefaultWorkspaceReference,
   runWithWorkspace,
 } from '@/utils/workspace';
+import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { createLogger } from '@/utils/logger';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { readPlainFile } from '@/utils/readPlainFile';
@@ -227,35 +228,30 @@ async function writeMarker(marker: WorkspaceLayoutMarker): Promise<void> {
   await atomicWriteWithoutLinks(getWorkspacesDir(), markerPath(), Buffer.from(JSON.stringify(marker, null, 2)));
 }
 
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+const ownerPath = () => path.join(lockPath(), 'pid');
+
+/** The first line is the number alone, for FLUJO up to 3.51. */
+async function lockOwner(): Promise<{ pid: number } & Partial<RuntimeProcessIdentity> | undefined> {
+  const text = await fs.readFile(ownerPath(), 'utf8').catch(() => '');
+  const pid = Number.parseInt(text, 10);
+  if (!Number.isInteger(pid)) return undefined;
+  try { return { ...JSON.parse(text.slice(text.indexOf('\n'))) as RuntimeProcessIdentity, pid }; } catch { return { pid }; }
 }
 
 async function acquireLock(): Promise<() => Promise<void>> {
   await fs.mkdir(getWorkspacesDir(), { recursive: true });
+  const self = await getRuntimeProcessIdentity();
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
       await fs.mkdir(lockPath());
-      await fs.writeFile(path.join(lockPath(), 'pid'), String(process.pid), 'utf8');
+      await fs.writeFile(ownerPath(), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
       return async () => {
-        const owner = Number.parseInt(
-          await fs.readFile(path.join(lockPath(), 'pid'), 'utf8').catch(() => ''),
-          10,
-        );
-        if (owner === process.pid) await fs.rm(lockPath(), { recursive: true, force: true });
+        if ((await lockOwner())?.processInstanceId === self.processInstanceId) await fs.rm(lockPath(), { recursive: true, force: true });
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const owner = Number.parseInt(
-        await fs.readFile(path.join(lockPath(), 'pid'), 'utf8').catch(() => ''),
-        10,
-      );
-      if (!Number.isInteger(owner) || !processAlive(owner)) {
+      const owner = await lockOwner();
+      if (!owner || !await isRuntimeProcessIdentityAlive(owner)) {
         await fs.rm(lockPath(), { recursive: true, force: true });
         continue;
       }
@@ -844,13 +840,6 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
         return undefined;
       });
       if (!stat) {
-        narration.push({
-          status: 'SKIPPED',
-          subject: candidate.subtree,
-          source: candidate.source,
-          destination: candidate.destination,
-          reason: 'legacy source does not exist',
-        });
         migrationConsole('preflight candidate ready', {
           subtree: candidate.subtree,
           outcome: 'skipped',
@@ -870,7 +859,8 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
         });
         continue;
       }
-      migrationConsole('commit entry started', {
+      const isEmpty = stat.isDirectory() && (await fs.readdir(candidate.source).catch(() => ['unreadable'])).length === 0;
+      if (!isEmpty) migrationConsole('commit entry started', {
         subtree: candidate.subtree,
         outcome: 'moved',
         strategy: 'direct rename/merge',
@@ -890,6 +880,7 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
       if (outcome) {
         moved.add(candidate.subtree);
         if (outcome === 'merged') merged.add(candidate.subtree);
+        if (isEmpty) continue;
         narration.push({
           status: outcome === 'merged' ? 'MERGED' : 'MOVED',
           subject: candidate.subtree,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
+import { innerInterfaces } from '@/utils/containerNetwork';
 import { createLogger } from '@/utils/logger';
 import { checkSetAddresses, checkToldAddresses, noticeBacklog, sendAddressNotices } from './addressNotices';
 import { encryptedHomeAddress } from './addressKinds';
@@ -273,7 +274,7 @@ async function applyOnce(force: boolean): Promise<void> {
   const before = state.listener;
   const listener = state.started ? await ensureListener(state, file) : undefined;
   if (listener && listener !== before) state.addressesChecked = Promise.all([state.addressesChecked, checkSet()]);
-  setAdvertisedAddresses('network', file.network && listener && listener.host === '0.0.0.0' ? networkAddresses(listener.port) : []);
+  setAdvertisedAddresses('network', file.network && listener && listener.host === '0.0.0.0' ? networkAddresses(listener.port, await innerInterfaces()) : []);
   await applyTailscale(state, file, listener, force).catch(error => {
     state.tailscale = { state: 'failed', problem: problemFrom(error) };
   });
@@ -389,6 +390,7 @@ export async function reachView(): Promise<FleetReachView> {
       ...(state.cloudflare.program ? { program: state.cloudflare.program } : {}),
       ...(state.cloudflare.problem ? { problem: state.cloudflare.problem } : {}),
     },
+    ...(fromSetting.length === 0 && (await innerInterfaces()).size > 0 ? { isInsideContainer: true } : {}),
     addresses: [...fromSetting, ...advertised.filter(entry => !fromSetting.some(item => item.address === entry.address))],
     pendingNotices: backlog.pending,
     ...(backlog.problem ? { noticeProblem: backlog.problem } : {}),

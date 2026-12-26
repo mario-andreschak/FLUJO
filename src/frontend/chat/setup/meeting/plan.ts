@@ -1,5 +1,5 @@
 import { v4 as uuid } from 'uuid';
-import { connectionOf } from '@/frontend/components/models/page/modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { MIN_MEETING_PARTICIPANTS, type MeetingPlan } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
 import { withMembers, type Member } from '@/shared/utils/meetingPlan';
