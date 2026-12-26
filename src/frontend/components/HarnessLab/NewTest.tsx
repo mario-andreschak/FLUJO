@@ -100,8 +100,8 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
         {asked && need && <Typography role="alert" color="error" sx={{ mb: 1 }}>{t(need)}</Typography>}
         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
           <MainButton disabled={busy} onClick={start}>{t('harness.run')}</MainButton>
-          {onStartOver && <QuietButton disabled={busy} onClick={onStartOver}>{t('harness.startOver')}</QuietButton>}
-          {onBringBack && <QuietButton disabled={busy} onClick={onBringBack}>{t('harness.bringBack')}</QuietButton>}
+          {onStartOver && <QuietButton changes disabled={busy} onClick={onStartOver}>{t('harness.startOver')}</QuietButton>}
+          {onBringBack && <QuietButton changes disabled={busy} onClick={onBringBack}>{t('harness.bringBack')}</QuietButton>}
         </Stack>
       </div>
     </Stack>
