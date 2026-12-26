@@ -146,6 +146,30 @@ a {
   outline-offset: 2px;
 }
 
+/* These colours belong to the person. Backgrounds of FLUJO are not shown then, so what is open or chosen takes the colours the person set for that. */
+@media (forced-colors: active) {
+  :is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], .Mui-selected),
+  :is([role="menuitemradio"], [role="checkbox"])[aria-checked="true"] {
+    border-color: Highlight;
+    color: HighlightText !important;
+    background: Highlight !important;
+    forced-color-adjust: none;
+  }
+
+  :is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], .Mui-selected) *,
+  :is([role="menuitemradio"], [role="checkbox"])[aria-checked="true"] * {
+    border-color: currentcolor !important;
+    color: inherit !important;
+    background-color: transparent !important;
+  }
+
+  :is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], .Mui-selected):focus-visible,
+  :is([role="menuitemradio"], [role="checkbox"])[aria-checked="true"]:focus-visible {
+    outline: 2px solid HighlightText !important;
+    outline-offset: -4px !important;
+  }
+}
+
 * {
   scrollbar-color: var(--strong) transparent;
   scrollbar-width: thin;

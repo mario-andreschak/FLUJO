@@ -12,7 +12,7 @@ export default function HeldBackNotice() {
   const { value } = useReading<NetworkExposure>('/api/network-exposure');
   if (!value || value.chosen === 'localhost') return null;
   return (
-    <Alert severity="warning" sx={{ borderRadius: 0 }}>
+    <Alert role="note" severity="warning" sx={{ borderRadius: 0 }}>
       {t(value.isSignInSetUp ? 'people.reach.ready' : 'people.reach.heldBack')}
       <Box sx={{ ml: -1.5 }}>
         <QuietButton size="small" href="/settings?section=network">{t('people.reach.open')}</QuietButton>

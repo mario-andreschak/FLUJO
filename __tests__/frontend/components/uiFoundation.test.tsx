@@ -371,13 +371,16 @@ describe('UndoToast', () => {
     return { onUndo, onDismiss, container, first: screen.getByText('Deleted calendar').parentElement! };
   }
   const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+  const goOn = () => fireEvent.pointerDown(document.body);
 
   it('stacks messages in one announced place, offers Undo and Close, and goes after ten seconds', () => {
     const { onUndo, onDismiss } = renderToasts();
+    goOn();
     expect(document.querySelectorAll('[aria-live], [role="status"]')).toHaveLength(1);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[1]);
     expect(onUndo).toHaveBeenCalledWith('second');
+    expect(screen.getByText('Brought back').closest('[aria-live]')).not.toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
     expect(onDismiss).toHaveBeenCalledWith('second');
 
@@ -387,8 +390,33 @@ describe('UndoToast', () => {
     expect(onDismiss).toHaveBeenCalledWith('first');
   });
 
+  it('stays until the person did something else, and Tab or an arrow is nothing else', () => {
+    const { onDismiss } = renderToasts();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    pass(60_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'a' });
+    pass(1);
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+  });
+
+  it('is undone with the key it names, except where a field has its own Undo', () => {
+    const { onUndo } = renderToasts();
+    expect(screen.getAllByText('Ctrl+Z')).toHaveLength(2);
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.value = 'Something typed';
+    fireEvent.keyDown(field, { key: 'z', ctrlKey: true });
+    expect(onUndo).not.toHaveBeenCalled();
+    field.remove();
+    expect(fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })).toBe(false);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(onUndo).toHaveBeenCalledWith('second');
+  });
+
   it('stays while the focus is inside, also when the pointer leaves', () => {
     const { onDismiss, first } = renderToasts();
+    goOn();
     pass(6_000);
     fireEvent.mouseEnter(first);
     act(() => screen.getAllByRole('button', { name: 'Undo' })[0].focus());
@@ -405,6 +433,7 @@ describe('UndoToast', () => {
 
   it('stays while the pointer is on it, also when the focus leaves', () => {
     const { onDismiss, first } = renderToasts();
+    goOn();
     act(() => screen.getAllByRole('button', { name: 'Undo' })[0].focus());
     fireEvent.mouseEnter(first);
     act(() => (document.activeElement as HTMLElement).blur());

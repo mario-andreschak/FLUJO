@@ -353,6 +353,7 @@ it('leads to the missing key and saves the connection only with its button', asy
   expect(flujo.models[0].ApiKey).toBe('');
   click(within(details()).getByRole('button', { name: 'Save the connection' }));
   await waitFor(() => expect(flujo.models[0].ApiKey).toBe('typed'));
+  await waitFor(() => expect(screen.getByText('The connection is saved.')).toHaveFocus());
 });
 
 it('adds an AI found on this computer with one click and opens it', async () => {
@@ -367,6 +368,8 @@ it('adds an AI found on this computer with one click and opens it', async () => 
   click(await screen.findByRole('button', { name: 'Claude: Use' }));
   expect(await screen.findByRole('heading', { level: 2, name: 'Claude' })).toBeInTheDocument();
   expect(window.location.search).toBe('?edit=Claude');
+  await waitFor(() => expect(rows().find(row => row.textContent?.includes('Claude'))).toHaveFocus());
+  expect(await screen.findByText('Claude is connected')).toBeInTheDocument();
 });
 
 it('adds any other service by address and key', async () => {

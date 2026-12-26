@@ -3,7 +3,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { Box, InputAdornment, TextField, Typography } from '@mui/material';
-import { EmptyState, PageHead, QuietButton, Section } from '@/frontend/components/ui';
+import { EmptyState, PageHead, QuietButton, Said, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
@@ -83,6 +83,7 @@ function Groups() {
     setTyped('');
     writeAddress('pushState', addressOf(next));
   };
+  const status = isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : undefined;
   const choice = { chosen: isSearching ? undefined : group, onChoose: choose };
 
   return (
@@ -112,9 +113,8 @@ function Groups() {
         </Box>
         <Box sx={{ [BESIDE]: { display: 'none' } }}><GroupSelect {...choice} /></Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 4, minWidth: 0, minHeight: 320, [BESIDE]: { pl: 4 } }}>
-          <Typography role="status" color="textSecondary" sx={isLoading || (shown.length > 0 && isSearching) ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
-            {isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : ''}
-          </Typography>
+          <Said>{status}</Said>
+          {status && (isLoading || shown.length > 0) && <Typography aria-hidden color="textSecondary">{status}</Typography>}
           {!isLoading && shown.map(({ id, title, description, Component, isPersonal, needs }) => (
             <Section key={id} title={t(title)} description={description && t(description)} anchor={id}>
               <Allowed isPersonal={isPersonal} needs={needs}>

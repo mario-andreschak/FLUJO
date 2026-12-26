@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { CutText, Field, Fold, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, Fold, Found, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { rolesService } from '@/frontend/services/roles';
 import type { PublicRole } from '@/shared/types/enduringAgent';
@@ -28,6 +28,7 @@ export default function TemplateList({ all, onOpen, onNew, onChanged, onRecently
     <Stack spacing={2}>
       <Typography color="textSecondary">{t('agents.templates.about')}</Typography>
       <Field type="search" label={t('agents.templates.search')} value={search} onChange={event => setSearch(event.target.value)} />
+      <Found search={search} count={found.length} />
       {found.length === 0 ? (
         <Typography color="textSecondary">{t(wanted ? 'ui.list.nothingFound' : 'agents.templates.none')}</Typography>
       ) : (

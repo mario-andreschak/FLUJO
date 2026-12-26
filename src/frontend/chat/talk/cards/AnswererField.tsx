@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ListSubheader, MenuItem } from '@mui/material';
-import { Field } from '@/frontend/components/ui';
+import { MenuItem } from '@mui/material';
+import { Field, MenuHeading } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { OneAnswerer } from '@/shared/types/chatPage';
 import { problemOf, type ChatProblem } from '../../store';
@@ -40,7 +40,7 @@ export function AnswererField({ offered: { known, problem, read }, label, chosen
     const members = known.filter(({ kind }) => kinds.includes(kind));
     return members.length
       ? [
-          <ListSubheader key={name}>{name}</ListSubheader>,
+          <MenuHeading key={name}>{name}</MenuHeading>,
           ...members.map(({ kind, id, name: member }) => (
             <MenuItem key={`${kind}:${id}`} value={`${kind}:${id}`}>{member}</MenuItem>
           )),

@@ -148,17 +148,17 @@ describe('HeldBackNotice', () => {
   it('says why other computers cannot open FLUJO, and what helps now', async () => {
     running = { ...running, chosen: 'network', isHeldBack: true, isSignInSetUp: false };
     const { unmount } = render(<HeldBackNotice />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Nobody had to sign in when it started/);
+    expect(await screen.findByRole('note')).toHaveTextContent(/Nobody had to sign in when it started/);
     expect(screen.getByRole('link', { name: 'Who can open FLUJO' })).toHaveAttribute('href', '/settings?section=network');
     unmount();
     running.isSignInSetUp = true;
     render(<HeldBackNotice />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/once FLUJO has started again/);
+    expect(await screen.findByRole('note')).toHaveTextContent(/once FLUJO has started again/);
   });
 
   it('is quiet once the person wants this computer only', async () => {
     render(<HeldBackNotice />);
     await act(async () => undefined);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

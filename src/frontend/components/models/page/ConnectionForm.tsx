@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
-import { Autocomplete, ListSubheader, MenuItem, Stack, Typography, createFilterOptions } from '@mui/material';
+import { useRef, useState } from 'react';
+import { Autocomplete, MenuItem, Stack, Typography, createFilterOptions } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { profileLabel } from '@/frontend/components/models/providerLabel';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, MenuHeading, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { runsElsewhere } from '@/shared/a2aModels';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
@@ -14,7 +15,7 @@ import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { groupProviderProfiles } from '@/shared/types/model/providerGroups';
 import { PROVIDER_PROFILES } from '@/shared/types/model/provider';
 import {
-  changesOf, draftOf, keyOf, problemsOf, profileOf, withService, withSharedKey, withTypedKey, type ConnectionDraft,
+  changesOf, draftOf, keyOf, problemsOf, profileOf, usualAddressOf, withService, withSharedKey, withTypedKey, type ConnectionDraft,
 } from './connectionDraft';
 import KeyField from './KeyField';
 import { factsOfListed, listedModel, useListedModels, type ListedModels } from './useListedModels';
@@ -42,6 +43,9 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [failed, setFailed] = useState<string>();
+  const [isSaved, setIsSaved] = useState(false);
+  const [savedNote, goOnAtNote] = useFocusNext<HTMLParagraphElement>();
+  const form = useRef<HTMLFormElement>(null);
   const profile = profileOf(draft);
   const key = keyOf(draft, model);
   const { listed, askAgain } = useListedModels(
@@ -54,7 +58,8 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const problem = (kind: typeof problems[number]) => isAsked && problems.includes(kind);
   const isAzure = profile.adapter === 'azure';
   const isAntigravity = profile.adapter === 'antigravity-cli';
-  const set = (next: ConnectionDraft) => { setFailed(undefined); onDraft(next); };
+  const usualAddress = usualAddressOf(draft);
+  const set = (next: ConnectionDraft) => { setFailed(undefined); setIsSaved(false); onDraft(next); };
 
   const offered = listed.kind === 'listed' && listed.models.length
     ? (listed.models.some(item => item.supportsTools !== false) ? listed.models.filter(item => item.supportsTools !== false) : listed.models)
@@ -78,10 +83,19 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
     if (refused !== undefined) { setFailed(refused); return; }
     setIsAsked(false);
     onDraft(undefined);
+    if (isNew) return;
+    setIsSaved(true);
+    goOnAtNote();
+  };
+  const giveUp = () => {
+    setFailed(undefined);
+    setIsAsked(false);
+    onDraft(undefined);
+    form.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
   };
 
   return (
-    <Stack component="form" noValidate spacing={2} onSubmit={event => { event.preventDefault(); void save(); }}>
+    <Stack ref={form} component="form" noValidate spacing={2} onSubmit={event => { event.preventDefault(); void save(); }}>
       <Field
         select
         name="provider"
@@ -90,7 +104,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
         onChange={event => set(withService(draft, model, event.target.value))}
       >
         {SERVICES.flatMap(({ group, profiles }) => [
-          <ListSubheader key={`group-${group}`}>{t(`models.providerGroup.${group}`)}</ListSubheader>,
+          <MenuHeading key={`group-${group}`}>{t(`models.providerGroup.${group}`)}</MenuHeading>,
           ...profiles.map(item => <MenuItem key={item.id} value={item.id}>{profileLabel(item, t)}</MenuItem>),
         ])}
       </Field>
@@ -105,6 +119,11 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
             : profile.adapter === 'anthropic' ? 'models.modal.anthropicBaseUrlHelp'
               : profile.provider === 'ollama' ? 'models.modal.localBaseUrlHelp' : 'models.modal.baseUrlHelp')}
         />
+      )}
+      {profile.showBaseUrl && usualAddress && profile !== profileOf(draftOf(model)) && (
+        <QuietButton size="small" onClick={() => set({ ...draft, baseUrl: usualAddress })} sx={{ alignSelf: 'flex-start' }}>
+          <span style={{ overflowWrap: 'anywhere' }}>{t('aiModels.connection.useUsual', { address: usualAddress })}</span>
+        </QuietButton>
       )}
       {isAzure && (
         <Field
@@ -170,9 +189,10 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
       {(isNew || isChanged) && (
         <Stack direction="row" spacing={1}>
           <MainButton type="submit" loading={isSaving}>{t(isNew ? 'aiModels.add.connect' : 'aiModels.connection.save')}</MainButton>
-          {!isNew && <QuietButton onClick={() => { setFailed(undefined); setIsAsked(false); onDraft(undefined); }}>{t('common.cancel')}</QuietButton>}
+          {!isNew && <QuietButton onClick={giveUp}>{t('common.cancel')}</QuietButton>}
         </Stack>
       )}
+      {isSaved && !isChanged && <Typography ref={savedNote} tabIndex={-1} color="textSecondary" sx={{ alignSelf: 'flex-start' }}>{t('aiModels.connection.saved')}</Typography>}
     </Stack>
   );
 }

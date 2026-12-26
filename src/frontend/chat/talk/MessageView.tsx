@@ -102,18 +102,20 @@ interface MessageViewProps {
   own?: OwnMessage;
   /** What it waits for stands below it. */
   isHeld?: boolean;
-  /** Who writes it, where somebody else goes on. */
+  /** Who writes it. The name stands above it where somebody else goes on, and screen readers always get it. */
   name?: string;
+  isSameAsBefore?: boolean;
 }
 
-export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false }: MessageViewProps) {
   const { t } = useI18n();
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
-  const speaker = speakerOf(message, t) ?? name;
+  const writer = speakerOf(message, t) ?? name;
+  const speaker = isSameAsBefore && writer === name ? undefined : writer;
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
-  const isMine = as === 'request' && speaker === undefined;
+  const isMine = as === 'request' && writer === undefined;
   const isVoice = message.agentMessage?.kind === 'voice';
   const hasActions = as !== 'words' && !isOpen && !own;
 
@@ -147,7 +149,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       onBlur={leave}
       onClick={takeFocus}
     >
-      <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
+      <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent')}, ${when}`}</span>
       {speaker && (
         <p className={styles.speaker} aria-hidden="true">
           {isVoice && <Face name={speaker} picture={meeting?.pictureOf(speaker)} size={24} />}
