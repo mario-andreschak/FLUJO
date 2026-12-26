@@ -1,14 +1,40 @@
 // Apps of other computers (docs/features/fleet.md, "Use here"). Their calls go through the relay of this FLUJO, whose
 // answer says in `problem` why the other computer cannot be called.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { FleetError, lockedThere } from '@/backend/services/fleet/errors';
 import { problemInBody } from '@/backend/services/fleet/wire';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import type { AppAway } from '@/shared/types/mcp/missingApp';
 
+const LOOK_WHETHER_IT_IS_THERE_MS = 5_000;
+
+/** Ends a call once its computer does not answer. */
+async function endWhenGone(machineId: string | null, call: AbortController, answered: AbortSignal): Promise<void> {
+  const [{ getLink, linkName }, { machineAnswers }] = await Promise.all([import('@/backend/services/fleet/links'), import('@/backend/services/fleet/client')]);
+  const link = machineId && await getLink(machineId);
+  while (link && !call.signal.aborted) {
+    await sleep(LOOK_WHETHER_IT_IS_THERE_MS, undefined, { signal: answered });
+    if (!await machineAnswers(link)) call.abort(FleetError.of('PEER_UNREACHABLE', `${linkName(link)} cannot be reached right now.`));
+  }
+}
+
+/** Everything but a tool at work answers at once. While it does not, the computer is looked for, so a line that broke unnoticed holds nothing up for long. */
+async function askThere(input: Parameters<typeof fetch>[0], init: RequestInit): Promise<Response> {
+  const call = new AbortController();
+  const answered = new AbortController();
+  endWhenGone(machineOfAppRelayUrl(String(input)), call, answered.signal).catch(() => undefined);
+  try {
+    return await fetch(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, call.signal]) : call.signal });
+  } finally {
+    answered.abort();
+  }
+}
+
 /** The call fails with the reason why the other computer cannot be called, not with a number that could mean anything. */
 export const fetchFromThere: typeof fetch = async (input, init) => {
-  const response = await fetch(input, init);
+  const { method } = typeof init?.body === 'string' ? JSON.parse(init.body) as { method?: string } : {};
+  const response = await (method && method !== 'tools/call' ? askThere(input, init!) : fetch(input, init));
   if (response.ok) return response;
   if (response.status === 423) throw lockedThere();
   const problem = problemInBody(await response.clone().json().catch(() => null));
