@@ -9,6 +9,7 @@
 
 import type { ConversationChainMessagePreview } from '@/shared/types/conversationChain';
 import { CHAIN_MESSAGE_PREVIEW_MAX_CHARS } from '@/shared/types/conversationChain';
+import { withoutOwnLines } from './ownLines';
 
 const TEXT_PART_TYPES = new Set(['text', 'input_text', 'output_text']);
 const TOOL_NAME_MAX_CHARS = 120;
@@ -17,9 +18,9 @@ function normalizeToolName(value: unknown): string {
   return typeof value === 'string' ? value.trim().slice(0, TOOL_NAME_MAX_CHARS) : '';
 }
 
-/** Flatten OpenAI-compatible text content. Binary/media parts are omitted. */
+/** Flatten OpenAI-compatible text content, without the lines FLUJO wrote behind it. Binary/media parts are omitted. */
 export function extractMessageText(content: unknown): string {
-  if (typeof content === 'string') return content.trim();
+  if (typeof content === 'string') return withoutOwnLines(content).trim();
   if (!Array.isArray(content)) return '';
 
   const parts: string[] = [];
@@ -38,7 +39,7 @@ export function extractMessageText(content: unknown): string {
     ) {
       continue;
     }
-    parts.push(candidate.text);
+    parts.push(withoutOwnLines(candidate.text));
   }
   return parts.join(' ').trim();
 }

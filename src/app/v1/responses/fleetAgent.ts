@@ -1,14 +1,15 @@
 import type { RequestedApproval } from '@/shared/types/approval';
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { attachToRunStream, decideRunApprovals } from '@/app/v1/agentRuns/waitingRuns';
+import { attachToRunStream, decideRunApprovals, followAskedRun, whenTakenUp } from '@/app/v1/agentRuns/waitingRuns';
 import type { FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { findOfferedModel } from '@/backend/services/fleet/offers';
 import { buildQuickChatFlow, type BuildQuickChatResult } from '@/backend/services/flow/quickChat';
 import { isDirectModelCallsEnabled, isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
-import type { FleetAgentMark } from '@/shared/fleetModels';
+import { FLEET_ASK_NOT_KNOWN, type FleetAgentMark } from '@/shared/fleetModels';
 import { toolCallOfApprovalRequest } from '@/shared/openaiResponses/fleetSteps';
 import type { ApprovalResponse } from '@/shared/openaiResponses/requestToChat';
 import type { ChatUsage } from '@/shared/openaiResponses/wire';
@@ -18,7 +19,7 @@ import { createLogger } from '@/utils/logger';
 import { processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, resumeExternalChatTurn, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
 import type { ChatCompletionRequest } from '../chat/completions/requestParser';
-import { continuedTurn, type WaitingResponse } from './waitingResponses';
+import { askWithNumber, forgetWaitingResponse, keepAsk, type KeptAsk, type NumberedAsk, type WaitingResponse } from './waitingResponses';
 
 /**
  * A linked machine uses one of this machine's models or agents as a Fleet model (#1954): the person chats there,
@@ -29,6 +30,10 @@ import { continuedTurn, type WaitingResponse } from './waitingResponses';
  * externalChatContinuity). After an edit or a new answer there, the chat no longer matches and a new conversation
  * starts from the chat as sent, so nothing here is overwritten. Within a turn, the asking machine continues a
  * response that waits for it (its tool results, or the person's approval) with `previous_response_id`.
+ *
+ * A request can bring a number (`metadata.fleetAskId`). Its run then goes on when the line breaks and after a restart,
+ * and the same number again tells what became of it. Only `cancel` stops it. A request that names its conversation
+ * (`metadata.conversationId`, from `fleet_ask`) brings only the new messages.
  *
  * Rights are those of fleet_ask: a linked machine whose link allows `models` (or `impersonate`, which allows
  * everything) may already ask this machine's agents, which run their tools. Tool approvals follow the asking chat's
@@ -123,6 +128,7 @@ export interface FleetAnswer {
   turn?: ExternalChatTurn;
   /** The run's own stream does not remember the turn's answer (a run that went on after an approval). */
   remembersTurn: boolean;
+  ask?: KeptAsk;
 }
 
 export interface FleetRequest {
@@ -130,11 +136,75 @@ export interface FleetRequest {
   peerId: string;
   ingress: ChatIngressPermit;
   requireApproval?: RequestedApproval;
+  /** The conversation here that the messages belong to (`metadata.conversationId`). */
+  conversationId?: string;
   /** The response this request continues (`previous_response_id`). */
   waiting?: WaitingResponse;
   approvals: readonly ApprovalResponse[];
+  /** The number of the request, and its whole conversation as Responses items. */
+  numbered?: { id: string; input: readonly unknown[] };
   /** Hears where this answer stopped in the run's events, so the request that continues it starts right there. */
   onAnswerEnd: (nextSeq: number) => void;
+}
+
+/**
+ * The chat app's turn a continued response is part of, for the run that continues it: when the run ends, the whole
+ * answer of the turn is remembered, so the app's next message finds the conversation.
+ */
+export function continuedTurn(waiting: WaitingResponse): ExternalChatTurn | undefined {
+  if (!waiting.turn) return undefined;
+  const turn = resumeExternalChatTurn(waiting.turn);
+  return { ...turn, remember: (reply, conversationId, lastMessageId) => turn.remember(waiting.answered + reply, conversationId, lastMessageId) };
+}
+
+type Kept = Pick<FleetAnswer, 'ask' | 'mark'>;
+
+/** Keeps a numbered request with the conversation its run works in, before the run begins. */
+async function keepNumbered(input: FleetRequest, conversationId: string, turn: ExternalChatTurn | undefined, persons: number): Promise<Kept> {
+  const { numbered, waiting, peerId, chat } = input;
+  if (!numbered) return { mark: { conversationId } };
+  const after = waiting ? waiting.lastMessageId : (await loadConversationState(conversationId))?.messages.at(-1)?.id;
+  const answered = waiting?.answered ?? '';
+  const ask: KeptAsk = {
+    askedAt: Date.now(), persons, items: numbered.input.length, answered: answered.length,
+    ...(after ? { after } : {}),
+    ...(waiting?.resumeSeq !== undefined ? { fromSeq: waiting.resumeSeq } : {}),
+    ...(chat.tools?.length ? { tools: chat.tools } : {}),
+  };
+  await keepAsk({
+    id: numbered.id, model: chat.model, input: [...numbered.input], callIds: [], answered, ask,
+    fleet: { peerId, conversationId, openSteps: waiting?.fleet?.openSteps ?? [] },
+    ...(turn ? { turn: turn.request } : waiting?.turn ? { turn: waiting.turn } : {}),
+  });
+  return { mark: { conversationId, kept: true }, ask };
+}
+
+/** Nothing began for a request that was refused, so its number is free again. */
+async function unlessRefused(input: FleetRequest, chat: Response): Promise<Response> {
+  if (chat.status >= 400 && input.numbered) await forgetWaitingResponse(input.numbered.id);
+  return chat;
+}
+
+/** The request with this number, when a run took it up. */
+export async function askTakenUp(id: string, peerId: string, signal?: AbortSignal): Promise<NumberedAsk | undefined> {
+  const kept = await askWithNumber(id, peerId);
+  const conversationId = kept?.fleet?.conversationId;
+  return conversationId && await whenTakenUp(conversationId, kept.ask, signal) ? kept : undefined;
+}
+
+/** What became of the run a numbered request began. */
+export async function followNumbered(kept: NumberedAsk, input: Pick<FleetRequest, 'chat' | 'ingress' | 'onAnswerEnd'>): Promise<FleetAnswer | Response> {
+  const conversationId = kept.fleet!.conversationId!;
+  const chat = await followAskedRun({
+    conversationId, model: input.chat.model, fleet: { kind: 'agent' }, ingress: input.ingress, ask: kept.ask,
+    options: { onAnswerEnd: input.onAnswerEnd },
+  });
+  if (!chat) return problem(404, FLEET_ASK_NOT_KNOWN, 'The conversation of this request was deleted on this machine.');
+  if (chat.status >= 400) return chat;
+  return {
+    chat, mark: { conversationId, kept: true }, ask: kept.ask, remembersTurn: false,
+    ...(kept.turn ? { turn: resumeExternalChatTurn(kept.turn) } : {}),
+  };
 }
 
 /**
@@ -152,18 +222,20 @@ async function answerApprovals(input: FleetRequest): Promise<FleetAnswer | Respo
     return toolCallId ? [{ toolCallId, approve: answer.approve, ...(answer.reason ? { reason: answer.reason } : {}) }] : [];
   });
   const fleet: FleetAgentRun = { kind: 'agent' };
+  const kept = await keepNumbered(input, conversationId, undefined, 0);
   const chat = await attachToRunStream({
     conversationId, model: input.chat.model, fleet, ingress: input.ingress,
     ...(input.waiting?.resumeSeq !== undefined ? { fromSeq: input.waiting.resumeSeq } : {}),
     decide: () => decideRunApprovals(conversationId, decisions, { fleet }),
-    options: { onAnswerEnd: input.onAnswerEnd },
+    options: { onAnswerEnd: input.onAnswerEnd, isKept: kept.mark.kept },
   });
+  await unlessRefused(input, chat ?? new Response(null, { status: 409 }));
   if (!chat) {
     return problem(409, 'fleet_run_ended', 'The run here no longer waits for this approval: it was answered on this machine, or it stopped.');
   }
   if (chat.status >= 400) return chat;
   const turn = input.waiting?.turn;
-  return { chat, mark: { conversationId }, ...(turn ? { turn: resumeExternalChatTurn(turn) } : {}), remembersTurn: false };
+  return { chat, ...kept, ...(turn ? { turn: resumeExternalChatTurn(turn) } : {}), remembersTurn: false };
 }
 
 /** Runs the asking machine's turn here and streams it as chat chunks. */
@@ -181,22 +253,26 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
   const waiting = input.waiting;
   const waitingIn = waiting?.fleet?.conversationId;
   if (waiting && waitingIn) {
+    const kept = await keepNumbered(input, waitingIn, undefined, 0);
     const chat = await processChatCompletion(request, false, input.requireApproval, false, waitingIn, false, true, undefined,
       input.ingress, continuedTurn(waiting), { kind: 'agent' }, {
-        callerTools: true, onAnswerEnd: input.onAnswerEnd,
+        callerTools: true, onAnswerEnd: input.onAnswerEnd, isKept: kept.mark.kept,
         ...(waiting.resumeSeq !== undefined ? { fromSeq: waiting.resumeSeq } : {}),
       });
-    return { chat, mark: { conversationId: waitingIn }, ...(waiting.turn ? { turn: resumeExternalChatTurn(waiting.turn) } : {}), remembersTurn: true };
+    return { chat: await unlessRefused(input, chat), ...kept, ...(waiting.turn ? { turn: resumeExternalChatTurn(waiting.turn) } : {}), remembersTurn: true };
   }
 
-  const turn = await beginExternalChatTurn({ model: `fleet-agent:${request.model}`, user: `fleet:${input.peerId}`, messages: request.messages });
+  const turn = input.conversationId ? undefined
+    : await beginExternalChatTurn({ model: `fleet-agent:${request.model}`, user: `fleet:${input.peerId}`, messages: request.messages });
   try {
-    const conversationId = turn.conversationId ?? randomUUID();
+    const known = input.conversationId ?? turn?.conversationId;
+    const messages = turn?.messages ?? request.messages;
+    const conversationId = known ?? randomUUID();
     let run: FleetAgentRun = { kind: 'agent' };
-    if (!turn.conversationId && isModelId(request.model)) {
+    if (!known && isModelId(request.model)) {
       const built = await setUpQuickChat(conversationId, request.model);
       if (!built.success) {
-        await turn.release();
+        await turn?.release();
         if (built.needsFlujoConnection) {
           log.info('A Fleet model answers without this machine\'s tools: the FLUJO connection is off here');
           return runPlain({ kind: 'plain', toolsOff: 'no-tools-connection' });
@@ -206,15 +282,16 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
       }
       run = { kind: 'agent', flowDefinition: built.flow };
     }
+    const kept = await keepNumbered(input, conversationId, turn, messages.filter(message => message.role === 'user').length);
     const chat = await processChatCompletion(
-      { ...request, messages: turn.messages, ...(turn.conversationId ? { appendMessages: true } : {}) },
+      { ...request, messages, ...(known ? { appendMessages: true } : {}) },
       false, input.requireApproval, false, conversationId, false, true, undefined, input.ingress, turn, run,
-      { callerTools: true, onAnswerEnd: input.onAnswerEnd },
+      { callerTools: true, onAnswerEnd: input.onAnswerEnd, isKept: kept.mark.kept },
     );
-    if (chat.status >= 400) await turn.release();
-    return { chat, mark: { conversationId }, turn, remembersTurn: true };
+    if (chat.status >= 400) await turn?.release();
+    return { chat: await unlessRefused(input, chat), ...kept, ...(turn ? { turn } : {}), remembersTurn: true };
   } catch (error) {
-    await turn.release();
+    await turn?.release();
     throw error;
   }
 }

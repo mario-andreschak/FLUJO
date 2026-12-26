@@ -44,7 +44,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 }));
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { clockLine } from '@/backend/execution/flow/messageClock';
+import { clockLine } from '@/utils/shared/ownLines';
 import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
@@ -156,6 +156,21 @@ describe('the conversation sent to the model only grows at its end', () => {
     expect(request2.messages.at(-1)).toEqual({ role: 'user', content: `And tomorrow?\n\n${clockLine(second)}` });
     // The frozen system prompt carries no time at all.
     expect(JSON.stringify(request2.messages.filter((message) => message.role === 'system'))).not.toContain('[FLUJO] Sent');
+  });
+
+  it('tells the AI once when another computer sent a message, and keeps that out of the chat and its name', async () => {
+    const flow = {
+      id: 'linked', name: 'linked',
+      nodes: [node('start', 'start'), node('step', 'process', { boundModel: 'steady', promptTemplate: 'Answer briefly.' })],
+      edges: [{ id: 'e', source: 'start', target: 'step', data: { edgeType: 'standard' } }],
+    } as unknown as Flow;
+    const there = clockLine(new Date('2026-12-25T18:55:00Z'));
+    requests.length = 0;
+    const run = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'chat', userTurn: true,
+      messages: [{ role: 'user', content: `hello #1\n\n${there}` }] });
+    expect(requests[0].messages.at(-1)).toEqual({ role: 'user', content: `hello #1\n\n${there}` });
+    expect(run.messages[0]).toMatchObject({ content: 'hello #1', clock: there });
+    expect(run.sharedState.title).toBe('hello #1');
   });
 
   describe('the folder the chat works in', () => {

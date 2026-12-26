@@ -14,6 +14,8 @@ export interface CallerToolOffer {
   tools: readonly OpenAI.ChatCompletionFunctionTool[];
   /** Stops the run, when its wait for the app is released. */
   stop: (reason: unknown) => void;
+  /** The app can ask later what became of the run, so the run waits for it as long as there is room. */
+  lasting: boolean;
   /** The name a step offers a tool under -> the app's own name for it. */
   names: Map<string, string>;
 }
@@ -46,9 +48,10 @@ export function offerCallerTools(
   conversationId: string,
   tools: readonly OpenAI.ChatCompletionFunctionTool[],
   stop: (reason: unknown) => void,
+  lasting = false,
 ): () => void {
   const key = workspaceCacheKey(conversationId);
-  const offer: CallerToolOffer = { conversationId, tools, stop, names: new Map() };
+  const offer: CallerToolOffer = { conversationId, tools, stop, lasting, names: new Map() };
   offers.set(key, offer);
   return () => {
     if (offers.get(key) === offer) offers.delete(key);

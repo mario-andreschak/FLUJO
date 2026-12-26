@@ -911,6 +911,20 @@ describe('bash background sessions', () => {
     }));
   });
 
+  it('waits without a session until nothing of this caller runs any more, whatever others do', async () => {
+    mockNeverClosingChild();
+    await bashCallTool('start', { command: 'of-someone-else' }, undefined, 'run:other');
+    const child = mockNeverClosingChild();
+    await bashCallTool('start', { command: 'mine' }, undefined, 'run:mine');
+    const early = await bashCallTool('wait', { timeout: 0.02 }, undefined, 'run:mine');
+    expect(parse(early)).toMatchObject({ running: true, sessionsRunning: 1 });
+    expect(early._meta).toEqual({ flujo: { running: true } });
+    const waited = bashCallTool('wait', { timeout: -1 }, undefined, 'run:mine');
+    child.emit('close', 0);
+    expect(parse(await waited)).toMatchObject({ running: false, sessionsRunning: 0 });
+    expect((await waited)._meta).toBeUndefined();
+  });
+
   it('reports when a finite wait uses its full timeout', async () => {
     mockNeverClosingChild();
     const started = parse(await bashCallTool('start', { command: 'background-keeps-running' }));

@@ -55,6 +55,8 @@ import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswe
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted, whyCancelled } from '@/backend/execution/flow/cancellation';
+import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -1586,8 +1588,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Existing status values remain unchanged for backward compatibility.
   try {
     if (sharedState.isCancelled) {
+      const byAncestor = abortGuard.wasCancelledByAncestor();
+      answerStoppedCalls(sharedState, byAncestor || runtimeAbortSignal?.aborted ? runtimeAbortSignal?.reason : new CallStopped('person'));
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
-        failure: whyCancelled(input.abortSignal, abortGuard.wasCancelledByAncestor()),
+        failure: whyCancelled(input.abortSignal, byAncestor),
         cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),
       }, terminalRecoveryEmit);
     } else if (finalStatus === 'completed') {
@@ -1602,9 +1606,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       await commitRecoveryTransition(storageKey, sharedState, classified.classification, {
         failure: classified.failure,
         retryAfterAt: classified.retryAfterAt,
-        manualActionRequired: classified.failure.category === 'tool_failure'
-          ? true
-          : sharedState.recovery?.manualActionRequired,
+        manualActionRequired: classified.failure.category === 'tool_failure' || sharedState.recovery?.manualActionRequired,
       }, terminalRecoveryEmit);
     }
   } catch (error) {

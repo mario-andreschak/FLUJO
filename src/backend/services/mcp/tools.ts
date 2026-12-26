@@ -45,6 +45,7 @@ import type { ToolCallFolders } from './roots';
 import { MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
+import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
 import { workerToolPlaces } from './workerToolPlaces';
@@ -180,6 +181,7 @@ export async function callTool(
   let life: ReturnType<typeof watchServerLife> | undefined;
   let watched: WatchedToolCall | undefined;
   const ownCall = ownToolCallInFlight();
+  let output = '';
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -249,6 +251,7 @@ export async function callTool(
           if (!isolated && !trustedHost) log.debug(
             `Progress for tool ${toolName}: ${progress.progress}${progress.total !== undefined ? `/${progress.total}` : ""}${progress.message ? ` — ${progress.message}` : ""}`,
           );
+          if (progress.message) output = withOutput(output, progress.message);
           onProgress?.(progress);
         }
       },
@@ -296,6 +299,7 @@ export async function callTool(
               flujo: {
                 ...(callerNodeId ? { callerNodeId } : {}),
                 ...(ownerScope ? { ownerScope } : {}),
+                ...(ownerScope && ownCall ? { toolCallId: ownCall.toolCallId } : {}),
                 // FLUJO's own tool server keeps a linked machine's work marked on the calls it makes back (#1894).
                 ...(fleetCaller ? { fleetCaller } : {}),
                 ...(folders.runPass ? { runPass: folders.runPass } : {}),
@@ -317,7 +321,7 @@ export async function callTool(
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
     watched = await watchToolCallFiles({
-      serverName, callerNodeId, chatFolder: folders.cwd, args: normalizedArgs,
+      serverName, callerNodeId, ownerScope, chatFolder: folders.cwd, args: normalizedArgs,
       changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
         .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
     });
@@ -454,7 +458,7 @@ export async function callTool(
     if (signal?.aborted) {
       return {
         success: false,
-        error: `Tool '${toolName}' call was cancelled.`,
+        error: stoppedCallText(toolName, signal.reason, output),
         errorType: "cancelled",
         toolName,
       };

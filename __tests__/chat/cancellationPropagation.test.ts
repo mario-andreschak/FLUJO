@@ -55,6 +55,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   warmConversationSequence: jest.fn(async () => undefined),
   reconcileConversationLog: jest.fn(async () => {}),
   recoverMessagesFromLog: jest.fn(async () => {}),
+  repairDanglingToolCalls: jest.requireActual('@/backend/execution/flow/conversationLog').repairDanglingToolCalls,
   messagesNotLogged: () => [],
   appendRawForState: jest.fn(async () => {}),
 }));
@@ -180,6 +181,29 @@ describe('runFlow child cancellation via parentRunId (issue #109)', () => {
     // The child copies the flag onto itself once detected (short-circuits
     // deeper descendants walking through it).
     expect(result.sharedState.isCancelled).toBe(true);
+  });
+
+  it('answers the calls the AI left open when the person stopped, with what each had said until then', async () => {
+    (FlowExecutor.executeStep as jest.Mock).mockImplementation(async (sharedState: SharedState) => {
+      const asked = (id: string, name: string) => ({ id, type: 'function' as const, function: { name, arguments: '{}' } });
+      sharedState.messages = [...sharedState.messages, {
+        id: 'a', role: 'assistant', content: null, timestamp: 1, tool_calls: [asked('1', 'run'), asked('2', 'read'), asked('3', 'write')],
+      }];
+      sharedState.recovery!.startedTools = [
+        { toolCallId: '1', name: 'run', readOnly: false, idempotent: false, output: 'second 0\nsecond 1' },
+        { toolCallId: '3', name: 'write', readOnly: false, idempotent: false },
+      ];
+      sharedState.isCancelled = true;
+      return { sharedState, action: 'ERROR' };
+    });
+
+    const { sharedState } = await runFlow({ flowId: CHILD_FLOW_ID, prompt: 'task', mode: 'ephemeral', flujo: true, emit: noopEmit });
+
+    expect(sharedState.messages.flatMap(message => message.role === 'tool' ? [message.content] : [])).toEqual([
+      "Tool 'run' call was cancelled. The person stopped it. Its last output until then:\nsecond 0\nsecond 1",
+      "Tool 'read' call was cancelled. The person stopped it.",
+      "Tool 'write' call was cancelled. The person stopped it. It had reported no output until then.",
+    ]);
   });
 
   it('records parentRunId on the child state so descendants can walk the chain', async () => {

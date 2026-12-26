@@ -30,6 +30,7 @@ jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
     mockCancelPersonaFlowDispatchById(...args),
 }));
 
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { cancelAllRunningConversations, registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { acquireWorkspaceRunBarrier, waitForWorkspaceRunAdmission } from '@/backend/execution/flow/runBarrier';
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
@@ -311,8 +312,8 @@ describe('workspace cancellation coordinator', () => {
     });
 
     expect(state.isCancelled).toBe(true);
-    expect(mockCancelAllToolCalls).toHaveBeenCalledWith('tool-conversation');
-    expect(mockCancelAllToolCalls).toHaveBeenCalledWith('tool-run');
+    expect(mockCancelAllToolCalls).toHaveBeenCalledWith('tool-conversation', new CallStopped('emergency'));
+    expect(mockCancelAllToolCalls).toHaveBeenCalledWith('tool-run', new CallStopped('emergency'));
     expect(mockClearPendingApprovals).toHaveBeenCalledWith('tool-conversation');
     expect(report.conversationIds).toContain('tool-conversation');
   });

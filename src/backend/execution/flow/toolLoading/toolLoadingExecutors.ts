@@ -1,5 +1,6 @@
 import type { ToolDecision } from '@/shared/types/approval';
 import { v4 as uuidv4 } from 'uuid';
+import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
 import { createLogger } from '@/utils/logger';
 import type { MCPNodeReference, ToolDefinition } from '../types';
 import type { DecodedTool } from '../handlers/toolNamespace';
@@ -15,6 +16,7 @@ import { invokeStepTool, type StepToolService } from './stepToolInvoker';
 import {
   buildScriptBindings,
   isRunToolScriptName,
+  RUN_TOOL_SCRIPT_TOOL_NAME,
   scriptPathOf,
   type ScriptBinding,
 } from '../codeMode/codeModeTool';
@@ -175,6 +177,11 @@ async function executeRunToolScript(args: Record<string, unknown>, context: Tool
   // A run that lost its authority must stop, not hand the failure to the program.
   const stop = new AbortController();
   let authorityFailure: unknown;
+  let output = '';
+  const onProgress: ToolLoadingContext['onProgress'] = (tool, progress) => {
+    if (progress.message) output = withOutput(output, progress.message);
+    context.onProgress?.(tool, progress);
+  };
   const run = await runToolScript({
     code: args.code,
     bindings: scriptBindingsFor(context.toolNameMap, allowed),
@@ -182,7 +189,7 @@ async function executeRunToolScript(args: Record<string, unknown>, context: Tool
     limits: context.scriptLimits,
     invoke: async (name, toolArgs) => {
       try {
-        const outcome = await invokeStepTool({ ...context, allowedNames: allowed }, name, toolArgs);
+        const outcome = await invokeStepTool({ ...context, onProgress, allowedNames: allowed }, name, toolArgs);
         return outcome.ok ? { ok: true, value: outcome.value } : { ok: false, error: outcome.error };
       } catch (error) {
         if (isFlowExecutionAuthorityError(error)) {
@@ -196,9 +203,10 @@ async function executeRunToolScript(args: Record<string, unknown>, context: Tool
   });
   if (authorityFailure) throw authorityFailure;
   const calls = run.calls.map((call) => ({ tool: context.toolNameMap[call.name]?.tool ?? call.name, ok: call.ok }));
+  const error = context.signal?.aborted ? stoppedCallText(RUN_TOOL_SCRIPT_TOOL_NAME, context.signal.reason, output) : run.error;
   const body = {
     ok: run.ok,
-    ...(run.ok ? { result: run.result ?? null } : { error: run.error }),
+    ...(run.ok ? { result: run.result ?? null } : { error }),
     ...(run.logs ? { logs: run.logs } : {}),
     ...(run.logsTrimmed ? { logsTrimmed: true } : {}),
     calls,

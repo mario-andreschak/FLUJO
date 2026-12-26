@@ -58,7 +58,6 @@ export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv
   }
   const distDir = mode === 'dev' ? `.next-fleet-check-${name}-${port}` : undefined;
   const logFile = path.join(proofDir, `instance-${name}.log`);
-  const log = await open(logFile, 'w');
   const env = {
     ...instanceEnv(process.env, { dataDir, port }, () => undefined),
     FLUJO_FLEET_SEAL_SECRET: sealSecret,
@@ -66,19 +65,32 @@ export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv
     ...extraEnv(port),
   };
   const nextArgs = mode === 'dev' ? ['dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'] : ['start', '-p', String(port), '-H', '127.0.0.1'];
-  const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs], {
-    cwd: root, env, detached: process.platform !== 'win32', stdio: ['ignore', log.fd, log.fd], windowsHide: true,
-  });
-  await log.close();
-  console.log(`started ${name}: http://127.0.0.1:${port} (pid ${child.pid}, data ${dataDir}, log ${logFile})`);
-  return { name, port, dataDir, distDir, pid: child.pid, child, baseUrl: `http://127.0.0.1:${port}` };
+  const instance = {
+    name, port, dataDir, distDir, baseUrl: `http://127.0.0.1:${port}`,
+    async launch() {
+      const log = await open(logFile, 'a');
+      instance.child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs], {
+        cwd: root, env, detached: process.platform !== 'win32', stdio: ['ignore', log.fd, log.fd], windowsHide: true,
+      });
+      instance.pid = instance.child.pid;
+      await log.close();
+      console.log(`started ${name}: ${instance.baseUrl} (pid ${instance.pid}, data ${dataDir}, log ${logFile})`);
+    },
+  };
+  await instance.launch();
+  return instance;
+}
+
+/** Ends a FLUJO, with `SIGKILL` as a crash does. Its data stays, and `instance.launch()` starts it again on the same port. */
+export async function endInstance(instance, signal = 'SIGKILL') {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(instance.pid), '/T', '/F'], { stdio: 'ignore' });
+  else try { process.kill(-instance.pid, signal); } catch { /* already gone */ }
+  await waitForExit(instance.pid);
 }
 
 /** Stops a FLUJO started by `startInstance` and removes its data folder (and its dev build folder). */
 export async function stopInstance(instance) {
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(instance.pid), '/T', '/F'], { stdio: 'ignore' });
-  else try { process.kill(-instance.pid, 'SIGTERM'); } catch { /* already gone */ }
-  await waitForExit(instance.pid);
+  await endInstance(instance, 'SIGTERM');
   await rm(instance.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   if (instance.distDir) await rm(path.join(ROOT, instance.distDir), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }

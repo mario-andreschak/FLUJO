@@ -113,6 +113,10 @@ export class StandInServer {
   answerers: OneAnswerer[] = [standInAi];
   /** The files that change when somebody goes back. */
   changedFiles: RevertPreview['files'] = [];
+  /** Another program has these files open. */
+  heldFiles: string[] = [];
+  /** Every try to put files back again. */
+  filesTriedAgain: Array<readonly string[]> = [];
   /** Work beside the talk. `setWork` changes it and says so, as the real server does. */
   opinions = new Map<string, SecondOpinion[]>();
   askedForOpinion: Array<[messageId: string, asked: AskedForOpinion]> = [];
@@ -303,24 +307,32 @@ export class StandInServer {
     };
   }
 
-  takeBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): void {
-    if (this.wentBack.has(operationId)) return;
+  takeBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): readonly string[] {
+    const filesLeft = mode === 'chat-only' ? [] : [...this.heldFiles];
+    if (this.wentBack.has(operationId)) return filesLeft;
     const preview = this.previewGoBack(chatId, messageId);
     if (preview.previewId !== previewId) throw new StandInApiError('The chat has changed. Look again.', 409);
     const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(-preview.chatMessageCount);
     if (taken.length) this.goBack(chatId, taken.length);
     this.wentBack.set(operationId, { taken, head: this.chat(chatId).messages.map(({ id }) => id) });
+    return filesLeft;
   }
 
-  undoGoBack(chatId: string, operationId: string): void {
+  putFilesBack(files: readonly string[]): readonly string[] {
+    this.filesTriedAgain.push(files);
+    return files.filter(file => this.heldFiles.includes(file));
+  }
+
+  undoGoBack(chatId: string, operationId: string): readonly string[] {
     const operation = this.wentBack.get(operationId);
     if (!operation) throw new StandInApiError('Undo operation not found', 404);
-    if (operation.isUndone) return;
+    if (operation.isUndone) return [];
     if (operation.taken.length && this.chat(chatId).messages.length !== operation.head.length) {
       throw new StandInApiError('The chat went on after the restore, so it can no longer be undone', 410);
     }
     operation.isUndone = true;
     operation.taken.forEach(message => this.addMessage(chatId, message));
+    return [];
   }
 
   branchChat(chatId: string, messageId: string, title: string, id: string): string {
@@ -1076,6 +1088,7 @@ export class StandInNetwork {
       goBack: (id, messageId, previewId, mode, operationId) => ask('goBack', () =>
         server.takeBack(id, messageId, previewId, mode, operationId)),
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
+      putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
       branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),

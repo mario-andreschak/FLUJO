@@ -7,7 +7,8 @@ import {
   ExecutionEventType,
   RawExecutionEvent,
 } from '@/shared/types/execution/events';
-import { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -949,7 +950,7 @@ function isAnsweredRightBelow(messages: readonly FlujoChatMessage[], message: Fl
  */
 export function repairDanglingToolCalls(
   state: SharedState,
-  content: string = INTERRUPTED_TOOL_RESULT_CONTENT,
+  content: string | ((call: FlujoFunctionToolCall) => string) = INTERRUPTED_TOOL_RESULT_CONTENT,
 ): FlujoChatMessage[] {
   if (answersOpenToolCallsItself(state)) return [];
   const parked = parkedToolCallIds(state);
@@ -973,7 +974,7 @@ export function repairDanglingToolCalls(
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     rebuilt.push(m);
-    const toolCalls = (m as { tool_calls?: Array<{ id?: string }> }).tool_calls;
+    const toolCalls = m.tool_calls;
     if (m.role !== 'assistant' || !Array.isArray(toolCalls) || toolCalls.length === 0) continue;
     const unanswered = toolCalls.filter((tc) => !!tc.id && !answered.has(tc.id) && !parked.has(tc.id));
     if (unanswered.length === 0) continue;
@@ -989,7 +990,7 @@ export function repairDanglingToolCalls(
         id: crypto.randomUUID(),
         role: 'tool',
         tool_call_id: tc.id!,
-        ...resultOfLostCall(state, tc.id!, content),
+        ...resultOfLostCall(state, tc.id!, typeof content === 'string' ? content : content(tc)),
         timestamp: Date.now(),
         ...(m.processNodeId !== undefined ? { processNodeId: m.processNodeId } : {}),
         ...(m.depth !== undefined ? { depth: m.depth } : {}),

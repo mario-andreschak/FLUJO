@@ -21,6 +21,7 @@ jest.mock('@/backend/services/mcp/config', () => ({
 }));
 
 import { callTool } from '@/backend/services/mcp/tools';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 
@@ -123,10 +124,29 @@ describe('callTool timeout handling', () => {
 
     expect(result).toEqual({
       success: false,
-      error: "Tool 'demo' call was cancelled.",
+      error: "Tool 'demo' call was cancelled. It had reported no output until then.",
       errorType: 'cancelled',
       toolName: 'demo',
     });
+  });
+
+  it.each([
+    ['person', 'The person stopped it.'],
+    ['emergency', 'An EMERGENCY automation stopped everything that was running.'],
+    ['ai', 'You stopped it with cancel_tool_call.'],
+  ] as const)('tells the AI who stopped a call (%s) and what the tool had said until then', async (by, who) => {
+    const controller = new AbortController();
+    const { client } = makeClient(jest.fn(async (_request: unknown, _schema: unknown, options: { onprogress: (progress: { progress: number; message?: string }) => void }) => {
+      options.onprogress({ progress: 1, message: 'second 0\n' });
+      options.onprogress({ progress: 2, message: '[still running: 5s]' });
+      options.onprogress({ progress: 3 });
+      controller.abort(new CallStopped(by));
+      throw controller.signal.reason;
+    }));
+
+    const { error } = await callTool(client, 'srv', 'demo', {}, undefined, undefined, controller.signal);
+
+    expect(error).toBe(`Tool 'demo' call was cancelled. ${who} Its last output until then:\nsecond 0\n[still running: 5s]`);
   });
 
   it('maps a server-cancelled MCP Task to the structured cancelled response', async () => {

@@ -531,7 +531,7 @@ export interface ModelStatusEvent extends ExecutionEventBase {
   attempt?: number;
   retryDelayMs?: number;
   terminalReason?: string;
-  /** The app a step waits for, as people see its name. */
+  /** The app or the linked machine a step waits for, as people see its name. */
   app?: string;
   runtimeVersion?: string;
   accounting?: { scope: 'completion'; costBasis: 'sdk-estimate'; estimatedCostUsd?: number; partial?: boolean;
