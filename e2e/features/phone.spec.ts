@@ -58,6 +58,8 @@ test('messages are switched on in Settings, and the phone stands in the list unt
   await expect(page.getByText(/^This phone, since/)).toBeVisible();
   await page.getByRole('switch', { name: 'Without the name of the chat' }).click();
   await expect.poll(async () => (await (await page.request.get(`${flujo.baseURL}/api/phones`)).json()).phones[0]?.choices.withoutName).toBe(true);
+  await page.getByRole('button', { name: /^Send a message to/ }).click();
+  await expect(page.getByText(/cannot be reached right now/)).toBeVisible();
   await page.getByRole('button', { name: /^Turn off the messages to/ }).click();
   await expect(tell).not.toBeChecked();
   await expect(page.getByRole('heading', { name: 'Phones that get messages' })).toHaveCount(0);
