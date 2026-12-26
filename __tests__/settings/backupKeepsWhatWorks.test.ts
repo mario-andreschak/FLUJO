@@ -245,12 +245,14 @@ it('gives the built-in apps back at the next start to somebody who lost them thi
 
 describe('a backup of an older FLUJO that holds the keys, behind a password', () => {
   const WITH_KEY = ['encryptionKey', ...ORDINARY_BACKUP_SELECTIONS];
-  const file = async () => {
+  beforeEach(async () => {
     await runWithWorkspace(HERE, async () => {
       await initializeEncryption('a password');
       await authenticate('a password');
     });
     await use();
+  });
+  const file = async () => {
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.1', timestamp: new Date().toISOString(), selections: WITH_KEY }));
     for (const key of [StorageKey.ENCRYPTION_KEY, StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS]) {
