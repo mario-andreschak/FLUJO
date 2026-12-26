@@ -107,32 +107,34 @@
 }
 
 .files {
-  margin: 0;
+  min-width: 0;
   overflow: hidden;
-  padding: 0;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  list-style: none;
 }
 
-.files > li {
-  display: flex;
-  min-height: 36px;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 12px;
-  padding: 6px 14px;
+.fileLine {
+  display: grid;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.fileLine > :first-child {
+  color: var(--text);
   font-size: 13.5px;
 }
 
-.files > li + li {
+/* However long the list is, what the sheet is for stays in sight. */
+.buttons {
+  position: sticky;
+  z-index: 1;
+  bottom: -16px;
+  margin: 0 -16px -16px;
+  padding: 12px 16px;
   border-top: 1px solid var(--line);
-}
-
-.files > li > :last-child {
-  color: var(--text-3);
-  font-size: var(--font-small);
+  background: var(--raised);
 }
 
 .editor {

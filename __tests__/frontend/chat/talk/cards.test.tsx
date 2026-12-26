@@ -5,6 +5,7 @@ import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { FLUJO_TOOLS, isAskedFlujoTool } from '@/shared/flujoTools';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
@@ -545,45 +546,86 @@ describe('what is finished', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(6);
     await click('Show 2 more files');
     await click('Changed: f7.ts');
-    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'f7.ts' });
+    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: '/work/f7.ts' });
     onShow.mockClear();
-    await click('Show changes', within(list.getAllByRole('listitem')[1]));
-    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'f1.ts' });
+    await click('Show changes: f1.ts');
+    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: '/work/f1.ts' });
     const made = within(list.getAllByRole('listitem')[0]);
     expect(made.getByRole('button', { name: 'New file: f0.ts' })).toBeTruthy();
-    expect(made.queryByRole('button', { name: 'Show changes' })).toBeNull();
-    expect(made.getByRole('link', { name: 'Open' }).getAttribute('href')).toContain(`/chat/files/content?path=${encodeURIComponent('/work/f0.ts')}`);
+    expect(made.queryByRole('button', { name: /^Show changes/ })).toBeNull();
+    expect(made.getByRole('link', { name: 'Open: f0.ts' }).getAttribute('href')).toContain(`/chat/files/content?path=${encodeURIComponent('/work/f0.ts')}`);
   });
 
-  it('takes one file back from the talk, and keeps it after all', async () => {
+  it('says how many files were really changed when it names only the first, and leads to all of them', async () => {
+    const files = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, file: `/work/f${index}.ts`, call: 1, status: 'D', ...(index === 7 ? { others: { count: 1300 } } : {}) }));
+    const { onShow } = await openTalk([asks('1'), calls('c', 'call', 'run'), results('r', 'call'), answers('2', 'Done', { changedFiles: files })]);
+    expect(screen.getByRole('button', { name: /1,308 files changed$/ })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: '1,308 files changed' })).getAllByRole('listitem')).toHaveLength(6);
+    await click(/^Show 1.?302 more files$/);
+    expect(onShow).toHaveBeenCalledWith({ kind: 'files' });
+  });
+
+  it('takes everything back that a turn changed, and that back in turn', async () => {
+    const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }, { path: '/work/b.ts', shown: 'b.ts', outcome: 'stays' }] });
+    const { server } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: ['a.ts', 'b.ts'].map((path, call) => ({ path, file: `/work/${path}`, status: 'M', call })) })]);
+    await click('Undo all');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [0, 1]);
+    expect(screen.getByText('b.ts was changed since then, so it stays as it is.')).toBeTruthy();
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts', '/work/b.ts'], calls: [0, 1], by: 9 });
+    await wait();
+    await click('Redo all');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9]);
+  });
+
+  it('takes one file back from the talk, and that back again, with the keyboard always at the same button', async () => {
     const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }] });
     const { server } = await openTalk([
       asks('1'), calls('c', 'call', 'write_file'), results('r', 'call'),
       answers('2', 'Done', { changedFiles: [{ path: 'a.ts', file: '/work/a.ts', status: 'A', call: 3 }, { path: 'old.ts', status: 'M' }] }),
     ]);
     expect(screen.getByRole('button', { name: /2 files changed$/ })).toBeTruthy();
-    await click('Undo');
+    const undo = screen.getByRole('button', { name: 'Undo: a.ts' });
+    undo.focus();
+    await click('Undo: a.ts');
     expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [3]);
     server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [3], by: 9 });
     await wait();
     expect(screen.getByRole('button', { name: 'Undone: a.ts' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /1 file changed$/ })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Open' })).toBeNull();
-    await click('Keep it after all');
+    expect(screen.queryByRole('link', { name: /^Open/ })).toBeNull();
+    expect(document.activeElement).toBe(undo);
+    expect(undo.getAttribute('aria-label')).toBe('Redo: a.ts');
+    await wait(aWhile);
+    expect(screen.getAllByRole('status').map(({ textContent }) => textContent)).toContain('Undone: a.ts');
+    await click('Redo: a.ts');
     expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [9]);
     server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [9], by: 10 });
     await wait();
     expect(screen.getByRole('button', { name: 'New file: a.ts' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Undo/ })).toEqual([undo]);
+    expect(document.activeElement).toBe(undo);
+  });
+
+  it('only says what was done where the way back is kept with another chat', async () => {
+    const changedFiles = withoutWayBack({ ...answers('2'), changedFiles: [{ path: 'a.txt', file: '/work/a.txt', status: 'M', call: 3 }] }).changedFiles;
+    const { onShow } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles })]);
+    expect(screen.queryByRole('button', { name: /^(Undo|Show changes)/ })).toBeNull();
+    await click('Changed: a.txt');
+    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'a.txt' });
+  });
+
+  it('names where a moved file was', async () => {
+    await openTalk([asks('1'), answers('2', 'Done', { changedFiles: [{ path: 'Alt/a.txt', from: 'a.txt', file: '/work/Alt/a.txt', status: 'R', call: 3 }] })]);
+    expect(screen.getByRole('button', { name: 'Moved: a.txt to Alt/a.txt' })).toBeTruthy();
   });
 
   it('says beside the file when it could not simply come back', async () => {
     const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValueOnce({ id: 9, files: [{ path: '/work/a.docx', shown: 'a.docx', outcome: 'held' }] });
     await openTalk([asks('1'), answers('2', 'Done', { changedFiles: [{ path: 'a.docx', file: '/work/a.docx', status: 'M', call: 3 }] })]);
-    await click('Undo');
+    await click('Undo: a.docx');
     expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
     back.mockRejectedValueOnce(new Error('offline'));
-    await click('Undo');
+    await click('Undo: a.docx');
     expect(screen.getByText(/offline/)).toBeTruthy();
   });
 

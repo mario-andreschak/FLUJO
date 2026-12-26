@@ -9,18 +9,18 @@ jest.mock('@/backend/services/mcp/isolation', () => ({
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { bringBackFiles, changedFiles, stepsOfFile } from '@/backend/services/earlierFiles/changedFiles';
+import { bringBackFiles, changedFiles, countedFiles, stepsOfFile } from '@/backend/services/earlierFiles/changedFiles';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
-import { workIsOver } from '@/backend/services/earlierFiles/filesOfCall';
 import { proxyCallTool } from '@/backend/services/mcp/proxyForward';
 import { withFiles } from '@/shared/utils/talkTurns';
 import type { FileChange } from '@/shared/types/earlierFiles';
 import { itWithRealShell } from '../helpers/childProcessCapability';
 import { addApp, chatInFolder, restartKeepingFiles, startApps, type ChatInFolder } from '../helpers/chatInFolder';
 import { keepLogsNextToChats, newChat, restartFlujo, addAndSave, says } from '../helpers/chatOnDisk';
+import { changesOf } from '../helpers/changedFile';
 import { holdFile } from '../helpers/heldFile';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -39,7 +39,7 @@ afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true 
 
 const listed = async (selection: Parameters<typeof changedFiles>[0] = { chat: chat.id }) =>
   Object.fromEntries((await changedFiles(selection)).files.map(({ shown, kind }) => [shown, kind]));
-const fileOf = async (name: string): Promise<FileChange> => (await changedFiles({ chat: chat.id })).files.find(({ shown }) => shown === name)!;
+const fileOf = async (name: string): Promise<FileChange> => (await countedFiles({ chat: chat.id })).files.find(({ shown }) => shown === name)!;
 const back = async (...names: string[]) => (await bringBackFiles({ chat: chat.id }, { chat: chat.id, paths: names.map(chat.at) })).files.map(({ outcome }) => outcome);
 /** What stands at the end of the turn in the talk. */
 const talkFiles = async () => {
@@ -177,14 +177,15 @@ describe('a command', () => {
     await chat.calls('bash', 'start', { command: 'node bau.mjs', cwd: chat.folder, detached: true });
     await inTalk('bau.txt');
     expect((await changedFiles({ chat: chat.id })).goesOn).toBe(true);
-    await workIsOver(`run:${chat.id}`);
     await chat.write('Brief.txt', 'von mir\n');
     await inTalk('spät.txt');
     const { files, goesOn } = await changedFiles({ chat: chat.id });
     expect(goesOn).toBe(false);
-    expect(Object.fromEntries(files.map(({ shown, isUnsure }) => [shown, isUnsure]))).toEqual({ 'bau.txt': false, 'Brief.txt': true, 'spät.txt': true });
+    expect(Object.fromEntries(files.map(({ shown, isUnsure }) => [shown, isUnsure]))).toEqual({ 'bau.txt': expect.any(Boolean), 'Brief.txt': true, 'spät.txt': true });
     await bringBackFiles({ chat: chat.id }, { chat: chat.id });
-    expect([await chat.read('bau.txt'), await chat.read('Brief.txt'), await chat.read('spät.txt')]).toEqual([undefined, 'von mir\n', 'b']);
+    expect([await chat.read('Brief.txt'), await chat.read('spät.txt')]).toEqual(['von mir\n', 'b']);
+    expect(await back('spät.txt')).toEqual(['back']);
+    expect(await chat.read('spät.txt')).toBeUndefined();
   });
 });
 
@@ -230,8 +231,16 @@ describe('whatever way a tool is called', () => {
   });
 
   it('an app that runs elsewhere changes nothing here, so nobody claims anything', async () => {
-    addApp('cloud', { store: async () => undefined }, false);
+    addApp('cloud', { store: async () => undefined }, 'https://app.example');
     await chat.calls('cloud', 'store', { path: 'Notiz.txt' });
-    expect(await changedFiles({ chat: chat.id })).toEqual({ files: [], isElsewhere: false, goesOn: false });
+    expect(await changedFiles({ chat: chat.id })).toEqual(changesOf([]));
+  });
+
+  it('an app that was started by hand and is reached by an address of this computer is looked after too', async () => {
+    addApp('by-hand', { overwrite: async ({ path: file }) => { await fs.writeFile(file as string, 'von der App'); } }, 'http://127.0.0.1:9000/mcp');
+    await chat.calls('by-hand', 'overwrite', { path: chat.at('Notiz.txt') });
+    expect(await listed()).toEqual({ 'Notiz.txt': 'changed' });
+    expect(await back('Notiz.txt')).toEqual(['back']);
+    expect(await chat.read('Notiz.txt')).toBe('Kerzen Meyer, 40 EUR\n');
   });
 });

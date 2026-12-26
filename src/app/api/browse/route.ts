@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('app/api/browse/route');
@@ -22,7 +23,8 @@ const log = createLogger('app/api/browse/route');
  * the available drives on Windows so the picker can jump between them.
  *
  * What a person looks for comes first: in the home directory Documents, Desktop
- * and Downloads, everywhere folders before files, and hidden folders after the others.
+ * and Downloads, everywhere folders before files, and what is hidden after the others.
+ * What Windows and macOS keep for themselves is not listed.
  */
 
 const json = (body: unknown, status = 200) =>
@@ -35,6 +37,17 @@ interface BrowseEntry {
   name: string;
   path: string;
   isDirectory: boolean;
+}
+
+const OF_THE_SYSTEM = /^(ntuser\..*|desktop\.ini|thumbs\.db|\.ds_store|\$recycle\.bin|system volume information)$/i;
+/** A link can lead to a computer that does not answer. Opening such a folder says so. */
+const LINK_ANSWERS_MS = 1000;
+
+/** Whether a link leads to a folder. Nothing: Windows keeps it for old programs and lets nobody in. */
+async function leadsToFolder(link: string): Promise<boolean | undefined> {
+  const opened = fs.opendir(link).then(folder => folder.close()).then(() => true, ({ code }: NodeJS.ErrnoException) =>
+    code === 'EPERM' || code === 'EACCES' ? undefined : false);
+  return Promise.race([opened, sleep(LINK_ANSWERS_MS, true, { ref: false })]);
 }
 
 async function listWindowsDrives(): Promise<string[]> {
@@ -86,16 +99,17 @@ async function GET_handler(request: NextRequest) {
     const home = os.homedir();
     const first = target === home ? await foldersOfPerson(home) : [];
     const rank = ({ name, isDirectory }: BrowseEntry) => {
-      if (!isDirectory) return first.length + 2;
-      if (name.startsWith('.')) return first.length + 1;
+      const isHidden = name.startsWith('.');
+      if (!isDirectory) return first.length + (isHidden ? 3 : 2);
+      if (isHidden) return first.length + 1;
       return first.includes(name) ? first.indexOf(name) : first.length;
     };
-    const entries: BrowseEntry[] = dirents
-      .map(dirent => ({
-        name: dirent.name,
-        path: path.join(target, dirent.name),
-        isDirectory: dirent.isDirectory(),
-      }))
+    const found = await Promise.all(dirents.filter(({ name }) => !OF_THE_SYSTEM.test(name)).map(async (dirent) => {
+      const place = path.join(target, dirent.name);
+      return { name: dirent.name, path: place, isDirectory: dirent.isSymbolicLink() ? await leadsToFolder(place) : dirent.isDirectory() };
+    }));
+    const entries = found
+      .filter((entry): entry is BrowseEntry => entry.isDirectory !== undefined)
       .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
     const parentPath = path.dirname(target);

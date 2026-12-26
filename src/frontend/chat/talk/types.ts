@@ -133,6 +133,8 @@ export type MessageAction =
 /** Something of the talk that is shown in full beside it. */
 export type TalkTarget =
   | { kind: 'file'; path: string }
+  /** All files the chat changed. */
+  | { kind: 'files' }
   | { kind: 'workflow'; runId: string }
   | { kind: 'team'; teamId: string }
   | { kind: 'meeting'; id: string }

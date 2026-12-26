@@ -10,7 +10,10 @@ const LINKS: Record<string, string> = {
 const foldersOf = (tree: Record<string, string[]>) => async (folder: string) => folder.includes('locked') ? undefined : tree[folder] ?? [];
 
 /** FLUJO can bring back everything but this film. */
-const goneForGood: ChatPlace['goneForGood'] = async (files) => files.find(({ file }) => file.endsWith('film.mp4'))?.file;
+const goneForGood: ChatPlace['goneForGood'] = async (files) => {
+  const films = files.filter(({ file }) => file.endsWith('.mp4'));
+  return films.length > 0 ? { count: films.length, path: films[0].file, isWhole: false } : undefined;
+};
 
 const linux: ChatPlace = {
   goneForGood,
@@ -944,9 +947,10 @@ describe('what FLUJO cannot bring back', () => {
 
   test('is asked before anything else, with the file it is about, and can never be allowed for good', async () => {
     for (const action of [command('rm -rf dist film.mp4'), command('git add . && rm film.mp4'), files('delete', { path: 'film.mp4' })]) {
-      expect(await asked(action, [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: 'film.mp4' });
+      expect(await asked(action, [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: 'film.mp4', lost: { count: 1, isWhole: false } });
     }
-    expect(await asked(command('rm ../film.mp4'), [{ reason: 'delete' }])).toEqual({ reason: 'deleteForGood', about: '/home/anna/film.mp4' });
+    expect(await asked(command('rm ../film.mp4'), [{ reason: 'delete' }])).toMatchObject({ reason: 'deleteForGood', about: '/home/anna/film.mp4' });
+    expect(await asked(command('rm film.mp4 fest.mp4 notiz.txt'))).toMatchObject({ about: 'film.mp4', lost: { count: 2 } });
     expect(await asked(command('rm film.mp4'), [], 'ask')).toMatchObject({ reason: 'deleteForGood' });
     expect(await asked(command('rm film.mp4'), [], 'never')).toBeUndefined();
   });
@@ -970,6 +974,23 @@ describe('the files a call can change', () => {
     const { files, isOpenEnded } = await touched(line);
     const named = (isDeep: boolean) => [...new Set(files.filter((file) => Boolean(file.isDeep) === isDeep).map(({ file }) => file))].sort();
     expect([named(false), named(true), isOpenEnded]).toEqual([here, below, false]);
+  });
+
+  test.each<[string, string[], string[]?]>([
+    ['mv a.txt b.txt', ['moved a.txt', 'changed b.txt to']],
+    ['mv a.txt b.txt alt', ['moved a.txt', 'moved b.txt', 'changed alt to']],
+    ['mv -t alt a.txt b.txt', ['moved a.txt', 'moved b.txt', 'changed alt to']],
+    ['mv a.txt b.txt && echo x >> b.txt', ['moved a.txt', 'changed b.txt to', 'changed b.txt']],
+    ['rm a.txt', ['deleted a.txt']],
+  ])('%s says what becomes of each file', async (line, expected) => {
+    const { files } = await touched(line);
+    expect([...new Set(files.map(({ file, how, isTarget }) => `${how} ${file.slice('/home/anna/shop/'.length)}${isTarget ? ' to' : ''}`))]).toEqual(expected);
+  });
+
+  test('a new name in Windows counts from the folder of the file', async () => {
+    const touchedByPowerShell = async (line: string) => (await filesTouchedBy(command(line, 'powershell'), windows))!.files.map(({ file, how }) => `${how} ${file}`);
+    expect(await touchedByPowerShell('Rename-Item alt\\a.txt b.txt')).toEqual(expect.arrayContaining(['moved C:\\Users\\Anna\\shop\\alt\\a.txt', 'changed C:\\Users\\Anna\\shop\\alt\\b.txt']));
+    expect(await touchedByPowerShell('Move-Item -Path a.txt -Destination alt')).toEqual(expect.arrayContaining(['moved C:\\Users\\Anna\\shop\\a.txt', 'changed C:\\Users\\Anna\\shop\\alt']));
   });
 
   test('a program can change more than it names, in the folder it runs in', async () => {

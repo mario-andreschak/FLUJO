@@ -1,5 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { chatService } from '@/frontend/services/chat';
 import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk, wait, write } from './openTalk';
 import { aWhile } from '../chatWindow';
 import { standInSetup } from '../standInServer';
@@ -303,6 +304,19 @@ describe('a place in the talk', () => {
     expect(messagesOn(server)).toEqual(['First', 'Done', 'Second', 'Done']);
     expect(screen.queryByText('You went back.')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the first files of many, the buttons in the same place, and what it undoes in each one', async () => {
+    const { server } = await openTalk(four);
+    server.changedFiles = Array.from({ length: 60 }, (_, index) => changedFile(`Datei ${index}.txt`));
+    const lines = jest.spyOn(chatService, 'previewRevertOfFile').mockResolvedValue({ lines: [{ kind: 'removed', text: 'alte Zeile', number: 1 }] });
+    const sheet = await goBackTo('3');
+    const list = sheet.getByRole('list', { name: 'What happens to 60 files' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    expect(sheet.getByRole('button', { name: 'Show more (10)' })).toBeTruthy();
+    await click(/^Datei 3\.txt/, sheet);
+    expect(lines).toHaveBeenCalledWith('chat', '3', '/work/Datei 3.txt');
+    expect(sheet.getByRole('group', { name: 'Differences' }).textContent).toContain('alte Zeile');
   });
 
   it.each(['Cancel', 'Escape'])('is left again when the person cancels while the server does it (%s), before anything they write meanwhile', async way => {

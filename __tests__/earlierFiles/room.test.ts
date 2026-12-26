@@ -53,7 +53,7 @@ const removal = async (name: string) => needsApproval(
 
 it('takes a twentieth of the disk, at least 5 GB, and what somebody set before counts until it is given back', async () => {
   mockDisk.total = 2_000 * GB;
-  expect(await roomForEarlierFiles()).toEqual({ most: 100 * GB, keepFree: 0 });
+  expect(await roomForEarlierFiles()).toEqual({ most: 100 * GB, inCase: 50 * GB, keepFree: 0 });
   mockDisk.total = 40 * GB;
   expect((await roomForEarlierFiles()).most).toBe(5 * GB);
   await keepAtMost(2 * GB, { maxAgeMs: 7 * DAY_MS });
@@ -61,7 +61,7 @@ it('takes a twentieth of the disk, at least 5 GB, and what somebody set before c
   expect(set.most).toBe(2 * GB);
   expect(Date.now() - set.oldest!).toBeGreaterThanOrEqual(7 * DAY_MS);
   await keepAtMost(2 * GB, { automaticCleanup: false });
-  expect(await roomForEarlierFiles()).toEqual({ most: 40 * GB, keepFree: 0 });
+  expect(await roomForEarlierFiles()).toMatchObject({ most: 40 * GB, inCase: 2.5 * GB, keepFree: 0 });
 });
 
 it('clears away the oldest when the room is used up, and says of which file it knows nothing any more', async () => {
@@ -80,7 +80,7 @@ it('works on without room, and then asks before a file is gone for good', async 
   await chat.write('Brief.txt', 'Sehr geehrte Frau Meyer');
   expect(await removal('Brief.txt')).toEqual({ ask: false });
 
-  mockDisk.keepFree = Number.MAX_SAFE_INTEGER;
+  await keepAtMost(0);
   await cleanEarlierFiles();
   expect(await askEarlierFiles('status', {})).toMatchObject({ isFull: true });
   expect(await removal('Brief.txt')).toMatchObject({ ask: true, question: { reason: 'deleteForGood', about: 'Brief.txt' } });

@@ -32,13 +32,13 @@ const apps: Record<string, Client> = Object.fromEntries(([
 const configOf = (name: string) =>
   createShippedServerConfig(SHIPPED_MCP_SERVERS.find(app => app.defaultName === name)!, { FLUJO_APP_ROOT: process.cwd() });
 
-/** Apps of somebody else that a test adds: a program on this computer whose tools the test writes itself. */
-export function addApp(name: string, tools: Record<string, (args: Args) => Promise<unknown>>, isHere = true): void {
+/** Apps of somebody else that a test adds, with tools it writes itself: a program on this computer, or one at an address. */
+export function addApp(name: string, tools: Record<string, (args: Args) => Promise<unknown>>, serverUrl?: string): void {
   apps[name] = {
     listTools: async () => ({ tools: Object.keys(tools).map(tool => ({ name: tool, inputSchema: { type: 'object' } })) }),
     callTool: async ({ name: tool, arguments: args }: { name: string; arguments: Args }) => await tools[tool](args) ?? { content: [] },
   } as unknown as Client;
-  configs.push((isHere ? { name, transport: 'stdio', command: 'node', args: [], env: {} } : { name, transport: 'streamable', serverUrl: 'https://app.example' }) as unknown as MCPServerConfig);
+  configs.push((serverUrl ? { name, transport: 'streamable', serverUrl } : { name, transport: 'stdio', command: 'node', args: [], env: {} }) as unknown as MCPServerConfig);
 }
 const configs: MCPServerConfig[] = [];
 

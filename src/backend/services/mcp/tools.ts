@@ -330,6 +330,7 @@ export async function callTool(
     keptFiles = await keepFilesOfCall({
       serverName, toolName, args: normalizedArgs, conversationId: trustedConversationId, callerNodeId, ownerScope,
       marks: async () => (offered ?? (await listServerTools(client, serverName, 'all')).tools).find(tool => tool.name === toolName)?.annotations,
+      signal,
     });
     life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks

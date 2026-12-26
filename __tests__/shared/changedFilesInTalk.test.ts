@@ -1,5 +1,5 @@
-import { afterFilesBack, carriesFilesOf, withChangedFiles } from '@/shared/utils/changedFilesInTalk';
-import { withFiles } from '@/shared/utils/talkTurns';
+import { afterFilesBack, carriesFilesOf, withChangedFiles, withoutWayBack } from '@/shared/utils/changedFilesInTalk';
+import { countOfFiles, withFiles } from '@/shared/utils/talkTurns';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 
@@ -25,6 +25,21 @@ it('says what a turn made of a file in the end', () => {
   expect(endOf(change('again.ts', 'D', 1), change('again.ts', 'A', 2))).toEqual([['again.ts', 'M', 1, 2]]);
   expect(endOf(change('c.ts', 'R', 1, { from: 'a.ts' }), change('c.ts', 'M', 2))).toEqual([['c.ts', 'R', 'a.ts', 1, 2]]);
   expect(endOf(change('a.ts', 'M', 1), change('b.ts', 'R', 2, { from: 'a.ts' }))).toEqual([['b.ts', 'R', 'a.ts', 1, 2]]);
+});
+
+it('counts the files it does not name, as long as they are not all back', () => {
+  const talk = message({ changedFiles: [change('a.ts', 'D', 1, { others: { count: 2 } }), change('a.ts', 'A', 2)] });
+  const count = (of: FlujoChatMessage) => countOfFiles(withFiles([], of.changedFiles));
+  const all = ['/work/a.ts', '/work/b.ts', '/work/c.ts'];
+  expect(count(talk)).toBe(3);
+  expect(count(afterFilesBack(talk, { files: all.slice(0, 2), calls: [1, 2], by: 9 }))).toBe(2);
+  const taken = afterFilesBack(talk, { files: all, calls: [1, 2], by: 9 });
+  expect(count(taken)).toBe(0);
+  expect(count(afterFilesBack(taken, { files: all, calls: [9], by: 10 }))).toBe(3);
+});
+
+it('tells in another chat what was done, without what takes it back here', () => {
+  expect(withoutWayBack(message({ changedFiles: [change('b.ts', 'R', 1, { from: 'a.ts', back: 9 })] })).changedFiles).toEqual([{ path: 'b.ts', status: 'R', from: 'a.ts', back: 9 }]);
 });
 
 it('marks only the changes that were taken back, and gives them back when the person keeps them after all', () => {

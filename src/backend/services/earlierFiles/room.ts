@@ -30,18 +30,21 @@ export const forgetSavedFileLimits = (): Promise<void> => clearItem(StorageKey.S
 
 export interface RoomForFiles {
   most: number;
+  /** Of that, what files may take that are only kept in case something changes them. */
+  inCase: number;
   /** What was needed last before this time goes. */
   oldest?: number;
   /** So much of the disk stays free for everything else. */
   keepFree: number;
 }
 
-/** How much of the disk earlier states of files may take: a twentieth of it, and at least 5 GB. */
+/** How much of the disk earlier states of files may take: a twentieth of it, and at least 5 GB. Half of that is for copies made in case. */
 export async function roomForEarlierFiles(): Promise<RoomForFiles> {
   const [saved, total, keepFree] = await Promise.all([
     savedFileLimits(), diskSpace().then(disk => disk.total, () => 0), diskSpaceToKeepFree().catch(() => 0),
   ]);
-  if (!saved) return { most: Math.max(5 * GB, Math.floor(total * SHARE_OF_THE_DISK)), keepFree };
-  if (!saved.isTidied) return { most: Math.max(saved.most, total), keepFree };
-  return { most: saved.most, keepFree, ...(saved.days === undefined ? {} : { oldest: Date.now() - saved.days * DAY_MS }) };
+  const most = Math.max(5 * GB, Math.floor(total * SHARE_OF_THE_DISK));
+  if (!saved) return { most, inCase: most / 2, keepFree };
+  if (!saved.isTidied) return { most: Math.max(saved.most, total), inCase: most / 2, keepFree };
+  return { most: saved.most, inCase: saved.most / 2, keepFree, ...(saved.days === undefined ? {} : { oldest: Date.now() - saved.days * DAY_MS }) };
 }

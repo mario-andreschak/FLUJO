@@ -6,10 +6,11 @@
  * the app bundle has no stable path for a `.js` file.
  *
  * Messages (types in earlierFilesWorker.ts):
- *   server -> worker  { type: 'room', most, oldest?, keepFree, own }   how much may be kept, since when, and FLUJO's own folders
+ *   server -> worker  { type: 'room', most, inCase, oldest?, keepFree, own }   how much may be kept, since when, and FLUJO's own folders
  *   server -> worker  { type: <name of a question>, number, ... }
+ *   server -> worker  { type: 'there' }           asks whether this thread still answers
  *   worker -> server  { type: 'opened' }          asks for the room
- *   worker -> server  { type: 'answer', number, answer?, error? }, { type: 'trouble', text }
+ *   worker -> server  { type: 'answer', number, answer?, error? }, { type: 'here' }, { type: 'trouble', text }
  */
 export const EARLIER_FILES_WORKER_SOURCE = String.raw`'use strict';
 const { parentPort, workerData } = require('node:worker_threads');
@@ -19,9 +20,12 @@ const path = require('node:path');
 const { setImmediate: nextTurn, setTimeout: sleep } = require('node:timers/promises');
 const { DatabaseSync } = require('node:sqlite');
 
-const { folder: STORE } = workerData;
+const { folder: STORE, isAgain: IS_AGAIN } = workerData;
 const DATABASE = path.join(STORE, 'files.sqlite');
 const CONTENTS = path.join(STORE, 'contents');
+/** Given up when the disk is full to the last byte: without any room nothing could be cleared away either. */
+const RESERVE = path.join(STORE, 'reserve');
+const RESERVE_BYTES = 4 * 1024 * 1024;
 /** Larger files lie beside the database. */
 const IN_DATABASE = 256 * 1024;
 /** Other questions are answered in between. */
@@ -29,6 +33,7 @@ const SLICE_MS = 15;
 /** The clock of a disk runs in steps. */
 const CLOCK_MS = 50;
 const HOUR_MS = 3600000;
+const DAY_MS = 24 * HOUR_MS;
 
 /** Kept only when they are about to be deleted: these hold the history of a project. */
 const HISTORY = new Set(['.git', '.hg', '.svn']);
@@ -46,23 +51,24 @@ const trouble = error => parentPort.postMessage({ type: 'trouble', text: error?.
 /** state: how one file was once. seen: how it was at the last look. change: what a call made of it. */
 const TABLES = [
   'CREATE TABLE IF NOT EXISTS content(id INTEGER PRIMARY KEY, hash TEXT UNIQUE, size INTEGER NOT NULL, used INTEGER NOT NULL, spare INTEGER NOT NULL, linked INTEGER NOT NULL DEFAULT 0, data BLOB)',
-  'CREATE INDEX IF NOT EXISTS content_used ON content(used)',
-  'CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, changed REAL NOT NULL, mode INTEGER NOT NULL, target TEXT, content INTEGER)',
+  'CREATE INDEX IF NOT EXISTS content_goes ON content(spare DESC, used, id)',
+  'CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, changed REAL NOT NULL, mode INTEGER NOT NULL, inode TEXT, target TEXT, content INTEGER)',
   'CREATE INDEX IF NOT EXISTS state_content ON state(content) WHERE content IS NOT NULL',
   'CREATE TABLE IF NOT EXISTS folder(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, looked INTEGER)',
   'CREATE TABLE IF NOT EXISTS seen(folder INTEGER NOT NULL, name TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(folder, name)) WITHOUT ROWID',
   'CREATE INDEX IF NOT EXISTS seen_state ON seen(state)',
-  'CREATE TABLE IF NOT EXISTS call(id INTEGER PRIMARY KEY, chat TEXT, conversation TEXT, tool_call TEXT, node TEXT, app TEXT, tool TEXT, machine TEXT, folders TEXT NOT NULL, began INTEGER NOT NULL, ended INTEGER, elsewhere INTEGER NOT NULL, back INTEGER NOT NULL, cut_off INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS call(id INTEGER PRIMARY KEY, chat TEXT, conversation TEXT, tool_call TEXT, node TEXT, app TEXT, tool TEXT, machine TEXT, folders TEXT NOT NULL, owner INTEGER, began INTEGER NOT NULL, answered INTEGER, ended INTEGER, elsewhere INTEGER NOT NULL, back INTEGER NOT NULL, cut_off INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS call_chat ON call(chat, began)',
   'CREATE INDEX IF NOT EXISTS call_conversation ON call(conversation, began)',
   'CREATE INDEX IF NOT EXISTS call_open ON call(id) WHERE ended IS NULL',
   'CREATE TABLE IF NOT EXISTS change(id INTEGER PRIMARY KEY, call INTEGER NOT NULL, path TEXT NOT NULL, was INTEGER, now INTEGER, named INTEGER NOT NULL, unsure INTEGER NOT NULL, UNIQUE(call, path))',
+  'CREATE INDEX IF NOT EXISTS change_path ON change(path)',
   'CREATE INDEX IF NOT EXISTS change_was ON change(was) WHERE was IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS change_now ON change(now) WHERE now IS NOT NULL',
 ];
 
 let db, statements = new Map(), total = 0, spareTotal = 0;
-let room = { most: Infinity, oldest: undefined, keepFree: 0, own: [] };
+let room = { most: Infinity, inCase: Infinity, oldest: undefined, keepFree: 0, own: [] };
 
 function openDatabase() {
   fs.mkdirSync(CONTENTS, { recursive: true });
@@ -96,10 +102,15 @@ function open() {
     setAside();
     db = openDatabase();
   }
+  countContents();
+  safely(setReserve);
+  return db;
+}
+
+function countContents() {
   const sizes = db.prepare('SELECT spare, sum(size) AS size FROM content GROUP BY spare').all();
   total = sizes.reduce((sum, row) => sum + row.size, 0);
   spareTotal = sizes.find(row => row.spare)?.size ?? 0;
-  return db;
 }
 
 function letGo() {
@@ -127,7 +138,8 @@ function together(work) {
     db.exec('COMMIT');
     return answer;
   } catch (error) {
-    try { db.exec('ROLLBACK'); } catch { /* SQLite has already done it */ }
+    safely(() => db.exec('ROLLBACK'));
+    safely(countContents);
     throw error;
   } finally { isTogether = false; }
 }
@@ -135,9 +147,14 @@ function together(work) {
 /** Does one thing after the other and lets other questions be answered in between. */
 async function inSlices(things, work) {
   const iterator = things[Symbol.iterator]();
-  for (let next = iterator.next(); !next.done;) {
+  for (let isDone = false; !isDone;) {
     together(() => {
-      for (const until = Date.now() + SLICE_MS; !next.done && Date.now() < until; next = iterator.next()) work(next.value);
+      const until = Date.now() + SLICE_MS;
+      do {
+        const next = iterator.next();
+        isDone = next.done;
+        if (!isDone) work(next.value);
+      } while (!isDone && Date.now() < until);
     });
     await nextTurn();
   }
@@ -147,21 +164,28 @@ async function inSlices(things, work) {
 
 const isGone = error => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 const orNothing = read => { try { return read(); } catch (error) { if (isGone(error)) return undefined; throw error; } };
+const safely = read => { try { return read(); } catch { return undefined; } };
+const milliseconds = nanoseconds => Number(nanoseconds) / 1e6;
 
 /** What stands at a path now. Nothing for what is neither a file, a link nor a folder. */
 function standsAt(file) {
-  const stat = orNothing(() => fs.lstatSync(file));
+  const stat = orNothing(() => fs.lstatSync(file, { bigint: true }));
   if (!stat) return undefined;
-  if (stat.isDirectory()) return { kind: 'folder', size: 0, changed: 0, mode: stat.mode };
+  const mode = Number(stat.mode);
+  if (stat.isDirectory()) return { kind: 'folder', size: 0, changed: 0, mode };
+  const found = { inode: stat.dev + ':' + stat.ino, touched: milliseconds(stat.ctimeNs), born: milliseconds(stat.birthtimeNs) };
   if (stat.isSymbolicLink()) {
     const target = fs.readlinkSync(file);
-    return { kind: 'link', size: Buffer.byteLength(target), changed: 0, mode: 0, target, touched: stat.ctimeMs, born: stat.birthtimeMs };
+    return { ...found, kind: 'link', size: Buffer.byteLength(target), changed: 0, mode: 0, target };
   }
   if (!stat.isFile()) return undefined;
+  const size = Number(stat.size);
   // Such a file lies in the cloud; reading it would fetch it.
-  const isElsewhere = stat.blocks === 0 && stat.size > 4096;
-  return { kind: 'file', size: stat.size, changed: stat.mtimeMs, mode: stat.mode, touched: stat.ctimeMs, born: stat.birthtimeMs, isElsewhere };
+  const isElsewhere = stat.blocks === 0n && size > 4096;
+  return { ...found, kind: 'file', size, changed: milliseconds(stat.mtimeNs), mode, isElsewhere };
 }
+
+const isFolder = file => safely(() => fs.lstatSync(file))?.isDirectory() === true;
 
 /** A date that was written to a file comes back a little shorter. */
 const isSameTime = (left, right) => Math.abs(left - right) < 0.01;
@@ -169,8 +193,8 @@ const isSame = (state, now) => state.kind === now.kind
   && (state.kind === 'folder' || (state.kind === 'link' ? state.target === now.target : state.size === now.size && isSameTime(state.changed, now.changed)));
 
 const stateOf = id => id === null || id === undefined ? undefined : sql('SELECT * FROM state WHERE id=?').get(id);
-const newState = ({ kind, size, changed, mode, target }) => Number(
-  sql('INSERT INTO state(kind, size, changed, mode, target) VALUES(?,?,?,?,?)').run(kind, size, changed, mode, target ?? null).lastInsertRowid);
+const newState = ({ kind, size, changed, mode, inode, target }) => Number(
+  sql('INSERT INTO state(kind, size, changed, mode, inode, target) VALUES(?,?,?,?,?,?)').run(kind, size, changed, mode, inode ?? null, target ?? null).lastInsertRowid);
 /** The file was there, but nobody saw how. */
 const unseenState = () => newState({ kind: 'unseen', size: 0, changed: 0, mode: 0 });
 
@@ -180,14 +204,19 @@ const isAsKept = (left, right) => left === right || (left !== undefined && right
 const contentRow = id => id === null || id === undefined ? undefined : sql('SELECT id, hash, size, spare, linked FROM content WHERE id=?').get(id);
 const placeOf = id => path.join(CONTENTS, String(id));
 
-/** Whether what was kept is still what it was: a link to a file somebody went on writing in is not. */
+/** Whether what was kept is still what it was: a second name for a file somebody went on writing in is not. */
 function isKept(state) {
   if (state.kind !== 'file') return state.kind !== 'unseen';
   const content = contentRow(state.content);
-  if (!content) return false;
-  if (content.hash) return true;
-  const file = orNothing(() => fs.statSync(placeOf(content.id)));
+  if (!content || content.hash) return content !== undefined;
+  const file = safely(() => fs.statSync(placeOf(content.id)));
   return file !== undefined && (content.linked === 0 || (file.size === state.size && isSameTime(file.mtimeMs, state.changed)));
+}
+
+/** What was kept by a second name and still has another one: the next change to the file would change both. */
+function isShared(state) {
+  const content = contentRow(state.content);
+  return content?.linked === 1 && (safely(() => fs.statSync(placeOf(content.id)))?.nlink ?? 0) > 1;
 }
 
 const hashOf = data => createHash('sha256').update(data).digest('hex');
@@ -203,28 +232,32 @@ function holdsStill(state, file, now) {
 
 // ---------------------------------------------------------------- room
 
-const freeNow = () => { const { bavail, bsize } = fs.statfsSync(STORE); return bavail * bsize; };
+class NoRoom extends Error { code = 'ENOSPC'; }
+
+const freeOnDisk = () => { const { bavail, bsize } = fs.statfsSync(STORE); return bavail * bsize; };
+const emptyPages = () => sql('PRAGMA freelist_count').get().freelist_count;
+/** The database fills its own empty pages first. */
+const freeNow = () => freeOnDisk() + emptyPages() * sql('PRAGMA page_size').get().page_size;
 
 function forget({ id, hash, size, spare }) {
+  if (!hash) fs.rmSync(placeOf(id), { force: true });
   sql('UPDATE state SET content=NULL WHERE content=?').run(id);
   sql('DELETE FROM content WHERE id=?').run(id);
-  if (!hash) fs.rmSync(placeOf(id), { force: true });
   total -= size;
   if (spare) spareTotal -= size;
 }
 
-/** Forgets the oldest until so many bytes are free, or nothing is left. */
-function forgetOldest(bytes) {
+/** Forgets what is only kept in case and then the oldest, until so many bytes are free or nothing is left. */
+function forgetOldest(bytes, oldest = () => sql('SELECT id, hash, size, spare FROM content ORDER BY spare DESC, used, id LIMIT 200').all()) {
   for (let missing = bytes; missing > 0;) {
-    const some = sql('SELECT id, hash, size, spare FROM content WHERE size>0 ORDER BY used, id LIMIT 200').all();
-    if (some.length === 0) return false;
-    for (const content of some) {
-      if (missing <= 0) break;
+    const contents = oldest();
+    if (contents.length === 0) return;
+    for (const content of contents) {
+      if (missing <= 0) return;
       forget(content);
       missing -= content.size;
     }
   }
-  return true;
 }
 
 /** What is damaged, and the git repositories FLUJO 3.51 and older kept files in. The oldest first. */
@@ -237,84 +270,192 @@ function dropLeftovers() {
   return folders.length > 0;
 }
 
-/** Whether a file of this size can be kept once the oldest ones are gone. */
-const canFit = size => size <= room.most && (tooMuchWith(size) <= 0 || freeNow() + total - size >= room.keepFree);
+/** Copies that are being made count as well. */
+let underWay = 0;
 
-/** Clears away the oldest until there is room. What is only kept in case takes no more than half of it. */
-function makeRoom(size, isSpare) {
-  if (isSpare && (spareTotal + size > room.most / 2 || freeNow() - size < room.keepFree)) return false;
-  return canFit(size) && forgetOldest(tooMuchWith(size));
+/** size: of the file. onDisk: how much more of the disk it takes. */
+function tooMuchWith(size, onDisk = size) {
+  const missing = () => Math.max(total + underWay + size - room.most, room.keepFree + onDisk - freeNow());
+  return missing() > 0 && dropLeftovers() ? missing() : missing();
 }
 
-function tooMuchWith(size) {
-  const missing = () => Math.max(total + size - room.most, room.keepFree + size - freeNow());
-  return missing() > 0 && dropLeftovers() ? missing() : missing();
+/** Whether something of this size can be kept once the oldest is gone. On a short disk that is still what fits into half of the rest. */
+const canFit = (size, onDisk = size) => size <= room.most
+  && (tooMuchWith(size, onDisk) <= 0 || freeNow() + total - onDisk >= room.keepFree || onDisk <= freeNow() / 2);
+
+/** Clears away the oldest until there is room. isBack: the way back clears away nothing it may still need, only its end does. */
+function makeRoom(size, { isSpare = false, isBack = false, onDisk = size } = {}) {
+  if (isSpare) return makeSpareRoom(size);
+  if (isBack ? size > room.most || onDisk > freeNow() / 2 : !canFit(size, onDisk)) throw new NoRoom();
+  if (!isBack) forgetOldest(tooMuchWith(size, onDisk));
+}
+
+/** What is only kept in case takes the place of nothing but such copies in folders nobody has worked in since yesterday. */
+function makeSpareRoom(size) {
+  const missing = () => Math.max(spareTotal + underWay + size - room.inCase, tooMuchWith(size));
+  if (missing() > 0) forgetOldest(missing(), () => sql('SELECT id, hash, size, spare FROM content WHERE spare=1 AND used<? ORDER BY used, id LIMIT 200').all(Date.now() - DAY_MS));
+  if (missing() > 0) throw new NoRoom();
+}
+
+/** Gives empty pages of the database back to the disk, a few at a time. */
+async function giveBack() {
+  for (let left = emptyPages(), before = Infinity; left > 0 && left < before; before = left, left = emptyPages()) {
+    db.exec('PRAGMA incremental_vacuum(500)');
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    await nextTurn();
+  }
+}
+
+/** Nothing can be written any more, not even what says that something is gone. */
+const isFull = error => error?.code === 'ENOSPC' || ([10, 13, 14].includes(error?.errcode & 255) && (safely(freeOnDisk) ?? 0) < RESERVE_BYTES);
+
+async function freeFullDisk() {
+  letGo();
+  fs.rmSync(RESERVE, { force: true });
+  dropLeftovers();
+  together(() => forgetOldest(tooMuchWith(2 * RESERVE_BYTES)));
+  await giveBack();
+  setReserve();
+}
+
+function setReserve() {
+  if (!fs.existsSync(RESERVE) && freeOnDisk() > 2 * RESERVE_BYTES) fs.writeFileSync(RESERVE, Buffer.alloc(RESERVE_BYTES, 1));
 }
 
 // ---------------------------------------------------------------- keeping what is in a file
 
 class Moved extends Error {}
 
-/** A state gets its content. isGoing: the file is about to be deleted or moved, so a second name for it is enough. */
-function keep(file, id, { isGoing = false, isSpare = false } = {}) {
-  const state = stateOf(id);
-  if (state.kind !== 'file') return true;
-  if (isKept(state)) {
-    if (!isSpare) isNeeded(state.content);
-    return true;
+function asItWas(file, state) {
+  const now = standsAt(file);
+  if (!now || !isSame(state, now)) throw new Moved(file);
+}
+
+function isNeeded(id) {
+  const content = contentRow(id);
+  if (!content) return;
+  sql('UPDATE content SET used=?, spare=0 WHERE id=?').run(Date.now(), id);
+  if (content.spare) spareTotal -= content.size;
+}
+
+function addContent(state, { hash = null, data = null, isLinked = false, isSpare = false }) {
+  const id = Number(sql('INSERT INTO content(hash, size, used, spare, linked, data) VALUES(?,?,?,?,?,?)')
+    .run(hash, state.size, Date.now(), isSpare ? 1 : 0, isLinked ? 1 : 0, data).lastInsertRowid);
+  total += state.size;
+  if (isSpare) spareTotal += state.size;
+  return id;
+}
+
+const setContent = (state, id) => sql('UPDATE state SET content=? WHERE id=?').run(id, state.id);
+
+function keepSmall(file, state, how) {
+  const data = fs.readFileSync(file);
+  asItWas(file, state);
+  const hash = hashOf(data);
+  const known = sql('SELECT id FROM content WHERE hash=?').get(hash);
+  if (known) {
+    if (!how.isSpare) isNeeded(known.id);
+    setContent(state, known.id);
+    return;
   }
-  const asItWas = () => { const now = standsAt(file); if (!now || !isSame(state, now)) throw new Moved(file); };
-  const has = content => { sql('UPDATE state SET content=? WHERE id=?').run(content, id); return true; };
-  const add = (hash, data) => {
-    const content = Number(sql('INSERT INTO content(hash, size, used, spare, data) VALUES(?,?,?,?,?)').run(hash, state.size, Date.now(), isSpare ? 1 : 0, data).lastInsertRowid);
-    total += state.size;
-    if (isSpare) spareTotal += state.size;
-    return content;
-  };
-  if (state.size <= IN_DATABASE) {
-    const data = fs.readFileSync(file);
-    asItWas();
-    const hash = hashOf(data);
-    const known = sql('SELECT id FROM content WHERE hash=?').get(hash);
-    if (known) {
-      if (!isSpare) isNeeded(known.id);
-      return has(known.id);
-    }
-    return makeRoom(state.size, isSpare) && has(add(hash, data));
-  }
-  if (!makeRoom(state.size, isSpare)) return false;
-  const content = add(null, null);
-  const place = placeOf(content);
+  makeRoom(state.size, how);
+  setContent(state, addContent(state, { hash, data, ...how }));
+}
+
+/** The large files being copied, by their state. */
+const copying = new Map();
+
+async function keepLarge(file, id, how) {
+  while (copying.has(id)) await copying.get(id).catch(() => undefined);
+  if (isKeptFor(stateOf(id), how)) return;
+  const copy = copyBeside(file, stateOf(id), how);
+  copying.set(id, copy);
+  try { await copy; } finally { copying.delete(id); }
+}
+
+/** Other questions are answered while it is copied, and what is in the store is always whole. */
+async function copyBeside(file, state, how) {
+  const part = path.join(CONTENTS, randomUUID());
+  const isLinked = how.isGoing === true && canLink(file, part);
   try {
-    fs.rmSync(place, { force: true });
-    if (isGoing && canLink(file, place)) sql('UPDATE content SET linked=1 WHERE id=?').run(content);
-    else fs.copyFileSync(file, place, fs.constants.COPYFILE_FICLONE);
-    asItWas();
-    return has(content);
-  } catch (error) {
-    forget({ id: content, hash: null, size: state.size, spare: isSpare });
-    throw error;
-  }
+    together(() => makeRoom(state.size, { ...how, onDisk: isLinked ? 0 : state.size }));
+    underWay += state.size;
+    try {
+      if (!isLinked) await fs.promises.copyFile(file, part, fs.constants.COPYFILE_FICLONE);
+    } finally { underWay -= state.size; }
+    asItWas(file, state);
+    together(() => {
+      const before = contentRow(stateOf(state.id)?.content);
+      const content = addContent(state, { ...how, isLinked });
+      fs.renameSync(part, placeOf(content));
+      setContent(state, content);
+      if (before) forget(before);
+    });
+  } finally { fs.rmSync(part, { force: true }); }
 }
 
 function canLink(file, place) {
   try { fs.linkSync(file, place); return true; } catch { return false; }
 }
 
-function isNeeded(content) {
-  const row = contentRow(content);
-  if (!row) return;
-  sql('UPDATE content SET used=?, spare=0 WHERE id=?').run(Date.now(), content);
-  if (row.spare) spareTotal -= row.size;
+/** For a file that is about to go, a second name is enough. Every other change needs a copy of its own. */
+function isKeptFor(state, { isGoing = false, isSpare = false }) {
+  if (state.kind !== 'file') return true;
+  if (!isKept(state) || (!isGoing && isShared(state))) return false;
+  if (!isSpare) isNeeded(state.content);
+  return true;
 }
 
-/** Keeps it when that is possible. The work goes on either way. */
-function tryToKeep(file, id, how) {
-  try { return keep(file, id, how); } catch (error) {
+/**
+ * Keeps files: { file, id: its state, isGoing: it is about to be deleted or replaced, isBack: by the way back }. Small ones
+ * go into the database in one go, large ones are copied one after the other. Returns the ones that cannot be kept, and why.
+ */
+async function keepAll(files) {
+  const large = [], notKept = [];
+  const cannot = (file, error) => {
     if (error.errcode !== undefined) throw error;
-    return false;
-  }
+    notKept.push({ file, error });
+  };
+  await inSlices(files, ({ file, id, error, isGoing, isBack }) => {
+    if (error) cannot(file, error);
+    const state = stateOf(id), how = { isGoing, isBack };
+    if (!state || isKeptFor(state, how)) return;
+    if (state.size > IN_DATABASE) large.push({ file, id, how });
+    else try { keepSmall(file, state, how); } catch (problem) { cannot(file, problem); }
+  });
+  for (const { file, id, how } of large) await keepLarge(file, id, how).catch(error => cannot(file, error));
+  return notKept;
 }
+
+/** Keeps small files in case something changes them, as many as there is room for. Returns the large ones. */
+async function keepSmallInCase(files) {
+  const large = [];
+  let hasRoom = true;
+  await inSlices(files, one => {
+    const state = hasRoom ? stateOf(one.id) : undefined;
+    if (state?.kind !== 'file' || isKept(state)) return;
+    if (safely(() => standsAt(one.file))?.isElsewhere) return;
+    if (state.size > IN_DATABASE) large.push(one);
+    else try { keepSmall(one.file, state, { isSpare: true }); } catch (error) {
+      if (error.errcode !== undefined) throw error;
+      hasRoom = !(error instanceof NoRoom);
+    }
+  });
+  return large;
+}
+
+let largeInCase = Promise.resolve();
+/** One at a time, whatever folder they lie in. What a call itself made of a large file is not copied after every call. */
+function keepLargeInCase(files) {
+  return largeInCase = largeInCase.then(async () => {
+    for (const { file, id } of files) {
+      if (sql('SELECT 1 FROM change WHERE now=? AND was IS NOT now LIMIT 1').get(id)) continue;
+      await keepLarge(file, id, { isSpare: true }).catch(error => { if (error.errcode !== undefined) throw error; });
+    }
+  }).catch(trouble);
+}
+
+const keepInCase = async files => keepLargeInCase(await keepSmallInCase(files));
 
 // ---------------------------------------------------------------- what was seen last
 
@@ -334,12 +475,26 @@ function rememberNow(file, now) {
   return state;
 }
 
+/** The same before a call: what another one changed there until now is still its change. */
+function rememberBefore(file, now) {
+  const seen = now.kind === 'folder' ? undefined : seenState(file);
+  const id = rememberNow(file, now);
+  if (seen && seen.id !== id) {
+    const difference = { file, was: seen.id, now: id, isKnown: true, touched: now.touched };
+    const call = callOf(difference);
+    if (call) record(call.id, { ...difference, isUnsure: canBeOfPerson(call, difference) });
+  }
+  return id;
+}
+
 /** Everything below a folder, the folder itself not. */
-function* below(folder, leftOut = LEFT_OUT) {
+function* below(folder, leftOut = LEFT_OUT, cannotRead = () => undefined) {
   const waiting = [folder];
   while (waiting.length > 0) {
     const dir = waiting.pop();
-    for (const entry of orNothing(() => fs.readdirSync(dir, { withFileTypes: true })) ?? []) {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) { if (!isGone(error)) cannotRead(dir, error); }
+    for (const entry of entries) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (leftOut.has(entry.name)) continue;
@@ -459,6 +614,7 @@ async function lookEverywhere(root) {
   const notVisited = sql('SELECT id, path FROM folder WHERE path>? AND path<? AND looked<>?').all(...rangeOf(root).slice(1), number);
   await inSlices(notVisited, row => folderIsGone(row, differences));
   if (news) news.isWhole = true;
+  endLater(root);
   return differences;
 }
 
@@ -486,14 +642,15 @@ async function lookWhere(root, names) {
   return differences;
 }
 
+
 // ---------------------------------------------------------------- what the system says
 
 /** Here the system itself says what changed below a folder, so that a large one is looked through once and not before and after each command. */
 const SAYS_WHAT_CHANGED = process.platform === 'win32' || process.platform === 'darwin';
 const NEWS_COME_AFTER_MS = process.platform === 'win32' ? 20 : 150;
-/** A folder that is watched cannot be renamed on Windows, so this ends soon after the work there. */
+/** The folders above one that is watched cannot be renamed on Windows, so this ends soon after the work there. */
 const WATCHED_FOR_MS = 60000;
-/** root -> { names, isWhole, watcher } */
+/** root -> { names, isWhole, watcher, ending } */
 const watched = new Map();
 
 function watch(root) {
@@ -519,15 +676,20 @@ function stopWatching(root) {
   news?.watcher.close();
 }
 
+function endLater(root) {
+  const news = watched.get(root);
+  if (!news) return;
+  clearTimeout(news.ending);
+  news.ending = setTimeout(() => isGoingOnIn(root) ? endLater(root) : stopWatching(root), WATCHED_FOR_MS).unref();
+}
+
 /** What changed since the last look. Undefined when only a whole look can tell. */
 async function newsOf(root) {
   if (!watched.get(root)?.isWhole) return undefined;
   await sleep(NEWS_COME_AFTER_MS);
   const news = watched.get(root);
   if (!news?.isWhole) return undefined;
-  clearTimeout(news.ending);
-  const endLater = () => { news.ending = setTimeout(() => isGoingOnIn(root) ? endLater() : stopWatching(root), WATCHED_FOR_MS).unref(); };
-  endLater();
+  endLater(root);
   const names = [...news.names];
   news.names.clear();
   return names;
@@ -544,67 +706,86 @@ function notKeptIn(root) {
       .run(Date.now(), ...rangeOf(root));
   }
   return sql("SELECT folder.path AS dir, seen.name, state.id FROM folder JOIN seen ON seen.folder=folder.id JOIN state ON state.id=seen.state WHERE state.kind='file' AND state.content IS NULL AND "
-    + isIn('folder.path') + ' ORDER BY state.size, state.changed DESC').all(...rangeOf(root)).map(({ dir, name, id }) => ({ file: path.join(dir, name), now: id }));
+    + isIn('folder.path') + ' ORDER BY state.size, state.changed DESC').all(...rangeOf(root)).map(({ dir, name, id }) => ({ file: path.join(dir, name), id }));
 }
 
-/** Keeps files in case a command changes them, as many as there is room for. */
-const keepInCase = files => inSlices(files, ({ file, now }) => {
-  const state = stateOf(now);
-  if (state?.kind !== 'file' || spareTotal + state.size > room.most / 2) return;
-  if (!safely(() => standsAt(file))?.isElsewhere) tryToKeep(file, now, { isSpare: true });
-});
-
-/** Of each folder one look at a time, and one that waits for it. */
+/** Of each folder one look at a time, and one that waits for it. large: files that are copied in case only once a call can change them. */
 const looks = new Map();
+function looksAt(root) {
+  if (!looks.has(root)) looks.set(root, { running: undefined, next: undefined, keepingSmall: Promise.resolve(), keeping: undefined, large: [], isWorkedIn: false });
+  return looks.get(root);
+}
 
 /** A look that begins after now. What it finds belongs to the calls that go on there. */
 function lookAnew(root) {
-  const at = looks.get(root) ?? { running: undefined, next: undefined };
-  looks.set(root, at);
+  const at = looksAt(root);
   const run = async () => {
     at.next = undefined;
     const news = await newsOf(root);
     const found = await look(root, news);
     await belongsToCalls(found);
-    at.keeping = (at.keeping ?? Promise.resolve()).then(() => keepInCase(news ? found : notKeptIn(root))).catch(trouble);
+    if (!news) at.large = [];
+    const files = news ? found.filter(({ now }) => now !== null).map(({ file, now }) => ({ file, id: now })) : notKeptIn(root);
+    at.keepingSmall = at.keepingSmall.then(async () => { at.large.push(...await keepSmallInCase(files)); }).catch(trouble);
+    at.keeping = at.keepingSmall.then(() => at.isWorkedIn ? keepLargeInCase(at.large.splice(0)) : undefined);
   };
   const start = () => at.running = run().finally(() => { if (!at.next) at.running = undefined; });
   if (!at.running) return start();
   return at.next ??= at.running.catch(() => undefined).then(start);
 }
-const isKeeping = root => looks.get(root)?.keeping;
 
 // ---------------------------------------------------------------- calls
 
-/** The calls that go on: id -> { began, over?, folders, hasLooked, aloneSince? } */
+/** The calls that go on: id -> { began, answered?, folders, hasLooked, isAfter, isCutOff? } */
 const going = new Map();
 
-/** The same file under another name keeps its state, so that nothing has to be kept twice. */
-function pairMoves(differences) {
-  const gone = new Map(), added = new Map();
-  const group = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value]);
-  for (const difference of differences) {
-    const state = stateOf(difference.now ?? difference.was);
-    if (state?.kind !== 'file' || state.size === 0) continue;
-    const key = state.size + ' ' + Math.round(state.changed);
-    if (difference.now === null) group(gone, key, difference);
-    else if (difference.was === null) group(added, key, difference);
-  }
-  for (const [key, news] of added) {
-    const olds = gone.get(key) ?? [];
-    for (const difference of news) {
-      const same = olds.length === 1 && news.length === 1 ? olds[0] : olds.find(old => path.basename(old.file) === path.basename(difference.file));
-      if (!same || !holdsStill({ ...stateOf(same.was), changed: -1 }, difference.file, standsAt(difference.file)) && contentRow(stateOf(same.was).content)?.hash) continue;
-      olds.splice(olds.indexOf(same), 1);
-      difference.now = same.was;
-      noteSeen(difference.file, same.was);
+const sameFile = ({ inode, size, changed }) => inode + ' ' + size + ' ' + Math.round(changed);
+const sameDate = ({ size, changed }) => size + ' ' + Math.round(changed);
+
+/** The same file under another name keeps its state, so that it comes back by getting its name again. */
+async function pairMoves(differences) {
+  const added = differences.filter(({ was, now }) => was === null && now !== null);
+  if (added.length === 0) return;
+  const byInode = new Map(), byDate = new Map();
+  const goes = old => {
+    const state = stateOf(old.was);
+    if (state?.kind !== 'file') return;
+    old.state = state;
+    byInode.set(sameFile(state), old);
+    if (state.size === 0) return;
+    if (byDate.has(sameDate(state))) byDate.get(sameDate(state)).add(old);
+    else byDate.set(sameDate(state), new Set([old]));
+  };
+  const news = new Map();
+  await inSlices([...differences.filter(({ was, now }) => was !== null && now === null), ...goneBefore()], goes);
+  await inSlices(added, difference => {
+    const state = difference.state = stateOf(difference.now);
+    if (state.kind === 'file') news.set(sameDate(state), (news.get(sameDate(state)) ?? 0) + 1);
+  });
+  await inSlices(added, difference => {
+    const { file, state } = difference;
+    if (state.kind !== 'file') return;
+    let old = byInode.get(sameFile(state));
+    if (!old) {
+      const olds = [...byDate.get(sameDate(state)) ?? []];
+      old = olds.length === 1 && news.get(sameDate(state)) === 1 ? olds[0] : olds.find(one => path.basename(one.file) === path.basename(file));
+      if (!old || (contentRow(old.state.content)?.hash && !holdsStill({ ...old.state, changed: -1 }, file, standsAt(file)))) return;
     }
-  }
+    byInode.delete(sameFile(old.state));
+    byDate.get(sameDate(old.state))?.delete(old);
+    difference.now = old.was;
+    noteSeen(file, old.was);
+  });
 }
+
+/** What the calls that go on have already deleted or moved to where nobody has looked yet. */
+const goneBefore = () => sql('SELECT path AS file, was FROM change WHERE call IN (SELECT value FROM json_each(?)) AND was IS NOT NULL AND now IS NULL AND NOT EXISTS (SELECT 1 FROM change AS there WHERE there.now=change.was)')
+  .all(JSON.stringify([...going.keys()]));
 
 /** What may be the person's own work never takes the place of what the call certainly did. */
 function record(call, { file, was, now, isNamed = false, isUnsure = false }) {
-  sql('INSERT INTO change(call, path, was, now, named, unsure) VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET now=excluded.now WHERE excluded.unsure<=change.unsure').run(call, file, was, now, isNamed ? 1 : 0, isUnsure ? 1 : 0);
+  sql('INSERT INTO change(call, path, was, now, named, unsure) VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET now=excluded.now, unsure=max(unsure, excluded.unsure) WHERE excluded.unsure<=unsure OR was IS now')
+    .run(call, file, was, now, isNamed ? 1 : 0, isUnsure ? 1 : 0);
   const state = stateOf(was);
   if (state?.content) isNeeded(state.content);
 }
@@ -612,16 +793,17 @@ function record(call, { file, was, now, isNamed = false, isUnsure = false }) {
 /** Whose change it is: of several calls that go on in the folder the last one that had begun by then. */
 function callOf({ file, isKnown, now, touched }) {
   const calls = [...going.values()].filter(call => call.folders.some(folder => file.startsWith(startOf(folder))) && (now === null || touched === undefined || (isKnown && call.hasLooked) || touched >= call.began - CLOCK_MS));
-  const fitting = calls.filter(call => touched === undefined || (touched >= call.began - CLOCK_MS && touched <= (call.over ?? Infinity) + CLOCK_MS));
+  const fitting = calls.filter(call => touched === undefined || (touched >= call.began - CLOCK_MS && touched <= (call.answered ?? Infinity) + CLOCK_MS));
   return (fitting.length > 0 ? fitting : calls).at(-1);
 }
 
-/** Only a program was left at work then, or FLUJO itself was not there: the person may have done it as well. */
-const canBeOfPerson = ({ isCutOff, aloneSince }, { touched }) => isCutOff === true || (aloneSince !== undefined && (touched === undefined || touched >= aloneSince - CLOCK_MS));
+/** Once the call has answered only a program it started is at work, and the person may have done it as well; or FLUJO itself was not there. */
+const canBeOfPerson = ({ isCutOff, answered, isAfter }, { touched }) => isCutOff === true
+  || (answered !== undefined && (touched === undefined ? isAfter : touched > answered + CLOCK_MS));
 
 async function belongsToCalls(differences) {
   if (going.size === 0) return;
-  together(() => pairMoves(differences));
+  await pairMoves(differences);
   await inSlices(differences, difference => {
     const call = callOf(difference);
     if (!call) return;
@@ -631,56 +813,67 @@ async function belongsToCalls(differences) {
   });
 }
 
-/** What a call names is kept before it runs, whatever folder it lies in. Returns what could not be kept. */
-async function keepNamed(call, named) {
-  const notKept = [];
-  const before = (file, isGoing) => {
-    const now = standsAt(file);
-    const state = now ? rememberNow(file, now) : null;
-    record(call, { file, was: state, now: state, isNamed: true });
-    if (state !== null && !tryToKeep(file, state, { isGoing })) notKept.push(file);
-    return now;
+/** Notes how everything is that a call names, whatever folder it lies in, and says what of it to keep. What is only moved needs no more than that. */
+function* asBefore(call, named) {
+  const before = (file, how) => {
+    try {
+      const now = standsAt(file), id = now ? rememberBefore(file, now) : null;
+      record(call, { file, was: id, now: id, isNamed: true });
+      return { file, now, id: how === 'moved' ? null : id, isGoing: how === 'deleted' || how === 'replaced', isBack: how === 'replaced' };
+    } catch (error) {
+      if (error.errcode !== undefined) throw error;
+      return { file, error };
+    }
   };
-  for (const { file, isGoing } of named) {
-    if (REMADE.has(path.basename(file)) && standsAt(file)?.kind === 'folder') {
+  for (const { file, how } of named) {
+    if (REMADE.has(path.basename(file)) && isFolder(file)) {
       sql('UPDATE call SET elsewhere=1 WHERE id=?').run(call);
       continue;
     }
-    const now = together(() => {
-      const missing = [];
-      for (let above = path.dirname(file); above !== path.dirname(above) && !fs.existsSync(above); above = path.dirname(above)) missing.push(above);
-      for (const above of missing) record(call, { file: above, was: null, now: null, isNamed: true });
-      return before(file, isGoing);
-    });
-    if (now?.kind === 'folder' && isGoing) await inSlices(below(file, REMADE), child => before(child, isGoing));
+    for (let above = path.dirname(file); above !== path.dirname(above) && !fs.existsSync(above); above = path.dirname(above)) record(call, { file: above, was: null, now: null, isNamed: true });
+    const one = before(file, how);
+    yield one;
+    if (one.now?.kind === 'folder' && (how === 'deleted' || how === 'moved')) for (const child of below(file, REMADE)) yield before(child, how);
   }
-  return notKept;
 }
 
-/** What became of the files a call named. */
-async function compareNamed(call) {
+/** What became of the files a call named. isUnsure: nobody saw when they changed. */
+async function compareNamed(call, isUnsure = false) {
   const rows = sql('SELECT path, was, now FROM change WHERE call=? AND named=1').all(call);
   const differences = [];
   const known = new Set(rows.map(row => row.path));
   const compare = (file, was, last) => {
-    const now = standsAt(file);
+    let now;
+    try { now = standsAt(file); } catch { return; }
     if (!now) {
       if (last !== null) noteGone(file);
-      return differences.push({ file, was, now: null, isNamed: true });
+      differences.push({ file, was, now: null });
+      return;
     }
-    const state = stateOf(last);
-    if (state && isSame(state, now)) return differences.push({ file, was, now: last, isNamed: true });
-    const id = rememberNow(file, now);
-    differences.push({ file, was, now: id, isNamed: true });
-    if (now.size <= IN_DATABASE) tryToKeep(file, id, { isSpare: true });
+    const state = stateOf(last), isUnchanged = state !== undefined && isSame(state, now);
+    const id = isUnchanged ? last : rememberNow(file, now);
+    differences.push({ file, was, now: id });
+    if (!isUnchanged && now.kind === 'file' && now.size <= IN_DATABASE) try { keepSmall(file, stateOf(id), { isSpare: true }); } catch (error) { if (error.errcode !== undefined) throw error; }
   };
   await inSlices(rows, ({ path: file, was, now }) => compare(file, was, now));
   for (const { path: file, was } of rows.filter(row => row.was === null)) {
-    if (standsAt(file)?.kind !== 'folder') continue;
+    if (!isFolder(file)) continue;
     await inSlices(below(file), child => { if (!known.has(child)) { known.add(child); compare(child, null, null); } });
   }
-  together(() => pairMoves(differences));
-  await inSlices(differences, difference => record(call, difference));
+  await pairMoves(differences);
+  await inSlices(differences, difference => record(call, { ...difference, isNamed: true, isUnsure }));
+  await separate(call);
+}
+
+/** What was kept by a second name because it was about to go, and did not go: only a copy of its own outlives the next change to it. */
+async function separate(call) {
+  const states = sql('SELECT change.path, state.* FROM change JOIN state ON state.id=change.was JOIN content ON content.id=state.content WHERE change.call=? AND content.linked=1').all(call);
+  for (const { path: file, ...state } of states) {
+    if (!isShared(state)) continue;
+    const now = safely(() => standsAt(file));
+    if (now && isSame(state, now)) together(() => forget(contentRow(state.content)));
+    else await keepLarge(placeOf(state.content), state.id, {}).catch(error => { if (error.errcode !== undefined) throw error; });
+  }
 }
 
 /** A file that is as it was is no change. */
@@ -688,59 +881,68 @@ const dropUnchanged = call => sql('DELETE FROM change WHERE call=? AND was IS no
 
 /** Chats keep the numbers of their calls. One that was given before this store was emptied or damaged never comes again. */
 const newNumber = () => Math.max(Date.now(), sql('SELECT coalesce(max(id), 0) + 1 AS next FROM call').get().next);
-const beginCall = ({ chat, conversation, toolCall, node, app, tool, machine, folders = [], isElsewhere = false, isBack = false }) => Number(
-  sql('INSERT INTO call(id, chat, conversation, tool_call, node, app, tool, machine, folders, began, elsewhere, back) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(
+const beginCall = ({ chat, conversation, toolCall, node, app, tool, machine, folders = [], isElsewhere = false, isBack = false }) => together(() => Number(
+  sql('INSERT INTO call(id, chat, conversation, tool_call, node, app, tool, machine, folders, owner, began, elsewhere, back) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     newNumber(), chat ?? null, conversation ?? null, toolCall ?? null, node ?? null, app ?? null, tool ?? null, machine ?? null,
-    JSON.stringify(folders), Date.now(), isElsewhere ? 1 : 0, isBack ? 1 : 0).lastInsertRowid);
+    JSON.stringify(folders), process.pid, Date.now(), isElsewhere ? 1 : 0, isBack ? 1 : 0).lastInsertRowid));
 
 const within = (ms, work) => Promise.race([work, sleep(ms, undefined, { ref: false })]);
 
 /** Before a call: keeps what it names, looks at the folders it can change, and waits for that no longer than the person would notice. */
-async function begin({ call, named, folders, wait }) {
-  const id = beginCall({ ...call, folders });
-  const notKept = await keepNamed(id, named);
+async function begin(question) {
+  const { call, named, folders, wait } = question;
+  const id = question.id ??= beginCall({ ...call, folders });
+  const notKept = await keepAll(asBefore(id, named));
   const isNew = folders.some(root => !folderRow(root)?.looked);
   let hasLooked = false;
-  const looked = Promise.all(folders.map(async root => { await lookAnew(root); await isKeeping(root); })).then(() => { hasLooked = true; }, trouble);
-  await within(wait, looked);
+  const looked = Promise.all(folders.map(root => { looksAt(root).isWorkedIn = true; return lookAnew(root); })).then(() => { hasLooked = true; }, trouble);
+  const kept = looked.then(() => Promise.all([
+    ...folders.map(root => looksAt(root).keeping),
+    ...(call.isElsewhere ? [keepInCase(sql('SELECT path AS file, now AS id FROM change WHERE call=? AND now IS NOT NULL').all(id))] : []),
+  ])).catch(trouble);
+  await within(wait, kept);
   const began = Date.now();
   // What a command deletes in a folder nobody has seen yet is not noticed.
   sql('UPDATE call SET began=?, elsewhere=max(elsewhere, ?) WHERE id=?').run(began, isNew && !hasLooked ? 1 : 0, id);
   going.set(id, { id, began, folders, hasLooked, isAfter: false, chat: call.chat, conversation: call.conversation, machine: call.machine });
-  return { id, notKept };
+  return { id, notKept: notKept.map(({ file }) => file) };
 }
 
 /** How many files a call changed, and a sign that is another one when it changed something since. */
 const madeBy = call => sql("SELECT count(*) AS count, count(*) || ' ' || total(now) AS sign FROM change WHERE call=?").get(call);
 
+const goesOnAgain = ({ id, began, answered, folders }) => going.set(id, { id, began, answered: answered ?? undefined, folders: JSON.parse(folders), hasLooked: true, isAfter: answered !== null }).get(id);
+
 /** This thread may have been started anew while the call went on. */
 function reopened(call) {
-  const row = sql('SELECT began, folders FROM call WHERE id=?').get(call);
-  if (!row) return undefined;
-  going.set(call, { id: call, began: row.began, folders: JSON.parse(row.folders), hasLooked: true, isAfter: false });
-  return going.get(call);
+  const row = sql('SELECT id, began, answered, folders FROM call WHERE id=?').get(call);
+  return row && goesOnAgain(row);
 }
 
-/**
- * After a call. goesOn: a program it started still runs, so the folders are looked at again when that has ended.
- * isAlone: the work that made the call does not go on.
- */
-async function end({ call, goesOn = false, isAlone = false }) {
+/** After a call. goesOn: a program it started still runs, so the folders are looked at again when that has ended. */
+async function end(question) {
+  const { call, goesOn = false } = question;
   const one = going.get(call) ?? reopened(call);
   if (!one) return { count: 0, isNews: false };
-  one.over ??= Date.now();
-  try {
-    if (!one.isAfter) await compareNamed(call);
-    await Promise.all(one.folders.map(root => lookAnew(root)));
-    dropUnchanged(call);
-  } finally {
+  one.answered ??= Date.now();
+  const settle = () => {
     one.isAfter = true;
-    if (isAlone) one.aloneSince ??= one.over;
-    if (!goesOn) {
-      going.delete(call);
-      sql('UPDATE call SET ended=? WHERE id=?').run(Date.now(), call);
+    if (goesOn) return;
+    going.delete(call);
+    sql('UPDATE call SET ended=? WHERE id=?').run(Date.now(), call);
+  };
+  try {
+    if (!one.isAfter) {
+      await compareNamed(call, one.isCutOff);
+      sql('UPDATE call SET answered=? WHERE id=?').run(one.answered, call);
     }
+    await Promise.all(one.folders.map(lookAnew));
+    dropUnchanged(call);
+  } catch (error) {
+    if (question.isLast || !canBeHelped(error)) settle();
+    throw error;
   }
+  settle();
   const { count, sign } = madeBy(call);
   const isNews = sign !== one.told && (count > 0 || one.told !== undefined);
   one.told = sign;
@@ -748,21 +950,16 @@ async function end({ call, goesOn = false, isAlone = false }) {
   return { count, isNews };
 }
 
-/** The work these calls were made for is over; only programs they started go on. */
-async function leftAlone({ calls }) {
-  for (const one of calls.map(id => going.get(id)).filter(Boolean)) {
-    await Promise.all(one.folders.map(root => lookAnew(root)));
-    one.aloneSince ??= Date.now();
-  }
-}
+const isAlive = process_ => { try { process.kill(process_, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 
 /** Calls FLUJO was cut off in: what changed there since may also be the person's. */
 async function endCutOff() {
-  for (const { id, folders, began } of sql('SELECT id, folders, began FROM call WHERE ended IS NULL').all()) {
-    if (going.has(id)) continue;
-    going.set(id, { id, began, folders: JSON.parse(folders), hasLooked: true, isAfter: false, isCutOff: true });
-    sql('UPDATE call SET cut_off=1 WHERE id=?').run(id);
-    await end({ call: id }).catch(trouble);
+  for (const row of sql('SELECT id, folders, began, answered, owner, back FROM call WHERE ended IS NULL').all()) {
+    if (going.has(row.id) || (row.owner === process.pid ? IS_AGAIN : isAlive(row.owner))) continue;
+    goesOnAgain(row).isCutOff = true;
+    sql('UPDATE call SET cut_off=1 WHERE id=?').run(row.id);
+    if (row.back) for (const dir of new Set(sql('SELECT path FROM change WHERE call=?').all(row.id).map(({ path: file }) => path.dirname(file)))) dropHalfDone(dir);
+    await end({ call: row.id, isLast: true }).catch(trouble);
   }
 }
 let cutOffEnded;
@@ -783,18 +980,17 @@ function adopt({ call, at, files }) {
     if (!kept) return null;
     if (!kept.data) return unseenState();
     const data = Buffer.from(kept.data), hash = hashOf(data);
-    const id = newState({ kind: 'file', size: data.length, changed: at, mode: kept.mode });
-    let content = sql('SELECT id FROM content WHERE hash=?').get(hash)?.id;
-    if (content === undefined && makeRoom(data.length, false)) {
-      content = Number(sql('INSERT INTO content(hash, size, used, spare, data) VALUES(?,?,?,0,?)').run(hash, data.length, at, data).lastInsertRowid);
-      total += data.length;
-    }
-    sql('UPDATE state SET content=? WHERE id=?').run(content ?? null, id);
-    return id;
+    const state = stateOf(newState({ kind: 'file', size: data.length, changed: at, mode: kept.mode }));
+    const content = sql('SELECT id FROM content WHERE hash=?').get(hash)?.id;
+    try {
+      if (content === undefined) makeRoom(data.length);
+      setContent(state, content ?? addContent(state, { hash, data }));
+    } catch (error) { if (!(error instanceof NoRoom)) throw error; }
+    return state.id;
   };
   return together(() => {
     const id = beginCall(call);
-    sql('UPDATE call SET began=?, ended=? WHERE id=?').run(at, at, id);
+    sql('UPDATE call SET began=?, answered=?, ended=? WHERE id=?').run(at, at, at, id);
     for (const { path: file, was, now } of files) record(id, { file, was: stateFrom(was), now: stateFrom(now) });
     return id;
   });
@@ -820,35 +1016,41 @@ function chosen({ chat, since, until, calls, machine, folder, from, apart }) {
   return ['(call.chat=? OR call.conversation=?) AND call.began>=? AND call.began<=?', [chat, chat, since ?? 0, until ?? Number.MAX_SAFE_INTEGER]];
 }
 
-/** What all chosen calls together made of each file, and what stands there now. */
-function filesOf(selection) {
+/** A file with what stands there now. other: somebody else's version, how the file is now or how it was between two of the calls. */
+function asItStands({ file, chain }) {
+  const was = stateOf(chain[0].was), left = stateOf(chain.at(-1).now), now = safely(() => standsAt(file));
+  const isChanged = !holdsStill(left, file, now);
+  let other;
+  if (isChanged) other = now && { ...now, isHere: true };
+  else for (let at = chain.length - 1; at > 0 && !other; at--) {
+    const earlier = stateOf(chain[at].was);
+    if (earlier && !isAsKept(stateOf(chain[at - 1].now), earlier)) other = earlier;
+  }
+  return { was, left, now, other, isChanged };
+}
+
+/** What all chosen calls together made of each file, and what stands there now. only: just these files, and where they were before. asBefore: gets those that differ no more. */
+async function filesOf(selection, only, asBefore = []) {
   const [where, values] = chosen(selection);
-  const rows = sql('SELECT change.path, change.was, change.now, change.unsure, call.id AS call, call.began, call.back FROM change JOIN call ON call.id=change.call WHERE '
-    + where + ' ORDER BY call.began, call.id, change.id').all(...values);
+  const rows = sql('SELECT change.path, change.was, change.now, change.unsure, call.id AS call, call.began, call.back FROM change JOIN call ON call.id=change.call WHERE ' + where
+    + (only ? ' AND (change.path IN (SELECT value FROM json_each(?)) OR change.was IN (SELECT now FROM change WHERE path IN (SELECT value FROM json_each(?))))' : '')
+    + ' ORDER BY call.began, call.id, change.id').all(...values, ...(only ? [JSON.stringify(only), JSON.stringify(only)] : []));
   const chains = new Map();
   for (const row of rows) {
     if (chains.has(row.path)) chains.get(row.path).push(row);
     else chains.set(row.path, [row]);
   }
   const files = [];
+  let until = Date.now() + SLICE_MS;
   for (const [file, chain] of chains) {
-    const was = stateOf(chain[0].was), left = stateOf(chain.at(-1).now);
-    if (isAsKept(was, left)) continue;
-    const now = safely(() => standsAt(file));
-    /** Somebody else's version: how the file is now, or how it was between two of the calls. */
-    let other;
-    const isChanged = !holdsStill(left, file, now);
-    if (isChanged) other = now && { ...now, isHere: true };
-    else for (let at = chain.length - 1; at > 0 && !other; at--) {
-      const earlier = stateOf(chain[at].was);
-      if (earlier && !isAsKept(stateOf(chain[at - 1].now), earlier)) other = earlier;
-    }
-    files.push({ file, was, left, now, other, isChanged, isUnsure: chain.every(row => row.unsure === 1), chain });
+    if (Date.now() >= until) { await nextTurn(); until = Date.now() + SLICE_MS; }
+    if (isAsKept(stateOf(chain[0].was), stateOf(chain.at(-1).now))) asBefore.push(file);
+    else files.push({ file, chain, isUnsure: chain.every(row => row.unsure === 1), ...asItStands({ file, chain }) });
   }
   return files;
 }
-const safely = read => { try { return read(); } catch { return undefined; } };
 
+/** from: the file under its earlier name. */
 function withMoves(files) {
   const gone = new Map(files.filter(({ was, left }) => was?.kind === 'file' && !left).map(entry => [entry.was.id, entry]));
   const isFrom = new Set();
@@ -856,6 +1058,7 @@ function withMoves(files) {
     const from = !entry.was && entry.left && gone.get(entry.left.id);
     if (!from) continue;
     entry.from = from;
+    from.to = entry;
     isFrom.add(from);
   }
   return files.filter(entry => !isFrom.has(entry));
@@ -865,21 +1068,22 @@ const isInHistory = file => path.dirname(file).split(path.sep).some(step => HIST
 
 const kindOf = ({ from, was, left }) => from ? 'moved' : !was ? 'new' : !left ? 'deleted' : 'changed';
 /** A folder matters only when nothing in it says it already. */
-function withoutFolders(entries, fileOf, isFolder) {
+function withoutFolders(entries, fileOf, isOfFolder) {
   const above = new Set();
   for (const entry of entries) for (let dir = path.dirname(fileOf(entry)); !above.has(dir); dir = path.dirname(dir)) above.add(dir);
-  return entries.filter(entry => !isFolder(entry) || !above.has(fileOf(entry)));
+  return entries.filter(entry => !isOfFolder(entry) || !above.has(fileOf(entry)));
 }
 
-const canComeBack = ({ was, from }) => from ? true : !was || isKept(was);
+const canComeBack = ({ was, from, isChanged }) => from ? !isChanged || isKept(from.was) : !was || isKept(was);
 
 async function list(selection) {
   const goesOn = await catchUp(selection);
-  const files = withoutFolders(withMoves(filesOf(selection)).filter(({ file }) => !isInHistory(file)), entry => entry.file, ({ was, left }) => (was ?? left).kind === 'folder');
+  const asBefore = [];
+  const files = withoutFolders(withMoves(await filesOf(selection, undefined, asBefore)).filter(({ file }) => !isInHistory(file)), entry => entry.file, ({ was, left }) => (was ?? left).kind === 'folder');
   const [where, values] = chosen(selection);
   const isElsewhere = selection.folder === undefined && sql('SELECT 1 FROM call WHERE elsewhere=1 AND ' + where + ' LIMIT 1').get(...values) !== undefined;
   return {
-    isElsewhere, goesOn,
+    isElsewhere, goesOn, asBefore: asBefore.filter(file => !isInHistory(file)),
     files: files.map(entry => ({
       path: entry.file, kind: kindOf(entry), ...(entry.from ? { from: entry.from.file } : {}),
       canComeBack: canComeBack(entry), isChangedSince: entry.isChanged, isUnsure: entry.isUnsure,
@@ -891,7 +1095,7 @@ async function list(selection) {
 function textOf(state, file, now) {
   if (!state || state.kind === 'folder') return { size: 0, data: Buffer.alloc(0) };
   if (state.kind === 'link') return { size: state.size, data: Buffer.from(state.target) };
-  const content = contentRow(state.content);
+  const content = isKept(state) ? contentRow(state.content) : undefined;
   const from = content?.hash ? undefined : content ? placeOf(content.id) : now && holdsStill(state, file, now) ? file : undefined;
   if (!content && !from) return { size: state.size, isMissing: true };
   if (state.size > 1024 * 1024) return { size: state.size, isLarge: true };
@@ -899,28 +1103,27 @@ function textOf(state, file, now) {
 }
 
 /** The text of a file before and after each call, the newest first. */
-function steps({ selection, file }) {
-  const [entry] = withMoves(filesOf(selection)).filter(({ file: found }) => found === file);
+async function steps({ selection, file }) {
+  const [entry] = withMoves(await filesOf(selection, [file])).filter(({ file: found }) => found === file);
   if (!entry) return [];
   return entry.chain.map(row => {
-    const was = stateOf(entry.from && row === entry.chain[0] ? row.now : row.was), left = stateOf(row.now);
+    const isMove = entry.from !== undefined && row === entry.chain[0];
+    const was = stateOf(isMove ? row.now : row.was), left = stateOf(row.now);
     const { node, tool } = sql('SELECT node, tool FROM call WHERE id=?').get(row.call);
     return {
       call: row.call, at: row.began, node, tool, isBack: row.back === 1,
-      kind: entry.from && row === entry.chain[0] ? 'moved' : !was ? 'new' : !left ? 'deleted' : 'changed',
-      ...(entry.from && row === entry.chain[0] ? { from: entry.from.file } : {}),
-      was: textOf(was, file, undefined), now: textOf(left, file, entry.now),
+      kind: isMove ? 'moved' : !was ? 'new' : !left ? 'deleted' : 'changed', ...(isMove ? { from: entry.from.file } : {}),
+      was: textOf(was, file, isMove ? entry.now : undefined), now: textOf(left, file, entry.now),
     };
   }).reverse();
 }
 
 /** How many lines differ is counted from these. Large files are not worth the wait. */
-function texts({ selection, files }) {
+async function texts({ selection, files }) {
   const wanted = new Set(files);
-  return withMoves(filesOf(selection)).filter(({ file }) => wanted.has(file)).map(entry => {
-    const { file, was, left, now, from } = entry;
-    return { path: file, was: textOf(from ? from.was : was, file, undefined), now: textOf(left, file, now) };
-  });
+  return withMoves(await filesOf(selection, files)).filter(({ file }) => wanted.has(file)).map(({ file, was, left, now, from }) => ({
+    path: file, was: textOf(from ? from.was : was, file, from ? now : undefined), now: textOf(left, file, now),
+  }));
 }
 
 const HELD = new Set(['EBUSY', 'EPERM', 'EACCES', 'ETXTBSY']);
@@ -935,12 +1138,16 @@ async function patiently(work) {
   }
 }
 
-/** Puts a state somewhere, in one step. False when it is not kept any more. */
-async function put(file, state, sameElsewhere) {
+const HALF_DONE = /^\.[0-9a-f-]{36}\.flujo$/;
+function dropHalfDone(dir) {
+  for (const name of safely(() => fs.readdirSync(dir)) ?? []) if (HALF_DONE.test(name)) safely(() => fs.rmSync(path.join(dir, name)));
+}
+
+/** Puts a state somewhere, in one step. elsewhere: a file that still holds it. False when it is not kept any more. */
+async function put(file, state, elsewhere) {
   if (state.kind === 'folder') { fs.mkdirSync(file, { recursive: true }); return true; }
-  if (state.kind === 'unseen') return false;
-  const content = state.kind === 'file' ? contentRow(state.content) : undefined;
-  if (state.kind === 'file' && !isKept(state) && !sameElsewhere) return false;
+  const isInStore = isKept(state), content = contentRow(state.content);
+  if (!isInStore && !elsewhere) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const beside = path.join(path.dirname(file), '.' + randomUUID() + '.flujo');
   try {
@@ -948,14 +1155,24 @@ async function put(file, state, sameElsewhere) {
       const leadsTo = safely(() => fs.statSync(path.resolve(path.dirname(file), state.target)));
       fs.symlinkSync(state.target, beside, leadsTo?.isDirectory() ? 'junction' : 'file');
     } else {
-      if (content?.hash) fs.writeFileSync(beside, sql('SELECT data FROM content WHERE id=?').get(content.id).data);
-      else await fs.promises.copyFile(isKept(state) ? placeOf(content.id) : sameElsewhere, beside, fs.constants.COPYFILE_FICLONE);
+      if (isInStore && content.hash) fs.writeFileSync(beside, sql('SELECT data FROM content WHERE id=?').get(content.id).data);
+      else await copyOrLink(isInStore ? content : undefined, isInStore ? placeOf(content.id) : elsewhere, beside);
       fs.chmodSync(beside, state.mode & 0o7777);
       fs.utimesSync(beside, state.changed / 1000, state.changed / 1000);
     }
     await patiently(() => fs.renameSync(beside, file));
     return true;
   } finally { fs.rmSync(beside, { force: true }); }
+}
+
+/** On a full disk a second name for what is kept does as well: whatever changes the file next makes it a copy first. */
+async function copyOrLink(content, from, beside) {
+  try { await fs.promises.copyFile(from, beside, fs.constants.COPYFILE_FICLONE); } catch (error) {
+    if (error.code !== 'ENOSPC' || !content) throw error;
+    fs.rmSync(beside, { force: true });
+    fs.linkSync(from, beside);
+    sql('UPDATE content SET linked=1 WHERE id=?').run(content.id);
+  }
 }
 
 /** Beside "Letter.txt" the earlier one is called "Letter (2026-12-26 14.30).txt". */
@@ -977,101 +1194,141 @@ const orderOf = ({ was, left }) => !was ? left?.kind === 'folder' ? 2 : 1 : 0;
  * state lies beside it. The way back is a change like every other, so it can be taken back too. again: files another
  * program held before belong to the same change.
  */
-async function bringBack({ selection, paths, call, again }) {
+async function bringBack(question) {
+  const { selection, paths, call } = question;
   await catchUp(selection);
-  let wanted = filesOf(selection);
-  if (paths) {
-    const all = withMoves(wanted);
-    const isWanted = file => paths.includes(file) || paths.some(folder => file.startsWith(startOf(folder)));
-    wanted = all.filter(({ file }) => isWanted(file)).flatMap(entry => entry.from ? [entry, entry.from] : [entry]);
-  } else wanted = wanted.filter(({ isUnsure }) => !isUnsure);
+  const isWanted = file => paths.includes(file) || paths.some(folder => file.startsWith(startOf(folder)));
+  const wanted = withMoves(await filesOf(selection)).filter(entry => paths ? isWanted(entry.file) : !entry.isUnsure && !entry.from?.isUnsure)
+    .flatMap(entry => entry.from ? [entry, entry.from] : [entry]);
   wanted.sort((left, right) => orderOf(left) - orderOf(right) || (orderOf(left) === 2 ? right.file.length - left.file.length : left.file.length - right.file.length));
-  const id = again ?? beginCall({ ...call, isBack: true });
-  const results = [];
-  const elsewhere = new Map(wanted.filter(({ left, now, isChanged }) => left?.kind === 'file' && now && !isChanged).map(({ left, file }) => [left.id, file]));
-  for (const { file, was, left, now, other, chain } of wanted) {
-    const result = (outcome, more) => results.push({ path: file, outcome, calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder', ...more });
-    if (holdsStill(was, file, now)) { result('back'); continue; }
-    try {
-      await keepNamed(id, [{ file, isGoing: false }]);
-      if (other && was && !other.isHere) await put(file, other);
-      if (other) {
-        if (!was || was.kind === 'folder' || isAsKept(was, other)) { result('stays'); continue; }
-        const beside = nameBeside(file, was);
-        await keepNamed(id, [{ file: beside, isGoing: false }]);
-        const isBeside = await put(beside, was, elsewhere.get(was.id));
-        result(isBeside ? 'beside' : 'notKept', isBeside ? { beside } : {});
-      } else if (was) result(await put(file, was, elsewhere.get(was.id)) ? 'back' : 'notKept');
-      else if (now.kind === 'folder') {
-        try { fs.rmdirSync(file); } catch (error) { if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error; }
-        result('back');
-      } else {
-        await patiently(() => fs.rmSync(file, { force: true }));
-        result('back');
-      }
-    } catch (error) {
+  const id = question.again ??= beginCall({ ...call, isBack: true });
+  await inSlices(wanted, ({ was }) => { if (was) isNeeded(was.content); });
+  const results = [], lost = new Set();
+  for (const entry of wanted) {
+    const { file, chain, from, was, left } = entry;
+    if (from && from.outcome !== 'back' && from.outcome !== 'beside') entry.outcome = from.outcome;
+    else if (!was && lost.has(left.inode)) entry.outcome = 'notKept';
+    else Object.assign(entry, await bringFileBack(id, entry).catch(error => {
       if (error.errcode !== undefined) throw error;
-      if (!HELD.has(error.code)) trouble(error);
-      result('held');
-    }
+      if (!HELD.has(error.code) && error.code !== 'ENOSPC') trouble(error);
+      return { outcome: error.code === 'ENOSPC' ? 'noRoom' : 'held' };
+    }));
+    if (entry.outcome === 'notKept' && was?.inode) lost.add(was.inode);
+    results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' });
+    await nextTurn();
   }
   await compareNamed(id);
   dropUnchanged(id);
-  sql('UPDATE call SET ended=? WHERE id=?').run(Date.now(), id);
+  await inSlices(wanted, ({ was, outcome }) => { if (was && (outcome === 'held' || outcome === 'noRoom')) isNeeded(was.content); });
+  together(() => forgetOldest(tooMuchWith(0)));
+  sql('UPDATE call SET answered=?, ended=? WHERE id=?').run(Date.now(), Date.now(), id);
   return { call: id, results: withoutFolders(results.filter(entry => !isInHistory(entry.path)), entry => entry.path, entry => entry.isFolder).map(({ isFolder: _isFolder, ...entry }) => entry) };
+}
+
+/** Nothing goes and nothing is replaced before it is kept: this fails instead. */
+async function keepBefore(call, file) {
+  const [cannot] = await keepAll(asBefore(call, [{ file, how: 'replaced' }]));
+  if (cannot) throw cannot.error;
+}
+
+async function bringFileBack(call, entry) {
+  const { file, to } = entry, { was, now, other } = asItStands(entry);
+  if (holdsStill(was, file, now)) return { outcome: 'back' };
+  if (other && was && !other.isHere) {
+    await keepBefore(call, file);
+    await put(file, other);
+  }
+  if (other && (!was || was.kind === 'folder' || isAsKept(was, other))) return { outcome: 'stays' };
+  if (!was) {
+    await keepBefore(call, file);
+    if (now.kind !== 'folder') await patiently(() => fs.rmSync(file, { force: true }));
+    else try { fs.rmdirSync(file); } catch (error) { if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error; }
+    return { outcome: 'back' };
+  }
+  const place = other ? nameBeside(file, was) : file;
+  const elsewhere = to && holdsStill(was, to.file, safely(() => standsAt(to.file))) ? to.file : undefined;
+  await keepBefore(call, place);
+  if (!(elsewhere && await moveBack(call, elsewhere, place)) && !await put(place, was, elsewhere)) return { outcome: 'notKept' };
+  return other ? { outcome: 'beside', beside: place } : { outcome: 'back' };
+}
+
+/** A file that was only moved gets its earlier name again. False when that lies on another disk. */
+async function moveBack(call, from, file) {
+  await keepAll(asBefore(call, [{ file: from, how: 'moved' }]));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try { await patiently(() => fs.renameSync(from, file)); return true; } catch (error) {
+    if (error.code !== 'EXDEV') throw error;
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- what cannot come back
 
-/** Of the files that are about to be deleted, the ones that could not be brought back. */
+/** Of the files that are about to be deleted, the ones that could not be brought back. What can is kept from now on. */
 async function wouldBeGone({ files }) {
-  const gone = [];
-  const check = file => {
-    let now;
-    try { now = standsAt(file); } catch { gone.push({ path: file, why: 'unreadable' }); return undefined; }
-    if (now?.kind !== 'file') return now;
-    const seen = seenState(file);
-    if (seen && isSame(seen, now) && isKept(seen)) return now;
-    size += now.size;
-    if (!canFit(size)) gone.push({ path: file, why: 'large', size: now.size });
-    else {
-      try { fs.closeSync(fs.openSync(file, 'r')); } catch (error) { if (!isGone(error)) gone.push({ path: file, why: 'unreadable' }); }
+  let count = 0;
+  const all = function* () {
+    for (const named of files) {
+      if (REMADE.has(path.basename(named))) continue;
+      const unreadable = [];
+      const going = function* () { yield named; if (isFolder(named)) yield* below(named, REMADE, (file, error) => unreadable.push({ file, error })); };
+      for (const file of going()) {
+        try {
+          const now = standsAt(file);
+          if (now?.kind !== 'file') { yield { file }; continue; }
+          count++;
+          yield { file, id: rememberBefore(file, now), isGoing: true };
+        } catch (error) {
+          if (error.errcode !== undefined) throw error;
+          count++;
+          yield { file, error };
+        }
+      }
+      count += unreadable.length;
+      yield* unreadable;
     }
-    return now;
   };
-  let size = 0;
-  for (const file of files) {
-    if (REMADE.has(path.basename(file))) continue;
-    if (check(file)?.kind === 'folder') await inSlices(below(file, REMADE), check);
-  }
-  return gone;
+  const lost = await keepAll(all());
+  if (lost.length === 0) return undefined;
+  const isWhole = files.length === 1 && lost.length === count && isFolder(files[0]);
+  return { count: lost.length, path: isWhole ? files[0] : lost[0].file, isWhole };
 }
 
 // ---------------------------------------------------------------- the whole store
 
 function status() {
-  const { count } = sql('SELECT count(DISTINCT content.id) AS count FROM content WHERE spare=0').get();
-  const { oldest } = sql('SELECT min(used) AS oldest FROM content WHERE spare=0').get();
+  const { count, oldest } = sql('SELECT count(*) AS count, min(used) AS oldest FROM content WHERE spare=0').get();
   const onDisk = fs.statSync(DATABASE).size + sql('SELECT coalesce(sum(size), 0) AS size FROM content WHERE hash IS NULL').get().size;
   return { count, size: onDisk, most: room.most, isFull: !canFit(1), ...(oldest ? { oldest } : {}) };
 }
 
 /** Clears away what is too old or too much, and what nothing points to any more. */
 async function clean() {
-  const old = leftovers();
-  for (const folder of old) {
+  for (const folder of leftovers()) {
     let size = 0;
     await inSlices(below(folder), file => { size += safely(() => fs.lstatSync(file))?.size ?? 0; });
     if (total + size > room.most || freeNow() < room.keepFree) fs.rmSync(folder, { recursive: true, force: true });
   }
   if (room.oldest !== undefined) await inSlices(sql('SELECT id, hash, size, spare FROM content WHERE used<?').all(room.oldest), forget);
-  together(() => forgetOldest(tooMuchWith(0)));
-  sql('DELETE FROM state WHERE id NOT IN (SELECT state FROM seen) AND id NOT IN (SELECT was FROM change WHERE was IS NOT NULL) AND id NOT IN (SELECT now FROM change WHERE now IS NOT NULL)').run();
+  together(() => {
+    forgetOldest(tooMuchWith(0));
+    sql('DELETE FROM state WHERE id NOT IN (SELECT state FROM seen) AND id NOT IN (SELECT was FROM change WHERE was IS NOT NULL) AND id NOT IN (SELECT now FROM change WHERE now IS NOT NULL)').run();
+    // Kept for a deletion that never came.
+    sql('UPDATE content SET spare=1 WHERE spare=0 AND id NOT IN (SELECT state.content FROM change JOIN state ON state.id=change.was WHERE state.content IS NOT NULL)').run();
+    countContents();
+  });
   await inSlices(sql('SELECT id, hash, size, spare FROM content WHERE id NOT IN (SELECT content FROM state WHERE content IS NOT NULL)').all(), forget);
   const kept = new Set(sql('SELECT id FROM content WHERE hash IS NULL').all().map(({ id }) => String(id)));
-  for (const name of fs.readdirSync(CONTENTS)) if (!kept.has(name)) fs.rmSync(path.join(CONTENTS, name), { force: true });
-  db.exec('PRAGMA incremental_vacuum');
+  for (const name of fs.readdirSync(CONTENTS)) {
+    const file = path.join(CONTENTS, name);
+    if (!kept.has(name) && isLeft(file)) fs.rmSync(file, { force: true });
+  }
+  await giveBack();
+  setReserve();
 }
+
+/** Somebody may be copying it here right now. */
+const isLeft = file => Date.now() - (safely(() => fs.statSync(file))?.ctimeMs ?? 0) > HOUR_MS;
 
 /** Nobody can go back in a chat that is deleted. What is in no other one then goes with the next clearing away. */
 function forgetChat({ chat }) {
@@ -1081,48 +1338,62 @@ function forgetChat({ chat }) {
   });
 }
 
-function forgetAll() {
-  const { size } = status();
-  going.clear();
+/** What the calls changed stays known, only how it was before is gone. */
+async function forgetAll(question) {
+  const { size } = question.before ??= status();
+  dropLeftovers();
+  for (const name of fs.readdirSync(CONTENTS)) fs.rmSync(path.join(CONTENTS, name), { force: true });
+  together(() => {
+    sql('UPDATE state SET content=NULL WHERE content IS NOT NULL').run();
+    sql('DELETE FROM content').run();
+    countContents();
+  });
   refreshed.clear();
   for (const root of [...watched.keys()]) stopWatching(root);
-  letGo();
-  for (const name of [DATABASE, DATABASE + '-wal', DATABASE + '-shm', CONTENTS]) fs.rmSync(name, { recursive: true, force: true });
-  dropLeftovers();
-  open();
+  await giveBack();
   return { size };
 }
 
 // ---------------------------------------------------------------- questions
 
 const questions = {
-  begin, end, leftAlone, list: ({ selection }) => list(selection), steps, texts, isAtWork, bringBack, wouldBeGone, status, clean, forgetChat, forgetAll, cutOff, adopt,
+  begin, end, list: ({ selection }) => list(selection), steps, texts, isAtWork, bringBack, wouldBeGone, status, clean, forgetChat, forgetAll, cutOff, adopt,
   /** Looks at a folder a chat works in before it is needed. */
   prepare: async ({ folders }) => { for (const root of folders) await lookAnew(root); },
 };
 
+const canBeHelped = error => isDamaged(error) || isFull(error);
+async function help(error) {
+  if (isFull(error)) return freeFullDisk();
+  trouble(error);
+  letGo();
+  setAside();
+}
+
+/** A question is tried again once its trouble with the disk or the store is out of the way. */
 async function answer({ type, number, ...question }) {
-  for (let isAgain = false; ; isAgain = true) {
+  for (;;) {
     try {
       cutOffEnded ??= endCutOff().catch(trouble);
       if (type !== 'begin' && type !== 'end') await cutOffEnded;
       parentPort.postMessage({ type: 'answer', number, answer: await questions[type](question) });
       return;
     } catch (error) {
-      if (isDamaged(error) && !isAgain) {
-        trouble(error);
-        letGo();
-        setAside();
-        continue;
+      try {
+        if (question.isLast || !canBeHelped(error)) throw error;
+        await help(error);
+        question.isLast = true;
+      } catch (problem) {
+        parentPort.postMessage({ type: 'answer', number, error: problem.message });
+        return;
       }
-      parentPort.postMessage({ type: 'answer', number, error: error.message });
-      return;
     }
   }
 }
 
 parentPort.on('message', message => {
   if (message.type === 'room') room = message;
+  else if (message.type === 'there') parentPort.postMessage({ type: 'here' });
   else void answer(message);
 });
 parentPort.postMessage({ type: 'opened' });

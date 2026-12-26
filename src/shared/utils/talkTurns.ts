@@ -35,6 +35,12 @@ function together(earlier: TurnFile | undefined, later: TurnFile): TurnFile | un
   return { ...both, status: isKind(earlier, 'R') && isKind(later, 'M') ? earlier.status : later.status, ...(from ? { from } : {}) };
 }
 
+const othersIn = ({ others }: TurnFile) => others && others.back === undefined ? others.count : 0;
+
+/** How many files were changed, without those the person took back. */
+export const countOfFiles = (files: readonly TurnFile[]): number =>
+  files.reduce((count, file) => count + (file.back === undefined ? 1 : 0) + othersIn(file), 0);
+
 const asTurnFile = ({ call, ...change }: ChangedFileInTalk & TurnFile): TurnFile => (call === undefined ? change : { ...change, calls: [call] });
 
 /** What changes made of files that others in the same turn had changed before. */
@@ -43,9 +49,11 @@ export function withFiles(files: TurnFile[], changed: readonly (ChangedFileInTal
   const all = new Map(files.map(file => [file.path, file]));
   for (const change of changed.map(asTurnFile)) {
     const before = isKind(change, 'R') && change.from ? change.from : change.path;
-    const now = together(all.get(before) ?? all.get(change.path), change);
+    const earlier = all.get(before) ?? all.get(change.path);
+    const now = together(earlier, change);
+    const others = (earlier ? othersIn(earlier) : 0) + othersIn(change);
     all.delete(before);
-    if (now) all.set(now.path, now);
+    if (now) all.set(now.path, others > 0 ? { ...now, others: { count: others } } : now);
     else all.delete(change.path);
   }
   return [...all.values()];

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { bringBackFiles, changedFiles } from '@/backend/services/earlierFiles/changedFiles';
+import { bringBackFiles, countedFiles } from '@/backend/services/earlierFiles/changedFiles';
 import { askEarlierFiles, cleanEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { canOpenFolder } from '@/backend/services/earlierFiles/openFolder';
 import { forgetSavedFileLimits, savedFileLimits } from '@/backend/services/earlierFiles/room';
@@ -23,7 +23,7 @@ async function GET_handler(request: Request) {
   if (notLocal) return notLocal;
   const asked = new URL(request.url).searchParams;
   if (asked.has('saved')) return NextResponse.json({ limits: await savedFileLimits() });
-  return NextResponse.json(asked.has('apart') ? await changedFiles({ apart: true }) : await status());
+  return NextResponse.json(asked.has('apart') ? await countedFiles({ apart: true }) : await status());
 }
 
 /** Lets FLUJO decide again how much it keeps, or brings back files that calls without a chat changed. */

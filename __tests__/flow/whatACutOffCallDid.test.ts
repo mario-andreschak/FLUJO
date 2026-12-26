@@ -110,7 +110,7 @@ it.each([['before the step began', false], ['while the call ran', true]])('is to
   expect(asked.files!.sort()).toEqual([path.join(project, 'old.txt'), path.join(project, `${id}.txt`)].sort());
 });
 
-it('says nothing about files when none changed, or FLUJO does not keep how they were any more', async () => {
+it('says nothing about files when none changed, and names the others also when FLUJO does not keep how they were any more', async () => {
   const same = await chatInAStep('nothing-changed', 'writes');
   await begin(same, 'writes');
   await appDoes(same, 'writes', async () => undefined);
@@ -121,5 +121,6 @@ it('says nothing about files when none changed, or FLUJO does not keep how they 
   await askEarlierFiles('forgetAll', {});
   await saveChat(belongsToGoneFlujo(lost));
   const [gone] = await askedAfterRestart(lost);
-  for (const asked of [unchanged, gone]) expect(Object.keys(asked).sort()).toEqual(['app', 'arguments', 'startedAt', 'tool']);
+  expect(Object.keys(unchanged).sort()).toEqual(['app', 'arguments', 'startedAt', 'tool']);
+  expect(gone.files).toEqual([path.join(project, 'lost.txt')]);
 });

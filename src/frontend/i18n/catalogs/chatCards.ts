@@ -136,6 +136,7 @@ export const chatCardMessageRows = {
   'chat.card.file.new': ['New file: {file}', 'Archivo nuevo: {file}', 'Neue Datei: {file}', 'Nouveau fichier : {file}', 'Nuovo file: {file}', 'Novo arquivo: {file}', '新文件：{file}'],
   'chat.card.file.changed': ['Changed: {file}', 'Cambiado: {file}', 'Geändert: {file}', 'Modifié : {file}', 'Modificato: {file}', 'Alterado: {file}', '已更改：{file}'],
   'chat.card.file.moved': ['Moved: {file}', 'Movido: {file}', 'Verschoben: {file}', 'Déplacé : {file}', 'Spostato: {file}', 'Movido: {file}', '已移动：{file}'],
+  'chat.card.file.movedFrom': ['Moved: {from} to {file}', 'Movido: de {from} a {file}', 'Verschoben: {from} nach {file}', 'Déplacé : de {from} vers {file}', 'Spostato: da {from} a {file}', 'Movido: de {from} para {file}', '已移动：{from} → {file}'],
   'chat.card.file.deleted': ['Deleted: {file}', 'Eliminado: {file}', 'Gelöscht: {file}', 'Supprimé : {file}', 'Eliminato: {file}', 'Excluído: {file}', '已删除：{file}'],
   'chat.card.file.undone': ['Undone: {file}', 'Deshecho: {file}', 'Rückgängig gemacht: {file}', 'Annulé : {file}', 'Annullato: {file}', 'Desfeito: {file}', '已撤销：{file}'],
   'chat.card.file.changes': ['Show changes', 'Mostrar cambios', 'Änderungen zeigen', 'Voir les modifications', 'Mostra modifiche', 'Mostrar alterações', '显示更改'],

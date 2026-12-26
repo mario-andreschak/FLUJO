@@ -41,6 +41,8 @@ export interface AskedCall {
   reason: AskReason;
   /** The path, address, program or name the reason is about. */
   about?: string;
+  /** How many files nobody could bring back. `about` is one of them, or the folder when everything in it would be lost. */
+  lost?: { count: number; isWhole: boolean };
   /** The tool of FLUJO's own app that it is, so the question stands in the words of a person. */
   own?: AskedFlujoTool;
   /** Who does the work of the automation it is about, by name. */

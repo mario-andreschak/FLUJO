@@ -220,9 +220,12 @@
 }
 
 .filesInside {
-  margin: 0;
   padding: 6px 8px;
   color: var(--text-3);
+}
+
+.filesInside > p {
+  margin: 0;
   font-size: var(--font-small);
 }
 
