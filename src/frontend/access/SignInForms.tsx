@@ -18,7 +18,18 @@ interface FormProps {
   children?: ReactNode;
 }
 
-function useSigningIn(signIn: () => Promise<unknown>, onSignedIn: FormProps['onSignedIn'], wordsFor: (cause: unknown) => string, forget: () => void) {
+/** Whether this browser is signed in now. It may have refused to keep that, although FLUJO let the person in. */
+async function isKept(address: string): Promise<boolean> {
+  try {
+    const answer = await fetch(address, { cache: 'no-store', credentials: 'same-origin' });
+    return answer.status !== 401 && (await answer.json()).user !== null;
+  } catch {
+    return true;
+  }
+}
+
+function useSigningIn(address: string, signIn: () => Promise<unknown>, onSignedIn: FormProps['onSignedIn'], wordsFor: (cause: unknown) => string, forget: () => void) {
+  const { t } = useI18n();
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const submit = async (event: FormEvent) => {
@@ -29,10 +40,12 @@ function useSigningIn(signIn: () => Promise<unknown>, onSignedIn: FormProps['onS
     try {
       await signIn();
       forget();
-      await onSignedIn();
+      if (await isKept(address)) await onSignedIn();
+      else setProblem(t('people.signIn.notKept'));
     } catch (cause) {
       forget();
       setProblem(wordsFor(cause));
+    } finally {
       setIsBusy(false);
     }
   };
@@ -50,6 +63,7 @@ export function AccountSignIn({ onSignedIn, children }: FormProps) {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const { isBusy, problem, submit } = useSigningIn(
+    '/api/accounts/session',
     () => request('/api/accounts/session', 'POST', { name, password }),
     () => { forgetWhatHasNoPerson(); return onSignedIn(); },
     (cause) => {
@@ -82,6 +96,7 @@ export function OwnerSignIn({ onSignedIn }: FormProps) {
   const { t } = useI18n();
   const [key, setKey] = useState('');
   const { isBusy, problem, submit } = useSigningIn(
+    '/api/owner/session',
     () => fetch('/api/owner/session', { method: 'POST', credentials: 'same-origin', headers: { Authorization: `Bearer ${key}` } })
       .then((answer) => { if (!answer.ok) throw new RequestError('', answer.status); }),
     onSignedIn,

@@ -9,7 +9,7 @@ import { OnTop } from '@/frontend/hooks/useOnTop';
 import { lazyOptional } from '@/frontend/lazy';
 import { useChatStore } from '../store/react';
 import { DetailsHead, PANE_ID, tabId } from './DetailsHead';
-import { COVERS_TALK, useDetails, type DetailsItem, type DetailsPart } from './place';
+import { COVERS_TALK, LIES_OVER_TALK, useDetails, type DetailsItem, type DetailsPart } from './place';
 import { Resizer } from './Resizer';
 import type { ItemProps, PartProps, TalkForDetails } from './types';
 import styles from './Details.module.css';
@@ -96,6 +96,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
     return chat !== undefined && !chat.pages.length && chat.outbox.length > 0;
   });
   const panel = useRef<HTMLElement>(null);
+  const liesOverTalk = useMediaQuery(LIES_OVER_TALK);
   const rememberFocus = useFocus(panel, coversTalk);
   const item = path.at(-1);
   const Part = part === 'apps' ? undefined : parts[part];
@@ -121,7 +122,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
       className={styles.panel}
       onKeyDown={onKeyDown}
     >
-      {isOpen && coversTalk && (
+      {isOpen && liesOverTalk && (
         <>
           <OnTop close={close} />
           {path.map((opened, depth) => <OnTop key={`${depth} ${opened.kind} ${opened.id}`} close={back} />)}

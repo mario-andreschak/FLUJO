@@ -60,6 +60,8 @@ interface Call {
 
 /** Here the panel hides the talk, so it opens only when somebody asks for it. */
 export const COVERS_TALK = '(max-width: 599.95px)';
+/** Here it lies over a part of the talk. */
+export const LIES_OVER_TALK = '(max-width: 1199.95px)';
 const isClosedAtFirst = () => typeof window === 'undefined' || window.matchMedia(COVERS_TALK).matches;
 
 const DEVICE_KEY = 'flujo-chat-details';

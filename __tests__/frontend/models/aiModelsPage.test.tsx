@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { machineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import type { Flow } from '@/shared/types/flow';
 import { getModelService } from '@/frontend/services/model';
+import { reach } from '@/frontend/services/reach';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { installChangeStream } from '../../helpers/changeStream';
 import { model, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
@@ -38,6 +39,14 @@ beforeEach(startAfresh);
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+it.each([[true, 1], [false, 0]])('says that the AIs could not be read only while FLUJO can be reached (%s)', async (isReached, count) => {
+  jest.spyOn(reach, 'is').mockReturnValue(isReached);
+  renderPage([]);
+  jest.spyOn(getModelService(), 'tryLoadModels').mockRejectedValue(new Error('gone'));
+  await act(async () => {});
+  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(count);
 });
 
 it('says where one is before the AIs are read', async () => {

@@ -2,6 +2,7 @@
 
 import { Alert, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import type { FleetSecretsView } from '@/shared/types/fleet';
 import FleetProblemAlert from '../FleetProblemAlert';
 import type { FleetOverviewState } from '../useFleetOverview';
@@ -28,11 +29,12 @@ function KeysNotice({ secrets, isLinked, onRetry }: { secrets?: FleetSecretsView
 export default function Notices({ fleet, building, outsideProblem }: { fleet: FleetOverviewState; building: MachinesInfoState; outsideProblem: string | null }) {
   const { t, formatDate } = useI18n();
   const { overview, problem, refreshedAt } = fleet;
+  const isReached = useIsReached();
   const again = () => { void fleet.refresh(); };
   if (!overview) return null;
   return (
     <Stack spacing={1} sx={{ '&:not(:empty)': { mb: 2 } }}>
-      {problem && refreshedAt && (
+      {isReached && problem && refreshedAt && (
         <FleetProblemAlert dense severity="warning" problem={problem} heading={t('fleet.page.stale', { when: clock(new Date(refreshedAt).toISOString(), { formatDate }) })} onRetry={again} />
       )}
       {building.problem && <FleetProblemAlert dense severity="warning" problem={building.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={building.reload} />}

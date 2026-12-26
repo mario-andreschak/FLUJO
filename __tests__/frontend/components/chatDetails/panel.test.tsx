@@ -30,15 +30,15 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   },
 }));
 
-let phone = false;
+let windowWidth = 1280;
 beforeEach(() => {
-  phone = false;
+  windowWidth = 1280;
   putAway = undefined;
   appsAlive.clear();
   localStorage.clear();
   sessionStorage.clear();
   window.matchMedia = (query: string) => ({
-    matches: phone && query.includes('599'), media: query, addEventListener() {}, removeEventListener() {},
+    matches: windowWidth <= Number(/max-width: ([\d.]+)/.exec(query)?.[1] ?? 0), media: query, addEventListener() {}, removeEventListener() {},
   }) as unknown as MediaQueryList;
   letTheBrowserMeasure();
 });
@@ -268,7 +268,7 @@ describe('the edge of the panel', () => {
 
 describe('on a phone', () => {
   it('waits until somebody asks for it, whatever was open last or stands in the address', async () => {
-    phone = true;
+    windowWidth = 390;
     const { show } = openedChat();
     const first = await show({ startsAt: 'steps' });
     expect(panel()).toBeNull();
@@ -279,13 +279,29 @@ describe('on a phone', () => {
   });
 
   it('takes the keyboard with it and leaves nothing to reach behind it', async () => {
-    phone = true;
+    windowWidth = 390;
     const { show } = openedChat();
     await show();
     await click(button());
     expect(panel()!.contains(document.activeElement)).toBe(true);
     expect(document.querySelector<HTMLElement>('button[aria-controls]')!.closest('[inert]')).not.toBeNull();
   });
+});
+
+it.each([
+  [390, 'closes it, because it covers the talk', '/chat'],
+  [800, 'closes it, because it lies over a part of the talk', '/chat'],
+  [1280, 'leaves the page, because it stands beside the talk', '/before'],
+])('in a window of %i px Back %s', async (width, _what, address) => {
+  windowWidth = width;
+  window.history.pushState(null, '', '/before');
+  window.history.pushState(null, '', '/chat');
+  const { show } = openedChat();
+  await show();
+  await click(button());
+  await doing(() => { window.history.back(); jest.advanceTimersByTime(100); });
+  expect(window.location.pathname).toBe(address);
+  expect(panel() === null).toBe(address === '/chat');
 });
 
 describe('app views opened large', () => {

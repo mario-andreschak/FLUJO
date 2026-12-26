@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Box, Typography, Button, Collapse, CircularProgress, Alert, IconButton, Tooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Typography, Button, Collapse, CircularProgress, Alert, IconButton, Tooltip, useTheme } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import WidgetsIcon from '@mui/icons-material/Widgets';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
@@ -59,8 +59,11 @@ import {
   type ResizeDirection,
 } from './floatingPanel';
 import { useKeyboardHeight } from '@/frontend/chat/box/useKeyboardHeight';
+import { useIsAlone } from '@/frontend/hooks/useIsAlone';
+import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useCoversPage } from '@/frontend/hooks/useOnTop';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { CutText } from '@/frontend/components/ui';
 import AppFrameError from './AppFrameError';
 import { APP_VIEW_ADDRESS_PROBLEM, sandboxEndpointCache, type SandboxEndpointResponse } from './appViewEndpoints';
@@ -1003,8 +1006,9 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
   const [ownTitle, setOwnTitle] = useState<string>();
   const title = name ?? ownTitle ?? serverName;
   const titleRef = useRef(title);
+  const titleId = useId();
   useLayoutEffect(() => { titleRef.current = title; });
-  const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
+  const isPhone = useIsSmallWindow();
   const keyboardHeight = useKeyboardHeight();
   const [isWantedLarge, setIsWantedLarge] = useState(false);
   const isPage = !docked && expanded && (page ? page.isOpen : isPhone && (isWantedLarge || displayMode === 'fullscreen'));
@@ -1728,6 +1732,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     showAs('inline');
   }, [page, showAs]);
   useCoversPage(isLarge, showSmall);
+  useIsAlone(frameRootRef, isPage);
 
   const handleToggle = useCallback(() => {
     const next = !expanded;
@@ -1966,6 +1971,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     <Box
       ref={frameRootRef}
       data-fullscreen={isLarge}
+      {...(isPage ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, tabIndex: -1 } : {})}
       sx={{
         mt: 1,
         ...(chromeless || isPage
@@ -1986,6 +1992,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
               bgcolor: 'background.paper',
               display: 'flex',
               flexDirection: 'column',
+              outline: 'none',
             }
           : {}),
         ...(isWindow
@@ -2018,7 +2025,10 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           {page && (
             <IconButton aria-label={t('chat.canvas.fold')} onClick={page.onFold}><KeyboardArrowDownRounded /></IconButton>
           )}
-          <CutText component="h2" variant="subtitle1" sx={{ flex: 1 }}>{title}</CutText>
+          <CutText id={titleId} component="h2" variant="subtitle1" sx={{ flex: 1 }}>{title}</CutText>
+          {(consentStatus === 'internal' || consentStatus === 'granted') && (
+            <IconButton aria-label={t('chat.app.reload')} disabled={loading} onClick={reloadApp}><ActionIcon.Refresh /></IconButton>
+          )}
           <IconButton aria-label={t('common.close')} onClick={page ? onRequestClose : showSmall}><CloseRounded /></IconButton>
         </Box>
       ) : (

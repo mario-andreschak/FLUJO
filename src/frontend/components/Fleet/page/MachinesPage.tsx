@@ -9,6 +9,7 @@ import { EmptyState, ListAndDetails, MainButton, MoreMenu, PageHead, Sheet, Tabb
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { lazyEssential } from '@/frontend/lazy';
@@ -47,6 +48,7 @@ const VIEWS = ['list', 'map'] as const;
 export default function MachinesPage() {
   const words = useI18n();
   const { t, tp } = words;
+  const isReached = useIsReached();
   const address = useMachinesAddress();
   const { fleet, building, creations, machines: allMachines, nameOf } = useMachines();
   const { overview, events, refresh, subscribe } = fleet;
@@ -87,7 +89,7 @@ export default function MachinesPage() {
       <>
         <PageHead title={title} />
         <Box sx={{ mt: 2 }}>
-          {fleet.problem
+          {isReached && fleet.problem
             ? <FleetProblemAlert problem={fleet.problem} heading={t('fleet.page.loadFailed')} onRetry={() => { void refresh(); }} retrying={fleet.loading} />
             : <Spinner />}
         </Box>

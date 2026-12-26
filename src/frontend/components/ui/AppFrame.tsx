@@ -12,6 +12,7 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isOnHomeScreen, phoneKind } from '@/frontend/phone/thisPhone';
+import { stepBack } from '@/frontend/utils/onTop';
 import {
   COLUMN_BESIDE_PAGE, columnWidth, FOLDED, FOLDED_IN_WORLD, NARROWEST, PAGE_KEEPS, USUAL_WIDTH, WIDTH,
 } from './columnWidth';
@@ -57,7 +58,7 @@ function BackButton() {
   const isWanted = useBrowserValue(() => isOnHomeScreen() && phoneKind() === 'apple' && window.history.length > 1, false);
   if (!isWanted) return null;
   return (
-    <button type="button" className={styles.menuButton} data-menu-button aria-label={t('common.back')} onClick={() => window.history.back()}>
+    <button type="button" className={styles.menuButton} data-menu-button aria-label={t('common.back')} onClick={() => stepBack()}>
       <ArrowBackRounded aria-hidden />
     </button>
   );

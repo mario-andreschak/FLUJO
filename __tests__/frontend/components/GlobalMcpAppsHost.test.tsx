@@ -60,11 +60,11 @@ const renderHost = () => render(
   </ThemeProvider>,
 );
 
-describe('on a phone', () => {
+describe.each([['upright', 'max-width'], ['turned', 'max-height']])('on a phone, %s', (_how, small) => {
   const { matchMedia } = window;
   beforeEach(() => {
     mockPath = '/mcp';
-    window.matchMedia = (query) => ({ matches: query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+    window.matchMedia = (query) => ({ matches: query.includes(small), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
   });
   afterEach(() => { window.matchMedia = matchMedia; });
 
