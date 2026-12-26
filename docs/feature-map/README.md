@@ -41,6 +41,12 @@ Only the sign-in page has none.
   the page scrolls and opens it over the page. A choice, Back, Escape or a click
   beside it closes it.
 - An app or a map in "full screen" stands above the column.
+- Above the page stands what the whole FLUJO needs a person for. In Docker it
+  says when it cannot see that they are at this computer ("Show the lines",
+  "Turn on sign-in") and what the next update of the container takes away ("How
+  to keep them"). `docs/start-here/docker.md` has the setup without both lines.
+- When FLUJO cannot open, the empty page says why: it may not write in its data
+  folder, with the command that helps, or it is only open for its own computer.
 - The title of the window says how many chats need the person and what is open:
   "(2) Agents · FLUJO".
 - `e2e/features/app-frame.spec.mjs` walks through every page at 1280 and 360 px,
