@@ -67,14 +67,14 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const isHere = !matter.machine;
   const itsMachine = isHere ? machineOfError(error?.fleet) : undefined;
   const isMachineFirst = isMachineMissing(itsMachine?.code);
-  const canSignIn = !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
+  const canSignIn = !ended?.isInAi && !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
     && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const isMeeting = matter.source === 'meeting' && !matter.actions.length;
   const isHelpful = !ended || ended.help !== undefined;
   const help = isMeeting ? isHelpful && t('chat.meeting.openHelp') : (offers('retry') || !ended?.isHelpToTryAgain) && ended?.help;
   const solution = !isHere ? undefined
     : isMeeting ? { label: t('chat.meeting.open'), href: chatAddress(matter.chat) }
-      : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}&repair=key` : '/models' }
+      : canSignIn || ended?.isInAi ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}${canSignIn ? '&repair=key' : ''}` : '/models' }
         : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
           : undefined;
   const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;

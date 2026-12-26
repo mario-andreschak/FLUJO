@@ -54,6 +54,8 @@ interface EndedWords {
   isHelpToTryAgain: boolean;
   /** The title in the few words that a row has room for. */
   short: string;
+  /** The settings of the AI are what helps. */
+  isInAi?: true;
 }
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
@@ -72,8 +74,8 @@ export function endedWords({ lastError, recovery, source }: Ended, { t, locale }
     const service = lastError.provider && serviceNameOf(lastError.provider);
     return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
   }
-  if (lastError.code === 'asks_itself') return words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false);
-  if (isNoSuchAi(lastError)) return words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'));
+  if (lastError.code === 'asks_itself') return { ...words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false), isInAi: true };
+  if (isNoSuchAi(lastError)) return { ...words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'), t('chat.list.noSuchAi')), isInAi: true };
   const kind = lastError.errorClass ?? 'unknown';
   return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined, !HELPED_OTHERWISE.has(kind));
 }
