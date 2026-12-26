@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { waitsForPerson } from '@/shared/chat/chatNews';
 import { hasNoChatHere } from '@/shared/types/chatPage';
-import { areChatsKnown } from '../goesOn';
-import { chatsWhereSaid } from '../store';
+import { areChatsKnown, chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
 import { useStartOfToday } from '../store/timeWords';
 import { chatsOf, entriesOf, foldedEntries, GROUPS_THAT_FOLD, heldEntries, isSameList, type ListEntry } from './listEntries';

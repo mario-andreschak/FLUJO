@@ -5,7 +5,7 @@ import { MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
-import { areChatsKnown } from '../goesOn';
+import { areChatsKnown } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { ChatRow } from './ChatRow';
 import { CutNameHint } from './CutNameHint';
