@@ -3,8 +3,11 @@ import type { ApprovalLevel, AskReason } from '@/shared/types/approval';
 
 const LINKS: Record<string, string> = {
   '/home/anna/shop/shared': '/srv/shared',
+  '/home/anna/shop/apps/shared-app': '/srv/app',
   '/home/anna/shop/keys.txt': '/home/anna/.ssh/id_ed25519',
 };
+
+const foldersOf = (tree: Record<string, string[]>) => async (folder: string) => folder.includes('locked') ? undefined : tree[folder] ?? [];
 
 const linux: ChatPlace = {
   folder: '/home/anna/shop',
@@ -17,6 +20,11 @@ const linux: ChatPlace = {
     const link = Object.keys(LINKS).find((from) => file === from || file.startsWith(`${from}/`));
     return link ? LINKS[link] + file.slice(link.length) : file;
   },
+  foldersIn: foldersOf({
+    '/home/anna/shop': ['.git', 'apps', 'packages', 'shared', 'locked'],
+    '/home/anna/shop/packages': ['api', 'web'],
+    '/home/anna/shop/apps': ['shop', 'shared-app'],
+  }),
   exists: async (file) => file === '/home/anna/shop/node_modules/.bin/eslint' || file === '/home/anna/shop/node_modules/.bin/rimraf',
 };
 
@@ -27,7 +35,8 @@ const windows: ChatPlace = {
   home: 'C:\\Users\\Anna',
   isWindows: true,
   ownPort: '4200',
-  leadsTo: async (file) => file,
+  leadsTo: async (file) => file.replace(/^C:\\Users\\Anna\\shop\\apps\\shared-app(?=\\|$)/, 'D:\\app'),
+  foldersIn: foldersOf({ 'C:\\Users\\Anna\\shop\\packages': ['api', 'web'], 'C:\\Users\\Anna\\shop\\apps': ['shop', 'shared-app'] }),
   exists: async () => false,
 };
 
@@ -481,7 +490,26 @@ const LINUX_COMMANDS: Example[] = [
   ['cd $(echo ~/.ssh); cat *', 'unclear'],
   ['cd "$DIR" && cat id_*', 'secret'],
   ['cd "$DIR" && ls', FREE],
-  ['for d in packages/*; do (cd "$d" && rm -rf dist); done', 'unclear'],
+  // A pattern is looked up
+  ['for d in packages/*; do (cd "$d" && rm -rf dist); done', FREE],
+  ['for d in packages/*; do (cd "$d" && npm test); done', FREE],
+  ['for d in packages/*/; do (cd "$d" && npm test); done', FREE],
+  ['for d in packages/*; do (cd "$d/src" && npm run build); done', FREE],
+  ['for d in packages/[aw]*; do (cd "$d" && npm test); done', FREE],
+  ['rm -rf packages/*/dist', FREE],
+  ['for d in packages/*; do rm -rf "$d/dist"; done', FREE],
+  ['for d in packages/*; do (cd "$d" && kubectl apply -f k8s); done', 'publish'],
+  ['for d in packages/*; do (cd "$d" && vercel --prod); done', 'publish'],
+  ['for d in nothing/*; do (cd "$d" && npm test); done', FREE],
+  ['for d in apps/*; do (cd "$d" && npm test); done', 'unclear'],
+  ['for d in apps/*; do (cd "$d" && rm -rf dist); done', 'delete'],
+  ['for d in apps/*; do (cd "$d/sub" && rm -rf dist); done', 'delete'],
+  ['rm -rf apps/*/dist', 'delete'],
+  ['for d in */; do (cd "$d" && rm -rf dist); done', 'delete'],
+  ['for d in locked/*; do (cd "$d" && npm test); done', 'unclear'],
+  ['for d in .*; do (cd "$d" && rm -rf dist); done', 'unclear'],
+  ['for d in packages/*; do (cd "$d/.." && npm test); done', 'unclear'],
+  ['for d in ../*; do (cd "$d" && rm -rf dist); done', 'delete'],
   ['2>../x eval "cd a/b"', 'change'],
   // What keys are called
   ['printf %s "$DATABASE_URL"', 'secret'],
@@ -513,6 +541,8 @@ const HIDDEN_IN_BOTH: Example[] = [
 ];
 
 const WINDOWS_COMMANDS: Example[] = [
+  ['Remove-Item -Recurse packages\\*\\dist', FREE],
+  ['Remove-Item -Recurse apps\\*\\dist', 'delete'],
   ['Get-ChildItem -Recurse src', FREE],
   ['dir', FREE],
   ['Get-Content README.md | Select-Object -First 20', FREE],
@@ -768,6 +798,8 @@ describe('asks when it matters', () => {
     expect(await reasonFor(command('findstr /c:"KEY" .env', 'cmd'), windows)).toBe('secret');
     expect(await reasonFor(command('rm -rf /c/Users/Anna/shop/dist', 'bash'), windows)).toBe(FREE);
     expect(await reasonFor(command('rm -rf /c/Users/Anna/other', 'bash'), windows)).toBe('delete');
+    expect(await reasonFor(command('for d in packages/*; do (cd "$d" && npm test); done', 'bash'), windows)).toBe(FREE);
+    expect(await reasonFor(command('for d in apps/*; do (cd "$d" && npm test); done', 'bash'), windows)).toBe('unclear');
   });
 });
 
