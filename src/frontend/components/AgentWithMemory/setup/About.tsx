@@ -61,6 +61,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <Avatar src={picture} alt={t('agentPage.setup.picturePreview')} />
               <QuietButton
+                changes
                 onClick={() => void act(() => personasService.update(id, { presentation: { avatarUrl: null } }), {
                   message: t('agentPage.setup.pictureRemoved'),
                   run: () => personasService.update(id, { presentation: { avatarUrl: picture } }),

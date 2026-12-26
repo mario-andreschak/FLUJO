@@ -1,8 +1,14 @@
+import { accessWatch } from '@/frontend/access/accessWatch';
+
 const TYPING_PAUSE_MS = 600;
 const TRY_AGAIN_MS = 5_000;
 
 const statusOf = (cause: unknown): unknown => (
   cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined
+);
+
+const codeOf = (cause: unknown): unknown => (
+  cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
 );
 
 /** FLUJO did not answer, waits for its password or is not able to right now, which passes; otherwise it said no. */
@@ -68,7 +74,9 @@ async function store(key: string, entry: Entry, draft: Entry['draft']): Promise<
   } catch (cause) {
     if (entry.draft !== draft) return;
     entry.draft = { value: draft.value, failure: cause };
-    if (mayWorkLater(cause)) entry.timer = setTimeout(() => send(key, entry), TRY_AGAIN_MS);
+    const sendLater = () => { entry.timer = setTimeout(() => send(key, entry), TRY_AGAIN_MS); };
+    if (mayWorkLater(cause)) sendLater();
+    else if (codeOf(cause) === 'TEAM_VIEW_ONLY') void accessWatch.untilMayEdit().then(sendLater);
     else if (!entry.shown && statusOf(cause) === 404) forget(key, entry);
   }
   announce();

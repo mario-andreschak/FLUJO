@@ -44,6 +44,7 @@ import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } f
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
+import { peopleMessageRows } from './catalogs/people';
 import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
 import { worldMessageRows } from './catalogs/world';
@@ -56,6 +57,7 @@ import { fleetInStepMessageRows } from './catalogs/fleetInStep';
 import { machinesMessageRows } from './catalogs/machines';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
+import { phoneMessageRows } from './catalogs/phone';
 import { usageMessageRows } from './catalogs/usage';
 import type { MessageRow } from './schema';
 
@@ -177,6 +179,7 @@ export const messageRows = {
   ...personasMessageRows,
   ...rolesMessageRows,
   ...harnessMessageRows,
+  ...peopleMessageRows,
   ...userAccountsMessageRows,
   ...tourMessageRows,
   ...worldMessageRows,
@@ -185,6 +188,7 @@ export const messageRows = {
   ...fleetMessageRows,
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
+  ...phoneMessageRows,
   ...fleetIntroductionMessageRows,
   ...machineChangeMessageRows,
   ...fleetInStepMessageRows,

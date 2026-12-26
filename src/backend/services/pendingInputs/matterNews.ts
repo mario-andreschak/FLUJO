@@ -228,6 +228,8 @@ export interface MatterView {
   readonly version: number;
   /** What is open in this chat, or in it for the chat it helps. */
   of(chat: string): Matter[];
+  /** What waits on the linked machines. */
+  onMachines(): Matter[];
   /** What changed after this number, or undefined when that is not known any more. */
   since(version: number): MatterWord | undefined;
   watch(listener: (word: MatterWord) => void): () => void;
@@ -243,6 +245,7 @@ export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
     get version() { return news.version; },
     of: chat => [...news.matters.values()].filter(matter => isSeen(matter.id) && (matter.chat === chat || matter.helper === chat))
       .sort(longestWaitingFirst),
+    onMachines: () => [...news.matters.values()].filter(matter => machineInId(matter.id) && isSeen(matter.id)),
     since(from) {
       if (from < news.firstVersion || from > news.version) return undefined;
       const changed = [...news.changedAt].flatMap(([id, at]) => at > from ? [id] : []);

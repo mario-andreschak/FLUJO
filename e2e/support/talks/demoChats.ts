@@ -216,7 +216,7 @@ function withPicture(): DemoChat {
     { role: 'user', content: 'Show me a picture.', timestamp: at },
     {
       role: 'assistant', timestamp: at + MINUTE,
-      content: [{ type: 'text', text: 'Here is the picture.' }, { type: 'image_url', image_url: { url: '/globe.svg' } }],
+      content: [{ type: 'text', text: 'Here is the picture.' }, { type: 'image_url', image_url: { url: '/icons/app-192.png' } }],
     },
     { role: 'user', content: 'What does it show?', timestamp: at + 2 * MINUTE },
     { role: 'assistant', content: lines, timestamp: at + 3 * MINUTE },

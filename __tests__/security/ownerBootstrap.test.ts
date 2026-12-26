@@ -5,7 +5,6 @@ import { spawn } from 'node:child_process';
 import { issueOwnerCredential, type OwnerPolicy } from '@/backend/services/security/ownerCredentials';
 import { isOwnerBootstrapAvailable, pairFirstOwner } from '@/backend/services/security/ownerBootstrap';
 import { assertOwnerRequest, resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
-import { assertOwnerStartup } from '@/backend/services/security/ownerStartup';
 import { readOwnerPolicy } from '@/backend/services/security/ownerPolicy';
 import { resolveOwnerSession } from '@/backend/services/security/ownerSession';
 import { GET, POST } from '@/app/api/owner/bootstrap/route';
@@ -38,12 +37,11 @@ function request(options: { method?: string; token?: string; origin?: string; ho
       Authorization: `Bearer ${options.token ?? token}`, 'Content-Type': 'application/json' },
     ...(method === 'POST' ? { body: JSON.stringify(options.body ?? { confirmOwnerEnrollment: true }) } : {}) });
 }
-test('pending private pairing admits only exact endpoint, not data access or nonlocal startup', async () => {
-  expect(await isOwnerBootstrapAvailable()).toBe(true); await expect(assertOwnerStartup()).resolves.toBeUndefined();
+test('pending private pairing admits only exact endpoint, not data access or other computers', async () => {
+  expect(await isOwnerBootstrapAvailable()).toBe(true);
   expect(await assertOwnerRequest(request())).toBeNull();
   expect((await assertOwnerRequest(request({ url: 'http://localhost:4200/api/models' })))?.status).toBe(503);
   process.env.FLUJO_EXPOSURE_MODE = 'network';
-  await expect(assertOwnerStartup()).rejects.toThrow('Restore or repair the matching private owner policy at FLUJO_OWNER_AUTH_FILE');
   expect(await isOwnerBootstrapAvailable()).toBe(false);
 });
 test('confirmed pairing commits one owner, returns a new token once and mints a restart-safe session', async () => {

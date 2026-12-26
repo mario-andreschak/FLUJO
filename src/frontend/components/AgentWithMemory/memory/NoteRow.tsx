@@ -59,10 +59,10 @@ export default function NoteRow({ note, now, important, others, actions, chosen,
           trailing={(
             <>
               {note.status === 'candidate' ? (
-                <QuietButton size="small" onClick={() => void actions.keep([note])}>{t('agentPage.memory.keep')}</QuietButton>
+                <QuietButton changes size="small" onClick={() => void actions.keep([note])}>{t('agentPage.memory.keep')}</QuietButton>
               ) : null}
               {forgotten ? (
-                <QuietButton size="small" onClick={() => void actions.bringBack([note])}>{t('ui.bringBack')}</QuietButton>
+                <QuietButton changes size="small" onClick={() => void actions.bringBack([note])}>{t('ui.bringBack')}</QuietButton>
               ) : (
                 <MoreMenu
                   label={t('agentPage.more', { name: short })}
@@ -84,7 +84,7 @@ export default function NoteRow({ note, now, important, others, actions, chosen,
             {(other) => (
               <ItemRow
                 primary={<CutText lines={4} sx={{ whiteSpace: 'pre-wrap' }}>{t('agentPage.memory.contradicts', { note: other.content })}</CutText>}
-                trailing={<QuietButton size="small" onClick={() => onDecide(other)}>{t('agentPage.memory.decide')}</QuietButton>}
+                trailing={<QuietButton changes size="small" onClick={() => onDecide(other)}>{t('agentPage.memory.decide')}</QuietButton>}
               />
             )}
           </LongList>

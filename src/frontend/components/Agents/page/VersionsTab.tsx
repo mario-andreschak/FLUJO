@@ -71,7 +71,7 @@ export default function VersionsTab() {
               state={(
                 <Box sx={{ ml: { xs: -1, sm: 0 } }}>
                   <QuietButton size="small" loading={reading === compare} onClick={() => void look(version, compare, record => setCompared({ version, record }))}>{t('agentEdit.versions.compare')}</QuietButton>
-                  <QuietButton size="small" loading={reading === use} onClick={() => void look(version, use, record => record ? bringIn(version, record) : setCompared({ version, record }))}>{t('agentEdit.versions.use')}</QuietButton>
+                  <QuietButton changes size="small" loading={reading === use} onClick={() => void look(version, use, record => record ? bringIn(version, record) : setCompared({ version, record }))}>{t('agentEdit.versions.use')}</QuietButton>
                 </Box>
               )}
             />

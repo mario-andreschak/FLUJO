@@ -1,0 +1,39 @@
+import { chatNameOf, type ConversationListItem, type Matter, type MatterOptions, type MissingThing } from '@/shared/types/chatPage';
+import { lineOf } from '@/shared/utils/lineOf';
+
+type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'lastError' | 'recovery' | 'missing'>;
+
+/** What a matter asks, as the row of its chat has it. */
+export function askedBy({ kind, text, options }: Matter): Asked {
+  const [question] = kind === 'question' ? options as MatterOptions['question'] | undefined ?? [] : [];
+  const { permission, skill } = question ?? {};
+  const helper = kind === 'approval' ? (options as MatterOptions['approval'] | undefined)?.asks?.helper : undefined;
+  const { error, recovery } = kind === 'decision' ? options as MatterOptions['decision'] | undefined ?? {} : {};
+  return {
+    waitingFor: kind === 'task' || kind === 'ticket' ? 'question' : kind === 'missing' ? 'decision' : kind,
+    ...(kind === 'missing' ? { missing: options as MissingThing } : {}),
+    waitingText: lineOf(text),
+    ...(permission || skill || helper ? { waitingAbout: { permission, skill, helper } } : {}),
+    ...(error ? { status: 'error' as const, lastError: error, recovery } : {}),
+  };
+}
+
+/**
+ * The chats on linked machines that wait for the person, and what is missing, as rows of the list. More than that is not
+ * known of them here.
+ * One where all is answered stays while its machine is away and does not have the answers yet.
+ */
+export function rowsElsewhere(matters: Iterable<Matter>): Map<string, ConversationListItem> {
+  const rows = new Map<string, ConversationListItem>();
+  const openFirst = [...matters].sort((left, right) =>
+    Number(left.answeredAt !== undefined) - Number(right.answeredAt !== undefined) || left.askedAt - right.askedAt);
+  for (const matter of openFirst) {
+    const { chat: id, machine, askedAt, answeredAt } = matter;
+    if (!(machine || matter.kind === 'missing') || rows.has(id) || (answeredAt !== undefined && machine?.knownAt === undefined)) continue;
+    const row = { id, title: chatNameOf(matter), flowId: null, createdAt: askedAt, ...(machine ? { machine: machine.name } : {}) };
+    rows.set(id, machine && answeredAt !== undefined ? { ...row, updatedAt: answeredAt, elsewhere: { ...machine, isAnswered: true } } : {
+      ...row, updatedAt: askedAt, ...(machine ? { elsewhere: machine } : {}), waitingSince: askedAt, ...askedBy(matter),
+    });
+  }
+  return rows;
+}

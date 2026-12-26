@@ -7,7 +7,10 @@ import { Tooltip, useMediaQuery } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { useMyRights } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import { isOnHomeScreen } from '@/frontend/phone/thisPhone';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
 import styles from './Sidebar.module.css';
@@ -45,24 +48,27 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   const { t } = useI18n();
   const going = useGoing();
   const pathname = usePathname();
+  const rights = useMyRights();
+  const isThere = useBrowserValue(isOnHomeScreen, false);
   return (
     <ul className={className}>
-      {of.map(({ icon: Icon, tour, ...place }) => {
+      {of.filter(({ needs, isForOthers }) => (!needs || !rights || rights.includes(needs)) && !(isForOthers && isThere)).map(({ icon: Icon, tour, isForOthers, ...place }) => {
         const name = t(place.name);
+        const isIcon = iconsOnly || isForOthers;
         return (
           <li key={place.path}>
-            <Tooltip title={iconsOnly ? name : ''} placement="right">
+            <Tooltip title={isIcon ? name : ''} placement={iconsOnly ? 'right' : 'top'}>
               <Link
                 href={place.path}
                 prefetch
                 className={styles.place}
                 data-tour={tour}
                 aria-current={isAt(place, pathname) ? 'page' : undefined}
-                aria-label={iconsOnly ? name : undefined}
+                aria-label={isIcon ? name : undefined}
                 onClick={going}
               >
-                {onIcons && <Icon aria-hidden />}
-                {!iconsOnly && <span>{name}</span>}
+                {(onIcons || isIcon) && <Icon aria-hidden />}
+                {!isIcon && <span>{name}</span>}
               </Link>
             </Tooltip>
           </li>

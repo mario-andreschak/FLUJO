@@ -66,10 +66,10 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
       {suggestion.changeSummary ? <Typography color="textSecondary">{suggestion.rationale}</Typography> : null}
       {outcome ? <Results outcome={outcome} /> : null}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, ml: -1.5 }}>
-        {waits || (isOver && checked) ? <QuietButton onClick={onUse}>{t('agentPage.suggestions.use')}</QuietButton> : null}
-        {waits || status === 'validation_failed' ? <QuietButton onClick={onReject}>{t('agentPage.suggestions.reject')}</QuietButton> : null}
-        {status === 'activated' ? <QuietButton onClick={onStop}>{t('agentPage.suggestions.stop')}</QuietButton> : null}
-        {status === 'activated' && !promotedRoleVersionId ? <QuietButton onClick={onShare}>{t('agentPage.suggestions.share')}</QuietButton> : null}
+        {waits || (isOver && checked) ? <QuietButton changes onClick={onUse}>{t('agentPage.suggestions.use')}</QuietButton> : null}
+        {waits || status === 'validation_failed' ? <QuietButton changes onClick={onReject}>{t('agentPage.suggestions.reject')}</QuietButton> : null}
+        {status === 'activated' ? <QuietButton changes onClick={onStop}>{t('agentPage.suggestions.stop')}</QuietButton> : null}
+        {status === 'activated' && !promotedRoleVersionId ? <QuietButton changes onClick={onShare}>{t('agentPage.suggestions.share')}</QuietButton> : null}
         {promotedRoleVersionId ? (
           <QuietButton href={withWorkspaceUrl(`/flows?new=template&template=${encodeURIComponent(detail.roleVersion.roleDefinitionId)}`)}>{t('agentPage.suggestions.openTemplate')}</QuietButton>
         ) : null}
