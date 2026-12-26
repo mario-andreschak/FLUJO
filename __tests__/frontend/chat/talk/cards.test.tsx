@@ -299,6 +299,22 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'happened' });
   });
 
+  it('lets one answer count for every step that was cut off, and for nothing else that asks', async () => {
+    const cutOff = { kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'], options: { tool: 'run', startedAt: 1000 } } satisfies Partial<Matter>;
+    const { server } = await withMatter(cutOff);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    for (const id of ['other', 'third']) {
+      server.addChat({ id });
+      server.ask(id, `${id} matter`, cutOff);
+    }
+    server.ask('other', 'question');
+    await wait();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'The same answer for all 3 steps that were cut off' }));
+    await click('It happened, go on');
+    expect(server.openMatters()).toEqual(['question']);
+    expect([...server.given.values()].map(({ action }) => action)).toEqual(['happened', 'happened', 'happened']);
+  });
+
   it('takes the second click of a double click for the same answer, not for the card that moves up', async () => {
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run', arguments: '{"command":"ls"}' } });
     server.ask('chat', 'second', { ...mayRun, options: { tool: 'run', arguments: '{"command":"git push --force"}' } });

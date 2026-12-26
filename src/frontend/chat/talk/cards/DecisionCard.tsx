@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import without from 'lodash/without';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
@@ -11,7 +12,8 @@ import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
-import { useChatStore } from '../../store/react';
+import type { ChatPageState } from '../../store';
+import { useChatActions, useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';
 import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
@@ -28,10 +30,17 @@ const actions: Record<string, TranslationKey> = {
   'put-away': 'chat.card.putAway',
 };
 
+/** The open questions whether a call happened that FLUJO was closed in. */
+const cutOffCalls = ({ matters }: ChatPageState): string[] => [...matters.values()].flatMap(({ id, kind, options, machine, answeredAt }) =>
+  kind === 'decision' && !machine && answeredAt === undefined && (options as MatterOptions['decision'] | undefined)?.startedAt ? [id] : []);
+
 /** Work stopped, and only the person can say how it goes on. `onPutAway`: where it stands beside others, it is put away as in the list. */
 export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?: () => void }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDate, formatNumber } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
+  const { answerMatter } = useChatActions();
+  const cutOff = useChatStore(cutOffCalls);
+  const [isForAll, setIsForAll] = useState(false);
   const answerer = useChatStore(state => {
     const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
     return chosen?.kind === 'ai' ? chosen : undefined;
@@ -60,6 +69,11 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
       : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
         : undefined;
   const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;
+  const isOneOfMany = startedAt !== undefined && isHere && cutOff.length > 1;
+  const decide = (action: string) => {
+    if (isOneOfMany && isForAll) for (const id of cutOff) void answerMatter(id, { action });
+    else answer({ action });
+  };
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
     <AskCard
@@ -76,10 +90,10 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
         <>
           {solution && <MainButton href={solution.href}>{solution.label}</MainButton>}
           {first && (solution
-            ? <QuietButton onClick={() => answer({ action: first })}>{words(first)}</QuietButton>
-            : <MainButton onClick={() => answer({ action: first })}>{words(first)}</MainButton>)}
+            ? <QuietButton onClick={() => decide(first)}>{words(first)}</QuietButton>
+            : <MainButton onClick={() => decide(first)}>{words(first)}</MainButton>)}
           {others.map(action => (
-            <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
+            <QuietButton key={action} onClick={() => decide(action)}>{words(action)}</QuietButton>
           ))}
           {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
           {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
@@ -103,6 +117,12 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
         </div>
       )}
       {details && <ErrorDetails id={matter.id} text={details} />}
+      {isOneOfMany && (
+        <label className={styles.choice}>
+          <input type="checkbox" checked={isForAll} onChange={event => setIsForAll(event.target.checked)} />
+          <span>{t('chat.card.sameForAll', { count: formatNumber(cutOff.length) })}</span>
+        </label>
+      )}
       {choice}
     </AskCard>
   );
