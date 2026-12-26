@@ -91,7 +91,7 @@ export const aiModelsMessageRows = {
   'aiModels.state.usedUpUntilTime': ['Used up until {time}', 'Agotado hasta las {time}', 'Aufgebraucht bis {time}', 'Épuisé jusqu’à {time}', 'Esaurito fino alle {time}', 'Esgotado até {time}', '已用完，{time} 恢复'],
   'aiModels.state.signedOut': ['Signed out', 'Sesión cerrada', 'Abgemeldet', 'Déconnecté', 'Disconnesso', 'Desconectado', '已退出登录'],
   'aiModels.state.noKey': ['The key is missing', 'Falta la clave', 'Der Schlüssel fehlt', 'La clé manque', 'Manca la chiave', 'Falta a chave', '缺少密钥'],
-  'aiModels.state.noMachine': ['Its machine is not connected', 'Su máquina no está conectada', 'Die Maschine ist nicht verbunden', 'Sa machine n’est pas connectée', 'La sua macchina non è collegata', 'A máquina dela não está conectada', '它所在的机器未连接'],
+  'aiModels.state.noMachine': ['Its machine is not connected', 'Su máquina no está conectada', 'Der Rechner ist nicht verbunden', 'Sa machine n’est pas connectée', 'La sua macchina non è collegata', 'A máquina dela não está conectada', '它所在的机器未连接'],
   'aiModels.state.noAddress': ['The address is missing', 'Falta la dirección', 'Die Adresse fehlt', 'L’adresse manque', 'Manca l’indirizzo', 'Falta o endereço', '缺少地址'],
   'aiModels.state.works': ['Works', 'Funciona', 'Funktioniert', 'Fonctionne', 'Funziona', 'Funciona', '可用'],
   'aiModels.state.noTools': ['Answers, but cannot use tools', 'Responde, pero no puede usar herramientas', 'Antwortet, kann aber keine Werkzeuge nutzen', 'Répond, mais ne peut pas utiliser d’outils', 'Risponde, ma non può usare strumenti', 'Responde, mas não consegue usar ferramentas', '能回答，但无法使用工具'],

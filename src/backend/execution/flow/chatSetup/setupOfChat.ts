@@ -1,4 +1,3 @@
-import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { AgentNotReadableError, withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
 import { getPersona } from '@/backend/services/enduringAgents/store';
@@ -11,7 +10,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { MissingInChat } from '@/shared/types/gone';
 import type { Model } from '@/shared/types/model';
-import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
+import { canAnswer } from '@/utils/shared/flowModelReplacement';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
 import { approvalLevelOf } from '../approvalSetting';
 import type { SharedState } from '../types';
@@ -75,16 +74,6 @@ export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
   const next = { ...chat };
   writeSetupFields(next, chat.nextSetup.fields);
   return next;
-}
-
-/** Who answers where nobody was chosen. */
-export async function standardAnswerer(kind: 'ai' | 'agent', models: Model[]): Promise<Answerer | undefined> {
-  const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID).catch(withoutUnreadable);
-  const canWork = agent?.nodes.some(({ data }) => models.some(({ id }) => id === data.properties?.boundModel));
-  const ai = standInModel(models);
-  const asAgent: Answerer | undefined = canWork ? { kind: 'agent', id: agent!.id, name: agent!.name } : undefined;
-  const asAi: Answerer | undefined = ai && { kind: 'ai', id: ai.id, name: nameOfAi(ai) };
-  return kind === 'ai' ? asAi ?? asAgent : asAgent ?? asAi;
 }
 
 /** An AI is gone when it is not connected any more, and a choice of AIs when none of them is. */
