@@ -6,6 +6,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'] as 
 const INSTALLATION_WIDE = new Set([
   '/api/accounts/devices',
   '/api/accounts/mode',
+  '/api/accounts/news',
   '/api/accounts/session',
   '/api/accounts/teams',
   '/api/accounts/tokens',

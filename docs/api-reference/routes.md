@@ -14,10 +14,11 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) | |
 | `/api/accounts/devices` | DELETE, GET | [source](../../src/app/api/accounts/devices/route.ts) | |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) | |
+| `/api/accounts/news` | DELETE, GET | [source](../../src/app/api/accounts/news/route.ts) | |
 | `/api/accounts/session` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/session/route.ts) | |
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) | |
 | `/api/accounts/tokens` | DELETE, GET, POST | [source](../../src/app/api/accounts/tokens/route.ts) | |
-| `/api/accounts/users` | GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) | |
+| `/api/accounts/users` | DELETE, GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) | |
 | `/api/agent-capacity` | GET, PATCH | [source](../../src/app/api/agent-capacity/route.ts) | |
 | `/api/agent-permissions` | GET, PUT | [source](../../src/app/api/agent-permissions/route.ts) | |
 | `/api/approvals` | GET | [source](../../src/app/api/approvals/route.ts) | |
