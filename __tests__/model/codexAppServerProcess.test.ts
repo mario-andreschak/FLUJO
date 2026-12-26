@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, probeCodexOwnedProcessRegistration, type CodexOwnedProcessRegistration } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { probeRuntimeProcessIdentity, _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
+import { endIfRunning } from '../helpers/isRunning';
 import { waitForCalls, waitUntil } from '../helpers/waitFor';
 let uncertainProbe=false;
 let birthReads=0,lastBirthPid=0;
@@ -275,7 +276,7 @@ it.each(['helper','helper-holding-output','helper-writing-output'])('a normal st
     expect(await child.registration.exit).toEqual({code:0,signal:null});
     await child.registration.close;
     expect(running(helperPid)).toBe(false);
-  } finally {if(running(helperPid))process.kill(helperPid,'SIGKILL');}
+  } finally {endIfRunning(helperPid);}
 },60_000);
 
 it('a helper that holds the output of a Codex that ended by itself does not hold up the end of the connection',async()=>{
@@ -289,7 +290,7 @@ it('a helper that holds the output of a Codex that ended by itself does not hold
     expect(performance.now()-waited).toBeLessThan(5_000);
     await child.registration.close;
     expect(running(helperPid)).toBe(false);
-  } finally {if(running(helperPid))process.kill(helperPid,'SIGKILL');}
+  } finally {endIfRunning(helperPid);}
 },60_000);
 
 it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote before it ended (%s)',async mode=>{

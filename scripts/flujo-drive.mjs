@@ -142,7 +142,7 @@ export function validateSteps(steps) {
     if (step.settle !== undefined && (step.settle !== false || !['click', 'press'].includes(step.do))) {
       throw new Error(`${where} (${step.do}): only click and press take "settle", and only as false (watch what the action starts while it runs)`);
     }
-    if (step.within !== undefined && (typeof step.within?.role !== 'string' || typeof step.within?.name !== 'string')) {
+    if (step.within !== undefined && (typeof step.within?.role !== 'string' || (typeof step.within.name !== 'string' && step.within.role !== 'main'))) {
       throw new Error(`${where} (${step.do}): "within" needs a "role" and a "name", for example { "role": "dialog", "name": "Delete" }`);
     }
   });
@@ -659,7 +659,7 @@ export function stepFile(file, root = ROOT) {
   return path.resolve(root, file);
 }
 
-/** The part of the page a step acts in: the whole page, or the visible element its `within` names. */
+/** The part of the page a step acts in: the whole page, or the visible element its `within` names. There is one `main`, so it needs no name. */
 function scopeOf(page, step) {
   return step.within ? page.getByRole(step.within.role, { name: step.within.name, exact: step.within.exact ?? false }).filter({ visible: true }).first() : page;
 }
