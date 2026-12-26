@@ -44,8 +44,8 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
     <>
       {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
       <Box sx={{ containerType: 'inline-size', minWidth: 0, flex: 1 }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: `${GAP}px`, rowGap: 0.5, [STATE_AT_THE_END]: { '& > * + *': { maxWidth: '50%', textAlign: 'right' } } }}>
-          <Box sx={{ minWidth: 0, flex: `1 1 ${NAME_WIDTH}px`, overflowWrap: 'anywhere' }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: `${GAP}px`, rowGap: 0.5, [STATE_AT_THE_END]: { '& > :where(:not([data-row-text]))': { maxWidth: '50%', textAlign: 'right' } } }}>
+          <Box data-row-text sx={{ minWidth: 0, flex: `1 1 ${NAME_WIDTH}px`, overflowWrap: 'anywhere' }}>
             {typeof primary === 'string' ? <CutText component="div" lines={2}>{primary}</CutText> : <Typography component="div">{primary}</Typography>}
             {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
           </Box>
