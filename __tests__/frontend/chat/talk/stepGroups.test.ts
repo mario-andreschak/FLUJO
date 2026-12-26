@@ -31,10 +31,10 @@ describe('steps of the same kind that follow each other', () => {
     });
   });
 
-  it('of an app stand together by app, of a tool without one by tool', () => {
+  it('of an app stand together by app, and so do tools that are only called "a tool"', () => {
     const steps = [step('mail__count'), step('mail__send'), step('shop__count'), step('list_flows'), step('list_flows'), step('list_models')];
-    expect(sizes(steps)).toEqual([[0, 2], [2, 1], [3, 2], [5, 1]]);
+    expect(sizes(steps)).toEqual([[0, 2], [2, 1], [3, 3]]);
     expect(groupSentence(steps.slice(0, 2))).toEqual({ key: 'chat.step.many.usedInApp', count: 2, app: 'mail' });
-    expect(groupSentence(steps.slice(3, 5))).toEqual({ again: { key: 'chat.step.used', values: { tool: 'list flows' } }, count: 2 });
+    expect(groupSentence(steps.slice(3))).toEqual({ again: { key: 'chat.step.usedTool' }, count: 3 });
   });
 });
