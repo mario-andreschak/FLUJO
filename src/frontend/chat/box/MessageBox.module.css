@@ -115,6 +115,10 @@
   height: 20px;
 }
 
+.unasked {
+  color: var(--wait);
+}
+
 .space {
   flex: 1;
 }
@@ -261,7 +265,15 @@
 }
 
 @container (max-width: 599.95px) {
-  .onlyWide.onlyWide {
+  .isSign.isSign {
+    flex: none;
+  }
+
+  .isSign > :global(.MuiButton-startIcon) {
+    margin: 0;
+  }
+
+  .isSign > :not(:global(.MuiButton-startIcon)) {
     display: none;
   }
 }

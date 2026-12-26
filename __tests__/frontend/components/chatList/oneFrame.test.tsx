@@ -67,14 +67,6 @@ describe('one frame for all pages', () => {
     const look = () => screen.getAllByRole('link').forEach(link => found.add(link.getAttribute('href')!));
     await go('/automation/triggers');
     look();
-    for (const address of ['/models', '/chat']) {
-      await go(address);
-      fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
-      const pages = within(screen.getByRole('menu')).getAllByRole('menuitem').filter(item => item.matches('a'));
-      expect(pages.map(link => link.getAttribute('href'))).toEqual(['/?details=map']);
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-      await pass(1_000);
-    }
     expect([...found]).toEqual(expect.arrayContaining([
       '/', '/flows', '/automation/triggers', '/mcp', '/models', '/fleet', '/statistics', '/settings', '/docs',
     ]));

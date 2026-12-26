@@ -111,8 +111,10 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
   }
 }
 
-/** The live words leave out the name of an agent with memory. The setup has it. */
-function withNameOfMemory(event: ExecutionEvent, answerer: ChatSetup['answerer'] | undefined): ExecutionEvent {
+/** The live words leave out the name of an agent with memory. The work that goes on has it, or the setup when it begins. */
+function withNameOfMemory(event: ExecutionEvent, { run, setup }: ChatContent): ExecutionEvent {
+  const works = event.type === 'run:start' ? undefined : run?.answeredBy;
+  const answerer = works?.kind === 'memory' ? works : setup?.answerer;
   if (answerer?.kind !== 'memory') return event;
   const named = (by: AnsweredBy) => by.kind === 'memory' ? { ...by, name: answerer.name } : by;
   if (event.type === 'run:start' && event.answeredBy) return { ...event, answeredBy: named(event.answeredBy) };
@@ -124,7 +126,7 @@ export function withWord(chat: ChatContent, word: ChatWord): ChatContent {
   if (word.type === 'outbox') return { ...chat, outbox: word.data.entries };
   if (word.type === 'setup') return { ...chat, setup: word.data.setup };
   if (word.type === 'chat-reset') return chat;
-  const event = withNameOfMemory(word.data.event, chat.setup?.answerer);
+  const event = withNameOfMemory(word.data.event, chat);
   const run = chatRunAfter(chat.run, event);
   return withChanges(withEvent(run === chat.run ? chat : { ...chat, run }, event), topicsOf(event));
 }

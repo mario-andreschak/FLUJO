@@ -17,6 +17,7 @@ import { MessageActions } from './MessageActions';
 import { mediaOf, noteOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
+import { Versions } from './Versions';
 import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
@@ -180,6 +181,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       {own && <SendingState own={own} isHeld={isHeld} />}
       {hasActions && (
         <div className={styles.below}>
+          {isMine && <Versions messageId={message.id} />}
           {(isActive || menuAt) && (
             <>
               <MessageActions message={message} isMine={isMine} menuAt={menuAt} onMenu={setMenuAt} />

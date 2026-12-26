@@ -22,6 +22,25 @@ export function stepsIn(message: FlujoChatMessage): number {
   return (message.tool_calls?.length ?? 0) + (message.subflowResult ? 1 : 0);
 }
 
+/** How much of a talk these messages are, as a person sees it: work of any length ends in one answer. */
+export interface SeenPart { own: number; others: number; answers: number; steps: number }
+
+export function seenPartOf(messages: readonly FlujoChatMessage[]): SeenPart {
+  const seen: SeenPart = { own: 0, others: 0, answers: 0, steps: 0 };
+  let isAnswered = false;
+  for (const message of messages.filter(belongsToTalk)) {
+    if (startsTurn(message)) {
+      seen[isFromPerson(message) ? 'own' : 'others'] += 1;
+      isAnswered = false;
+    }
+    seen.steps += stepsIn(message);
+    if (isAnswered || message.role !== 'assistant' || !message.content?.length) continue;
+    seen.answers += 1;
+    isAnswered = true;
+  }
+  return seen;
+}
+
 const isKind = ({ status }: { status: string }, letter: string) => status.startsWith(letter);
 
 /** A new file that was changed again is still new, and one that is gone again was never there. */

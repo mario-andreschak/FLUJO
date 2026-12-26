@@ -17,7 +17,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
   isInPanel?: boolean;
-  onOpen: (chatId: string) => void;
+  onOpen: (chatId: string, messageId?: string) => void;
   onFollowUp: (chatId: string) => Promise<void>;
   onMoved?: (chatId?: string) => void;
   onWriteOn?: () => void;
@@ -58,6 +58,9 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
         break;
       case 'people':
         open({ part: 'progress', section: 'people' });
+        break;
+      case 'test':
+        open({ part: 'test' });
         break;
       case 'follow-up':
         await onFollowUp(chatId);

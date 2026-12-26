@@ -189,7 +189,7 @@ export function ChatRows(props: ChatRowsProps) {
             <div className={styles.heading}>
               <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                 <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
-                {(needsYou || group.key === 'working') && <span>· {formatNumber(placed.chats)}</span>}
+                {(needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
               </h3>
               {isOpen && (
                 <button type="button" className={styles.fewer} onClick={() => props.onOpenGroup(group.key, false)}>

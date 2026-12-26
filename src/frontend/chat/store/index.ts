@@ -2,7 +2,7 @@ import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { ChatHelper, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
+import type { ChatHelper, ChatNewsCount, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -266,10 +266,8 @@ export function createChatStore(
       return { ...row, children };
     },
     filterChoices: () => api.filterChoices(),
-    /** The chat with helpers that was used last. */
-    async findConnected(): Promise<ConversationListItem | undefined> {
-      const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
-      return [...groups.needsYou, ...groups.working, ...rows].sort((a, b) => b.updatedAt - a.updatedAt).at(0);
+    async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
+      return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
@@ -330,12 +328,13 @@ export function createChatStore(
     previewGoBack: api.previewGoBack,
     goBack: talk.goBack,
     branchChat: talk.branchChat,
-    sendInBranch: talk.sendInBranch,
+    sendCorrected: talk.sendCorrected,
     answerers: api.answerers,
     /** Keeps `work` of this chat up to date until the returned function is called. */
     followWork: work.follow,
     askAnotherAi: talk.askAnotherAi,
     stopStep: talk.stopStep,
+    letGoOn: talk.letGoOn,
     stateOfAgent: talk.stateOfAgent,
     wakeAgent: talk.wakeAgent,
     actOnSecondOpinion: talk.actOnSecondOpinion,

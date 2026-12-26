@@ -6,12 +6,10 @@ import AddRounded from '@mui/icons-material/AddRounded';
 import AlternateEmailRounded from '@mui/icons-material/AlternateEmailRounded';
 import AttachFileRounded from '@mui/icons-material/AttachFileRounded';
 import FlagOutlined from '@mui/icons-material/FlagOutlined';
-import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import ScreenshotMonitorOutlined from '@mui/icons-material/ScreenshotMonitorOutlined';
-import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -34,8 +32,6 @@ interface PlusMenuProps {
   onFiles: (files: File[]) => void;
   /** Puts the beginning of something into the text, and the person goes on typing. */
   onBegin: (beginning: Beginning) => void;
-  onFolder: () => void;
-  onLevel: () => void;
   /** Several answer here: there is no work for one alone. */
   isMeeting: boolean;
   /** Lets several answer. Missing where that is decided already. */
@@ -43,11 +39,10 @@ interface PlusMenuProps {
   onClosed: () => void;
 }
 
-export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, isMeeting, onMeeting, onClosed }: PlusMenuProps) {
+export function PlusMenu({ onFiles, onBegin, isMeeting, onMeeting, onClosed }: PlusMenuProps) {
   const { t } = useI18n();
   const giveFiles = useLatest(onFiles);
   const [button, setButton] = useState<HTMLElement | null>(null);
-  const [isNarrow, setNarrow] = useState(false);
   const [anyFiles, setAnyFiles] = useState<HTMLInputElement | null>(null);
   const [pictures, setPictures] = useState<HTMLInputElement | null>(null);
 
@@ -78,10 +73,6 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, isMeeting, onMee
       { icon: <AccountTreeOutlined fontSize="small" />, name: 'chat.box.addWorkflow' as const, act: () => onBegin('ultracode ') },
     ]),
     { icon: <TerminalRounded fontSize="small" />, name: 'chat.box.allCommands', act: () => onBegin('/') },
-    ...(isNarrow ? [
-      { icon: <FolderOpenRounded fontSize="small" />, name: 'chat.box.folder' as const, isApart: true, act: onFolder },
-      { icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel },
-    ] : []),
   ];
 
   return (
@@ -92,10 +83,7 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, isMeeting, onMee
         title={t('chat.box.add')}
         aria-haspopup="menu"
         aria-expanded={button !== null}
-        onClick={({ currentTarget }) => {
-          setNarrow(currentTarget.parentElement!.querySelector(`.${styles.onlyWide}`)?.clientWidth === 0);
-          setButton(currentTarget);
-        }}
+        onClick={({ currentTarget }) => setButton(currentTarget)}
       >
         <AddRounded />
       </IconButton>

@@ -1,5 +1,6 @@
 import { useChatStore } from '../../store/react';
 import type { TalkTarget } from '../types';
+import { HeldCard } from './HeldCard';
 import { MeetingNow } from './MeetingNow';
 import { useOtherAiMeanwhile } from './OtherAi';
 import { useAgentRests } from './useAgentRests';
@@ -13,16 +14,18 @@ import styles from './Cards.module.css';
 export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void) {
   const opinions = useSecondOpinions(chatId);
   const resumesAt = useChatStore(state => state.rows.get(chatId)?.resumesAt);
+  const isHeld = useChatStore(state => state.chats.get(chatId)?.run?.waitsFor === 'test');
   const otherNotTaken = useOtherNotTakenCard(chatId);
   const otherAi = useOtherAiMeanwhile(chatId);
   const agentRests = useAgentRests(chatId);
   const ended = useEndedCard(chatId);
   const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
-  if (!opinions.length && !resumesAt && !otherNotTaken && !otherAi && !agentRests && !ended && !isMeeting) return undefined;
+  if (!opinions.length && !resumesAt && !isHeld && !otherNotTaken && !otherAi && !agentRests && !ended && !isMeeting) return undefined;
   return (
     <div className={styles.end}>
       <SecondOpinions chatId={chatId} opinions={opinions} onShow={onShow} />
       {resumesAt && <PausedCard chatId={chatId} resumesAt={resumesAt} />}
+      {isHeld && <HeldCard chatId={chatId} onShow={onShow} />}
       {otherNotTaken}
       {otherAi && <div>{otherAi}</div>}
       {agentRests}

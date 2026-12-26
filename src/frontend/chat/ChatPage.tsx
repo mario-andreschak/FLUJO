@@ -62,7 +62,7 @@ function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle
 }
 
 interface Ways {
-  onOpen: (chatId?: string) => void;
+  onOpen: (chatId?: string, messageId?: string) => void;
   onFollowUp: (chatId: string) => Promise<void>;
   onBecome: (chatId?: string) => void;
 }
@@ -87,11 +87,10 @@ function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: strin
   );
 }
 
-function Page({ place: { chatId, messageId, details: wish }, noneConnected, setupAt, onSetup: setSetupAt, meetingOfLink, onMeetingBegun, onOpen, onFollowUp,
+function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: setSetupAt, meetingOfLink, onMeetingBegun, onOpen, onFollowUp,
   onBecome,
 }: Ways & {
   place: OpenedPlace;
-  noneConnected: boolean;
   /** Where the setup of the opened chat is open. */
   setupAt: SetupPlace | undefined;
   onSetup: (at: SetupPlace | undefined) => void;
@@ -134,7 +133,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   }, [mapOf, openDetails, t]);
 
   return (
-    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
+    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-full={(isStart && start.isFull) || undefined} data-chat={chatId} data-state={state}>
       {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
         <ChatHead
           key={chatId}
@@ -146,7 +145,6 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
         />
       )}
       {!isStart && <Problem chatId={chatId} own={notExported ? 'chat.head.notExported' : undefined} onOpen={onOpen} />}
-      {noneConnected && <p className={styles.problem} role="status">{t('chat.page.noneConnected')}</p>}
       {isStart ? start.above : (
         <div className={styles.talk}>
           <TalkHere ref={setTalk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
@@ -199,7 +197,7 @@ export function ChatPage() {
   const { openChat } = useChatActions();
   const [meetingOfLink, setMeetingOfLink] = useState<MeetingOfLink>();
   const meetingBegun = useCallback(() => setMeetingOfLink(undefined), []);
-  const { place, noneConnected, open, becomes } = useOpenedChat({ onMeeting: setMeetingOfLink });
+  const { place, open, becomes } = useOpenedChat({ onMeeting: setMeetingOfLink });
   const { chatId, details } = place;
   const isElsewhere = chatId !== undefined && hasNoChatHere(chatId);
   const chatHere = isElsewhere ? undefined : chatId;
@@ -223,7 +221,6 @@ export function ChatPage() {
           : (
             <Page
               place={place}
-              noneConnected={noneConnected}
               setupAt={setupAt}
               onSetup={setSetupAt}
               meetingOfLink={meetingOfLink}

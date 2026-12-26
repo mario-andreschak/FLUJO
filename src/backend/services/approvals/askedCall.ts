@@ -1,10 +1,12 @@
-import { decodeToolName, type ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
+import { RUN_TOOL_SCRIPT_TOOL_NAME } from '@/backend/execution/flow/codeMode/codeModeTool';
+import { decodeToolName, offeredToolName, type ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
+import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import type { ApprovalLevel, AskedCall, PermissionScope } from '@/shared/types/approval';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { chatPlaceOf } from './chatPlace';
-import { needsApproval } from './needsApproval';
+import { needsApproval, reachesOthers } from './needsApproval';
 import { asksAtLeast, permissionsFor } from './permissions';
 import { actionOf, type KnownAction, type MadeCall } from './toolAction';
 
@@ -53,4 +55,23 @@ export async function askedAboutAction(
   const isNow = definitionNow && (definition ?? await definitionNow());
   if (definitionNow && !isNow) return asked;
   return { ...asked, always: { ...(app ? { app } : {}), tool, reason, ...(lasting.only ? { only: lasting.only } : {}), place, ...(isNow ? { definition: isNow } : {}) } };
+}
+
+/** Whether a call as an AI wrote it may do something for somebody else. Of a script nobody can tell, so it counts as one that does. */
+export async function mayReachOthers(
+  { name, arguments: written }: { name: string; arguments: string }, run: AskingRun,
+  /** Where a step without an AI made the call: it offers no tools. */
+  madeTo?: { serverName: string; toolName: string },
+): Promise<boolean> {
+  if (name === RUN_TOOL_SCRIPT_TOOL_NAME) return true;
+  const args = JSON.parse(written || '{}') as Record<string, unknown>;
+  if (name === CALL_TOOL_TOOL_NAME && typeof args.name === 'string') {
+    return mayReachOthers({ name: args.name, arguments: JSON.stringify(args.arguments ?? {}) }, run);
+  }
+  const known = madeTo ? { server: madeTo.serverName, tool: madeTo.toolName } : decodeToolName(offeredToolName(run.toolNameMap, name) ?? name, run.toolNameMap);
+  const annotations = (known && 'annotations' in known && known.annotations) || {};
+  if (annotations.readOnlyHint || annotations.openWorldHint === false) return false;
+  const { action, isForwarded } = await actionOf({ name, args }, known ? { [name]: { ...known, annotations } } : undefined);
+  const here = await chatPlaceOf(run.conversationId, run.rootConversationId);
+  return reachesOthers(action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here);
 }

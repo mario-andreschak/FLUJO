@@ -461,18 +461,18 @@ describe('a copy of a chat', () => {
 
   it('has the whole talk and its own name', async () => {
     const { server, page } = await withTalk();
-    const id = await page.store.copyChat('a', 'A (copy)');
+    const id = await page.store.copyChat('a');
     await settle();
-    expect(page.state().rows.get(id!)?.title).toBe('A (copy)');
+    expect(page.state().rows.get(id!)?.title).toBe(`${page.state().rows.get('a')!.title} 2`);
     expect(server.talk(id!).messages).toEqual(server.talk('a').messages);
   });
 
   it('is made once, also when the first answer gets lost', async () => {
     const { server, page } = await withTalk();
     page.network.loseNextAnswer('branchChat');
-    const copy = page.store.copyChat('a', 'A (copy)');
+    const copy = page.store.copyChat('a');
     await settle(aWhile);
-    expect(page.state().rows.get((await copy)!)?.title).toBe('A (copy)');
+    expect(page.state().rows.get((await copy)!)?.title).toBe(`${page.state().rows.get('a')!.title} 2`);
     expect(server.wholeList()).toHaveLength(2);
     expect(page.problems()).toEqual([]);
   });
@@ -480,7 +480,7 @@ describe('a copy of a chat', () => {
   it('that the server refuses is not made, and that is said', async () => {
     const { server, page } = await withTalk();
     page.network.refuseNext('branchChat', 403);
-    expect(await page.store.copyChat('a', 'A (copy)')).toBeUndefined();
+    expect(await page.store.copyChat('a')).toBeUndefined();
     await settle();
     expect(server.wholeList()).toHaveLength(1);
     expect(page.problems()).toEqual(['copy:a']);
@@ -493,7 +493,7 @@ describe('a copy that takes long', () => {
     server.addChat({ id: 'a', messages: [{ id: 'm', role: 'user', content: 'Hello', timestamp: 1 }] });
     const page = await openWindow(server);
     page.network.offline = true;
-    const copy = page.store.copyChat('a', 'A (copy)');
+    const copy = page.store.copyChat('a');
     expect(page.state().doing.get('a')).toBe('copying');
     await settle(aWhile);
     expect(page.problems()).toContain('copy:a');
@@ -509,7 +509,7 @@ describe('a copy that takes long', () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
     const page = await openWindow(server);
-    expect(await page.store.copyChat('a', 'A (copy)')).toBeUndefined();
+    expect(await page.store.copyChat('a')).toBeUndefined();
     await settle();
     expect(page.state().problems.get('copy:a')).toEqual({ key: 'chat.page.nothingToCopy' });
     expect(page.state().doing.size).toBe(0);

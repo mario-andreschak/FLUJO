@@ -9,12 +9,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import { chatNameOf, matterOfEnd, troubleOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
-import { sayStep } from '@/shared/utils/stepLineOf';
 import { FailedChats } from './FailedChats';
 import { chatsThatAsk, chatsThatFailed, chatsThatWork } from './goesOn';
+import { secondLineOf } from './list/rowFacts';
 import { useFocusIsHere, useHeld, usePointerIsHere } from './list/useHeld';
 import { putAway } from './store';
 import { useChatActions, useChatStore } from './store/react';
+import { useStartOfToday } from './store/timeWords';
 import { DecisionCard } from './talk/cards/DecisionCard';
 import { MatterCard } from './talk/cards/MatterCard';
 import { matterOfRow } from './talk/cards/matterOfRow';
@@ -22,6 +23,8 @@ import styles from './Start.module.css';
 
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
+
+const nothingToSay = { folder: false, archived: false };
 
 interface Shown {
   asks: readonly Matter[];
@@ -68,7 +71,9 @@ function held(shown: Shown, next: Shown): Shown {
 
 /** At most three chats that wait for the person or go on without them, and in one card what could not finish. */
 export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => void }) {
-  const { t, tp } = useI18n();
+  const i18n = useI18n();
+  const { t, tp } = i18n;
+  const today = useStartOfToday();
   const store = useChatActions();
   const pointer = usePointerIsHere();
   const focus = useFocusIsHere();
@@ -110,7 +115,7 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
         <ItemRow
           key={row.id}
           primary={row.title}
-          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={row.activity && sayStep(row.activity, t, true)} />}
+          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={secondLineOf(row, nothingToSay, today, i18n)} />}
           onSelect={() => onOpenChat(row.id)}
         />
       ))}

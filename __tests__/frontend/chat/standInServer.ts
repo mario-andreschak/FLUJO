@@ -3,6 +3,7 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
+import { seenPartOf } from '@/shared/utils/talkTurns';
 import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
@@ -13,8 +14,10 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
+  type AnsweredBy,
   chatGroupOf,
   compareChats,
+  countNews,
   isInChatList,
   chatOfEnd,
   isUnread,
@@ -133,6 +136,7 @@ export class StandInServer {
   meetings = new Map<string, MeetingRecord>();
   notes = new Map<string, MeetingNote[]>();
   readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
+  private readonly corrections = new Map<string, { chat: string; message: string }>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
   isFull = false;
@@ -303,7 +307,7 @@ export class StandInServer {
       previewId: `${messageId}:${messages.length}`,
       files: this.changedFiles,
       isElsewhere: this.isElsewhere,
-      chatMessageCount: messages.length - from,
+      seen: seenPartOf(messages.slice(from)),
     };
   }
 
@@ -312,7 +316,7 @@ export class StandInServer {
     if (this.wentBack.has(operationId)) return filesLeft;
     const preview = this.previewGoBack(chatId, messageId);
     if (preview.previewId !== previewId) throw new StandInApiError('The chat has changed. Look again.', 409);
-    const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(-preview.chatMessageCount);
+    const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(this.chat(chatId).messages.findIndex(({ id }) => id === messageId));
     if (taken.length) this.goBack(chatId, taken.length);
     this.wentBack.set(operationId, { taken, head: this.chat(chatId).messages.map(({ id }) => id) });
     return filesLeft;
@@ -335,11 +339,35 @@ export class StandInServer {
     return [];
   }
 
-  branchChat(chatId: string, messageId: string, title: string, id: string): string {
+  branchChat(chatId: string, messageId: string, id: string): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chatId);
-    this.addChat({ id, title, setup, source: 'chat', messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
+    const { title } = this.row(chatId);
+    this.addChat({
+      id, title: `${title} 2`, setup, source: 'chat', branchOf: { chat: chatId, title },
+      messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)),
+    });
     return id;
+  }
+
+  correctMessage(chat: string, message: string, id: string): string {
+    if (this.chats.has(id)) return id;
+    const { messages, setup } = this.chat(chat);
+    const index = messages.findIndex(known => known.id === message);
+    if (index < 0) throw new StandInApiError('This message is gone.', 404);
+    this.addChat({ id, title: this.row(chat).title, setup, source: 'chat', shownAs: chat, messages: copy(messages.slice(0, index)) });
+    this.corrections.set(id, { chat, message });
+    return id;
+  }
+
+  /** The first message in a new version of a chat stands in place of the corrected one, and the list shows this version. */
+  private noteCorrection(chat: string, message: string): void {
+    const replaces = this.corrections.get(chat);
+    if (!replaces || !this.corrections.delete(chat)) return;
+    const versions = [...this.row(replaces.chat).versions ?? [], { chat, message, replaces }];
+    for (const id of new Set(versions.flatMap(version => [version.replaces.chat!, version.chat]))) {
+      this.changeRow(id, { versions, shownAs: id === chat ? undefined : chat });
+    }
   }
 
   leaveOut(chatId: string, messageId: string, disabled: boolean) {
@@ -365,11 +393,12 @@ export class StandInServer {
     }
   }
 
-  startRun(chatId: string): void {
+  startRun(chatId: string, who?: ChatSetup['answerer']): void {
     const chat = this.chat(chatId);
     if (chat.run && !isBeginningAgain(chat.run)) return;
-    chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [] };
-    this.event(chatId, { type: 'run:start', flowId: 'flow-1' });
+    const answeredBy: AnsweredBy | undefined = who && { ...who, ais: [], apps: [], level: chat.setup.level };
+    chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [], ...(answeredBy ? { answeredBy } : {}) };
+    this.event(chatId, { type: 'run:start', flowId: 'flow-1', ...(answeredBy ? { answeredBy } : {}) });
     this.changeRow(chatId, { status: 'running', run: chat.run.id });
   }
 
@@ -521,6 +550,7 @@ export class StandInServer {
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
       total: all.length,
+      ...(query.newsFrom === undefined ? {} : { news: countNews(all) }),
       version: this.listVersion,
     };
   }
@@ -857,7 +887,7 @@ export class StandInServer {
     return this.listeners.size;
   }
 
-  private endRun(chatId: string): boolean {
+  endRun(chatId: string): boolean {
     const chat = this.chat(chatId);
     if (!chat.run) return false;
     chat.run = undefined;
@@ -937,6 +967,7 @@ export class StandInServer {
     });
     this.sayOutbox(chatId);
     this.changeRow(chatId, { lastUserMessageAt: this.now() });
+    this.noteCorrection(chatId, clientId);
   }
 
   private sayOutbox(chatId: string): void {
@@ -1089,8 +1120,14 @@ export class StandInNetwork {
         server.takeBack(id, messageId, previewId, mode, operationId)),
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
-      branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
+      branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
+      correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
+      dropVersion: id => ask('dropVersion', () => server.purge(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
+      letGoOn: id => ask('letGoOn', () => {
+        server.endRun(id);
+        server.startRun(id);
+      }),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
       stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),
       wakeAgent: id => ask('wakeAgent', () => { server.agents.set(id, 'idle'); }),

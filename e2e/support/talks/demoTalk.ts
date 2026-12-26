@@ -1,3 +1,4 @@
+import { seenPartOf } from '@/shared/utils/talkTurns';
 import type { TalkApi } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { hitsIn } from '@/frontend/chat/talk/places/findWords';
@@ -23,7 +24,7 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     async previewGoBack(_, messageId) {
       return {
         messageId, previewId: messageId, isElsewhere: false,
-        chatMessageCount: total() - messages().findIndex(({ id }) => id === messageId),
+        seen: seenPartOf(messages().slice(messages().findIndex(({ id }) => id === messageId))),
         files: [
           changedFile('src/shop/prices.json'), changedFile('src/shop/overview.tsx', { kind: 'new' }), changedFile('src/shop/old-prices.json', { kind: 'deleted' }),
         ],
@@ -39,11 +40,14 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     },
     putFilesBack: async () => [],
     branchChat: async (_, messageId) => `branch-of-${messageId}`,
+    correctMessage: async (_, messageId) => `version-of-${messageId}`,
+    dropVersion: async () => undefined,
     async leaveOut(_, messageId, disabled) {
       setLeftOut(messageId, disabled);
       return { at: {} };
     },
     stopStep: async () => undefined,
+    letGoOn: async () => undefined,
     stateOfAgent: async () => 'idle',
     wakeAgent: async () => undefined,
     async askAnotherAi(_chat, _message, { answerers }) { asked = answerers?.length ? answerers.map(({ name }) => name) : ['Gemini']; },

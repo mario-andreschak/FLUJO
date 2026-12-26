@@ -7,7 +7,6 @@ import { useChatActions, useChatStore } from '../../store/react';
 import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
-import { useBranchTitle } from './useBranchTitle';
 import styles from './Places.module.css';
 
 /** A new chat that begins with everything up to a message. This one stays as it is. */
@@ -19,7 +18,6 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
 }) {
   const { t } = useI18n();
   const { branchChat } = useChatActions();
-  const title = useBranchTitle(chatId);
   const here = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.name);
   const offered = useAnswerers();
   const [answerer, setAnswerer] = useState<Answerer>();
@@ -43,7 +41,7 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
         <ButtonRow>
           <MainButton
             disabled={isBusy}
-            onClick={() => void run(waiting => branchChat(chatId, messageId, title, { ...waiting, answerer }), onDone)}
+            onClick={() => void run(waiting => branchChat(chatId, messageId, { ...waiting, answerer }), onDone)}
           >
             {t('chat.branch.start')}
           </MainButton>

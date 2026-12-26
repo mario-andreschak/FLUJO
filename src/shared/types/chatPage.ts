@@ -61,6 +61,8 @@ export interface ConversationListItem {
   activity?: ChatActivity;
   /** Its work goes on when this automation, which works alone, is done. */
   waitsForAutomation?: string;
+  /** Its AI does not answer, and is asked again then. */
+  retryAt?: number;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
   lastError?: EndReason;
@@ -85,11 +87,41 @@ export interface ConversationListItem {
   missing?: MissingThing;
   /** It is a copy of a chat of another app. */
   broughtIn?: BroughtIn;
+  /** It began with what another chat had said. Without `chat` that one is gone. */
+  branchOf?: { chat?: string; title: string };
+  /** The person corrected messages in it: all versions of these messages. */
+  versions?: MessageVersion[];
+  /** The list has this version of the chat in its place. */
+  shownAs?: string;
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;
   seenAt?: number;
   deletedAt?: number;
+}
+
+/** A message that stands in this chat in place of another one, which stands in the version of the chat it was corrected in. */
+export interface MessageVersion {
+  chat: string;
+  message: string;
+  /** Without `chat` the version it stood in is gone. */
+  replaces: { chat?: string; message: string };
+}
+
+/** The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. */
+export function versionsOfMessage(versions: readonly MessageVersion[], messageId: string): Array<{ chat: string; message: string }> {
+  const found = new Set([messageId]);
+  for (let known = 0; known !== found.size;) {
+    known = found.size;
+    for (const { message, replaces } of versions) {
+      if (found.has(message) || found.has(replaces.message)) found.add(message).add(replaces.message);
+    }
+  }
+  if (found.size === 1) return [];
+  const own = versions.filter(({ message }) => found.has(message));
+  const isCorrection = new Set(own.map(({ message }) => message));
+  const first = own.find(({ replaces }) => replaces.chat !== undefined && !isCorrection.has(replaces.message))?.replaces;
+  return [...(first?.chat ? [{ chat: first.chat, message: first.message }] : []), ...own.map(({ chat, message }) => ({ chat, message }))];
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {
@@ -156,13 +188,21 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
   return row.source ?? 'chat';
 }
 
-/** What could not finish and what is paused stand behind the others of their group, what an agent wants to remember at the end. */
-const placeInGroup = (row: ConversationListItem): number =>
-  row.waitingFor === 'note' ? 2 : Number(['failed', 'paused'].includes(chatStateOf(row)));
+/** The person began it: no automation, no other program and no other chat did, and it is no thing that is missing. */
+export const isOwnChat = (row: ConversationListItem): boolean =>
+  ['chat', 'meeting'].includes(sourceOf(row)) && !row.plannedExecutionId && !row.from && !row.missing;
+
+/**
+ * What the person began stands before all else that needs them, and what an agent wants to remember at the end. What could
+ * not finish and what is paused stand behind the others.
+ */
+const placeInGroup = (group: ChatGroup, row: ConversationListItem): number =>
+  row.waitingFor === 'note' ? 4
+    : Number(['failed', 'paused'].includes(chatStateOf(row))) + (group === 'needs-you' && !isOwnChat(row) ? 2 : 0);
 
 function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
   if (group === 'needs-you' || group === 'working') {
-    const byKind = placeInGroup(left) - placeInGroup(right);
+    const byKind = placeInGroup(group, left) - placeInGroup(group, right);
     if (byKind !== 0) return byKind;
   }
   const timeOf = group === 'needs-you' ? (row: ConversationListItem) => chatNewsAt(row) || row.updatedAt : chatTimeOf;
@@ -199,7 +239,25 @@ export interface ChatListQuery {
   only?: 'with-helpers';
   from?: number;
   to?: number;
+  /** Chats that ended or began to wait after this time, and not after the other one. */
+  newsFrom?: number;
+  newsTo?: number;
   q?: string;
+}
+
+/** How many chats of a list ended, wait or could not go on, and how many of them nobody has looked at. */
+export type ChatNewsCount = Record<'finished' | 'waiting' | 'failed' | 'unread', number>;
+
+export function countNews(rows: readonly ConversationListItem[]): ChatNewsCount {
+  const count = { finished: 0, waiting: 0, failed: 0, unread: 0 };
+  for (const row of rows) {
+    const state = chatStateOf(row);
+    if (state === 'needs-you') count.waiting += 1;
+    else if (state === 'failed') count.failed += 1;
+    else if (state === 'done') count.finished += 1;
+    if (isUnread(row)) count.unread += 1;
+  }
+  return count;
 }
 
 /** What the chats have that a list can be filtered by. `name` is what a person reads. */
@@ -207,7 +265,7 @@ export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Ar
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
-  if (row.parentConversationId || row.isMemoryUpkeep) return false;
+  if (row.parentConversationId || row.shownAs || row.isMemoryUpkeep) return false;
   if (query.triesOf === undefined ? row.isTry : !row.isTry || row.flowId !== query.triesOf) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
@@ -222,6 +280,8 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (query.only === 'with-helpers' && !row.helpers) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
+  if (query.newsFrom !== undefined && chatNewsAt(row) <= query.newsFrom) return false;
+  if (query.newsTo !== undefined && chatNewsAt(row) > query.newsTo) return false;
   return !query.q || holdsWords(row.elsewhere ? `${row.title} ${row.elsewhere.name}` : row.title, searchWords(query.q));
 }
 
@@ -259,6 +319,8 @@ export interface ChatListAnswer {
   /** Goes on after the last row of this answer, whatever changed in between. */
   nextCursor?: string;
   total: number;
+  /** Of the whole list, when it was asked for by the time of its news. */
+  news?: ChatNewsCount;
   version: number;
 }
 
@@ -410,7 +472,7 @@ export interface StepLine {
 }
 
 export interface ChatRun {
-  /** `run-` and the number of its `run:start`. Before that, `begins-` or `held-`. */
+  /** `run-` and the number of its `run:start`. Before that, and when it was held as FLUJO was closed, `begins-` or `held-`. */
   id: string;
   /** Who writes the next message. */
   answeredBy?: AnsweredBy;

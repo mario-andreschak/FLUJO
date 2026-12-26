@@ -23,24 +23,23 @@ export function findMessage(pages: Pages, messageId: string): FlujoChatMessage |
 }
 
 /**
- * The nearest message before or after this one that `fits`. Where messages are missing in between, `readFrom` says
+ * The next message behind this one that `fits`. Where messages are missing in between, `readFrom` says
  * from which one on they have to be read first. Nothing when this message is not loaded itself.
  */
-export function messageBeside(
-  pages: Pages, messageId: string, side: 'before' | 'after', fits: (message: FlujoChatMessage) => boolean,
+export function messageAfter(
+  pages: Pages, messageId: string, fits: (message: FlujoChatMessage) => boolean,
 ): { found?: FlujoChatMessage; readFrom?: string } | undefined {
-  const step = side === 'before' ? -1 : 1;
   let at = pages.findIndex(page => page.messages.some(message => message.id === messageId));
   if (at < 0) return undefined;
   let index = pages[at].messages.findIndex(message => message.id === messageId);
   while (pages[at]) {
-    const { messages, [side]: readFrom } = pages[at];
-    for (index += step; messages[index]; index += step) {
+    const { messages, after: readFrom } = pages[at];
+    for (index += 1; messages[index]; index += 1) {
       if (fits(messages[index])) return { found: messages[index] };
     }
     if (readFrom !== undefined) return { readFrom };
-    at += step;
-    index = step > 0 ? -1 : pages[at]?.messages.length;
+    at += 1;
+    index = -1;
   }
   return {};
 }

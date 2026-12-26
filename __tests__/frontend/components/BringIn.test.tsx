@@ -1,5 +1,6 @@
 /** Bringing in the chats of other apps: the line on the start page, the panel, the progress and the file. */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { DetailsProvider } from '@/frontend/chat/details/place';
 import { Origin } from '@/frontend/chat/details/progress/Origin';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
@@ -195,7 +196,7 @@ it('says that it waits while the disk is full, and stops when the person wants i
 
 it('says in the details where a chat is from, and which folder is not there any more', () => {
   mockRow.broughtIn = { app: 'claude-code', at: NOW, mark: 'm', goneFolder: '/home/anna/old-shop' };
-  render(<Origin chatId="c1" />);
+  render(<DetailsProvider chatId="c1"><Origin chatId="c1" /></DetailsProvider>);
   expect(screen.getByText('From Claude Code, December 24, 2026')).toBeInTheDocument();
   expect(screen.getByText('Worked in /home/anna/old-shop, which is not there any more')).toBeInTheDocument();
 });

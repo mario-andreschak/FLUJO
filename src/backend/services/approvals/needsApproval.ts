@@ -451,6 +451,12 @@ async function isOnlyALook(action: ToolAction, place: ChatPlace): Promise<boolea
   return !touched || (touched.files.length === 0 && !touched.isOpenEnded);
 }
 
+/** Whether this sends, pays, publishes or changes something for somebody else, so that a second time could hurt them. */
+export async function reachesOthers(action: ToolAction, place: ChatPlace): Promise<boolean> {
+  const matters = await questionsOf(action, place);
+  return action.kind === 'app' ? matters.length > 0 : matters.some(({ reason }) => reason === 'send' || reason === 'publish' || reason === 'page');
+}
+
 export type KnownPermission = Pick<PermissionScope, 'reason' | 'only' | 'definition'>;
 
 /** An allowed folder also holds what lies deeper in it; an allowed command is exactly that one. */

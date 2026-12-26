@@ -63,19 +63,19 @@ describe('a place in a talk', () => {
   it('that is not loaded any more is not taken for the first one of the chat', async () => {
     const { server, page } = await openChat(talk(4));
     const before = server.wholeList().length;
-    await expect(page.store.sendInBranch('a', 'gone', { text: 'Better' }, 'Branch')).rejects.toThrow('could not be read');
+    await expect(page.store.sendCorrected('a', 'gone', { text: 'Better' })).rejects.toThrow('gone');
     await settle();
     expect(server.wholeList()).toHaveLength(before);
   });
 
-  it('sends a changed first message in a chat that begins with it, with the same setup', async () => {
+  it('sends a changed first message in a version that begins with it, with the same setup and what stands in the box', async () => {
     const { server, page, done } = await openChat(talk(2));
-    page.store.changeDraft('new', { text: 'Something else' });
-    const branch = await done(page.store.sendInBranch('a', 'm-0', { text: 'Better' }, 'Split'));
+    page.store.changeDraft('a', { text: 'Half written' });
+    const branch = await done(page.store.sendCorrected('a', 'm-0', { text: 'Better' }));
     expect(branch).not.toBe('a');
     expect(server.talk(branch).messages.map(({ content }) => content)).toEqual(['Better']);
     expect(server.openChat(branch, {}).setup).toEqual(server.openChat('a', {}).setup);
-    expect(page.state().drafts.get('new')?.text).toBe('Something else');
-    expect(page.network.count('branchChat')).toBe(0);
+    expect(page.state().drafts.get(branch)?.text).toBe('Half written');
+    expect(page.state().drafts.get('a')).toBeUndefined();
   });
 });

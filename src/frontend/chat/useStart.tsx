@@ -4,10 +4,11 @@ import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'r
 import { useCanUseFolders, useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
-import { useKeyChange } from '@/frontend/hooks/useKeyedState';
+import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage, triedAgent } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
+import { hasSomethingToAnswer } from './goesOn';
 import { LatestChats } from './LatestChats';
 import type { Answerer } from './setup/answerers';
 import type { Folder } from './setup/folders';
@@ -43,6 +44,8 @@ export interface Start {
   openMeeting(withWhom?: Answerer, folder?: Folder): void;
   above: ReactNode;
   below: ReactNode;
+  /** What waits for the person needs the room above the box. */
+  isFull: boolean;
 }
 
 /**
@@ -66,6 +69,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const canUseFolders = useCanUseFolders();
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
+  const hasToAnswer = useChatStore(hasSomethingToAnswer);
+  const [isFull, setIsFull] = useKeyedState(isShown, false);
+  if (isShown && hasToAnswer && isBoxEmpty && !isFull) setIsFull(true);
   const [setupAt, setSetupAt] = useState<SetupPlace>();
   const who = useWhoAnswers({ inHand, isLooking, isShown, box });
   const { ask, isAsking, isNobody, sendWhenReady } = who;
@@ -121,6 +127,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     onNoAnswerer: ask,
     openSetup,
     openMeeting,
+    isFull,
     above: <h1 className={styles.title}>{t(mayWrite ? 'chat.start.title' : 'chat.start.latestOfTeam')}</h1>,
     below: !mayWrite ? <div className={styles.below}><LatestChats onOpenChat={onOpenChat} /></div> : (
       <div className={styles.below}>

@@ -66,10 +66,16 @@ export interface TalkApi {
   /** Tries only `files` again after one of the two. */
   putFilesBack(chatId: string, operationId: string, files: readonly string[]): Promise<readonly string[]>;
   /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
-  branchChat(chatId: string, messageId: string, title: string, branchId: string): Promise<string>;
+  branchChat(chatId: string, messageId: string, branchId: string): Promise<string>;
+  /** Another version of this chat with everything before this message: what the person sends there stands in its place. */
+  correctMessage(chatId: string, messageId: string, versionId: string): Promise<string>;
+  /** Deletes one version of a chat. The others stay. */
+  dropVersion(versionId: string): Promise<void>;
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
   /** Stops what one tool does. The agent hears it and goes on. */
   stopStep(chatId: string, stepId: string): Promise<void>;
+  /** Work the person had held goes on. */
+  letGoOn(chatId: string): Promise<void>;
   /** Another AI reads the chat up to this message and answers into the chat. */
   askAnotherAi(chatId: string, upToMessageId: string, asked: AskedForOpinion): Promise<void>;
   /** The ones the person did not stop or put away. What the others said stands in the chat. */
@@ -98,13 +104,18 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       (await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId)).filesLeft,
     undoGoBack: async (chatId, operationId) => (await chatService.undoRevert(chatId, operationId)).filesLeft,
     putFilesBack: async (chatId, operationId, files) => (await chatService.putFilesBackAgain(chatId, operationId, files)).filesLeft,
-    branchChat: async (chatId, messageId, title, id) => (await ask<{ conversationId: string }>(
-      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title, id },
+    branchChat: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', id },
     )).conversationId,
+    correctMessage: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, corrects: true, id },
+    )).conversationId,
+    dropVersion: versionId => ask(chat(versionId), 'DELETE'),
     leaveOut: async (chatId, messageId, disabled) => ({
       at: {},
       ...await ask<Partial<ChangeAnswer>>(`${chat(chatId)}/disabled-messages`, 'PATCH', { messageIds: [messageId], disabled }),
     }),
+    letGoOn: async chatId => { await chatService.debugContinue(chatId); },
     stopStep: async (chatId, stepId) => { await chatService.cancelToolCall(chatId, stepId); },
     askAnotherAi: (conversationId, upToMessageId, { answerers, question }) => ask(`${meetings}/consult`, 'POST', {
       conversationId,

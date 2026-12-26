@@ -5,6 +5,7 @@ import { visuallyHidden } from '@mui/utils';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import PauseRounded from '@mui/icons-material/PauseRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import { CutText } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
@@ -38,7 +39,10 @@ const marks = {
   done: <CheckRounded />,
   failed: <CloseRounded className={styles.bad} />,
   stopped: <RemoveRounded />,
+  paused: <PauseRounded />,
 };
+
+const wordOf = { failed: 'chat.talk.stepFailed', stopped: 'chat.talk.stepStopped', paused: 'chat.talk.stepWaits' } as const;
 
 const messagesOf = (...steps: readonly TalkStep[]) =>
   steps.flatMap(({ messageId, result }) => messageId ? [messageId, result?.id] : []).filter(Boolean).join(' ') || undefined;
@@ -59,13 +63,11 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const line = (
     <>
       <span className={styles.mark} aria-hidden="true">{marks[step.state]}</span>
-      <CutText className={styles.sentence}>{sayStep(sentence, t, step.state === 'working')}</CutText>
+      <CutText className={styles.sentence}>{sayStep(sentence, t, step.state === 'working' || step.state === 'paused')}</CutText>
       {step.state === 'working' && step.said && <CutText className={styles.lastLine}>{step.said}</CutText>}
       {step.state === 'working' && <span style={visuallyHidden}>{t('chat.talk.stepWorking')}</span>}
-      {(step.state === 'failed' || step.state === 'stopped') && (
-        <span className={styles.took}>{t(step.state === 'failed' ? 'chat.talk.stepFailed' : 'chat.talk.stepStopped')}</span>
-      )}
-      <Took step={step} />
+      {step.state in wordOf && <span className={styles.took}>{t(wordOf[step.state as keyof typeof wordOf])}</span>}
+      {step.state !== 'paused' && <Took step={step} />}
       {canOpen && <ChevronRightRounded className={styles.chevron} />}
     </>
   );

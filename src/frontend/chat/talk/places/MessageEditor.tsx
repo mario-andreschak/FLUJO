@@ -12,10 +12,9 @@ import { useKept } from '../cards/keep';
 import { filesOf, textOf } from '../messageContent';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
-import { useBranchTitle } from './useBranchTitle';
 import styles from './Places.module.css';
 
-/** Changes a message that was already answered. What was said stays; the changed message goes on in a new chat. */
+/** Changes a message that was already answered. The chat goes on from the changed message; the version before stays. */
 export function MessageEditor({ chatId, message, onDone, onClose }: {
   chatId: string;
   message: FlujoChatMessage;
@@ -23,8 +22,7 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { sendInBranch } = useChatActions();
-  const title = useBranchTitle(chatId);
+  const { sendCorrected } = useChatActions();
   const { text: said, mentions } = useMemo(() => withNames(textOf(message)), [message]);
   const [text, keep, forget] = useKept(boxIn(chatId, `edit:${message.id}`), () => said);
   const { isBusy, problem, run, cancel } = useDoing();
@@ -32,9 +30,9 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
   const send = () => {
     if (isBusy || (!text.trim() && !files.length)) return;
     void run(async waiting => {
-      const branch = await sendInBranch(chatId, message.id, { text, mentions, files }, title, waiting);
+      const version = await sendCorrected(chatId, message.id, { text, mentions, files }, waiting);
       forget();
-      return branch;
+      return version;
     }, onDone);
   };
   const close = () => {

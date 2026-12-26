@@ -107,8 +107,12 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
     return { hits, ...(last && (left.length > shown.length || inText) ? cursorTo({ name: last.place }) : {}) };
   }
   const isNamed = new Set(named.map(({ chat }) => chat));
+  const wholeChat = (id: string) => {
+    const versions = [id, ...chats.versionsOf(id).filter(version => version !== id)];
+    return [...versions, ...helpersBelow(chats, versions)];
+  };
   const others = rows.filter(row => !isNamed.has(row)).sort((one, other) => chatTimeOf(other) - chatTimeOf(one))
-    .map(row => ({ row, ids: eachHelper ? [row.id] : [row.id, ...helpersBelow(chats, [row.id])] }));
+    .map(row => ({ row, ids: eachHelper ? [row.id] : wholeChat(row.id) }));
   const rowOf = new Map(others.flatMap(({ row, ids }) => ids.map(id => [id, row] as const)));
   const found = await askForChats({
     words, chats: others.map(({ ids }) => ids), limit: limit - hits.length,

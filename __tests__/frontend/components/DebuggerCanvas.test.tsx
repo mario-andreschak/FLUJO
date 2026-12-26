@@ -77,3 +77,26 @@ it('says in plain words that a deleted agent is gone, without its id', async () 
   expect(await screen.findByText('The agent of this chat no longer exists, so its steps cannot be shown.')).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent('agent-1');
 });
+
+it('says in plain words before which step the work is held, without anything only FLUJO knows', async () => {
+  saved.mockResolvedValue(agent('flow-1', 'Answer'));
+  const { container } = render(
+    <DebuggerCanvas
+      debugState={{
+        flowId: 'flow-1', title: 'Chat', updatedAt: 1, messages: [], status: 'paused_debug', currentNodeId: 'Answer',
+        debugBoundary: {
+          index: 1, operation: 'model', phase: 'after', nextOperation: 'tool', nodeId: 'Answer', timestamp: '2026-12-24T09:00:00.000Z',
+          toolCalls: [{ id: 'call-7f3a', type: 'function', function: { name: 'read_file', arguments: '{"path":"src/page.tsx"}' } }],
+          stateSnapshot: { messageCount: 1 },
+        },
+      } as unknown as DebuggerStateView}
+      conversationId="chat-1"
+      onStep={() => undefined}
+      onContinue={() => undefined}
+      onCancel={() => undefined}
+      isLoading={false}
+    />,
+  );
+  expect(await screen.findAllByText(/: Reading src\/page\.tsx$/)).not.toHaveLength(0);
+  expect(container.textContent).not.toMatch(/call-7f3a|2026|B1|[Bb]oundary|tool_calls|flow-1/);
+});
