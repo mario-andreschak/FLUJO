@@ -78,7 +78,7 @@ function NewAnswers() {
     const row = rows.get(id)!;
     return chatGroupOf(row) === 'automations' && isUnread(row);
   }).length);
-  return count > 0 && <span>· {tp('chat.list.newAnswers', count)}</span>;
+  return count > 0 && <span className={styles.count}>· {tp('chat.list.newAnswers', count)}</span>;
 }
 
 /** What the button in the heading of a group does. A group with one row for all of them opens by that row. */
@@ -209,7 +209,7 @@ export function ChatRows(props: ChatRowsProps) {
             <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
               <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                 <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
-                {(needsYou || group.key === 'working') && <span>· {formatNumber(placed.chats)}</span>}
+                {(needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
                 {group.key === 'automations' && <NewAnswers />}
               </h3>
               {less && (

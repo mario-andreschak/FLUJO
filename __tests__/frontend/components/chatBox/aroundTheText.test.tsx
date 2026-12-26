@@ -5,7 +5,8 @@ import type { WorkflowRunView } from '@/shared/types/workflow';
 import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
-import { StandInDevice } from '../../chat/standInServer';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import { StandInDevice, type StandInServer } from '../../chat/standInServer';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, user } from './boxWindow';
 
 beforeAll(completeWindow);
@@ -32,6 +33,18 @@ describe('what is chosen below the text', () => {
     await user.click(await screen.findByRole('button', { name: /^shop/ }));
     await waitFor(() => expect(server.talk('a').setup.folder).toEqual({ path: 'C:/work/shop', name: 'shop' }));
     expect(server.talk('a').setup.level).toBe('matters');
+  });
+
+  it('the choice of a folder closes, also when that folder has branches, and the box shows it', async () => {
+    const path = 'C:/work/shop';
+    const git = { branch: 'main', changes: 0, branches: ['main', 'next'], worktrees: [{ path, branch: 'main', main: true }] };
+    answerRequests([], { '/api/projects': { projects: [{ path, name: 'shop', git }] } });
+    const { server } = await openBox({ server: openedChat(), chat: 'a' });
+    await user.click(screen.getByRole('button', { name: 'Folder: No folder' }));
+    await user.click(await screen.findByRole('button', { name: /^shop/ }));
+    await waitFor(() => expect(server.talk('a').setup.folder).toEqual({ path, name: 'shop', branch: 'main' }));
+    expect(await screen.findByRole('button', { name: 'Folder: shop' })).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => expect(messageField()).toHaveFocus());
   });
 
   it('the "+" button puts a beginning in front of the text and the cursor behind it', async () => {
@@ -93,6 +106,49 @@ describe('a person who may only look', () => {
     mayNow(['read', 'edit', 'run']);
     expect(messageField()).not.toHaveAttribute('readonly');
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
+describe('another AI is chosen while one works', () => {
+  const claude = { kind: 'ai', id: 'model-1', name: 'Claude' } as const;
+  const gpt = { kind: 'ai', id: 'model-2', name: 'GPT' } as const;
+  const ada = { kind: 'memory', id: 'ada', name: 'Ada' } as const;
+  const chosen = async (server: StandInServer, setup: Partial<ChatSetup>) => act(async () => {
+    server.changeSetup('a', { ...server.talk('a').setup, ...setup });
+  });
+  const line = () => screen.queryByText(/ finishes this first/);
+  const says = (text: string) => waitFor(() => expect(line()).toHaveTextContent(text));
+  const saysNothing = () => waitFor(() => expect(line()).toBeNull());
+
+  it('the box says that it takes over with the next answer, until that begins', async () => {
+    const { server } = await openBox({ server: openedChat(), chat: 'a' });
+    await act(async () => server.startRun('a', claude));
+    await saysNothing();
+    await chosen(server, { answerer: gpt });
+    await says('Claude finishes this first, then GPT answers.');
+    await chosen(server, { answerer: claude });
+    await saysNothing();
+    await chosen(server, { answerer: gpt });
+    await act(async () => { server.endRun('a'); });
+    await saysNothing();
+    await act(async () => server.startRun('a', gpt));
+    await saysNothing();
+  });
+
+  it('nothing is said when the one that works does not answer: the other one takes over at once', async () => {
+    const { server } = await openBox({ server: openedChat(), chat: 'a' });
+    await act(async () => server.startRun('a', claude));
+    await chosen(server, { answerer: gpt });
+    await act(async () => server.event('a', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Away' } }));
+    await saysNothing();
+  });
+
+  it('an agent with memory is itself also where the chat calls it by another word', async () => {
+    const { server } = await openBox({ server: openedChat({ answerer: ada }), chat: 'a' });
+    await act(async () => server.startRun('a', { ...ada, id: 'word-of-this-chat' }));
+    await saysNothing();
+    await chosen(server, { answerer: gpt });
+    await says('Ada finishes this first, then GPT answers.');
   });
 });
 

@@ -107,6 +107,7 @@ jest.mock('@/utils/storage/backend', () => ({
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
   touchConversationsInIndex: () => 1,
+  chatVersionsOf: (id: string) => [id],
 }));
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({
   moveConversationToTrash: jest.fn(async (id: string) => { delete stored[`conversations/${id}`]; }),

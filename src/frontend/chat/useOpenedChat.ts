@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
-import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, CONNECTED_CHATS, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
+import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -18,7 +18,7 @@ export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
 
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
-  const { areKept, ask, changeDraft, findAnswerOf, findConnected, getState } = useChatActions();
+  const { areKept, ask, changeDraft, findAnswerOf, getState } = useChatActions();
   const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -42,10 +42,10 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     writeAddress('replaceState', chatAddress(undefined, { details: named.details }));
   }, [params, changeDraft, getState, named]);
 
-  /** Shows a chat, or without one the page for a new chat. */
-  const open = useCallback((chatId?: string) => {
-    setPlace({ chatId });
-    writeAddress('pushState', chatAddress(chatId));
+  /** Shows a chat, at a message when there is one, or without one the page for a new chat. */
+  const open = useCallback((chatId?: string, messageId?: string) => {
+    setPlace({ chatId, messageId });
+    writeAddress('pushState', chatAddress(chatId, { message: messageId }));
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
   const { chatId, details } = place;
@@ -67,19 +67,5 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     return () => left.abort();
   }, [automation, ask, findAnswerOf, becomes]);
 
-  const wantsConnected = place.chatId === undefined && place.details === CONNECTED_CHATS;
-  const [noneConnected, setNoneConnected] = useState(false);
-  useEffect(() => {
-    if (!wantsConnected) return undefined;
-    const left = new AbortController();
-    ask(findConnected, { signal: left.signal }).then(chat => {
-      if (chat) becomes(chat.id);
-      else setNoneConnected(true);
-    }, () => undefined);
-    return () => {
-      left.abort();
-      setNoneConnected(false);
-    };
-  }, [wantsConnected, ask, findConnected, becomes]);
-  return { place, noneConnected, open, becomes };
+  return { place, open, becomes };
 }

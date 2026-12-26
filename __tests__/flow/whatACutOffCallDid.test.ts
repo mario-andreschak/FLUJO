@@ -53,9 +53,14 @@ function belongsToGoneFlujo(chat: SharedState): SharedState {
   return chat;
 }
 
+let asks: boolean;
+beforeEach(() => { asks = true; });
+
 /** A chat whose step has begun and in which the AI wants to make the calls. */
 async function chatInAStep(id: string, ...toolCallIds: string[]): Promise<SharedState> {
-  const chat: SharedState = { ...newChat(id), status: 'running', currentNodeId: 'work' };
+  const chat: SharedState = {
+    ...newChat(id), status: 'running', currentNodeId: 'work', toolNameMap: { run_it: { server: 'srv', tool: 'run_it' } }, ...asks && { requireApproval: true },
+  };
   initializeRecovery(chat, id);
   getConversationStates().set(id, chat);
   await addAndSave(belongsToGoneFlujo(chat), [says('question'), {
@@ -109,6 +114,20 @@ it.each([['before the step began', false], ['while the call ran', true]])('is to
   expect(asked.fileCount).toBe(2);
   expect(asked.files!.sort()).toEqual([path.join(project, 'old.txt'), path.join(project, `${id}.txt`)].sort());
 });
+
+it('reads the same when nobody is asked, and looks for itself', async () => {
+  asks = false;
+  const chat = await chatInAStep('looks', 'writes');
+  await begin(chat, 'writes');
+  executionEventBus.emitterFor('looks')({ type: 'tool:progress', toolCallId: 'writes', name: 'run_it', progress: 1, message: 'copied 1 of 3\n' });
+  await waitUntil(async () => (await fs.readFile(path.join(conversationLogFiles(), 'looks.jsonl'), 'utf8')).includes('"tool:output"'));
+  await appDoes(chat, 'writes', () => fs.writeFile(path.join(project, 'looks.txt'), 'new'));
+  expect(await askedAfterRestart(chat)).toEqual([]);
+  const { messages, status } = (await loadConversationState('looks'))!;
+  expect(status).toBe('awaiting_tool_approval');
+  const [result] = messages.flatMap(({ role, content }) => role === 'tool' ? [String(content)] : []);
+  for (const known of ['nobody knows whether it finished', 'copied 1 of 3', path.join(project, 'looks.txt')]) expect(result).toContain(known);
+}, 20_000);
 
 it('says nothing about files when none changed, and names the others also when FLUJO does not keep how they were any more', async () => {
   const same = await chatInAStep('nothing-changed', 'writes');

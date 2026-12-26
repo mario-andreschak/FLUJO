@@ -90,8 +90,7 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
   useEffect(loadCommands, [loadCommands]);
 
   const copyAndOpen = async (id: string): Promise<string | null> => {
-    const name = store.getState().rows.get(id)?.title ?? '';
-    const copy = await store.copyChat(id, t('chat.list.nameOfCopy', { name }));
+    const copy = await store.copyChat(id);
     if (copy !== undefined) onOpenChat?.(copy);
     return copy ?? null;
   };

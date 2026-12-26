@@ -318,26 +318,28 @@ export function hasResult(state: SharedState, toolCallId: string): boolean {
 export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, { asks, function: { name } }: HeldToolCall): string =>
   asks?.tool ?? state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
 
-/**
- * What an open tool call of a parked chat gets once the last thing it asked is answered. A call that had answered
- * "still running" has its result already, so the AI hears of this one in a message.
- */
+/** The result of an open call. One that had answered "still running" has its result already, so the AI hears of this one in a message. */
+export function giveOpenCall(
+  state: SharedState, { id, function: { name } }: OpenAI.ChatCompletionMessageFunctionToolCall, { content, toolFailed }: { content: string; toolFailed: boolean },
+): FlujoChatMessage {
+  if (hasResult(state, id)) return pushStepNotice(state, 'late_result', `This is about your call ${id} (${name}), which was still running: ${content}`);
+  const result: FlujoChatMessage = {
+    id: randomUUID(), role: 'tool', tool_call_id: id, content, ...(toolFailed ? { toolFailed: true } : {}), timestamp: Date.now(),
+    ...(state.currentNodeId ? { processNodeId: state.currentNodeId } : {}),
+  };
+  addToolResult(state.messages, result);
+  return result;
+}
+
+/** What an open tool call of a parked chat gets once the last thing it asked is answered. */
 export function answerOpenCall(state: SharedState, toolCallId: string | undefined): FlujoChatMessage[] {
   if (!toolCallId || state.pendingInputs?.some((open) => open.toolCallId === toolCallId)) return [];
   const call = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []).find(({ id }) => id === toolCallId);
   if (call?.type !== 'function') return [];
   const answers = (state.pendingInputAnswers ?? []).filter((answer) => answer.toolCallId === toolCallId);
-  const content = answers.map(({ toolResult }) => toolResult).join('\n');
-  if (hasResult(state, toolCallId)) {
-    return [pushStepNotice(state, 'late_result', `This is about your call ${toolCallId} (${call.function.name}), which was still running: ${content}`)];
-  }
-  const result: FlujoChatMessage = {
-    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content,
-    ...(answers.some(({ toolFailed }) => toolFailed) ? { toolFailed: true } : {}), timestamp: Date.now(),
-    ...(state.currentNodeId ? { processNodeId: state.currentNodeId } : {}),
-  };
-  addToolResult(state.messages, result);
-  return [result];
+  return [giveOpenCall(state, call, {
+    content: answers.map(({ toolResult }) => toolResult).join('\n'), toolFailed: answers.some(({ toolFailed }) => toolFailed),
+  })];
 }
 
 /** What a decision means for the open call. Once the program is gone, only the AI can make an allowed call again. */

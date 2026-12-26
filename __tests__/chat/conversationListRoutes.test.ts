@@ -170,6 +170,17 @@ it('says what the chats can be filtered by, and gives the ones with helpers', as
   expect(await listed('?only=with-helpers')).toEqual(['chat-a']);
 });
 
+it('gives the chats that ended or began to wait in a time, and says how many of each there are', async () => {
+  await saveChat(server, 'chat-before', { updatedAt: 1_000 });
+  await saveChat(server, 'chat-done', { updatedAt: 3_000 });
+  await saveChat(server, 'chat-failed', { updatedAt: 4_000, status: 'error' });
+  await saveChat(server, 'chat-after', { updatedAt: 9_000 });
+  const { json } = await call('conversations/list', 'GET', undefined, '?newsFrom=1000&newsTo=5000&limit=1');
+  expect(json).toMatchObject({ total: 2, news: { finished: 1, waiting: 0, failed: 1 } });
+  expect(await listed('?newsFrom=1000&newsTo=5000')).toEqual(['chat-done', 'chat-failed']);
+  expect((await call('conversations/list', 'GET', undefined, '?limit=1')).json.news).toBeUndefined();
+});
+
 it('keeps the helpers when another program deletes only the chat itself', async () => {
   await saveChat(server, 'chat-a');
   await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });

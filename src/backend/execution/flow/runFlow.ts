@@ -470,9 +470,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     // state accurately; pauseForDebug below parks it again before returning.
     sharedState.status = 'running';
   }
-  // Stops the run for a person's decision on `heldCalls`. Other calls in the
-  // batch run first: a batch has no order guarantee (#252), and this is what
-  // lets a read-only call go ahead without a click while a change waits.
+  // Stops the run for a person's decision on `heldCalls`. Other calls run first: a batch has no order guarantee (#252),
+  // and a read-only call goes ahead without a click while a change waits. What the step said goes into the log after the
+  // save: closed before it, FLUJO begins the step again and would say that twice.
   const holdForApproval = async (
     heldCalls: HeldToolCall[],
     batch: OpenAI.ChatCompletionMessageFunctionToolCall[],
@@ -512,7 +512,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     try {
       sharedState.updatedAt = Date.now();
       await persistState(storageKey, sharedState); // chokepoint refuses ephemeral states
-      log.verbose(`Saved state before pausing for approval for conv ${effectiveConvId}`);
     } catch (error) {
       log.error(`Failed to save state before pausing for approval for conv ${effectiveConvId}:`, error);
       const humanTask = sharedState.humanTask;
@@ -528,6 +527,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         return;
       }
     }
+    emitNewMessages();
     await recordWaitingHumanTask(sharedState, effectiveConvId, heldCalls.map((call) => call.id));
     emit({ type: 'run:awaiting_approval', pendingToolCalls: heldCalls });
   };
@@ -765,12 +765,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         if (sequenceFailure) throw sequenceFailure;
         ({ sharedState, stepName: currentStepName } = stepResult);
         runPassGuard.recordAction(currentAction = stepResult.action);
-        emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
           const asked = sharedState.pendingToolCalls ?? [];
           await holdForApproval(asked, asked);
           break;
         }
+        emitNewMessages();
         if (currentAction !== ERROR_ACTION) {
           await commitRecoveryCheckpoint(storageKey, sharedState, {
             phase: 'node:after',

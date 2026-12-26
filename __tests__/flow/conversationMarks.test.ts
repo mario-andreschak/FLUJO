@@ -3,7 +3,7 @@
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { inDb, newChatFolder, removeChatFolder, startServer, type ChatServer } from '../helpers/chatServer';
+import { inDb, newChatFolder, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
 
 let server: ChatServer;
 const marksOf = async (id: string) => (await server.marks.loadConversationMarks()).marks[id];
@@ -39,6 +39,15 @@ it('keeps every one of many changes at the same time', async () => {
   await Promise.all(Array.from({ length: 30 }, (_none, at) => set(`chat-${at}`, { pinned: true })));
   server = startServer();
   expect(Object.keys((await server.marks.loadConversationMarks()).marks)).toHaveLength(30);
+});
+
+it('counts for all versions of a chat, also as the first thing after a start', async () => {
+  await saveChat(server, 'chat');
+  await saveChat(server, 'corrected', { versionOf: { first: 'chat', chat: 'chat', replaces: 'm', message: 'n' } });
+  await server.indexes.saveIndexesNow();
+  server = startServer();
+  await set('corrected', { archivedAt: 5 });
+  expect(await marksOf('chat')).toEqual({ archivedAt: 5 });
 });
 
 it('does not show a change that could not be saved', async () => {

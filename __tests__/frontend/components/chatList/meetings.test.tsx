@@ -35,6 +35,33 @@ it('says so when there are none yet', async () => {
   expect(screen.queryByText('No chat fits.')).toBeNull();
 });
 
+describe('connected chats', () => {
+  const connected = () => serverWith({ id: 'Trip' }, { id: 'Shop', helpers: { total: 2, working: 0, waiting: 0 } });
+
+  it('are the chats with helpers: the person chooses one, and none is opened for them', async () => {
+    await openPage(connected());
+    await chooseMore('Connected chats');
+    expect(shownNames()).toEqual(['Shop']);
+    expect(window.location.pathname + window.location.search).toBe('/');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all chats' }));
+    await pass();
+    expect(shownNames()).toHaveLength(2);
+  });
+
+  it('are what the old address of their page leads to', async () => {
+    window.history.replaceState(null, '', '/?list=connected');
+    await openPage(connected());
+    expect(shownNames()).toEqual(['Shop']);
+  });
+
+  it('are explained while there are none', async () => {
+    await openPage(serverWith({ id: 'Trip' }));
+    await chooseMore('Connected chats');
+    expect(screen.getByText(/^No chats are connected yet/)).toBeTruthy();
+    expect(screen.queryByText('No chat fits.')).toBeNull();
+  });
+});
+
 it('offers a copy of a chat, and none of a meeting', async () => {
   await openPage(chats());
   await menuOf('Trip');

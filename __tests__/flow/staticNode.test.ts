@@ -316,6 +316,19 @@ describe('StaticNode', () => {
     await expect(run(node, makeState(), p)).rejects.toThrow('is not enabled on its connected MCP server');
   });
 
+  it.each(['happened', 'rejected', 'ended'] as const)('gives a call that has its result no second one when FLUJO was closed right after it: %s', async (decision) => {
+    const entries = ['write_file', 'next_step'].map((toolName) => ({ kind: 'toolCall', toolName, argumentsJson: '{}', result: 'done', onReject: 'continue' }));
+    const state = makeState({
+      messages: [
+        { id: 'call', role: 'assistant', content: '', tool_calls: [{ id: 'held', type: 'function', function: { name: 'write_file', arguments: '{}' } }], timestamp: 1 },
+        { id: 'result', role: 'tool', tool_call_id: 'held', content: 'It happened.', timestamp: 2 },
+      ],
+      staticHold: { nodeId: 'stat', entryIndex: 0, toolCallId: 'held', argumentsJson: '{}', began: true, decision },
+    });
+    await run(nodeWithSuccessor(), state, params({ entries }));
+    expect(state.messages.map((message) => (message as { tool_call_id?: string }).tool_call_id ?? message.role)).toEqual(['assistant', 'held', 'assistant', expect.stringMatching(/^call_static_/)]);
+  });
+
   it('projects static message attachments onto text and media', async () => {
     const node = nodeWithSuccessor();
     const p = params({

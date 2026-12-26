@@ -14,7 +14,7 @@ import type { Chats } from './chats';
 import type { Core } from './core';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
-import { findMessage, messageBeside, placeMessage } from './messagePages';
+import { findMessage, messageAfter, placeMessage } from './messagePages';
 import { draftFileOf, workLane, type SendingMessages } from './sending';
 import type { ChatProblem, NewWords, UndoOffer, WrittenBefore } from './state';
 import type { Undos } from './undo';
@@ -47,27 +47,19 @@ export const OTHER_NOT_TAKEN = 'chat.branch.otherNotTaken';
 
 /** What a person does with one place of a talk: leave a message out, go back to it, go on from it in another chat. */
 export function createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work, undos }: Options) {
-  const beside = async (
-    chatId: string, messageId: string, side: 'before' | 'after', fits: (message: FlujoChatMessage) => boolean,
+  const nextAfter = async (
+    chatId: string, messageId: string, fits: (message: FlujoChatMessage) => boolean,
   ): Promise<string | undefined> => {
-    const read = side === 'before' ? chats.readBefore : chats.readAfter;
-    const look = () => messageBeside(core.server.content(chatId)?.pages ?? [], messageId, side, fits);
+    const look = () => messageAfter(core.server.content(chatId)?.pages ?? [], messageId, fits);
     let place = look();
     for (let last: string | undefined; place?.readFrom !== undefined && place.readFrom !== last; place = look()) {
       last = place.readFrom;
-      await read(chatId, last);
+      await chats.readAfter(chatId, last);
     }
-    if (!place || place.readFrom !== undefined) throw new Error('The messages beside this one could not be read.');
+    if (!place || place.readFrom !== undefined) throw new Error('The messages behind this one could not be read.');
     return place.found?.id;
   };
 
-  const makeBranch = async (chatId: string, messageId: string, title: string, waiting: Waiting) => {
-    const id = uuid();
-    const branch = await asking.until(() => api.branchChat(chatId, messageId, title, id), { isFinal: isRefusal, ...waiting });
-    if (waiting.signal?.aborted) void actions.deleteChats([branch]);
-    waiting.signal?.throwIfAborted();
-    return branch;
-  };
 
   const goBackSays = (operationId: string, chat: string, problem?: ChatProblem) =>
     core.setProblem('go-back', operationId, problem && { ...problem, chats: [chat] });
@@ -139,7 +131,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
      */
     firstToTakeOut: async (chatId: string, messageId: string, isMine: boolean) => isMine
       ? messageId
-      : beside(chatId, messageId, 'after', ({ role, depth }) => role !== 'tool' && role !== 'system' && !depth),
+      : nextAfter(chatId, messageId, ({ role, depth }) => role !== 'tool' && role !== 'system' && !depth),
     /**
      * `words` go from the talk into the message box, before the server is asked: no lost answer takes them away. What
      * the person called off is undone, because the server may have done it. What they send meanwhile waits for that.
@@ -182,27 +174,33 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     async branchChat(
       chatId: string,
       messageId: string,
-      title: string,
       { answerer, ...waiting }: Waiting & { answerer?: ChatSetup['answerer'] } = {},
     ) {
       const setup = core.server.content(chatId)?.setup;
-      const branch = await makeBranch(chatId, messageId, title, waiting);
+      const id = uuid();
+      const branch = await asking.until(() => api.branchChat(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
+      if (waiting.signal?.aborted) void actions.deleteChats([branch]);
+      waiting.signal?.throwIfAborted();
       if (setup && answerer) void actions.changeSetup(branch, { ...setup, answerer }, OTHER_NOT_TAKEN);
       return branch;
     },
-    /** The changed message and its answer stand in a chat of their own. This one stays as it is. */
-    async sendInBranch(chatId: string, messageId: string, words: NewWords, title: string, waiting: Waiting = {}) {
-      const setup = core.server.content(chatId)?.setup;
-      const message = { ...words, files: words.files?.map(draftFileOf) };
-      const last = await beside(chatId, messageId, 'before', ({ role, depth }) => role !== 'system' && !depth);
-      waiting.signal?.throwIfAborted();
-      if (last === undefined) {
-        if (!setup) throw new Error('This chat is not loaded.');
-        return sending.startBeside({ ...message, setup });
+    /**
+     * The changed message stands in another version of the chat, with everything that was said before it. The version
+     * before stays. What stands in the message box goes along, because for the person it is the same chat. A version that
+     * nothing is sent to must not stay, also when the server made it and its answer got lost.
+     */
+    async sendCorrected(chatId: string, messageId: string, words: NewWords, waiting: Waiting = {}) {
+      const id = uuid();
+      try {
+        await asking.until(() => api.correctMessage(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
+        waiting.signal?.throwIfAborted();
+      } catch (error) {
+        void asking.until(() => api.dropVersion(id), { isFinal: isRefusal }).catch(() => undefined);
+        throw error;
       }
-      const branch = await makeBranch(chatId, last, title, waiting);
-      sending.sendBeside(branch, { ...message, when: 'now' });
-      return branch;
+      drafts.move(chatId, id);
+      sending.sendBeside(id, { ...words, files: words.files?.map(draftFileOf), when: 'now' });
+      return id;
     },
     stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),
     stateOfAgent: (agentId: string) => api.stateOfAgent(agentId),
