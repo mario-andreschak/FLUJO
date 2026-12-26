@@ -279,7 +279,13 @@ describe('fleet_ask', () => {
     await isToldThatItRuns();
     expect((await server.api().needsYou()).matters).toEqual([]);
     const [, toolCallId] = /toolCallId\W+([\w-]+)/.exec(server.ai.told.findLast(told => told.includes('This tool is still running'))!)!;
+    const isAskedAgain = (asked = line.asked.length) => waitUntil(() => line.asked.length > asked, { waitingFor: 'the machine to be asked again' });
+    const waits = isAskedAgain();
     await server.ai.goOn('This tool is still running', [{ name: 'wait_tool_call', args: { toolCallId } }]);
+    await waits;
+    const goesOnWaiting = isAskedAgain();
+    await server.restart();
+    await goesOnWaiting;
     await server.ai.goOn('about long', 'Answer about long');
     await getsTheAnswer('long');
   });
