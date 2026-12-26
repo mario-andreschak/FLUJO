@@ -491,7 +491,7 @@ describe('files in a project folder', () => {
     await askEarlierFiles('forgetAll', {});
     const [change] = await listMachineChanges();
     expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: false });
-    await expect(undoMachineChange(change.id)).rejects.toThrow('no longer stored');
+    await expect(undoMachineChange(change.id)).rejects.toMatchObject({ problem: { refusal: { code: 'machine-change-files-gone' } } });
     await keepMachineChange(change.id);
     expect(await listMachineChanges()).toEqual([]);
   }));

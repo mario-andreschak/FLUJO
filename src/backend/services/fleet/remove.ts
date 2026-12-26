@@ -61,7 +61,7 @@ export async function removeHere(principal: FleetPrincipal | null, request: Flee
   return runWithWorkspace(DEFAULT_WORKSPACE, () => asWorkOf(principal.peerId, async () => {
     const { id, name } = await itemByName(request.kind, request.name);
     const outcome = await deleteItem(request.kind, id);
-    if (!outcome.deleted) throw FleetError.of('INVALID_REQUEST', `The ${KIND_WORDS[request.kind]} "${name}" could not be deleted.`, { detail: outcome.reason });
+    if (!outcome.deleted) throw FleetError.of('INVALID_REQUEST', `The ${KIND_WORDS[request.kind]} "${name}" could not be deleted.`, { detail: outcome.refusal.error, ...sentenceOf(outcome.refusal) });
     noteDescriptionChanged();
     return { kind: request.kind, id, name, usedBy: outcome.usedBy };
   }));

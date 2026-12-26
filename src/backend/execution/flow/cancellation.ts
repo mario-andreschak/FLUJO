@@ -2,6 +2,7 @@ import { SharedState } from './types';
 import { isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { workspaceCacheKey } from '@/utils/workspace';
 import type { AloneAutomation } from '@/shared/types/execution/events';
+import { runFailure } from './runFailure';
 import { CallStopped } from '@/shared/utils/stoppedCall';
 
 /** Abort reason used when a background child stops making progress (a failure, not a user stop). */
@@ -116,7 +117,7 @@ export function createRunAbortGuard(
       if (replaceOutcome && isStalled()) {
         sharedState.isCancelled = false;
         sharedState.status = 'error';
-        sharedState.lastResponse = { success: false, error: 'The helper stopped making progress.' };
+        sharedState.lastResponse = runFailure('helper-stood-still', 'The helper stopped making progress.');
         return 'stalled';
       }
       return null;

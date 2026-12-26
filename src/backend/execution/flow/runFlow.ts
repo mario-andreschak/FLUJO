@@ -53,7 +53,7 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
-import { refusal } from '@/shared/refusal';
+import { runFailure } from './runFailure';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted, whyCancelled } from '@/backend/execution/flow/cancellation';
 import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
@@ -518,11 +518,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       if (humanTask && heldCalls.some((call) => call.id === humanTask.toolCallId)) {
         // A Human step promises a wait that survives a restart. One that was not
         // saved cannot keep that promise, so say so instead of seeming to wait.
-        const message = 'The Human step could not be saved, so the run cannot wait for an answer. Nothing after it ran.';
         sharedState.status = 'error';
         sharedState.humanTask = undefined;
         sharedState.pendingToolCalls = undefined;
-        sharedState.lastResponse = { success: false, error: message, errorDetails: { message, type: 'flow_error', code: 'human_step_not_saved' } };
+        sharedState.lastResponse = runFailure('human_step_not_saved', 'The Human step could not be saved, so the run cannot wait for an answer. Nothing after it ran.');
         currentAction = ERROR_ACTION;
         return;
       }
@@ -1467,8 +1466,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
 
         log.error(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}.`);
-        const { error, code } = refusal('step-leads-nowhere', `This agent has no step that comes after "${currentStepName ?? sharedState.currentNodeId}" here. Check how its steps are connected, then try again.`);
-        sharedState.lastResponse = { success: false, error, errorDetails: { message: error, code } };
+        sharedState.lastResponse = runFailure('step-leads-nowhere', `This agent has no step that comes after "${currentStepName ?? sharedState.currentNodeId}" here. Check how its steps are connected, then try again.`);
         currentAction = ERROR_ACTION;
         break;
 

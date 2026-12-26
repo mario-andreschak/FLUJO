@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { stillness } from './cutTexts';
 
 const OPENERS = 'button, [role="button"], [role="combobox"], [role="tab"]';
 const SHEETS = '[role="dialog"], [role="alertdialog"]';
@@ -24,12 +25,10 @@ const markOpeners = (page: Page, within: string) => page.evaluate(([openers, ins
     });
 }, [OPENERS, within] as const);
 
-export const settled = async (page: Page) => {
+const settled = async (page: Page) => {
   await page.waitForLoadState('domcontentloaded');
-  await page.locator('main [role="progressbar"]').first().waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
-  await page.waitForTimeout(120);
-  await page.evaluate(() => Promise.all(document.getAnimations()
-    .filter(({ effect }) => Number.isFinite(effect?.getComputedTiming().endTime)).map(({ finished }) => finished.catch(() => undefined))));
+  await page.locator('[role="progressbar"]:not([aria-valuenow])').first().waitFor({ state: 'hidden', timeout: 1_000 }).catch(() => undefined);
+  await stillness(page);
 };
 
 async function unfold(page: Page) {
@@ -46,6 +45,8 @@ interface Walk {
   /** Where the buttons are that this walk presses. */
   within?: string;
   look: (where: string) => Promise<void>;
+  /** What was opened before, also at another address of the same page. It is not opened twice. */
+  seen: Set<string>;
   /** From now on nothing that is pressed changes anything. */
   onlyLook: (isOn: boolean) => void;
 }
@@ -63,9 +64,7 @@ export async function showPage(page: Page, { open, onlyLook }: Pick<Walk, 'open'
 }
 
 /** Shows a page as `showPage` does, and one after the other everything that a button on it, on its sheets or in its menus opens. */
-export async function walkThrough(page: Page, address: string, { look, within = 'main', ...walk }: Walk) {
-  const seen = new Set<string>();
-
+export async function walkThrough(page: Page, address: string, { look, seen, within = 'main', ...walk }: Walk) {
   /** Goes to a place by the buttons that lead there. Nothing when one of them is not there (any more). */
   const goTo = async (way: readonly string[]): Promise<boolean> => {
     await showPage(page, walk);
@@ -89,30 +88,38 @@ export async function walkThrough(page: Page, address: string, { look, within = 
     return isPressed;
   };
 
-  const placeNow = async () => JSON.stringify([
-    page.url(), await opened(page, LAYERS).count(), (await openersOf(await opened(page, SHEETS).count())).slice(0, 40),
-  ]);
+  const layers = () => opened(page, LAYERS).count();
+  const placeNow = async (depth: number) => JSON.stringify([new URL(page.url()).pathname, await layers(), await openersOf(depth)]);
 
   const lookBehind = async (way: readonly string[]) => {
-    const names = await openersOf(way.length);
-    const here = await placeNow();
-    let isHere = true;
-    for (const name of new Set(names)) {
-      if (!isHere && !await goTo(way)) return;
-      isHere = false;
-      if (!await press(name, way.length) && !(await goTo(way) && await press(name, way.length))) continue;
-      const there = await placeNow();
-      if (there !== here && !seen.has(there)) {
-        seen.add(there);
-        await look([address, ...way, name].join(' › '));
-        const goesOn = await opened(page, `${SHEETS}, ${MENU_ITEMS}`).count() > 0 && await opened(page, '[role="listbox"]').count() === 0;
-        if (way.length + 1 < DEPTH && goesOn) await lookBehind([...way, name]);
-      }
-      for (let tries = 0; tries < 3 && way.length === 0 && await opened(page, LAYERS).count() > 0; tries += 1) {
+    const depth = way.length;
+    const names = new Set(await openersOf(depth));
+    const { pathname } = new URL(page.url());
+    const layersHere = await layers();
+    seen.add(await placeNow(depth));
+
+    const comeBack = async () => {
+      for (let tries = 0; tries < 3 && await layers() > layersHere; tries += 1) {
         await page.keyboard.press('Escape');
-        await page.waitForTimeout(200);
+        await stillness(page);
       }
-      isHere = await placeNow() === here;
+      return new URL(page.url()).pathname === pathname && await layers() === layersHere;
+    };
+
+    for (const name of names) {
+      const button = [pathname, ...way, name].join('\n');
+      if (seen.has(button)) continue;
+      seen.add(button);
+      const isPressed = await comeBack() && await press(name, depth);
+      if (!isPressed && !(await goTo(way) && await press(name, depth))) continue;
+      const there = await placeNow(depth + 1);
+      if (seen.has(there)) continue;
+      seen.add(there);
+      await look([address, ...way, name].join(' › '));
+      const leadsOn = await opened(page, `${SHEETS}, ${MENU_ITEMS}`).count() > 0 && await opened(page, '[role="listbox"]').count() === 0;
+      const [firstHere] = names;
+      const [firstThere] = await openersOf(depth + 1);
+      if (depth + 1 < DEPTH && leadsOn && firstThere !== firstHere) await lookBehind([...way, name]);
     }
   };
 
