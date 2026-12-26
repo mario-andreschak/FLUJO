@@ -263,6 +263,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.agentName ? { agentName: chat.agentName } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(from ? { from } : {}),
+      ...(chat.broughtIn ? { broughtIn: chat.broughtIn } : {}),
       ...(mark?.pinned ? { pinned: true } : {}),
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
       seenAt: mark?.seenAt ?? marks.since,

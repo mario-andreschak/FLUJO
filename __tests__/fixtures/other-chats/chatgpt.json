@@ -1,0 +1,14 @@
+[
+  {
+    "conversation_id": "tea-1",
+    "title": "Which tea sells best?",
+    "create_time": 1760000000,
+    "update_time": 1760000060,
+    "current_node": "b",
+    "mapping": {
+      "root": { "id": "root", "message": null, "parent": null, "children": ["a"] },
+      "a": { "id": "a", "parent": "root", "children": ["b"], "message": { "id": "a", "author": { "role": "user" }, "create_time": 1760000000, "content": { "content_type": "text", "parts": ["Which tea sells best in winter?"] }, "metadata": {}, "recipient": "all" } },
+      "b": { "id": "b", "parent": "a", "children": [], "message": { "id": "b", "author": { "role": "assistant" }, "create_time": 1760000060, "content": { "content_type": "text", "parts": ["Green tea."] }, "metadata": { "model_slug": "gpt-5" }, "recipient": "all" } }
+    }
+  }
+]

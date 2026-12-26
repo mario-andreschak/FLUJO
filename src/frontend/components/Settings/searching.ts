@@ -1,4 +1,4 @@
-import { wordSearch } from '@/frontend/utils/wordSearch';
+import { wordSearch } from '@/utils/shared/wordSearch';
 
 export type Matcher = (text: string) => boolean;
 
