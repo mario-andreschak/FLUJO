@@ -5,7 +5,7 @@ import { StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppState } from './appFacts';
 
-const TROUBLE = { signIn: 'needs-you', needsValues: 'needs-you', notInstalled: 'needs-you', startUnknown: 'needs-you', broken: 'failed' } as const;
+const TROUBLE = { signIn: 'needs-you', needsValues: 'needs-you', notInstalled: 'needs-you', startUnknown: 'needs-you', noAddress: 'needs-you', broken: 'failed' } as const;
 
 /** Whether the app works, and what is missing when it does not. */
 export default function AppStateText({ state }: { state: AppState }) {

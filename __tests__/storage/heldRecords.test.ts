@@ -39,7 +39,7 @@ describe('records the storage refuses', () => {
 
     await waitUntil(() => waitingSaves().length === 1);
     const response = await GET(makeLocalRequest());
-    expect(await response.json()).toEqual({ waiting: [{ kind: 'goal', id: 'a', problem: 'full' }], traceNotWritten: false, workWaitsForMemory: false });
+    expect(await response.json()).toEqual({ waiting: [{ kind: 'goal', id: 'a', problem: 'full' }], traceNotWritten: false, workWaitsForMemory: false, isComputerUnknown: false });
 
     refusal = undefined;
     await goals.stored('a');

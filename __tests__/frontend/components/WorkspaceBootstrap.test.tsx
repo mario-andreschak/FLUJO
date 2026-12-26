@@ -88,7 +88,7 @@ describe('WorkspaceBootstrap deep links', () => {
 
   it('says why FLUJO cannot open its folders, and opens by itself once it can', async () => {
     jest.useFakeTimers();
-    const problem = { kind: 'permission', folder: '/app/data', reason: "EACCES: permission denied, mkdir '/app/data/workspaces'" };
+    const problem = { kind: 'permission', folder: '/app/data', command: 'the command that helps', reason: "EACCES: permission denied, mkdir '/app/data/workspaces'" };
     const fetchMock = jest.fn().mockResolvedValue({
       ok: false, status: 503, headers: { get: () => '5' }, json: async () => ({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE', problem }),
     });
@@ -97,12 +97,22 @@ describe('WorkspaceBootstrap deep links', () => {
     render(<WorkspaceBootstrap><div>opened</div></WorkspaceBootstrap>);
     await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
     expect(screen.getByRole('alert')).toHaveTextContent('FLUJO may not write in its data folder /app/data.');
+    expect(screen.getByText('the command that helps')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Details'));
     expect(screen.getByRole('alert')).toHaveTextContent(problem.reason);
 
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace' }] }) });
     await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
     expect(screen.getByText('opened')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['ONLY_ITS_COMPUTER', 'This FLUJO is only open for the computer it runs on.'],
+    ['ADDRESS_NOT_OPEN', 'This FLUJO does not open at this address.'],
+  ])('says at once what %s means', async (code, words) => {
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: jest.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ code }) }) });
+    render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
   });
 
   it('validates and persists a top-level workspace before mounting providers', async () => {

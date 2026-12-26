@@ -114,10 +114,10 @@ export interface McpbReview {
   files: { count: number; packedBytes: number; unpackedBytes: number };
   suggestedServerName: string;
   /**
-   * Set when this bundle is already installed: installing again upgrades it.
-   * `signer` is who signed the installed version, when it was signed.
+   * Set when this bundle is already installed: installing again upgrades it. Without files only its settings are here,
+   * as after a backup came back. `signer` is who signed the installed version, when it was signed.
    */
-  existing?: { serverName: string; version: string; signer?: string };
+  existing?: { serverName: string; version: string; hasFiles: boolean; signer?: string };
   warnings: McpbReviewWarning[];
 }
 

@@ -297,6 +297,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/utils/process/processAlive.ts', 'src/vendor/**'],
+    rules: {
+      'flujo/process-alive-through-helper': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/utils/oneAfterTheOther.ts', 'src/vendor/**'],
     rules: {
       'flujo/queue-through-helper': 'error',

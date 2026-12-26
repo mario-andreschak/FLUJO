@@ -462,6 +462,25 @@ describe('an app that FLUJO updates', () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
   });
 
+  it('offers to install an app whose program is not here, or asks for the file it came from', async () => {
+    const missing = { id: '', kind: 'install', state: 'stopped', needsInstall: true } as const;
+    const { install } = renderPage([app('mail'), app('notes')], { statuses: {
+      mail: { status: 'error', installation: missing }, notes: { status: 'error', installation: { ...missing, needsFile: true } },
+    } });
+    await heading('mail');
+    expect(screen.getAllByText('Not installed yet')).toHaveLength(3);
+    click(within(screen.getByRole('region', { name: 'Install and update' })).getByRole('button', { name: 'Install now' }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
+    expect(screen.queryByText('What the program wrote')).not.toBeInTheDocument();
+
+    click(rows()[1]);
+    expect(await screen.findByText(/^This app came from a bundle file, and its program is not on this computer\./)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Install now' })).toHaveLength(1);
+    const chooseFile = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    click(screen.getByRole('button', { name: 'Add from a file…' }));
+    expect(chooseFile).toHaveBeenCalledTimes(1);
+  });
+
   it('says which folder of the link is not in the repository', async () => {
     renderPage([app('mail')], { statuses: during({ kind: 'install', state: 'failed', error: 'no folder', missingFolder: 'src/mail', needsInstall: true }) });
     expect(await screen.findByText('The repository has no folder “src/mail”. Check the link.')).toBeInTheDocument();

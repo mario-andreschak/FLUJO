@@ -1,16 +1,14 @@
 'use client';
 
 import { LinearProgress, Typography } from '@mui/material';
-import { useStateText, type ModelState } from './modelState';
-
-const IS_WRONG: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'fails']);
+import { isBroken, useStateText, type ModelState } from './modelState';
 
 /** What is left of the plan, or what is wrong. */
 export default function ModelStateText({ state }: { state: ModelState }) {
   const textOf = useStateText();
   return (
     <div>
-      <Typography component="span" variant="body2" color={IS_WRONG.has(state.kind) ? 'error' : state.kind === 'usedUp' ? 'textPrimary' : 'textSecondary'} sx={{ display: 'block', fontWeight: state.kind === 'usedUp' ? 570 : undefined }}>
+      <Typography component="span" variant="body2" color={isBroken(state) ? 'error' : state.kind === 'usedUp' ? 'textPrimary' : 'textSecondary'} sx={{ display: 'block', fontWeight: state.kind === 'usedUp' ? 570 : undefined }}>
         {textOf(state)}
       </Typography>
       {state.kind === 'left' && (

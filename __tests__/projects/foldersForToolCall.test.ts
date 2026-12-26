@@ -44,6 +44,7 @@ describe('folders sent with a tool call', () => {
     other = path.join(dataRoot, 'code', 'other');
     await fs.mkdir(project, { recursive: true });
     await fs.mkdir(other, { recursive: true });
+    jest.mocked(loadItem).mockImplementation(actualStorage.loadItem);
     await createWorkspace('side');
   });
 

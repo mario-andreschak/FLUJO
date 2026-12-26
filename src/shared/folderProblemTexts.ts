@@ -6,9 +6,10 @@ export const folderProblemTexts = {
   'folders.goesOn': ['It keeps trying and goes on by itself as soon as it works.', 'Lo sigue intentando y continúa por sí solo en cuanto funcione.', 'Es versucht es weiter und macht von selbst weiter, sobald es klappt.', 'Il continue d’essayer et reprend tout seul dès que cela fonctionne.', 'Continua a provare e riprende da solo appena funziona.', 'Ele continua tentando e segue sozinho assim que funcionar.', '它会继续尝试，一旦成功便会自动继续。'],
 } as const;
 
-/** `reason` is what the computer said, for those who can use it. */
+/** `reason` is what the computer said, for those who can use it; `command` gives FLUJO its folder back, typed on the computer it runs on. */
 export interface FolderProblem {
   kind: 'permission' | 'full' | 'other';
   folder: string;
   reason: string;
+  command?: string;
 }
