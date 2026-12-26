@@ -48,6 +48,8 @@ import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignal
 import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { keepFilesOfCall, type KeptCall } from '@/backend/services/earlierFiles/filesOfCall';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { readFilesOfResult } from '@/backend/services/chatAttachments/filesOfResult';
 import { workerToolPlaces } from './workerToolPlaces';
 import { ownToolCallInFlight } from './toolCallsInFlight';
 import {
@@ -182,6 +184,9 @@ export async function callTool(
   let keptFiles: KeptCall | undefined;
   let offered: ToolResponse[] | undefined;
   const ownCall = ownToolCallInFlight();
+  /** An MCP App gets the bytes it asked for. */
+  const readable = async (answer: unknown) => source === 'app' ? answer
+    : readFilesOfResult(answer as CallToolResult, { isPassedOn: source === 'relay' });
   let output = '';
 
   try {
@@ -422,13 +427,13 @@ export async function callTool(
       });
       return taskResult.data === undefined ? taskResult : {
         ...taskResult,
-        data: stampMcpAppOwnerScope(taskResult.data, ownerScope),
+        data: stampMcpAppOwnerScope(await readable(taskResult.data), ownerScope),
       };
     }
 
     return {
       success: true,
-      data: stampMcpAppOwnerScope(response, ownerScope),
+      data: stampMcpAppOwnerScope(await readable(response), ownerScope),
     };
   } catch (error) {
     life?.stop();
