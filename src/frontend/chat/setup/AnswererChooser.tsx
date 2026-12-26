@@ -124,6 +124,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   };
   const areAllKnown = (needsAgent || ais.value) && agents.value && agentsWithMemory.value;
   const count = Object.values(fits).reduce((all, { length }) => all + length, 0);
+  const offersMore = !wanted || !count;
 
   return (
     <div className={styles.chooser}>
@@ -152,7 +153,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
             <Group
               title={t('chat.setup.ais')}
               rows={fits.ais}
-              more={<QuietButton onClick={onConnect}>{t(single.length ? 'chat.setup.connectAnother' : 'chat.connect.title')}</QuietButton>}
+              more={offersMore && <QuietButton onClick={onConnect}>{t(single.length ? 'chat.setup.connectAnother' : 'chat.connect.title')}</QuietButton>}
               {...choosing}
             />
           )}
@@ -168,7 +169,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
         <Group
           title={t('chat.setup.inOrder')}
           rows={fits.inOrder}
-          more={<QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
+          more={offersMore && <QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
           {...choosing}
         />
       )}
