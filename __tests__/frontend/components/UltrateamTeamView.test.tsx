@@ -61,7 +61,7 @@ const history: UltrateamEvent[] = [
   { ...message(4, 'boss', 'bea', 'Thanks, everyone.', 'team'), groupId: 'g1' } as MessageEvent,
 ];
 
-type Route = (init?: RequestInit) => { status?: number; body: unknown };
+type Route = (init?: RequestInit, query?: URLSearchParams) => { status?: number; body: unknown };
 let routes: Record<string, Route>;
 const calls: Array<{ url: string; init?: RequestInit }> = [];
 let stream: ReturnType<typeof installChangeStream>;
@@ -83,7 +83,7 @@ beforeEach(() => {
     const url = String(input);
     calls.push({ url, init });
     const route = routes[url.split('?')[0]];
-    const answer = route ? route(init) : { status: 500, body: { error: `no route ${url}` } };
+    const answer = route ? route(init, new URLSearchParams(url.split('?')[1])) : { status: 500, body: { error: `no route ${url}` } };
     const status = answer.status ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(answer.body) } as Response;
   }) as typeof fetch;
@@ -239,13 +239,26 @@ describe('the team view', () => {
 
     it('shows what was handed in for a task, also after the team was stopped, and lets the team go on', async () => {
       const [first, ...others] = teamView().tasks;
-      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }] } }, ...others] });
+      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }, { path: 'long.txt' }, { path: 'old.bin' }] } }, ...others] });
       await openBoard(stopped);
+      const whole: Record<string, object> = { 'photo.png': { base64: 'UE5H' }, 'long.txt': { text: 'A long story.' } };
+      routes[`/api/ultrateam/${TEAM}`] = (init, query) => {
+        const file = query?.get('file');
+        const tasks = file ? [{ ...first, handIn: { summary: '', files: [{ path: file, ...whole[file] }] } }, ...others] : stopped.tasks;
+        return { body: { team: { ...stopped, tasks } } };
+      };
       fireEvent.click(screen.getByText('Write part one'));
       expect(await screen.findByText('Part one is done.')).toBeTruthy();
       await unfold('one.md');
       expect(screen.getByText('Plug it in.')).toBeTruthy();
-      expect(screen.getByText('photo.png (cannot be shown here)')).toBeTruthy();
+      expect(calls.some(({ url }) => url.includes('file='))).toBe(false);
+      await unfold('long.txt');
+      expect(await screen.findByText('A long story.')).toBeTruthy();
+      await unfold('photo.png');
+      expect(await screen.findByRole('img', { name: 'photo.png' })).toHaveAttribute('src', 'data:image/png;base64,UE5H');
+      expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'photo.png');
+      await unfold('old.bin');
+      expect(await screen.findByText('old.bin (cannot be shown here)')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'resume' }]));
     });
