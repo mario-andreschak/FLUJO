@@ -37,7 +37,7 @@ const byStatus: Readonly<Record<number, TranslationKey>> = {
   404: 'chat.page.notThereAnyMore',
   409: 'chat.page.changedMeanwhile',
   410: 'chat.page.notThereAnyMore',
-  423: 'refused.locked',
+  423: 'keys.locked',
   429: 'refused.tooMany',
   502: 'chat.page.notReached',
   503: 'chat.page.notReached',

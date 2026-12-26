@@ -4,14 +4,17 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { RUNTIME_ENVIRONMENT_DEFINITIONS, RUNTIME_ENVIRONMENT_NAMES } from '@/shared/runtimeEnvironment';
 import {
+  problemHere,
   readRuntimeEnvironmentFile,
   saveRuntimeValue,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
+import { startNews } from '@/backend/services/theStart';
 import { isUsableSandboxAddress, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { requestOrigin } from '@/utils/http/requestOrigin';
 import { refusal } from '@/shared/refusal';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: edits launcher environment for the whole process.
 
@@ -37,7 +40,8 @@ export async function GET(request: NextRequest) {
     ])),
     active,
     file: state.path,
-    restartRequired: Object.entries(state.configured).some(([name, value]) => process.env[name] !== value),
+    isWindows: process.platform === 'win32',
+    start: startNews(state.configured),
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -63,7 +67,12 @@ export async function PUT(request: NextRequest) {
         else delete values[definition.name];
       }
     }
+    for (const [name, value] of Object.entries(values)) {
+      const problem = typeof value === 'string' && value !== current[name] ? await problemHere(name, value) : undefined;
+      if (problem) return NextResponse.json({ error: problem, name }, { status: 400 });
+    }
     await writeRuntimeEnvironmentFile(values);
+    tellChangeEverywhere('versions');
     return NextResponse.json({ success: true, restartRequired: true });
   } catch (error) {
     return NextResponse.json(
@@ -93,8 +102,8 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(refusal('address-unusable', 'App views cannot use this address.'), { status: 400 });
   }
   const result = await saveRuntimeValue(name, value);
-  if (result === 'saved') return NextResponse.json({ success: true });
-  return result === 'invalid'
-    ? NextResponse.json(refusal('address-invalid', 'This is not a full address.'), { status: 400 })
-    : NextResponse.json(refusal('set-by-administrator', 'This was given where FLUJO is started, so it cannot be changed here.'), { status: 409 });
+  if (result === 'set-by-administrator') return NextResponse.json(refusal(result, 'This was given where FLUJO is started, so it cannot be changed here.'), { status: 409 });
+  if (result !== 'saved') return NextResponse.json(refusal(`value-${result}`, `FLUJO cannot start with this value: ${result}.`), { status: 400 });
+  tellChangeEverywhere('versions');
+  return NextResponse.json({ success: true });
 }

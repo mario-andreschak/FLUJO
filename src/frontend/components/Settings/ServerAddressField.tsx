@@ -4,9 +4,9 @@ import React from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useReading } from '@/frontend/hooks/useReading';
-import { request } from '@/frontend/utils/request';
 import { isSetByAdministrator, type LiveAddressName } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
+import { saveStartValue, START_VALUES } from './useStartValues';
 
 type Values = Record<'active' | 'configured', Record<string, string>>;
 
@@ -21,11 +21,11 @@ interface ServerAddressFieldProps {
 /** One address FLUJO uses. It counts at once, without a restart. */
 export default function ServerAddressField({ name, label, help, placeholder, onSaved }: ServerAddressFieldProps) {
   const { t } = useI18n();
-  const reading = useReading<Values>('/api/runtime-environment');
+  const reading = useReading<Values>(START_VALUES);
 
   const save = async (typed: string) => {
     const address = typed.trim();
-    await request('/api/runtime-environment', 'PATCH', { name, value: address, page: window.location.origin });
+    await saveStartValue(name, address);
     reading.show(({ active, configured }) => ({ active: { ...active, [name]: address }, configured: { ...configured, [name]: address } }));
     onSaved?.();
   };

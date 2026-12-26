@@ -19,7 +19,7 @@ The Agent SDK integration supports streaming text and tool arguments, cancellati
 
 An AI model of another of your machines comes from **Use here…** on the page Machines, not from this form. It shows as "<model> · <machine>" and its provider as **My machines**: it runs on that machine with that machine's tools, and the conversation with its tool steps stays there ("Open on <machine>" under an answer). Its address and key belong to the page Machines and cannot be edited here. See [Machines](../fleet.md).
 
-Cloud requests send content and credentials to the selected provider. Store secrets in the credential fields, not agent prompts. Set a private encryption password in Settings if you need protection against access to stored data.
+Cloud requests send content and credentials to the selected provider. Store secrets in the credential fields, not agent prompts. Give your workspace a password in Settings if you need protection against access to stored data.
 
 Continue with [your first conversation](../../getting-started/README.md) or [model settings](settings.md).
 

@@ -6,7 +6,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { refusalOf } from '@/shared/refusal';
 
 async function GET_handler(request: NextRequest) {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

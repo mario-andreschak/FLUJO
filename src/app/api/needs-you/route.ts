@@ -29,7 +29,7 @@ const log = createLogger('app/api/needs-you/route');
  * them. Those outside the default workspace carry `workspace`; answer them with `?workspace=`.
  */
 async function GET_handler(request: Request): Promise<Response> {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

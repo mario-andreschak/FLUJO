@@ -18,7 +18,7 @@ const log = createLogger('app/api/model/route');
  * List all models.
  */
 async function GET_handler(_request: Request) {
-  const _lock = await assertUnlocked();
+  const _lock = await assertUnlocked({ toRead: true });
   if (_lock) return _lock;
 
   try {

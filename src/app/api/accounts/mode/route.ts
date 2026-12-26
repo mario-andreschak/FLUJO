@@ -1,9 +1,11 @@
 import { listWorkspaces } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { readOwnerPolicy } from '@/backend/services/security/ownerPolicy';
-import { disableMultiUser, enableMultiUser, mayAdminister, publicUser } from '@/backend/services/accounts/admin';
+import { enableMultiUser, mayAdminister, publicUser } from '@/backend/services/accounts/admin';
+import { turnSignInOff } from '@/backend/services/security/networkExposure';
 import { accountRequestUser } from '@/backend/services/accounts/requestAccess';
 import { clearSessionCookieHeader, createAccountSession, sessionCookieHeader } from '@/backend/services/accounts/sessions';
+import { refusal } from '@/shared/refusal';
 import { accountErrorResponse, adminRequired, json, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: turns multi-user mode on or off for the whole installation (#574).
@@ -26,7 +28,8 @@ async function ownerPolicy() {
 /**
  * `{ enabled: true, name, displayName?, password }` turns multi-user mode on
  * and signs this browser in as the first admin. `{ enabled: false }` turns it
- * off (admins only); nothing moves and everyone is signed out.
+ * off (admins only); nothing moves and everyone is signed out. While other computers can open FLUJO, that comes with a
+ * new start which closes it for them; `off` says when.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginChange(request)) return json({ error: 'Forbidden' }, 403);
@@ -39,8 +42,9 @@ export async function POST(request: Request): Promise<Response> {
       if (!mayAdminister(current.user)) return adminRequired();
     }
     if (!body.enabled) {
-      await disableMultiUser(current?.user?.id ?? null);
-      return json({ mode: 'off' }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) });
+      const off = await turnSignInOff(current?.user?.id ?? null);
+      if (off === 'given-outside') return json(refusal('REACH_GIVEN_OUTSIDE', 'Who can open FLUJO is set where FLUJO is started.'), 409);
+      return off === 'now' ? json({ mode: 'off', off }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) }) : json({ mode: 'on', off });
     }
     if (current) return json({ mode: 'on', user: publicUser(current.user!) });
     const { createdAdmin: admin } = await enableMultiUser(body, {

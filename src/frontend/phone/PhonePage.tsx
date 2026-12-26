@@ -5,7 +5,9 @@ import { Alert, Box, FormControl, InputLabel, Link, MenuItem, Select, Stack, Typ
 import { useMay } from '@/frontend/access/rights';
 import { MORE } from '@/frontend/components/Help/guides';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
+import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import { TurnOnForm } from '@/frontend/components/Settings/accounts/SignIn';
+import CloseForOthers from '@/frontend/components/Settings/CloseForOthers';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { MainButton, PageHead, QuietButton, Reason, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -30,7 +32,8 @@ function OpenForHome() {
   const exposure = useReading<NetworkExposure>(EXPOSURE, request, VERSIONS);
   const [asksForSignIn, setAsksForSignIn] = useState(false);
   const [failure, setFailure] = useState<unknown>();
-  const open = async () => exposure.show(await request<NetworkExposure>(EXPOSURE, 'PATCH', { chosen: 'network' }));
+  const work = useWorkWords(true);
+  const open = async () => exposure.show(await request<NetworkExposure>(EXPOSURE, 'PATCH', { chosen: 'network', startAgain: true }));
   const openOnceSignedIn = async () => {
     try {
       await open();
@@ -44,11 +47,13 @@ function OpenForHome() {
 
   return (
     <WhenRead from={exposure}>
-      {({ chosen, active, isSignInSetUp, installMode }) => {
+      {(now) => {
+        const { chosen, active, isSignInSetUp, installMode } = now;
         if (chosen !== 'localhost' && active === 'localhost' && isSignInSetUp) {
           return (
             <Stack spacing={2}>
               <StartAgain why={t('phone.open.restart')} />
+              <CloseForOthers exposure={now} readAgain={exposure.readAgain} />
               {installMode === 'container' && <Alert severity="warning">{t('settings.network.containerPorts')}</Alert>}
             </Stack>
           );
@@ -63,7 +68,7 @@ function OpenForHome() {
         }
         return (
           <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-            <Typography>{t('phone.open.means')}</Typography>
+            <Typography>{[t('phone.open.means'), isSignInSetUp && t('phone.close.startsAgain'), isSignInSetUp && work].filter(Boolean).join(' ')}</Typography>
             <MainButton onClick={() => { if (isSignInSetUp) open().catch(setFailure); else setAsksForSignIn(true); }}>{t('phone.open')}</MainButton>
             {failure !== undefined && <Typography component="div" role="alert" color="error"><Reason>{reasonOf(failure)}</Reason></Typography>}
           </Stack>
@@ -82,6 +87,12 @@ function Closed() {
       {mayOpen ? <OpenForHome /> : <Typography>{t('phone.open.askAdmin')}</Typography>}
     </Box>
   );
+}
+
+/** Opening FLUJO is taken back where it was done. */
+function Close() {
+  const reading = useReading<NetworkExposure>(EXPOSURE, request, VERSIONS);
+  return reading.value ? <CloseForOthers exposure={reading.value} readAgain={reading.readAgain} /> : null;
 }
 
 type Address = WayIn['addresses'][number];
@@ -122,6 +133,7 @@ export default function PhonePage() {
   const { t } = useI18n();
   const kind = useBrowserValue(phoneKind, undefined);
   const page = useBrowserValue(() => window.location.origin, '');
+  const mayClose = useMay('installation');
   const wayIn = useReading<WayIn>(page && !kind ? `${PHONES}/way-in?page=${encodeURIComponent(page)}` : null, request, VERSIONS);
   const [address, setAddress] = useState<string>();
   const addresses = wayIn.value?.addresses ?? [];
@@ -134,7 +146,12 @@ export default function PhonePage() {
         <WhenRead from={wayIn}>
           {({ isOpen }) => {
             if (!isOpen) return <Closed />;
-            return chosen ? <Scan addresses={addresses} chosen={chosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>;
+            return (
+              <Stack spacing={2}>
+                {chosen ? <Scan addresses={addresses} chosen={chosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>}
+                {mayClose && <Close />}
+              </Stack>
+            );
           }}
         </WhenRead>
       )}

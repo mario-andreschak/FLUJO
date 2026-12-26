@@ -50,6 +50,14 @@ are copied to the first admin, so scripts and MCP clients keep working.
   at most 15 minutes. It clears after a successful sign-in, a quiet spell or a
   restart. There is never a permanent lockout.
 
+## When the keys of a workspace are locked
+
+A workspace can protect its saved keys with a password of its own. After a start
+they are locked until somebody types it. The window then says which workspace it
+is and who can unlock it. A person who signed in can go to another workspace or
+read the chats meanwhile; a message they send waits. As soon as one person unlocks
+the keys, everything goes on in all windows by itself.
+
 ## Teams
 
 A team shares whole workspaces. Admins make teams in **Settings →
@@ -169,7 +177,10 @@ server notices every change at the next request; no restart is needed.
 
 **Settings → People → Turn off sign-in for several people**, or
 `users off` on the server. Nothing is moved or deleted and everyone is signed
-out. FLUJO is a single-user installation again; the people and owners stay in
+out. When other computers can open FLUJO, turning it off in Settings also closes
+FLUJO for them, and FLUJO starts again by itself, so nobody is left outside.
+Where the setting for other computers was given outside of FLUJO, change it there
+first. FLUJO is a single-user installation again; the people and owners stay in
 `<data>/accounts/accounts.json` for the next time.
 
 If `accounts.json` gets damaged, FLUJO uses its last good copy

@@ -7,6 +7,7 @@ import { SettingRow, type SettingRowIds, type SettingRowProps } from '@/frontend
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
+import { SAVES_ITSELF } from '@/frontend/services/pageBuild';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 
 const SAVED_SHOWS_MS = 2_500;
@@ -57,7 +58,7 @@ function SavedRow<Value>({ name, label, description, stored, save, isTyped = fal
       ) : undefined}
     >
       {(ids) => (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', maxWidth: '100%' }}>
+        <Box {...{ [SAVES_ITSELF]: true }} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', maxWidth: '100%' }}>
           <Typography component="span" role="status" variant="body2" color="textSecondary" sx={{ '&:not(:empty)': { mr: 1.5 } }}>
             {isSaved && !problem && !wentWrong ? t('settings.save.saved') : ''}
           </Typography>
