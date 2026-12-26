@@ -22,3 +22,8 @@ export function Failed({ reason, children, action, onClose }: {
     </Alert>
   );
 }
+
+export function ConnectFailed({ reason }: { reason?: string }) {
+  const { t } = useI18n();
+  return <Failed reason={reason}>{t('chat.connect.failed')}</Failed>;
+}

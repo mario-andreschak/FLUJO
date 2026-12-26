@@ -269,6 +269,8 @@ export interface Settings {
   /** Work that a closed FLUJO left behind goes on by itself after the start. Missing: it does. */
   goOnAfterRestart?: boolean;
   onboarding?: OnboardingSettings;
+  /** The person wants to keep their keys without a password of their own, and to hear no more about it. */
+  noPasswordLine?: 'gone';
   telemetry?: TelemetrySettings;
   /** Missing on existing installs; the secure default is localhost-only. */
   network?: NetworkSettings;

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { StorageKey } from '@/shared/types/storage';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 
@@ -56,6 +57,17 @@ test('fresh local use needs no custom password and survives restart with default
   expect(await secure.isUserEncryptionEnabled()).toBe(false);
   expect(await secure.initializeEncryption('FLUJO~')).toBe(false);
   expect(await secure.getEncryptionStatus()).toEqual({ initialized: true, locked: false, protection: 'legacy-default' });
+});
+test('what stands in the place of a key for an AI on this computer is no key anybody has to protect', async () => {
+  await seedLegacyDefault();
+  const { secure, storage } = await modules();
+  const save = async (keys: string[]) => storage.saveItem(StorageKey.MODELS, await Promise.all(
+    keys.map(async (key, index) => ({ id: `${index}`, ApiKey: `encrypted:${await secure.encryptWithPassword(key)}` })),
+  ));
+  await save(['ollama']);
+  expect(await secure.getEncryptionStatus()).not.toHaveProperty('holdsKeys');
+  await save(['ollama', 'sk-made-up']);
+  expect(await secure.getEncryptionStatus()).toMatchObject({ holdsKeys: true });
 });
 test('fresh passphrase profile survives restart, rejects the public password and requires unlock', async () => {
   let { secure, storage, format } = await modules();

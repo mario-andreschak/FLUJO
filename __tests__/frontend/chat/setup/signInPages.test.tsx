@@ -268,19 +268,33 @@ describe('Claude', () => {
     await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1));
   });
 
-  test('installing Claude Code is the main step where it is missing, and then signing in', async () => {
-    await open({ computer: async () => ({ ...here, hasClaude: false }) });
-    const install = await button('Install Claude Code');
-    expect(install).toHaveClass('MuiButton-contained');
-    expect(await button('I am signed in')).not.toHaveClass('MuiButton-contained');
-    fireEvent.click(install);
-    expect(await screen.findByText(/^Claude Code is installed/)).toBeInTheDocument();
-    expect(await button('I am signed in')).toHaveClass('MuiButton-contained');
+  test('without Claude Code the key comes first, and its installation is the first of the steps', async () => {
+    const { onOpen } = await open({ computer: async () => ({ ...here, hasClaude: false }) });
+    const mainButtons = () => screen.getAllByRole('button').filter(({ classList }) => classList.contains('MuiButton-contained')).map(({ textContent }) => textContent);
+    fireEvent.click(await button('Use a key'));
+    expect(onOpen).toHaveBeenCalledWith('anthropic');
+    expect(mainButtons()).toEqual(['Use a key']);
+    const steps = screen.getAllByRole('listitem').map(({ textContent }) => textContent);
+    expect(steps[0]).toBe('Install Claude Code');
+    expect(steps[1]).toMatch(/^Open a new terminal: press the Windows key/);
+    expect(steps[2]).toContain('claude auth login');
+    fireEvent.click(await button('Install Claude Code'));
+    expect(await screen.findByText('Claude Code is installed.')).toBeInTheDocument();
+    expect(mainButtons()).toEqual(['Use a key']);
   });
 
-  test('where FLUJO cannot install it, it leads to how it is done', async () => {
-    await open({ computer: async () => ({ ...here, hasClaude: false, canInstall: false }) });
-    expect(await link('Install Claude Code')).toHaveAttribute('href', 'https://code.claude.com/docs/en/setup');
+  test('where FLUJO cannot install it, the command for this computer does, and FLUJO notices', async () => {
+    let hasClaude = false;
+    let claudeLogin = 'claude auth login';
+    await open({ computer: async () => ({ ...here, platform: 'darwin', hasClaude, claudeLogin, canInstall: false }) });
+    expect(await screen.findByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
+    expect(screen.getByText(/^Open a terminal: press ⌘/)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    hasClaude = true;
+    claudeLogin = '~/.local/bin/claude auth login';
+    await aMoment();
+    expect(screen.getByText('Claude Code is installed.')).toBeInTheDocument();
+    expect(screen.getByText('~/.local/bin/claude auth login')).toBeInTheDocument();
   });
 
   test('a FLUJO on another computer takes a token', async () => {

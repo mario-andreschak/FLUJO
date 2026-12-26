@@ -17,7 +17,7 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 
 ## How to get to it (user POV)
 
-- Choose "Open the world" at the end of Start (there while the landscape is switched on), or in Settings under "Appearance".
+- Choose "Open the world" in Settings under "Appearance".
 - Open `http://127.0.0.1:<port>/world` directly.
 - The flujo mark in the World's top left goes back to the normal home page.
 

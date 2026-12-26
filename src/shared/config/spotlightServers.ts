@@ -32,29 +32,16 @@ export interface SpotlightSource {
   remoteUrlOverrides?: Record<string, string>;
 }
 
+/**
+ * What most people look for comes first. Every one comes from the maker of the service it uses, except the
+ * Office apps. src/frontend/components/mcp/page/add/recommended.ts has the words for them.
+ */
 export const SPOTLIGHT_SERVERS: (string | SpotlightSource)[] = [
+  // Gmail, Outlook and calendars. The servers of Google and Microsoft themselves ask for a cloud project or a company account.
+  'https://registry.modelcontextprotocol.io/v0.1/servers/com.zapier%2Fmcp/versions',
   // Web search + page fetch (offers both a local npm package and a remote endpoint)
   'https://registry.modelcontextprotocol.io/?q=ai.keenable%2Fweb-search',
-  // Web search + page fetch (remote)
-  {
-    url: 'https://registry.modelcontextprotocol.io/v0.1/servers/ai.parallel%2Fsearch-mcp/versions',
-    // The registry still lists an endpoint that rejects anonymous requests.
-    remoteUrlOverrides: {
-      'https://search-mcp.parallel.ai/mcp': 'https://search.parallel.ai/mcp'
-    }
-  },
-  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-abap-adt/versions',
-  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-audio-studio/versions',
-  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-vscode/versions',
-  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-cad-studio/versions',
-  {
-    url: 'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.microsoft%2Fplaywright-mcp/versions',
-    // Playwright MCP defaults to Chromium, which needs a separate browser
-    // download; Edge ships with Windows, so default to it for a
-    // friction-free one-click install. Editable after install.
-    env: { PLAYWRIGHT_MCP_BROWSER: 'msedge' }
-  },
-  
+  'https://registry.modelcontextprotocol.io/v0.1/servers/com.notion%2Fmcp/versions',
   {
     url: 'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.dosev-ai%2Fmcp-office-word/versions/',
     env: { WORD_ALLOWLIST_ROOTS: '.', WORD_ENABLE_WRITE: 'true' }
@@ -67,18 +54,27 @@ export const SPOTLIGHT_SERVERS: (string | SpotlightSource)[] = [
     url: 'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.dosev-ai%2Fmcp-office-powerpoint/versions/',
     env: { PPT_ALLOWLIST_ROOTS: '.', PPT_ENABLE_WRITE: 'true' }
   },
-  
-  
-  // Up-to-date library docs for any prompt
-  // 'https://registry.modelcontextprotocol.io/?q=io.github.upstash%2Fcontext7',
-  // Exa web search & crawling
-  // 'https://registry.modelcontextprotocol.io/?q=ai.exa%2Fexa',
-  // Firecrawl scraping/crawling
-  // 'https://registry.modelcontextprotocol.io/?q=io.github.firecrawl%2Ffirecrawl-mcp-server',
-  // Official Notion server
-  // 'https://registry.modelcontextprotocol.io/?q=com.notion%2Fmcp',
-  // Linear project management
-  // 'https://registry.modelcontextprotocol.io/?q=app.linear%2Flinear'
+  'https://registry.modelcontextprotocol.io/v0.1/servers/net.todoist%2Fmcp/versions',
+  'https://registry.modelcontextprotocol.io/v0.1/servers/com.canva.mcp%2Fmcp/versions',
+  // Web search + page fetch (remote)
+  {
+    url: 'https://registry.modelcontextprotocol.io/v0.1/servers/ai.parallel%2Fsearch-mcp/versions',
+    // The registry still lists an endpoint that rejects anonymous requests.
+    remoteUrlOverrides: {
+      'https://search-mcp.parallel.ai/mcp': 'https://search.parallel.ai/mcp'
+    }
+  },
+  {
+    url: 'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.microsoft%2Fplaywright-mcp/versions',
+    // Playwright MCP defaults to Chromium, which needs a separate browser
+    // download; Edge ships with Windows, so default to it for a
+    // friction-free one-click install. Editable after install.
+    env: { PLAYWRIGHT_MCP_BROWSER: 'msedge' }
+  },
+  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-vscode/versions',
+  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-cad-studio/versions',
+  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-audio-studio/versions',
+  'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mario-andreschak%2Fmcp-abap-adt/versions',
 ];
 
 /** Bare-string entries are shorthand for { url } — normalize for consumers. */

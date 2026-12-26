@@ -1,3 +1,5 @@
+jest.mock('../helpers/allWords', () => jest.requireActual('@/frontend/i18n/messages'));
+
 import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
