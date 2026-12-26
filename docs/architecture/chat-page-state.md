@@ -144,7 +144,8 @@ The part that shows the messages names the ones to let go, by their ids
 ## What the person has seen
 
 When a chat has news in the list, the server says which message the person saw
-last (`seen`): the newest one up to the time of their mark (`seenAt`). The store
+last (`seen`): the newest one up to the time of their mark (`seenAt`), or a later
+message of their own. In a branch or a version all that was copied counts as seen. The store
 remembers what was seen here since then (`setLastSeen`). A chat opens at the
 place where it was left, else at the first message after the last seen one, also
 when that is more than a page back. While a chat that was opened before is being
@@ -214,7 +215,8 @@ was written in last; the rows of the others name it in `shownAs`. All of them
 carry the same name and marks, and are searched, deleted and brought back
 together. `versions` of a row names all of them and says which message stands in
 place of which one, and `versionsOfMessage` makes the arrows "2 of 3" from it. What
-the corrected message had begun is ended. Whoever cancels gets no version: one that
+the corrected message had begun is ended. "Answer again" is the same with the message
+as it was (`again` of the fork route); the arrows then stand under the answer. Whoever cancels gets no version: one that
 was made anyway is deleted. A version without its corrected message, because the
 person went back before it or the page was closed too early, never takes the place of
 one with words.
