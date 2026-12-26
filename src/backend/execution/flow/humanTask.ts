@@ -11,6 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import {
   HUMAN_STEP_TOOL_NAME,
+  MAX_HUMAN_TEXT_CHARS,
   acceptOutcome,
   checkHumanAnswer,
   declineOutcome,
@@ -143,6 +144,9 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
     ? input.answer.idempotencyKey.trim().slice(0, 200)
     : undefined;
 
+  const reason = !input.accept && typeof input.answer?.reason === 'string'
+    ? input.answer.reason.trim().slice(0, MAX_HUMAN_TEXT_CHARS) : '';
+
   if (task.decision?.outcome === 'timed_out') {
     return { kind: 'refused', status: 410, error: 'This step timed out before the answer arrived.' };
   }
@@ -162,6 +166,7 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
     decisionId: randomUUID(),
     outcome,
     ...(value !== undefined ? { value, valueDigest } : {}),
+    ...(reason ? { reason } : {}),
     decidedAt: now.toISOString(),
     channel: input.channel,
     ...(input.answeredOn ? { answeredOn: input.answeredOn } : {}),

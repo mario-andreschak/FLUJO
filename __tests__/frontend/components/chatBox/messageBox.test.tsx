@@ -50,6 +50,13 @@ describe('sending', () => {
     expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
   });
 
+  it('says what a message does while a step asks whether the work is right', async () => {
+    const server = openedChat();
+    server.ask('a', 'one', { kind: 'task', actions: ['approve', 'reject'], options: { mode: 'approval', goesBack: true } });
+    await openBox({ server, chat: 'a' });
+    expect(await screen.findByPlaceholderText('Say what should be different')).toBe(messageField());
+  });
+
   it('sends while the chat is still being read', async () => {
     const server = openedChat();
     const { network } = await openBox({ server, chat: 'a', prepare: ({ network: way }) => { way.held = []; } });

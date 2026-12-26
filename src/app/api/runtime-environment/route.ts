@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { RUNTIME_ENVIRONMENT_DEFINITIONS, RUNTIME_ENVIRONMENT_NAMES, type ValueProblem } from '@/shared/runtimeEnvironment';
+import { RUNTIME_ENVIRONMENT_DEFINITIONS, RUNTIME_ENVIRONMENT_NAMES } from '@/shared/runtimeEnvironment';
 import {
   problemHere,
   readRuntimeEnvironmentFile,
@@ -13,24 +13,10 @@ import { startNews } from '@/backend/services/theStart';
 import { isUsableSandboxAddress, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { requestOrigin } from '@/utils/http/requestOrigin';
-import { refusal, type Refusal } from '@/shared/refusal';
+import { refusal } from '@/shared/refusal';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: edits launcher environment for the whole process.
-
-const NOT_FITTING: Readonly<Record<ValueProblem, Refusal>> = {
-  invalid: refusal('start-invalid', 'A port is a number from 1 to 65535.'),
-  taken: refusal('start-taken', 'Another program on this computer uses this port.'),
-  notAllowed: refusal('start-notAllowed', 'Only the administrator of this computer may use this port.'),
-  address: refusal('start-address', 'This is not a full address.'),
-  addresses: refusal('start-addresses', 'One of these is not a full address.'),
-  folder: refusal('start-folder', 'This is not the whole path of a folder.'),
-  folders: refusal('start-folders', 'One of these is not the whole path of a folder.'),
-  file: refusal('start-file', 'There is no such file on this computer.'),
-  reach: refusal('start-reach', 'This can be localhost, network or public.'),
-  zeroOrOne: refusal('start-zeroOrOne', 'This is 0 or 1.'),
-  nodeOptions: refusal('start-nodeOptions', 'Node.js does not start with these options.'),
-};
 
 export async function GET(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
@@ -83,7 +69,7 @@ export async function PUT(request: NextRequest) {
     }
     for (const [name, value] of Object.entries(values)) {
       const problem = typeof value === 'string' && value !== current[name] ? await problemHere(name, value) : undefined;
-      if (problem) return NextResponse.json({ ...NOT_FITTING[problem], name }, { status: 400 });
+      if (problem) return NextResponse.json({ error: problem, name }, { status: 400 });
     }
     await writeRuntimeEnvironmentFile(values);
     tellChangeEverywhere('versions');
@@ -116,10 +102,8 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(refusal('address-unusable', 'App views cannot use this address.'), { status: 400 });
   }
   const result = await saveRuntimeValue(name, value);
-  if (result === 'set-by-administrator') {
-    return NextResponse.json(refusal(result, 'This was given where FLUJO is started, so it cannot be changed here.'), { status: 409 });
-  }
-  if (result !== 'saved') return NextResponse.json(NOT_FITTING[result], { status: 400 });
+  if (result === 'set-by-administrator') return NextResponse.json(refusal(result, 'This was given where FLUJO is started, so it cannot be changed here.'), { status: 409 });
+  if (result !== 'saved') return NextResponse.json(refusal(`value-${result}`, `FLUJO cannot start with this value: ${result}.`), { status: 400 });
   tellChangeEverywhere('versions');
   return NextResponse.json({ success: true });
 }

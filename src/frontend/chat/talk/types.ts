@@ -26,6 +26,8 @@ export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helpe
   /** The message the AI asked for it in. */
   messageId?: string;
   helpers: readonly TalkHelper[];
+  /** The step of the agent the work was passed on to, as the person called it. */
+  goesTo?: string;
   result?: FlujoChatMessage;
 }
 
@@ -142,9 +144,7 @@ export type TalkTarget =
   | { kind: 'follow-up' }
   | { kind: 'chat'; id: string; title: string }
   /** What the AI was sent for this message. */
-  | { kind: 'request'; messageId: string }
-  /** Everything about the step the work is held before. */
-  | { kind: 'test' };
+  | { kind: 'request'; messageId: string };
 
 export interface TalkHandle {
   /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */

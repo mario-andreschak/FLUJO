@@ -11,6 +11,7 @@ import {
   ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, Sheet, UndoToast,
 } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useFileDrop } from '@/frontend/hooks/useFileDrop';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { rowAfter } from '@/frontend/utils/rowAfter';
@@ -37,7 +38,6 @@ import { useAppAddress } from './useAppAddress';
 import { useAppDeletion } from './useAppDeletion';
 import { useAppLine } from './useAppLine';
 import { useApps } from './useApps';
-import { useFileDrop } from './useFileDrop';
 import { useWaitingBundles } from './useWaitingBundles';
 import { reasonOf } from '@/frontend/utils/request';
 

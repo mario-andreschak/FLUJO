@@ -19,11 +19,11 @@ export interface StartValues {
 /** What was chosen for the start of FLUJO, and how the last start took it. */
 export const useStartValues = (isWanted = true) => useReading<StartValues>(isWanted ? START_VALUES : null, request, TOPICS);
 
-/** Says what is wrong with a value, before it is saved. */
+/** Says in the field what is wrong with a value. */
 export function useValueWords() {
   const { t } = useI18n();
-  return useCallback((problem: ValueProblem | undefined) => problem && t(`problem.start-${problem}`), [t]);
+  return useCallback((problem: ValueProblem | undefined) => problem && t(`problem.value-${problem}`), [t]);
 }
 
-export const saveStartValue = (name: RuntimeEnvironmentName, value: string) =>
+export const saveStartValue = (name: RuntimeEnvironmentName, value: string): Promise<void> =>
   request(START_VALUES, 'PATCH', { name, value, page: window.location.origin });

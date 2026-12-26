@@ -167,7 +167,7 @@ describe('runtime environment settings file', () => {
   ])('says in the field and at the server why %s cannot be "%s"', async (name, value, problem) => {
     expect(problemWith(name, value, process.platform === 'win32')).toBe(problem);
     const refused = await PATCH(localRequest({ name, value }));
-    expect([refused.status, (await refused.json()).code]).toEqual([400, `start-${problem}`]);
+    expect([refused.status, await refused.json()]).toEqual([400, { error: problem }]);
     expect((await readRuntimeEnvironmentFile()).configured).toEqual({});
   });
 

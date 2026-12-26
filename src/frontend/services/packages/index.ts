@@ -22,6 +22,9 @@ import { answerOf, RequestError } from '@/frontend/utils/request';
 
 const log = createLogger('frontend/services/packages');
 
+/** Where a package comes from: the directory, a file, or the file it was installed from earlier. */
+export type PackagePlace = { packageId: string } | { manifest: unknown } | { packageName: string };
+
 export interface DeriveSecretsResult {
   proposals: SecretProposal[];
   warnings: string[];
@@ -36,17 +39,12 @@ export interface SecretValueCandidate {
 
 export interface ResolveResult {
   resolved: ResolvedSelection;
-  mcp: {
-    ok: boolean;
-    errors: string[];
-    servers: Array<{ name: string; sourceType: string }>;
-  };
   secrets: PackageSecret[];
   globals: PackageGlobal[];
 }
 
 class PackageService {
-  /** Walk a selection to its full dependency closure + MCP validation preview. */
+  /** Walk a selection to its full dependency closure. */
   async resolve(selection: PackageSelection): Promise<ResolveResult> {
     const response = await fetch('/api/packages/resolve', {
       method: 'POST',
@@ -104,13 +102,13 @@ class PackageService {
   }
 
   /**
-   * Install a package from the online registry (issue #198). Two-phase: call
+   * Install a package from the online registry (issue #198) or from a file. Two-phase: call
    * with `consentGranted: false` (or omitted) first for a dry-run preview of
    * the manifest contents + required secrets, then again with
    * `consentGranted: true` and the collected secret values to actually install.
    */
-  async installFromRegistry(input: {
-    packageId: string;
+  async install({ from, ...input }: {
+    from: PackagePlace;
     version?: string;
     secrets?: Record<string, string>;
     modelMappings?: Record<string, string>;
@@ -131,7 +129,7 @@ class PackageService {
     const response = await fetch('/api/packages/install', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'registry', ...input }),
+      body: JSON.stringify({ source: 'packageId' in from ? 'registry' : 'file', ...from, ...input }),
     });
     const body = await response.json();
     if (!response.ok && body?.ok === undefined) {

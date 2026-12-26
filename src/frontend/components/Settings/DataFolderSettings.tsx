@@ -42,7 +42,7 @@ function Folder({ news, act }: { news: DataFolderNews; act: Act }) {
       {before && <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t('dataFolder.before', { before: before.folder })}</Typography>}
       {problem && (
         <Alert severity="warning" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
-          {[t('dataFolder.notMoved', { to: problem.to }), t(`problem.folder-${problem.why}`), problem.why === 'failed' && problem.detail].filter(Boolean).join(' ')}
+          <Reason says={`${t('dataFolder.notMoved', { to: problem.to })} ${t(`problem.data-folder-${problem.why}`)}`}>{(problem.why === 'failed' && problem.detail) || ''}</Reason>
         </Alert>
       )}
       {moving && (
@@ -98,7 +98,7 @@ function ChooseFolder({ folder, act, onDone }: { folder: string; act: Act; onDon
         label={t('dataFolder.title')}
         value={wanted}
         onChange={setWanted}
-        error={found && 'problem' in found && t(`problem.folder-${found.problem}`)}
+        error={found && 'problem' in found && t(`problem.data-folder-${found.problem}`)}
       />
       {found && 'place' in found && (
         <>

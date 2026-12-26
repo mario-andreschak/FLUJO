@@ -37,10 +37,16 @@ the chat, with a **team card**:
 - the team's messages: members ask each other and you questions, report progress
   and blockers, and point at someone with `@name`.
 
-Buttons on the card pause or resume the whole team, stop it, or stop one member.
+**Pause** and **Stop** hold the whole team, **Go on** takes it up again where it was, also
+after **Stop**. Right after a stop you can also press **Undo**. You can stop one member, too.
+What was handed in stays readable: open a task on the board, and you see the words of the
+member and the text of each file, also when the team was stopped.
+
+In the list of chats the chat stands under *Working* as long as its team works, with how
+many of the tasks are done.
 
 Each member is a real chat of its own. You find them below your chat in the list,
-named after the member and its role (for example "ana · Ultrateam builder").
+named after the member (for example "ana").
 
 The page **Machines** lists every team under **Teams at work**, live, wherever it
 works, with its board and a link back to its chat. FACTORY's own teams on rented
@@ -104,7 +110,7 @@ So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) wh
 - the lead marked the test as one for publishing, a release or a live system.
 
 If you say no, the task waits and the lead hears why. FLUJO asks again when you
-pause and resume the team.
+press **Pause** and then **Go on**.
 
 A test can only start when its program is on your computer. Tests start without a
 shell, so `npm test` does not work on Windows; the lead is told to write `node --test …`
@@ -133,8 +139,8 @@ When the reviewer has accepted the whole job, the lead's answer comes back into 
 chat, and the chat's agent writes the final answer for you. Questions a member sends
 to you arrive in the chat the same way; the agent answers them for the team.
 
-If you press **Stop** in the chat, the team pauses instead of spending more; resume
-it from its card. A team keeps going after FLUJO restarts.
+If you press **Stop** in the chat, the team pauses instead of spending more; press
+**Go on** at its card, or ask the chat to go on with the team. A team keeps going after FLUJO restarts.
 
 ## A team for a meeting
 
@@ -154,12 +160,12 @@ The agent then names the program and the folder for that member.
 ## For developers
 
 - The chat's agent gets the tools `team_start`, `team_status`, `team_message`,
-  `team_member`, `team_task` (change a task's text or owner, or take it back) and `team_stop`; members get FACTORY's own board tools, bound to their name
+  `team_member`, `team_task` (change a task's text or owner, or take it back), `team_stop` and `team_go_on`; members get FACTORY's own board tools, bound to their name
   (`factory_workflow`, `factory_submit_workspace`, `factory_review`,
   `factory_message`, `factory_inbox`, `factory_task_progress` and others).
 - `GET /api/ultrateam?conversationId=<id>` returns a chat's teams as the card shows
   them; `PATCH /api/ultrateam/<teamId>` with `{"action": "pause" | "resume" | "stop"}`
-  or `{"action": "stop-member", "member": "<name>"}` changes one.
+  or `{"action": "stop-member", "member": "<name>"}` changes one. `resume` also takes up a stopped team. `GET /api/ultrateam/<teamId>?changesOf=<taskId>` adds what was changed about one task and what was handed in for it.
 - **Add task** on the Board is `{"action": "add-task", "name": "<builder>", "text": "<what to do>"}`:
   a part of the team's job, given out by the board's supervisor, checked by the
   reviewer, and told to the lead. It works until the lead hands in the whole job.

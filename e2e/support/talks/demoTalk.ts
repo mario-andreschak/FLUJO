@@ -47,7 +47,6 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
       return { at: {} };
     },
     stopStep: async () => undefined,
-    letGoOn: async () => undefined,
     stateOfAgent: async () => 'idle',
     wakeAgent: async () => undefined,
     async askAnotherAi(_chat, _message, { answerers }) { asked = answerers?.length ? answerers.map(({ name }) => name) : ['Gemini']; },

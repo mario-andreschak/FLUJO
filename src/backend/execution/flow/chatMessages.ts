@@ -21,13 +21,14 @@ import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
 import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf, isWorkingOn, isWorkOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
-import { touchConversationsInIndex } from './conversationIndex';
+import { openConversationIndex, touchConversationsInIndex } from './conversationIndex';
 import { currentSequence, warmConversationSequence } from './conversationLog';
 import { deletedConversations } from './conversationTrash';
 import { loadConversationState } from './loadConversationState';
 import { heldRunOf } from './pausedWork';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
+import { teamOfChat } from './teamsOfChats';
 import type { SharedState } from './types';
 import { createLogger } from '@/utils/logger';
 
@@ -235,6 +236,13 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
   }
 }
 
+/** The chat itself rests, and its team or its helpers work. */
+async function worksBeside(chat: string): Promise<boolean> {
+  if (teamOfChat(chat)?.isPaused === false) return true;
+  const { helpersOf } = await openConversationIndex();
+  return [...helpersOf(chat)].some(helper => chatRunOf(helper));
+}
+
 /**
  * Ends the work a person saw, or the work on one of their messages, also when that has not begun yet. Work that began
  * later goes on.
@@ -245,10 +253,12 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
   const working = chatRunOf(chat);
   const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
-    || (working === undefined && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id));
+    || (working === undefined && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || (working === undefined && run === undefined && await worksBeside(chat));
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
     if (status >= 400) throw new ChatRequestError(status, body.error ?? 'The work could not be stopped.');
+    if (teamOfChat(chat)) await (await import('@/backend/services/ultrateam')).holdTeamsOfChat(chat);
   } else if (working === undefined && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
     await holdMessages(chat);
   }

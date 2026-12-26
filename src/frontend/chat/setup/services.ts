@@ -15,6 +15,7 @@ import { withListedCapabilities } from '@/shared/types/model/listedCapabilities'
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
+import { ownStepName } from '@/utils/shared/stepNames';
 import type { Answerer } from './answerers';
 import { allModels, createConnecting, type Connecting } from './connecting';
 import { jsonOf, post } from './http';
@@ -44,7 +45,9 @@ export interface ToolChoice {
 /** Where an agent can start: one of its steps, or what an agent with memory can do. */
 export interface StartChoice {
   id: string;
+  /** Empty when nobody named the step. */
   name: string;
+  kind?: string;
 }
 
 export interface FolderContent {
@@ -84,7 +87,7 @@ export interface SetupServices extends Connecting {
 }
 
 const NEW_CHAT = '/v1/chat/new-chat';
-const RUNNABLE_STEPS = new Set(['start', 'process', 'subflow']);
+const RUNNABLE_STEPS = new Set(['process', 'subflow']);
 
 export function createSetupServices(): SetupServices {
   const listedByProvider = async (model: Model) => {
@@ -133,7 +136,7 @@ export function createSetupServices(): SetupServices {
       if (kind !== 'agent') return [];
       return ((await flowService.readFlows()).find(flow => flow.id === id)?.nodes ?? [])
         .filter(({ type, data }) => RUNNABLE_STEPS.has(type ?? data.type))
-        .map(node => ({ id: node.id, name: node.data.label }));
+        .map(({ id: step, type, data }) => ({ id: step, name: ownStepName(data.label), kind: type ?? data.type }));
     },
 
     optionsOf: aiId => optionsOf(aiId, async () => undefined),

@@ -80,12 +80,22 @@ export interface UltrateamViewTask {
   /** The reviewer's last words on the current hand-in. */
   reviewNote?: string;
   reviewAccepted?: boolean;
+  /** Which hand-in it has now; a new one after each round. */
+  handedIn?: string;
+  /** What was handed in last. Only for the task that was asked for (`?changesOf=`). */
+  handIn?: UltrateamHandIn;
   /** When it was last changed after it was given out. */
   changedAt?: number;
   /** Every change since it was given out, newest first. Only for the task that was asked for (`?changesOf=`). */
   changes?: UltrateamTaskChange[];
   /** The accepted task this one was made from, because its text was changed after it was done. */
   madeFrom?: string;
+}
+
+/** What a member handed in for a task. A file without `text` is a picture or the like, or too long to be shown here. */
+export interface UltrateamHandIn {
+  summary: string;
+  files: Array<{ path: string; text?: string }>;
 }
 
 /** Who changed a task: a member of the team, the person on the team's machine, the AI of the team's chat, or a linked machine. */

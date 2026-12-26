@@ -53,7 +53,7 @@ const agent = {
     .map(([source, target]) => ({ id: `${source}-${target}`, source, target, data: { edgeType: 'standard' } })),
 };
 
-/** With `isPaused` the debugger holds the chat before a tool. */
+/** With `isPaused` the chat is held before a tool. */
 export async function answerForDetails(page, { isPaused = false } = {}) {
   const now = Date.now();
   const chat = 'details';
@@ -89,11 +89,6 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
   const resources = [
     { id: 'report', kind: 'text', name: 'before-and-after.md', mimeType: 'text/markdown', size: 4_800, createdAt: now - 13 * MINUTE, producedBy: { source: 'capture', nodeName: 'Work' } },
   ].map(resource => ({ uri: `flujo://run/${chat}/${resource.id}`, conversationId: chat, encoding: 'utf8', readBy: [], ...resource }));
-  const trace = ['Plan', 'Work'].map((nodeName, stepIndex) => ({
-    stepIndex, nodeId: nodeName.toLowerCase(), nodeType: 'process', nodeName, timestamp: new Date(now - (3 - stepIndex) * MINUTE).toISOString(),
-    actionTaken: stepIndex ? 'TOOL_CALL' : 'plan-work', stateBefore: { messageCount: 4 + stepIndex }, stateAfter: { messageCount: 5 + stepIndex },
-    prepResultSnapshot: { currentPrompt: 'You make web pages fast.' }, execResultSnapshot: { success: true, content: 'I measure first.' },
-  }));
   const boundary = {
     operation: 'tool', phase: 'before', timestamp: new Date(now - MINUTE).toISOString(), nodeId: 'work', stateSnapshot: { messageCount: 6 },
     toolCalls: [{ id: 'measure', type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command: 'npm run measure', pages: Array.from({ length: 200 }, (_, index) => `page-${index}`) }) } }],
@@ -112,7 +107,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
       debugState: {
         flowId: agent.id, flowSnapshot: agent, title: chat, updatedAt: now, messages: [], currentNodeId: 'work',
         trackingInfo: { nodeExecutionTracker: [] }, debugPauseRequested: isPauseAsked,
-        ...(isPaused ? { status: 'paused_debug', executionTrace: trace, debugBoundary: { ...boundary, index: 1 } } : {}),
+        ...(isPaused ? { status: 'paused_debug', debugBoundary: { ...boundary, index: 1 } } : {}),
       },
     }),
     '': () => json({

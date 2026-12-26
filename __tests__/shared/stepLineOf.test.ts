@@ -52,6 +52,7 @@ describe('stepLineOf', () => {
     ['FLUJO', 'run_tool_script', { code: 'x' }, 'Ran a script'],
     ['FLUJO', 'call_subflow_test_reader', { prompt: 'x' }, 'Asked helper test reader'],
     ['FLUJO', 'handoff_to_write_it_up', {}, 'Went on to write it up'],
+    ['FLUJO', 'handoff_to_finish_node', {}, 'Went on to the next step'],
     ['another app', 'whatsapp__start', { chat: '1' }, 'Used start in whatsapp'],
     ['an AI over a key', 'mcp_run_1w1ocya', { command: 'echo hello' }, 'Ran echo hello'],
     ['an AI over a key', 'mcp_create_issue_0k2', {}, 'Used create issue'],

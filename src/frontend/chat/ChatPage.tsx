@@ -39,7 +39,7 @@ import { useTellTry } from './useTellTry';
 import { useWhoAnswers } from './useWhoAnswers';
 import styles from './ChatPage.module.css';
 
-const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart[];
+const parts = ['progress', 'files', 'steps', 'ai'] satisfies DetailsPart[];
 const partOf = (name: string | undefined): DetailsPart | undefined => parts.find(part => part === name);
 
 /** What the person wrote in a chat, the last first. */

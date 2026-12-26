@@ -8,6 +8,7 @@ import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/m
 import type { ChatWord } from '../../store';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { Card, Fold, LongList, Quiet, Section, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
@@ -67,7 +68,7 @@ function Usage({ chatId, requests }: { chatId: string; requests: readonly ModelT
         })
       : t('chat.details.ai.contextOnly', { used: formatNumber(inContext) })),
   ].filter(fact => typeof fact === 'string');
-  const nameOf = new Map(requests.map(({ node }) => [node.nodeId, node.nodeName]));
+  const nameOf = new Map(requests.map(({ node }) => [node.nodeId, ownStepName(node.nodeName)]));
   const steps = Object.entries(usage?.byNode ?? {});
   return (
     <Section title={t('chat.details.ai.used')}>
@@ -119,7 +120,7 @@ export default function Requests({ chatId }: PartProps) {
                   title={modelName}
                   side={<span className={styles.when}>{formatDate(timestamp, { timeStyle: 'medium' })}</span>}
                   detail={[
-                    node.nodeName,
+                    ownStepName(node.nodeName),
                     tp('chat.details.ai.messages', wireMessageCount),
                     attempt > 1 && t('chat.details.ai.attempt', { number: formatNumber(attempt) }),
                   ].filter(Boolean).join(' · ')}

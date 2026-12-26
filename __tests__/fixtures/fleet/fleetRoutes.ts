@@ -96,7 +96,7 @@ export function teamViewOf(team: FleetSwarmSummary): UltrateamView {
   const columns = (Object.keys(COLUMNS) as Array<keyof typeof COLUMNS>).flatMap((state) => Array.from({ length: team.tasks[state] }, () => COLUMNS[state]));
   return {
     teamId: team.swarmId, conversationId: team.conversationId ?? 'conv', title: team.title, goal: `${team.title}: ready by Friday, checked by somebody else.`,
-    status: team.status === 'paused' ? 'paused' : 'working', createdAt: Date.now() - 3_600_000,
+    status: team.status === 'paused' || team.status === 'stopped' ? team.status : 'working', createdAt: Date.now() - 3_600_000,
     members: team.members.map(({ name, role, state, model, effort, machineId, currentTask, lastError }, index) => ({
       name, role: index === 0 ? 'lead' : role === 'reviewer' ? 'reviewer' : 'builder', state: MEMBER_STATES[state] ?? 'waiting', childConversationId: `chat-${index}`, turns: 3 + index, unread: 0,
       ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(machineId ? { machineId } : {}), ...(currentTask ? { instructions: currentTask } : {}), ...(lastError ? { lastError, failures: 3 } : {}),

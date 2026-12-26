@@ -76,7 +76,6 @@ export interface TalkApi {
   /** Stops what one tool does. The agent hears it and goes on. */
   stopStep(chatId: string, stepId: string): Promise<void>;
   /** Work the person had held goes on. */
-  letGoOn(chatId: string): Promise<void>;
   /** Another AI reads the chat up to this message and answers into the chat. */
   askAnotherAi(chatId: string, upToMessageId: string, asked: AskedForOpinion): Promise<void>;
   /** The ones the person did not stop or put away. What the others said stands in the chat. */
@@ -116,7 +115,6 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       at: {},
       ...await ask<Partial<ChangeAnswer>>(`${chat(chatId)}/disabled-messages`, 'PATCH', { messageIds: [messageId], disabled }),
     }),
-    letGoOn: async chatId => { await chatService.debugContinue(chatId); },
     stopStep: async (chatId, stepId) => { await chatService.cancelToolCall(chatId, stepId); },
     askAnotherAi: (conversationId, upToMessageId, { answerers, question }) => ask(`${meetings}/consult`, 'POST', {
       conversationId,

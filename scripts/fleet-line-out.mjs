@@ -210,7 +210,7 @@ async function begin(a, round, { worker, machineId }) {
   await send(a, `/api/planned-executions/${automation}/run`, { wait: false });
   begun.automation = await waitFor('the chat of the automation', async () => {
     const { groups, rows } = (await call(a.port, '/v1/chat/conversations/list')).json;
-    return [...groups.needsYou, ...groups.working, ...rows].find((row) => row.plannedExecutionId === automation)?.id;
+    return [...Object.values(groups).flat(), ...rows].find((row) => row.plannedExecutionId === automation)?.id;
   }, Boolean, 60_000);
   return begun;
 }

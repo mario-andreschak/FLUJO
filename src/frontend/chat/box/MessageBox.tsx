@@ -14,7 +14,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
-import { levelThatCounts, type ChatSetup, type SendMessage } from '@/shared/types/chatPage';
+import { levelThatCounts, type ChatSetup, type MatterOptions, type SendMessage } from '@/shared/types/chatPage';
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
@@ -113,6 +113,8 @@ export function MessageBox({
   const [remark, setRemark] = useKeyedState<TranslationKey | undefined>(box, undefined);
 
   const isWorking = run !== undefined;
+  const asksAboutWork = useChatStore(({ matters }) => [...matters.values()].some(({ kind, chat, helper, options }) =>
+    kind === 'task' && chat === chatId && !helper && (options as MatterOptions['task']).goesBack === true));
   const isMeeting = setup?.answerer.kind === 'meeting';
   const members = isMeeting ? setup.meeting?.participants ?? [] : [];
   const hearer = members.find(({ id }) => id === toWhom);
@@ -213,6 +215,7 @@ export function MessageBox({
   };
 
   const placeholder = () => {
+    if (asksAboutWork) return t('chat.box.placeholderAsked');
     if (!isMeeting) return t(isWorking ? 'chat.box.placeholderWorking' : 'chat.box.placeholder');
     if (chatId === undefined) return t('chat.meeting.aboutExample');
     return hearer ? t('chat.meeting.sayToOne', { name: hearer.name }) : t('chat.meeting.sayToAll');

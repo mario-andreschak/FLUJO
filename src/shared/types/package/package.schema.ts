@@ -35,7 +35,7 @@ import {
 } from '../enduringAgent/enduringAgent';
 import { collectSecretPlaceholdersDeep, listSecretPlaceholders } from './secrets';
 
-const PUBLIC_IDENTITY_MESSAGE = 'Package identities and public labels cannot contain secret placeholders';
+export const PUBLIC_IDENTITY_MESSAGE = 'Package identities and public labels cannot contain secret placeholders';
 const publicPackageString = z.string().refine(
   value => listSecretPlaceholders(value).length === 0,
   PUBLIC_IDENTITY_MESSAGE,
@@ -109,6 +109,22 @@ export const packagedModelSchema = z
     apiKeyRef: packageApiKeyRefSchema,
   })
   // strict: reject a leaked `ApiKey` (or any encrypted key material) outright.
+  .strict();
+
+/** Settings of AI models that came after version 1 of the file. A FLUJO that does not know this part passes over it. */
+export const packagedModelExtrasSchema = z
+  .object({
+    azureApiVersion: z.string().optional(),
+    standInId: publicPackageString.min(1).optional(),
+    fallbackPolicy: z
+      .object({
+        modelIds: z.array(publicPackageString.min(1)),
+        triggers: z.array(z.enum(['rate_limit', 'unavailable', 'timeout'])).optional(),
+        cooldownSeconds: z.number().optional(),
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
 
 export const mcpInstallOriginSchema = z
@@ -303,6 +319,7 @@ export const flujoPackageSchema = z
     globals: z.array(packageGlobalSchema).optional(),
     secrets: z.array(packageSecretSchema),
     models: z.array(packagedModelSchema),
+    modelExtras: z.record(z.string(), packagedModelExtrasSchema).optional(),
     mcpServers: z.array(packagedMcpServerSchema),
     flows: z.array(packagedFlowSchema),
     plannedExecutions: z.array(packagedPlannedExecutionSchema),
