@@ -24,6 +24,8 @@ import type { OpenAntigravitySessionOptions } from '@/backend/services/model/ada
 import type { BridgeTool } from '@/backend/services/model/adapters/codexToolBridge';
 import { endTurn, fakeAntigravityLease } from '../model/fixtures/antigravityFakeLease';
 import { goneProcess } from '../helpers/goneProcess';
+import { packagesStayLoaded } from '../helpers/packagesStayLoaded';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
@@ -233,6 +235,7 @@ function startFlujo(): void {
   for (const { value } of timers.mock.results) clearTimeout(value);
   timers.mockClear();
   for (const key of Reflect.ownKeys(globals)) if (!beforeFlujo.has(key) && /flujo/i.test(String(key))) delete globals[key];
+  packagesStayLoaded();
   jest.resetModules();
   for (const context of entered) context.disable();
   entered.clear();
@@ -1708,6 +1711,7 @@ describe('an AI that takes no more work', () => {
     await flujo.goOnAfterRestart({ full: true });
   };
   beforeEach(() => { globals.__flujoRunOwner = goneProcess(1); });
+  beforeEach(() => pausesAreOverAtOnce());
   beforeEach(() => { script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]], 'Ask other.': [] }; });
 
   /** The tool of the first turn has run when the AI refuses. */
