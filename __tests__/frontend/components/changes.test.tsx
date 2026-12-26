@@ -1,4 +1,5 @@
 /** A window hears on one connection what changed, and reads only that again. */
+import type { ReactElement } from 'react';
 import { act, render } from '@testing-library/react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
@@ -19,6 +20,12 @@ function Piece({ topics, read }: { topics: ChangeTopic[]; read: () => unknown })
   return null;
 }
 
+async function openPage(page: ReactElement) {
+  const shown = render(page);
+  await act(async () => undefined);
+  return shown;
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   shown = 'visible';
@@ -33,7 +40,7 @@ afterEach(() => {
 it('opens one connection for the whole window and reads only what changed', async () => {
   const goals = jest.fn();
   const teams = jest.fn();
-  const { unmount } = render(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams', 'workflows']} read={teams} /></>);
+  const { unmount } = await openPage(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams', 'workflows']} read={teams} /></>);
   expect(stream.open()).toHaveLength(1);
   await act(async () => { stream.open()[0].hello(); });
   await passTime(5_000);

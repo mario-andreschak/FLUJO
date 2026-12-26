@@ -174,7 +174,7 @@ function haveConnection(pass: (message: Message) => void) {
   /** Whoever joins at the same moment gets the same connection. */
   const openSoon = () => {
     isWanted = true;
-    queueMicrotask(open);
+    void Promise.resolve().then(open);
   };
 
   const broke = (connection: Connection) => {
