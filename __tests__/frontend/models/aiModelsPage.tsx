@@ -27,7 +27,7 @@ export function startAfresh() {
 }
 
 /** A FLUJO that keeps what the page saves. */
-export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {}, readModels }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[]> } = {}) {
+export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {}, readModels }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[] | null> } = {}) {
   const flujo = { models: saved, agents, trash: new Map<string, { model: Model; at: number }>() };
   const changeModel = jest.spyOn(getModelService(), 'changeModel').mockImplementation(async (id, changes) => {
     flujo.models = flujo.models.map(item => item.id === id ? changedModel(item, changes) : item);
