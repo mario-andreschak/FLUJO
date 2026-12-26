@@ -9,6 +9,7 @@ import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '
 import { ownerPolicySchema } from '../security/ownerCredentials';
 import { readPrivateApprovalAsync, trustedHostMcpApprovalAsync, TrustedHostMcpError, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
+import type { AcquireResult } from './mcpLeasePool';
 import { serverConfigInUse } from './retiringServers';
 import { getLocalHostLaunch, localHostMcpAllowed } from './localHost';
 import {
@@ -270,10 +271,21 @@ async function assertProtectedStreamableDispatch(client: Client, serverName: str
 }
 
 /** Whether a local app still runs with the settings it has now. */
-export async function startedWithSavedSettings(client: Client, serverName: string): Promise<boolean> {
+async function startedWithSavedSettings(client: Client, serverName: string): Promise<boolean> {
   const launch = getLocalHostLaunch(client.transport);
   const saved = launch && await currentServerConfig(serverName);
   return !launch || !saved || launch.assertCurrent(saved).then(() => true, () => false);
+}
+
+/** A local app that got other settings starts with them before it gets the call. */
+export async function leaseWithSavedSettings(
+  serverName: string, acquire: () => Promise<AcquireResult>, startAgain: () => Promise<unknown>,
+): Promise<AcquireResult> {
+  const acquired = await acquire();
+  if (!acquired.lease || await startedWithSavedSettings(acquired.lease.client, serverName)) return acquired;
+  acquired.lease.release();
+  await startAgain();
+  return acquire();
 }
 
 export async function assertMcpIsolationDispatch(client: Client, serverName: string, config?: MCPServerConfig | null): Promise<void> {
