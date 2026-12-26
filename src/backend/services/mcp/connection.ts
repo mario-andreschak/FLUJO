@@ -79,7 +79,7 @@ import {
   registerElicitationHandler,
   elicitationConfigKey,
 } from "./elicitation";
-import { resolveAndDecryptApiKey, type SharedValues } from "@/backend/utils/resolveGlobalVars";
+import { resolveAndDecryptApiKey, resolveGlobalVars, type SharedValues } from "@/backend/utils/resolveGlobalVars";
 import { isMaskedHeaderValue } from "@/utils/mcp/headers";
 import {
   isMcpEnvironmentName,
@@ -287,7 +287,7 @@ export function getUnderlyingTransport(transport: unknown): unknown {
 const log = createLogger("backend/services/mcp/connection");
 
 /**
- * Flatten + resolve a server's env values and custom headers to plain strings for the live
+ * Flatten + resolve a server's env values, arguments and custom headers to plain strings for the live
  * connection (#84). Values may be stored as plain strings (legacy/non-secret),
  * `{ value, metadata }` objects, `encrypted:` secrets, or `${global:VAR}` bindings.
  * `resolveAndDecryptApiKey` handles decryption and global-var resolution for every case
@@ -321,6 +321,9 @@ export async function resolveConfigHeaders(
     resolvedConfig = { ...resolvedConfig, env: mcpStringDataRecord(resolvedEnv) } as MCPServerConfig;
   }
 
+  if (config.transport === "stdio" && !config.isolation && !config.trustedHost && config.args?.some((arg) => arg.includes("${global:"))) {
+    return { ...resolvedConfig, args: await resolveGlobalVars(config.args, { sharedValues }) } as MCPServerConfig;
+  }
   if (config.transport !== "streamable" && config.transport !== "sse") {
     return resolvedConfig;
   }
@@ -1124,7 +1127,8 @@ async function resolveProgramLaunch(
     }
   }
 
-  return { command, args, env: transformedEnv, cwd };
+  const filledArgs = args.map(arg => arg.replace(/\$\{env:([^}]+)\}/g, (given, name: string) => transformedEnv[name] ?? given));
+  return { command, args: filledArgs, env: transformedEnv, cwd };
 }
 
 /** Prepare only workspace-owned shipped code immediately before either SDK spawns it. */

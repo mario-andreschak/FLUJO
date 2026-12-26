@@ -361,7 +361,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
   if (!await mayStart(run)) return { ok: false, error: 'The workflow was stopped.' };
   const entry: WorkflowCallEntry = { position, key, kind: 'tool', label: name, state: 'running', startedAt: Date.now(), attempts: 1 };
   putEntry(run, entry);
-  run.toolIdentities ??= liveSessionToolIdentities(run.stepTools.toolNameMap);
+  run.toolIdentities ??= liveSessionToolIdentities(run.stepTools.toolNameMap, { conversationId: run.record.conversationId, signal: run.controller.signal });
   run.appCallsAtWork += 1;
   const outcome = await invokeStepTool({
     toolNameMap: run.stepTools.toolNameMap,
@@ -669,25 +669,12 @@ async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: Ste
 }
 
 /** After a restart the script calls the apps of its chat's step as before, and asks the person in that chat again. */
-async function toolsOfChat({ conversationId, toolNames }: WorkflowRunRecord): Promise<Pick<LiveRun, 'stepTools' | 'approve' | 'toolIdentities'>> {
+async function toolsOfChat({ conversationId, toolNames }: WorkflowRunRecord): Promise<Pick<LiveRun, 'stepTools' | 'approve'>> {
   const chat = toolNames?.length ? getConversationStates().get(conversationId) ?? await loadConversationState(conversationId) : undefined;
   const toolNameMap = chat?.toolNameMap;
   if (!toolNameMap || isExecutionProtectedState(chat)) return {};
-  const identities = liveSessionToolIdentities(toolNameMap);
-  const found = new Set<string>();
   return {
     stepTools: { toolNameMap, offeredToolNames: toolNames },
-    toolIdentities: {
-      ...identities,
-      async check(name) {
-        // The chat's tools belong to connections from before the restart: the first check finds the same tool in the new one.
-        if (!found.has(name) && (await mcpService.connectServer(toolNameMap[name].server)).success) {
-          await identities.check(name);
-          found.add(name);
-        }
-        return identities.check(name);
-      },
-    },
     approve: createLiveToolApproval({
       conversationId: chat.approvalConversationId ?? conversationId, askedBy: { conversationId },
       level: approvalLevelOf(chat), followSetting: !(chat.personaAttribution || chat.unattended), toolNameMap, onApprovalRequired: chat.onApprovalRequired,

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
+import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
@@ -30,6 +31,7 @@ import { giveToPersona, hearsWhileItWorks, takeFromPersona, untilPersonaTookIt }
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
+import { waitForTurnOfChat } from './runTurn';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
 import { pausesNextWork } from './runDebugPause';
 import { isOwnerAlive } from './runOwner';
@@ -257,9 +259,10 @@ async function take(
   return found.state;
 }
 
-/** Waits until FLUJO has room for work with these messages. */
+/** Waits until no automation works alone and FLUJO has room for work with these messages. */
 export async function freePlace(chat: string, messages: FlujoChatMessage[], signal: AbortSignal): Promise<FlowRunAdmissionPermit> {
   for (;;) {
+    await waitForTurnOfChat(chat, {}, signal);
     try {
       return await acquireFlowRunAdmissionWhenAvailable(
         { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
@@ -318,13 +321,19 @@ async function askPersona(
 }
 
 /**
- * An agent with memory finds this message in its inbox. After a restart somebody else can have been chosen for the chat. It
- * stays out of the lane: whoever takes the message back holds that until the agent has let go of it.
+ * An agent with memory finds this message in its inbox. After a restart somebody else can have been chosen for the chat,
+ * and the turn of a goal counts only while the goal goes on. It stays out of the lane: whoever takes the message back
+ * holds that until the agent has let go of it.
  */
-export async function isStillAsked(personaId: string, chat: string, messageId: string): Promise<boolean> {
-  if (outboxOf(chat)?.given.has(messageId)) return true;
-  const saved = await savedOutbox(chat).catch(() => undefined);
-  if (saved?.messages.find(({ clientId }) => clientId === messageId)?.inboxOf !== personaId) return true;
+export async function isStillAsked(personaId: string, chat: string, { id, goalTurn }: FlujoChatMessage): Promise<boolean> {
+  if (goalTurn) {
+    const goal = await loadChatGoal(chat);
+    if (goal?.state !== 'active' || goal.turn?.messageId !== id) return false;
+  } else {
+    if (outboxOf(chat)?.given.has(id)) return true;
+    const saved = await savedOutbox(chat).catch(() => undefined);
+    if (saved?.messages.find(({ clientId }) => clientId === id)?.inboxOf !== personaId) return true;
+  }
   const state = await loadConversationState(chat);
   return !state || memoryAgentOf(asNextAnswerFinds(state)) === personaId;
 }

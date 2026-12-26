@@ -13,6 +13,7 @@ import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
+import { startWaitingApps } from '@/backend/services/mcp/startWaitingApps';
 import { v4 } from 'uuid';
 import { readJsonBody } from '@/utils/http/jsonBody';
 const uuidv4 = v4;
@@ -52,6 +53,7 @@ async function saveSharedValues(before: Record<string, EnvVarWithMetadata>, afte
     return NextResponse.json({ error: `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, code, apps }, { status });
   }
   await saveItem(StorageKey.GLOBAL_ENV_VARS, after);
+  void startWaitingApps(before, after).catch((error) => log.warn('Apps that waited for a value start with their next use', error));
   return NextResponse.json({ success: true });
 }
 

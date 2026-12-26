@@ -26,7 +26,7 @@ import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
-import { assertMcpIsolationDispatch } from './isolation';
+import { assertMcpIsolationDispatch, leaseWithSavedSettings } from './isolation';
 import { answerWithoutServer } from './callWithoutServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -71,7 +71,7 @@ import {
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
-import { currentServerName } from "./renamedServers";
+import { currentServerName } from "./appNames";
 import { observeHostRequests } from "./runtimeActivity";
 import { forgetServerBusy } from "./serverBusy";
 import {
@@ -86,7 +86,7 @@ import {
   getPrompt as getPromptFn,
 } from "./prompts";
 import { resolveRuntimeHomeIsolation } from "./runtimeHomeIsolation";
-import { noteStdioConnectFailure, takeClassicHandshakeRetry } from "./stdioNegotiation";
+import { noteConnectFailure, takeClassicHandshakeRetry } from "./versionNegotiation";
 import {
   MCPResource,
   MCPResourceTemplate,
@@ -132,7 +132,8 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
-import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { foldersForResourceList, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { carriedByToolCall } from "./runPass";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -1040,8 +1041,8 @@ export class MCPService {
       // failed. Never leave that browser route pointing at a dead/reused port.
       if (config.transport === 'stdio') {
         revokeMcpAppRuntimeBrokerForServer(config.name);
-        noteStdioConnectFailure(config, error);
       }
+      noteConnectFailure(config, error);
       const approvalFailure = executionApprovalFailure(error);
       if (approvalFailure) {
         this.clearRetryTimer(config.name);
@@ -1618,7 +1619,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
-    serverName = await currentServerName(serverName, async name => Boolean(await this.getServerConfig(name)));
+    if (!executionExtensionContext) serverName = await currentServerName(serverName);
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
@@ -1626,12 +1627,7 @@ export class MCPService {
     // only). Resolved up front because it reads — and on a chat's first call
     // writes — workspace metadata, which must not sit between the dispatch
     // checks and the dispatch.
-    const folders = protectedDispatch || !trustedContext?.conversationId
-      ? {}
-      : await foldersForToolCall(
-          await this.getServerConfig(serverName).catch(() => null),
-          trustedContext.conversationId,
-        );
+    const carried = await carriedByToolCall(() => this.getServerConfig(serverName), protectedDispatch ? undefined : trustedContext?.conversationId);
     // Customer authority is checked before config side effects, connections or leases.
     // Testers, Apps, proxy, scheduler and missing-context resumes cannot mint assertions.
     try {
@@ -1676,13 +1672,13 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
-    const lease = acquired.lease;
+    const acquire = () => withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
+    const { lease, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
     if (lease) {
       client = lease.client;
     } else if (!client) {
       log.warn(
-        `callTool: Lease acquisition for ${serverName} failed: ${acquired.error}`,
+        `callTool: Lease acquisition for ${serverName} failed: ${leaseError}`,
       );
     }
 
@@ -1780,7 +1776,7 @@ export class MCPService {
         for (let round = 0; ; round += 1) {
           const outcome = await withHarnessOutsideWork(() => callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
-            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, folders,
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, carried,
           ));
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.

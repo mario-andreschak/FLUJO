@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { CompletionAdapter, CompletionInput } from '@/backend/services/model/adapters/types';
@@ -90,7 +91,7 @@ export const harnessDigest = (value: unknown) => createHash('sha256').update(can
  */
 export function harnessAnswersTool(name: string, mcpTool: boolean): boolean {
   const current = getHarnessExecution();
-  if (!current || mcpTool || name.startsWith('handoff_to_') || name === 'handoff') return false;
+  if (!current || mcpTool || isHandoffToolName(name)) return false;
   return !current.runsForReal?.(name);
 }
 

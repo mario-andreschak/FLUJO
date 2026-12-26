@@ -10,7 +10,7 @@ import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessage from shared types
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { acquireFlowRunAdmissionWhenAvailable, withFlowRunAdmission, isFlowRunPressureError,
+import { reserveRunPlace, withFlowRunAdmission, isFlowRunPressureError,
   type FlowRunAdmissionPermit, type FlowRunPressureError } from '@/backend/execution/flow/runAdmission';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { prepareConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
@@ -743,11 +743,11 @@ async function processAdmittedChatCompletion(
     // Generate a conversation ID if not provided
     const effectiveConvId = conversationId || crypto.randomUUID();
     await traceSpan('service.warmSequence', () => warmConversationSequence(effectiveConvId));
-    let runAdmission: FlowRunAdmissionPermit;
+    let runAdmission: FlowRunAdmissionPermit | undefined;
     try {
       prepareConversationSequence(effectiveConvId);
       runAdmission = await traceSpan('service.runAdmission',
-        () => acquireFlowRunAdmissionWhenAvailable(admissionInput(effectiveConvId), wait));
+        () => reserveRunPlace(admissionInput(effectiveConvId), wait));
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -760,7 +760,7 @@ async function processAdmittedChatCompletion(
     try {
       admission = await traceSpan('service.streamAdmission', () => reserveCompletionStreamWhenAvailable(effectiveConvId, wait));
       if (!admission) {
-        runAdmission.release();
+        runAdmission?.release();
         return completionStreamCapacityResponse();
       }
       // Read where the reply starts only once this request may run: another
@@ -818,7 +818,7 @@ async function processAdmittedChatCompletion(
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
-      if (!submitted) runAdmission.release();
+      if (!submitted) runAdmission?.release();
       admission?.release();
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -829,7 +829,7 @@ async function processAdmittedChatCompletion(
     try {
       const effectiveConvId = conversationId || (options.callerTools ? crypto.randomUUID() : undefined);
       const runAdmission = await traceSpan('service.runAdmission',
-        () => acquireFlowRunAdmissionWhenAvailable(admissionInput(effectiveConvId), wait));
+        () => reserveRunPlace(admissionInput(effectiveConvId), wait));
       const held = effectiveConvId && (fleet?.kind === 'agent' || options.callerTools) ? holdRunStop(effectiveConvId) : undefined;
       const fromSeq = effectiveConvId ? executionEventBus.currentSeq(effectiveConvId) : 0;
       const offered = effectiveConvId && options.callerTools ? offerToRun(effectiveConvId, data.tools) : undefined;

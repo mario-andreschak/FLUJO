@@ -69,8 +69,7 @@ export interface ToolLoadingContext {
   /** The step's own result limit and where a moved answer is kept (#1226). */
   toolResults?: import('@/shared/toolResultLimit').StepToolResults;
   scriptLimits?: Partial<ScriptLimits>;
-  /** Set when the caller keeps `toolNameMap` for a whole turn (agent CLIs); see invokeStepTool. */
-  identities?: import('../handlers/toolNamespace').SessionToolIdentities;
+  identities: import('../handlers/toolNamespace').SessionToolIdentities;
   /** Live output of a tool that `call_tool` or a program runs, so a long call never looks stuck. */
   onProgress?: import('./stepToolInvoker').StepToolInvokerOptions['onProgress'];
 }

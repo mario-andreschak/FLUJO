@@ -16,8 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseRepositoryConfig } from '@/utils/mcp/configparse';
 import { checkFileExists } from '@/utils/mcp/configparse/utils';
-import { parseServerConfig } from '@/utils/mcp/parseServerConfig';
-import { MCPStdioConfig } from '@/shared/types/mcp/mcp';
+import { configFromReadme, isPublishedPackageRunner } from '@/utils/mcp/configparse/readme';
+import type { MCPStdioConfig } from '@/shared/types/mcp/mcp';
 
 const README_WITH_CONFIG = `
 # DuckDuckGo MCP server
@@ -191,17 +191,91 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
   });
 });
 
-describe('parseServerConfig: foundExplicitConfig flag', () => {
-  it('is true when an mcpServers block is present', () => {
-    const parsed = parseServerConfig(README_WITH_CONFIG, false, 'duckduckgo-mcp-server');
-    expect(parsed.foundExplicitConfig).toBe(true);
-    const stdioConfig = parsed.config as Partial<MCPStdioConfig>;
-    expect(stdioConfig.command).toBe('uvx');
-    expect(stdioConfig.args).toEqual(['duckduckgo-mcp-server']);
+const officialReadme = (app: string) => fs.readFile(path.join(__dirname, 'fixtures', 'readmes', `${app}.md`), 'utf8');
+const json = (value: unknown) => `\`\`\`json\n${JSON.stringify(value)}\n\`\`\`\n`;
+
+/** The headings and code blocks of github.com/modelcontextprotocol/servers/tree/main/src on 2026-12-25. */
+describe('the official apps', () => {
+  it.each([
+    ['everything', 'npx', ['-y', '@modelcontextprotocol/server-everything'], undefined],
+    ['fetch', 'uvx', ['mcp-server-fetch'], undefined],
+    ['filesystem', 'npx', ['-y', '@modelcontextprotocol/server-filesystem', '${env:MY_FOLDER}'], ['MY_FOLDER']],
+    ['git', 'uvx', ['mcp-server-git'], undefined],
+    ['memory', 'npx', ['-y', '@modelcontextprotocol/server-memory'], undefined],
+    ['sequentialthinking', 'npx', ['-y', '@modelcontextprotocol/server-sequential-thinking'], undefined],
+    ['time', 'uvx', ['mcp-server-time'], undefined],
+  ])('%s starts with a command that works', async (app, command, args, requiredValues) => {
+    await repoFiles({ 'README.md': await officialReadme(app), 'package.json': '{"scripts":{"build":"tsc"}}' });
+    const { config } = await parseRepositoryConfig({ repoPath, repoName: app });
+    expect(config).toMatchObject({ command, args, _installCommand: '', _buildCommand: '' });
+    expect(config?.requiredValues).toEqual(requiredValues);
+  });
+});
+
+describe('what a README says', () => {
+  it('a block with only an address says nothing about the command, and words of the text are none', async () => {
+    await repoFiles({
+      'README.md': `${json({ mcpServers: { memory: { type: 'http', url: 'http://127.0.0.1:3001/mcp' } } })}
+Needs node 22 or newer.
+
+\`\`\`
+The server is written for node and python.
+\`\`\`
+`,
+      'package.json': '{"scripts":{"build":"tsc"}}',
+      'tsconfig.json': '{}',
+    });
+    const { config, foundExplicitConfig } = await parseRepositoryConfig({ repoPath, repoName: 'memory' });
+    expect(foundExplicitConfig).toBeFalsy();
+    expect(config).toMatchObject({ command: 'node', args: ['dist/index.js'], _buildCommand: 'npm run build' });
   });
 
-  it('is false for loose commands scraped from prose', () => {
-    const parsed = parseServerConfig('Run the server:\n```bash\npython main.py\n```\n', false);
-    expect(parsed.foundExplicitConfig).toBe(false);
+  it('takes a command line only from a block, and only a whole one', () => {
+    expect(configFromReadme('```bash\npython main.py\n```\n', 'app')).toMatchObject({ isExplicit: false, config: { command: 'python', args: ['main.py'] } });
+    expect(configFromReadme('```bash\nnode\n```\nbuild\ninstall\n', 'app')).toEqual({ isExplicit: false, installCommand: '', buildCommand: '' });
+  });
+
+  it('reads a part of a file with remarks, keeps nested values and commas, and sees blocks after other blocks', () => {
+    const { config } = configFromReadme(`\`\`\`bash
+npm i
+\`\`\`
+text
+\`\`\`jsonc
+"mcpServers": {
+  // the address stays whole
+  "computer": { "command": "uvx", "args": ["mcp-virtual-computer", "a,b"],
+    "env": { "URL": "https://example.com/path", "PORT": 3000, "KEY": { "value": "\${global:KEY}", "metadata": { "isSecret": true } }, }, },
+},
+\`\`\`
+`, 'computer');
+    expect(config?.args).toEqual(['mcp-virtual-computer', 'a,b']);
+    expect(config?.env).toEqual({ URL: 'https://example.com/path', PORT: '3000', KEY: { value: '${global:KEY}', metadata: { isSecret: true } } });
+  });
+
+  it('takes the app that was asked for, and no example of a call', () => {
+    const two = json({ mcpServers: { first: { command: 'uvx', args: ['first'] }, second: { command: 'uvx', args: ['second'] } } });
+    expect(configFromReadme(json({ name: 'run', arguments: { command: 'ls -la' } }) + two, 'second').config?.args).toEqual(['second']);
+  });
+
+  it('finds the files of the app in its folder and asks for the values that only show how', () => {
+    const { config } = configFromReadme(json({ mcpServers: { mail: {
+      command: 'node', args: ['/path/to/mail/dist/cli.js', '--inbox=/Users/username/inbox'],
+      env: { MAIL_KEY: '<your key>', MAIL_HOST: 'mail.local' },
+    } } }), 'mail');
+    expect(config).toMatchObject({
+      command: 'node', args: ['dist/cli.js', '--inbox=${env:MY_INBOX}'],
+      env: { MAIL_KEY: '', MAIL_HOST: 'mail.local', MY_INBOX: '' }, requiredValues: ['MY_INBOX', 'MAIL_KEY'],
+    });
+    expect(configFromReadme(json({ mcpServers: { git: { command: 'uvx', args: ['mcp-server-git', '--repository', 'path/to/git/repo'] } } }), 'git').config)
+      .toMatchObject({ args: ['mcp-server-git', '--repository', '${env:MY_REPOSITORY}'], requiredValues: ['MY_REPOSITORY'] });
+    expect(configFromReadme(json({ mcpServers: { weather: { command: 'uv', args: ['--directory', '/ABSOLUTE/PATH/TO/weather', 'run', 'weather.py'] } } }), 'weather')
+      .config?.args).toEqual(['--directory', '.', 'run', 'weather.py']);
+  });
+
+  it('knows a published package from the files beside it', () => {
+    expect(isPublishedPackageRunner('uvx', ['mcp-virtual-computer'])).toBe(true);
+    expect(isPublishedPackageRunner('uvx', ['--from', '.', 'server'])).toBe(false);
+    expect(isPublishedPackageRunner('npx', ['./local-server'])).toBe(false);
+    expect(isPublishedPackageRunner('node', ['dist/server.js'])).toBe(false);
   });
 });

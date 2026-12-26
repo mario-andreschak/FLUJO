@@ -4,6 +4,8 @@
  */
 import { currentAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { SchedulerService } from '@/backend/services/scheduler';
+import { appendRunRecords, loadLastRunRecord, loadRunHistoryPage, removeRunRecords } from '@/backend/services/scheduler/runHistory';
+import type { ClearedStarts } from '@/backend/services/scheduler/startLine';
 import { deleteTrashItemForGood, listTrash, restoreTrashItem } from '@/backend/services/trash';
 import { listCollectionItems, saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import type { PlannedExecution, RunRecord, TriggerFirePayload } from '@/shared/types/plannedExecution';
@@ -42,11 +44,12 @@ jest.mock('@/backend/services/scheduler/eventSteering', () => ({
   steerEventWithRuntime: (...args: unknown[]) => mockSteer(...args),
 }));
 
-interface StartedRun { prompt: string; runId: string; finish: () => void }
+interface StartedRun { prompt: string; runId: string; actsFor?: string; finish: () => void }
 const mockRuns: StartedRun[] = [];
 jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: jest.fn(({ prompt, runId }: { prompt: string; runId: string }) => new Promise(resolve => {
-    mockRuns.push({ prompt, runId, finish: () => resolve({
+    const { currentStarter } = jest.requireActual<typeof import('@/backend/services/accounts/context')>('@/backend/services/accounts/context');
+    mockRuns.push({ prompt, runId, actsFor: currentStarter(), finish: () => resolve({
       status: 'completed', outputText: 'Done', messages: [], conversationId: runId, sharedState: {},
     }) });
   })),
@@ -152,6 +155,104 @@ describe('a start that waits', () => {
     const names = (await scheduler.list()).map(entry => entry.execution.name);
     expect(names).toEqual(['New inbox', 'Inbox']);
   });
+});
+
+describe('starts that a person clears', () => {
+  const undo = (undoId: string) => restoreTrashItem<ClearedStarts>(undoId, payload => scheduler.restoreStarts(payload));
+  const line = async () => {
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    for (const summary of ['first', 'second']) await scheduler.queueFire(execution, webhook(summary));
+    await waitUntil(() => waiting(execution) === 2);
+    return execution;
+  };
+
+  it('never run, also not after a restart, and the history names each of them', async () => {
+    const execution = await line();
+    expect(await scheduler.clearStarts(execution.id)).toEqual({ cleared: 2, undoId: expect.any(String) });
+    expect(waiting(execution)).toBe(0);
+    expect(history(execution.id).map(({ triggerSummary, status, reason }) => [triggerSummary, status, reason])).toEqual([
+      ['first', 'skipped', { kind: 'left-out' }], ['second', 'skipped', { kind: 'left-out' }],
+    ]);
+    expect(startFiles()).toHaveLength(1);
+
+    mockRuns[0].finish();
+    await waitUntil(() => history(execution.id).length === 3);
+    await restart();
+    expect(waiting(execution)).toBe(0);
+    expect(mockRuns).toHaveLength(1);
+    expect(await scheduler.clearStarts(execution.id)).toEqual({ cleared: 0 });
+  });
+
+  it('take their old places again with Undo, also after a restart, before a start that came later', async () => {
+    const execution = await line();
+    const { undoId } = (await scheduler.clearStarts(execution.id))!;
+    await scheduler.queueFire(execution, webhook('later'));
+    await undo(undoId!);
+    await waitUntil(() => waiting(execution) === 3);
+    expect(history(execution.id)).toEqual([]);
+    expect(await listTrash()).toEqual([]);
+
+    await scheduler.setPaused(true);
+    await restart();
+    await waitUntil(() => waiting(execution) === 3);
+    await scheduler.setPaused(false);
+    for (const [index, summary] of ['first', 'second', 'later'].entries()) {
+      await waitUntil(() => mockRuns.length === index + 2);
+      expect(mockRuns[index + 1].prompt).toContain(summary);
+      mockRuns[index + 1].finish();
+    }
+  });
+
+  it('can come back after a restart', async () => {
+    const execution = await line();
+    const { undoId } = (await scheduler.clearStarts(execution.id))!;
+    await restart();
+    await undo(undoId!);
+    await waitUntil(() => mockRuns.length === 2);
+    expect(mockRuns[1].prompt).toContain('first');
+  });
+
+  it('run for the person who pressed "Run now", whoever clears them and brings them back', async () => {
+    const as = <T>(userId: string, task: () => T) => runWithAccountPrincipal({ kind: 'session', userId, sessionId: `s_${userId}`, generation: 1 }, task);
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    await as('u_anna', () => scheduler.queueRunNow(execution.id));
+    await waitUntil(() => waiting(execution) === 1);
+    const { undoId } = (await as('u_ben', () => scheduler.clearStarts(execution.id)))!;
+    await as('u_ben', () => undo(undoId!));
+    await waitUntil(() => waiting(execution) === 1);
+    mockRuns[0].finish();
+    await waitUntil(() => mockRuns.length === 2);
+    expect(mockRuns[1].actsFor).toBe('u_anna');
+  });
+
+  it('are not found again by the poll that found them, and stay when Undo brought them back', async () => {
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    const { completion } = await scheduler.queueFire(execution, { kind: 'mcp-poll', summary: 'new mail', context: {} });
+    await waitUntil(() => waiting(execution) === 1);
+    const { undoId } = (await scheduler.clearStarts(execution.id))!;
+    expect(await completion).toMatchObject({ status: 'skipped', conditionRejected: true });
+
+    await undo(undoId!);
+    await scheduler.setPaused(true);
+    await restart();
+    await waitUntil(() => waiting(execution) === 1);
+  });
+});
+
+test('what a person cleared goes out of a long history again, also out of its packed pages', async () => {
+  const record = (runId: string): RunRecord => ({ runId, conversationId: '', firedAt: '2026-12-25T08:00:00.000Z', status: 'skipped', triggerSummary: runId });
+  await appendRunRecords('long', [record('real')]);
+  const cleared = Array.from({ length: 250 }, (_, index) => `cleared-${index}`);
+  await appendRunRecords('long', cleared.map(record));
+  await removeRunRecords('long', cleared);
+  expect((await loadRunHistoryPage('long')).entries.map(({ runId }) => runId)).toEqual(['real']);
+  expect((await loadLastRunRecord('long'))?.runId).toBe('real');
 });
 
 afterAll(() => { global.__flujo_scheduler = undefined; });
