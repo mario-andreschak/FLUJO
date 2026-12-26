@@ -208,3 +208,15 @@ describe('a recording that is not finished when the first message makes the chat
     expect([...store.getState().drafts.keys()]).toEqual([openedChat()]);
   });
 });
+
+it('says that speaking needs a secure address, and leads to the page that explains it', async () => {
+  Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+  try {
+    await openNewChat();
+    await user.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
+    expect(await screen.findByText(/only to a secure address/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Use FLUJO on your phone' })).toHaveAttribute('href', '/phone');
+  } finally {
+    Reflect.deleteProperty(window, 'isSecureContext');
+  }
+});

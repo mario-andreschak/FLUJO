@@ -38,9 +38,15 @@ Only the sign-in page has none.
   remembered on this device, and the World remembers its own.
 - Below 1000 px wide the column is away. The menu button at the top left ("Open
   the menu", with the number of chats that need the person) stays in view while
-  the page scrolls and opens it over the page. A choice, Back, Escape or a click
-  beside it closes it.
-- An app or a map in "full screen" stands above the column.
+  the page scrolls and opens it over the page: from the top, with the places,
+  then what needs the person. In a chat "Show the open chat" goes to its row. A
+  choice, Back, Escape or a click beside it closes it.
+- Back and Escape close what lies on top (the column, Details, a sheet, a
+  choice, an app or a picture in full size) before they leave the page.
+- While FLUJO does not answer, a line above every page says so within about five
+  seconds, clocks and signs of work stand still, and the page goes on by itself.
+- An app or a map in "full screen" stands above the column. On a phone an app
+  is always a page of its own, with one row at the top that folds or closes it.
 - The title of the window says how many chats need the person and what is open:
   "(2) Agents · FLUJO".
 - `e2e/features/app-frame.spec.mjs` walks through every page at 1280 and 360 px,

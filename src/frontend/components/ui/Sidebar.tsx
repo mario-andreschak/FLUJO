@@ -24,7 +24,7 @@ export function isPlainClick(event: React.MouseEvent): boolean {
     && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-/** Goes to where the column was scrolled when it was last drawn, and remembers it from now on. */
+/** Beside a page: goes to where the column was scrolled when it was last drawn, and remembers it from now on. */
 function keepScrollPlace(scroller: HTMLElement, scrolled: React.RefObject<number>) {
   scroller.scrollTop = scrolled.current;
   const remember = () => { scrolled.current = scroller.scrollTop; };
@@ -101,7 +101,8 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
   const scrollsAll = useMediaQuery(LITTLE_ROOM, { noSsr: true });
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const narrow = frame?.column === 'narrow';
-  const scrolled = frame?.scrolled;
+  /** Over a page, somebody opens it to go somewhere: it begins with the pages, then what needs the person. */
+  const scrolled = frame?.column === 'away' ? undefined : frame?.scrolled;
 
   useLayoutEffect(
     () => scroller && scrolled ? keepScrollPlace(scroller, scrolled) : undefined,

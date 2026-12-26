@@ -182,3 +182,21 @@ it('stays where it is when a failure that was opened goes to its date, so that t
   expect(scroller().scrollTop).toBe(0);
   expect(['Failed 0', 'Failed 1', 'Failed 2'].map(isSeen)).toEqual([false, true, true]);
 });
+
+it('the menu of a phone begins with the pages, and one touch shows the open chat', async () => {
+  closeBrowser();
+  openBrowser({ wide: false, touch: true });
+  const server = new StandInServer();
+  for (let index = 0; index < 300; index += 1) {
+    server.addChat({ id: `chat-${index}`, title: `Chat ${index}`, updatedAt: hoursAgo(1) - index, source: 'chat' });
+  }
+  window.history.replaceState(null, '', '/chat?conversation=chat-60');
+  await openPage(server);
+  fireEvent.click(screen.getByRole('button', { name: /Open the menu/ }));
+  await pass(1_000);
+  expect(scroller().scrollTop).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Show the open chat' }));
+  await pass(1_000);
+  expect(scroller().scrollTop).toBeGreaterThan(0);
+  expect(document.querySelector('[data-chat="chat-60"]')).toBeInTheDocument();
+});
