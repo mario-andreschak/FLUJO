@@ -311,7 +311,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       const heard: Numbered[] = [];
       let hello: Extract<ChatPageWord, { type: 'hello' }>['data'] | undefined;
       let lost = false;
-      closers.push(api.stream({ list: from.list, matters: from.matters, chat, from: from.chat }, {
+      closers.push(api.stream(() => ({ list: from.list, matters: from.matters, chat, from: from.chat }), {
         onWord: word => {
           if (word.type === 'hello') hello = word.data;
           else if (word.type !== 'ping') heard.push(word);

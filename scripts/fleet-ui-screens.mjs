@@ -18,34 +18,17 @@ const WAIT = 120_000;
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
-/** Stands in for `GET /api/fleet/events`: opens at once and lets the script push events with `window.__fleetPush`. */
-function fakeFleetStream() {
-  const Real = window.EventSource;
+/** Lets the script say with `window.__fleetPush` what happens on the machines, on the connection of the page. */
+function pushableStream() {
   const sources = [];
-  class FleetStream extends EventTarget {
-    constructor(url) {
-      super();
-      this.url = String(url);
-      this.readyState = 0;
-      this.onopen = null;
-      this.onmessage = null;
-      this.onerror = null;
+  window.EventSource = class extends window.EventSource {
+    constructor(...address) {
+      super(...address);
       sources.push(this);
-      queueMicrotask(() => {
-        this.readyState = 1;
-        this.onopen?.(new Event('open'));
-      });
     }
-
-    close() { this.readyState = 2; }
-  }
-  window.EventSource = function EventSource(url, init) {
-    return String(url).includes('/api/fleet/events') ? new FleetStream(url) : new Real(url, init);
   };
   window.__fleetPush = (event) => {
-    for (const source of sources) {
-      if (source.readyState === 1) source.dispatchEvent(new MessageEvent('fleet', { data: JSON.stringify(event) }));
-    }
+    for (const source of sources) source.dispatchEvent(new MessageEvent('fleet', { data: JSON.stringify(event) }));
   };
 }
 
@@ -59,10 +42,6 @@ async function answerRoutes(context, mock, theme) {
       } else {
         await route.continue();
       }
-      return;
-    }
-    if (url.pathname === '/api/fleet/events') {
-      await route.abort();
       return;
     }
     let body;
@@ -383,7 +362,7 @@ async function main() {
     const phone = viewport.width < 600;
     const locale = scene.locale ?? options.locale ?? 'en';
     const context = await browser.newContext({ viewport, locale: locale === 'en' ? 'en-US' : locale, deviceScaleFactor: phone ? 3 : 1, colorScheme: theme, isMobile: phone, hasTouch: phone });
-    await context.addInitScript(fakeFleetStream);
+    await context.addInitScript(pushableStream);
     await context.addInitScript((chosen) => { window.localStorage.setItem('flujo.locale', chosen); }, locale);
     await answerRoutes(context, mock, theme);
     const page = await context.newPage();

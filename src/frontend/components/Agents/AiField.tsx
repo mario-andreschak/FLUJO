@@ -8,6 +8,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { compareNames } from '@/utils/shared/compareNames';
 
+const NO_MODELS: readonly Model[] = [];
+
 interface AiFieldProps {
   label: string;
   help?: ReactNode;
@@ -23,7 +25,7 @@ interface AiFieldProps {
 /** Which AI. The list is in the order of their names and says which ones cannot answer now. */
 export default function AiField({ models, onPick, onConnect, ...field }: AiFieldProps) {
   const { t } = useI18n();
-  const problemOf = useWhyNoAnswer();
+  const problemOf = useWhyNoAnswer(models ?? NO_MODELS);
   return (
     <PickField
       {...field}

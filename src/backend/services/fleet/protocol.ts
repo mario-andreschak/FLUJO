@@ -8,9 +8,9 @@ import { FleetError } from './errors';
 import { challengedCard } from './challenge';
 import { thisMachineId } from './identity';
 import { acceptReplyChunks, inboxRequestEncrypted, inboxRequestNamesCalls, inboxRequestRun, openInboxStream, wasNeverDelivered } from './inbox';
-import { acceptPairRequest, acceptUnlinkNotice } from './links';
+import { acceptPairRequest, acceptRelink, acceptUnlinkNotice } from './links';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
-import { fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK } from './wire';
+import { asksToConnectAgain, fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK } from './wire';
 
 /**
  * The peer protocol behind `/api/fleet/protocol/*` (docs/features/fleet.md). These routes skip the exposure-mode
@@ -84,7 +84,8 @@ function answer(request: Request, rpc: FleetRpcRequest, work: (signal: AbortSign
 export async function handleRpc(request: Request): Promise<Response> {
   try {
     const text = await request.text();
-    const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers, body: text }, { relay: true });
+    const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers, body: text },
+      { relay: true, takesUp: asksToConnectAgain(text) });
     const rpc = parseRpcRequest(text);
     const me = await thisMachineId();
     if (verified.to !== me) {
@@ -93,7 +94,7 @@ export async function handleRpc(request: Request): Promise<Response> {
     }
     if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
     if (!rpc.background) noteIncomingCall(verified.from);
-    return await answer(request, rpc, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice }));
+    return await answer(request, rpc, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice, onRelink: acceptRelink }));
   } catch (error) {
     return refusal(error);
   }

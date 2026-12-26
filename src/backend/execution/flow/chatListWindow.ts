@@ -11,11 +11,11 @@ const TOGETHER_MS = 100;
 
 /**
  * Follows the chat list for one window: first what changed since its copy, then every change, a few at a time. Only the
- * changed chats are made into rows. `chat`: the opened chat. Its family is told too: the chat itself when it is a
+ * changed chats are made into rows. `chats`: the opened ones. Their families are told too: the chat itself when it is a
  * helper, and all helpers below the same chat, because a window that shows one of them hears of its work only here.
  */
 export async function followChatList(
-  window: { personas: boolean; list?: number; chat?: string },
+  window: { personas: boolean; list?: number; chats: readonly string[] },
   session: ExecutionStreamSession,
 ): Promise<WindowPart> {
   const chats = await openChats(window.personas);
@@ -46,7 +46,7 @@ export async function followChatList(
     } while (waiting.size > 0);
 
     const rowOf = rowMaker(chats, marks);
-    const family = window.chat && rootOf(chats, window.chat);
+    const families = new Set(window.chats.map(id => rootOf(chats, id)));
     const rows = new Map<string, ConversationListItem>();
     const removed: string[] = [];
     for (const id of ids) {
@@ -54,7 +54,7 @@ export async function followChatList(
       if (root !== undefined) {
         if (!rows.has(root)) rows.set(root, rowOf(root));
         const wasListed = root !== id && listed.has(id);
-        if (wasListed || (root !== id && root === family)) rows.set(id, rowOf(id));
+        if (wasListed || (root !== id && families.has(root))) rows.set(id, rowOf(id));
       } else if (!chats.isHidden(id) && !trash?.chats.isHidden(id)) {
         listed.delete(id);
         const trashed = trash && rootOf(trash.chats, id);

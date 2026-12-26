@@ -49,7 +49,7 @@ const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
   }
   try {
     const entry = await (isAgent ? personasService.delete(id) : personasService.deleteDraft(id));
-    return { deleted: entry && { trashId: entry.id, restingAutomations: entry.counts?.automations } };
+    return { deleted: entry && { trashId: entry.id, restingAutomations: entry.counts?.automations, stoppedChats: entry.counts?.stoppedChats } };
   } catch (error) {
     return { error: messageFrom(error) };
   }
@@ -107,7 +107,7 @@ export default function AgentsPage() {
   };
   const duplicate = (id: string) => attempt(async () => {
     const original = await flowService.readFlow(id);
-    if (!original) throw new Error(t('agentEdit.missing'));
+    if (!original) throw new Error(t('gone.noName.agent'));
     const { personaOwnership: _owner, apiName: _name, createdAt: _created, updatedAt: _updated, ...agent } = original;
     const copy = { ...agent, id: uuidv4(), name: t('agents.copyName', { name: agent.name }) };
     const saved = await flowService.addFlow(copy);

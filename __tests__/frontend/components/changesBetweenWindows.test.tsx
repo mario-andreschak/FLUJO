@@ -21,7 +21,7 @@ class Channel {
   onmessage: ((event: { data: unknown }) => void) | null = null;
   constructor(readonly name: string) { Channel.open.add(this); }
   postMessage(data: unknown): void {
-    for (const other of Channel.open) if (other !== this && other.name === this.name) queueMicrotask(() => { if (Channel.open.has(other)) other.onmessage?.({ data }); });
+    for (const other of Channel.open) if (other !== this && other.name === this.name) void Promise.resolve().then(() => { if (Channel.open.has(other)) other.onmessage?.({ data }); });
   }
   close(): void { Channel.open.delete(this); }
 }
@@ -105,13 +105,13 @@ it('tells a window that opens later what changed just before', async () => {
   closeLater();
 });
 
-it('goes on with another window when the connection breaks', async () => {
+it('mends a connection that breaks for all windows', async () => {
   const read = jest.fn();
   const closers = [openWindow(jest.fn()), openWindow(read)];
   await passTime(0);
   const [first] = stream.open();
   first.hello();
-  await passTime(1_000);
+  await stream.quiet(20_000, passTime);
   first.onerror?.();
   await passTime(0);
   expect(stream.open()).toHaveLength(1);

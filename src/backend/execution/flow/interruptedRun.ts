@@ -1,4 +1,5 @@
-// A run whose FLUJO was closed, crashed or lost its power. It goes on by itself from what it had saved.
+// A run whose FLUJO was closed, crashed or lost its power, or whose chat was deleted and is back. It goes on by itself
+// from what it had saved.
 // Where nobody knows whether something it began has happened, it asks the person first
 // (docs/architecture/goes-on-by-itself.md).
 import path from 'node:path';
@@ -23,7 +24,7 @@ import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil, waitsForHelper } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from './recoveryCheckpoint';
-import { isAtWorkElsewhere, isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
+import { isAtWorkElsewhere, isFromTrash, isOwnerAlive, markFromTrash, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
 import { isLedElsewhere } from './whenToAskAgain';
@@ -31,8 +32,12 @@ import { isLedElsewhere } from './whenToAskAgain';
 const log = createLogger('backend/execution/flow/interruptedRun');
 
 const LOOK_AGAIN_MS = 1_000;
-const LOST_CALL_RESULT = 'FLUJO was closed before this call ended, so it has no result. Make the same call again if you still need it.';
-const GO_ON_TEXT = 'FLUJO was closed while you worked and is open again. Go on where you stopped. Do not begin again with what is already done above.';
+const LOST_CALL_RESULT = 'This call was cut off before it ended, so it has no result. Make the same call again if you still need it.';
+const GO_ON_TEXT = 'Go on where you stopped. Do not begin again with what is already done above.';
+const WHY_CUT_OFF = {
+  restarted: 'FLUJO was closed while you worked and is open again.',
+  brought_back: 'This chat was deleted while you worked, and the person brought it back.',
+};
 
 /** The saved run is one that another FLUJO process worked on, or still does. While a chat waits for a person, a call can run that was allowed. */
 export function isInterruptedRun(
@@ -139,9 +144,10 @@ export async function goesOnAfterRestart(): Promise<boolean> {
 
 /** A helper goes on with the chat that waits for it. */
 export async function mayGoOn(state: SharedState): Promise<boolean> {
-  if (!await goesOnAfterRestart()) return false;
+  const isBroughtBack = isFromTrash(state.recovery);
+  if (!isBroughtBack && !await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
-  return Boolean(state.recovery?.owner) && !isLedElsewhere(state) && isExpected(state);
+  return (isBroughtBack || Boolean(state.recovery?.owner)) && !isLedElsewhere(state) && isExpected(state);
 }
 
 type SavedChat = Omit<SharedState, 'messages'>;
@@ -168,15 +174,17 @@ async function isForgotten({ conversationId, parentRunId, resultFor }: SharedSta
 const isUnderWay = (status: SharedState['status']): boolean => status === 'running' || status === 'awaiting_tool_approval';
 
 async function settle(storageKey: StorageKey, state: SharedState): Promise<void> {
-  const { owner } = state.recovery!;
+  const { owner, ownerId } = state.recovery!;
   await recoverMessagesFromLog(state);
   // The log can name a FLUJO that was killed while it took the run over.
   state.recovery!.owner ??= owner;
+  if (isFromTrash({ ownerId })) markFromTrash(state.recovery!);
   if (endAsLogged(state)) {
     await persistConversationState(storageKey, state);
     return;
   }
   const waited = state.status === 'awaiting_tool_approval' || isWaitingForPerson(state);
+  bringWordsBack(state);
   if (!await mayGoOn(state) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length) {
     await commitRecoveryTransition(storageKey, state, ...await endInterrupted(state));
     return;
@@ -184,18 +192,27 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
   await keepForGoingOn(state);
   await bringHelpersAlong(state);
   parkWaitingChat(state);
-  const lost = repairDanglingToolCalls(state, state.recovery!.owner && LOST_CALL_RESULT);
-  if (!state.debugPendingAction && (!waited || lost.length > 0)) state.wasClosed = true;
+  const isBroughtBack = isFromTrash(state.recovery);
+  const lost = repairDanglingToolCalls(state, (isBroughtBack || state.recovery!.owner) && LOST_CALL_RESULT);
+  if (!state.debugPendingAction && (!waited || lost.length > 0)) state.wasClosed = isBroughtBack ? 'deleted' : true;
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
   log.info('Took over a run that was cut off', { conversationId: state.conversationId, asks: state.pendingInputs?.length ?? 0 });
 }
+
 
 async function settleWaiting(storageKey: StorageKey, state: SharedState): Promise<void> {
   await recoverMessagesFromLog(state);
   await bringHelpersAlong(state);
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
+}
+
+/** What the AI was writing when the chat was deleted stands in the chat again. */
+function bringWordsBack(state: SharedState): void {
+  const words = state.cutOffMessage;
+  state.cutOffMessage = undefined;
+  if (words && !state.messages.some(({ id }) => id === words.id)) state.messages.push(words);
 }
 
 /** The run had come to its end, and only the last save of the chat is missing. */
@@ -320,8 +337,24 @@ export async function holdLeftBehindChat(conversationId: string): Promise<void> 
   });
 }
 
+/** Keeps a chat as it stands, before what works in it is stopped because the chat is deleted. */
+export async function keepForUndo(conversationId: string, state: SharedState): Promise<void> {
+  state.cutOffMessage = state.openMessage?.content ? { ...state.openMessage } : undefined;
+  await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+}
+
 /**
- * A chat that comes from a backup or the trash works again when the person says so, and brings no result to anybody by
+ * A chat comes out of the trash. One that worked, or waited for an answer or its AI, goes on from there (returns true).
+ * One that had ended brings its result to nobody any more.
+ */
+export function goesOnFromTrash(chat: SharedState): boolean {
+  if (!isUnderWay(chat.status) || !chat.recovery) return false;
+  markFromTrash(chat.recovery);
+  return true;
+}
+
+/**
+ * A chat that comes from a backup works again when the person says so, and brings no result to anybody by
  * itself. What it asks the person stays.
  */
 export async function bringToRest(chat: SharedState): Promise<void> {
@@ -338,12 +371,14 @@ export async function bringToRest(chat: SharedState): Promise<void> {
  */
 export function tellAboutRestart(state: SharedState): boolean {
   if (!state.wasClosed) return false;
+  const why = state.wasClosed === 'deleted' ? 'brought_back' : 'restarted';
   state.wasClosed = undefined;
-  if (shownMessages(state).at(-1)?.flujoNotice === 'restarted') return false;
+  if (shownMessages(state).at(-1)?.flujoNotice === why) return false;
+  const text = `${WHY_CUT_OFF[why]} ${GO_ON_TEXT}`;
   if (state.messages.at(-1)?.role !== 'assistant') {
-    tellPerson(state, 'restarted', GO_ON_TEXT);
+    tellPerson(state, why, text);
     return false;
   }
-  pushStepNotice(state, 'restarted', GO_ON_TEXT);
+  pushStepNotice(state, why, text);
   return true;
 }

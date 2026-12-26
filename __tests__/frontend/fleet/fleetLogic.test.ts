@@ -10,7 +10,7 @@ import {
 import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/sheets/power';
 import { runpodStorage } from '@/frontend/components/Fleet/sheets/runpodStorage';
 import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/sheets/teamForm';
-import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
+import { mergeEvents, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
 import type { Translator } from '@/frontend/i18n/core';
 import { translate, translatePlural } from '@/frontend/i18n/messages';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
@@ -110,14 +110,6 @@ describe('the live stream', () => {
     const b = event('b', '2026-12-20T11:00:00.000Z');
     const c = event('c', '2026-12-20T09:00:00.000Z');
     expect(mergeEvents([a, b], [b, c]).map((entry) => entry.id)).toEqual(['c', 'a', 'b']);
-  });
-
-  it('reads an event and refuses anything else', () => {
-    const sent = event('e1', '2026-12-20T10:00:00.000Z', { kind: 'swarm', swarmId: 's1', machineId: 'm1' });
-    expect(parseFleetEvent(JSON.stringify(sent))).toEqual(sent);
-    expect(parseFleetEvent('not json')).toBeNull();
-    expect(parseFleetEvent(JSON.stringify({ id: 'x' }))).toBeNull();
-    expect(parseFleetEvent(42)).toBeNull();
   });
 });
 

@@ -22,6 +22,7 @@ export interface PageParts {
   waitingOn: (machineId: string) => readonly ConversationListItem[];
   /** What a machine does now; while it was told to do something here, that. */
   stateOf: (machine: FleetMachineView) => Shown;
+  hrefOf: (opened: Opened) => string;
   open: (opened: Opened, part?: string) => void;
   /** Closes the details of something that is gone. */
   leave: (id: string) => void;

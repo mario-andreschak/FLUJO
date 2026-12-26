@@ -5,9 +5,8 @@ import { Box, Checkbox, Stack, Typography } from '@mui/material';
 import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ComputerRounded from '@mui/icons-material/ComputerRounded';
-import StarRounded from '@mui/icons-material/StarRounded';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
-import { ItemRow, QuietButton, SIDE_BY_SIDE } from '@/frontend/components/ui';
+import { ItemRow, RowName, QuietButton, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { connectionLine } from './modelFacts';
@@ -65,12 +64,7 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
           <Icon fontSize="small" />
         </Box>
       )}
-      primary={(
-        <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
-          <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-          {model.favorite && <StarRounded titleAccess={t('aiModels.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
-        </Stack>
-      )}
+      primary={<RowName isStarred={model.favorite}>{name}</RowName>}
       secondary={(
         <>
           {connectionLine(connection, { t })}

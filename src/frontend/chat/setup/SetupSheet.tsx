@@ -33,6 +33,8 @@ type Page =
 /** Where the sheet can open at once, and what "Back" finds behind it. */
 const ways = {
   setup: ['setup'],
+  who: ['setup', 'who'],
+  apps: ['setup', 'apps'],
   order: ['setup', 'who', 'order'],
   connect: ['setup', 'who', 'connect'],
   agent: ['setup', 'agent'],

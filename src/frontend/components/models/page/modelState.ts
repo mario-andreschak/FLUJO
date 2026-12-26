@@ -5,6 +5,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { useNearTime } from '@/frontend/components/shared/allowanceWords';
 import { usePlanReadings } from '@/frontend/components/shared/planReadings';
+import { useGoneOf } from '@/frontend/hooks/useGone';
+import type { GoneThing } from '@/shared/types/gone';
 import { serverNow } from '@/frontend/services/serverClock';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
@@ -20,6 +22,8 @@ export type ModelState =
   | { kind: 'signedOut'; provider: SubscriptionProvider }
   | { kind: 'noKey' }
   | { kind: 'keyRefused' }
+  /** The machine it runs on is not connected any more. */
+  | { kind: 'noMachine'; machine: GoneThing }
   | { kind: 'noAddress' }
   | { kind: 'works' }
   | { kind: 'noTools' }
@@ -32,17 +36,20 @@ const BROKEN: ReadonlySet<ModelState['kind']> = new Set<BrokenState['kind']>(['s
 export const isBroken = (state: ModelState | undefined): state is BrokenState => state !== undefined && BROKEN.has(state.kind);
 
 /** It cannot answer in a chat now. */
-const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'keyRefused', 'noAddress', 'usedUp']);
+const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'keyRefused', 'noAddress', 'usedUp', 'noMachine']);
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
-export function stateOf(model: Model, { allowance, now, signIns, tested }: {
+export function stateOf(model: Model, { allowance, now, signIns, tested, goneMachines = [] }: {
   allowance: ModelAllowance | undefined;
   now: number;
   signIns: readonly DetectedSubscription[];
   /** What the last test in this window said. */
   tested: TestOutcome | undefined;
+  goneMachines?: readonly GoneThing[];
 }): ModelState | undefined {
+  const machine = goneMachines.find(({ id }) => id === model.fleet?.machineId);
+  if (machine) return { kind: 'noMachine', machine };
   const missing = missingOf(model);
   if (missing === 'address') return { kind: 'noAddress' };
   if (model.keyRefused) return { kind: 'keyRefused' };
@@ -67,21 +74,22 @@ export function stateOf(model: Model, { allowance, now, signIns, tested }: {
 }
 
 /** What is left of the plans, read again while the page is open. */
-export function useModelStates(signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
+export function useModelStates(models: readonly Model[], signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
   const { rows, now } = usePlanReadings();
+  const { gone: goneMachines } = useGoneOf('machine', models.flatMap(({ fleet }) => fleet?.machineId ?? []));
   return useMemo(() => {
     const plans = new Map(rows.map(row => [row.modelId, row]));
-    return (model: Model) => stateOf(model, { allowance: plans.get(model.id), now, signIns, tested: tested[model.id] });
-  }, [rows, now, signIns, tested]);
+    return (model: Model) => stateOf(model, { allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines });
+  }, [rows, now, signIns, tested, goneMachines]);
 }
 
 const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};
 const NOTHING_FOUND: readonly DetectedSubscription[] = [];
 
 /** Why an AI cannot answer now, in words. Nothing about one that can. */
-export function useWhyNoAnswer(): (model: Model) => string | undefined {
+export function useWhyNoAnswer(models: readonly Model[]): (model: Model) => string | undefined {
   const found = useReading('found', useSetupServices().subscriptions);
-  const stateOfNow = useModelStates(found.value ?? NOTHING_FOUND, NOT_TESTED);
+  const stateOfNow = useModelStates(models, found.value ?? NOTHING_FOUND, NOT_TESTED);
   const textOf = useStateText();
   return model => {
     const state = stateOfNow(model);

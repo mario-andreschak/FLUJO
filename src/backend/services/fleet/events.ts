@@ -149,6 +149,14 @@ export function recentFleetEvents(limit = 100): FleetEvent[] {
   return events().recent.slice(-limit);
 }
 
+/** The kept events after the ones a page has, or all but the calls between machines when one of them is not kept any more. */
+export function fleetEventsAfter(ids: readonly string[]): FleetEvent[] {
+  if (ids.length === 0) return [];
+  const recent = recentFleetEvents(500);
+  const last = Math.min(...ids.map(id => recent.findIndex(event => event.id === id)));
+  return last === -1 ? recent.filter(event => event.kind !== 'rpc') : recent.slice(last + 1);
+}
+
 /** The newest `limit` lasting lines and the newest `limit` steps of machines being made, so neither hides the other. */
 export function fleetActivity(limit = 100): FleetEvent[] {
   const { lasting, recent } = events();

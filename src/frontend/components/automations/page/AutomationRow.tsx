@@ -6,9 +6,8 @@ import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import LanguageRounded from '@mui/icons-material/LanguageRounded';
 import LinkRounded from '@mui/icons-material/LinkRounded';
-import StarRounded from '@mui/icons-material/StarRounded';
 import WidgetsOutlined from '@mui/icons-material/WidgetsOutlined';
-import { ItemRow, SIDE_BY_SIDE } from '@/frontend/components/ui';
+import { ItemRow, RowName, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecution, TriggerType } from '@/shared/types/plannedExecution';
 import type { Shown } from './automationState';
@@ -54,12 +53,7 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
         ) : (
           <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />
         )}
-        primary={(
-          <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
-            <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{execution.name}</Typography>
-            {execution.favorite && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
-          </Stack>
-        )}
+        primary={<RowName isStarred={execution.favorite}>{execution.name}</RowName>}
         secondary={sentence}
         state={<StateText shown={shown} />}
       />

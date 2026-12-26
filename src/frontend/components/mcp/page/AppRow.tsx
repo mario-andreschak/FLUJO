@@ -1,10 +1,9 @@
 'use client';
 
 import { Box, Checkbox, Stack, Typography } from '@mui/material';
-import StarRounded from '@mui/icons-material/StarRounded';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
-import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, ItemRow, RowName, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { shippedAppOf } from '@/frontend/utils/shippedApps';
 import { nameOfApp, type AppConfig, type AppState } from './appFacts';
@@ -40,12 +39,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
         leading={isChosen === undefined
           ? <ServerLogo name={name} config={app} size={36} />
           : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
-        primary={(
-          <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
-            <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-            {app.favorite && <StarRounded titleAccess={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
-          </Stack>
-        )}
+        primary={<RowName isStarred={app.favorite}>{name}</RowName>}
         secondary={(
           <>
             {shipped ? t(`apps.shipped.${shipped}.about`) : line}

@@ -75,7 +75,8 @@ export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageA
       open?.handlers.onWord({ type: 'setup', data: { chat: chatId, from: talk.seq - 1, seq: talk.seq, setup: next } });
       return { at: { chat: talk.seq } };
     },
-    stream({ chat }, handlers) {
+    stream(request, handlers) {
+      const { chat } = request();
       const own = { chat, handlers };
       open = own;
       void Promise.resolve().then(() => handlers.onWord({

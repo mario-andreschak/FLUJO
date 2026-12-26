@@ -1,20 +1,16 @@
 import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
 import { pageBuild } from '@/backend/services/newVersions/installation';
 import { followMatters, type MatterViewer } from '@/backend/services/pendingInputs/matterNews';
-import type { ChatPageStreamRequest, ChatPageWord, Positions } from '@/shared/types/chatPage';
-import { followWorkspaceChanges } from '@/utils/workspaceChanges';
+import type { ChatPageWord, LeftOut, Positions, SharedPageWord, SharedPositions } from '@/shared/types/chatPage';
 import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
-import { tellSetup } from './chatSetup/tellSetup';
 import { serverLife } from './conversationIndex';
-import { openChats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
+import { watchSetup } from './chatSetup/tellSetup';
 import { displayedMessage } from './shownMessages';
 import { snapshotEventPayload } from './engine/eventPayload';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { EXECUTION_STREAM_LIMITS, type ExecutionStreamSession } from './engine/executionStream';
-
-const PING_EVERY_MS = 15_000;
 
 /** One thing a window follows: the list, the open matters or the opened chat. */
 export interface WindowPart {
@@ -24,14 +20,14 @@ export interface WindowPart {
   begin(): void;
 }
 
-const say = (session: ExecutionStreamSession, word: ChatPageWord) => session.sendNamed(word.type, word.data);
+const say = (session: ExecutionStreamSession, word: SharedPageWord) => session.sendNamed(word.type, word.data);
 
 interface Followed<News> {
   position: number;
   missed: News[];
   watch(tell: (news: News) => void): () => void;
   numberOf(news: News): number;
-  wordOf(news: News, from: number): ChatPageWord;
+  wordOf(news: News, from: number): Exclude<ChatPageWord, { data: { from: Positions } }>;
 }
 
 /** What happens between the reading of the position and the first word waits until `begin`. */
@@ -69,7 +65,7 @@ async function followOpenMatters(viewer: MatterViewer, asked: number | undefined
   });
 }
 
-function wordOf(event: FollowedEvent, from: number): ChatPageWord {
+function wordOf(event: FollowedEvent, from: number): ReturnType<Followed<FollowedEvent>['wordOf']> {
   const { conversationId: chat, seq } = event;
   if (event.type === 'outbox') return { type: 'outbox', data: { chat, from, seq, entries: event.entries } };
   if (event.type === 'setup') return { type: 'setup', data: { chat, from, seq, setup: event.setup } };
@@ -86,13 +82,10 @@ function missedIn(chat: string, asked: number | undefined, now: number): Followe
 }
 
 async function followChat(chat: string, asked: number | undefined, session: ExecutionStreamSession): Promise<WindowPart> {
-  const chats = await openChats(true);
-  session.onCleanup(followWorkspaceChanges((topic, agent) => {
-    if (topic === 'agents' && (agent === undefined || agent === chats.get(chat)?.flowId)) void tellSetup(chat);
-  }));
   await warmConversationSequence(chat);
   const now = currentSequence(chat);
   const missed = missedIn(chat, asked, now);
+  session.onCleanup(watchSetup(chat));
   return partOf(session, {
     position: missed ? asked! : now,
     missed: missed ?? [],
@@ -102,21 +95,33 @@ async function followChat(chat: string, asked: number | undefined, session: Exec
   });
 }
 
-/** Everything one window of the chat page follows, on one stream. Its words are described in `src/shared/types/chatPage.ts`. */
-export async function followChatPage(
-  { viewer, list, matters, chat, from }: ChatPageStreamRequest & { viewer: MatterViewer },
-  session: ExecutionStreamSession,
-): Promise<void> {
-  const parts: Partial<Record<keyof Positions, WindowPart>> = {
-    list: await followChatList({ personas: viewer.personas, list, chat }, session),
-    matters: await followOpenMatters(viewer, matters, session),
-    ...(chat === undefined ? {} : { chat: await followChat(chat, from, session) }),
-  };
-  const positions = (): Positions => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, part.position]));
-  say(session, { type: 'hello', data: { life: serverLife, build: pageBuild(), pingEvery: PING_EVERY_MS, now: Date.now(), from: positions() } });
-  Object.values(parts).forEach(part => part.begin());
+/** What the windows on one stream show: how far their copies of the list and the open matters are, and their chats. */
+export interface FollowedPage {
+  viewer: MatterViewer;
+  list?: number;
+  matters?: number;
+  chats: ReadonlyArray<{ id: string; from?: number }>;
+}
+
+/**
+ * Everything the windows on one stream follow, or without `page` only the signs of life. The words are described in
+ * `src/shared/types/chatPage.ts`.
+ */
+export async function followPages(page: FollowedPage | undefined, { pingEvery, leftOut }: { pingEvery: number; leftOut: LeftOut[] }, session: ExecutionStreamSession): Promise<void> {
+  const parts: Partial<Record<'list' | 'matters', WindowPart>> = page ? {
+    list: await followChatList({ personas: page.viewer.personas, list: page.list, chats: page.chats.map(({ id }) => id) }, session),
+    matters: await followOpenMatters(page.viewer, page.matters, session),
+  } : {};
+  const chats = new Map<string, WindowPart>();
+  for (const { id, from } of page?.chats ?? []) chats.set(id, await followChat(id, from, session));
+  const positions = (): SharedPositions => ({
+    list: parts.list?.position, matters: parts.matters?.position,
+    chats: Object.fromEntries([...chats].map(([id, part]) => [id, part.position])),
+  });
+  say(session, { type: 'hello', data: { life: serverLife, build: pageBuild(), pingEvery, now: Date.now(), from: positions(), ...(leftOut.length ? { leftOut } : {}) } });
+  for (const part of [...Object.values(parts), ...chats.values()]) part.begin();
   const ping = () => say(session, { type: 'ping', data: { now: Date.now(), from: positions() } });
   ping();
-  const pings = setInterval(ping, PING_EVERY_MS);
+  const pings = setInterval(ping, pingEvery);
   session.onCleanup(() => clearInterval(pings));
 }

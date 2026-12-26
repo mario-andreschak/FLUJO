@@ -104,7 +104,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   const found = (rows: Row[]) => wanted
     ? rows.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
     : rows;
-  const problemOf = useWhyNoAnswer();
+  const problemOf = useWhyNoAnswer(ais.value ?? []);
   const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
   const rowOfAi = (model: Model): Row => ({
     answerer: answererOfAi(model), name: nameById.get(model.id)!, about: connectionLine(connectionOf(model), { t }), problem: problemOf(model),

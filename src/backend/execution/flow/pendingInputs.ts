@@ -66,7 +66,7 @@ export interface PendingApprovalInput extends PendingInputBase {
   toolCall: HeldToolCall;
   /** The call of an agent on a linked machine. That machine asks for the same approval. */
   standsFor?: CallOnMachine;
-  /** FLUJO was closed while this call ran. Only the person can find out whether it happened. */
+  /** This call was cut off while it ran. Only the person can find out whether it happened. */
   cutOff?: CutOffCall;
 }
 
@@ -252,12 +252,12 @@ export async function savePendingInput(state: SharedState | undefined, asked: As
   await saveChats([...new Set([state, ...waiting.map((parent) => parent.state), ...changed])]);
 }
 
-/** FLUJO was closed while this call ran, and nobody knows whether it happened. An earlier approval of the call is used up. */
+/** This call was cut off while it ran, and nobody knows whether it happened. An earlier approval of the call is used up. */
 export function askWhetherItHappened(state: SharedState, toolCall: OpenAI.ChatCompletionMessageFunctionToolCall, cutOff: CutOffCall): void {
   state.pendingInputAnswers = state.pendingInputAnswers?.filter((answer) => answer.inputId !== toolCall.id);
   add(state, {
     kind: 'approval', id: toolCall.id, toolCallId: toolCall.id, toolCall, cutOff, askedAt: Date.now(), askedBy: askerOf(state),
-    text: 'FLUJO was closed while this ran. Did it happen?', ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
+    text: 'This was cut off while it ran. Did it happen?', ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
     ...(state.currentNodeId ? { node: { nodeId: state.currentNodeId } } : {}),
   });
 }
@@ -365,7 +365,7 @@ const CUT_OFF_RESULTS = {
 
 /** What a call that ended with FLUJO gets once the person decided about it. An approved one gets this only when FLUJO cannot run it itself. */
 export function cutOffResult(action: keyof typeof CUT_OFF_RESULTS): PendingInputResolution {
-  return { action, toolResult: `FLUJO was closed while this call ran. ${CUT_OFF_RESULTS[action]}`, ...(action === 'happened' ? {} : { toolFailed: true }) };
+  return { action, toolResult: `This call was cut off while it ran. ${CUT_OFF_RESULTS[action]}`, ...(action === 'happened' ? {} : { toolFailed: true }) };
 }
 
 function parsedArguments(args: string): unknown {
@@ -396,7 +396,7 @@ export function resultOfLostCall(
  * The chat stopped or went another way: nobody has to answer any more, and each open call gets this
  * result instead. Returns the helpers that asked, for the caller to end them.
  */
-export function dropPendingInputs(state: SharedState, toolResult: string): Array<{ conversationId: string }> {
+export function dropPendingInputs(state: SharedState, toolResult = 'The person stopped the run without an answer.'): Array<{ conversationId: string }> {
   const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
   state.pendingInputAnswers = state.pendingInputAnswers?.filter(({ toolCallId }) => toolCallId && !answered.has(toolCallId));
   const open = state.pendingInputs ?? [];

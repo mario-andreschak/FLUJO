@@ -80,7 +80,7 @@ it('takes an agent for deleted when there is no file', () => isolated(async () =
   expect(await flowService.getFlow('writer')).toBeNull();
   expect(await flowService.readFlowExecutionSnapshot('writer')).toBeNull();
   expect(await flowService.getFlow('../writer')).toBeNull();
-  expect(await missingTargets([daily('writer')])).toEqual(new Map([['daily', 'agent']]));
+  expect(await missingTargets([daily('writer')])).toEqual(new Map([['daily', expect.objectContaining({ kind: 'agent', name: 'writer', trashId: expect.any(String) })]]));
   expect((await setupOfChat('chat', chatWith('writer'))).missing).toMatchObject({ kind: 'agent', name: 'writer' });
 }));
 

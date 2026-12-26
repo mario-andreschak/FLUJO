@@ -54,7 +54,7 @@ import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/c
 import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
-import { createRunAbortGuard, endsWithoutError, isConversationDeleted, whyCancelled } from '@/backend/execution/flow/cancellation';
+import { closeCancelledRun, createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -1547,10 +1547,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   try {
     if (await addLastWord(sharedState, finalStatus, input.lastWord)) emitNewMessages();
     if (sharedState.isCancelled) {
-      await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
-        failure: whyCancelled(input.abortSignal, abortGuard.wasCancelledByAncestor()),
-        cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),
-      }, terminalRecoveryEmit);
+      await commitRecoveryTransition(storageKey, sharedState, 'cancelled',
+        closeCancelledRun(sharedState, input.abortSignal, abortGuard.wasCancelledByAncestor()), terminalRecoveryEmit);
     } else if (finalStatus === 'completed') {
       // The final save below writes it; markConversationTerminal retries that save.
       await commitRecoveryTransition(storageKey, sharedState, 'completed', { durability: 'untilNextSave' }, terminalRecoveryEmit);

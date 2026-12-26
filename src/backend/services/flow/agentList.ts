@@ -1,15 +1,19 @@
 import { chatsInList, conversationNow, openChats } from '@/backend/execution/flow/conversationList';
 import { flowService } from '@/backend/services/flow';
 import { findFlowUsage } from '@/backend/services/flow/flowDeletion';
+import { goneIfNotHere } from '@/backend/services/missing/goneThings';
 import { modelService } from '@/backend/services/model';
+import { readTrashItems } from '@/backend/services/trash';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { loadLastRunRecord } from '@/backend/services/scheduler/runHistory';
 import { hasUltrateamEnded, listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import { chatStateOf, type ConversationListItem } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
+import type { GoneThing } from '@/shared/types/gone';
 import type { Model } from '@/shared/types/model';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
+import { appsOfStep } from '@/utils/shared/whereUsed';
 
 const LAST_CHATS = 5;
 
@@ -48,10 +52,19 @@ function modelsOf(flow: Flow, known: readonly Model[]): Pick<AgentRow, 'models' 
   return { models: [...new Set(models.filter(id => id !== undefined))], needsAi: models.includes(undefined) };
 }
 
+/** The deleted apps that agents still name, by the name an agent knows them by. */
+async function deletedAppsOf(flows: readonly Flow[]): Promise<Map<string, GoneThing>> {
+  const inTrash = new Set((await readTrashItems({ kind: 'mcp-server' })).map(({ itemId }) => itemId));
+  const named = [...new Set(flows.flatMap(({ nodes }) => nodes.flatMap(appsOfStep)))].filter(name => inTrash.has(name));
+  const gone = await Promise.all(named.map(name => goneIfNotHere('app', name)));
+  return new Map(gone.flatMap(app => app ? [[app.id, app]] : []));
+}
+
 export async function listAgents(personas: boolean): Promise<AgentRow[]> {
   const [flows, activity, models] = await Promise.all([
     flowService.loadFlows(), activityOfAgents(personas), modelService.loadModels(),
   ]);
+  const deletedApps = await deletedAppsOf(flows);
   return flows.map(flow => ({
     id: flow.id,
     name: flow.name,
@@ -62,6 +75,7 @@ export async function listAgents(personas: boolean): Promise<AgentRow[]> {
     updatedAt: flow.updatedAt,
     personaId: flow.personaOwnership?.personaId,
     ...modelsOf(flow, models),
+    missingApps: [...new Set(flow.nodes.flatMap(appsOfStep))].flatMap(name => deletedApps.get(name) ?? []),
     ...activity.get(flow.id),
   }));
 }
