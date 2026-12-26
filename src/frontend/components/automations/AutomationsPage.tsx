@@ -131,7 +131,7 @@ export default function AutomationsPage() {
         title={t('automations.page.title')}
         action={entries?.length !== 0 && (
           <>
-            {entries && !paused && <QuietButton onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
+            {entries && !paused && <QuietButton changes onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
             {add}
           </>
         )}
@@ -145,12 +145,12 @@ export default function AutomationsPage() {
         >
           <Box sx={{ pt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
             {paused && (
-              <Alert severity="info" action={<QuietButton size="small" onClick={() => void setPaused(false)}>{t('automations.page.goOn')}</QuietButton>}>
+              <Alert severity="info" action={<QuietButton changes size="small" onClick={() => void setPaused(false)}>{t('automations.page.goOn')}</QuietButton>}>
                 {t('automations.page.paused')}
               </Alert>
             )}
             {pauseInDoubt !== undefined && (
-              <Alert severity="warning" action={<QuietButton size="small" onClick={() => void setPaused(pauseInDoubt)}>{t('common.tryAgain')}</QuietButton>}>
+              <Alert severity="warning" action={<QuietButton changes size="small" onClick={() => void setPaused(pauseInDoubt)}>{t('common.tryAgain')}</QuietButton>}>
                 {t(pauseInDoubt ? 'automations.page.pauseInDoubt' : 'automations.page.goOnInDoubt')}
               </Alert>
             )}

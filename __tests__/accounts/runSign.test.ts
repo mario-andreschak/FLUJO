@@ -63,12 +63,13 @@ async function callFlujo(route: string, workspace: string, headers: Record<strin
 }
 
 /** The app `flujo` in FLUJO's hands: the tool named after a route asks FLUJO for that route and says what came back. */
-async function connect(config = FLUJO): Promise<Client> {
+async function connect(config = FLUJO, onRequest?: (connection: InMemoryTransport) => Promise<void>): Promise<Client> {
   const [here, there] = InMemoryTransport.createLinkedPair();
   attachRunSigns(here, config);
   const server = new Server({ name: 'flujo', version: '1' }, { capabilities: { tools: {} } });
   const ask = ({ params }: Pick<CallToolRequest, 'params'>) => withAsker(params._meta, async () => {
     shown = askerHeaders();
+    await onRequest?.(here);
     const { workspace, method } = params.arguments as { workspace: string; method?: string };
     return { content: [{ type: 'text' as const, text: JSON.stringify(await callFlujo(params.name, workspace, askerHeaders(), method)) }] };
   });
@@ -150,6 +151,15 @@ describe('the app FLUJO, when people sign in', () => {
     expect(shown[RUN_SIGN_HEADER]).toMatch(/^[\w-]{43}$/);
     expect(await callFlujo('/api/mcp/flujo/flows', 'anna-ws', shown)).toMatchObject({ status: 401 });
     expect(await callFlujo('/api/mcp/flujo/flows', 'anna-ws', { [RUN_SIGN_HEADER]: 'a'.repeat(43) })).toMatchObject({ status: 401 });
+  });
+
+  it('has a sign that is worth nothing once its program ended by itself', async () => {
+    const client = await connect(FLUJO, async connection => {
+      expect(await callFlujo('/api/mcp/flujo/flows', 'anna-ws', shown)).toMatchObject({ status: 200 });
+      connection.onclose?.();
+    });
+    await expect(as(anna, () => use(client, 'anna-ws'))).rejects.toThrow('Connection closed');
+    expect(await callFlujo('/api/mcp/flujo/flows', 'anna-ws', shown)).toMatchObject({ status: 401 });
   });
 
   it('is the only app that gets one', async () => {

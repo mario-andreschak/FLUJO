@@ -52,7 +52,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
         )}
         state={state && <AppStateText state={state} />}
       />
-      {isChosen === undefined && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="app" itemId={app.name} />{state?.kind === 'notInstalled' && <QuietButton onClick={onInstall}>{t('apps.installNow')}</QuietButton>}</Box>}
+      {isChosen === undefined && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="app" itemId={app.name} />{state?.kind === 'notInstalled' && <QuietButton changes onClick={onInstall}>{t('apps.installNow')}</QuietButton>}</Box>}
     </Box>
   );
 }

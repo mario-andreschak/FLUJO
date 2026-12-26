@@ -90,7 +90,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
             <Now item={item} at={at} />
           </Stack>
         )}
-        trailing={isUnfinished && !isChoosing ? <QuietButton size="small" onClick={onGoOn}>{t('agents.goOn')}</QuietButton> : undefined}
+        trailing={isUnfinished && !isChoosing ? <QuietButton changes size="small" onClick={onGoOn}>{t('agents.goOn')}</QuietButton> : undefined}
       />
       {!isChoosing && item.kind !== 'unfinished' && (
         <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind={item.kind === 'memory' ? 'persona' : 'agent'} itemId={item.id} /></Box>

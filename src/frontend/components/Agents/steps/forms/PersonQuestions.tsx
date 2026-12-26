@@ -99,7 +99,7 @@ export default function PersonQuestions({ questions, onChange, onRemove }: {
           );
         })}
       </Stack>
-      {questions.length < MAX_HUMAN_FIELDS && <QuietButton onClick={add} sx={{ alignSelf: 'flex-start' }}>{t('flows.human.addField')}</QuietButton>}
+      {questions.length < MAX_HUMAN_FIELDS && <QuietButton changes onClick={add} sx={{ alignSelf: 'flex-start' }}>{t('flows.human.addField')}</QuietButton>}
       {!questions.length && <FormHelperText error>{t('flows.human.issue.noFields')}</FormHelperText>}
     </Group>
   );

@@ -46,7 +46,7 @@ export default function Memory({ section }: { section?: string }) {
   );
   const nothing = Object.values(all).every((notes) => notes.length === 0);
   const noMatch = !nothing && Object.values(shown).every((notes) => notes.length === 0);
-  const add = <QuietButton onClick={() => setAdding(true)}>{t('agentPage.memory.add')}</QuietButton>;
+  const add = <QuietButton changes onClick={() => setAdding(true)}>{t('agentPage.memory.add')}</QuietButton>;
   const opened = section ? newestVersion(section, detail.memoryItems) : undefined;
 
   return (

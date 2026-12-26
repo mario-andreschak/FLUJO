@@ -23,7 +23,7 @@ export { default as Sheet } from './Sheet';
 export { default as Question } from './Question';
 export { default as Fold } from './Fold';
 export { default as GrowingList } from './GrowingList';
-export { default as MoreMenu } from './MoreMenu';
+export { default as MoreMenu, useOffered } from './MoreMenu';
 export type { MoreMenuItem } from './MoreMenu';
 export { default as SearchField } from './SearchField';
 export { default as Section } from './Section';

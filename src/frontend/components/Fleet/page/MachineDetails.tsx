@@ -63,7 +63,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
     ...choice('copy', controls.copy, t(CONTROL_KEYS.copy), () => setOpened('copy')),
     ...choice('size', controls.resize, t(CONTROL_KEYS.resize), () => setOpened('size')),
     ...choice('power', controls['set-power'], t(CONTROL_KEYS['set-power']), () => setOpened('power')),
-    ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap }] : []),
+    ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap, onlyLooks: true }] : []),
     ...choice('name', controls.rename, t(CONTROL_KEYS.rename), () => setOpened('name')),
     ...choice('unlink', controls.unlink, t(CONTROL_KEYS.unlink), actions.unlink),
     ...choice('delete', controls.delete, t(CONTROL_KEYS.delete), () => setOpened('delete')),

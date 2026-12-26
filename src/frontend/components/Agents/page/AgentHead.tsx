@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ButtonBase, TextField, Typography } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { CutText, MainButton, MoreMenu, PageHead, QuietButton, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
@@ -20,6 +21,7 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
   onChange: (value: string) => void;
   variant: 'h3' | 'body2';
 }) {
+  const isLookOnly = useIsLookOnly();
   const [typed, setTyped] = useState<string>();
   const isName = variant === 'h3';
   const keep = () => {
@@ -48,9 +50,11 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
       />
     );
   }
+  const text = (shown: string) => <CutText lines={2} variant={variant} color={isName ? undefined : 'textSecondary'}>{shown}</CutText>;
+  if (isLookOnly) return value && text(value);
   return (
     <ButtonBase onClick={() => setTyped(value)} title={label} sx={{ font: 'inherit', textAlign: 'left', minWidth: 0, borderRadius: 1, px: 0.75, mx: -0.75, minHeight: 24, '&:hover': { bgcolor: 'action.hover' } }}>
-      <CutText lines={2} variant={variant} color={isName ? undefined : 'textSecondary'}>{value || placeholder || ''}</CutText>
+      {text(value || placeholder || '')}
     </ButtonBase>
   );
 }
@@ -73,9 +77,9 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
     ...(canUndo ? [{ key: 'undo', label: t('agentEdit.undo'), onSelect: work.undo }] : []),
     ...(canRedo ? [{ key: 'redo', label: t('agentEdit.redo'), onSelect: work.redo }] : []),
     { key: 'change', label: t('agentEdit.changeWithAi'), onSelect: onChangeWithAi },
-    { key: 'check', label: t('agentEdit.check'), onSelect: onCheck },
+    { key: 'check', label: t('agentEdit.check'), onSelect: onCheck, onlyLooks: true },
     { key: 'duplicate', label: t('agentEdit.duplicate'), onSelect: onDuplicate },
-    { key: 'link', label: t('agentEdit.copyLink'), onSelect: () => void copyText(window.location.href).then(setCopied) },
+    { key: 'link', label: t('agentEdit.copyLink'), onSelect: () => void copyText(window.location.href).then(setCopied), onlyLooks: true },
     { key: 'delete', label: t('agentEdit.delete'), onSelect: onDelete },
   ];
   const note = copied === undefined ? t(`agentEdit.saving.${saving}`) : t(copied ? 'agentEdit.linkCopied' : 'agentEdit.linkNotCopied');

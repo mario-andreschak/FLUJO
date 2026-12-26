@@ -6,6 +6,7 @@ import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoint
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
+import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
 import type { ExposureMode, NetworkExposure } from '@/shared/types/storage';
 import { TurnOnForm } from './accounts/SignIn';
@@ -30,7 +31,9 @@ function reloadWholePage() {
 export default function NetworkExposureSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
   const { t } = useI18n();
   const reading = useReading<NetworkExposure>(ADDRESS);
+  const wordsOf = useNotSavedWords();
   const [waiting, setWaiting] = useState<ExposureMode>();
+  const [notSaved, setNotSaved] = useState<unknown>();
   const running = reading.value;
   if (!running) return <WhenRead from={reading}>{() => null}</WhenRead>;
   const chosen = waiting ?? running.chosen;
@@ -46,10 +49,17 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
     }
     reading.show(await save({ chosen: next }));
     setWaiting(undefined);
+    if (notSaved) reloadPage();
   };
   const saveWhatWaits = async () => {
-    await save({ chosen }).catch(() => undefined);
-    reloadPage();
+    try {
+      await save({ chosen });
+      reloadPage();
+    } catch (cause) {
+      setNotSaved(cause);
+      setWaiting(undefined);
+      await reading.readAgain();
+    }
   };
 
   return (
@@ -66,6 +76,7 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
           { value: 'public', label: t('settings.network.public') },
         ]}
       />
+      {notSaved !== undefined && <Alert severity="error" sx={{ mt: 1 }}>{wordsOf(notSaved)}</Alert>}
       {needsSignIn && (
         <Box sx={{ mt: 1 }}>
           <Alert severity="info" sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Alert>

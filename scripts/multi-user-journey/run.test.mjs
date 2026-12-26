@@ -12,7 +12,7 @@ test('the team journey covers what a person checked by hand, in order', () => {
   assert.deepEqual(stages.map((stage) => stage.id), [
     'anna-turns-on-sign-in', 'anna-adds-ben', 'ben-signs-in', 'anna-makes-team', 'anna-builds-team-agent', 'ben-opens-team-workspace', 'both-open-the-agent',
     'both-change-it', 'same-text', 'history-and-restore', 'ben-copies-into-team', 'ben-reads-who-can-start-flujo', 'ben-asks-flujo', 'ben-presses-what-is-offered',
-    'ben-becomes-a-viewer-while-writing', 'ben-is-removed-while-writing', 'ben-is-turned-off-while-writing', 'ben-looks-at-every-page', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
+    'ben-becomes-a-viewer-while-writing', 'ben-is-removed-while-writing', 'ben-is-turned-off-while-writing', 'ben-looks-at-every-page', 'ben-looks-at-single-things', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
   ]);
   for (const stage of stages) {
     for (const steps of stepsOf(stage)) assert.doesNotThrow(() => validateSteps(steps), stage.id);

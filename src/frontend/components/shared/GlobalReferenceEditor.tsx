@@ -48,6 +48,7 @@ import type { ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import './PromptBuilder/promptBuilder.css';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedValue, useLater } from '@/frontend/hooks/timing';
@@ -518,7 +519,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   globalNames = [],
   suggestions,
   placeholder,
-  disabled = false,
+  disabled: isOff = false,
   multiline = true,
   minRows = 1,
   maxRows,
@@ -538,6 +539,8 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   highlightWords,
 }, ref) => {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
+  const disabled = isOff || isLookOnly;
   const editor = useMemo(() => withHistory(withReferencePills(withReact(createEditor()))), []);
   const initialValue = useMemo(() => deserializeReferenceValue(value || ''), []);
   const [completionState, setActiveCompletion] = useState<ActiveCompletion | null>(null);
@@ -937,6 +940,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
             aria-activedescendant={ariaActiveDescendant}
             data-tour={dataTour}
             role="textbox"
+            aria-readonly={disabled || undefined}
             aria-multiline={multiline}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}

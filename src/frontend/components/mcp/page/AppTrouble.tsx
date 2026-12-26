@@ -26,8 +26,8 @@ export default function AppTrouble({ app, state, onRestart, onSave }: {
       <Typography sx={{ overflowWrap: 'anywhere' }}>{text}</Typography>
       {!isForOthersToStart(state) && (
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-          <QuietButton onClick={onRestart}>{t('common.tryAgain')}</QuietButton>
-          <QuietButton aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>
+          <QuietButton changes onClick={onRestart}>{t('common.tryAgain')}</QuietButton>
+          <QuietButton changes aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>
         </Stack>
       )}
       {isHelping && <AppHelper app={app} reason={state.reason} output={state.output} onSave={onSave} />}

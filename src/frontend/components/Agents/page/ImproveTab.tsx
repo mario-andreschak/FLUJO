@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
+import { ForOneself } from '@/frontend/access/LookOnly';
 import ImproveAgents from '@/frontend/components/HarnessLab';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { Field } from '@/frontend/components/ui';
@@ -25,9 +26,11 @@ export default function ImproveTab({ shown }: { shown?: string }) {
   return (
     <Stack spacing={2} sx={{ maxWidth: 860 }}>
       {steps.length > 1 && (
-        <Field select label={t('agentEdit.improve.step')} value={step.id} onChange={event => setChosen(event.target.value)}>
-          {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t)}</MenuItem>)}
-        </Field>
+        <ForOneself>
+          <Field select label={t('agentEdit.improve.step')} value={step.id} onChange={event => setChosen(event.target.value)}>
+            {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t)}</MenuItem>)}
+          </Field>
+        </ForOneself>
       )}
       {isSaved ? <ImproveAgents key={step.id} flowId={agent.id} nodeId={step.id} /> : <Spinner />}
     </Stack>

@@ -58,7 +58,7 @@ function NeedsYou() {
               <>
                 <RecordLinks links={task.recordLinks} />
                 {task.interrupted ? <InterruptedActions task={task} /> : task.state === 'blocked' ? (
-                  <QuietButton size="small" onClick={() => void control(task, 'retry')}>{t('agentPage.goOn')}</QuietButton>
+                  <QuietButton changes size="small" onClick={() => void control(task, 'retry')}>{t('agentPage.goOn')}</QuietButton>
                 ) : null}
               </>
             )}
@@ -99,8 +99,8 @@ function Now() {
               <RecordLinks links={current?.recordLinks} />
               {goals.has(working.id) ? null : (
                 <>
-                  <QuietButton size="small" onClick={() => void control(working, 'pause')}>{t('agentPage.pause')}</QuietButton>
-                  <QuietButton size="small" onClick={() => void control(working, 'stop')}>{t('agentPage.stop')}</QuietButton>
+                  <QuietButton changes size="small" onClick={() => void control(working, 'pause')}>{t('agentPage.pause')}</QuietButton>
+                  <QuietButton changes size="small" onClick={() => void control(working, 'stop')}>{t('agentPage.stop')}</QuietButton>
                 </>
               )}
             </>
@@ -136,7 +136,7 @@ function Goals() {
   return (
     <Section
       title={t('agentPage.goal.title')}
-      action={<QuietButton onClick={() => setOpen(true)}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>}
+      action={<QuietButton changes onClick={() => setOpen(true)}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>}
     >
       {goals.length === 0 ? <Typography color="textSecondary">{t('agentPage.goal.none')}</Typography> : (
         <LongList items={goals} itemKey={(goal) => goal.id} step={LATEST}>

@@ -11,7 +11,8 @@
 //     into the team and asks FLUJO in a chat what is in it; he presses every button his pages offer
 //     and none ends in a refusal. While he is writing, Anna makes him a viewer, takes him out of the
 //     team and turns him off: he reads what happened, and his text is saved once he may again. As a
-//     viewer he opens every page and no window, red line or refused request meets him. Anna removes
+//     viewer he opens every page and no window, red line or refused request meets him, and on the page of
+//     one agent, one automation and one app every field is off and what is still offered is not refused. Anna removes
 //     Ben and his next visit is refused; Anna turns sign-in off again. Run `npm run build` first.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -23,7 +24,7 @@ import { SAVED, newAgentSteps } from '../first-journey/build-agent.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STUB_FINAL_PREFIX, startStubModel } from '../first-journey/stub-model.mjs';
 import { appAgent, stubModelConfig } from '../feature-steps/setups.mjs';
-import { openEveryPage, pressWhatIsOffered } from './looking.mjs';
+import { openEveryPage, pressWhatIsOffered, seeThatFieldsAreOff } from './looking.mjs';
 
 const EVIDENCE = 'multi-user';
 const WAIT = 120_000;
@@ -47,6 +48,7 @@ export function journeyPeople(suffix = randomBytes(3).toString('hex')) {
     flow: 'Team notes',
     benFlow: 'Ben notes',
     asker: 'Ask FLUJO',
+    automation: 'Notes every morning',
   };
 }
 
@@ -213,6 +215,20 @@ export function teamStages(people) {
     { id: 'ben-looks-at-every-page', title: 'As a viewer Ben opens every page: no window, no red line, no refused request', turns: [
       ['anna', makeBen('Viewer')],
       ['ben', ({ page, baseUrl }) => openEveryPage({ page, baseUrl, inWorkspace: inTeam, lineOnTop: LOOK_ONLY })],
+    ] },
+    { id: 'ben-looks-at-single-things', title: 'As a viewer Ben opens one agent, one automation and one app: no field can be changed, and no button ends in a refusal', turns: [
+      ['anna', ({ page }) => saveAs(page, inTeam('/api/planned-executions'), {
+        id: 'team-notes', name: people.automation, enabled: false, flowId: 'ask-flujo', prompt: 'Look at the notes.', trigger: { type: 'schedule', cron: '0 9 * * *' },
+      })],
+      ['ben', async ({ page, baseUrl, log }) => {
+        const pages = [
+          ['/flows?flow=ask-flujo&mode=edit&view=list', people.asker], ['/flows?flow=ask-flujo&mode=edit&view=map', people.asker],
+          ['/automation/triggers?automation=team-notes', people.automation], ['/mcp?server=flujo', 'FLUJO'],
+        ];
+        await seeThatFieldsAreOff({ page, baseUrl, inWorkspace: inTeam, pages });
+        await pressWhatIsOffered({ page, baseUrl, inWorkspace: inTeam, pages: pages.map(([route]) => route), log });
+        await runStep(page, goto(inTeam(pages[0][0])), baseUrl, () => {});
+      }],
     ] },
     { id: 'anna-removes-ben', who: 'anna', title: 'Anna removes Ben from the team; his next visit to the team workspace is refused', steps: [
       ...openTeam, click('button', `Remove ${ben.name} from ${team}`, { within: teamSection }),

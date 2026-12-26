@@ -51,7 +51,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
                   secondary={contentOf(item)}
                   trailing={(
                     <>
-                      {packageId && <QuietButton size="small" onClick={() => onInstall({ id: packageId, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
+                      {packageId && <QuietButton changes size="small" onClick={() => onInstall({ id: packageId, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
                       <MoreMenu label={t('ui.list.moreFor', { name: item.packageName })} items={[{ key: 'remove', label: t('ui.list.delete'), onSelect: () => void remove(item.packageName) }]} />
                     </>
                   )}

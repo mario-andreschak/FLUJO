@@ -28,12 +28,20 @@ function tell(next: AccessEnd | undefined): void {
   held.forEach((goOn) => goOn());
 }
 
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** An answer that says nothing about the person is asked for again as long as a refused request waits for it. */
 async function readAccess(): Promise<void> {
-  const answer = await discoverWorkspaces({ patienceMs: 0 });
-  if (answer.kind === 'account-sign-in') tell({ why: 'sign-in' });
-  if (answer.kind !== 'ready') return;
-  if (answer.person !== person) window.location.reload();
-  else tell(answer.names.has(getSelectedWorkspace()) ? undefined : { why: 'workspace', others: answer.names });
+  for (let failures = 1; ; failures += 1) {
+    const answer = await discoverWorkspaces({ patienceMs: 0 });
+    if (answer.kind === 'account-sign-in') return tell({ why: 'sign-in' });
+    if (answer.kind === 'ready') {
+      if (answer.person !== person) return window.location.reload();
+      return tell(answer.names.has(getSelectedWorkspace()) ? undefined : { why: 'workspace', others: answer.names });
+    }
+    if (waiting.size === 0) return;
+    await pause(pauseAfterFailure(failures));
+  }
 }
 
 export const accessWatch = {
@@ -74,9 +82,9 @@ async function lossIn(response: Response): Promise<Loss | undefined> {
   return asked === null || asked === getSelectedWorkspace() ? 'ended' : undefined;
 }
 
-function untilAccess(pause: number, signal: AbortSignal | null | undefined): Promise<void> {
+function untilAccess(ms: number, signal: AbortSignal | null | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
-    const goOn = () => setTimeout(resolve, pause);
+    const goOn = () => setTimeout(resolve, ms);
     waiting.add(goOn);
     signal?.addEventListener('abort', () => {
       waiting.delete(goOn);
