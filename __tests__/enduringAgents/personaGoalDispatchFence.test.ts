@@ -121,7 +121,7 @@ describe('durable ongoing goal dispatch authority', () => {
       const runFlow = jest.fn(async (input: FlowRunInput) => successfulResult(input));
       const dependencies: Partial<PersonaFlowDispatcherDependencies> = { runFlow };
       if (!admitted) {
-        dependencies.routePersonaMailboxItem = async () => { throw new Error('Simulated crash before mailbox admission'); };
+        dependencies.routePersonaMailboxItemWithinRuntimeLock = async () => { throw new Error('Simulated crash before mailbox admission'); };
       }
       const beforeCrash = new PersonaFlowDispatcher({ workspaceId, dependencies });
       const submission = beforeCrash.submit(round.input, { startPump: false });

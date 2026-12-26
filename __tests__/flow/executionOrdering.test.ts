@@ -325,6 +325,22 @@ describe('execution ordering with real graph and loopback SDK dispatch', () => {
     expect(snapshot?.executionAuthority).toBeUndefined();
   });
 
+  it('lets whoever started it say the last word before run:done, and nothing when it failed', async () => {
+    const lastWord = jest.fn(async () => ({ id: 'last-word', role: 'assistant' as const, content: 'I remember that.', timestamp: 1 }));
+    const [ended, failed] = ['ordering-last-word', 'ordering-last-word-failed'];
+    await runFlow({ ...input(ended), lastWord });
+    const told = (await conversationLog.readConversationLog(ended))!.flatMap(event => (
+      event.type === 'message' ? [event.message.content] : event.type === 'run:done' ? [event.type] : []));
+    expect(told.slice(-3)).toEqual(['fixture answer', 'I remember that.', 'run:done']);
+    const saved = await loadConversationFile<SharedState | undefined>(ended, undefined);
+    expect(saved?.messages.at(-1)).toMatchObject({ id: 'last-word', content: 'I remember that.' });
+
+    lastWord.mockClear();
+    respond = response => { response.writeHead(401).end(); };
+    expect((await runFlow({ ...input(failed), lastWord })).status).toBe('error');
+    expect(lastWord).not.toHaveBeenCalled();
+  });
+
   it('pauses before and after a model turn and consumes its saved action without redispatch', async () => {
     const conversationId = 'ordering-debug';
     const request = input(conversationId);

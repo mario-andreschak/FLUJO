@@ -91,12 +91,16 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
     : undefined;
   return inTurn(directory, day, async () => {
     const machineId = await machine;
-    await fs.mkdir(directory, { recursive: true });
-    await fs.appendFile(
+    const add = () => fs.appendFile(
       recordsFile(directory, day),
       `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`,
       'utf8',
     );
+    await add().catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      await fs.mkdir(directory, { recursive: true });
+      await add();
+    });
     tellChange('usage', workspace);
   });
 }
