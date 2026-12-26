@@ -8,6 +8,9 @@ subflows needed; a place is only given out behind the barrier now, so no caller
 can take one first. What the holder starts inherits its way in, also when an
 AI process that an earlier request left ready starts it: that process calls
 back in the context of the request that uses it, not of the one that left it. A
+request it sends to FLUJO over the web address of FLUJO (`/mcp-flows`, `/v1`)
+carries a random pass that ends with the barrier; a made-up or old one waits like
+any stranger. A
 Super-Exclusive Persona run takes the barrier when the mailbox starts it, not
 before, because the work ahead of it in the mailbox has to finish first; one that
 is also an EMERGENCY has ended everybody else's work and hands the barrier over

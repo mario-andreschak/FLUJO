@@ -20,9 +20,10 @@ function useRules() {
   const { t } = useI18n();
   return (execution: PlannedExecution): string[] => {
     const gate = automationAiGate(execution);
-    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency } = execution;
+    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto' } = execution;
     return [
       ...(gate ? [t('automations.rule.condition', { condition: gate.condition })] : []),
+      ...(approvalPolicy === 'auto' ? [] : [t(`automations.rule.asks.${approvalPolicy}`)]),
       ...(overlapStrategy === 'queue' ? [] : [t(`automations.rule.overlap.${overlapStrategy}`)]),
       ...(startRestriction === 'exclusive' ? [t('automations.rule.alone')] : []),
       ...(superExclusive ? [t('automations.rule.holdsOthers')] : []),

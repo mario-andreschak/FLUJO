@@ -389,6 +389,16 @@ describe('the form', () => {
     expect(screen.getByRole('textbox', { name: 'Website' })).toHaveValue('https://example.com');
   });
 
+  it('offers the three choices of a chat for when it asks', async () => {
+    const { update } = renderPage([mail({ approvalPolicy: 'fail' })], { address: '/automation/triggers?edit=mail' });
+    const choices = await screen.findByRole('radiogroup', { name: 'When it asks you' });
+    expect(within(choices).getAllByRole('radio').map(radio => (radio as HTMLInputElement).checked)).toEqual([false, false, false]);
+    expect(screen.getByText(/Until now it ends as soon as it would use a tool/)).toBeInTheDocument();
+    click(within(choices).getByRole('radio', { name: /^Ask when it matters/ }));
+    await press('Save');
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', { approvalPolicy: 'matters' }));
+  });
+
   it('keeps everything when saving fails, with the technical text folded away', async () => {
     const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
     update.mockResolvedValue({ success: false, error: 'ENOSPC' });
