@@ -314,7 +314,7 @@ test('the Windows setup and uninstaller ask a running FLUJO to end, and wait whi
     const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), hearsMessages: false, onStop: () => {} });
     child.once('exit', async (code) => { await stopping.ended(); process.exit(code); });
   `);
-  const flujo = spawn(process.execPath, [launcher], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const flujo = spawn(process.execPath, ['bin/flujo.mjs'], { cwd: directory, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   t.after(() => { flujo.kill(); });
   const ended = once(flujo, 'exit');
   await once(flujo.stdout, 'data');

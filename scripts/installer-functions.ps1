@@ -714,7 +714,9 @@ function Test-InstallerTransientLockFailure {
 # Processes started from this install directory: the FLUJO server, its build or
 # dev tooling, and the MCP servers it launched from node_modules. Matching is a
 # case-insensitive prefix match on the executable path or a path inside the
-# command line, so unrelated Node processes are never selected.
+# command line, so unrelated Node processes are never selected. "npm start" runs
+# the launcher without its folder, so the launcher is also found by what it started.
+$FlujoLauncher = '(bin[\\/]flujo|scripts[\\/]launch-next)\.mjs'
 function Select-FlujoInstallProcesses {
     param(
         [object[]]$Processes = @(),
@@ -732,6 +734,11 @@ function Select-FlujoInstallProcesses {
             ($commandLine -and $commandLine.IndexOf($root, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
         if ($inside) { $selected += $process }
     }
+    $startedBy = @($selected | ForEach-Object { $_.ParentProcessId })
+    $selected += @($Processes | Where-Object {
+        $startedBy -contains $_.ProcessId -and $_.CommandLine -match $FlujoLauncher -and
+        $selected -notcontains $_ -and $ExcludeProcessIds -notcontains $_.ProcessId
+    })
     return ,$selected
 }
 
@@ -780,7 +787,7 @@ function Stop-FlujoInstallProcesses {
         $parent = (Get-CimInstance Win32_Process -Filter "ProcessId = $PID" -ErrorAction Stop).ParentProcessId
         if ($parent) { $own += [int]$parent }
         $running = Select-FlujoInstallProcesses -InstallDir $InstallDir -ExcludeProcessIds $own `
-            -Processes @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ExecutablePath, CommandLine)
+            -Processes @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine)
     } catch {
         Write-Warn2 "Could not list running FLUJO processes: $($_.Exception.Message)"
         return
@@ -788,7 +795,7 @@ function Stop-FlujoInstallProcesses {
     if ($running.Count -eq 0) { return }
     Write-Step "Closing the running FLUJO"
     foreach ($process in $running) {
-        if ($process.CommandLine -match '(bin[\\/]flujo|scripts[\\/]launch-next)\.mjs') { Stop-FlujoOnceSaved -ProcessId $process.ProcessId }
+        if ($process.CommandLine -match $FlujoLauncher) { Stop-FlujoOnceSaved -ProcessId $process.ProcessId }
     }
     foreach ($process in $running) {
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
