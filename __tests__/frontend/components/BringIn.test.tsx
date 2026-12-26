@@ -18,7 +18,7 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
 
 const mockRow: { broughtIn?: BroughtIn } = {};
 jest.mock('@/frontend/chat/store/react', () => ({
-  useChatStore: (read: (state: object) => unknown) => read({ rows: new Map([['c1', mockRow]]) }),
+  useChatStore: (read: (state: object) => unknown) => read({ rows: new Map([['c1', mockRow]]), chats: new Map() }),
 }));
 
 const DAY = 24 * 60 * 60 * 1000;

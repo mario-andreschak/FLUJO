@@ -37,6 +37,7 @@ test('a stopped helper stands in the map of connected chats as stopped, beside i
       },
     });
     return {
+      url: () => 'http://127.0.0.1:4999/chat?conversation=ultracode',
       async goto() {},
       async waitForLoadState() {},
       async waitForTimeout() {},
@@ -44,6 +45,7 @@ test('a stopped helper stands in the map of connected chats as stopped, beside i
       async evaluate() {},
       locator: () => makeLocator([]),
       getByRole: () => makeLocator(cards),
+      getByText: () => makeLocator(cards),
     };
   };
 

@@ -8,6 +8,9 @@ import { waitUntil } from '../helpers/waitFor';
 const tellSetup = jest.fn(async () => undefined);
 jest.mock('@/backend/execution/flow/chatSetup/tellSetup', () => ({ tellSetup: (...args: unknown[]) => tellSetup(...args as []) }));
 
+const warn = jest.fn();
+jest.mock('@/utils/logger', () => ({ createLogger: () => ({ verbose() {}, debug() {}, info() {}, error() {}, warn: (...args: unknown[]) => warn(...args) }) }));
+
 let folder: string;
 beforeEach(async () => {
   folder = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-branch-')));
@@ -38,7 +41,7 @@ it('is looked at again soon when Git could not say it', async () => {
   const whole = await fs.readFile(head);
   await fs.writeFile(head, 'broken');
   lookForBranch(folder, 'one');
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await waitUntil(() => warn.mock.calls.length > 0, { waitingFor: 'the look that goes wrong' });
   expect(knownBranch(folder)).toBeUndefined();
   await fs.writeFile(head, whole);
   await isTold('one');
