@@ -16,7 +16,7 @@ import { modelService } from '@/backend/services/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import { FLEET_UNREACHABLE_STATUS, type FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { UsageTotals } from '@/shared/types/execution/events';
+import type { ExecutionEvent, UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { MeetingParticipant, MeetingRecord, MeetingRound, MeetingToolAction } from '@/shared/types/meeting';
 import { createLogger } from '@/utils/logger';
@@ -132,6 +132,25 @@ export const turnToRun = ({ messages, goesOnWith }: TurnBeforeRestart, added: re
 export const copiedChatIsUsed = (participant: MeetingParticipant): Promise<void> => deleteCopiedChat(participant.conversationId)
   .catch((error) => log.warn('A copied chat that is no longer needed could not be deleted', { conversationId: participant.conversationId, error }));
 
+type Reachable = (reachable: boolean) => Promise<void>;
+
+/** What the chat of a turn says about the machine or program that works on it: gone, back, or nothing. */
+const saysReachable = (event: ExecutionEvent): boolean | undefined =>
+  event.type === 'model:status' && (event.kind === A2A_UNREACHABLE_STATUS || event.kind === FLEET_UNREACHABLE_STATUS) ? event.state === 'back' : undefined;
+
+/** Runs a turn of an agent of this FLUJO, whose AI may be on another machine, and says whether that one is there. */
+export async function withAwayNotices<T>(conversationId: string, onReachable: Reachable, run: () => Promise<T>): Promise<T> {
+  const unsubscribe = executionEventBus.subscribe(conversationId, (event) => {
+    const reachable = saysReachable(event);
+    if (reachable !== undefined) void onReachable(reachable).catch(() => undefined);
+  });
+  try {
+    return await run();
+  } finally {
+    unsubscribe();
+  }
+}
+
 /**
  * Runs a turn on another machine or in an outside agent. When nothing comes from it, FLUJO asks whether it is still
  * there, says so with `onReachable`, and ends the turn once it has been gone for `goOnAfterMs`.
@@ -142,7 +161,7 @@ export async function withLivenessChecks<T>(
     name: string;
     signal: AbortSignal;
     isThere: () => Promise<boolean>;
-    onReachable: (reachable: boolean) => Promise<void>;
+    onReachable: Reachable;
     goOnAfterMs?: number;
     quietMs?: number;
   },
@@ -153,6 +172,7 @@ export async function withLivenessChecks<T>(
   const gone = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let goneSince: number | undefined;
+  let saidGone = false;
   let ended = false;
   const report = (reachable: boolean) => {
     if (reachable === (goneSince === undefined)) return;
@@ -177,10 +197,12 @@ export async function withLivenessChecks<T>(
     listen();
   };
   const unsubscribe = executionEventBus.subscribe(turn.conversationId, (event) => {
-    if (event.type === 'model:status') {
-      if (event.kind === A2A_UNREACHABLE_STATUS || event.kind === FLEET_UNREACHABLE_STATUS) report(event.state === 'back');
-      return;
+    const reachable = saysReachable(event);
+    if (reachable !== undefined) {
+      saidGone = !reachable;
+      report(reachable);
     }
+    if (saidGone || event.type === 'model:status') return;
     report(true);
     listen();
   });
@@ -221,7 +243,7 @@ export async function runModelParticipantTurn(params: {
   contextMessageId: string;
   executionAuthority: FlowExecutionAuthority;
   abortSignal: AbortSignal;
-  onReachable: (reachable: boolean) => Promise<void>;
+  onReachable: Reachable;
 }): Promise<ParticipantTurnOutcome> {
   const { meeting, participant, round, turnId, buildMessages, contextMessageId, executionAuthority, abortSignal, onReachable } = params;
   const models = await modelService.loadModels();
