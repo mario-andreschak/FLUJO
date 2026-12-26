@@ -75,7 +75,6 @@ export interface TalkApi {
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
   /** Stops what one tool does. The agent hears it and goes on. */
   stopStep(chatId: string, stepId: string): Promise<void>;
-  /** Work the person had held goes on. */
   /** Another AI reads the chat up to this message and answers into the chat. */
   askAnotherAi(chatId: string, upToMessageId: string, asked: AskedForOpinion): Promise<void>;
   /** The ones the person did not stop or put away. What the others said stands in the chat. */
