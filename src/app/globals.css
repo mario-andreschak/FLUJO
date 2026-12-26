@@ -219,6 +219,20 @@ a {
   background: var(--page);
 }
 
+body {
+  animation: opening-sign 0s 1s both;
+}
+
+@keyframes opening-sign {
+  from {
+    --opening-sign: hidden;
+  }
+}
+
+.opening-sign {
+  visibility: var(--opening-sign);
+}
+
 .after-a-second {
   animation: after-a-second 0s 1s both;
 }

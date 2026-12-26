@@ -9,9 +9,9 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import { lazyEssential } from '@/frontend/lazy';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import FleetProblemAlert from '../FleetProblemAlert';
-import MachinesMap from '../map/MachinesMap';
 import { defaultOpenWindow } from '../openMachine';
 import AccountsSheet from '../sheets/AccountsSheet';
 import AddSheet from '../sheets/AddSheet';
@@ -35,6 +35,8 @@ import { useOpenMatters } from './useOpenMatters';
 import { useOutsideAgents } from './useOutsideAgents';
 import { useSeveralMachines } from './useSeveralMachines';
 import { useUnlessUndone } from './useUnlessUndone';
+
+const MachinesMap = lazyEssential(() => import('../map/MachinesMap'), { name: 'MachinesMap', loading: () => <Spinner /> });
 
 const SAID_MS = 8_000;
 const VIEWS = ['list', 'map'] as const;

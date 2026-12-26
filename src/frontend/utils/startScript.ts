@@ -12,7 +12,7 @@ const LANGUAGES = Object.fromEntries(
 
 /** What the frame and the page of the chats show first. */
 const FRAME_ASKS = ['/api/workspaces', '/v1/chat/conversations/list?limit=60', '/api/needs-you'];
-const CHAT_PAGE_ASKS = ['/api/model'];
+const CHAT_PAGE_ASKS = ['/api/model', '/api/flow'];
 
 const PAUSE_BEFORE_NEXT_START_MS = 3_000;
 

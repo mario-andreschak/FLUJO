@@ -270,7 +270,7 @@ const nextConfig = {
         },
         {
           // Who takes one part from its index does not get all the others with it.
-          test: /[\\/]src[\\/]frontend[\\/]components[\\/]ui[\\/]/,
+          test: /[\\/]src[\\/](frontend[\\/]components[\\/]ui|shared[\\/]types)[\\/]/,
           sideEffects: false,
         },
       ],

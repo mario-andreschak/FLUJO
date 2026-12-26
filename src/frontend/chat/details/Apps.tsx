@@ -2,7 +2,7 @@
 
 import { useCallback, useRef } from 'react';
 import { MenuItem, TextField } from '@mui/material';
-import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
+import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';

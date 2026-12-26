@@ -8,6 +8,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { lazyEssential } from '@/frontend/lazy';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
@@ -20,12 +21,13 @@ import AgentHead from './AgentHead';
 import BuildTab, { ViewChoice } from './BuildTab';
 import ChangeWithAi from './ChangeWithAi';
 import CheckAgent from './CheckAgent';
-import ImproveTab from './ImproveTab';
 import ShareTab from './ShareTab';
 import TryPanel from './TryPanel';
 import { useAgentState, useOpenedAgent } from './useAgentDocument';
 import { useAskFlujoAgent } from './useAskFlujoAgent';
 import VersionsTab from './VersionsTab';
+
+const ImproveTab = lazyEssential(() => import('./ImproveTab'), { name: 'ImproveTab', loading: () => <Spinner /> });
 
 export interface AgentPageProps {
   id: string;

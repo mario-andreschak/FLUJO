@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Box, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { Question, QuietButton, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
+import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
 import { createdFolder, isTeamRole } from './accountsApi';
 import { TEAM_ROLE_WORDS, type ApiResult, type Notice, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';

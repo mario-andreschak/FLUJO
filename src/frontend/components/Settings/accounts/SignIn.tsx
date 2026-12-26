@@ -5,7 +5,7 @@ import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { PASSWORD_MIN_LENGTH } from '@/shared/types/accounts';
+import { PASSWORD_MIN_LENGTH } from '@/shared/types/accountRules';
 import { type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
