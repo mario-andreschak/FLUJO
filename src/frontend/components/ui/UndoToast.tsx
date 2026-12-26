@@ -14,7 +14,7 @@ import { useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './u
 
 const UNDO_TIME_MS = 10_000;
 
-function Toast({ offer: { id, message, onDismiss, endsByItself, other }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
+function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
   const toast = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<Element>(null);
@@ -75,7 +75,6 @@ function Toast({ offer: { id, message, onDismiss, endsByItself, other }, onUndo 
       }}
     >
       <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{message}</Typography>
-      {other && <QuietButton onClick={other.onSelect} sx={{ flexShrink: 0 }}>{other.label}</QuietButton>}
       <QuietButton onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
       <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
         {isAppleDevice() ? '⌘Z' : t('ui.undoKey')}

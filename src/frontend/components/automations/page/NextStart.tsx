@@ -6,9 +6,9 @@ import { Field, MainButton, MoreMenu, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { serverNow } from '@/frontend/services/serverClock';
 import { dayAndTime } from '@/frontend/utils/automationText';
-import { restsUntilLater, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { restsUntilLater, rightAfter, type PlannedExecution } from '@/shared/types/plannedExecution';
 
-/** Nothing starts up to this time and with it. Without a time it goes on. */
+/** Nothing starts before this time. Without a time it goes on. */
 export type Pause = (execution: PlannedExecution, until?: string) => void;
 
 const twoDigits = (value: number) => String(value).padStart(2, '0');
@@ -41,10 +41,12 @@ function PauseSheet({ onPause, onClose }: { onPause: (until: string) => void; on
 }
 
 /** What can be done with the next start, beside the words that say when it is. */
-export default function NextStart({ execution, start, onPause }: {
+export default function NextStart({ execution, start, text, onPause }: {
   execution: PlannedExecution;
   /** Missing when no time starts it. */
   start?: string | null;
+  /** Stands on the button. */
+  text?: string;
   onPause: Pause;
 }) {
   const i18n = useI18n();
@@ -56,10 +58,11 @@ export default function NextStart({ execution, start, onPause }: {
     <>
       <MoreMenu
         label={t('automations.pause.menu', { name: execution.name })}
+        text={text}
         items={[
           ...(rests ? [{ key: 'go-on', label: t('automations.pause.goOn'), onSelect: () => onPause(execution) }] : []),
           ...(start && execution.trigger.type === 'schedule'
-            ? [{ key: 'skip', label: t('automations.pause.skip', { when: dayAndTime(start, serverNow(), i18n) }), onSelect: () => onPause(execution, start) }]
+            ? [{ key: 'skip', label: t('automations.pause.skip', { when: dayAndTime(start, serverNow(), i18n) }), onSelect: () => onPause(execution, rightAfter(start)) }]
             : []),
           { key: 'pause', label: t('automations.pause.until'), onSelect: () => setIsChoosing(true) },
         ]}

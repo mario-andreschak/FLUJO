@@ -8,6 +8,7 @@ import {
   type SaveAnswer,
 } from '@/frontend/services/plannedExecutions';
 import { serverNow } from '@/frontend/services/serverClock';
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/automations/page/useAutomations');
@@ -89,10 +90,14 @@ export function useAutomations() {
   /** One after another, so hundreds do not ask at the same time. */
   const change = async (ids: readonly string[], changes: AutomationChanges) => {
     setRefused(undefined);
-    const pausedUntil = changes.pausedUntil ?? undefined;
+    const { pausedUntil, ...others } = changes;
+    const changed = (execution: PlannedExecution): PlannedExecution => ({
+      ...execution, ...others,
+      ...('pausedUntil' in changes || (changes.enabled && !execution.enabled) ? { pausedUntil: pausedUntil ?? undefined } : {}),
+    });
     setLoaded(shown => shown && {
       ...shown,
-      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: { ...entry.execution, ...changes, pausedUntil } } : entry),
+      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: changed(entry.execution) } : entry),
     });
     await write(async () => {
       for (const id of ids) {

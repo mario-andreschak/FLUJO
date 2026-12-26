@@ -5,6 +5,7 @@ import { Box, IconButton, Popover, Stack, Typography } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useServerNow } from '@/frontend/services/serverClock';
@@ -16,6 +17,7 @@ import MonthGrid from './MonthGrid';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { ShownRun } from '@/shared/types/plannedExecution';
 import NextStart, { type Pause } from '../page/NextStart';
+import { isMissed } from '../page/automationState';
 import RunRow from '../page/RunRow';
 import RunSheet from '../page/RunSheet';
 import type { PageNames } from '../page/useAutomationNames';
@@ -92,16 +94,6 @@ function PlannedRow({ automation, time, isLeftOut = false, trailing, isPaused, o
   );
 }
 
-/** Everything about a run of the day, and trying the same work once more. */
-function OpenRun({ id, record, at, names, onClose, onRan }: { id: string; record?: ShownRun; at: number; names: PageNames; onClose: () => void; onRan: () => void }) {
-  const { run, notStarted } = useRunNow(id, onRan);
-  return (
-    <>
-      {notStarted}
-      <RunSheet record={record} at={at} names={names} onClose={onClose} onRunAgain={runId => { onClose(); void run(runId); }} />
-    </>
-  );
-}
 
 /** One run, or the last of so many on one day that they are one line. */
 interface PastRun {
@@ -116,6 +108,36 @@ interface WorkingRun {
   key: string;
   id: string;
   since: string | undefined;
+}
+
+/** A run of the day. Its sheet leads to the automation and does the same work once more. */
+function RunOfDay({ run: { id, record, before }, name, entry, at, names, onOpen, onRan }: {
+  run: PastRun;
+  name?: string;
+  entry?: PlannedExecutionListEntry;
+  at: number;
+  names: PageNames;
+  onOpen: (id: string) => void;
+  onRan: () => void;
+}) {
+  const { run, notStarted } = useRunNow(id, onRan);
+  const [opened, setOpened] = useState<ShownRun>();
+  const isLast = entry?.lastRun?.runId === record.runId && !entry.now?.length;
+  return (
+    <>
+      <RunRow name={name} record={record} before={before} at={at} names={names} onSelect={() => setOpened(record)} onRunNow={isLast && isMissed(record) ? run : undefined} />
+      {notStarted}
+      <RunSheet
+        record={opened}
+        execution={entry?.execution}
+        at={at}
+        names={names}
+        onClose={() => setOpened(undefined)}
+        onRun={runId => void run(runId)}
+        onOpen={() => onOpen(id)}
+      />
+    </>
+  );
 }
 
 const startOf = (line: PastRun | WorkingRun) => ('record' in line ? line.record.firedAt : line.since ?? '');
@@ -140,10 +162,9 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
       .map(({ executionId: id, status }): WorkingRun => ({ key: `working ${id}`, id, since: status.runningSince })),
     ...(runs ?? []).filter(({ id }) => shown.has(id))
     .flatMap(({ id, count, runs: newest }): PastRun[] => count > newest.length
-      ? [{ key: newest[0].runId, id, record: newest[0], before: count - 1 }]
+      ? [{ key: `often ${id}`, id, record: newest[0], before: count - 1 }]
       : newest.map(record => ({ key: record.runId, id, record }))),
   ].sort((a, b) => startOf(a).localeCompare(startOf(b))), [runs, shown, isToday, map]);
-  const [openRun, setOpenRun] = useState<PastRun>();
   const lines: (PastRun | WorkingRun | PlannedStart | typeof NOW)[] = isToday && (past.length || plan.starts.length) ? [...past, NOW, ...plan.starts] : [...past, ...plan.starts];
   const row = { isPaused: map.paused, onOpen };
   /** Only the very next start can be skipped, and a pause ends where it stands. */
@@ -154,26 +175,22 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
     return isLeftOut || (start && Date.parse(start) === at) ? <NextStart execution={entry.execution} start={start} onPause={onPause} /> : undefined;
   };
 
-  return (
-    <Stack spacing={3}>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <DayPicker day={day} today={today} onDay={next => onDay(isSameCalendarDay(next, today) ? null : calendarDayKey(next))} />
-        {filter}
-      </Stack>
+  const theDay = (
+    <>
       <Section title={t(isToday ? 'automations.plan.today' : isAhead ? 'automations.plan.starts' : 'automations.plan.ran')}>
         {isFailed && (
           <Typography role="alert" variant="body2" color="error">
             {t('automations.run.notRead')} <QuietButton size="small" onClick={() => void read()}>{t('common.tryAgain')}</QuietButton>
           </Typography>
         )}
-        {lines.length === 0 && (runs || isAhead) && <Typography color="textSecondary">{t(isAhead || isToday ? 'automations.plan.noStarts' : 'automations.plan.noRuns')}</Typography>}
+        {lines.length === 0 && !isFailed && <Typography color="textSecondary">{t(isAhead || isToday ? 'automations.plan.noStarts' : 'automations.plan.noRuns')}</Typography>}
         <LongList main key={dayAt} items={lines} itemKey={line => (line === NOW ? NOW : line.key)} atLeast={isToday ? past.length : 0}>
           {line => line === NOW ? (
             <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clockText(now, i18n) })}</Typography>
             </Stack>
           ) : 'record' in line ? (
-            <RunRow name={shown.get(line.id)} record={line.record} before={line.before} at={now} names={names} onSelect={() => setOpenRun(line)} />
+            <RunOfDay run={line} name={shown.get(line.id)} entry={entryOf(line.id)} at={now} names={names} onOpen={onOpen} onRan={() => void read()} />
           ) : 'since' in line ? (
             <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
               <ItemRow
@@ -199,7 +216,15 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
           <LongList main items={plan.waiting} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} who={whoOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
-      {openRun && <OpenRun key={openRun.id} id={openRun.id} record={openRun.record} at={now} names={names} onClose={() => setOpenRun(undefined)} onRan={() => void read()} />}
+    </>
+  );
+  return (
+    <Stack spacing={3}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <DayPicker day={day} today={today} onDay={next => onDay(isSameCalendarDay(next, today) ? null : calendarDayKey(next))} />
+        {filter}
+      </Stack>
+      {isAhead || runs || isFailed ? theDay : <Spinner />}
     </Stack>
   );
 }

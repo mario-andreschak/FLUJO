@@ -69,6 +69,15 @@ const choose = async (label: RegExp, option: string | RegExp) => {
 
 beforeEach(() => { jest.restoreAllMocks(); });
 
+it('keeps the place of the AI model until it knows which one that is', async () => {
+  serveSetup();
+  jest.spyOn(personasService, 'getComposition').mockReturnValue(new Promise(() => undefined));
+  await openAgent('?area=setup');
+  const field = screen.getByRole('combobox', { name: 'AI model' });
+  expect(field).toBeDisabled();
+  expect(field.compareDocumentPosition(screen.getByRole('textbox', { name: 'Name' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 it('saves name, purpose and choices by themselves', async () => {
   serveSetup();
   const update = jest.spyOn(personasService, 'update').mockResolvedValue(agent());

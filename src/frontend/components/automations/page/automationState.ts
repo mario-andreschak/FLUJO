@@ -14,7 +14,8 @@ import {
 } from '@/frontend/utils/automationText';
 import { waitsWords } from '@/frontend/utils/workWords';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { isSwitchedOn, restsUntilLater, type PlannedExecution, type PlannedExecutionStatus, type RunRecord } from '@/shared/types/plannedExecution';
+import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
+import { isSwitchedOn, restsUntilLater, rightAfter, type PlannedExecution, type PlannedExecutionStatus, type RunRecord } from '@/shared/types/plannedExecution';
 import { nextStarts } from '@/utils/shared/timetable';
 
 export interface Shown {
@@ -40,12 +41,23 @@ const joined = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(
 
 const isStopped = ({ reason }: RunRecord) => reason?.kind === 'stopped';
 
-/** How one run ended. */
-export function runState(record: RunRecord, words: Words, names: AutomationNames): Shown {
+/** Where the agent of an automation has its AI. Missing when the automation names the AI itself. */
+const placeOfAi = ({ personaId, modelId, flowId }: PlannedExecution): string | undefined => {
+  if (personaId) return agentHref(personaId, { tab: 'setup' });
+  return modelId ? undefined : magicLinkPath({ kind: 'flow', id: flowId });
+};
+
+/** Whether a start was left out that a person may want to make up for. */
+export const isMissed = ({ status, reason }: RunRecord): boolean => status === 'skipped' && reason?.kind !== 'condition-not-met';
+
+/** How one run of an automation ended. */
+export function runState(record: RunRecord, words: Words, names: AutomationNames, execution?: PlannedExecution): Shown {
   const { t } = words;
   const reason = record.reason && reasonOf(record.reason, words, names);
   const facts = {
-    detail: reason && joined(reason.text, reason.help), fix: reason?.fix, technical: record.error,
+    detail: reason && joined(reason.text, reason.help),
+    fix: reason?.fix?.otherAi && execution ? { ...reason.fix, href: placeOfAi(execution) } : reason?.fix,
+    technical: record.error,
     ...(reason?.canTryAgain ? { canTryAgain: true } : {}),
   };
   if (waitsForAnswer(record)) return {
@@ -72,22 +84,20 @@ const lastWord = (run: RunRecord) => waitsForAnswer(run) ? 'lastAsks' : isStoppe
 const waitsForOther = ({ exclusiveHolderName: name }: PlannedExecutionStatus, { t }: Words) =>
   name ? t('automations.state.waitsFor', { name }) : t('automations.state.waitsInLine');
 
-/** Where the agent of an automation has its AI. Missing when the automation names the AI itself. */
-const placeOfAi = ({ personaId, modelId, flowId }: PlannedExecution): string | undefined => {
-  if (personaId) return `/personas/${encodeURIComponent(personaId)}?tab=setup`;
-  return modelId ? undefined : magicLinkPath({ kind: 'flow', id: flowId });
-};
-
-const isLeftOut = ({ trigger, pausedUntil }: PlannedExecution, now: number): boolean =>
-  trigger.type === 'schedule' && nextStarts(trigger, 1, new Date(now))[0]?.getTime() === Date.parse(pausedUntil!);
+/** The start that the pause leaves out, when it leaves out only that one. */
+function leftOutStart({ trigger, pausedUntil }: PlannedExecution, now: number): string | undefined {
+  const start = trigger.type === 'schedule' ? nextStarts(trigger, 1, new Date(now))[0]?.toISOString() : undefined;
+  return start && rightAfter(start) === pausedUntil ? start : undefined;
+}
 
 /** "Next: Tue 9:00 · Mon 9:00 left out". */
 function nextText({ execution, status }: PlannedExecutionListEntry, now: number, words: Words): string | undefined {
   if (!status.nextRun) return undefined;
   const { t } = words;
+  const leftOut = leftOutStart(execution, now);
   return joined(
     t('automations.state.next', { when: dayAndTime(status.nextRun, now, words) }),
-    restsUntilLater(execution, now) && isLeftOut(execution, now) ? t('automations.state.leftOut', { when: dayAndTime(execution.pausedUntil!, now, words) }) : undefined,
+    leftOut && t('automations.state.leftOut', { when: dayAndTime(leftOut, now, words) }),
   );
 }
 
@@ -127,8 +137,8 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
   if (status.waitsForExclusive) return { text: waitsForOther(status, words), ...below };
   if (missing) return {
     state: 'failed',
-    text: t('automations.state.cannotStart'),
-    detail: joined(t(missing.kind === 'app' ? 'automations.reason.appDeleted' : 'automations.reason.agentDeleted'), waiting),
+    text: t(missing.kind === 'app' ? 'automations.reason.appDeleted' : 'automations.reason.agentDeleted'),
+    detail: waiting,
     fix: { label: t(missing.kind === 'app' ? 'automations.fix.otherApp' : 'automations.fix.agent') },
   };
   const needs = appProblem && reasonOf(appProblem, words, names);
@@ -144,18 +154,17 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
   }
   if (needs) return failed(needs);
   if (lastRun && !isStopped(lastRun) && lastRun.reason?.kind !== 'agent-gone' && (lastRun.status === 'needs_approval' || lastRun.status === 'error')) {
-    const run = runState(lastRun, words, names);
+    const run = runState(lastRun, words, names, execution);
     const shown: Shown = { ...run, detail: joined(run.detail, waiting), ...next };
     if (waitsForAnswer(lastRun)) return shown;
     const ago = agoText(lastRun.finishedAt ?? lastRun.firedAt, now, words);
     return {
       ...shown,
       text: sentence(t(lastRun.interrupted ? 'automations.state.stoppedAgo' : 'automations.state.failedAgo', { ago })),
-      ...(run.fix?.otherAi ? { fix: { ...run.fix, href: placeOfAi(execution) } } : {}),
     };
   }
   if (isPaused) return { state: 'paused', text: t('automations.state.paused'), ...below };
-  if (restsUntilLater(execution, now) && !isLeftOut(execution, now)) return {
+  if (restsUntilLater(execution, now) && !leftOutStart(execution, now)) return {
     state: 'paused', text: t('automations.state.pausedUntil', { when: dayAndTime(execution.pausedUntil!, now, words) }), ...next, ...below,
   };
   if (status.blockedByExclusive) return { text: waitsForOther(status, words), ...below };

@@ -11,14 +11,7 @@ interface Deleted {
   message: ReactNode;
   trashIds: string[];
   itemIds: string[];
-  still?: StillGoing;
-}
-
-/** Work that goes on although what it belongs to was deleted. */
-interface StillGoing {
-  text: string;
-  label: string;
-  stop: () => void;
+  still?: ReactNode;
 }
 
 /** What the server knows about it. Only the id is always there. */
@@ -32,8 +25,8 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, stillO
   deleteOne: (id: string) => Promise<{ deleted?: DeletedAnswer; error?: string }>;
   /** For a list in which several can be chosen. */
   severalText?: (summaries: readonly DeletedAnswer[]) => string;
-  /** What of them still works, before they go. */
-  stillOf?: (items: readonly Item[]) => StillGoing | undefined;
+  /** What of them still works, with a way to stop it. */
+  stillOf?: (items: readonly Item[]) => ReactNode;
   failedText: string;
   /** Undo brings back what is saved, so a change made a moment ago is saved first. */
   save?: () => Promise<unknown>;
@@ -85,9 +78,8 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, stillO
   };
   const toasts: UndoToastItem[] = deleted.map(item => ({
     id: item.id,
-    message: item.still ? <>{item.message} {item.still.text}</> : item.message,
+    message: item.still ? <>{item.message} {item.still}</> : item.message,
     onUndo: () => void undo(item),
-    ...(item.still ? { other: { label: item.still.label, onSelect: () => { item.still?.stop(); setDeleted(items => items.map(other => other === item ? { ...item, still: undefined } : other)); } } } : {}),
   }));
   return { leaving, remove, toasts, dismiss, failed, forgetFailure: () => setFailed(undefined) };
 }

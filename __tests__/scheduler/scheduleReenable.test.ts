@@ -1,6 +1,6 @@
 import { SchedulerService } from '@/backend/services/scheduler';
 import { loadItem, saveItem } from '@/utils/storage/backend';
-import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
+import { rightAfter, type PlannedExecution, type RunRecord } from '@/shared/types/plannedExecution';
 
 const mockStore = new Map<string, unknown>();
 const mockRunFlow = jest.fn();
@@ -174,7 +174,7 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
     it('leaves out the next start and goes on with the one after it', async () => {
       execution = (await scheduler.create(daily)).execution!;
       const { nextRun } = scheduler.getStatus(execution);
-      execution = (await scheduler.update(execution.id, { pausedUntil: nextRun! })).execution!;
+      execution = (await scheduler.update(execution.id, { pausedUntil: rightAfter(nextRun!) })).execution!;
       expect(scheduler.getStatus(execution).nextRun).toBe('2026-10-02T14:00:00.000Z');
       await jest.advanceTimersByTimeAsync(2 * HOUR);
       await flush();
@@ -183,6 +183,26 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
       await jest.advanceTimersByTimeAsync(24 * HOUR);
       await flush();
       expect(mockRunFlow).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['0 14 * * *', 1, '2026-10-01T14:00:00.000Z'], ['0 14,20 * * *', 2, '2026-10-01T20:00:00.000Z']])('starts the one planned for the very time a pause ends: %s', async (cron, leftOutBefore, lastLeftOut) => {
+      execution = (await scheduler.create({ ...daily, trigger: { ...daily.trigger, cron, catchUp: false } })).execution!;
+      await scheduler.update(execution.id, { pausedUntil: '2026-10-02T14:00:00.000Z' });
+      expect(scheduler.getStatus((await scheduler.get(execution.id))!).nextRun).toBe('2026-10-02T14:00:00.000Z');
+      await jest.advanceTimersByTimeAsync(26 * HOUR);
+      await flush();
+      expect(leftOut()).toEqual([['paused', { count: leftOutBefore, from: '2026-10-01T14:00:00.000Z', to: lastLeftOut }]]);
+      expect(mockRunFlow).toHaveBeenCalled();
+      expect(rows(execution.id).find(({ status }) => status === 'completed')!.firedAt).toMatch(/^2026-10-02T14:00/);
+    });
+
+    it('starts the one planned for the moment in which the amount of a month no longer holds it back', async () => {
+      execution = (await scheduler.create({ ...daily, trigger: { ...daily.trigger, catchUp: false } })).execution!;
+      await scheduler.pauseUntil(new Date('2026-10-01T14:00:00.000Z'));
+      await jest.advanceTimersByTimeAsync(2 * HOUR);
+      await flush();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(leftOut()).toEqual([]);
     });
 
     it('starts as planned when the person takes that back', async () => {

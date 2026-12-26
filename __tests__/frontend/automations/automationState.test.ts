@@ -1,4 +1,6 @@
 import { automationState, runState } from '@/frontend/components/automations/page/automationState';
+import { agentPlace } from '@/frontend/components/AgentWithMemory/agentPlace';
+import { rightAfter } from '@/shared/types/plannedExecution';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { EndReason } from '@/shared/types/chatPage';
 import { entry, minutesAgo, names, NOW, run, wordsIn } from './automations';
@@ -14,7 +16,7 @@ describe('what the list says about an automation', () => {
   it('says which start is left out, and how long it is paused', () => {
     const monday = { type: 'schedule', cron: '0 9 * * *', timezone: 'UTC' } as const;
     const status = { armed: false, notArmedReason: 'paused-until' as never, nextRun: '2026-12-26T09:00:00.000Z' };
-    expect(stateOf('a', { trigger: monday, pausedUntil: '2026-12-25T09:00:00.000Z' }, { status })).toEqual({ text: expect.stringMatching(/^Next: Sat.* · tomorrow .* left out$/) });
+    expect(stateOf('a', { trigger: monday, pausedUntil: rightAfter('2026-12-25T09:00:00.000Z') }, { status })).toEqual({ text: expect.stringMatching(/^Next: Sat.* · tomorrow .* left out$/) });
     expect(stateOf('a', { trigger: monday, pausedUntil: '2026-12-25T21:00:00.000Z' }, { status })).toEqual({
       state: 'paused', text: expect.stringMatching(/^Paused until tomorrow /), next: expect.stringMatching(/^Next: Sat/),
     });
@@ -41,7 +43,7 @@ describe('what the list says about an automation', () => {
     const lastRun = run('1', { status: 'error', reason: { kind: 'ended', error: { message: 'x', httpStatus: 402, provider: 'openai' } as EndReason } });
     const hrefOf = (more: Parameters<typeof entry>[1]) => stateOf('a', more, { lastRun }).fix;
     expect(hrefOf({})).toMatchObject({ label: 'Use another AI', href: '/flows?flow=research' });
-    expect(hrefOf({ personaId: 'jim' })?.href).toBe('/personas/jim?tab=setup');
+    expect(agentPlace(new URL(hrefOf({ personaId: 'jim' })!.href!, 'http://flujo').searchParams)).toEqual({ tab: 'setup' });
     expect(hrefOf({ modelId: 'm1' })?.href).toBeUndefined();
   });
 

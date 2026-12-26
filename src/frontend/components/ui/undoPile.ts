@@ -4,8 +4,6 @@ export interface UndoToastItem {
   id: string;
   message: ReactNode;
   onUndo: (id: string) => void;
-  /** Something else that can be done about it. */
-  other?: { label: string; onSelect: () => void };
 }
 
 export interface UndoToastProps {

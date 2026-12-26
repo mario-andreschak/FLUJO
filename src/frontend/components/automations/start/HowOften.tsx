@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Checkbox, FormControlLabel, ListItemText, MenuItem, Stack, Typography } from '@mui/material';
+import { Box, Checkbox, FormControlLabel, ListItemText, MenuItem, Stack, Typography } from '@mui/material';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -83,6 +83,9 @@ function WeekdayField({ value, onChange }: { value: number; onChange: (day: numb
   );
 }
 
+/** What is chosen here may be long, so it has a line of its own and is never cut. */
+const OWN_LINE = { '&&': { flexBasis: '100%' }, '& .MuiSelect-select': { whiteSpace: 'normal' } };
+
 function WeekdaysField({ value, onChange }: { value: number[]; onChange: (days: number[]) => void }) {
   const i18n = useI18n();
   const inOrder = (days: readonly number[]) => MONDAY_FIRST.filter(day => days.includes(day));
@@ -117,11 +120,13 @@ function DayOfMonthFields({ value, onChange }: { value: DayOfMonth; onChange: (d
   };
   return (
     <>
-      <Field select label={t('automations.start.dayOfMonth')} value={nth ? `nth-${nth.nth}` : String(value)} onChange={event => choose(event.target.value)}>
-        <MenuItem value="last">{t('automations.start.onDay.last')}</MenuItem>
-        {NTH.map(item => <MenuItem key={item} value={`nth-${item}`}>{t(`automations.start.onNth.${item}`)}</MenuItem>)}
-        {upTo(31).map(day => <MenuItem key={day} value={String(day)}>{day}</MenuItem>)}
-      </Field>
+      <Box sx={OWN_LINE}>
+        <Field select label={t('automations.start.dayOfMonth')} value={nth ? `nth-${nth.nth}` : String(value)} onChange={event => choose(event.target.value)}>
+          <MenuItem value="last">{t('automations.start.onDay.last')}</MenuItem>
+          {NTH.map(item => <MenuItem key={item} value={`nth-${item}`}>{t(`automations.start.onNth.${item}`)}</MenuItem>)}
+          {upTo(31).map(day => <MenuItem key={day} value={String(day)}>{day}</MenuItem>)}
+        </Field>
+      </Box>
       {nth && <WeekdayField value={nth.weekday} onChange={weekday => onChange({ ...nth, weekday })} />}
     </>
   );
@@ -174,7 +179,7 @@ export default function HowOften({ timetable, onChange, catchUp, onCatchUpChange
           </Field>
         )}
         {rhythm?.every === 'once' && <DateField label={t('automations.start.date')} value={rhythm.on} onChange={on => put({ ...rhythm, on })} />}
-        {rhythm?.every === 'week' && <WeekdaysField value={rhythm.on} onChange={on => put({ ...rhythm, on })} />}
+        {rhythm?.every === 'week' && <Box sx={OWN_LINE}><WeekdaysField value={rhythm.on} onChange={on => put({ ...rhythm, on })} /></Box>}
         {rhythm?.every === 'week' && everyWeeks && (
           <DateField label={t('automations.start.firstWeek')} value={everyWeeks.from} onChange={from => onChange({ ...timetable, everyWeeks: { ...everyWeeks, from } })} />
         )}

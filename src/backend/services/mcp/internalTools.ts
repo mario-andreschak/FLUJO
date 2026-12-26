@@ -553,7 +553,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'update_planned_execution',
       description:
-        'Modify an existing planned execution (by id or name, see list_planned_executions). Patch any of: "enabled" (turn the schedule on/off), "prompt" (the run prompt), "flowId" (the flow to run — accepts a flow name or id), "cron" (a convenience for the trigger\'s cron pattern — works for schedule / mcp-poll / url-watch triggers) a full "trigger" object for complete control, or "pausedUntil" (nothing starts before; the time of the next start skips just that one). Flow-driven cadence changes are clamped to a minimum interval (a runaway every-second schedule is rejected). The webhook secret token is never returned.',
+        'Modify an existing planned execution (by id or name, see list_planned_executions). Patch any of: "enabled" (turn the schedule on/off), "prompt" (the run prompt), "flowId" (the flow to run — accepts a flow name or id), "cron" (a convenience for the trigger\'s cron pattern — works for schedule / mcp-poll / url-watch triggers) a full "trigger" object for complete control, or "pausedUntil" (nothing starts before; one second after the next start skips just that one). Flow-driven cadence changes are clamped to a minimum interval (a runaway every-second schedule is rejected). The webhook secret token is never returned.',
       inputSchema: {
         type: 'object',
         properties: {

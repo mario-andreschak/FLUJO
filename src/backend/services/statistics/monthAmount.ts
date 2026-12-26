@@ -65,6 +65,10 @@ export function lookAtMonthAmount(): Promise<void> {
 export async function setMonthAmount(amount: MonthAmount | undefined): Promise<void> {
   await change(() => (amount ? { amount } : {}));
   await lookAtMonthAmount();
+  const { amount: now, reached } = await read();
+  if (now?.pausesAutomations && reached) return;
+  const { getSchedulerService } = await import('@/backend/services/scheduler');
+  await getSchedulerService().endPauseUntil();
 }
 
 export const seeMonthAmount = () => change(stored =>

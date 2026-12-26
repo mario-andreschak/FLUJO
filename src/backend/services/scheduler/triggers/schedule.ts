@@ -37,17 +37,16 @@ export function validateSchedule(
 export function scheduleNextRuns(
   timetable: Timetable,
   count: number,
-  after?: string,
 ): string[] {
-  return nextStarts(timetable, count, after ? new Date(after) : undefined).map(d => d.toISOString());
+  return nextStarts(timetable, count).map(d => d.toISOString());
 }
 
-/** When a trigger with a timetable is due next, armed or not; null for every other trigger. */
-export function plannedNextRun(trigger: TriggerConfig, after?: string): string | null {
+/** When a trigger with a timetable is due next, or first at or after a time, armed or not; null for every other trigger. */
+export function plannedNextRun(trigger: TriggerConfig, from?: string): string | null {
   if (trigger.type !== 'schedule' && trigger.type !== 'url-watch' && trigger.type !== 'mcp-poll') return null;
   try {
     const cron = trigger.cron ?? intervalMsToCron(trigger.type === 'mcp-poll' ? trigger.intervalMs : undefined);
-    return scheduleNextRuns({ ...trigger, cron }, 1, after)[0] ?? null;
+    return nextStarts({ ...trigger, cron }, 1, from ? new Date(Date.parse(from) - 1) : undefined)[0]?.toISOString() ?? null;
   } catch {
     return null;
   }

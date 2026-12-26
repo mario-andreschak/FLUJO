@@ -334,7 +334,10 @@ export const catchesUp = ({ catchUp, cron }: Pick<ScheduleTriggerConfig, 'catchU
 
 /** Whether it waits until the time a person chose. */
 export const restsUntilLater = ({ pausedUntil }: Pick<PlannedExecution, 'pausedUntil'>, now = Date.now()): boolean =>
-  pausedUntil !== undefined && Date.parse(pausedUntil) >= now;
+  pausedUntil !== undefined && Date.parse(pausedUntil) > now;
+
+/** The end of a pause that leaves out this start and none after it. */
+export const rightAfter = (start: string): string => new Date(Date.parse(start) + 1_000).toISOString();
 
 /** Whether something else than a person may start it now. */
 export const isSwitchedOn = (execution: Pick<PlannedExecution, 'enabled' | 'pausedUntil'>, now = Date.now()): boolean =>
@@ -370,7 +373,7 @@ export interface PlannedExecution {
   /** Starred by the user, so it stands at the top of the list. */
   favorite?: boolean;
   enabled: boolean;
-  /** Nothing starts until this time has passed. Of a timetable the starts until then are left out, this one included. */
+  /** Nothing starts before this time. A start planned for exactly then happens. */
   pausedUntil?: string;
   /** The flow to run when the trigger fires. Empty when an AI does the work. */
   flowId: string;

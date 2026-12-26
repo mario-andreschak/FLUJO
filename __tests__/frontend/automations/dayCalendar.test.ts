@@ -1,4 +1,5 @@
 import { addCalendarDays, buildMonthGrid, calendarDayBounds, calendarDayKey, calendarDayOf, OFTEN, planOfDay, startsOfDay } from '@/frontend/components/automations/plan/dayCalendar';
+import { rightAfter } from '@/shared/types/plannedExecution';
 import type { AutomationMapExecution, AutomationMapResponse } from '@/shared/types/waves/automationMap';
 
 const DAY = new Date(2026, 11, 24, 12);
@@ -23,7 +24,7 @@ it('lists the starts of a day by time, each on its own even at the same minute',
 });
 
 it('plans only what is still to come, and says what a person left out', () => {
-  const data = mapOf([planned('a'), planned('noon', { trigger: { type: 'schedule', cron: '0 12,18 * * *' }, pausedUntil: new Date(2026, 11, 24, 12).toISOString() }), planned('off', { enabled: false })]);
+  const data = mapOf([planned('a'), planned('noon', { trigger: { type: 'schedule', cron: '0 12,18 * * *' }, pausedUntil: rightAfter(new Date(2026, 11, 24, 12).toISOString()) }), planned('off', { enabled: false })]);
   const at = (hour: number, day = DAY) => planOfDay(data, day, new Date(2026, 11, 24, hour).getTime()).starts.map(start => [start.name, new Date(start.at).getHours(), start.isLeftOut]);
   expect(at(7)).toEqual([['a', 8, false], ['noon', 12, true], ['noon', 18, false]]);
   expect(at(13)).toEqual([['noon', 18, false]]);

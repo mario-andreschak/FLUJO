@@ -97,12 +97,12 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       <Box aria-live="polite">
         <Stack direction="row" useFlexGap spacing={0.5} sx={{ alignItems: 'center' }}>
           <StateText shown={{ ...shown, last: undefined }} />
-          <NextStart execution={execution} start={nextRun} onPause={onPause} />
+          <NextStart execution={execution} start={nextRun} text={t('automations.pause.button')} onPause={onPause} />
         </Stack>
         {!!waitingStarts && <QuietButton changes size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
         {missing && <BringItBack gone={missing} onBack={onRan} />}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
-        {shown.canTryAgain && <QuietButton size="small" onClick={() => void run()}>{t('chat.talk.tryAgain')}</QuietButton>}
+        {shown.canTryAgain && <QuietButton changes size="small" onClick={() => void run()}>{t('chat.talk.tryAgain')}</QuietButton>}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
       {!missing && notStarted}
@@ -141,7 +141,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
         <MonthUse id={execution.id} />
-        <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRunAgain={runId => void run(runId)} onRunNow={() => void run()} />
+        <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRun={runId => void run(runId)} />
       </Section>
     </Stack>
   );

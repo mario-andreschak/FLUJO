@@ -15,7 +15,8 @@ export default function AiModels() {
   const { t, tp } = useI18n();
   const { id, act, offerUndo } = useAgentPage();
   const { models = [], used, readAgain } = useAgentAis();
-  if (!used?.size) return null;
+  if (!used) return <AiField label={t('agentEdit.model')} models={undefined} value={undefined} onPick={() => undefined} disabled />;
+  if (!used.size) return null;
   const change = (from: string, to: Model) => act(async () => {
     const changed = await changeAiOfAgent(id, from, to, models);
     await readAgain();

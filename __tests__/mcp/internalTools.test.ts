@@ -1154,11 +1154,11 @@ describe('planned executions', () => {
   it('says when each one starts, on which clock, and the message when only one is asked for', async () => {
     jest.useFakeTimers({ now: Date.parse('2027-01-03T12:00:00Z') });
     try {
-      scheduler.list.mockResolvedValue([planned('a', 'Morning mail'), planned('b', 'Weekly report', { pausedUntil: '2027-01-04T08:00:00Z' })]);
+      scheduler.list.mockResolvedValue([planned('a', 'Morning mail'), planned('b', 'Weekly report', { pausedUntil: '2027-01-04T08:00:01Z' })]);
       const all = JSON.parse(text(await internalCallTool(makeService(), 'list_planned_executions', {})));
       expect(all).toEqual([
         expect.objectContaining({ id: 'a', cron: '0 9 * * *', timezone: 'Europe/Berlin', nextStart: '2027-01-04 09:00:00 (Europe/Berlin)' }),
-        expect.objectContaining({ id: 'b', nextStart: '2027-01-05 09:00:00 (Europe/Berlin)', pausedUntil: '2027-01-04T08:00:00Z' }),
+        expect.objectContaining({ id: 'b', nextStart: '2027-01-05 09:00:00 (Europe/Berlin)', pausedUntil: '2027-01-04T08:00:01Z' }),
       ]);
       expect(JSON.stringify(all)).not.toContain('Do a');
       expect(JSON.parse(text(await internalCallTool(makeService(), 'list_planned_executions', { query: 'Morning' })))).toEqual([expect.objectContaining({ prompt: 'Do a' })]);

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { IconButton, Menu, MenuItem, Typography } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
+import QuietButton from './QuietButton';
 
 export type MoreMenuItem = { key: string; label: React.ReactNode } & (
   | { href: string; onSelect?: never; why?: never }
@@ -17,6 +18,8 @@ export type MoreMenuItem = { key: string; label: React.ReactNode } & (
 export interface MoreMenuProps {
   /** Names the thing the actions are for, such as "More for Weekly report". */
   label: string;
+  /** Stands on the button where three dots would not say enough. */
+  text?: string;
   /** Leave out what makes no sense now. What the person could have by a change elsewhere says `why` it is off. */
   items: MoreMenuItem[];
 }
@@ -28,27 +31,26 @@ export function useOffered(items: readonly MoreMenuItem[]): readonly MoreMenuIte
 }
 
 /** An open menu keeps its entries, so that none moves away under the pointer. New ones are there the next time. */
-export default function MoreMenu({ label, items: all }: MoreMenuProps) {
+export default function MoreMenu({ label, text, items: all }: MoreMenuProps) {
   const items = useOffered(all);
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [openedWith, setOpenedWith] = useState(items);
   const open = anchor !== null;
   if (items.length === 0) return null;
+  const button = {
+    'aria-label': label,
+    'aria-haspopup': 'menu',
+    'aria-expanded': open,
+    'aria-controls': open ? id : undefined,
+    onClick: (event: React.MouseEvent<HTMLElement>) => {
+      setOpenedWith(items);
+      setAnchor(event.currentTarget);
+    },
+  } as const;
   return (
     <>
-      <IconButton
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={(event) => {
-          setOpenedWith(items);
-          setAnchor(event.currentTarget);
-        }}
-      >
-        <MoreHorizRounded fontSize="small" />
-      </IconButton>
+      {text ? <QuietButton size="small" {...button}>{text}</QuietButton> : <IconButton {...button}><MoreHorizRounded fontSize="small" /></IconButton>}
       <Menu id={id} anchorEl={anchor} open={open} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label, disabledItemsFocusable: true } }}>
         {openedWith.map((was) => items.find(({ key }) => key === was.key) ?? was).map((item) => (item.why === undefined ? (
           <MenuItem

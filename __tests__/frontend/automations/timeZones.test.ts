@@ -2,6 +2,8 @@ import { allTimeZones, timeZoneName, timeZonesFor } from '@/frontend/utils/timeZ
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 
 const zones = allTimeZones();
+/** The name this browser has for a zone. */
+const ofNow = (timeZone: string) => new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
 
 it.each<[string, string, SupportedLocale]>([
   ['new york', 'America/New_York', 'en'],
@@ -15,6 +17,10 @@ it.each<[string, string, SupportedLocale]>([
   ['Mitteleuropäische', 'Europe/Berlin', 'de'],
   ['Alemania', 'Europe/Berlin', 'es'],
   ['utc', 'UTC', 'en'],
+  ['München', 'Europe/Berlin', 'de'],
+  ['munich', 'Europe/Berlin', 'en'],
+  ['delhi', ofNow('Asia/Kolkata'), 'en'],
+  ['st petersburg', 'Europe/Moscow', 'en'],
 ])('finds %s', (search, zone, locale) => {
   expect(timeZonesFor(search, zones, locale)).toContain(zone);
 });

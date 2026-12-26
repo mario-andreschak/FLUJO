@@ -6,6 +6,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { PlannedExecution, RunNow, ShownRun } from '@/shared/types/plannedExecution';
+import { isMissed } from './automationState';
 import RunningRuns from './RunningRuns';
 import RunRow from './RunRow';
 import RunSheet from './RunSheet';
@@ -22,7 +23,7 @@ interface Runs {
 }
 
 /** The runs of one automation, the newest first, as far back as FLUJO has them. */
-export default function LastRuns({ execution, lastRunId, now, at, names, onRunAgain, onRunNow }: {
+export default function LastRuns({ execution, lastRunId, now, at, names, onRun }: {
   execution: PlannedExecution;
   /** The ones that go on. */
   now: readonly RunNow[];
@@ -30,8 +31,8 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRunAg
   lastRunId?: string;
   at: number;
   names: PageNames;
-  onRunAgain: (runId: string) => void;
-  onRunNow: () => void;
+  /** Starts it now, with the data of a run that was broken off when it is named. */
+  onRun: (interruptedRunId?: string) => void;
 }) {
   const { t } = useI18n();
   const [runs, setRuns] = useState<Runs>();
@@ -82,7 +83,7 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRunAg
             at={at}
             names={names}
             onSelect={() => setOpenRun(record)}
-            onRunNow={index === 0 && now.length === 0 && record.status === 'skipped' && record.reason?.kind !== 'condition-not-met' ? onRunNow : undefined}
+            onRunNow={index === 0 && now.length === 0 && isMissed(record) ? onRun : undefined}
           />
         ))}
       </Box>
@@ -96,10 +97,11 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRunAg
       )}
       <RunSheet
         record={openRun}
+        execution={execution}
         at={at}
         names={names}
         onClose={() => setOpenRun(undefined)}
-        onRunAgain={runId => { setOpenRun(undefined); onRunAgain(runId); }}
+        onRun={onRun}
       />
     </>
   );

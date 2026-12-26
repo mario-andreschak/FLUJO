@@ -67,6 +67,24 @@ it('lets automations rest until the month is over when the person wants that, an
   expect(await scheduler.isPaused()).toBe(false);
 });
 
+it.each([
+  ['raised', { usd: 500, timeZone, pausesAutomations: true as const }],
+  ['removed', undefined],
+  ['kept without the pause', { usd: 1, timeZone }],
+])('lets the automations go on when the amount is %s', async (_how, next) => {
+  const scheduler = getSchedulerService();
+  await setMonthAmount({ usd: 1, timeZone, pausesAutomations: true });
+  await costs(1);
+  await setMonthAmount({ usd: 0.5, timeZone, pausesAutomations: true });
+  expect(await scheduler.goesOnAt()).toBe('2026-11-30T23:00:00.000Z');
+  await setMonthAmount(next);
+  expect(await scheduler.isPaused()).toBe(false);
+
+  await scheduler.setPaused(true);
+  await setMonthAmount(next);
+  expect(await scheduler.isPaused()).toBe(true);
+});
+
 it('goes on by itself when the next month begins, but not with what a person paused', async () => {
   const scheduler = getSchedulerService();
   await setMonthAmount({ usd: 1, timeZone, pausesAutomations: true });

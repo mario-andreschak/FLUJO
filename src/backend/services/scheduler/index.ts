@@ -331,8 +331,8 @@ function reasonOfEnd(error: EndReason | undefined, modelId?: string): Automation
   return error.app ?? { kind: 'ended', error: pick(error, END_REASON), ...(modelId ? { modelId } : {}) };
 }
 
-/** How an automation stood until now: not known because FLUJO was closed, or switched on, or off or paused. */
-type BeforeArming = 'closed' | 'on' | 'off';
+/** How an automation stood until now: not known because FLUJO was closed, or switched on, or off, or resting until a time that has come. */
+type BeforeArming = 'closed' | 'on' | 'off' | { restedUntil: number };
 
 const MISSED_TEXT = {
   'flujo-closed': 'FLUJO was closed',
@@ -499,6 +499,8 @@ export class SchedulerService {
   private hasArmed = false;
   /** What was switched on at the last look. One that is not among them starts from now on and has missed nothing. */
   private meantToStart?: ReadonlySet<string>;
+  /** When those go on by themselves that only rest. */
+  private restUntil: ReadonlyMap<string, number> = new Map();
   /** Process-local joins for durable projection reconciliation; disk is source of truth. */
   private personaProjectionCompletions = new Map<string, Promise<RunRecord>>();
   /** Joins duplicate live/startup drains of the same durable file batch. */
@@ -651,10 +653,14 @@ export class SchedulerService {
         && !isIncompletePersonaControlledExecution(execution)
         && (!isWorkerMode() || this.workerRecoveryStatuses.get(execution.id)?.eligible === true))
       .map(execution => [execution.id, runtimeConfiguration(execution)] as const));
-    const { meantToStart } = this;
+    const { meantToStart, restUntil } = this;
+    const now = Date.now();
     this.meantToStart = new Set(file.executions.filter(execution => !file.paused && isSwitchedOn(execution) && !rests(execution)).map(({ id }) => id));
     answerWhoMayTryAgain((id, conversationId) => this.mayTryAgain(id, conversationId));
-    this.lookWhenPausesEnd(file);
+    this.restUntil = new Map(file.executions
+      .filter(execution => execution.enabled && !rests(execution) && (file.paused ? file.goesOnAt : restsUntilLater(execution, now)))
+      .map(({ id, pausedUntil }) => [id, Math.max(Date.parse(file.goesOnAt ?? '') || 0, Date.parse(pausedUntil ?? '') || 0)]));
+    this.lookWhenPausesEnd();
     const meantNow = this.meantToStart;
     const startsByHand = new Set(file.executions.map(({ id }) => id).filter(id => meantNow.has(id) || !meantToStart?.has(id)));
     for (const live of this.live.values()) {
@@ -697,7 +703,8 @@ export class SchedulerService {
         }
         continue;
       }
-      const before = !meantToStart ? 'closed' : meantToStart.has(execution.id) ? 'on' : 'off';
+      const restedUntil = restUntil.get(execution.id) ?? Infinity;
+      const before = !meantToStart ? 'closed' : meantToStart.has(execution.id) ? 'on' : restedUntil <= Date.now() ? { restedUntil } : 'off';
       arming.push(this.armExecution(execution, before).then(() => {
         if (this.armed.has(execution.id)) {
           this.armedConfigurations.set(execution.id, configurations.get(execution.id)!);
@@ -716,12 +723,9 @@ export class SchedulerService {
     log.info(`Scheduler armed ${this.armed.size} execution(s)`);
   }
 
-  private lookWhenPausesEnd({ executions, goesOnAt }: PlannedExecutionsFile): void {
+  private lookWhenPausesEnd(): void {
     clearTimeout(this.pauseTimer);
-    const ends = [
-      ...executions.filter(execution => execution.enabled && restsUntilLater(execution)).map(({ pausedUntil }) => Date.parse(pausedUntil!)),
-      ...(goesOnAt ? [Date.parse(goesOnAt)] : []),
-    ];
+    const ends = [...this.restUntil.values()];
     if (!ends.length) return;
     this.pauseTimer = setTimeout(this.bindToWorkspace(() => {
       this.reconcile().catch(error => log.error('Could not go on after a pause', error));
@@ -791,9 +795,10 @@ export class SchedulerService {
     if (!await this.isCurrentSchedule(execution)) return;
     const baseline = new Date(armedAt).toISOString();
     const last = state.lastScheduledFireAt === undefined ? undefined : Math.max(Date.parse(state.lastScheduledFireAt), Date.parse(execution.updatedAt));
-    const pauseEnd = Date.parse(execution.pausedUntil ?? '');
+    const hasRested = typeof before === 'object';
+    const pauseEnd = hasRested ? before.restedUntil : Date.parse(execution.pausedUntil ?? '');
     const wasPaused = last !== undefined && pauseEnd > last;
-    if (wasPaused) await this.noteMissed(execution, { kind: 'paused' }, last, Math.min(pauseEnd, armedAt));
+    if (wasPaused) await this.noteMissed(execution, { kind: 'paused' }, last, Math.min(pauseEnd - 1, armedAt));
     if (last === undefined || before === 'off') {
       await advanceLastScheduledFireAt(execution.id, baseline, () => this.assertCurrentSchedule(execution));
       return;
@@ -801,8 +806,9 @@ export class SchedulerService {
     // Catch up only occurrences due before arming. A future tick during slow
     // storage initialization is owned by the already-installed live timer.
     // Before its last change it was off, or had other times.
-    const since = wasPaused ? pauseEnd : last;
-    const occurrence = catchesUp(trigger)
+    // A start for the very moment a pause ends happens. Nothing was armed yet to start it.
+    const since = wasPaused ? pauseEnd - 1 : last;
+    const occurrence = hasRested || catchesUp(trigger)
       ? catchUpOccurrence(trigger, new Date(since).toISOString(), armedAt)
       : null;
     const hasMissed = before === 'closed' && await this.noteMissed(execution, { kind: 'flujo-closed' }, occurrence?.getTime() ?? since, armedAt);
@@ -1346,8 +1352,13 @@ export class SchedulerService {
 
   /** What a person paused stays paused until a person lets it go on. */
   async pauseUntil(time: Date): Promise<void> {
-    if (await this.isPaused()) return;
+    if (await this.isPaused() && !await this.goesOnAt()) return;
     await this.setPaused(true, time.toISOString());
+  }
+
+  /** Ends the pause that would end by itself, and not one of a person. */
+  async endPauseUntil(): Promise<void> {
+    if (await this.goesOnAt()) await this.setPaused(false);
   }
 
   async setPaused(paused: boolean, goesOnAt?: string): Promise<void> {

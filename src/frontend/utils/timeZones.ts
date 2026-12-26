@@ -1,5 +1,6 @@
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import { ownTimeZone } from '@/utils/shared/timeZone';
+import { CITIES } from './timeZoneCities';
 
 const LETTERS = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
 
@@ -27,14 +28,14 @@ function countriesIn(locale: SupportedLocale): Map<string, Country> {
 }
 
 /** "São Paulo" is found as "sao paulo", "sao_paulo" and "Sao Paulo". */
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll(/[_/,-]/g, ' ').toLowerCase();
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll(/[_/,.-]/g, ' ').toLowerCase();
 
 const partOf = (locale: string, timeZone: string, timeZoneName: Intl.DateTimeFormatOptions['timeZoneName']) => {
   const format = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName });
   return (at: Date) => format.formatToParts(at).find(({ type }) => type === 'timeZoneName')?.value ?? '';
 };
 
-/** Everything a person may call a time zone: its place, its country, "Central European Time" and "CET". */
+/** Everything a person may call a time zone: its place, the large cities in it, its country, "Central European Time" and "CET". */
 function wordsOf(zone: string, locale: SupportedLocale): string {
   const key = `${locale} ${zone}`;
   const known = words.get(key);
@@ -46,7 +47,7 @@ function wordsOf(zone: string, locale: SupportedLocale): string {
     const short = partOf(place, zone, 'short');
     return [short(winter), short(summer)];
   });
-  const all = plain([zone, name, countriesIn('en').get(zone)?.name ?? '', partOf(locale, zone, 'longGeneric')(winter), partOf('en', zone, 'longGeneric')(winter), ...shorts].join(' '));
+  const all = plain([zone, CITIES.get(zone) ?? '', name, countriesIn('en').get(zone)?.name ?? '', partOf(locale, zone, 'longGeneric')(winter), partOf('en', zone, 'longGeneric')(winter), ...shorts].join(' '));
   words.set(key, all);
   return all;
 }

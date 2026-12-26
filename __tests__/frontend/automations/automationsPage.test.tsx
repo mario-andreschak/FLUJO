@@ -3,6 +3,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
+import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
@@ -377,9 +378,9 @@ describe('one automation', () => {
 
     it('is skipped from the place that says when it is, and comes back with Undo', async () => {
       const { update } = renderPage([daily()], page);
-      await press('The next start of “Morning mail”');
+      await press('Skip or pause “Morning mail”');
       click(await screen.findByRole('menuitem', { name: /^Skip the next start/ }));
-      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: '2026-12-25T09:00:00.000Z' }));
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: '2026-12-25T09:00:01.000Z' }));
       expect(await screen.findByText(/“Morning mail” leaves out this start: tomorrow/)).toBeInTheDocument();
       await press('Undo');
       await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: null }));
@@ -387,7 +388,7 @@ describe('one automation', () => {
 
     it('waits until the day and time a person chose', async () => {
       const { update } = renderPage([daily()], page);
-      await press('The next start of “Morning mail”');
+      await press('Skip or pause “Morning mail”');
       click(await screen.findByRole('menuitem', { name: 'Pause until …' }));
       const until = await screen.findByLabelText('Until');
       fireEvent.change(until, { target: { value: '2020-01-01T08:00' } });
@@ -404,8 +405,21 @@ describe('one automation', () => {
     renderPage([going(), report()], { address: '/automation/triggers?automation=mail' });
     click(await screen.findByRole('switch', { name: 'Switched on' }));
     expect(await screen.findByText('“Morning mail” is switched off. A run still works: Morning mail.')).toBeInTheDocument();
+    stopRun.mockRejectedValueOnce(new Error('offline'));
     await press('Stop it');
-    expect(stopRun.mock.calls.map(([id]) => id)).toEqual(['c1']);
+    expect(await screen.findByRole('alert')).toHaveTextContent('It could not be stopped and still works. Please try again.');
+    await press('Stop it');
+    await waitFor(() => expect(screen.queryByText(/A run still works/)).not.toBeInTheDocument());
+    expect(stopRun.mock.calls.map(([id]) => id)).toEqual(['c1', 'c1']);
+  });
+
+  it('keeps saying how long it is paused when something else about it changes', async () => {
+    const { update } = renderPage([mail({ pausedUntil: '2026-12-31T08:00:00.000Z' })], { address: '/automation/triggers?automation=mail' });
+    update.mockReturnValue(new Promise(() => undefined));
+    await press('More for Morning mail');
+    click(await screen.findByRole('menuitem', { name: 'Add a star' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', { favorite: true }));
+    expect(screen.getAllByText(/^Paused until /)).not.toHaveLength(0);
   });
 
   it('says in one line which starts were left out, and offers to make up for them', async () => {
@@ -749,6 +763,40 @@ describe('the other tabs', () => {
     expect(screen.getByRole('button', { name: /Morning mail.*The run before was still going/ })).toBeInTheDocument();
     click(row);
     expect(await screen.findByRole('dialog', { name: /Today/ })).toBeInTheDocument();
+  });
+
+  it('offers for a run of the day what helps, and leads to its automation', async () => {
+    const noCredit = run('1', { status: 'error', firedAt: minutesAgo(90), reason: { kind: 'ended', error: { message: 'x', httpStatus: 402, provider: 'openai' } as never } });
+    const { runNow } = renderPage([mail({ personaId: 'jim' }), report()], { address: '/automation/triggers?view=day', map, runs: [noCredit] });
+    click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: /Today/ }));
+    expect(sheet.getByRole('link', { name: 'Use another AI' })).toHaveAttribute('href', agentHref('jim', { tab: 'setup' }));
+    click(sheet.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalledWith('mail', undefined));
+    click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
+    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Morning mail' }));
+    expect(window.location.search).toBe('?automation=mail');
+  });
+
+  it('makes up for a start of the day that was left out', async () => {
+    const missed = run('1', { status: 'skipped', firedAt: minutesAgo(30), reason: { kind: 'flujo-closed' } });
+    const { runNow } = renderPage([mail({}, { lastRun: missed }), report()], { address: '/automation/triggers?view=day', map, runs: [missed] });
+    await press('Run it now');
+    await waitFor(() => expect(runNow).toHaveBeenCalledTimes(1));
+    click(await screen.findByRole('button', { name: /Morning mail.*FLUJO was closed/ }));
+    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Run it now' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows a day only once its runs are read, so that no row moves away', async () => {
+    const { flujo } = renderPage([mail(), report()], { address: '/automation/triggers?view=day', map, runs: [run('1', { firedAt: minutesAgo(90) })] });
+    const answers: (() => void)[] = [];
+    jest.spyOn(plannedExecutionsService, 'loadRunsBetween').mockImplementation(() => new Promise(resolve => { answers.push(() => resolve([{ id: 'mail', count: 1, runs: flujo.runs }])); }));
+    await waitFor(() => expect(answers).not.toHaveLength(0));
+    expect(await screen.findByRole('button', { name: 'Previous day' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Morning mail/ })).not.toBeInTheDocument();
+    await act(async () => answers.forEach(answer => answer()));
+    expect(await screen.findAllByRole('button', { name: /Morning mail/ })).toHaveLength(2);
   });
 
   it('puts a run that is not over yet where it began, with its time', async () => {

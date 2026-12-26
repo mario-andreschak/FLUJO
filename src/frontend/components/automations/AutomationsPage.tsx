@@ -21,7 +21,7 @@ import ListTab from './page/ListTab';
 import TechnicalText from './page/TechnicalText';
 import { AUTOMATION_VIEWS, useAutomationAddress } from './page/useAutomationAddress';
 import { useAutomationNames } from './page/useAutomationNames';
-import { stillWorking } from './page/stillWorking';
+import { stillWorks } from './page/StillWorks';
 import { useAutomations } from './page/useAutomations';
 import { useRest } from './page/useRest';
 import PlanTab from './plan/PlanTab';
@@ -54,7 +54,7 @@ export default function AutomationsPage() {
   const [left, setLeft] = useState<readonly AutomationWork[]>([]);
   const [resumed, setResumed] = useState<AutomationWork>();
   const deletion = useDeletion({
-    idOf, nameOf, deleteOne, stillOf: items => stillWorking(items, i18n), severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
+    idOf, nameOf, deleteOne, stillOf: stillWorks, severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
     onBack: ([first]) => address.openMade(first),
   });
   const clearing = useDeletion({
@@ -115,7 +115,7 @@ export default function AutomationsPage() {
   const add = <MainButton data-tour="add-execution" onClick={() => address.add()}>{t('automations.page.add')}</MainButton>;
   const isGone = entries && [editId, sourceId].some(id => id && !entries.some(({ execution }) => execution.id === id));
   const { view } = address;
-  const working = paused && entries ? stillWorking(entries, i18n) : undefined;
+  const working = paused && entries && stillWorks(entries);
   const toasts: UndoToastItem[] = left.map(unsaved => ({ id: unsaved.id, message: t('automations.form.left'), onUndo: () => goOn(unsaved) }));
 
   const list = () => {
@@ -154,9 +154,9 @@ export default function AutomationsPage() {
     <>
       <PageHead
         title={t('automations.page.title')}
-        action={entries?.length !== 0 && (
+        action={(entries?.length !== 0 || view !== 'list') && (
           <>
-            {entries && !paused && <QuietButton changes onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
+            {!!entries?.length && !paused && <QuietButton changes onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
             {add}
           </>
         )}
@@ -174,7 +174,7 @@ export default function AutomationsPage() {
                 {goesOnAt
                   ? t('automations.page.pausedForMonth', { date: i18n.formatDate(goesOnAt, { day: 'numeric', month: 'long' }) })
                   : t('automations.page.paused')}
-                {working && <Box sx={{ mt: 0.5 }}>{working.text} <QuietButton size="small" onClick={() => void working.stop().then(load)}>{working.label}</QuietButton></Box>}
+                {working && <Box sx={{ mt: 0.5 }}>{working}</Box>}
               </Alert>
             )}
             {pauseInDoubt !== undefined && (
