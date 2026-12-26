@@ -77,6 +77,13 @@ describe('testModelConnection', () => {
     expect(toolTest).toHaveBeenCalledWith(expect.objectContaining({ name: 'test/model' }), 'sk-x');
   });
 
+  it('never gives words of FLUJO as the answer of the AI', async () => {
+    const silent = { choices: [{ message: { content: '' } }] };
+    sdkCreate.mockResolvedValue(silent);
+    axiosPost.mockResolvedValue({ ...okAxios, data: silent });
+    expect((await run()).adapter).toMatchObject({ ok: true, content: '' });
+  });
+
   it('reports a failed tool round-trip even when text connectivity works', async () => {
     sdkCreate.mockResolvedValue(okCompletion);
     axiosPost.mockResolvedValue(okAxios);

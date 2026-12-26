@@ -130,6 +130,9 @@ export const aiModelsMessageRows = {
 
   'aiModels.details.signIn': ['Sign-in and technical details', 'Acceso y detalles técnicos', 'Anmeldung und technische Einzelheiten', 'Connexion et détails techniques', 'Accesso e dettagli tecnici', 'Acesso e detalhes técnicos', '登录和技术细节'],
   'aiModels.details.technical': ['Technical details', 'Detalles técnicos', 'Technische Einzelheiten', 'Détails techniques', 'Dettagli tecnici', 'Detalhes técnicos', '技术细节'],
+  'aiModels.isConnected': ['{name} is connected', '{name} está conectada', '{name} ist verbunden', '{name} est connectée', '{name} è collegata', '{name} está conectada', '{name} 已连接'],
+  'aiModels.connection.saved': ['The connection is saved.', 'La conexión está guardada.', 'Die Verbindung ist gespeichert.', 'La connexion est enregistrée.', 'Il collegamento è salvato.', 'A conexão está salva.', '连接已保存。'],
+  'aiModels.connection.useUsual': ['Use {address}', 'Usar {address}', '{address} nehmen', 'Utiliser {address}', 'Usa {address}', 'Usar {address}', '使用 {address}'],
   'aiModels.connection.service': ['Service', 'Servicio', 'Dienst', 'Service', 'Servizio', 'Serviço', '服务'],
   'aiModels.connection.address': ['Address', 'Dirección', 'Adresse', 'Adresse', 'Indirizzo', 'Endereço', '地址'],
   'aiModels.connection.model': ['Model at this service', 'Modelo en este servicio', 'Modell bei diesem Dienst', 'Modèle chez ce service', 'Modello in questo servizio', 'Modelo neste serviço', '此服务中的模型'],
