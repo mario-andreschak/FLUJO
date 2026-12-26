@@ -416,7 +416,7 @@ export function touchRunsInIndex(automation: string, everyRun: boolean): void {
 }
 
 export function conversationActivity(id: string): ChatActivity | undefined {
-  return currentIndex().activity.get(id);
+  return currentIndex().activity.get(id)?.says;
 }
 
 /** The chats that changed after this number, or undefined when that is not known any more. */
