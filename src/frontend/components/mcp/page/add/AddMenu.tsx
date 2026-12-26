@@ -7,7 +7,7 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
-import { CutText, Field, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, Found, ItemRow, LongList, QuietButton, Said } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import { mcpService } from '@/frontend/services/mcp';
@@ -96,6 +96,8 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
     });
   };
 
+  const offered = pasted.kind === 'search' ? undefined : t(adding.isBusy ? 'apps.add.adding' : `apps.add.pasted.${pasted.kind}`);
+
   return (
     <Stack spacing={2.5} data-tour="add-app">
       <form onSubmit={event => { event.preventDefault(); use(); }}>
@@ -111,11 +113,13 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); use(); } }}
         />
       </form>
-      {pasted.kind !== 'search' && (
-        <div role="status">
+      <Found search={words} count={market.isLoading ? undefined : readyMatches.length + offers.length} />
+      <Said>{offered}</Said>
+      {offered && (
+        <div>
           <ItemRow
             onSelect={use}
-            primary={adding.isBusy ? t('apps.add.adding') : t(`apps.add.pasted.${pasted.kind}`)}
+            primary={offered}
             secondary={pasted.kind === 'github' ? shortAddress(pasted.repositoryUrl) : pasted.kind === 'address' ? shortAddress(pasted.url)
               : pasted.kind === 'command' ? pasted.text : undefined}
             trailing={<ChevronRightRounded fontSize="small" />}
@@ -136,7 +140,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
       {words && (
         <Section title={t('apps.add.market')}>
           <LongList main items={offers} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
-          <Typography role="status" color="textSecondary" sx={{ px: 1 }}>
+          <Typography color="textSecondary" sx={{ px: 1 }}>
             {market.isLoading ? t('apps.add.searching') : !offers.length && !market.failed ? t('apps.add.nothing') : ''}
           </Typography>
           {market.failed && (

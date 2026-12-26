@@ -7,7 +7,7 @@ import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChange
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import {
-  ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Sheet, UndoToast,
+  ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, Sheet, UndoToast,
 } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -60,7 +60,13 @@ export default function AppsPage() {
   const deletion = useAppDeletion({ nameOnceSaved: store.nameOnceSaved, save: store.flush, reload: load, onBack: ([first]) => setFocusName(first) });
   const { leaving } = deletion;
   const apps = useMemo(() => known.filter(({ name }) => !leaving.has(name)), [known, leaving]);
-  const adding = useAddingApps({ load, onAdded: address.openApp });
+  const [addedName, setAddedName] = useState<string>();
+  const showAdded = (name: string) => {
+    address.openApp(name);
+    setFocusName(name);
+    setAddedName(name);
+  };
+  const adding = useAddingApps({ load, onAdded: showAdded });
   const [search, setSearch] = useState('');
   const [savedView, setView] = useUiPreference<AppView>('flujo-ui:apps:view', 'folders');
   const view = APP_VIEWS.includes(savedView) ? savedView : 'folders';
@@ -111,6 +117,7 @@ export default function AppsPage() {
   };
   const isFileOver = useFileDrop(files => void takeFiles(files));
 
+  const newApp = appNamed(addedName, apps, newNames);
   const mayUseComputer = useMay('host');
   const mayStart = (app: AppConfig) => mayUseComputer || !runsHere(app) || app.isolation !== undefined;
   const restart = async (name: string) => {
@@ -125,7 +132,8 @@ export default function AppsPage() {
     const next = rowAfter(shown, ({ name }) => names.includes(name));
     setLast(({ visit }) => ({ name: next?.name, visit: visit + 1 }));
     setFocusName(next?.name);
-    if (wanted && names.includes(wanted.name)) address.close();
+    setAddedName(undefined);
+    if (wanted && names.includes(wanted.name)) address.leave();
     void deletion.remove(apps.filter(({ name }) => names.includes(name)));
   };
   const saveTogether = async (name: string, changes: AppChanges) => (await store.saveTogether(name, changes)).problem;
@@ -186,6 +194,7 @@ export default function AppsPage() {
               <>
                 <ListTools
                   search={search}
+                  found={shown.length}
                   onSearch={setSearch}
                   view={view}
                   views={APP_VIEWS.map(key => ({ key, label: t(`apps.view.${key}`) }))}
@@ -254,7 +263,7 @@ export default function AppsPage() {
                 onSwitch={isOn => switchAll([opened.name], isOn)}
                 onChange={changes => change(opened.name, changes)}
                 onSave={changes => saveTogether(opened.name, changes)}
-                onRename={name => saveTogether(opened.name, { name })}
+                onRename={name => { setAddedName(undefined); return saveTogether(opened.name, { name }); }}
                 onRestart={() => void restart(opened.name)}
                 onInstall={kind => void install(opened.name, kind)}
                 onChooseFile={() => picker.current?.click()}
@@ -284,11 +293,12 @@ export default function AppsPage() {
         at={bundle ?? address.addPage}
         onClose={bundle ? () => forgetBundle(bundle) : address.closeAdd}
         onAdd={adding.add}
-        onAdded={async name => { await load(); if (bundle) forgetBundle(bundle); address.openApp(name); }}
+        onAdded={async name => { await load(); if (bundle) forgetBundle(bundle); showAdded(name); }}
         onOpen={address.openApp}
       />
       <Sheet open={isComputerOpen} title={t('apps.computer')} onClose={() => setIsComputerOpen(false)}><ComputerPermissions /></Sheet>
       <RecentlyDeletedDialog kind="mcp-server" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); store.forgetGone(); }} onRestored={load} />
+      <Said>{newApp && t('apps.isAdded', { name: nameOfApp(newApp) })}</Said>
       <UndoToast
         items={[...deletion.toasts, ...adding.added.map(({ id, message, names }) => ({ id, message, onUndo: () => { adding.dismiss(id); remove(names); } }))]}
         onDismiss={id => { deletion.dismiss(id); adding.dismiss(id); }}

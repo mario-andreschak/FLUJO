@@ -196,7 +196,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         onBack={() => navigation.close()}
         list={(
           <>
-            <ListTools search={search} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
+            <ListTools search={search} found={inView.length} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
             {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
             <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={goneId ? undefined : open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
             {chosen && (

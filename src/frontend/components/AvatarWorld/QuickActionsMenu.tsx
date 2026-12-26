@@ -8,7 +8,6 @@ import {
   Divider,
   ListItemIcon,
   ListItemText,
-  ListSubheader,
   Menu,
   MenuItem,
   Typography,
@@ -23,6 +22,7 @@ import {
 } from '@mui/icons-material';
 
 import { chatAddress } from '@/frontend/utils/chatAddresses';
+import { MenuHeading } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   useMcpAppsDiscovery,
@@ -228,9 +228,9 @@ export default function QuickActionsMenu({
   } else {
     for (const server of servers) {
       mcpItems.push(
-        <ListSubheader key={`server-${server.name}`} disableSticky sx={{ bgcolor: 'transparent', lineHeight: 2.4 }}>
+        <MenuHeading key={`server-${server.name}`}>
           {server.name}
-        </ListSubheader>,
+        </MenuHeading>,
       );
 
       if (server.error) {

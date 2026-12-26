@@ -7,6 +7,7 @@ import ForumOutlined from '@mui/icons-material/ForumOutlined';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { visuallyHidden } from '@mui/utils';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { MESSAGE_FIELD } from '@/frontend/utils/messageField';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -250,7 +251,7 @@ export function MessageBox({
         {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
-      {isLookOnly ? text.trim() && <div className={styles.box}><BoxText {...boxText.fieldProps} aria-label={t('chat.box.message')} readOnly /></div> : (
+      {isLookOnly ? text.trim() && <div className={styles.box}><BoxText {...boxText.fieldProps} id={MESSAGE_FIELD} aria-label={t('chat.box.message')} readOnly /></div> : (
         <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
           {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
           <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
@@ -263,6 +264,7 @@ export function MessageBox({
           />
           <BoxText
             {...boxText.fieldProps}
+            id={MESSAGE_FIELD}
             aria-label={t('chat.box.message')}
             aria-autocomplete="list"
             aria-controls={suggestions.isOpen ? listId : undefined}

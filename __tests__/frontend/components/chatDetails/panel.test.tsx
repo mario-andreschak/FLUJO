@@ -30,15 +30,15 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   },
 }));
 
-let phone = false;
+let width = 1400;
 beforeEach(() => {
-  phone = false;
+  width = 1400;
   putAway = undefined;
   appsAlive.clear();
   localStorage.clear();
   sessionStorage.clear();
   window.matchMedia = (query: string) => ({
-    matches: phone && query.includes('599'), media: query, addEventListener() {}, removeEventListener() {},
+    matches: width <= Number(/max-width: ([\d.]+)px/.exec(query)?.[1] ?? 0), media: query, addEventListener() {}, removeEventListener() {},
   }) as unknown as MediaQueryList;
   letTheBrowserMeasure();
 });
@@ -268,7 +268,7 @@ describe('the edge of the panel', () => {
 
 describe('on a phone', () => {
   it('waits until somebody asks for it, whatever was open last or stands in the address', async () => {
-    phone = true;
+    width = 390;
     const { show } = openedChat();
     const first = await show({ startsAt: 'steps' });
     expect(panel()).toBeNull();
@@ -279,12 +279,52 @@ describe('on a phone', () => {
   });
 
   it('takes the keyboard with it and leaves nothing to reach behind it', async () => {
-    phone = true;
+    width = 390;
     const { show } = openedChat();
     await show();
     await click(button());
     expect(panel()!.contains(document.activeElement)).toBe(true);
     expect(document.querySelector<HTMLElement>('button[aria-controls]')!.closest('[inert]')).not.toBeNull();
+  });
+});
+
+it.each([
+  [390, 'closes it, because it covers the talk', '/chat'],
+  [800, 'closes it, because it lies over a part of the talk', '/chat'],
+  [1280, 'leaves the page, because it stands beside the talk', '/before'],
+])('in a window of %i px Back %s', async (inPixels, _what, address) => {
+  width = inPixels;
+  window.history.pushState(null, '', '/before');
+  window.history.pushState(null, '', '/chat');
+  const { show } = openedChat();
+  await show();
+  await click(button());
+  await doing(() => { window.history.back(); jest.advanceTimersByTime(100); });
+  expect(window.location.pathname).toBe(address);
+  expect(panel() === null).toBe(address === '/chat');
+});
+
+describe('in a window at 200 %', () => {
+  it('covers the talk as on a phone, and gives the keyboard back when it closes', async () => {
+    width = 640;
+    const { show } = openedChat();
+    await show();
+    button().focus();
+    await click(button());
+    expect(panel()!.contains(document.activeElement)).toBe(true);
+    expect(document.querySelector<HTMLElement>('button[aria-controls]')!.closest('[inert]')).not.toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(panel()).toBeNull();
+    expect(button()).toHaveFocus();
+  });
+
+  it('takes the keyboard into the panel where that lies over the edge of the talk', async () => {
+    width = 1000;
+    const { show } = openedChat();
+    await show();
+    await click(button());
+    expect(panel()!.contains(document.activeElement)).toBe(true);
+    expect(document.querySelector('[inert]')).toBeNull();
   });
 });
 

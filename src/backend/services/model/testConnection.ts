@@ -559,14 +559,7 @@ async function testModelTransports(params: ModelTestParams): Promise<ModelTestRe
     diagnosis,
     adapterRoute,
     // Reuse the SDK attempt above rather than firing a third billable request.
-    adapter: adapterRoute
-      ? {
-          ...sdk,
-          content: sdk.ok
-            ? (sdk.content ? sdk.content : 'Same round-trip as the OpenAI SDK attempt above.')
-            : sdk.content,
-        }
-      : undefined,
+    adapter: adapterRoute ? { ...sdk } : undefined,
   };
 
   log.info('Model connection test complete', { modelName, sdkOk: sdk.ok, axiosOk: axiosAttempt.ok });

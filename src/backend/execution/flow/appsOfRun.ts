@@ -24,6 +24,7 @@ function inWords({ name, why, values = [], away }: MissingApp): string {
     case 'values': return `${app} still needs a value from a person: ${values.join(', ')}.`;
     case 'away': return `${app} is on ${away?.machine ? `the computer ${JSON.stringify(away.machine)}` : 'another computer'}: ${away?.said}`;
     case 'host_only': return `${app} can only be started by people who may use the computer FLUJO runs on.`;
+    case 'approval': return `${app} has to be allowed by a person first.`;
     case 'broken': return `${app} does not start.`;
   }
 }

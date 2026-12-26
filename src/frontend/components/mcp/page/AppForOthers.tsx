@@ -14,11 +14,11 @@ import PlainText from './PlainText';
 /** Programs outside FLUJO may use the app at an address of FLUJO. */
 export default function AppForOthers({ app, onChange }: { app: AppConfig; onChange: (changes: AppChanges) => void }) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState<{ what: 'address' | 'json'; worked: boolean }>();
+  const [copied, setCopied] = useState<'address' | 'json'>();
   const { origin } = window.location;
   const address = withWorkspaceUrl(`${origin}/mcp-proxy/${encodeURIComponent(app.name)}`);
-  const copy = (what: 'address' | 'json', text: string) => void copyText(text).then(worked => setCopied({ what, worked }));
-  const label = (what: 'address' | 'json', text: string) => copied?.what !== what ? text : t(copied.worked ? 'apps.copied' : 'magicLink.copyFailed');
+  const copy = (what: 'address' | 'json', text: string) => void copyText(text).then(isCopied => setCopied(isCopied ? what : undefined));
+  const label = (what: 'address' | 'json', text: string) => copied === what ? t('apps.copied') : text;
   return (
     <>
       <SettingRow label={t('apps.others.allow')} description={t('apps.others.about')}>

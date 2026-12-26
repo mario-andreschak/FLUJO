@@ -12,6 +12,7 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isOnHomeScreen, phoneKind } from '@/frontend/phone/thisPhone';
+import { stepBack } from '@/frontend/utils/onTop';
 import {
   COLUMN_BESIDE_PAGE, columnWidth, FOLDED, FOLDED_IN_WORLD, NARROWEST, PAGE_KEEPS, USUAL_WIDTH, WIDTH,
 } from './columnWidth';
@@ -57,7 +58,7 @@ function BackButton() {
   const isWanted = useBrowserValue(() => isOnHomeScreen() && phoneKind() === 'apple' && window.history.length > 1, false);
   if (!isWanted) return null;
   return (
-    <button type="button" className={styles.menuButton} data-menu-button aria-label={t('common.back')} onClick={() => window.history.back()}>
+    <button type="button" className={styles.menuButton} data-menu-button aria-label={t('common.back')} onClick={() => stepBack()}>
       <ArrowBackRounded aria-hidden />
     </button>
   );
@@ -138,7 +139,7 @@ export interface AppFrameProps {
   waiting: number;
   /** The World needs the room: there the column is folded unless the person opens it. */
   isWorld: boolean;
-  /** Short messages. They stand over the page, and over the column while that lies on the page. */
+  /** Short messages. They stand over the page. */
   notices?: React.ReactNode;
   /** Lines at the top that concern every page. They take their own room. */
   above?: React.ReactNode;
@@ -177,6 +178,7 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
         className={styles.frame}
         style={{ '--page-left': beside ? columnWidth(narrow, width) : '0px' } as CSSProperties}
       >
+        {notices}
         {beside ? (
           <div className={styles.side}>
             {column}
@@ -194,13 +196,11 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
         ) : (
           <Sheet side="left" open={isOver} title={t('frame.column')} onClose={done}>
             {column}
-            {notices}
           </Sheet>
         )}
         <PageRoom above={<><div className={styles.menuRow}><MenuButton /></div>{above}</>} below={below}>
           {children}
         </PageRoom>
-        {!isOver && notices}
       </div>
     </FrameContext>
   );

@@ -98,6 +98,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
         <>
           <ListTools
             search={search}
+            found={sections.reduce((count, section) => count + section.entries.length, 0)}
             onSearch={setSearch}
             view={view}
             views={LIST_VIEWS.map(key => ({ key, label: t(`automations.page.view.${key}`) }))}

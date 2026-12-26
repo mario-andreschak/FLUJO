@@ -81,7 +81,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         <div style={{ flex: 1, minWidth: 0 }}>
           <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfApp(app)}</Typography>
           <Typography variant="body2" color="textSecondary">{line}</Typography>
-          <div role="status">{state && <AppStateText state={state} />}</div>
+          <div role="status">{state && <><span className="sr-only">{nameOfApp(app)}: </span><AppStateText state={state} /></>}</div>
           <div aria-live="polite">
             {others.length > 0 && (
               <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>

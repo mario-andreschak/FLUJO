@@ -10,6 +10,7 @@ import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions'
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { lazyEssential } from '@/frontend/lazy';
@@ -50,6 +51,7 @@ const KINDS_IN_TRASH = ['machine', 'outside-agent'] as const;
 export default function MachinesPage() {
   const words = useI18n();
   const { t, tp } = words;
+  const isReached = useIsReached();
   const address = useMachinesAddress();
   const { fleet, building, creations, machines: allMachines, nameOf } = useMachines();
   const { overview, events, refresh, subscribe } = fleet;
@@ -90,7 +92,7 @@ export default function MachinesPage() {
       <>
         <PageHead title={title} />
         <Box sx={{ mt: 2 }}>
-          {fleet.problem
+          {isReached && fleet.problem
             ? <FleetProblemAlert problem={fleet.problem} heading={t('fleet.page.loadFailed')} onRetry={() => { void refresh(); }} retrying={fleet.loading} />
             : <Spinner />}
         </Box>
@@ -231,7 +233,7 @@ export default function MachinesPage() {
         <FactoryConnection fleetIds={known.filter((team) => team.kind === 'factory-fleet' && team.machineId === thisId).map(({ swarmId }) => swarmId)} onSaved={() => { void refresh({ fresh: true }); }} />
       </Sheet>
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={() => Promise.all([outside.load(), refreshAll({ fresh: true })])} />
-      <UndoToast items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
+      <UndoToast endsByItself items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
     </>
   );
 }
