@@ -17,8 +17,8 @@ const host = globalThis as typeof globalThis & { __flujoAsked?: AsyncLocalStorag
 const asked = host.__flujoAsked ??= new AsyncLocalStorage();
 const namesOf = ({ before, now }: Asked): readonly string[] => (now === undefined ? before : [...before, now]);
 
-export function headersToOwnAddress(address: string | null | undefined): Record<string, string> {
-  if (!isOwnAddress(address ?? undefined)) return {};
+export function headersToOwnAddress(address: string | null | undefined): Record<string, string> | undefined {
+  if (!isOwnAddress(address ?? undefined)) return undefined;
   const pass = passOfThisWork();
   const names = namesOf(asked.getStore() ?? { before: [] });
   return {
