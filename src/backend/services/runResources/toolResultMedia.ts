@@ -101,7 +101,9 @@ function placeholderFor(item: ContentItem, mediaType: ModelMediaType): ContentIt
   const size = bytes ? ` ~${Math.round((bytes * 3) / 4 / 1024)} KB` : '';
   return {
     type: 'text',
-    text: `[${mime}${size} media item returned by this tool; delivered to the model as a native ${mediaType} input rather than inline base64]`,
+    text: mediaType === 'file'
+      ? `[${mime}${size} file returned by this tool]`
+      : `[${mime}${size} media item returned by this tool; delivered to the model as a native ${mediaType} input rather than inline base64]`,
   } as ContentItem;
 }
 
@@ -109,11 +111,11 @@ export interface SplitToolResultMedia {
   /** The media content items, untouched, in original order. */
   mediaItems: ContentItem[];
   /**
-   * The same result with every media item replaced by a short text
-   * placeholder. Safe to stringify and measure against a size budget.
+   * The same result with every media item and every other file replaced by a
+   * short text placeholder. Safe to stringify and measure against a size budget.
    */
   textResult: CallToolResult;
-  hasMedia: boolean;
+  hasFiles: boolean;
 }
 
 /**
@@ -124,27 +126,22 @@ export interface SplitToolResultMedia {
  */
 export function splitToolResultMedia(result: CallToolResult): SplitToolResultMedia {
   if (!result || !Array.isArray(result.content)) {
-    return { mediaItems: [], textResult: result, hasMedia: false };
+    return { mediaItems: [], textResult: result, hasFiles: false };
   }
   const mediaItems: ContentItem[] = [];
+  let hasFiles = false;
   const textContent: ContentItem[] = [];
   for (const item of result.content) {
-    const mediaType = toolMediaType(item);
+    const mediaType = toolMediaType(item) ?? (toolMediaData(item) ? 'file' : undefined);
     if (mediaType) {
-      mediaItems.push(item);
+      hasFiles = true;
+      if (mediaType !== 'file') mediaItems.push(item);
       textContent.push(placeholderFor(item, mediaType));
     } else {
       textContent.push(item);
     }
   }
-  if (mediaItems.length === 0) {
-    return { mediaItems: [], textResult: result, hasMedia: false };
-  }
-  return {
-    mediaItems,
-    textResult: { ...result, content: textContent },
-    hasMedia: true,
-  };
+  return { mediaItems, textResult: hasFiles ? { ...result, content: textContent } : result, hasFiles };
 }
 
 /**

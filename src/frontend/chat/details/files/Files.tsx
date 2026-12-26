@@ -1,34 +1,35 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { Counts } from '@/frontend/components/ChangedFiles/Counts';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 import { chatService } from '@/frontend/services/chat';
 import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FileChange, FileChanges } from '@/shared/types/earlierFiles';
 import type { RunResourceEntry } from '@/shared/types/runResources';
-import { EarlierWork, LongList, MoreButton, Quiet, Section, Waiting } from '../pieces';
+import { EarlierWork, LongList, Quiet, Section, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { useWork } from '../useWork';
-import { STEPS_AT_ONCE, useFiles, type ChangedFile } from './changes';
-import { Counts } from './Counts';
+import { fileName, useFiles } from './changes';
 import styles from './Files.module.css';
 
-const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+const folderOf = (path: string) => path.slice(0, -fileName(path).length - 1);
 
-function FileRow({ file }: { file: ChangedFile }) {
+function FileRow({ file }: { file: FileChange }) {
   const { t } = useI18n();
   const { openItem } = useDetails();
-  const { path, kind } = file;
+  const { path, shown, kind } = file;
   return (
     <li>
       <ItemRow
-        primary={fileName(path)}
-        secondary={[kind !== 'changed' && t(`chat.details.file.${kind}`), folderOf(path)].filter(Boolean).join(' · ') || undefined}
+        primary={fileName(shown)}
+        secondary={[kind !== 'changed' && t(`files.${kind}`), folderOf(shown)].filter(Boolean).join(' · ') || undefined}
         trailing={<Counts of={file} />}
-        onSelect={() => openItem({ kind: 'file', id: path, title: fileName(path) })}
+        onSelect={() => openItem({ kind: 'file', id: path, title: fileName(shown) })}
       />
     </li>
   );
@@ -82,34 +83,34 @@ function GoBack({ chatId, talk }: PartProps) {
   );
 }
 
+/** What stands there instead of a list. */
+const nothingOf = ({ asBefore, isForgotten, isElsewhere }: FileChanges): TranslationKey =>
+  asBefore.length > 0 ? 'files.allAsBefore'
+    : isForgotten ? 'chat.details.file.forgotten'
+      : isElsewhere ? 'chat.details.file.noneSeen' : 'chat.details.file.none';
+
 /** The files the work changed, the files made for the person, and the way back to an earlier state. */
 export default function Files({ chatId, talk }: PartProps) {
-  const { t, tp, formatNumber } = useI18n();
-  const [steps, setSteps] = useState(STEPS_AT_ONCE);
-  const copy = useFiles(chatId, steps);
-  const files = copy.value;
+  const { t, formatNumber } = useI18n();
+  const copy = useFiles(chatId);
+  const changes = copy.value;
+  const hasChanges = Boolean(changes?.files.length);
   return (
     <>
       <Waiting copy={copy} />
-      {files && (
-        <Section title={t('chat.details.file.changedTitle', { count: formatNumber(files.changed.length) })}>
-          {files.changed.length > 0
-            ? <LongList items={files.changed} render={file => <FileRow key={file.path} file={file} />} />
-            : files.gone === 0 && <Quiet>{t('chat.details.file.none')}</Quiet>}
-          {files.gone > 0 && <Quiet>{tp('chat.details.file.gone', files.gone)}</Quiet>}
-          {files.earlier > 0 && (
-            <MoreButton
-              label={t('chat.details.showMore', { count: formatNumber(files.earlier) })}
-              isBusy={files.steps < steps}
-              onPress={() => setSteps(count => count * 2)}
-            />
-          )}
+      {changes && (
+        <Section title={t('chat.details.file.changedTitle', { count: formatNumber(changes.files.length) })}>
+          {hasChanges
+            ? <LongList items={changes.files} render={file => <FileRow key={file.path} file={file} />} />
+            : <Quiet>{t(nothingOf(changes))}</Quiet>}
+          {hasChanges && changes.isElsewhere && <Quiet>{t('files.elsewhere')}</Quiet>}
+          {changes.goesOn && <Quiet>{t('files.goesOn')}</Quiet>}
         </Section>
       )}
-      {files && files.made.length > 0 && (
-        <Section title={t('chat.details.file.madeTitle', { count: formatNumber(files.made.length) })}>
+      {changes && changes.made.length > 0 && (
+        <Section title={t('chat.details.file.madeTitle', { count: formatNumber(changes.made.length) })}>
           <LongList
-            items={files.made}
+            items={changes.made}
             render={file => <MadeFile key={file.id} file={file} />}
           />
         </Section>

@@ -4,33 +4,25 @@
 const MINUTE = 60_000;
 const json = body => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
-const patch = `diff --git a/app/page.tsx b/app/page.tsx
-index 1111111..2222222 100644
---- a/app/page.tsx
-+++ b/app/page.tsx
-@@ -1,6 +1,8 @@ export default function Page() {
- export default function Page() {
-   return (
--    <img src="/start.png" />
-+    <picture>
-+      <source srcSet="/start-small.webp" media="(max-width: 600px)" />
-+      <img src="/start.webp" width={1200} height={630} alt="The start page of the shop, with the newest things first" />
-+    </picture>
-   );
- }
-diff --git a/public/start.webp b/public/start.webp
-new file mode 100644
-index 0000000..3333333
-Binary files /dev/null and b/public/start.webp differ
-diff --git a/app/old-scripts-that-nobody-needs-any-more.ts b/app/old-scripts-that-nobody-needs-any-more.ts
-deleted file mode 100644
-index 4444444..0000000
---- a/app/old-scripts-that-nobody-needs-any-more.ts
-+++ /dev/null
-@@ -1,2 +0,0 @@
--export const slow = true;
--export const old = true;
-`;
+const page = 'app/page.tsx';
+const change = (shown, kind, facts = {}) => ({
+  path: `/work/shop/${shown}`, shown, kind, size: 420, at: Date.now() - 14 * MINUTE,
+  canComeBack: true, isChangedSince: false, isUnsure: false, isThere: kind !== 'deleted', ...facts,
+});
+const files = [
+  change(page, 'changed', { added: 4, removed: 1 }), change('public/start.webp', 'new'),
+  change('app/old-scripts-that-nobody-needs-any-more.ts', 'deleted', { removed: 2 }),
+];
+const steps = [{
+  id: 1, at: Date.now() - 14 * MINUTE, kind: 'changed', node: 'Work', isBack: false, added: 4, removed: 1,
+  lines: [
+    { kind: 'same', number: 1, text: 'export default function Page() {' }, { kind: 'same', number: 2, text: '  return (' },
+    { kind: 'removed', number: 3, text: '    <img src="/start.png" />' }, { kind: 'added', number: 3, text: '    <picture>' },
+    { kind: 'added', number: 4, text: '      <source srcSet="/start-small.webp" media="(max-width: 600px)" />' },
+    { kind: 'added', number: 5, text: '      <img src="/start.webp" width={1200} height={630} alt="The start page of the shop, with the newest things first" />' },
+    { kind: 'added', number: 6, text: '    </picture>' }, { kind: 'same', number: 7, text: '  );' }, { kind: 'same', number: 8, text: '}' },
+  ],
+}];
 
 function requestAnswer(entry) {
   const genericWire = [
@@ -95,8 +87,6 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     logs: [], createdAt: now - 10 * MINUTE, updatedAt: now,
   };
   const resources = [
-    { id: 'patch', kind: 'text', mimeType: 'text/x-patch', size: patch.length, createdAt: now - 14 * MINUTE, producedBy: { source: 'snapshot', nodeName: 'Work' } },
-    { id: 'swept', kind: 'text', mimeType: 'text/x-patch', size: 1, createdAt: now - 60 * MINUTE, producedBy: { source: 'snapshot', nodeName: 'Work' } },
     { id: 'report', kind: 'text', name: 'before-and-after.md', mimeType: 'text/markdown', size: 4_800, createdAt: now - 13 * MINUTE, producedBy: { source: 'capture', nodeName: 'Work' } },
   ].map(resource => ({ uri: `flujo://run/${chat}/${resource.id}`, conversationId: chat, encoding: 'utf8', readBy: [], ...resource }));
   const boundary = {
@@ -109,7 +99,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     goal: () => json({ goal }),
     workflows: () => json({ runs: [workflow] }),
     resources: () => json({ resources }),
-    'resources/patch/content': () => ({ status: 200, contentType: 'text/plain', body: patch }),
+    files: asked => json(asked.has('path') ? { steps } : { files, isElsewhere: true, goesOn: false }),
     'model-turns': () => json({ conversationId: chat, turns: requests }),
     'debug/state': () => json({
       status: isPaused ? 'paused_debug' : 'completed',
@@ -156,7 +146,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     const inspected = /^model-turns\/([^/]+)$/.exec(path)?.[1];
     if (inspected) return route.fulfill(requestAnswer(requests.find(entry => entry.id === inspected)));
     const answer = answers[path];
-    return answer && (id === chat || (path === '' && ['pictures', 'scripts'].includes(id))) ? route.fulfill(answer()) : route.fallback();
+    return answer && (id === chat || (path === '' && ['pictures', 'scripts'].includes(id))) ? route.fulfill(answer(new URL(request.url()).searchParams)) : route.fallback();
   });
   return { seen };
 }

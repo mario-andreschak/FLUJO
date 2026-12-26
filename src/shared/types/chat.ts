@@ -80,6 +80,7 @@ export interface ChatCompletionMetadata {
 
 import OpenAI from 'openai';
 import type { TurnPart } from './chatPage';
+import type { ChangedFileInTalk } from './earlierFiles';
 import type { ModelMediaPart, ModelMediaType } from './model/media';
 import type { FlujoFunctionToolCall } from './openai';
 
@@ -156,8 +157,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   /** The ID of the process node that generated or handled this message */
   processNodeId?: string;
 
-  /** Server-projected, repository-relative changes associated with this message. */
-  changedFiles?: Array<{ path: string; status: string }>;
+  /** Shown only: the files the steps of this message changed. */
+  changedFiles?: ChangedFileInTalk[];
 
   /** Saved chats only: the chat still shows this message, but the AI is no longer given it. */
   outOfContext?: true;

@@ -22,6 +22,7 @@
  * clients); errors are returned as `isError: true` results rather than thrown.
  */
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -35,7 +36,7 @@ import {
 } from '@flujo-ai/mcp-shared';
 import { confineFilesystemPath } from './pathConfinement.js';
 import { recordTouchedFile } from './resources.js';
-import { detectMediaFile, looksBinaryHeuristic } from './media.js';
+import { decodeText, detectMediaFile, encodeText, looksBinaryHeuristic } from './media.js';
 
 const FILESYSTEM_SERVER_NAME = 'filesystem';
 
@@ -265,7 +266,7 @@ export function filesystemToolDefinitions(): Tool[] {
       name: 'read_file',
       annotations: READ_ONLY_ANNOTATIONS,
       description:
-        `Read text or media files. Use "path" for one file or "paths" for up to 25; do not use both. For text, "from"/"to" select lines and "pattern" is a case-insensitive regular expression. Regex metacharacters have their usual meaning and must be escaped for literal matching; invalid expressions or expressions over ${MAX_READ_PATTERN_LENGTH} characters return an error. Files over ${LARGE_FILE_BYTES / 1000} KB need a line range or pattern; the exact pattern "*" is a reserved sentinel that reads the whole file. Media limit: ${MAX_MEDIA_BYTES / (1024 * 1024)} MB. Set "lineNumbers" whenever you will name lines, in an answer or as startLine/endLine. Use the returned contentHash as expectedHash when editing.`,
+        `Read any file: text as it is, pictures, sound and films as media, and a PDF, Word, Excel or PowerPoint file as the file, whose text FLUJO adds. Use "path" for one file or "paths" for up to 25; do not use both. For text, "from"/"to" select lines and "pattern" is a case-insensitive regular expression. Regex metacharacters have their usual meaning and must be escaped for literal matching; invalid expressions or expressions over ${MAX_READ_PATTERN_LENGTH} characters return an error. Files over ${LARGE_FILE_BYTES / 1000} KB need a line range or pattern; the exact pattern "*" is a reserved sentinel that reads the whole file. Media limit: ${MAX_MEDIA_BYTES / (1024 * 1024)} MB. Set "lineNumbers" whenever you will name lines, in an answer or as startLine/endLine. Use the returned contentHash as expectedHash when editing.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -314,9 +315,6 @@ export function filesystemToolDefinitions(): Tool[] {
       annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
       description:
         'Write a text file and create missing parent directories. New files use private owner permissions on POSIX; existing file permissions are retained. Modes: overwrite (default), append, or insert before startLine. For a range overwrite, give startLine and endLine. Use expectedHash from read_file to reject changes to a stale file; it is ignored for whole-file overwrite.',
-      // #216: feed the docked diff canvas (ui://devcanvas/diff) so successive
-      // writes update one persistent tab. See resources.ts.
-      _meta: { ui: { resourceUri: 'ui://devcanvas/diff' } },
       inputSchema: {
         type: 'object',
         properties: {
@@ -348,8 +346,6 @@ export function filesystemToolDefinitions(): Tool[] {
       annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
       description:
         'Edit a text file with either "edits" or "diff"; do not use both. Each oldText must match once, so include enough context to make it unique. A unified diff is applied atomically. Use expectedHash from read_file to reject edits to a stale file.',
-      // #216: also feed the docked diff canvas so edits show live in the canvas.
-      _meta: { ui: { resourceUri: 'ui://devcanvas/diff' } },
       inputSchema: {
         type: 'object',
         properties: {
@@ -625,18 +621,16 @@ const STALE_CONTENT_MESSAGE =
   'File changed after permission approval. Read it again before editing. No changes written.';
 
 /** Legacy heuristic binary sniff: a NUL byte in the first chunk means "not text". */
-function looksBinary(buf: Buffer): boolean {
-  return looksBinaryHeuristic(buf);
-}
-
 /**
  * Build a media content result (image/audio/video) as a CallToolResult.
  * The capture infrastructure will auto-capture the base64 data to run resources.
+ * Any other file goes as an embedded resource, which the host turns into what
+ * its AI can read.
  */
 function mediaResult(
   filePath: string,
   buf: Buffer,
-  mediaType: 'image' | 'audio' | 'video',
+  mediaType: 'image' | 'audio' | 'video' | 'file',
   mimeType: string,
 ): StructuredResult {
   const base64Data = buf.toString('base64');
@@ -653,11 +647,9 @@ function mediaResult(
   // The capture infrastructure will intercept this and replace it with a run-resource URI.
   // SDK CallToolResult only supports 'image' and 'audio' types in the SDK definition.
   // For 'video', we build the item generically and cast it.
-  const item: Record<string, unknown> = {
-    type: mediaType,
-    data: base64Data,
-    mimeType,
-  };
+  const item: Record<string, unknown> = mediaType === 'file'
+    ? { type: 'resource', resource: { uri: pathToFileURL(filePath).href, mimeType, blob: base64Data } }
+    : { type: mediaType, data: base64Data, mimeType };
   const result: StructuredResult = {
     content: [
       item as CallToolResult['content'][number],
@@ -729,10 +721,10 @@ async function readSingleFileTool(args: Record<string, unknown>, roots: string[]
       headerBytes += bytesRead;
     }
     await assertUnchanged();
-    const likelyMedia = detectMediaFile(header, filePath) !== null;
+    const likelyMedia = detectMediaFile(header, filePath);
     if (likelyMedia && size > MAX_MEDIA_BYTES) {
       return errorResult(
-        `Media file is too large to load (${size} bytes > ${MAX_MEDIA_BYTES} limit). ` +
+        `File is ${likelyMedia.mimeType}, not text, and too large to load (${size} bytes > ${MAX_MEDIA_BYTES} limit). ` +
         `Reading it would buffer the whole file in memory and exceed the run-resource size cap. ` +
         `Use the file path directly with a tool that streams it instead.`
       );
@@ -765,7 +757,7 @@ async function readSingleFileTool(args: Record<string, unknown>, roots: string[]
   }
   recordTouchedFile(filePath, 'read', buf.length);
 
-  // #365: Check if this is a media file (image/audio/video).
+  // #365: Check if this is no text (image/audio/video, a document, any other file).
   const mediaDetection = detectMediaFile(buf, filePath);
   if (mediaDetection) {
     // Media files cannot be pattern-grepped or range-read as text. A bare read
@@ -773,9 +765,9 @@ async function readSingleFileTool(args: Record<string, unknown>, roots: string[]
     // contradicts any other guard — it just rejects a nonsensical request.
     if (hasRange || (pattern && pattern !== '*')) {
       return errorResult(
-        `File is ${mediaDetection.mimeType} media, not text. ` +
+        `File is ${mediaDetection.mimeType} (${buf.length} bytes), not text. ` +
         `Pattern grep and line-range reads do not apply to it. ` +
-        `Read it with "path" alone to get the media content.`
+        `Read it with "path" alone to get its content.`
       );
     }
     // Media files are returned as-is (no line ranges or pattern grepping for media).
@@ -785,10 +777,7 @@ async function readSingleFileTool(args: Record<string, unknown>, roots: string[]
   // #287: pattern grep path (only when no explicit range was given). `*` is the
   // escape hatch that means "read the whole file regardless".
   if (pattern && pattern !== '*' && !hasRange) {
-    if (looksBinary(buf)) {
-      return errorResult(`File appears to be binary; cannot grep for a pattern: ${filePath}`);
-    }
-    const content = buf.toString('utf8');
+    const content = decodeText(buf);
     const lines = splitLines(content);
     const totalLines = lines.length;
     const matches: Array<{ line: number; text: string }> = [];
@@ -834,16 +823,7 @@ async function readSingleFileTool(args: Record<string, unknown>, roots: string[]
 
   // Whole-file / explicit-range read (pattern '*' lands here too).
   // Not media: treat as text.
-  let content: string;
-  try {
-    content = buf.toString('utf8');
-  } catch {
-    // Fallback: if UTF-8 decode fails, treat as binary and reject.
-    return errorResult(
-      `File at "${filePath}" is binary or not valid UTF-8. ` +
-      `Try reading it as a media file if it's an image, audio, or video.`
-    );
-  }
+  const content = decodeText(buf);
 
   const lines = splitLines(content);
   const totalLines = lines.length;
@@ -941,6 +921,13 @@ async function readFileTool(args: Record<string, unknown>, roots: string[]): Pro
     : batch;
 }
 
+/** Writes the new text of a file that was read before; a file that is new is only for its owner. */
+async function saveText(filePath: string, text: string, before: Buffer): Promise<number> {
+  const bytes = encodeText(text, before);
+  await fs.writeFile(filePath, bytes, { mode: 0o600 });
+  return bytes.length;
+}
+
 async function writeFileTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
   const filePath = await resolvePath(args.path, roots);
   const content = typeof args.content === 'string' ? args.content : '';
@@ -959,12 +946,11 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
   }
 
   // The remaining modes operate relative to the existing file (empty if absent).
-  let existing = '';
-  try {
-    existing = await fs.readFile(filePath, 'utf8');
-  } catch {
-    existing = '';
-  }
+  const before = await fs.readFile(filePath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return Buffer.alloc(0);
+    throw error;
+  });
+  const existing = decodeText(before);
 
   // #254 TOCTOU guard: for the read-modify-write modes (append/insert/range-
   // overwrite) honor an optional expectedHash (the contentHash from read_file)
@@ -981,8 +967,7 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
   if (mode === 'append') {
     const sep = existingBody.length && !existingBody.endsWith('\n') && !existingBody.endsWith('\r\n') ? detectEol(existingBody) : '';
     const next = bom + existingBody + sep + content;
-    await fs.writeFile(filePath, next, { encoding: 'utf8', mode: 0o600 });
-    return dualResult({ path: filePath, bytesWritten: Buffer.byteLength(next, 'utf8'), mode: 'append' });
+    return dualResult({ path: filePath, bytesWritten: await saveText(filePath, next, before), mode: 'append' });
   }
 
   const eol = detectEol(existingBody);
@@ -995,8 +980,7 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
     const idx = Math.min(at - 1, total);
     lines.splice(idx, 0, ...insertLines);
     const next = bom + lines.join(eol);
-    await fs.writeFile(filePath, next, { encoding: 'utf8', mode: 0o600 });
-    return dualResult({ path: filePath, bytesWritten: Buffer.byteLength(next, 'utf8'), mode: 'insert', startLine: at, linesInserted: insertLines.length });
+    return dualResult({ path: filePath, bytesWritten: await saveText(filePath, next, before), mode: 'insert', startLine: at, linesInserted: insertLines.length });
   }
 
   // overwrite a specific line range
@@ -1007,8 +991,7 @@ async function writeFileTool(args: Record<string, unknown>, roots: string[]): Pr
   const linesReplaced = Math.max(0, end - start + 1);
   lines.splice(start - 1, linesReplaced, ...insertLines);
   const next = bom + lines.join(eol);
-  await fs.writeFile(filePath, next, { encoding: 'utf8', mode: 0o600 });
-  return dualResult({ path: filePath, bytesWritten: Buffer.byteLength(next, 'utf8'), mode: 'overwrite', startLine: start, endLine: end, linesReplaced });
+  return dualResult({ path: filePath, bytesWritten: await saveText(filePath, next, before), mode: 'overwrite', startLine: start, endLine: end, linesReplaced });
 }
 
 /**
@@ -1039,7 +1022,8 @@ async function editFileTool(args: Record<string, unknown>, roots: string[]): Pro
     return errorResult('Provide either "diff" or "edits", not both.');
   }
 
-  const original = await fs.readFile(filePath, 'utf8');
+  const before = await fs.readFile(filePath);
+  const original = decodeText(before);
 
   // #254 TOCTOU guard: if the caller passed the contentHash it saw at read time
   // and the file has since changed on disk (e.g. during the approval window),
@@ -1068,7 +1052,7 @@ async function editFileTool(args: Record<string, unknown>, roots: string[]): Pro
       return errorResult(`Diff apply failed: ${err instanceof Error ? err.message : String(err)}. No changes written.`);
     }
     const finalContent = bom + (diffEol === '\r\n' ? out.result.replace(/\n/g, '\r\n') : out.result);
-    await fs.writeFile(filePath, finalContent, { encoding: 'utf8', mode: 0o600 });
+    await saveText(filePath, finalContent, before);
     recordTouchedFile(filePath, 'write');
     return dualResult({ path: filePath, applied: true, mode: 'diff', diff: { added: out.added, removed: out.removed } });
   }
@@ -1135,7 +1119,7 @@ async function editFileTool(args: Record<string, unknown>, roots: string[]): Pro
   // bytes and we don't rewrite the whole file just because EOLs differ (#187).
   // Re-attach any leading UTF-8 BOM that was stripped before matching (#254).
   const finalContent = bom + (eol === '\r\n' ? working.replace(/\n/g, '\r\n') : working);
-  await fs.writeFile(filePath, finalContent, { encoding: 'utf8', mode: 0o600 });
+  await saveText(filePath, finalContent, before);
   recordTouchedFile(filePath, 'write');
   return dualResult({ path: filePath, mode: 'edits', editsApplied: applied, diff });
 }
@@ -1537,7 +1521,7 @@ async function scanFileContent(
     if (!st.isFile() || st.size > SEARCH_MAX_FILE_BYTES || shouldStop()) return;
     const probe = Buffer.alloc(Math.min(8_000, st.size));
     if (probe.length) await handle.read(probe, 0, probe.length, 0);
-    if (looksBinary(probe) || shouldStop()) return;
+    if (looksBinaryHeuristic(probe) || shouldStop()) return;
 
     const lower = needle.toLowerCase();
     stream = handle.createReadStream({ encoding: 'utf8', start: 0, autoClose: false });

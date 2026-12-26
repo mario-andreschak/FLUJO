@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('app/api/browse/route');
@@ -20,6 +21,10 @@ const log = createLogger('app/api/browse/route');
  *
  * Without `path` the user's home directory is served. The response includes
  * the available drives on Windows so the picker can jump between them.
+ *
+ * What a person looks for comes first: in the home directory Documents, Desktop
+ * and Downloads, everywhere folders before files, and what is hidden after the others.
+ * What Windows and macOS keep for themselves is not listed.
  */
 
 const json = (body: unknown, status = 200) =>
@@ -34,6 +39,17 @@ interface BrowseEntry {
   isDirectory: boolean;
 }
 
+const OF_THE_SYSTEM = /^(ntuser\..*|desktop\.ini|thumbs\.db|\.ds_store|\$recycle\.bin|system volume information)$/i;
+/** A link can lead to a computer that does not answer. Opening such a folder says so. */
+const LINK_ANSWERS_MS = 1000;
+
+/** Whether a link leads to a folder. Nothing: Windows keeps it for old programs and lets nobody in. */
+async function leadsToFolder(link: string): Promise<boolean | undefined> {
+  const opened = fs.opendir(link).then(folder => folder.close()).then(() => true, ({ code }: NodeJS.ErrnoException) =>
+    code === 'EPERM' || code === 'EACCES' ? undefined : false);
+  return Promise.race([opened, sleep(LINK_ANSWERS_MS, true, { ref: false })]);
+}
+
 async function listWindowsDrives(): Promise<string[]> {
   const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
   const checks = await Promise.allSettled(
@@ -45,6 +61,13 @@ async function listWindowsDrives(): Promise<string[]> {
   return checks
     .filter((c): c is PromiseFulfilledResult<string> => c.status === 'fulfilled')
     .map(c => c.value);
+}
+
+/** Linux writes down what these are called in the language of the person. */
+async function foldersOfPerson(home: string): Promise<string[]> {
+  const names = await fs.readFile(path.join(home, '.config', 'user-dirs.dirs'), 'utf8').catch(() => '');
+  return [['DOCUMENTS', 'Documents'], ['DESKTOP', 'Desktop'], ['DOWNLOAD', 'Downloads']]
+    .map(([kind, usual]) => new RegExp(`^XDG_${kind}_DIR="\\$HOME/([^"]+)"`, 'm').exec(names)?.[1] ?? usual);
 }
 
 async function GET_handler(request: NextRequest) {
@@ -73,19 +96,21 @@ async function GET_handler(request: NextRequest) {
       return json({ error: message }, 400);
     }
 
-    const entries: BrowseEntry[] = dirents
-      .map(dirent => ({
-        name: dirent.name,
-        path: path.join(target, dirent.name),
-        isDirectory: dirent.isDirectory(),
-      }))
-      .sort((a, b) =>
-        a.isDirectory !== b.isDirectory
-          ? a.isDirectory
-            ? -1
-            : 1
-          : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-      );
+    const home = os.homedir();
+    const first = target === home ? await foldersOfPerson(home) : [];
+    const rank = ({ name, isDirectory }: BrowseEntry) => {
+      const isHidden = name.startsWith('.');
+      if (!isDirectory) return first.length + (isHidden ? 3 : 2);
+      if (isHidden) return first.length + 1;
+      return first.includes(name) ? first.indexOf(name) : first.length;
+    };
+    const found = await Promise.all(dirents.filter(({ name }) => !OF_THE_SYSTEM.test(name)).map(async (dirent) => {
+      const place = path.join(target, dirent.name);
+      return { name: dirent.name, path: place, isDirectory: dirent.isSymbolicLink() ? await leadsToFolder(place) : dirent.isDirectory() };
+    }));
+    const entries = found
+      .filter((entry): entry is BrowseEntry => entry.isDirectory !== undefined)
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
     const parentPath = path.dirname(target);
     return json({
@@ -93,7 +118,7 @@ async function GET_handler(request: NextRequest) {
       // At a filesystem top (posix "/", Windows drive root) dirname returns
       // the path itself — report no parent instead of a self-loop.
       parent: parentPath === target ? null : parentPath,
-      home: os.homedir(),
+      home,
       sep: path.sep,
       drives: process.platform === 'win32' ? await listWindowsDrives() : [],
       entries,

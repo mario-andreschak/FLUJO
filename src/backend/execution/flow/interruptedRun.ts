@@ -6,7 +6,7 @@ import path from 'node:path';
 import type OpenAI from 'openai';
 import { askOfConversation, isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import { askEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import type { CutOffCall } from '@/shared/types/chatPage';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
 import { isHelperAtWork } from '@/backend/services/subflowTasks';
@@ -244,16 +244,12 @@ function endAsLogged(state: SharedState): boolean {
 
 const NAMED_FILES = 50;
 
-/** What is different in the folders of the step since it began. A folder whose saved state is gone says nothing. */
-async function changesSince(folders: Record<string, string> = {}): Promise<Pick<CutOffCall, 'files' | 'fileCount'>> {
-  const changed = await Promise.all(Object.entries(folders).map(([root, state]) => shadowRepoService.compare(root, state).then(
-    ({ changed: files }) => files.map((file) => path.join(root, file.path)),
-    (error: unknown) => {
-      log.warn('Could not see what a call that was cut off had changed', { root, error });
-      return [];
-    },
-  )));
-  const files = changed.flat();
+/** The files that changed since these calls began. */
+async function changedBy(conversation = '', toolCalls: string[] = []): Promise<Pick<CutOffCall, 'files' | 'fileCount'>> {
+  const files = await askEarlierFiles('cutOff', { conversation, toolCalls }).catch((error: unknown) => {
+    log.warn('Could not see what a call that was cut off had changed', error);
+    return [];
+  });
   return files.length > 0 ? { files: files.slice(0, NAMED_FILES), fileCount: files.length } : {};
 }
 
@@ -280,8 +276,8 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
   const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) && !state.linkedCalls?.[toolCallId] ? [toolCallId] : []));
   const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
-  const changes = unknown.length > 0 ? await changesSince(recovery.folders) : {};
   for (const call of unknown) {
+    const changes = await changedBy(state.conversationId, [call.id]);
     const { startedAt = recovery.updatedAt, output } = began.get(call.id)!;
     askWhetherItHappened(state, call, { startedAt, ...(output ? { output } : {}), ...changes });
   }

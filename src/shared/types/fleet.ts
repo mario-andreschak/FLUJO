@@ -4,6 +4,8 @@
  */
 import type { AiPayment } from '@/shared/fleetModels';
 
+import type { FileChange, FileStep } from './earlierFiles';
+
 export const FLEET_PROTOCOL_VERSION = 1 as const;
 
 /** What one machine allows another linked machine to do on it. */
@@ -603,7 +605,7 @@ export interface MachineChangeView {
   /** Every machine whose work changed it, the latest last. */
   by: Array<{ machineId: string; name: string; at: number }>;
   /** `files`: that work, or a program it started, goes on in the folder. */
-  goesOn?: true;
+  goesOn?: boolean;
 }
 
 /** One value that differs. Keys and passwords are masked on both sides. */
@@ -618,8 +620,8 @@ export interface MachineChangeValue {
 /** `GET /api/fleet/changes/[changeId]`. */
 export interface MachineChangeDetail extends MachineChangeView {
   values: MachineChangeValue[];
-  /** `files`: the difference between the folder now and before the first change, for the changed files. */
-  patch?: string;
+  /** `files`: what is different since before the first change. */
+  files?: Array<FileChange & Partial<Pick<FileStep, 'lines' | 'noLines'>>>;
   /** False when the state before the change is no longer stored. */
   canUndo: boolean;
 }
