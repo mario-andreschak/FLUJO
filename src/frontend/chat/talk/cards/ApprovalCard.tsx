@@ -1,17 +1,21 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { whatAlwaysMeans, whyItAsks } from '@/frontend/components/approvals/words';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { secretWords } from '@/frontend/components/Fleet/secretWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { AskedFlujoTool } from '@/shared/flujoTools';
+import type { AskedCall } from '@/shared/types/approval';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { SEND_KEYS, type SendKeysQuestion } from '@/shared/types/fleet';
-import { AskCard } from './Card';
+import { AskCard, LineCard, Mark } from './Card';
 import { Deadline } from './Deadline';
+import { flujoQuestionOf } from './flujoQuestion';
 import { useMatter, useTyped } from './matterCards';
-import { toolRequestOf } from './request';
+import { toolRequestOf, toolWithApp } from './request';
 import { RequestView } from './RequestView';
 import styles from './Cards.module.css';
 
@@ -109,11 +113,39 @@ function SendKeysCard({ matter, machine, keys }: { matter: Matter } & SendKeysQu
   );
 }
 
+/** The AI wants to change FLUJO itself. The names of tools and what they get exactly stand under the details. */
+function FlujoCard({ matter, call, asks, own }: { matter: Matter; call: MatterOptions['approval']; asks: AskedCall; own: AskedFlujoTool }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { given, whole } = toolRequestOf(call);
+  const { title, lines, said } = flujoQuestionOf(own, given, asks.about, i18n);
+  return (
+    <Decide
+      matter={matter}
+      title={title}
+      why={whyItAsks(t, asks, call.app) || undefined}
+      yes={t('chat.card.yes')}
+      no={t('chat.card.no')}
+      always={asks.always && whatAlwaysMeans(t, asks.always, call.app)}
+    >
+      {lines.map(line => <p key={line} className={styles.small}>{line}</p>)}
+      {said && <div className={styles.result} tabIndex={0}><RichText text={said} /></div>}
+      <div>
+        <LineCard id={`request:${matter.id}`} mark={<Mark icon={ArticleOutlined} />} words={t('models.test.showDetails')}>
+          <p className={styles.small}>{toolWithApp(call)}</p>
+          {whole && <pre className={styles.code} tabIndex={0}>{whole}</pre>}
+        </LineCard>
+      </div>
+    </Decide>
+  );
+}
+
 /** The agent wants to do something it may not do without the person. */
 export function ApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
   const call = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
   if (call.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(call.arguments!) as SendKeysQuestion} />;
+  if (call.asks?.own) return <FlujoCard matter={matter} call={call} asks={call.asks} own={call.asks.own} />;
   const request = toolRequestOf(call);
   const { app } = call;
   const helper = call.asks?.helper;

@@ -1,9 +1,11 @@
 import { decodeToolName, type ToolNameMap } from '@/backend/execution/flow/handlers/toolNamespace';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { isAskedFlujoTool } from '@/shared/flujoTools';
 import type { ApprovalLevel, AskedCall, PermissionScope } from '@/shared/types/approval';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { chatPlaceOf } from './chatPlace';
+import { nameOfThing } from './nameOfThing';
 import { needsApproval } from './needsApproval';
 import { asksAtLeast, permissionsFor } from './permissions';
 import { actionOf, type KnownAction, type MadeCall } from './toolAction';
@@ -40,13 +42,16 @@ export async function askedAboutAction(
   const { ask, question, isChanged, isDemanded } = await needsApproval(
     level, action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here, permissions, atLeast, definition,
   );
-  if (!ask || !question) return isStepRule ? { tool, app, reason: 'step' } : undefined;
+  if (!ask && !isStepRule) return undefined;
+  const own = action.kind === 'flujo' && isAskedFlujoTool(tool) ? { own: tool, about: await nameOfThing(tool, action.args) } : {};
+  if (!ask || !question) return { tool, app, reason: 'step', ...own };
   const { reason, about, lasting } = question;
   const asked: AskedCall = {
     tool,
     ...(app ? { app } : {}),
     reason: isDemanded && reason === 'every' ? 'computer' : isChanged && definition ? 'changed' : reason,
     ...(about ? { about } : {}),
+    ...own,
     ...(isDemanded && reason !== 'every' ? { isDemanded } : {}),
   };
   if (!lasting || !place || isStepRule) return asked;

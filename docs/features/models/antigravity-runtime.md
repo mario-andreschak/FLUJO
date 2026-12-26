@@ -120,15 +120,18 @@ What FLUJO does and never does with the Google sign-in:
   stopped. The box says so, and its spinner can last that long. Runs that start
   meanwhile wait until the sign-in or sign-out is done.
 - agy has no setting that stops it from opening a browser. On a desktop that
-  is not signed in, a check of the sign-in (the model list, Test it, a turn
-  or a sign-out) can make agy open Google's sign-in page in a browser on the
+  is not signed in, a check of the sign-in (**Use** or **Test it**, the first
+  look at the model list, a turn or a sign-out) can make agy open Google's sign-in page in a browser on the
   computer running FLUJO by itself. FLUJO waits at most 30 seconds for agy's
   answer, then says Antigravity is not signed in, and that a sign-in page that
   opened by itself can be closed. Use **Sign in with Google** in the box instead.
+- FLUJO therefore does not start agy on the Google account by itself. After a
+  start, **AI models** only says that Antigravity is on this computer; **Use**
+  finds out whether it is signed in.
 - When a run finds that nobody is signed in, FLUJO stops trying until you act:
   runs without a key say to sign in, and agy is not started again in the
-  background. Opening the model list, Test it, a sign-in or a FLUJO restart
-  tries again.
+  background. **Use**, **Test it** or a sign-in tries again. After a restart
+  the next run tries once more; lists of models do not.
 
 Sign-in must happen for the operating-system user running FLUJO on that
 computer. A sign-in on another computer does not help a remote server or a

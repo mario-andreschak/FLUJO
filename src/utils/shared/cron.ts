@@ -25,6 +25,14 @@ export type Rhythm =
   | { every: 'week'; on: number; at: string }
   | { every: 'month'; on: number; at: string };
 
+/** It has one time of day, so it starts once on each of its days. */
+export function isAtMostDaily(cron: string): boolean {
+  const pattern = cron.trim();
+  if (pattern.startsWith('@')) return pattern !== '@hourly';
+  const fields = pattern.split(/\s+/);
+  return fields.slice(0, fields.length - 3).every(field => /^\d+$/.test(field));
+}
+
 /** How many of them fit into the next larger unit. A pattern starts anew with each of those, so only these steps keep the same distance. */
 const ROUND = { seconds: 60, minutes: 60, hours: 24 } as const;
 

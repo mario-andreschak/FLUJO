@@ -8,8 +8,10 @@ import { ItemRow, MainButton, QuietButton, Section } from '@/frontend/components
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
+import { folderName } from '@/frontend/chat/setup/projects';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
+import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
 import StateText from './StateText';
@@ -17,12 +19,15 @@ import TechnicalText from './TechnicalText';
 import type { PageNames } from './useAutomationNames';
 
 /** The rules somebody set on purpose, one line each. */
-function useRules() {
-  const { t } = useI18n();
+function useRules(names: PageNames) {
+  const { t, formatList } = useI18n();
   return (execution: PlannedExecution): string[] => {
     const gate = automationAiGate(execution);
-    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto' } = execution;
+    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto', workFolder, given } = execution;
     return [
+      ...(workFolder ? [t('automations.rule.folder', { folder: folderName(workFolder) })] : []),
+      ...(given?.apps ? [t('automations.rule.apps', { apps: formatList(given.apps.map(({ server }) => names.app(server))) })] : []),
+      ...(given?.instructions ? [t('automations.rule.instructions', { instructions: given.instructions })] : []),
       ...(gate ? [t('automations.rule.condition', { condition: gate.condition })] : []),
       ...(approvalPolicy === 'auto' ? [] : [t(`automations.rule.asks.${approvalPolicy}`)]),
       ...(overlapStrategy === 'queue' ? [] : [t(`automations.rule.overlap.${overlapStrategy}`)]),
@@ -56,7 +61,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const { t, tp } = i18n;
   const titleId = useId();
   const isLookOnly = useIsLookOnly();
-  const rulesOf = useRules();
+  const rulesOf = useRules(names);
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
   const { execution, status: { waitingStarts }, lastRun, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
@@ -109,9 +114,9 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         {agent && (
           <Box sx={{ mx: -1, borderBottom: 1, borderColor: 'divider' }}>
             <ItemRow
-              href={execution.personaId ? `/personas/${encodeURIComponent(execution.personaId)}` : magicLinkPath({ kind: 'flow', id: execution.flowId })}
+              href={execution.personaId ? `/personas/${encodeURIComponent(execution.personaId)}` : magicLinkPath(execution.modelId ? { kind: 'model', id: execution.modelId } : { kind: 'flow', id: execution.flowId })}
               primary={agent}
-              state={<Typography component="span" variant="body2" color="textSecondary">{sentence(t(execution.personaId ? 'automations.page.agentWithMemory' : 'automations.page.agent'))}</Typography>}
+              state={<Typography component="span" variant="body2" color="textSecondary">{sentence(t(execution.personaId ? 'automations.page.agentWithMemory' : execution.modelId ? 'automations.page.ai' : 'automations.page.agent'))}</Typography>}
             />
           </Box>
         )}
@@ -127,6 +132,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         )}
         {rulesOf(execution).map(rule => <Typography key={rule} variant="body2" color="textSecondary" sx={{ mt: 1, overflowWrap: 'anywhere' }}>{rule}</Typography>)}
       </Section>
+      <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
         <LastRuns execution={execution} lastRunId={lastRun?.runId} at={at} names={names} onRunAgain={runId => void run(runId)} />
       </Section>

@@ -8,13 +8,13 @@ type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waiting
 export function askedBy({ kind, text, options }: Matter): Asked {
   const [question] = kind === 'question' ? options as MatterOptions['question'] | undefined ?? [] : [];
   const { permission, skill } = question ?? {};
-  const helper = kind === 'approval' ? (options as MatterOptions['approval'] | undefined)?.asks?.helper : undefined;
+  const { helper, own } = (kind === 'approval' ? (options as MatterOptions['approval'] | undefined)?.asks : undefined) ?? {};
   const { error, recovery } = kind === 'decision' ? options as MatterOptions['decision'] | undefined ?? {} : {};
   return {
     waitingFor: kind === 'task' || kind === 'ticket' ? 'question' : kind === 'missing' ? 'decision' : kind,
     ...(kind === 'missing' ? { missing: options as MissingThing } : {}),
     waitingText: lineOf(text),
-    ...(permission || skill || helper ? { waitingAbout: { permission, skill, helper } } : {}),
+    ...(permission || skill || helper || own ? { waitingAbout: { permission, skill, helper, own } } : {}),
     ...(error ? { status: 'error' as const, lastError: error, recovery } : {}),
   };
 }

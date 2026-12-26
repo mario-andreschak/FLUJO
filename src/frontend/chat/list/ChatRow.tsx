@@ -3,7 +3,9 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useDuration } from '@/frontend/hooks/useDuration';
 import type { TranslationKey } from '@/frontend/i18n';
+import { useServerNow } from '@/frontend/services/serverClock';
 import { chatNewsAt, hasNoChatHere, nameOfHelper } from '@/shared/types/chatPage';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import type { ChatDoing } from '../store/state';
@@ -49,6 +51,14 @@ export interface ChatRowProps {
   onRename: (id: string, title: string | undefined) => void;
 }
 
+const SECOND = 1000;
+
+function WorkedFor({ startedAt }: { startedAt: number }) {
+  const duration = useDuration();
+  const took = useServerNow(SECOND) - startedAt;
+  return took >= SECOND ? <span className={styles.took}>{duration(took)}</span> : null;
+}
+
 /** One chat. What is done with it is caught by the list, which knows the row by `data-chat`. */
 export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const { placed, top, startOfToday, reachable, renaming, onRename } = props;
@@ -70,6 +80,8 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const second = doing ? signText : said ?? secondLineOf(row, props.worthSaying, startOfToday, i18n);
   const whole = doing || said !== undefined ? second : secondLineOf(row, props.worthSaying, startOfToday, i18n, true);
   const isShort = whole !== second;
+  const isAtStep = sign === 'working' && !doing && said === undefined && !row.waitsForAutomation;
+  const stepSince = isAtStep && typeof row.activity === 'object' ? row.activity.startedAt : undefined;
   const isMeeting = row.source === 'meeting';
   const helpers = row.helpers?.total ? tp(isMeeting ? 'chat.list.members' : 'chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
@@ -124,6 +136,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
               {isShort ? <><span aria-hidden>{second}</span><span className="sr-only">{whole}</span></> : second}
             </span>
           )}
+          {stepSince !== undefined && <WorkedFor startedAt={stepSince} />}
           {helpers && (
             <button
               type="button"

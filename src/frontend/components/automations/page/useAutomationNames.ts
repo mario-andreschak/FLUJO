@@ -8,6 +8,11 @@ import type { AutomationNames } from '@/frontend/utils/automationText';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
+import { nameOfAi } from '@/frontend/chat/setup/answerers';
+import { useNeedsAgent } from '@/frontend/chat/setup/NeedsAgent';
+import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useWhenAisChange } from '@/frontend/chat/setup/useWhenAisChange';
+import type { Model } from '@/shared/types/model';
 import { readApps } from '../start/apps';
 
 export interface PageNames extends AutomationNames {
@@ -18,6 +23,7 @@ export interface PageNames extends AutomationNames {
 /** Who can work. A list is missing until it is read, which is not the same as empty. */
 export interface Agents {
   flows?: readonly Flow[];
+  ais?: readonly Model[];
   withMemory?: readonly Persona[];
   isFailed: boolean;
   readAgain: () => void;
@@ -36,20 +42,29 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
   const flowList = useReading('flows', readFlows);
   const memoryList = useReading('withMemory', () => personasService.list());
   const { value: apps } = useReading('apps', readApps);
+  const needsAgent = useNeedsAgent();
+  const aiList = useReading(needsAgent ? null : 'ais', useSetupServices().ais);
+  useWhenAisChange(aiList.readAgain);
   const { value: flows } = flowList;
+  const { value: ais } = aiList;
   const { value: withMemory } = memoryList;
   const names = useMemo<PageNames>(() => ({
     agent: id => nameIn(flows, id),
     automation: id => entries?.find(({ execution }) => execution.id === id)?.execution.name,
     app: name => shownServerName(apps ?? [], name),
     timezone,
-    runs: ({ flowId, personaId }) => personaId ? nameIn(withMemory, personaId) : nameIn(flows, flowId),
-  }), [flows, withMemory, apps, entries, timezone]);
+    runs: ({ flowId, personaId, modelId }) => {
+      if (personaId) return nameIn(withMemory, personaId);
+      const ai = modelId && ais?.find(({ id }) => id === modelId);
+      return ai ? nameOfAi(ai) : nameIn(flows, flowId);
+    },
+  }), [ais, flows, withMemory, apps, entries, timezone]);
   const agents: Agents = {
     flows,
+    ais,
     withMemory,
-    isFailed: Boolean(flowList.failure || memoryList.failure),
-    readAgain: () => { void flowList.readAgain(); void memoryList.readAgain(); },
+    isFailed: Boolean(flowList.failure || memoryList.failure || aiList.failure),
+    readAgain: () => { void aiList.readAgain(); void flowList.readAgain(); void memoryList.readAgain(); },
   };
   return { agents, names };
 }

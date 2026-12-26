@@ -1,11 +1,11 @@
-import { talkToLauncher } from '@/backend/launcher';
+import { startWithComputer, talkToLauncher } from '@/backend/launcher';
 import { saveUntilStored, waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
 
-const told: Array<{ type: string; texts?: string[] }> = [];
+const told: Array<{ type: string; texts?: string[]; wanted?: boolean }> = [];
 const originalSend = process.send;
 const before = { message: process.listeners('message'), disconnect: process.listeners('disconnect') };
-const say = (type: string) => process.listeners('message').find(listener => !before.message.includes(listener))!({ type }, undefined);
+const say = (type: string, more = {}) => process.listeners('message').filter(listener => !before.message.includes(listener)).forEach(listener => listener({ type, ...more }, undefined));
 const stop = jest.fn();
 let isFull = false;
 const save = (kind: 'chat' | 'goal', id: string) => saveUntilStored(() => {
@@ -38,6 +38,21 @@ it('tells the launcher in every language what is not saved yet and why, tries ag
   await saved;
   expect(told.at(-1)).toEqual({ type: 'flujo:notSaved', texts: undefined });
   expect(stop).not.toHaveBeenCalled();
+});
+
+it('asks the desktop app whether it starts with the computer, and knows without one that nobody can say', async () => {
+  await expect(startWithComputer(true)).resolves.toBeNull();
+  process.env.FLUJO_DESKTOP = '1';
+  process.env.FLUJO_LAUNCHER = String(process.ppid);
+  try {
+    const answer = startWithComputer(true);
+    expect(told.at(-1)).toEqual({ type: 'flujo:startWithComputer', wanted: true });
+    say('flujo:startsWithComputer', { starts: true });
+    await expect(answer).resolves.toBe(true);
+  } finally {
+    delete process.env.FLUJO_DESKTOP;
+    delete process.env.FLUJO_LAUNCHER;
+  }
 });
 
 it('ends when the launcher says so or is gone', () => {

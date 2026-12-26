@@ -2,14 +2,19 @@
 
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
+import type { Model } from '@/shared/types/model';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
 
+// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
   return { useSearchParams: () => (navigation ??= jest.requireActual('./automationsPage').navigationOfTheWindow()).useSearchParams() };
@@ -290,9 +295,9 @@ describe('one automation', () => {
   });
 
   it('shows its runs, and one run with its chat, its problems and what came out', async () => {
-    renderPage([mail({ saveConversations: true })], { runs: [
+    renderPage([mail()], { runs: [
       run('old', { status: 'skipped', reason: { kind: 'still-running' }, firedAt: minutesAgo(400) }),
-      run('new', { conversationId: 'c1', outputText: 'Three urgent letters.', problemReports: [{ kind: 'tool_failure', detail: 'No access to the folder', continued: true, count: 1 }] as never }),
+      run('new', { conversationId: 'c1', hasChat: true, outputText: 'Three urgent letters.', problemReports: [{ kind: 'tool_failure', detail: 'No access to the folder', continued: true, count: 1 }] as never }),
     ] });
     const runs = await screen.findByRole('region', { name: 'Last runs' }).catch(() => screen.getByText('Last runs').closest('section')!);
     const rows = await within(runs as HTMLElement).findAllByRole('listitem');
@@ -400,10 +405,8 @@ describe('the form', () => {
   it('needs only an agent: the time and the name are filled in', async () => {
     const { create } = renderPage([mail()]);
     await press('New automation');
-    const form = await screen.findByRole('dialog', { name: 'New automation' });
-    await press('Save');
-    expect(within(form).getByText('Choose an agent that can take on work.')).toBeInTheDocument();
-    await pick('Agent', 'Writer');
+    await screen.findByRole('dialog', { name: 'New automation' });
+    await pick('Who answers', 'Writer');
     type('Message to the agent', 'Write the news. Keep it short.');
     await press('Save');
     await waitFor(() => expect(create).toHaveBeenCalled());
@@ -446,7 +449,7 @@ describe('the form', () => {
   it('shows a new automation at once, however long the next list takes', async () => {
     const { list } = renderPage([mail()]);
     await press('New automation');
-    await pick('Agent', 'Writer');
+    await pick('Who answers', 'Writer');
     let answer: (value: PlannedExecutionListResponse) => void = () => {};
     list.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
     await press('Save');
@@ -532,7 +535,7 @@ describe('the form', () => {
     update.mockResolvedValue({ success: true });
     create.mockResolvedValueOnce({ success: false, error: 'timeout' }).mockResolvedValueOnce({ success: false, exists: true, error: 'exists' });
     await press('New automation');
-    await pick('Agent', 'Writer');
+    await pick('Who answers', 'Writer');
     await press('Save');
     await screen.findByText(/Everything you filled in is still here/);
     await press('Save');
@@ -546,7 +549,7 @@ describe('the form', () => {
     expect(screen.queryByText(/was deleted/)).not.toBeInTheDocument();
     readFlows.mockResolvedValue(flows);
     await changed();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveValue('Research assistant'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
     expect(screen.queryByText('The agents could not be loaded.')).not.toBeInTheDocument();
   });
 
@@ -554,7 +557,7 @@ describe('the form', () => {
     const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail', withMemory: [{ id: 'mia', name: 'Mia', lifecycleState: 'disabled', provisioningState: 'pending' }] as never });
     jest.spyOn(personasService, 'getComposition').mockResolvedValue({ core: { effectiveFlowRef: 'mia-work', readiness: { state: 'ready' } }, behaviorCards: [] } as never);
     const form = await screen.findByRole('dialog', { name: 'Change the automation' });
-    await pick('Agent', 'Mia Turned off');
+    await pick('Who answers', 'Mia Turned off');
     expect(await within(form).findByText('Turned off')).toBeInTheDocument();
     await waitFor(() => expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled());
     click(within(form).getByRole('button', { name: 'Save' }));
@@ -646,10 +649,51 @@ it('starts a new one on the clock of this person when FLUJO runs in another time
   const { create } = renderPage([mail()], { timezone: elsewhere });
   expect(await screen.findByText(`Every day at 8:00 AM (${elsewhere}) · Research assistant`)).toBeInTheDocument();
   await press('New automation');
-  await pick('Agent', 'Writer');
+  await pick('Who answers', 'Writer');
   await press('Save');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0].trigger).toMatchObject({ type: 'schedule', timezone: own });
+});
+
+it('makes up for a missed start by itself when it runs once a day at most, until the person says otherwise', async () => {
+  const { create } = renderPage([], { address: '/automation/triggers?add=1' });
+  const box = await screen.findByRole('checkbox', { name: /Make up for a start missed/ });
+  expect(box).toBeChecked();
+  await pick('How often', 'Every few minutes');
+  expect(box).not.toBeChecked();
+  await pick('How often', 'Every week');
+  click(box);
+  await pick('Who answers', 'Writer');
+  await press('Save');
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0].trigger).toMatchObject({ cron: '0 9 * * 1', catchUp: false });
+});
+
+it('begins with who answered last, the folder and the level of the last new chat, and lets an AI work without an agent', async () => {
+  rememberSetup({ answerer: { kind: 'agent', id: 'write', name: 'Writer' }, folder: { path: 'C:/work/Invoices', name: 'Invoices' }, level: 'ask' });
+  const { create } = renderPage([], { address: '/automation/triggers?add=1', ais: [{ id: 'claude', name: 'claude', displayName: 'Claude' } as Model] });
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Writer'));
+  expect(await button('Folder: Invoices')).toBeInTheDocument();
+  expect(await button('When it asks you: Ask first')).toBeInTheDocument();
+  await pick('Who answers', 'Claude');
+  await press('Save');
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0]).toMatchObject({ flowId: '', modelId: 'claude', workFolder: 'C:/work/Invoices', approvalPolicy: 'pause' });
+});
+
+it('says that it needs FLUJO to be open, with the switch that starts FLUJO with the computer where there is one', async () => {
+  const page = renderPage([mail()], { address: '/automation/triggers?automation=mail', startsWithComputer: false });
+  expect(await screen.findByText('Runs while FLUJO is open on this computer.')).toBeInTheDocument();
+  const own = await screen.findByRole('switch', { name: 'Start FLUJO with this computer' });
+  expect(own).not.toBeChecked();
+  click(own);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/start-with-computer', expect.objectContaining({ method: 'PUT', body: '{"starts":true}' })));
+  await waitFor(() => expect(own).toBeChecked());
+  page.unmount();
+
+  renderPage([mail()], { address: '/automation/triggers?automation=mail' });
+  expect(await screen.findByText('Runs while FLUJO is open on this computer.')).toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Start FLUJO with this computer' })).not.toBeInTheDocument();
 });
 
 it('keeps to the clock of this person when an automation gets another start', async () => {
