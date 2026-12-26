@@ -315,6 +315,21 @@ describe('a chat follows the server', () => {
     page.stop();
     expect(server.streams).toBe(0);
   });
+
+  it('reads its list once, also when the browser lets it keep watch only afterwards', async () => {
+    const { locks } = navigator;
+    const letIn: Array<() => void> = [];
+    const request = (...wish: Parameters<LockManager['request']>) =>
+      new Promise(resolve => letIn.push(() => resolve(locks.request(...wish))));
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server);
+    for (const come of letIn) come();
+    await settle();
+    expect(page.state().keepsWatch).toBe(true);
+    expect(page.network.count('list')).toBe(1);
+  });
 });
 
 describe.each([
@@ -369,21 +384,6 @@ describe.each([
     await showWindows('visible');
     expect(server.streams).toBe(8);
     expect(pages.map(page => page.state().list.needsYou)).toEqual(Array(8).fill(1));
-  });
-
-  it('reads its list once, also when the browser lets it keep watch only afterwards', async () => {
-    const { locks } = navigator;
-    const letIn: Array<() => void> = [];
-    const request = (...wish: Parameters<LockManager['request']>) =>
-      new Promise(resolve => letIn.push(() => resolve(locks.request(...wish))));
-    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
-    const server = new StandInServer();
-    server.addChat({ id: 'a' });
-    const page = await openWindow(server);
-    for (const come of letIn) come();
-    await settle();
-    expect(page.state().keepsWatch).toBe(true);
-    expect(page.network.count('list')).toBe(1);
   });
 
   it('another window keeps watch when the one that did is closed, and it knows what happened until then', async () => {

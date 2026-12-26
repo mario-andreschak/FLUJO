@@ -58,6 +58,7 @@ export const places: Place[] = [
 
 export const morePlaces: Place[] = [
   { name: 'frame.usage', path: '/statistics', width: USAGE_WIDTH, icon: InsertChartOutlinedRounded, tour: 'nav-statistics' },
+  { name: 'phone.menu', title: 'phone.title', path: '/phone', icon: PhoneAndroidRounded, tour: 'nav-phone', isForOthers: true },
   {
     name: 'frame.settings',
     path: '/settings',
