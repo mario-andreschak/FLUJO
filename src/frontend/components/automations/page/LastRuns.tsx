@@ -6,8 +6,9 @@ import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { dayAndTime, sentence } from '@/frontend/utils/automationText';
-import type { PlannedExecution, ShownRun } from '@/shared/types/plannedExecution';
+import type { PlannedExecution, RunNow, ShownRun } from '@/shared/types/plannedExecution';
 import { runState } from './automationState';
+import RunningRuns from './RunningRuns';
 import RunSheet, { useRunFacts } from './RunSheet';
 import type { PageNames } from './useAutomationNames';
 
@@ -44,8 +45,10 @@ function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number;
 }
 
 /** The runs of one automation, the newest first, as far back as FLUJO has them. */
-export default function LastRuns({ execution, lastRunId, at, names, onRunAgain }: {
+export default function LastRuns({ execution, lastRunId, now, at, names, onRunAgain }: {
   execution: PlannedExecution;
+  /** The ones that go on. */
+  now: readonly RunNow[];
   /** A new one makes the list read again. */
   lastRunId?: string;
   at: number;
@@ -88,8 +91,9 @@ export default function LastRuns({ execution, lastRunId, at, names, onRunAgain }
 
   return (
     <>
-      {runs?.shown.length === 0 && <Typography variant="body2" color="textSecondary">{t('automations.run.none')}</Typography>}
+      {runs?.shown.length === 0 && now.length === 0 && <Typography variant="body2" color="textSecondary">{t('automations.run.none')}</Typography>}
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, mx: -1 }}>
+        <RunningRuns runs={now} at={at} />
         {runs?.shown.slice(0, count).map(record => (
           <RunRow key={record.runId} record={record} at={at} names={names} onSelect={() => setOpenRun(record)} />
         ))}

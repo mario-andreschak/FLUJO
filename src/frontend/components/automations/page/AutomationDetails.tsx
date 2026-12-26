@@ -42,6 +42,8 @@ function Solve({ fix, onEdit }: { fix: Fix; onEdit: () => void }) {
   return fix.href ? <TextLink component={Link} href={fix.href}>{fix.label}</TextLink> : <QuietButton changes size="small" onClick={onEdit}>{fix.label}</QuietButton>;
 }
 
+const NONE: readonly never[] = [];
+
 export interface AutomationDetailsProps {
   entry: PlannedExecutionListEntry;
   at: number;
@@ -63,7 +65,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const isLookOnly = useIsLookOnly();
   const rulesOf = useRules(names);
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
-  const { execution, status: { waitingStarts }, lastRun, needsStarter, mayNotRun, runsFor } = entry;
+  const { execution, status: { waitingStarts }, lastRun, now = NONE, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
@@ -134,7 +136,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       </Section>
       <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
-        <LastRuns execution={execution} lastRunId={lastRun?.runId} at={at} names={names} onRunAgain={runId => void run(runId)} />
+        <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRunAgain={runId => void run(runId)} />
       </Section>
     </Stack>
   );

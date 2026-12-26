@@ -1,7 +1,7 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ChatRun, ChatSetup } from '@/shared/types/chatPage';
 import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
@@ -305,6 +305,18 @@ const DAY_MS = 24 * 60 * 60_000;
 /** When an automation asks, in the levels of a chat. */
 export const POLICY_OF_LEVEL = { never: 'auto', matters: 'matters', ask: 'pause' } as const satisfies Record<ChatSetup['level'], PlannedExecution['approvalPolicy']>;
 
+/** A run from its beginning until its record is there. */
+export interface RunNow {
+  runId: string;
+  /** ISO time it began. */
+  since: string;
+  conversationId?: string;
+  /** Its chat can be opened. */
+  hasChat?: true;
+  /** What its chat says that it waits for. */
+  waits?: Pick<ChatRun, 'retryAt' | 'waitsFor' | 'app' | 'automation'>;
+}
+
 /** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */
 export const catchesUp = ({ catchUp, cron }: Pick<ScheduleTriggerConfig, 'catchUp' | 'cron'>): boolean => catchUp ?? isAtMostDaily(cron);
 
@@ -492,6 +504,8 @@ export type AutomationReason =
   | { kind: 'agent-gone' }
   | { kind: 'folder-gone'; folder: string }
   | { kind: 'had-to-ask' }
+  /** A person stopped it. */
+  | { kind: 'stopped' }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | AppProblem

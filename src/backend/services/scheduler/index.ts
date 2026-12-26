@@ -33,6 +33,7 @@ import {
   PlannedExecution,
   PlannedExecutionsFile,
   PlannedExecutionStatus,
+  RunNow,
   RunRecord,
   TriggerFirePayload,
   type WorkerRecoveryStatus,
@@ -90,6 +91,8 @@ import {
   type StableTerminalPublicationReceipt,
 } from './runHistory';
 import { runInfoOf } from './runInfo';
+import { runsNow } from './runsNow';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { inFolderOf, nameOfWorker, whoRuns } from './choicesOfAutomation';
 import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import {
@@ -245,6 +248,8 @@ export interface PlannedExecutionListEntry {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
+  /** The runs that go on, the newest first. */
+  now: RunNow[];
 }
 
 export interface SchedulerPersonaRetirementResult {
@@ -291,6 +296,7 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
 
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
+  if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
   const modelId = modelsUsed?.at(-1);
   const { code, errorClass } = normalizeChatError(error);
   if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
@@ -1193,7 +1199,10 @@ export class SchedulerService {
       file.executions.map(async execution => {
         const recovery = await this.refreshWorkerRecoveryStatus(execution, file.paused);
         if (recovery) this.workerRecoveryStatuses.set(execution.id, recovery);
-        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id) };
+        const now = await runsNow([...this.running.get(execution.id) ?? []].map(([runId, since]) => (
+          { runId, since, conversationId: this.live.get(runId)?.start.conversationId }
+        )));
+        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id), now };
       })
     );
   }

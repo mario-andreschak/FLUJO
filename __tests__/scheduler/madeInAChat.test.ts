@@ -5,6 +5,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -75,6 +76,17 @@ it('lets a named agent do the work instead, where the chat works', async () => {
   expect(await kept(id)).not.toHaveProperty('given');
 });
 
+it('counts as using its agent, also when its chat is gone', async () => {
+  const usedAt = async () => (await jim.flujo.part<typeof import('@/backend/services/flow/agentList')>('backend/services/flow/agentList').listAgents(true)).find(({ id }) => id === 'agent')?.usedAt;
+  const before = await usedAt();
+  const { execution } = await scheduler().create({ name: 'Quiet', enabled: true, flowId: 'agent', prompt: 'work quietly', trigger: { type: 'schedule', cron: '0 9 * * 1' }, tell: 'never' });
+  const { record } = await scheduler().runNow(execution!.id);
+  expect(record).toMatchObject({ status: 'completed' });
+  await jim.flujo.part<typeof import('@/backend/execution/flow/deleteConversations')>('backend/execution/flow/deleteConversations').deleteConversations([record!.conversationId!], 'never', 'helpers-too');
+  expect(await usedAt()).toBe(Date.parse(record!.firedAt));
+  expect(await usedAt()).toBeGreaterThan(before ?? 0);
+});
+
 it('goes on with another AI when its own is gone, and says when its folder is', async () => {
   const folder = await newFolder('gone');
   const input = { name: 'Alone', enabled: true, flowId: '', modelId: 'no longer here', prompt: 'work alone', trigger: { type: 'schedule', cron: '0 9 * * 1' }, workFolder: folder, tell: 'never' } as const;
@@ -85,4 +97,26 @@ it('goes on with another AI when its own is gone, and says when its folder is', 
 
   await jim.flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore').removeProject(folder);
   expect((await scheduler().runNow(execution!.id)).record).toMatchObject({ status: 'error', reason: { kind: 'folder-gone', folder } });
+});
+
+it('says while it works since when, in which chat and what it waits for, and can be stopped there', async () => {
+  jim.flujo.ai.thinks = true;
+  const { execution } = await scheduler().create({ name: 'Long', enabled: true, flowId: '', modelId: 'played', prompt: 'take your time', trigger: { type: 'schedule', cron: '0 9 * * 1' }, tell: 'always' });
+  const isRun = scheduler().runNow(execution!.id);
+  await waitUntil(() => jim.flujo.ai.isThinkingAbout('take your time'), { waitingFor: 'the AI to be asked' });
+  const runs = async () => (await scheduler().list()).find(entry => entry.execution.id === execution!.id)!.now;
+  const [run, ...others] = await runs();
+  expect(others).toEqual([]);
+  expect(run).toMatchObject({ since: expect.any(String), conversationId: expect.any(String), hasChat: true, waits: {} });
+
+  const retryAt = Date.now() + 60_000;
+  jim.flujo.part<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>('backend/execution/flow/engine/ExecutionEventBus').executionEventBus
+    .emit(run.conversationId!, { type: 'recovery:retry', attempt: 2, waitingSince: Date.now(), retryAt, failure: { message: 'busy', retryable: true } } as never);
+  expect((await runs())[0].waits).toEqual({ retryAt });
+
+  const { status } = await fetch(`/v1/chat/conversations/${run.conversationId}/cancel`, { method: 'POST' });
+  expect(status).toBe(200);
+  jim.flujo.ai.thinks = false;
+  expect((await isRun).record).toMatchObject({ status: 'error', reason: { kind: 'stopped' } });
+  expect(await runs()).toEqual([]);
 });

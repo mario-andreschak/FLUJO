@@ -2,6 +2,7 @@ import {
   PeopleOfAutomation,
   PlannedExecution,
   PlannedExecutionStatus,
+  RunNow,
   RunRecord,
   ShownRun,
 } from '@/shared/types/plannedExecution';
@@ -35,6 +36,8 @@ export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
+  /** The runs that go on, the newest first. */
+  now?: RunNow[];
   /** Its agent or its app was deleted, so it needs another one. */
   missing?: 'agent' | 'app';
   /** Its agent, or a helper of it, has an app that is gone or switched off. */

@@ -3,6 +3,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
+import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
@@ -315,6 +316,28 @@ describe('one automation', () => {
     click(await screen.findByRole('button', { name: /Stopped halfway|broken off|interrupted/i }));
     await press('Run again');
     expect(runNow).toHaveBeenCalledWith('mail', 'broken');
+  });
+
+  it('shows a run from its beginning: what it waits for, its chat, and Stop', async () => {
+    const cancel = jest.spyOn(chatService, 'cancel').mockResolvedValue();
+    const now = [{ runId: 'run-now', since: minutesAgo(23), conversationId: 'chat-now', hasChat: true as const, waits: { retryAt: NOW + 4 * 60_000 } }];
+    renderPage([mail({}, { status: { running: true, runningSince: minutesAgo(23) }, now })], { address: '/automation/triggers?automation=mail', runs: [run('before')] });
+    const runs = await screen.findByRole('region', { name: 'Last runs' });
+    await waitFor(() => expect(within(runs).getAllByRole('listitem')).toHaveLength(2));
+    const [first] = within(runs).getAllByRole('listitem');
+    expect(first).toHaveTextContent(/The AI does not answer\. Next try: .*Working/);
+    expect(within(first).getByRole('link', { name: 'Open the chat' })).toHaveAttribute('href', expect.stringContaining('chat-now'));
+    click(within(first).getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith('chat-now'));
+    expect(within(first).getByText('Stopping')).toBeInTheDocument();
+  });
+
+  it('says that somebody stopped a run, and does not call that a failure', async () => {
+    const ended = run('ended', { status: 'error', reason: { kind: 'stopped' } });
+    renderPage([mail({}, { lastRun: ended })], { address: '/automation/triggers?automation=mail', runs: [ended] });
+    const runs = await screen.findByRole('region', { name: 'Last runs' });
+    expect(await within(runs).findByText('Stopped · Somebody stopped this run')).toBeInTheDocument();
+    expect(screen.queryByText(/Failed/)).toBeNull();
   });
 
   it('leads to the chat of a run that waits for an answer', async () => {
