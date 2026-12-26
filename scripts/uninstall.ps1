@@ -189,22 +189,8 @@ if ($confirm -cne 'DELETE') {
 # 5. Execute.
 # ---------------------------------------------------------------------------
 
-# 5a. Stop a running FLUJO so its files are not locked (port 4200, same as launcher).
-Write-Step "Stopping any running FLUJO (port 4200)"
-try {
-    $conns = Get-NetTCPConnection -LocalPort 4200 -State Listen -ErrorAction SilentlyContinue
-    $pids = $conns | Select-Object -ExpandProperty OwningProcess -Unique
-    foreach ($processId in $pids) {
-        if ($processId) {
-            # No /T (tree kill): avoid killing this uninstaller's own process tree.
-            taskkill /PID $processId /F 2>$null | Out-Null
-            Write-Ok "Stopped process PID $processId."
-        }
-    }
-    if (-not $pids) { Write-Ok "Nothing listening on port 4200." }
-} catch {
-    Write-Warn2 "Could not check/stop the FLUJO process: $($_.Exception.Message)"
-}
+# 5a. Close the running FLUJO of this folder the way the setup does: it may keep its data elsewhere, and saves first.
+Stop-FlujoInstallProcesses -InstallDir $installDir
 
 # 5b. Uninstall the chosen prerequisites via winget.
 foreach ($p in $toRemove) {
