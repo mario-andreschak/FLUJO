@@ -19,17 +19,18 @@ import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import type { ConnectionDraft } from './connectionDraft';
 import ConnectionForm from './ConnectionForm';
 import MainSettings from './MainSettings';
-import { connectionLine, connectionOf } from './modelFacts';
+import { connectionLine } from './modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { nameOfModel } from './modelOrder';
-import { useStateText, type ModelState } from './modelState';
+import { isBroken, useStateText, type ModelState } from './modelState';
 import type { SaveProblem } from '@/frontend/utils/changesStore';
 import MoreSettings from './MoreSettings';
 import OrderSettings from './OrderSettings';
 
 /** What the person came to put right. Each click is a new one, so it leads there again. */
-export interface Repairing { id: string; what: 'key' | 'settings' }
+export interface Repairing { id: string; what: keyof typeof WHERE_TO_REPAIR }
 
-const WHERE_TO_REPAIR = { key: '[name="ApiKey"]', settings: '[role="combobox"], input' };
+const WHERE_TO_REPAIR = { key: '[name="ApiKey"]', address: '[name="baseUrl"]', settings: '[role="combobox"], input' };
 
 export interface ModelDetailsProps {
   model: Model;
@@ -86,7 +87,6 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const connection = connectionOf(model, models);
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name, model.reasoningEffortOptions);
   const isElsewhere = runsElsewhere(model);
-  const isBroken = state?.kind === 'signedOut' || state?.kind === 'noKey' || state?.kind === 'fails';
   const { fallbackPolicy } = model;
 
   return (
@@ -96,9 +96,9 @@ export default function ModelDetails(props: ModelDetailsProps) {
           <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfModel(model)}</Typography>
           <Typography variant="body2" color="textSecondary">
             {connectionLine(connection, { t })}
-            {state && !isBroken ? `. ${stateText(state)}.` : ''}
+            {state && !isBroken(state) ? `. ${stateText(state)}.` : ''}
           </Typography>
-          {state && isBroken && (
+          {isBroken(state) && (
             <Typography variant="body2" color="error">
               {stateText(state)}{' '}
               <QuietButton changes size="small" onClick={props.onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>

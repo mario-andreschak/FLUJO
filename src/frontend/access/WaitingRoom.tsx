@@ -3,6 +3,7 @@
 import { Box, Typography } from '@mui/material';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import AppLoading from '@/frontend/components/AppLoading';
+import CopyBlock from '@/frontend/components/shared/CopyBlock';
 import { Fold, MainButton } from '@/frontend/components/ui';
 import { setSelectedWorkspace, workspaceLinkRecoveryUrl } from '@/frontend/utils/workspaceSelection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -55,16 +56,23 @@ export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }:
       const { problem } = notInYet;
       return (
         <Door isNews title={problem ? t(`folders.${problem.kind}`, { folder: problem.folder }) : t('folders.unknown')}>
+          {problem?.command && <CopyBlock text={problem.command} />}
           <Typography>{t('folders.goesOn')}</Typography>
           {problem && <Fold title={t('ui.details')}><Typography variant="body2">{problem.reason}</Typography></Fold>}
         </Door>
       );
     }
+    case 'not-open-here':
+      return (
+        <Door isNews title={t(notInYet.itsComputer ? 'shell.bootstrap.onlyItsComputer' : 'shell.bootstrap.notAtThisAddress')}>
+          <Box><MainButton onClick={lookAgain}>{t('shell.bootstrap.retry')}</MainButton></Box>
+        </Door>
+      );
     default: {
       const { words, command } = PROBLEMS[notInYet.kind];
       return (
         <Door isNews title={t(words)}>
-          {command && <Typography component="code">{command}</Typography>}
+          {command && <CopyBlock text={command} />}
           {isHeldBack && <Typography>{t('people.start.onlyHere')}</Typography>}
           {notInYet.kind === 'owner-file-unusable' && <Fold title={t('signIn.owner.pairing.title')}><FirstOwnerPairing onPaired={lookAgain} /></Fold>}
           <Box><MainButton onClick={lookAgain}>{t('shell.bootstrap.retry')}</MainButton></Box>

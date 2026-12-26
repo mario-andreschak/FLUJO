@@ -23,7 +23,8 @@ FLUJO looks once a day whether there is a newer version. When there is one, a li
 | Windows setup | Yes | Run the newest [`flujo-setup.exe`](windows.md) |
 | Git copy, also from the Linux and macOS script | Yes, when it runs with `flujo` or `npm start`. Your files and your branch stay as they are | `git pull --ff-only; npm ci; npm run build` |
 | [Desktop app](desktop.md) | The app renews itself | |
-| [Docker](docker.md) | No; the page shows the command to copy | `git pull --ff-only; docker compose up --build --detach` |
+| [Docker](docker.md), ready image | No; the page shows the command to copy | `docker compose pull; docker compose up --detach` |
+| [Docker](docker.md), built yourself | No; the page shows the command to copy | `git pull --ff-only; docker compose up --build --detach` |
 | Machines of the Fleet | Their own page updates a machine FLUJO made | |
 
 A new version never replaces the files of the running one. It is put beside them, into the folder `versions` of your FLUJO
@@ -47,8 +48,10 @@ where it is, and FLUJO does not offer the version you left again. If something r
 does when it starts, FLUJO fetches them again.
 
 Agents, chats and keys are read by the version before as well. What only the newer version knows can be missing there until
-you renew again; its [release notes](https://github.com/mario-andreschak/FLUJO/releases) say so. To be able to return to
-exactly what you had, make a backup first: **Settings → Storage and backup → Make a backup**.
+you renew again; its [release notes](https://github.com/mario-andreschak/FLUJO/releases) say so. To be able to go back to
+how your agents, chats, automations and settings are now, make a backup first: **Settings → Storage and backup → Make a
+backup**. Bringing it back puts them together with what you have by then; keys, passwords and the files of apps are not in
+it and stay as they are on this computer.
 
 If a version chosen in FLUJO does not start at all, install the newest FLUJO yourself, or delete the file
 `versions/start.json` in your FLUJO data (`~/.flujo`, or the install folder of the Windows setup). FLUJO then starts the

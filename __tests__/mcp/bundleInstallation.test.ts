@@ -11,10 +11,13 @@ import { PUT as UPLOAD } from '@/app/api/uploads/[uploadId]/route';
 import { mcpService } from '@/backend/services/mcp';
 import { pauseInstallations, resumeInterruptedInstallations } from '@/backend/services/mcp/appInstallations';
 import { mcpbInstallDir, mcpbRoot } from '@/backend/services/mcp/mcpb/files';
+import { ordinaryBackupData } from '@/backend/services/workspace/backupExport';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { isInstalling } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import type { McpbReview } from '@/shared/types/mcp/mcpb';
+import { StorageKey } from '@/shared/types/storage';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 import { waitUntil } from '../helpers/waitFor';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 
@@ -68,10 +71,13 @@ async function ask(body: Record<string, unknown>) {
   const answer = await BUNDLES(send('/api/mcp/bundles', 'POST', JSON.stringify(body)));
   return { status: answer.status, body: await answer.json() };
 }
-async function add(bytes: Buffer, userConfig: Record<string, unknown> = { token: 'secret-token' }) {
+async function look(bytes: Buffer) {
   const uploadId = randomUUID();
   await sendPart(uploadId, bytes, 0);
-  const review = (await ask({ action: 'review', uploadId })).body as McpbReview;
+  return { uploadId, review: (await ask({ action: 'review', uploadId })).body as McpbReview };
+}
+async function add(bytes: Buffer, userConfig: Record<string, unknown> = { token: 'secret-token' }) {
+  const { uploadId, review } = await look(bytes);
   return ask({ action: 'install', uploadId, reviewedDigest: review.digest, serverName: review.suggestedServerName, userConfig });
 }
 
@@ -174,6 +180,27 @@ it('brings an app to a new version while the old one works, and keeps its key an
   await ended();
   expect(await config()).toMatchObject({ disabled: true, source: { version: '3.0.0' } });
 }, 120_000);
+
+it('asks for the file of an app that came back from a backup, and installs it in its place', async () => {
+  await add(await bundle(), { greeting: 'Hi', token: 'secret-token' });
+  await ended();
+  await mcpService.disconnectServer('hello-bundle');
+  expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: true });
+  await saveItem(StorageKey.MCP_SERVERS, ordinaryBackupData('mcpServers', await loadItem(StorageKey.MCP_SERVERS, {})));
+  await fs.rm(mcpbRoot(), { recursive: true });
+  expect(await installation()).toMatchObject({ kind: 'install', needsInstall: true, needsFile: true });
+  expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: false });
+
+  const hold = holdAt('server/index.js');
+  expect(await add(await bundle(), { greeting: 'Hi', token: 'secret-token' })).toMatchObject({ status: 202, body: { serverName: 'hello-bundle' } });
+  await hold.reached();
+  expect(await installation()).toMatchObject({ kind: 'install', step: 'install' });
+  hold.goOn();
+  await ended();
+  expect(await installation()).toBeUndefined();
+  expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hi, Ada!' }] });
+  expect(Object.keys(await (await STATUS()).json()).filter(name => name.startsWith('hello'))).toEqual(['hello-bundle']);
+}, 90_000);
 
 it('stops an update and leaves the version before as it was', async () => {
   await add(await bundle());

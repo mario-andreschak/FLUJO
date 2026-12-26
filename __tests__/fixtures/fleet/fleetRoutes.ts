@@ -42,6 +42,8 @@ export interface FleetMockOptions {
   noAddress?: boolean;
   /** Switching on the home network gives no address: this computer has none other computers can use (a phone hotspot). */
   noNetworkAddress?: boolean;
+  /** This FLUJO runs in Docker, where only an address a person gives reaches it. */
+  insideContainer?: boolean;
   /** The RunPod account works (in the fixture its key was refused). */
   runpodLinked?: boolean;
   /** A machine the page starts fails while booting; only reading the creations again shows it. */
@@ -150,7 +152,8 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     ...view,
     settings: { ...view.settings, network: true },
     listener: { state: 'on', port: 4210, reach: 'network' },
-    addresses: options.noNetworkAddress ? [] : [{ address: 'http://192.168.1.20:4210', kind: 'network', source: 'network' }],
+    ...(options.insideContainer ? { isInsideContainer: true } : {}),
+    addresses: options.noNetworkAddress || options.insideContainer ? [] : [{ address: 'http://192.168.1.20:4210', kind: 'network', source: 'network' }],
   });
   let reach: FleetReachView = options.noAddress ? fixture.reach : networkOn(fixture.reach);
   const inviteNow = () => {

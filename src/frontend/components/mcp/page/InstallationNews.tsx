@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Stack } from '@mui/material';
+import { Alert, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -32,18 +32,26 @@ function Output({ name, id, goesOn }: { name: string; id: string; goesOn: boolea
 }
 
 /** What a person can do while the app is updated or installed, and how it ended. It is the same in every window. */
-export default function InstallationNews({ name, installation, onInstall, onEnd }: {
+export default function InstallationNews({ name, installation, onInstall, onChooseFile, onEnd }: {
   name: string;
   installation: AppInstallation | undefined;
   onInstall: () => void;
+  /** For an app from a bundle file that is not here any more. */
+  onChooseFile: () => void;
   /** Stops it, or puts away what it says. */
   onEnd: () => void;
 }) {
   const { t } = useI18n();
   if (!installation) return null;
-  const { id, kind, state, error, isGone, missingFolder, keptAs, needsInstall } = installation;
+  const { id, kind, state, error, isGone, missingFolder, keptAs, needsInstall, needsFile } = installation;
   const goesOn = isInstalling(installation);
   if (!goesOn && state === 'stopped' && !needsInstall) return null;
+  if (needsFile) return (
+    <Stack component="section" aria-label={t('apps.install')} spacing={1}>
+      <Typography>{t('apps.bundle.needsFile')}</Typography>
+      <MainButton onClick={onChooseFile} sx={{ alignSelf: 'flex-start' }}>{t('apps.import')}</MainButton>
+    </Stack>
+  );
   return (
     <Stack component="section" aria-label={t('apps.install')} spacing={1}>
       {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd} sx={{ alignSelf: 'flex-start' }}>{t('apps.tool.stop')}</QuietButton>}
@@ -56,7 +64,7 @@ export default function InstallationNews({ name, installation, onInstall, onEnd 
       )}
       {needsInstall && !goesOn && <MainButton onClick={onInstall} sx={{ alignSelf: 'flex-start' }}>{t(state === 'failed' ? 'ui.tryAgain' : 'apps.installNow')}</MainButton>}
       {keptAs && !goesOn && <Alert severity="info" onClose={needsInstall ? undefined : onEnd}>{t('apps.update.kept', { branch: keptAs })}</Alert>}
-      <Part title={t('apps.output')}><Output name={name} id={id} goesOn={goesOn} /></Part>
+      {id && <Part title={t('apps.output')}><Output name={name} id={id} goesOn={goesOn} /></Part>}
     </Stack>
   );
 }
