@@ -33,7 +33,9 @@ import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
-import { HAS_LAUNCHER, stopServerWithLauncher } from '../bin/server-stop.mjs';
+import { OWN_MARK } from '../bin/process-tree.mjs';
+import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
+import { terminalText } from '../bin/terminal-texts.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
@@ -109,6 +111,11 @@ export function serverNodeArgs(env = process.env, allowed = process.allowedNodeE
   return allowed.has(ASYNC_CONTEXT_FRAME) && !/async-context-frame/.test(env.NODE_OPTIONS || '') ? [ASYNC_CONTEXT_FRAME] : [];
 }
 
+/** On Node 22 `node:sqlite` is ready to use but still announces itself as an experiment. */
+export const productionNodeArgs = (env = process.env) => [
+  ...serverNodeArgs(env), '--disable-warning=ExperimentalWarning', '--import', new URL('../bin/quiet-next.mjs', import.meta.url).href,
+];
+
 /**
  * Development compiles FLUJO's pages in the server process and needs more than Node's 2 GB
  * default on computers with less than 15 GB of memory (#1441), so `dev` gets a heap that
@@ -149,8 +156,8 @@ function endAs({ code, signal }, parent = process) {
  * Forward native launcher shutdown and remove only this launch's registration.
  * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
  */
-export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), parent = process, graceMs, startAgain } = {}) {
-  const stopping = stopServerWithLauncher(child, { startedAt, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
+export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), run, dataRoot, parent = process, graceMs, startAgain } = {}) {
+  const stopping = stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
     await registered;
@@ -212,11 +219,13 @@ async function launchNext(passthroughArgs) {
   const nextArgs = withLocalInstanceHostname(withExposureHostname(withPort(passthroughArgs), env), env);
   const instance = await prepareLocalInstance({ env, args: nextArgs });
 
+  const isServer = passthroughArgs[0] === 'start';
   const tlsSummary = [
     env.NODE_OPTIONS ? `NODE_OPTIONS="${env.NODE_OPTIONS}"` : null,
     env.NODE_EXTRA_CA_CERTS ? `NODE_EXTRA_CA_CERTS="${env.NODE_EXTRA_CA_CERTS}"` : null,
   ].filter(Boolean).join(', ');
-  console.log(
+  if (isServer) console.log(terminalText('starting', { version: installedVersion(process.cwd()).version }));
+  else console.log(
     `[FLUJO] Starting next ${nextArgs.join(' ')} [exposure: ${env.FLUJO_EXPOSURE_MODE}]`
     + `${tlsSummary ? ` (${tlsSummary})` : ''}`
   );
@@ -235,15 +244,17 @@ async function launchNext(passthroughArgs) {
   }
 
   const startedAt = Date.now();
-  const isServer = passthroughArgs[0] === 'start';
-  const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
+  const launched = isServer ? withLauncher() : undefined;
+  const child = spawn(process.execPath, [...(isServer ? productionNodeArgs : serverNodeArgs)(instance.env), nextBin, ...nextArgs], {
     stdio: ['inherit', 'inherit', 'inherit', ...(isServer ? ['ipc'] : [])],
-    env: { ...instance.env, ...(isServer && HAS_LAUNCHER) },
+    env: { ...instance.env, ...launched },
   });
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
-  forwardNextShutdown(child, instance, registered, { startedAt, startAgain: keeper?.keep });
+  forwardNextShutdown(child, instance, registered, {
+    startedAt, run: launched?.[OWN_MARK], dataRoot: path.resolve(process.env.FLUJO_DATA_DIR?.trim() || process.cwd()), startAgain: keeper?.keep,
+  });
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);

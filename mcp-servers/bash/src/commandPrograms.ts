@@ -3,7 +3,9 @@ import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createLogger, killProcessTree, killProcessTreeAndWait } from '@flujo-ai/mcp-shared';
-import { COMMAND_MARK_VARIABLE, SEARCH_SCRIPT, SEARCH_SOURCE } from './windowsProgramSearch.js';
+import { COMMAND_MARK_VARIABLE, endMarkedWindowsPrograms, type FoundPrograms, type RunningProgram } from './windowsProgramSearch.js';
+
+export type { RunningProgram };
 
 /**
  * Ends a shell command together with every program it started.
@@ -18,11 +20,6 @@ import { COMMAND_MARK_VARIABLE, SEARCH_SCRIPT, SEARCH_SOURCE } from './windowsPr
  */
 
 const log = createLogger('mcp-bash/commandPrograms');
-
-export interface RunningProgram {
-  pid: number;
-  name: string;
-}
 
 export interface CommandEnding {
   pid?: number;
@@ -48,8 +45,6 @@ const marks = new WeakMap<ChildProcess, CommandMark>();
 
 /** Clock corrections may put a program's start slightly before its command's. */
 const CLOCK_SLACK_MS = 60_000;
-/** A search takes about two seconds; an overloaded PC needs far longer to start one. */
-const SEARCH_TIMEOUT_MS = 60_000;
 const SEARCH_ATTEMPTS = 2;
 /** How long a caller waits for the answer. The search itself goes on after that. */
 const ANSWER_WITHIN_MS = 25_000;
@@ -165,11 +160,6 @@ export function startWaitingSearches(): void {
   });
 }
 
-interface FoundPrograms {
-  stillRunning: Map<string, RunningProgram[]>;
-  checked: boolean;
-}
-
 async function search(commands: CommandMark[]): Promise<FoundPrograms> {
   let found: FoundPrograms = { stillRunning: new Map(), checked: false };
   for (let attempt = 0; attempt < SEARCH_ATTEMPTS && !found.checked; attempt++) found = await runSearch(commands);
@@ -187,50 +177,11 @@ function realLocation(file: string): string {
 }
 
 function runSearch(commands: CommandMark[]): Promise<FoundPrograms> {
-  const windows = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
-  const system = path.join(windows, 'System32');
-  const powershell = path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const foundShell = commands[0].unixShell();
-  const unixShell = foundShell ? realLocation(foundShell) : '';
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    FLUJO_SEARCH_SOURCE: SEARCH_SOURCE,
-    FLUJO_SEARCH_MARKS: commands.map((mark) => mark.id).join(','),
-    FLUJO_SEARCH_SINCE: String(Math.min(...commands.map((mark) => mark.since))),
-    FLUJO_SEARCH_UNIX_SHELL: unixShell,
-    // Git for Windows has its bash.exe in both <root>\bin and <root>\usr\bin.
-    FLUJO_SEARCH_UNIX_ROOT: unixShell && `${path.dirname(unixShell).replace(/(?:[\\/]usr)?[\\/]bin$/i, '')}${path.sep}`,
-  };
-  delete env[COMMAND_MARK_VARIABLE];
-  return new Promise((resolve) => {
-    let output = '';
-    let problem = '';
-    // Windows ends a server's own children with the server, but not their children.
-    // Going through cmd lets a search finish after the server stopped.
-    const helper = spawn(
-      path.join(system, 'cmd.exe'),
-      ['/d', '/s', '/c', `""${powershell}" -NoLogo -NoProfile -NonInteractive -Command "${SEARCH_SCRIPT}""`],
-      { windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'], env },
-    );
-    const timer = setTimeout(() => {
-      killProcessTree(helper);
-      finish();
-    }, SEARCH_TIMEOUT_MS);
-    helper.stdout.on('data', (chunk: Buffer) => { output += chunk; });
-    helper.stderr.on('data', (chunk: Buffer) => { problem += chunk; });
-    const finish = () => {
-      clearTimeout(timer);
-      if (problem.trim()) log.warn('Looking for a command\'s programs reported a problem', problem.trim().slice(0, 2_000));
-      const stillRunning = new Map<string, RunningProgram[]>();
-      for (const [, mark, pid, name] of output.matchAll(/^left (\S+) (\d+) (.*?)\r?$/gm)) {
-        stillRunning.set(mark, [...stillRunning.get(mark) ?? [], { pid: Number(pid), name }]);
-      }
-      resolve({ stillRunning, checked: /^looked\r?$/m.test(output) });
-    };
-    helper.once('error', (error) => {
-      problem += error.message;
-      finish();
-    });
-    helper.once('close', finish);
+  return endMarkedWindowsPrograms({
+    marks: commands.map((mark) => mark.id),
+    since: Math.min(...commands.map((mark) => mark.since)),
+    unixShell: foundShell ? realLocation(foundShell) : undefined,
+    onProblem: (problem) => log.warn('Looking for a command\'s programs reported a problem', problem),
   });
 }

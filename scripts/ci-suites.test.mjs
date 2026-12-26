@@ -68,7 +68,7 @@ test('this repository: release suites run in a plain checkout, packed and built 
   for (const name of ['release-arguments', 'image-release', 'bootstrap-launcher', 'local-instance', 'packaged-acceptance', 'test-related', 'export-worker-payload', 'validate-scorecard', 'scorecard-ci-contract']) {
     assert.equal(whyNotHere(`scripts/${name}.test.mjs`, suites), null, name);
   }
-  for (const name of ['antigravity-cli-consumer', 'bash-ends-started-programs', 'persona-browser-acceptance/environment']) {
+  for (const name of ['antigravity-cli-consumer', 'bash-ends-started-programs', 'programs-end-with-flujo', 'persona-browser-acceptance/environment']) {
     assert.match(whyNotHere(`scripts/${name}.test.mjs`, suites) ?? '', /^CI runs ".+" first$/, name);
   }
 });
