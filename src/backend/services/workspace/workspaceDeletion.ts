@@ -13,13 +13,15 @@ import { mcpService } from '@/backend/services/mcp';
 import { pauseInstallations } from '@/backend/services/mcp/appInstallations';
 import { stopBringingIn } from '@/backend/services/otherChats';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { storedFiles } from '@/backend/services/storageCare/files';
 import { TRASH_RETENTION_MS, type TrashEntry } from '@/backend/services/trash';
 import { CHANGE_TOPICS } from '@/shared/types/changes';
 import { forgetKeyFileCopies } from '@/utils/encryption/keyFileCopies';
 import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import {
-  endWorkspaceRetention, listDeletedWorkspaces, markWorkspaceDeleted, removeWorkspace, runWithWorkspace, unmarkWorkspaceDeleted, workspaceDeletedAt,
+  endWorkspaceRetention, forgetEarlierFlujo, getWorkspaceDir, listDeletedWorkspaces, markWorkspaceDeleted, openedByEarlierFlujoAt, removeWorkspace,
+  RETENTION_ENDED, runWithWorkspace, unmarkWorkspaceDeleted, workspaceDeletedAt,
 } from '@/utils/workspace';
 import { tellChange, tellChangeEverywhere } from '@/utils/workspaceChanges';
 
@@ -41,6 +43,19 @@ async function quietly(what: string, task: () => unknown): Promise<void> {
 
 /** Every page that is open in this workspace looks again, and learns whether the workspace is there. */
 const tellItsPages = () => CHANGE_TOPICS.forEach(topic => tellChange(topic));
+
+const isOver = (deletedAt: number, now = Date.now()) => deletedAt + TRASH_RETENTION_MS <= now;
+
+async function wasWrittenBetween(workspace: string, from: number, to: number): Promise<boolean> {
+  for await (const { mtimeMs } of storedFiles(getWorkspaceDir(workspace))) if (mtimeMs > from && mtimeMs <= to) return true;
+  return false;
+}
+
+async function markDeleted(workspace: string, by?: string): Promise<void> {
+  await markWorkspaceDeleted(workspace, Date.now(), by);
+  if (by) tellChangeEverywhere('people');
+  runWithWorkspace(workspace, tellItsPages);
+}
 
 /**
  * Nothing works in the workspace any more. New runs wait before they take anything, and the chats at work go into the
@@ -64,30 +79,37 @@ async function layToRest(workspace: string): Promise<void> {
     quietly('Closing the apps of a deleted workspace', () => mcpService.disconnectAll('workspace deletion')),
     quietly('Closing the search of a deleted workspace', async () => { undo.push(await pauseConversationSearch()); }),
   ]);
+  await quietly('Noting that a deleted workspace is closed', () => forgetEarlierFlujo(workspace));
 }
 
 /** Deletes a workspace at once. What works in it stops meanwhile, and its folder stays until its time is over. `by` is the person who does it. */
 export async function deleteWorkspace(workspace: string, by?: string): Promise<void> {
-  await markWorkspaceDeleted(workspace, Date.now(), by);
-  if (by) tellChangeEverywhere('people');
-  runWithWorkspace(workspace, tellItsPages);
-  void oneAfterTheOther(line, workspace, () => runWithWorkspace(workspace, () => layToRest(workspace)));
+  await markDeleted(workspace, by);
+  void oneAfterTheOther(line, workspace, () => quietly('Laying a deleted workspace to rest', async () => {
+    // An "Undo" that was waiting in the line has taken the mark away.
+    await markDeleted(workspace, by);
+    if (!wake.has(workspace)) await runWithWorkspace(workspace, () => layToRest(workspace));
+  }));
 }
 
-/** Everything in it is as it was, and what worked goes on. One that is back already stays as it is. */
+async function bringBack(workspace: string, chatsDeletedFrom: number, chatsDeletedUntil?: number): Promise<void> {
+  await unmarkWorkspaceDeleted(workspace);
+  const wasAtRestHere = wake.has(workspace);
+  await runWithWorkspace(workspace, async () => {
+    for (const undo of wake.get(workspace) ?? []) await quietly('Waking a workspace that is back', undo);
+    wake.delete(workspace);
+    await quietly('Bringing back the chats that worked in a workspace', () => restoreConversationsDeletedSince(chatsDeletedFrom, chatsDeletedUntil));
+    tellItsPages();
+  });
+  const { ensureWorkspaceInitialized, startWorkspaceAgain } = await import('@/backend/init');
+  void quietly('Starting a workspace that is back', () => (wasAtRestHere ? startWorkspaceAgain : ensureWorkspaceInitialized)(workspace));
+}
+
+/** Everything in it is as it was, and what worked goes on. One that is back already, or whose time is over, stays as it is. */
 export function restoreWorkspace(workspace: string): Promise<void> {
   return oneAfterTheOther(line, workspace, async () => {
     const deletedAt = await workspaceDeletedAt(workspace);
-    if (deletedAt === undefined) return;
-    await unmarkWorkspaceDeleted(workspace);
-    await runWithWorkspace(workspace, async () => {
-      for (const undo of wake.get(workspace) ?? []) await quietly('Waking a workspace that is back', undo);
-      wake.delete(workspace);
-      await quietly('Bringing back the chats that worked in a workspace', () => restoreConversationsDeletedSince(deletedAt));
-      tellItsPages();
-    });
-    const { startWorkspaceAgain } = await import('@/backend/init');
-    void quietly('Starting a workspace that is back', () => startWorkspaceAgain(workspace));
+    if (deletedAt !== undefined && !isOver(deletedAt)) await bringBack(workspace, deletedAt);
   });
 }
 
@@ -97,7 +119,7 @@ export async function deletedWorkspaces(now = Date.now()): Promise<(TrashEntry &
     .map(({ name, title, deletedAt, deletedBy }) => ({
       id: `workspace~${name}`, kind: 'workspace' as const, itemId: name, deletedBy, label: title ?? name, deletedAt, expiresAt: deletedAt + TRASH_RETENTION_MS,
     }))
-    .filter(({ expiresAt }) => expiresAt > now)
+    .filter(({ deletedAt }) => !isOver(deletedAt, now))
     .sort((left, right) => right.deletedAt - left.deletedAt);
 }
 
@@ -120,12 +142,19 @@ async function remove(workspace: string): Promise<void> {
   });
 }
 
-/** Removes the workspaces whose time under "Recently deleted" is over. */
+/**
+ * Removes the workspaces whose time under "Recently deleted" is over, unless something was written there since. One that
+ * an earlier FLUJO had open is a workspace like any other again.
+ */
 export async function clearExpiredWorkspaces(now = Date.now()): Promise<void> {
   for (const { name } of await listDeletedWorkspaces()) {
-    await oneAfterTheOther(line, name, async () => {
+    await oneAfterTheOther(line, name, () => quietly(`Looking after the deleted workspace "${name}"`, async () => {
       const deletedAt = await workspaceDeletedAt(name);
-      if (deletedAt !== undefined && deletedAt + TRASH_RETENTION_MS <= now) await remove(name);
-    });
+      if (deletedAt === undefined) return;
+      const openedAt = await openedByEarlierFlujoAt(name);
+      if (openedAt !== undefined) await bringBack(name, deletedAt, openedAt);
+      else if (isOver(deletedAt, now)
+        && (deletedAt === RETENTION_ENDED || !await wasWrittenBetween(name, now - TRASH_RETENTION_MS, now))) await remove(name);
+    }));
   }
 }

@@ -12,7 +12,13 @@ export async function missingTargets(executions: readonly PlannedExecution[]): P
     flowService.loadFlows(), mcpService.loadServerConfigs(), agentsInTrash(executions),
   ]);
   const missing = new Map<string, GoneThing>();
-  const isMissing = async (execution: string, kind: GoneKind, id: string) => void missing.set(execution, await goneThing(kind, id));
+  const gone = new Map<string, GoneThing>();
+  const isMissing = async (execution: string, kind: GoneKind, id: string) => {
+    const key = `${kind}~${id}`;
+    const thing = gone.get(key) ?? await goneThing(kind, id);
+    gone.set(key, thing);
+    missing.set(execution, thing);
+  };
   for (const { id, flowId, trigger, ...execution } of executions) {
     if (execution.personaId && deletedAgents.has(execution.personaId)) await isMissing(id, 'memory', execution.personaId);
     else if (!isPersonaControlledPlannedExecution(execution) && !execution.modelId && !flows.some((flow) => flow.id === flowId)

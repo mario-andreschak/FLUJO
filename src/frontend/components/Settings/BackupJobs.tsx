@@ -101,7 +101,7 @@ export default function BackupJobs({ list, backups, file, onReview, onRestore, o
     if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
     if (state === 'failed') return ['failed', t(kind === 'backup' ? 'settings.backup.createFailed' : ERRORS[error ?? 'failed'])];
     if (kind === 'backup') return backup?.status === 'partial' ? ['needs-you', t('settings.backup.partial')] : ['done', t('settings.backup.created')];
-    if (agents) return ['done', t('settings.personaRecovery.success', { workspace: agents.destination })];
+    if (agents) return ['done', t('settings.personaRecovery.success', { workspace: agents.preview?.destinationWorkspace ?? agents.destination })];
     if (restore?.code === 'HOST_ACCESS_REQUIRED') return ['needs-you', t('settings.backup.restoreHostAccess')];
     if (restore?.status === 'complete' && restore.stillNeeded) return ['needs-you', t('settings.backup.restoredNeeds')];
     const [restoreState, text] = RESTORED[restore?.status ?? 'failed'];

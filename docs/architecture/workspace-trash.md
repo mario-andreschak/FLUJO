@@ -57,7 +57,9 @@ A disconnected machine belongs to the installation and not to a workspace, so it
 
 A deleted workspace keeps its folder. An empty file `.deleted` in it says so, and its time is when that was (`src/utils/workspace.ts`), so nothing that has a file open can stand in the way and a crash leaves nothing half done. From that moment no list has it and no request can choose it. `workspaceDeletion.ts` then lays it to rest in the background: new runs wait, the automations stop, the chats at work go into its trash as they stand, and its apps close. When it comes back, all of that is undone, and the chats go on from their last words.
 
-After 30 days, or with "Delete for good", the folder goes. Whatever a program still holds goes with the next look, once an hour. The name of the folder is not used again before FLUJO has started anew.
+After 30 days, or with "Delete for good", the folder goes. Whatever a program still holds goes with the next look, once an hour, and such a workspace cannot be brought back any more. The name of the folder is not used again before FLUJO has started anew. A backup of agents or a transfer of keys that is brought in under the name of a deleted workspace makes a new one, which people see under that name.
+
+FLUJO up to 3.51 does not know the mark. After going back to it, a deleted workspace is in the menu again, and its automations run. The next FLUJO that knows the mark then takes it as a workspace like any other. It sees it by the file `db/mcp_shipped_bash_repair_migration_v8.json`: deleting removes it, and only an earlier FLUJO writes it again while the mark is there. For anything else that was written in a deleted workspace, the 30 days count from the last change.
 
 A window that is still open in it is covered by `AccessEnded.tsx`: what happened, until when it can come back, "Bring it back", the way to another workspace, and the text typed so far. What the person was saving waits and is saved once the workspace is back. A link into it, or a new start, shows the same (`WaitingRoom.tsx`).
 

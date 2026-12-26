@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { createLogger } from '@/utils/logger';
@@ -5,14 +7,17 @@ import { workspaceCacheKey } from '@/utils/workspace';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { warmConversationSequence } from '../conversationLog';
 import { executionEventBus } from '../engine/ExecutionEventBus';
-import { loadConversationStateReadOnly } from '../loadConversationState';
-import type { SharedState } from '../types';
-import { setupOfChat } from './setupOfChat';
+import { loadConversationMetadataReadOnly } from '../loadConversationState';
+import { setupOfChat, type SavedChat } from './setupOfChat';
 
 const log = createLogger('backend/execution/flow/chatSetup/tellSetup');
 
 /** What a setup says also changes here: who answers is deleted, gets another name or comes back. */
-const SETUP_TOPICS = new Set<ChangeTopic>(['agents', 'fleet', 'models', 'personas', 'projects', 'servers']);
+const SETUP_TOPICS = new Set<ChangeTopic>(['agents', 'fleet', 'models', 'projects', 'servers']);
+const concernsSetups = (topic: ChangeTopic, collection?: string) =>
+  topic === 'personas' ? collection === ENDURING_AGENT_COLLECTIONS.personas : SETUP_TOPICS.has(topic);
+
+const printOf = (setup: ChatSetup): string => createHash('sha256').update(JSON.stringify(setup)).digest('base64');
 
 interface Watched { followers: number; stop(): void; look: Promise<void>; again: boolean }
 
@@ -21,7 +26,7 @@ const shared = globalThis as typeof globalThis & { __flujoSetupNews?: { known: M
 const news = () => (shared.__flujoSetupNews ??= { known: new Map(), watched: new Map() });
 
 function tell(conversationId: string, setup: ChatSetup): void {
-  news().known.set(workspaceCacheKey(conversationId), JSON.stringify(setup));
+  news().known.set(workspaceCacheKey(conversationId), printOf(setup));
   executionEventBus.change(conversationId, { type: 'setup', setup });
 }
 
@@ -29,13 +34,13 @@ function tell(conversationId: string, setup: ChatSetup): void {
 export function noteSetup(conversationId: string, setup: ChatSetup): void {
   const key = workspaceCacheKey(conversationId);
   const known = news().known.get(key);
-  if (known === undefined) news().known.set(key, JSON.stringify(setup));
-  else if (known !== JSON.stringify(setup)) tell(conversationId, setup);
+  if (known === undefined) news().known.set(key, printOf(setup));
+  else if (known !== printOf(setup)) tell(conversationId, setup);
 }
 
-async function withSetup(conversationId: string, act: typeof tell, atWork?: SharedState): Promise<void> {
+async function withSetup(conversationId: string, act: typeof tell, atWork?: SavedChat): Promise<void> {
   try {
-    const chat = atWork ?? await loadConversationStateReadOnly(conversationId);
+    const chat = atWork ?? await loadConversationMetadataReadOnly(conversationId);
     await warmConversationSequence(conversationId);
     if (chat) act(conversationId, await setupOfChat(conversationId, chat));
   } catch (error) {
@@ -44,7 +49,7 @@ async function withSetup(conversationId: string, act: typeof tell, atWork?: Shar
 }
 
 /** The setup of a chat changed, in what is saved or in the `chat` that is at work. Windows that show the chat hear of it, or see it when they open it again. */
-export const tellSetup = (conversationId: string, atWork?: SharedState): Promise<void> => withSetup(conversationId, tell, atWork);
+export const tellSetup = (conversationId: string, atWork?: SavedChat): Promise<void> => withSetup(conversationId, tell, atWork);
 
 /** While a window shows a chat, it hears when something of its setup is deleted, renamed or brought back. */
 export function watchSetup(conversationId: string): () => void {
@@ -61,7 +66,7 @@ export function watchSetup(conversationId: string): () => void {
   };
   if (watch.followers === 0) {
     watched.set(key, watch);
-    watch.stop = followWorkspaceChanges((topic) => { if (SETUP_TOPICS.has(topic)) lookAgain(); });
+    watch.stop = followWorkspaceChanges((topic, _id, collection) => { if (concernsSetups(topic, collection)) lookAgain(); });
   }
   watch.followers += 1;
   lookAgain();

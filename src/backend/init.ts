@@ -65,6 +65,7 @@ import {
   listKnownWorkspaceNames,
   listWorkspaces,
   runWithWorkspace,
+  workspaceDeletedAt,
   workspaceExists,
 } from '@/utils/workspace';
 
@@ -733,6 +734,9 @@ function startSecretDependentServices(): Promise<void> {
         await startWorkerRuntime();
         return;
       }
+
+      // It was deleted while it started.
+      if (await workspaceDeletedAt(getCurrentWorkspace()) !== undefined) return;
 
       log.info('Initializing MCP servers');
       try {

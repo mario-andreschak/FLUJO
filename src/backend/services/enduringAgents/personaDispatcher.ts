@@ -113,7 +113,9 @@ import {
 import {
   assertSafeCollectionId,
   listCollectionItemEntriesStrict,
+  listCollectionItemIds,
   loadCollectionItem,
+  readCollectionItems,
   saveCollectionItem,
   saveTogether,
 } from '@/utils/storage/backend';
@@ -790,17 +792,24 @@ async function loadDispatchRecord(
 
 async function listDispatchRecords(
   workspaceId: string,
-  concerns: () => Promise<((id: string) => boolean) | undefined>,
+  concerns: () => Promise<(id: string) => boolean>,
+  leaveOutUnreadable = false,
 ): Promise<PersonaFlowDispatchRecord[]> {
   return runWithWorkspace(workspaceId, async () => {
-    const entries = await listCollectionItemEntriesStrict<unknown>(
-      ENDURING_AGENT_COLLECTIONS.flowDispatches,
-      await concerns(),
-    );
+    const collection = ENDURING_AGENT_COLLECTIONS.flowDispatches;
+    const isWanted = await concerns();
+    const entries = leaveOutUnreadable
+      ? readCollectionItems<unknown>(collection, (await listCollectionItemIds(collection)).filter(isWanted))
+      : await listCollectionItemEntriesStrict<unknown>(collection, isWanted);
     const records: PersonaFlowDispatchRecord[] = [];
-    for (const { id, item } of entries) {
+    for await (const { id, item } of entries) {
       await shortTurn();
-      records.push(parseDispatchRecord(id, item, workspaceId));
+      try {
+        records.push(parseDispatchRecord(id, item, workspaceId));
+      } catch (error) {
+        if (!leaveOutUnreadable) throw error;
+        log.warn('Left out work of an agent with memory that cannot be read', { dispatchId: id, error });
+      }
     }
     return records.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   });
@@ -1097,12 +1106,12 @@ export class PersonaFlowDispatcher {
   async list(
     personaId?: string,
     isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
-    options?: Parameters<typeof dispatchesWhere>[1],
+    { leaveOutUnreadable, ...options }: { forPage?: boolean; leaveOutUnreadable?: boolean } = {},
   ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
       (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts), options,
-    ));
+    ), leaveOutUnreadable);
     return personaId === undefined
       ? records
       : records.filter((record) => record.personaId === personaId);

@@ -99,7 +99,7 @@ const changeLinks: typeof mutateLinks = async change => {
 };
 
 async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<FleetLinkRecord> {
-  const link = await changeLinks(links => {
+  const { link, dropped } = await changeLinks(links => {
     const previous = links.find(link => link.machineId === next.machineId);
     const { introducedBy: offered, ...fields } = next;
     const introducedBy = keptIntroducer(previous, offered);
@@ -111,8 +111,10 @@ async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<Fleet
       ...(previous?.managed && !next.managed ? { managed: previous.managed } : {}),
       ...(previous?.localName && !next.localName ? { localName: previous.localName } : {}),
     };
-    return { links: upsert(links, record), result: record };
+    const kept = upsert(links, record);
+    return { links: kept, result: { link: record, dropped: links.filter(old => !kept.some(({ machineId }) => machineId === old.machineId)) } };
   });
+  for (const { machineId } of dropped) await forgetRelayTokens(machineId);
   if (!link.introducedBy) await clearLinkRemoved(link.machineId).catch(error => log.warn(`Could not note that ${link.machineId} was linked by hand`, error));
   return link;
 }
@@ -435,8 +437,15 @@ function takeUp(machineId: string, agreed: boolean): Promise<FleetLinkRecord | n
   });
 }
 
-/** Asks a machine that was disconnected here whether it wants to be connected again. */
-async function askToAgree(link: FleetLinkRecord, background: boolean): Promise<void> {
+/** Nobody has to forget the machine any more, and introductions treat it like any other again. */
+async function takeBackRemoval(machineId: string): Promise<void> {
+  await clearLinkRemoved(machineId);
+  const { noteMachineBack } = await import('./introductions');
+  await noteMachineBack(machineId);
+}
+
+/** Asks a machine that was disconnected here whether it wants to be connected again. False: it is away. */
+async function askToAgree(link: FleetLinkRecord, background: boolean): Promise<boolean> {
   const { machineId, ended } = link;
   const { fleetFetch } = await import('./client');
   let refusal: FleetError | undefined;
@@ -448,7 +457,7 @@ async function askToAgree(link: FleetLinkRecord, background: boolean): Promise<v
     else refusal = FleetError.of('PEER_REFUSED', `${linkName(link)} does not know the way back.`, { detail: `${response.status}` });
   } catch (error) {
     if (!(error instanceof FleetError)) throw error;
-    if (['PEER_UNREACHABLE', 'PEER_TIMEOUT', 'RELAY_FAILED'].includes(error.problem.code)) return;
+    if (['PEER_UNREACHABLE', 'PEER_TIMEOUT', 'RELAY_FAILED'].includes(error.problem.code)) return false;
     refusal = error;
   }
   if (refusal && (ended?.peerTold || ['LINK_REVOKED', 'NOT_LINKED'].includes(refusal.problem.code))) {
@@ -462,7 +471,9 @@ async function askToAgree(link: FleetLinkRecord, background: boolean): Promise<v
       detail: refusal.problem.message, action: 'Connect it with an invitation on the page Machines.',
     });
   }
+  await takeBackRemoval(machineId);
   await updateLink(machineId, ({ ended: _agreed, ...current }) => ({ ...current, ...(held ? { scopesHeld: held } : {}) }));
+  return true;
 }
 
 /**
@@ -474,10 +485,7 @@ export async function connectAgain(machineId: string): Promise<FleetLinkRecord> 
   if (removed && !removed.revokedAt) return removed;
   const link = removed?.ended?.by === 'here' ? await takeUp(machineId, false) : null;
   if (!link) throw FleetError.of('NOT_LINKED', 'This machine can only be connected again with an invitation.', { detail: machineId });
-  await askToAgree(link, false);
-  await clearLinkRemoved(machineId);
-  const { noteMachineBack } = await import('./introductions');
-  await noteMachineBack(machineId);
+  if (!await askToAgree(link, false)) await takeBackRemoval(machineId);
   recordFleetEvent({ kind: 'machine.linked', machineId, text: `Connected with ${linkName(link)} again` });
   return link;
 }

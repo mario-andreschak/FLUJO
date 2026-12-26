@@ -327,11 +327,11 @@ export async function restoreConversations(
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
-/** The chats that were deleted at this moment or later. */
-export async function restoreConversationsDeletedSince(moment: number): Promise<void> {
+/** The chats that were deleted from one moment on, until another. */
+export async function restoreConversationsDeletedSince(from: number, until = Infinity): Promise<void> {
   await listConversationSummaries();
   const deleted = await deletedConversations();
-  await restoreConversations([...deleted].filter(([, { deletedAt }]) => deletedAt >= moment).map(([id]) => id), () => true);
+  await restoreConversations([...deleted].filter(([, { deletedAt }]) => deletedAt >= from && deletedAt <= until).map(([id]) => id), () => true);
 }
 
 /**
