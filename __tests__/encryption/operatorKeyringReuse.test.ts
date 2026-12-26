@@ -275,17 +275,16 @@ test('a changed but valid mount record forces a new verified unwrap rather than 
   expect(unwrap.mock.calls.length).toBe(1);
 });
 
-test('a failed fresh metadata read revokes the old cached result before matching metadata is restored', async () => {
+test('damaged metadata revokes the old cached result and comes back from the copy only after a new verified unwrap', async () => {
   const { secure, storage, format } = await modules();
   await secure.encryptWithPassword('disposable-operator-fixture');
   const metadata = await storage.loadItem(StorageKey.ENCRYPTION_KEY, null);
   await storage.saveItem(StorageKey.ENCRYPTION_KEY, {});
-  await expect(secure.isEncryptionLocked()).rejects.toThrow('metadata');
-  await storage.saveItem(StorageKey.ENCRYPTION_KEY, metadata);
   const unwrap = jest.mocked(format.unwrapKeyring);
   unwrap.mockClear();
   expect(await secure.isEncryptionLocked()).toBe(false);
-  expect(unwrap.mock.calls.length).toBe(1);
+  expect(unwrap).toHaveBeenCalled();
+  expect(await storage.loadItem(StorageKey.ENCRYPTION_KEY, null)).toEqual(metadata);
 });
 
 test('a matching generic server key never substitutes for an unavailable operator mount', async () => {

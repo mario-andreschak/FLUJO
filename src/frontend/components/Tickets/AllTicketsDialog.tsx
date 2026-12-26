@@ -5,10 +5,6 @@ import {
   Alert,
   Button,
   Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControl,
   FormControlLabel,
   InputAdornment,
@@ -22,6 +18,7 @@ import {
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
@@ -153,118 +150,112 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
 
   return (
     <>
-      <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
-        <DialogTitle>{t('tickets.dialog.title')}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5} sx={{ pt: 1 }}>
-            {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-            <Typography variant="caption" color="text.secondary">
-              {t('tickets.untrustedHint')}
-            </Typography>
+      <Sheet open={open} title={t('tickets.dialog.title')} onClose={onClose}>
+        <Stack spacing={1.5}>
+          {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+          <Typography variant="caption" color="text.secondary">
+            {t('tickets.untrustedHint')}
+          </Typography>
 
-            <ForOneself>
-              <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1 }}>
-                <TextField
-                  size="small"
-                  sx={{ flex: 1 }}
-                  placeholder={t('tickets.search.placeholder')}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  slotProps={{ htmlInput: { 'aria-label': t('tickets.search.placeholder') }, input: {
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon fontSize="small" />
-                      </InputAdornment>
-                    ),
-                  } }}
-                />
-                <ToggleButtonGroup
-                  size="small"
-                  exclusive
-                  value={status}
-                  aria-label={t('tickets.filter.status')}
-                  onChange={(_event, value) => value && setStatus(value as StatusFilter)}
-                >
-                  <ToggleButton value="all">{t('tickets.filter.all')}</ToggleButton>
-                  <ToggleButton value="open">{t('tickets.filter.open')}</ToggleButton>
-                  <ToggleButton value="done">{t('tickets.filter.done')}</ToggleButton>
-                </ToggleButtonGroup>
-                <FormControl size="small" sx={{ minWidth: 150 }}>
-                  <Select
-                    displayEmpty
-                    value={labelOptions.some(([option]) => option === label) ? label : ''}
-                    onChange={(event) => setLabel(event.target.value)}
-                    inputProps={{ 'aria-label': t('tickets.filter.label') }}
-                  >
-                    <MenuItem value="">{t('tickets.filter.allLabels')}</MenuItem>
-                    {labelOptions.map(([option, text]) => (
-                      <MenuItem key={option} value={option}>{text}</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Stack>
-            </ForOneself>
-
-            <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={allSelected}
-                    indeterminate={visibleSelected.length > 0 && !allSelected}
-                    onChange={(event) => setSelected(event.target.checked ? items.map((ticket) => ticket.id) : [])}
-                  />
-                }
-                label={t('tickets.bulk.selectAll')}
-              />
-              {visibleSelected.length > 0 && (
-                <>
-                  <Typography variant="body2" color="text.secondary">
-                    {t('tickets.bulk.selected', { count: visibleSelected.length })}
-                  </Typography>
-                  <Button size="small" onClick={() => setSelected([])}>{t('tickets.bulk.clear')}</Button>
-                </>
-              )}
-              <Button
-                color="error"
+          <ForOneself>
+            <Stack sx={{ gap: 1 }}>
+              <TextField
                 size="small"
-                startIcon={<ActionIcon.Delete />}
-                disabled={!visibleSelected.length}
-                onClick={() => void removeTickets(visibleSelected)}
+                sx={{ flex: 1 }}
+                placeholder={t('tickets.search.placeholder')}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                slotProps={{ htmlInput: { 'aria-label': t('tickets.search.placeholder') }, input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" />
+                    </InputAdornment>
+                  ),
+                } }}
+              />
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={status}
+                aria-label={t('tickets.filter.status')}
+                onChange={(_event, value) => value && setStatus(value as StatusFilter)}
               >
-                {t('tickets.bulk.deleteSelected')}
-              </Button>
+                <ToggleButton value="all">{t('tickets.filter.all')}</ToggleButton>
+                <ToggleButton value="open">{t('tickets.filter.open')}</ToggleButton>
+                <ToggleButton value="done">{t('tickets.filter.done')}</ToggleButton>
+              </ToggleButtonGroup>
+              <FormControl size="small" sx={{ minWidth: 150 }}>
+                <Select
+                  displayEmpty
+                  value={labelOptions.some(([option]) => option === label) ? label : ''}
+                  onChange={(event) => setLabel(event.target.value)}
+                  inputProps={{ 'aria-label': t('tickets.filter.label') }}
+                >
+                  <MenuItem value="">{t('tickets.filter.allLabels')}</MenuItem>
+                  {labelOptions.map(([option, text]) => (
+                    <MenuItem key={option} value={option}>{text}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
             </Stack>
+          </ForOneself>
 
-            {items.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">{t('tickets.dialog.empty')}</Typography>
-            ) : (
-              items.map((ticket) => (
-                <TicketCard
-                  key={ticket.id}
-                  ticket={ticket}
-                  selectable
-                  selected={selected.includes(ticket.id)}
-                  onToggleSelect={(id) =>
-                    setSelected((ids) => (ids.includes(id) ? ids.filter((current) => current !== id) : [...ids, id]))
-                  }
-                  onToggleStatus={(target) => void toggleStatus(target)}
-                  onDelete={(id) => void removeTickets([id])}
-                  onAsk={onAsk}
+          {items.length > 0 && <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={allSelected}
+                  indeterminate={visibleSelected.length > 0 && !allSelected}
+                  onChange={(event) => setSelected(event.target.checked ? items.map((ticket) => ticket.id) : [])}
                 />
-              ))
+              }
+              label={t('tickets.bulk.selectAll')}
+            />
+            {visibleSelected.length > 0 && (
+              <>
+                <Typography variant="body2" color="text.secondary">
+                  {t('tickets.bulk.selected', { count: visibleSelected.length })}
+                </Typography>
+                <Button size="small" onClick={() => setSelected([])}>{t('tickets.bulk.clear')}</Button>
+              </>
             )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>{t('common.close')}</Button>
-        </DialogActions>
-        <TrashUndoToast
-          notices={notices}
-          onClose={hideDeleted}
-          onRestored={async () => { await load(); onChanged(); }}
-        />
-      </Dialog>
+            <Button
+              color="error"
+              size="small"
+              startIcon={<ActionIcon.Delete />}
+              disabled={!visibleSelected.length}
+              onClick={() => void removeTickets(visibleSelected)}
+            >
+              {t('tickets.bulk.deleteSelected')}
+            </Button>
+          </Stack>}
+
+          {items.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">{t('tickets.dialog.empty')}</Typography>
+          ) : (
+            items.map((ticket) => (
+              <TicketCard
+                key={ticket.id}
+                ticket={ticket}
+                selectable
+                selected={selected.includes(ticket.id)}
+                onToggleSelect={(id) =>
+                  setSelected((ids) => (ids.includes(id) ? ids.filter((current) => current !== id) : [...ids, id]))
+                }
+                onToggleStatus={(target) => void toggleStatus(target)}
+                onDelete={(id) => void removeTickets([id])}
+                onAsk={onAsk}
+              />
+            ))
+          )}
+        </Stack>
+      <TrashUndoToast
+        notices={notices}
+        onClose={hideDeleted}
+        onRestored={async () => { await load(); onChanged(); }}
+      />
+      </Sheet>
     </>
   );
 }

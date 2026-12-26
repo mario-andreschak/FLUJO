@@ -11,14 +11,19 @@ jest.mock('@/backend/services/mcp/registryDiscovery', () => ({
   discoverRegistryServers: (...args: unknown[]) => discoverRegistryServersMock(...args),
 }));
 // Installation is unused. Keep the real route admission, workspace context,
-// settings storage, ranking orchestrator and local status provider below.
+// ranking orchestrator and local status provider below. Only the status counts,
+// and only in one of the two workspaces, so their rankings differ.
+jest.mock('@/backend/services/mcp/quality/providers', () => {
+  const { registryStatusProvider } = jest.requireActual('@/backend/services/mcp/quality/providers/registryStatus');
+  const { getCurrentWorkspace } = jest.requireActual('@/utils/workspace');
+  return { PROVIDERS: [{ ...registryStatusProvider, isApplicable: () => getCurrentWorkspace().startsWith('registry-status-enabled') }] };
+});
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
 
 import fs from 'node:fs/promises';
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/mcp-registry/route';
-import { defaultQualitySettings, saveQualitySettings } from '@/backend/services/mcp/quality/settings';
-import { getCurrentWorkspace, getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, getWorkspaceDir } from '@/utils/workspace';
 import type { RegistryServerResult } from '@/utils/mcp/registry';
 
 const servers: RegistryServerResult[] = [
@@ -48,12 +53,6 @@ describe('Marketplace workspace ranking isolation', () => {
     disabledWorkspace = `registry-status-disabled-${run}`;
     for (const workspace of [enabledWorkspace, disabledWorkspace]) {
       await fs.mkdir(getWorkspaceDir(workspace), { recursive: true });
-      const settings = defaultQualitySettings();
-      settings.providers = settings.providers.map(provider => ({
-        ...provider,
-        enabled: workspace === enabledWorkspace && provider.id === 'registry-status',
-      }));
-      await runWithWorkspace(workspace, () => saveQualitySettings(settings));
     }
     discoverRegistryServersMock.mockResolvedValue(discovery);
     registryGetRawMock.mockResolvedValue({ status: 200, body: JSON.stringify({ servers }) });
@@ -115,7 +114,7 @@ describe('Marketplace workspace ranking isolation', () => {
     expect(discoverRegistryServersMock).toHaveBeenCalledTimes(2);
   });
 
-  it('isolates cached ordinary listings by provider settings while reusing public icon metadata', async () => {
+  it('isolates cached ordinary listings by workspace while reusing public icon metadata', async () => {
     const enabled = await (await GET(request(enabledWorkspace))).json();
     const disabled = await (await GET(request(disabledWorkspace, '', '', false, true))).json();
     expect(enabled.servers[0]).toMatchObject({ server: { name: 'io.example/z-active' }, quality: { score: 1 } });

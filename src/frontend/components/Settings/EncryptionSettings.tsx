@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Typography } from '@mui/material';
+import { Alert, Typography } from '@mui/material';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { Fold } from '@/frontend/components/ui';
 import Needs from '@/frontend/access/Needs';
@@ -19,6 +19,7 @@ interface Status {
   initialized: boolean;
   protection: Protection;
   locked: boolean;
+  lostKeys: boolean;
   systemKey: SystemKeyStatus | null;
 }
 
@@ -30,6 +31,7 @@ async function readStatus(address: string): Promise<Status> {
     initialized: answer.initialized,
     protection,
     locked: answer.locked === true,
+    lostKeys: answer.lostKeys === true,
     systemKey: parseSystemKeyStatus(answer.systemKey),
   };
 }
@@ -40,7 +42,7 @@ export default function EncryptionSettings({ open }: { open: boolean }) {
   return <WhenRead from={reading}>{(status) => <Protected {...status} open={open} />}</WhenRead>;
 }
 
-function Protected({ initialized, protection, locked, systemKey, open }: Status & { open: boolean }) {
+function Protected({ initialized, protection, locked, lostKeys, systemKey, open }: Status & { open: boolean }) {
   const { t } = useI18n();
   const store = t(STORE_NAME_KEYS[systemKey?.keptIn ?? systemKey?.available ?? 'windows']);
   const names: Readonly<Record<Protection, string>> = {
@@ -53,7 +55,8 @@ function Protected({ initialized, protection, locked, systemKey, open }: Status 
 
   return (
     <>
-      <Typography sx={{ fontWeight: 570, mb: 1 }}>{names[protection]}</Typography>
+      {(initialized || !lostKeys) && <Typography sx={{ fontWeight: 570, mb: 1 }}>{names[protection]}</Typography>}
+      {lostKeys && <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.encryption.lostKeys')}</Alert>}
       <SystemKeySettings protection={protection} locked={locked} status={systemKey} />
       {protection === 'operator-file' && <Typography color="textSecondary">{t('settings.encryption.operatorHelp')}</Typography>}
       {protection === 'uninitialized' && (
