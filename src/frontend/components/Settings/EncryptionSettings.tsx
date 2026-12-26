@@ -1,6 +1,6 @@
 "use client";
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { Fold } from '@/frontend/components/ui';
@@ -45,6 +45,9 @@ export default function EncryptionSettings({ open }: { open: boolean }) {
 function Protected({ initialized, protection, locked, lostKeys, systemKey, open }: Status & { open: boolean }) {
   const { t } = useI18n();
   const isDefault = protection === 'legacy-default';
+  const [wasDefault] = useState(isDefault);
+  // Whoever just set a password here is done, so nothing more unfolds.
+  const unfolds = open && !wasDefault;
   const store = t(STORE_NAME_KEYS[systemKey?.keptIn ?? systemKey?.available ?? 'windows']);
   const names: Readonly<Record<Protection, string>> = {
     uninitialized: t('settings.encryption.statusNone'),
@@ -70,11 +73,11 @@ function Protected({ initialized, protection, locked, lostKeys, systemKey, open 
       {protection === 'passphrase' && (
         <>
           <Typography color="textSecondary">{t('settings.encryption.lostPassword')}</Typography>
-          <Fold title={t('settings.encryption.changeTitle')} defaultOpen={open}><Needs right="admin"><ChangePasswordForm /></Needs></Fold>
+          <Fold title={t('settings.encryption.changeTitle')} defaultOpen={unfolds}><Needs right="admin"><ChangePasswordForm /></Needs></Fold>
         </>
       )}
       {initialized && (
-        <Fold title={t(isDefault ? 'settings.encryption.more' : 'settings.migration.title')} defaultOpen={open && !isDefault}>
+        <Fold title={t(isDefault ? 'settings.encryption.more' : 'settings.migration.title')} defaultOpen={unfolds}>
           {protection === 'os-store' && <Typography color="textSecondary" sx={{ mb: 1 }}>{t('settings.systemKey.passwordInstead')}</Typography>}
           <Needs right="admin"><CredentialMigrationSettings /></Needs>
         </Fold>

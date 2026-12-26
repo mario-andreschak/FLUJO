@@ -55,7 +55,6 @@ export const SPOTLIGHT_SERVERS: (string | SpotlightSource)[] = [
     env: { PPT_ALLOWLIST_ROOTS: '.', PPT_ENABLE_WRITE: 'true' }
   },
   'https://registry.modelcontextprotocol.io/v0.1/servers/net.todoist%2Fmcp/versions',
-  'https://registry.modelcontextprotocol.io/v0.1/servers/com.evernote%2Fmcp/versions',
   'https://registry.modelcontextprotocol.io/v0.1/servers/com.canva.mcp%2Fmcp/versions',
   // Web search + page fetch (remote)
   {

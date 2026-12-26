@@ -14,7 +14,6 @@ const WITH_A_NAME = {
 
 const PRODUCTS = {
   'com.notion/mcp': ['Notion', 'notion'],
-  'com.evernote/mcp': ['Evernote', 'evernote'],
   'net.todoist/mcp': ['Todoist', 'todoist'],
   'com.canva.mcp/mcp': ['Canva', 'canva'],
   'io.github.dosev-ai/mcp-office-word': ['Word', 'word'],
