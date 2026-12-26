@@ -1,9 +1,16 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess } from './access';
+import type { WorkspaceAction } from '@/shared/types/accounts';
+import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess, type AccessDecision } from './access';
 import { currentAccountPrincipal } from './context';
 import { mayStartHostProgram } from './hostAccess';
 import { denialResponse } from './requestAccess';
 import { loadEnabledAccounts } from './store';
+
+async function decideHere(action: WorkspaceAction, now: number): Promise<AccessDecision> {
+  const principal = currentAccountPrincipal();
+  const accounts = principal ? await loadEnabledAccounts() : null;
+  return decideWorkspaceAccess(accounts, principal, getCurrentWorkspace(), action, now);
+}
 
 /**
  * Workspace `admin` steps that a route only recognises from its body or query
@@ -18,14 +25,12 @@ import { loadEnabledAccounts } from './store';
  * before reading anything.
  */
 export async function workspaceAdminStepRefused(now = Date.now()): Promise<Response | null> {
-  const principal = currentAccountPrincipal();
-  if (!principal) return null;
-  const accounts = await loadEnabledAccounts();
-  if (!accounts) return null;
-  const workspace = getCurrentWorkspace();
-  const decision = decideWorkspaceAccess(accounts, principal, workspace, REVEAL_SECRETS_ACTION, now);
-  return decision.allowed ? null : denialResponse(decision.denial, workspace);
+  const decision = await decideHere(REVEAL_SECRETS_ACTION, now);
+  return decision.allowed ? null : denialResponse(decision.denial, getCurrentWorkspace());
 }
+
+/** Whether the person who asks may change things here, for a step of a route that also serves those who only look. */
+export const mayEditHere = async (): Promise<boolean> => (await decideHere('edit', Date.now())).allowed;
 
 /** The answer to a person who may not use the computer FLUJO runs on, for a step of a workspace route that does; `null` to go on. */
 export async function hostStepRefused(): Promise<Response | null> {
