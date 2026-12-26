@@ -131,7 +131,7 @@ const titleOf = (id: string, locale: 'en' | 'de') => translate(locale, SECTIONS.
 it.each([
   ['en', 'dark mode', 'appearance'], ['en', 'language', 'appearance'], ['en', 'version', 'updates'], ['en', 'microphone', 'speech'],
   ['en', 'folder access', 'folderAccess'], ['en', 'network access', 'network'], ['en', 'passphrase', 'encryption'], ['en', 'telemetry', 'privacy'],
-  ['en', 'disk space', 'storageUsage'], ['en', 'snapshots', 'fileStates'], ['en', 'export', 'backup'], ['en', 'import', 'restore'],
+  ['en', 'disk space', 'storageUsage'], ['en', 'snapshots', 'fileStates'], ['en', 'export', 'backup'], ['en', 'import', 'restore'], ['en', 'import', 'bringIn'], ['en', 'Claude Code', 'bringIn'], ['en', 'Codex', 'bringIn'], ['de', 'ChatGPT', 'bringIn'],
   ['en', 'new computer', 'transfer'], ['en', 'login', 'users'], ['en', 'multiple users', 'users'], ['en', 'parallel', 'agentCapacity'], ['en', 'standby', 'keepAwake'], ['de', 'Ruhezustand', 'keepAwake'], ['en', 'tool server startup', 'mcpStartup'],
   ['en', 'power cut', 'afterRestart'], ['en', 'context management', 'limits'], ['en', 'factory', 'ultrateam'], ['en', 'global variables', 'globalEnv'],
   ['en', 'environment variables', 'runtimeEnv'], ['en', 'FLUJO_FS_ROOTS', 'runtimeEnv'], ['en', 'certificate', 'runtimeEnv'], ['en', 'acme', 'mcpStartup'],

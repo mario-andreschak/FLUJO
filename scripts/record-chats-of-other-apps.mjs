@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import omit from 'lodash/omit.js';
 import { startAnthropicStandIn, textOf } from './anthropic-stand-in.mjs';
 import { bundledCodex, prepareStandInHome, startStandInModel } from './codex-stand-in.mjs';
 
@@ -50,17 +51,13 @@ const OF_THE_PROGRAM = new Set(['prompt_snapshot', 'skill_listing', 'agent_listi
 function withoutClaudesWords(line) {
   if (line.type?.startsWith('api-request')) return undefined;
   if (line.type !== 'attachment' || !OF_THE_PROGRAM.has(line.attachment.type)) return line;
-  const { rendered: _rendered, ...rest } = line;
-  return { ...rest, attachment: { type: line.attachment.type } };
+  return { ...omit(line, 'rendered'), attachment: { type: line.attachment.type } };
 }
 
 function withoutCodexsWords(line) {
   const { type, payload } = line;
   if (type === 'world_state') return undefined;
-  if (type === 'session_meta') {
-    const { base_instructions: _instructions, dynamic_tools: _tools, ...rest } = payload;
-    return { ...line, payload: rest };
-  }
+  if (type === 'session_meta') return { ...line, payload: omit(payload, 'base_instructions', 'dynamic_tools') };
   if (payload?.role !== 'developer') return line;
   return { ...line, payload: { ...payload, content: [{ type: 'input_text', text: '<permissions instructions>' }] } };
 }
@@ -71,15 +68,15 @@ function claudeReply({ body }) {
   const last = body.messages.findLast(message => message.role === 'user');
   const said = textOf(last.content).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
   const results = blocksOf(last.content).filter(block => block.type === 'tool_result');
-  const use = (name, input) => ({ type: 'tool_use', name, input });
+  const step = (name, input) => ({ type: 'tool_use', name, input });
   const say = text => ({ blocks: [{ type: 'text', text }] });
   if (/CRITICAL: Respond with TEXT ONLY/.test(said)) return say('<summary>The person wants a page for the shop. notes.txt was read.</summary>');
   if (results.length) return say(`Done. ${results.length} result${results.length > 1 ? 's' : ''} came back.`);
-  if (said.includes('Read the notes')) return { blocks: [{ type: 'thinking', thinking: 'Look first.' }, { type: 'text', text: 'I look at the notes.' }, use('Read', { file_path: path.join(body.cwd ?? '', 'notes.txt') })] };
-  if (said.includes('Count both')) return { blocks: [use('Bash', { command: 'echo one', description: 'Say one' }), use('Bash', { command: 'echo two', description: 'Say two' })] };
-  if (said.includes('Ask a helper')) return { blocks: [use('Agent', { description: 'Look at the shop', prompt: 'HELPER: what is in the shop?', subagent_type: 'general-purpose' })] };
+  if (said.includes('Read the notes')) return { blocks: [{ type: 'thinking', thinking: 'Look first.' }, { type: 'text', text: 'I look at the notes.' }, step('Read', { file_path: path.join(body.cwd ?? '', 'notes.txt') })] };
+  if (said.includes('Count both')) return { blocks: [step('Bash', { command: 'echo one', description: 'Say one' }), step('Bash', { command: 'echo two', description: 'Say two' })] };
+  if (said.includes('Ask a helper')) return { blocks: [step('Agent', { description: 'Look at the shop', prompt: 'HELPER: what is in the shop?', subagent_type: 'general-purpose' })] };
   if (said.includes('HELPER')) return say('The shop has tea and cups.');
-  if (said.includes('Wait long')) return { blocks: [{ type: 'text', text: 'I wait.' }, use('Bash', { command: 'tail -f /dev/null', description: 'Wait' })] };
+  if (said.includes('Wait long')) return { blocks: [{ type: 'text', text: 'I wait.' }, step('Bash', { command: 'tail -f /dev/null', description: 'Wait' })] };
   if (said.includes('colour')) return say('The picture is one colour.');
   return say(`You said: ${said.split('\n')[0]}`);
 }
