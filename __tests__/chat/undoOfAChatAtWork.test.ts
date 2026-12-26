@@ -2,6 +2,7 @@
  * "Undo" brings a chat back as it stood when it was deleted: the words of its answer, what it asked, and its work.
  * An agent with memory that is deleted while it answers leaves its words in the chat, and nothing stays at work.
  */
+import type { TrashEntry } from '@/shared/types/trash';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -72,7 +73,7 @@ describe.each(['an agent', 'an agent with memory'])('a chat of %s', who => {
   });
 });
 
-it.each(['answers', 'asks'])('an agent with memory that %s when it is deleted leaves its chat at rest, with every word', async what => {
+it.each(['answers', 'asks'])('an agent with memory that %s when it is deleted leaves its chat at rest, with every word, and it goes on with the agent or with another', async what => {
   await begin(`jim-goes-${what}`, 'an agent with memory');
   if (what === 'answers') {
     await jim.flujo.ai.begin('letter', words);
@@ -89,7 +90,11 @@ it.each(['answers', 'asks'])('an agent with memory that %s when it is deleted le
   if (what === 'answers') expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: words });
   expect((await jim.flujo.api().needsYou()).matters.filter(({ chat }) => chat === jim.chat)).toEqual([]);
 
-  await jim.flujo.api().changeSetup(jim.chat, realSetup);
+  if (what === 'answers') {
+    const deleted = await (await fetch('/api/trash?kind=persona')).json() as TrashEntry[];
+    const entry = deleted.find(({ itemId }) => itemId === jim.setup.answerer.id)!;
+    expect((await fetch(`/api/trash/${entry.id}/restore`, { method: 'POST' })).status).toBe(200);
+  } else await jim.flujo.api().changeSetup(jim.chat, realSetup);
   await jim.send('second');
   jim.flujo.ai.finishAll();
   await jim.flujo.rest();
