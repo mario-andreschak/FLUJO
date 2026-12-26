@@ -5,6 +5,7 @@ import { trashService } from '@/frontend/services/trash';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { DeletedMessage } from './TrashActions';
 import { useDeletedNotices } from './useDeletedNotices';
+import { reasonOf } from '@/frontend/utils/request';
 
 interface Deleted {
   id: string;
@@ -65,7 +66,7 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failed
     dismiss(id);
     for (const trashId of trashIds.toReversed()) {
       await trashService.restore(trashId).catch((error: unknown) => setFailed({
-        text: t('trash.restoreFailed'), reason: error instanceof Error ? error.message : '',
+        text: t('trash.restoreFailed'), reason: reasonOf(error),
       }));
     }
     await reload();

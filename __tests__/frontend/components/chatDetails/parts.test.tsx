@@ -10,6 +10,7 @@ import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { changedFile } from '../../../helpers/changedFile';
+import { showDetails } from '../../../helpers/showDetails';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -148,7 +149,8 @@ describe('Progress', () => {
     const problem = await screen.findByRole('alert');
     expect(problem.textContent).toContain('That did not work. Try again.');
     expect(screen.queryByText('Not found')).toBeNull();
-    await click(within(problem).getByText('Technical details'));
+    await showDetails(problem);
+    expect(within(problem).getByText('Not found')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
     expect(screen.getByText('Make it fast')).toBeVisible();
   });
@@ -273,7 +275,7 @@ describe('Progress', () => {
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
     expect(acts).toEqual([{ action: 'pause' }]);
-    expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
+    expect(section('Helpers at work').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');
     await says(chat, { type: 'team:update', teamId: 't' });

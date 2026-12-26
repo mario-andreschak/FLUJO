@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { enhanceBugReport } from '@/backend/services/bugReport/enhance';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/bugs/enhance/route');
 
@@ -50,7 +51,7 @@ async function POST_handler(request: NextRequest) {
     });
 
     if (!result.success) {
-      return json({ error: result.error }, result.statusCode);
+      return json(refusalOf(result), result.statusCode);
     }
     return json(result.result, result.statusCode);
   } catch (error) {

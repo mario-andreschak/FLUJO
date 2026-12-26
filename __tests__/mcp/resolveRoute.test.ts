@@ -43,7 +43,7 @@ describe('POST /api/mcp/resolve', () => {
     const fetch = jest.spyOn(global, 'fetch').mockImplementation(github);
     const response = await resolve('https://github.com/acme/tools');
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ error: 'FLUJO could not read this. Check it and your internet connection, then try again.' });
+    expect(await response.json()).toEqual({ error: 'FLUJO could not read this. Check it and your internet connection, then try again.', code: 'app-source-unreadable' });
     expect(fetch).toHaveBeenCalled();
     fetch.mockRestore();
   });

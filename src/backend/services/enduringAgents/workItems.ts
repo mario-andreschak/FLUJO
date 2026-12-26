@@ -294,7 +294,7 @@ export async function updatePersonaWorkItem(
     }
     if (existing.goal && parsed.status !== undefined && parsed.status !== existing.status) {
       if (existing.goal.state === 'completed' || existing.goal.state === 'stopped') {
-        throw new PersonaDomainConflictError('A completed or stopped ongoing goal cannot be reopened.');
+        throw new PersonaDomainConflictError('A completed or stopped ongoing goal cannot be reopened.', 'goal-over');
       }
       if (options.executionAuthority && parsed.status === 'cancelled') {
         throw new PersonaDomainConflictError('Keep an ongoing goal active and report blockers. Only its owner can stop it.');
@@ -443,7 +443,7 @@ export async function assignPersonaWorkItem(
       assertAssignableWorkItem(current, records);
       const root = current.goal ? current : records.find((item) => item.id === current.parentGoalId);
       if (!root?.goal || root.goal.state !== 'active') {
-        throw new PersonaDomainConflictError('Resume this ongoing goal before assigning its work.');
+        throw new PersonaDomainConflictError('Resume this ongoing goal before assigning its work.', 'goal-not-running');
       }
       const now = Math.max(Date.now(), current.updatedAt + 1, root.updatedAt + 1);
       const selected = current.deferredUntil !== undefined
@@ -498,7 +498,7 @@ export async function assignPersonaWorkItem(
     const records = await listStoredPersonaWorkItems(personaId);
     assertAssignableWorkItem(current, records);
     if (current.parentGoalId && records.find((item) => item.id === current.parentGoalId)?.goal?.state !== 'active') {
-      throw new PersonaDomainConflictError('This Task belongs to a goal that is not active.');
+      throw new PersonaDomainConflictError('This Task belongs to a goal that is not active.', 'goal-not-running');
     }
     workItem = current;
   };
@@ -727,7 +727,7 @@ export async function controlPersonaWorkItem(
       }
       const ended = current.goal.state === 'completed' || current.goal.state === 'stopped';
       if (ended && fence && !(current.goal.state === 'stopped' && action === 'stop')) {
-        throw new PersonaDomainConflictError('A completed or stopped goal cannot be resumed.');
+        throw new PersonaDomainConflictError('A completed or stopped goal cannot be resumed.', 'goal-over');
       }
       if ((ended && action === 'pause') || (current.goal.state === 'completed' && action === 'stop')) return;
       const records = await listStoredPersonaWorkItems(personaId);
@@ -838,7 +838,7 @@ export async function controlPersonaWorkItem(
 
   const readGoalState = async () => inspected.parentGoalId && (await getPersonaWorkItem(personaId, inspected.parentGoalId))?.goal?.state;
   if (['completed', 'stopped'].includes(await readGoalState() ?? '')) {
-    throw new PersonaDomainConflictError('This Task belongs to a goal that is completed or stopped.');
+    throw new PersonaDomainConflictError('This Task belongs to a goal that is completed or stopped.', 'goal-over');
   }
   const reopened = await persistWorkItemControlStatus(personaId, workItemId,
     inspected.status === 'in_progress' ? 'in_progress' : 'open', again);
@@ -956,11 +956,7 @@ async function synchronizeAssignedWorkItemRecord(
     ...existing,
     status,
     ...(status === 'blocked'
-      ? {
-          nextAction: activity.outcome?.nextAction
-            ?? existing.nextAction
-            ?? 'Review the Activity result and decide the next safe action.',
-        }
+      ? { nextAction: activity.outcome?.nextAction ?? existing.nextAction }
       : {}),
     updatedAt,
     completedAt,

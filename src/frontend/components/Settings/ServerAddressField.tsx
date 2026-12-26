@@ -4,7 +4,7 @@ import React from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useReading } from '@/frontend/hooks/useReading';
-import { request, RequestError } from '@/frontend/utils/request';
+import { request } from '@/frontend/utils/request';
 import { isSetByAdministrator, type LiveAddressName } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
 
@@ -25,13 +25,7 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
 
   const save = async (typed: string) => {
     const address = typed.trim();
-    try {
-      await request('/api/runtime-environment', 'PATCH', { name, value: address, page: window.location.origin });
-    } catch (cause) {
-      const reason = cause instanceof RequestError ? cause.message : undefined;
-      if (reason !== 'invalid' && reason !== 'unusableForAppViews') throw cause;
-      throw new RequestError(t(`settings.address.${reason}`), 400);
-    }
+    await request('/api/runtime-environment', 'PATCH', { name, value: address, page: window.location.origin });
     reading.show(({ active, configured }) => ({ active: { ...active, [name]: address }, configured: { ...configured, [name]: address } }));
     onSaved?.();
   };

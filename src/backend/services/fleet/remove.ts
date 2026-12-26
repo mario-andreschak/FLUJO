@@ -42,7 +42,7 @@ export async function removeFromMachine(machineId: string, request: FleetRemoveR
     const detail = isFleetError(error) ? error.problem.detail : undefined;
     if (!detail || !UNKNOWN_THERE.test(detail)) throw error;
     throw FleetError.of('VERSION_MISMATCH', `The FLUJO on ${name} is older than this one and cannot delete things for another machine.`, {
-      detail, action: `Update FLUJO on ${name}, then try again.`,
+      detail, action: `Update FLUJO on ${name}, then try again.`, refusal: { code: 'older-flujo-delete', values: { name } },
     });
   });
   noteDescriptionChanged(machineId);

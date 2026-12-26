@@ -24,7 +24,7 @@ import {
   type BigTutorialStep,
 } from './bigTutorialSteps';
 import { useInterval, useLater } from '@/frontend/hooks/timing';
-import { Question } from '@/frontend/components/ui';
+import { Question, Reason } from '@/frontend/components/ui';
 import { followLayout, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 import Spotlight from './Spotlight';
 
@@ -189,7 +189,7 @@ export default function BigTutorialOverlay() {
           </Typography>
         ))}
 
-        {bigTutorialError && <Alert severity="warning" sx={{ mt: 1, mb: 1 }}>{bigTutorialError}</Alert>}
+        {bigTutorialError && <Alert severity="warning" sx={{ mt: 1, mb: 1 }}><Reason>{bigTutorialError}</Reason></Alert>}
         {runFailed && (
           <Alert severity="error" sx={{ mt: 1, mb: 1 }}>
             {t('tour.big.runFailed')}

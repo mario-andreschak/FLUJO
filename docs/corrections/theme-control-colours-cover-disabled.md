@@ -11,7 +11,7 @@ switched-off controls:
   disabled rule.
 
 Switched-off main buttons kept their purple fill, white text and shadow and
-looked clickable, for example **Step next** during a debugger step (#1650).
+looked clickable, for example **Next step** during a debugger step (#1650).
 Switched-off switches that were on kept a bright purple track, and hovering a
 switched-off text field turned its border purple.
 

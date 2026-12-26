@@ -35,11 +35,11 @@ function deferred() {
   return { promise, resolve };
 }
 async function openAndChoose(modelId = 'text-b') {
-  fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
   await screen.findByRole('option', { name: 'Text B' });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Assessment model' }), { target: { value: modelId } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'This AI looks at it' }), { target: { value: modelId } });
 }
-function submit() { fireEvent.click(screen.getByRole('button', { name: 'Send evidence and assess' })); }
+function submit() { fireEvent.click(screen.getByRole('button', { name: 'Send and ask' })); }
 
 describe('Optional configured-model MCP risk assessment', () => {
   beforeEach(() => {
@@ -53,16 +53,16 @@ describe('Optional configured-model MCP risk assessment', () => {
   it('aborts model-list loading on tab hide, rejects late choices and requires an explicit retry', async () => {
     const pending = deferred(); (global.fetch as jest.Mock).mockReturnValueOnce(pending.promise);
     const { rerender } = render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
     const signal = (global.fetch as jest.Mock).mock.calls[0][1].signal as AbortSignal;
     rerender(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} active={false} />);
     expect(signal.aborted).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk', hidden: true }));
     await act(async () => pending.resolve(jsonResponse(models)));
     rerender(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     expect(screen.queryByRole('option', { name: 'Text B' })).not.toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
     await screen.findByRole('option', { name: 'Text B' });
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
@@ -70,14 +70,14 @@ describe('Optional configured-model MCP risk assessment', () => {
   it('preserves completed assessment, model and source choice while hiding all review controls', async () => {
     const { rerender } = render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     await openAndChoose();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Include sampled README and source excerpts' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Also send some of the source text' }));
     submit(); await screen.findByText(malicious);
     rerender(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} active={false} />);
-    expect(screen.queryByRole('combobox', { name: 'Assessment model' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Send evidence and assess', hidden: true }));
+    expect(screen.queryByRole('combobox', { name: 'This AI looks at it' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send and ask', hidden: true }));
     rerender(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
-    expect(screen.getByRole('combobox', { name: 'Assessment model' })).toHaveValue('text-b');
-    expect(screen.getByRole('checkbox', { name: 'Include sampled README and source excerpts' })).toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'This AI looks at it' })).toHaveValue('text-b');
+    expect(screen.getByRole('checkbox', { name: 'Also send some of the source text' })).toBeChecked();
     expect(screen.getByText(malicious)).toBeVisible();
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
@@ -85,20 +85,20 @@ describe('Optional configured-model MCP risk assessment', () => {
   it('makes no calls while browsing or typing; requires an explicit model and final send', async () => {
     window.localStorage.setItem('flujo-ui:workspace', 'research');
     const { rerender, container } = render(<McpModelRiskAssessmentPanel repositoryUrl="" />);
-    expect(screen.getByRole('button', { name: 'AI risk assessment' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Ask an AI about the risk' })).toBeDisabled();
     rerender(<McpModelRiskAssessmentPanel repositoryUrl="https://github.com/Example/Tools.git/" />);
     expect(global.fetch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
     await screen.findByRole('option', { name: 'Text A' });
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledWith('/api/model?workspace=research', expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(screen.getByRole('combobox', { name: 'Assessment model' })).toHaveValue('');
-    expect(screen.getByRole('checkbox', { name: 'Include sampled README and source excerpts' })).not.toBeChecked();
-    expect(screen.getByRole('button', { name: 'Send evidence and assess' })).toBeDisabled();
-    expect(screen.getByText(/Provider fees may apply/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'This AI looks at it' })).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: 'Also send some of the source text' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Send and ask' })).toBeDisabled();
+    expect(screen.getByText(/That can cost money/)).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Forbidden/ })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Assessment model' }), { target: { value: 'text-b' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Include sampled README and source excerpts' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'This AI looks at it' }), { target: { value: 'text-b' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Also send some of the source text' }));
     expect(global.fetch).toHaveBeenCalledTimes(1);
     submit();
     await screen.findByText(malicious);
@@ -108,12 +108,12 @@ describe('Optional configured-model MCP risk assessment', () => {
     }));
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Install now' })).not.toBeInTheDocument();
-    expect(screen.getByText('Model-reported risk: 0/100 (higher means more risk)')).toBeInTheDocument();
-    expect(screen.getByText(`Pinned revision: ${'a'.repeat(40)}`)).toBeInTheDocument();
-    expect(screen.getByText(/Issues open: 2 · Closed: 8 · Open ratio: 20%/)).toBeInTheDocument();
-    expect(screen.getByText('Excerpts sent: 2 files · 500 bytes')).toBeInTheDocument();
-    expect(screen.getByText(/Some source excerpts were truncated/)).toBeInTheDocument();
-    expect(screen.getByText(/Existing trust and execution consent still apply/)).toBeInTheDocument();
+    expect(screen.getByText('The AI sees a risk of 0 out of 100. More means riskier.')).toBeInTheDocument();
+    expect(screen.getByText(`Checked version: ${'a'.repeat(40)}`)).toBeInTheDocument();
+    expect(screen.getByText(/Reported problems: 2 open · 8 closed · 20% open/)).toBeInTheDocument();
+    expect(screen.getByText('Source text sent: 2 files · 500 bytes')).toBeInTheDocument();
+    expect(screen.getByText(/Some files were long/)).toBeInTheDocument();
+    expect(screen.getByText(/FLUJO still asks you before it installs/)).toBeInTheDocument();
   });
 
   it('does not opt into source transmission by default', async () => {
@@ -127,7 +127,7 @@ describe('Optional configured-model MCP risk assessment', () => {
     'https://github.com/example/tools#readme', 'https://github.com.evil.test/example/tools', 'https://user:secret@github.com/example/tools',
     'https://github.com:443/example/tools', 'https://github.com/example/%74ools', 'https://github.com/example/x/../../example/tools'])('refuses unsupported target %s', url => {
     render(<McpModelRiskAssessmentPanel repositoryUrl={url} />);
-    expect(screen.getByRole('button', { name: 'AI risk assessment' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Ask an AI about the risk' })).toBeDisabled();
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -165,24 +165,24 @@ describe('Optional configured-model MCP risk assessment', () => {
       view.rerender(<McpModelRiskAssessmentPanel repositoryUrl="https://github.com/example/other" />);
       view.rerender(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     } else if (change === 'workspace') act(() => setSelectedWorkspace('other-workspace'));
-    else if (change === 'cancel') fireEvent.click(screen.getByRole('button', { name: 'Cancel assessment' }));
-    else if (change === 'hide') fireEvent.click(screen.getByRole('button', { name: 'Hide assessment' }));
+    else if (change === 'cancel') fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    else if (change === 'hide') fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     else view.unmount();
     expect(signal.aborted).toBe(true);
     await act(async () => { pending.resolve(assessmentResponse()); await pending.promise; });
     expect(screen.queryByText(malicious)).not.toBeInTheDocument();
-    if (change === 'cancel') expect(screen.getByText('Assessment cancelled.')).toBeInTheDocument();
+    if (change === 'cancel') expect(screen.getByText('Stopped.')).toBeInTheDocument();
   });
 
   it.each(['url', 'workspace', 'hide', 'unmount'] as const)('fences a late saved-model list after %s', async change => {
     const pending = deferred();
     (global.fetch as jest.Mock).mockReturnValueOnce(pending.promise);
     const view = render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
     const signal = (global.fetch as jest.Mock).mock.calls[0][1].signal;
     if (change === 'url') view.rerender(<McpModelRiskAssessmentPanel repositoryUrl="https://github.com/example/other" />);
     else if (change === 'workspace') act(() => setSelectedWorkspace('other'));
-    else if (change === 'hide') fireEvent.click(screen.getByRole('button', { name: 'Hide assessment' }));
+    else if (change === 'hide') fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     else view.unmount();
     expect(signal.aborted).toBe(true);
     await act(async () => { pending.resolve(jsonResponse(models)); await pending.promise; });
@@ -193,7 +193,7 @@ describe('Optional configured-model MCP risk assessment', () => {
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     await openAndChoose();
     act(() => setSelectedWorkspace('other'));
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
     await screen.findByRole('option', { name: 'Text B' });
     expect(screen.getByRole('combobox')).toHaveValue('');
     expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe('/api/model?workspace=other');
@@ -222,15 +222,15 @@ describe('Optional configured-model MCP risk assessment', () => {
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     await openAndChoose();
     (global.fetch as jest.Mock).mockResolvedValueOnce(assessmentResponse(value));
-    submit(); await screen.findByText('Assessment unavailable. Check the selected connection or try again later.');
+    submit(); await screen.findByText('The AI could not answer. Check it under AI models, or try again later.');
     expect(screen.queryByText(malicious)).not.toBeInTheDocument();
   });
 
   it('offers an explicit retry for lazy model-load failures without exposing errors', async () => {
     (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('SECRET /owner/credentials'));
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
-    await screen.findByText(/Saved models could not be loaded/);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
+    await screen.findByText(/Your AIs could not be loaded/);
     expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledTimes(1);
     await openAndChoose();
@@ -244,7 +244,7 @@ describe('Optional configured-model MCP risk assessment', () => {
       ...review, assessment: { score: 100, rationale: 'x'.repeat(2048), flags: Array(12).fill('f'.repeat(256)) },
     }));
     submit();
-    await screen.findByText('Model-reported risk: 100/100 (higher means more risk)');
+    await screen.findByText('The AI sees a risk of 100 out of 100. More means riskier.');
     expect(screen.queryByText(/Assessment unavailable/)).not.toBeInTheDocument();
   });
 
@@ -255,19 +255,19 @@ describe('Optional configured-model MCP risk assessment', () => {
   ])('rejects $label even after source opt-in', async ({ source }) => {
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
     await openAndChoose();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Include sampled README and source excerpts' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Also send some of the source text' }));
     (global.fetch as jest.Mock).mockResolvedValueOnce(assessmentResponse({ ...sampleReview, source }));
     submit();
-    await screen.findByText('Assessment unavailable. Check the selected connection or try again later.');
+    await screen.findByText('The AI could not answer. Check it under AI models, or try again later.');
     expect(screen.queryByText(malicious)).not.toBeInTheDocument();
   });
 
   it('shows an empty eligible list without auto-selecting a CLI or media model', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(models.slice(2)));
     render(<McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI risk assessment' }));
-    await screen.findByText(/No supported saved models/);
-    expect(screen.getByRole('button', { name: 'Send evidence and assess' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
+    await screen.findByText(/None of your AIs can do this/);
+    expect(screen.getByRole('button', { name: 'Send and ask' })).toBeDisabled();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 

@@ -38,6 +38,7 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
 import { findLiveApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/approvals/[id]/route');
 
@@ -97,14 +98,14 @@ async function answerAskedCalls(
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });
     if (notLoopback) return notLoopback;
   }
-  if (state?.personaArchived) return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
+  if (state?.personaArchived) return json(refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.'), 409);
   if (isAnsweredByPersona(state) && !state?.personaAttribution) {
     return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
   }
   for (const toolCallId of toolCallIds) {
     const answered = await answerPendingInput(conversationId, toolCallId, { kind: 'approval', approved: action === 'approve' });
-    if (answered.outcome === 'refused') return json({ error: answered.error }, answered.status);
-    if (answered.outcome === 'not_waiting') return json({ error: 'This approval is no longer awaiting a decision' }, 404);
+    if (answered.outcome === 'refused') return json(refusalOf(answered), answered.status);
+    if (answered.outcome === 'not_waiting') return json(refusal('answered-already', 'This approval is no longer awaiting a decision'), 404);
   }
   log.info('Answered an approval from the inbox', { approvalId, conversationId, action });
   return json({ status: 'running', approvalId, conversationId, live: true });
@@ -198,9 +199,9 @@ async function POST_handler(
     const answered = await answerPendingInput(id, body.questionId, {
       kind: 'question', resolution: body.action === 'question-answer' ? { action: 'answer', answers: body.answers ?? [] } : { action: 'decline' },
     });
-    if (answered.outcome === 'refused') return json({ error: answered.error }, answered.status);
+    if (answered.outcome === 'refused') return json(refusalOf(answered), answered.status);
     if (answered.outcome === 'not_waiting') {
-      return json({ error: `No pending question "${body.questionId}" for conversation "${id}"` }, 404);
+      return json(refusal('answered-already', `No pending question "${body.questionId}" for conversation "${id}"`), 404);
     }
     log.info('Resolved headless question', { requestId, conversationId: id, questionId: body.questionId, action: body.action });
     return json({ status: 'running', conversationId: id, questionId: body.questionId }, 200);
@@ -214,7 +215,7 @@ async function POST_handler(
     const candidateEntry = await findPendingApprovalByReceipt(id);
     if (!candidateEntry) {
       const live = findLiveApproval(id);
-      if (!live) return json({ error: `No pending approval with id "${id}"` }, 404);
+      if (!live) return json(refusal('answered-already', `No pending approval with id "${id}"`), 404);
       if (body.toolCallId && body.toolCallId !== live.toolCall.id) {
         return json({ error: `Pending tool call with ID ${body.toolCallId} not found` }, 404);
       }
@@ -227,7 +228,7 @@ async function POST_handler(
     // Persona deletion workflow has anonymized the durable state.
     const entry = await findPendingApprovalByReceipt(id);
     if (!entry || entry.conversationId !== candidateEntry.conversationId) {
-      return json({ error: `No pending approval with id "${id}"` }, 404);
+      return json(refusal('answered-already', `No pending approval with id "${id}"`), 404);
     }
 
     const storageKey = `conversations/${entry.conversationId}` as StorageKey;
@@ -236,7 +237,7 @@ async function POST_handler(
       if (notLoopback) return notLoopback;
     }
     if (state?.personaArchived) {
-      return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
+      return json(refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.'), 409);
     }
     if (isAnsweredByPersona(state) && !state?.personaAttribution) {
       return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
@@ -317,7 +318,7 @@ async function POST_handler(
       }
       // Already resolved (or the conversation is gone): idempotent no-op.
       await removePendingApproval(entry.approvalId).catch(() => { /* best-effort */ });
-      return json({ error: 'This approval is no longer awaiting a decision' }, 404);
+      return json(refusal('answered-already', 'This approval is no longer awaiting a decision'), 404);
     }
 
     // Which pending tool call(s) to resolve: only calls of the receipt's batch,
@@ -327,7 +328,7 @@ async function POST_handler(
       // The receipt is for a batch that was already decided, for example in the
       // chat. Point the inbox at the batch that waits now, under a new receipt.
       await putPendingApproval({ ...entry, pendingToolCalls: pendingToolCallsMeta(state) });
-      return json({ error: 'This approval is no longer awaiting a decision' }, 404);
+      return json(refusal('answered-already', 'This approval is no longer awaiting a decision'), 404);
     }
     if (body.toolCallId && !waiting.includes(body.toolCallId)) {
       return json({ error: `Pending tool call with ID ${body.toolCallId} not found` }, 404);
@@ -348,7 +349,7 @@ async function POST_handler(
           requestId: task!.requestId, accept: mappedAction === 'approve', answer: body.human ?? {}, channel: 'approvals',
           conversationId: task!.conversationId, fromThisComputer: assertLocalRequest(request, { strictLoopback: true }) === null,
         });
-        if (answered.kind === 'refused') return json({ error: answered.error, fieldErrors: answered.fieldErrors }, answered.status);
+        if (answered.kind === 'refused') return json({ ...refusalOf(answered), fieldErrors: answered.fieldErrors }, answered.status);
         continueAnsweredHumanTask(answered);
         receipts.push(answered.receipt);
       }
@@ -364,7 +365,7 @@ async function POST_handler(
       }
       for (const toolCallId of targetIds) {
         const refused = refusedHumanStepAnswer(state, toolCallId, mappedAction, humanContext);
-        if (refused) return json({ error: refused.error, fieldErrors: refused.fieldErrors }, refused.status);
+        if (refused) return json({ ...refusalOf(refused), fieldErrors: refused.fieldErrors }, refused.status);
       }
       const dispatch = await resumePersonaFlowDispatch({
         personaId,
@@ -486,7 +487,7 @@ async function POST_handler(
     for (const toolCallId of targetIds) {
       // Check every Human step answer first, so a refusal leaves the whole batch untouched.
       const refused = refusedHumanStepAnswer(state, toolCallId, mappedAction, humanContext);
-      if (refused) return json({ error: refused.error, fieldErrors: refused.fieldErrors }, refused.status);
+      if (refused) return json({ ...refusalOf(refused), fieldErrors: refused.fieldErrors }, refused.status);
     }
     const appendedMessages: FlujoChatMessage[] = [];
     for (const toolCallId of targetIds) {
@@ -498,7 +499,7 @@ async function POST_handler(
         continue; // snapshot drift — skip
       }
       if (decision.outcome === 'human_refused') {
-        return json({ error: decision.error, fieldErrors: decision.fieldErrors }, decision.status);
+        return json({ ...refusalOf(decision), fieldErrors: decision.fieldErrors }, decision.status);
       }
       appendedMessages.push(...decision.appendedMessages);
       if (decision.outcome === 'ready') {

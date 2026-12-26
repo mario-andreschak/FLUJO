@@ -15,7 +15,7 @@ const STATUS: Record<FleetErrorCode, number> = {
   INVITE_USED: 409,
   CLOCK_SKEW: 401,
   DISK_FULL: 507,
-  LOCKED: 423,
+  LOCKED: 502,
   REPLAYED: 401,
   VERSION_MISMATCH: 409,
   SELF_LINK: 400,

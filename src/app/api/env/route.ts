@@ -5,6 +5,7 @@ import {
   changeGlobalValues, readGlobalValue, readGlobalValues, type ValueChanges,
 } from '@/backend/services/globalValues';
 import type { ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
+import { refusal } from '@/shared/refusal';
 import { isRecord } from '@/shared/utils/records';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -92,15 +93,18 @@ async function POST_handler(req: NextRequest) {
     }
     if (outcome.status === 'apps-start-with-it') {
       const { apps } = outcome;
-      const { code, status } = new HostAccessRequiredError('local-mcp-server-launch');
-      return NextResponse.json({
-        error: `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, code, apps,
-      }, { status });
+      return NextResponse.json(refusal(
+        'start-value',
+        `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`,
+        { names: apps },
+      ), { status: new HostAccessRequiredError('local-mcp-server-launch').status });
     }
     if (outcome.status === 'nothing-to-rename') {
-      return NextResponse.json({
-        error: `"${outcome.from}" is no longer stored, so "${outcome.to}" has no value to keep. Type the value again.`,
-      }, { status: 409 });
+      return NextResponse.json(refusal(
+        'value-gone',
+        `"${outcome.from}" is no longer stored, so "${outcome.to}" has no value to keep. Type the value again.`,
+        { old: outcome.from, name: outcome.to },
+      ), { status: 409 });
     }
     return NextResponse.json({ success: true, variables: outcome.values });
   } catch (error) {

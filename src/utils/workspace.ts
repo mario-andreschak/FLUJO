@@ -10,6 +10,7 @@ import { SharedFreshChecks } from './sharedFreshCheck';
 import { forgetCachedWorkspace } from './workspaceCaches';
 import { canonicalRealpath } from './realpath';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import type { ProblemValues } from '@/shared/refusal';
 
 /**
  * Workspaces (#406) — a logical namespace *beneath* the existing FLUJO data root.
@@ -367,13 +368,16 @@ export type WorkspaceMutationErrorCode =
   | 'WORKSPACE_NOT_FOUND'
   | 'DEFAULT_WORKSPACE_PROTECTED'
   | 'WORKSPACE_NAME_REQUIRED'
-  | 'WORKSPACE_INVALID_ROOTS';
+  | 'WORKSPACE_INVALID_ROOTS'
+  | 'folder-not-here'
+  | 'folder-not-allowed';
 
 /** A user-actionable conflict raised by workspace management operations. */
 export class WorkspaceMutationError extends Error {
   constructor(
     readonly code: WorkspaceMutationErrorCode,
     message: string,
+    readonly values?: ProblemValues,
   ) {
     super(message);
     this.name = 'WorkspaceMutationError';

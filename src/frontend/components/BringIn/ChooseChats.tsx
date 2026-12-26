@@ -6,11 +6,11 @@ import { Alert, Checkbox, Typography } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import { matcherOf } from '@/frontend/components/Settings/searching';
 import { useSize } from '@/frontend/components/Settings/useSize';
-import { LongList, MainButton, QuietButton, SearchField } from '@/frontend/components/ui';
+import { LongList, MainButton, QuietButton, Reason, SearchField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useReading } from '@/frontend/hooks/useReading';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import { reasonOf } from '@/frontend/utils/request';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { buildNewIssueUrl } from '@/frontend/utils/openGitHubIssue';
 import { NAMES_OF_APPS, type OtherChat, type OtherChats, type UnreadableChats } from '@/shared/types/broughtChats';
@@ -47,6 +47,7 @@ function CannotRead({ unreadable }: { unreadable: UnreadableChats }) {
   const { app, version, count } = unreadable;
   const name = [NAMES_OF_APPS[app], version].filter(Boolean).join(' ');
   const report = buildNewIssueUrl({
+    // eslint-disable-next-line flujo/ui-text-from-catalogs -- a report on GitHub is written for the developers of FLUJO
     title: `FLUJO cannot read the chats of ${name}`,
     body: `FLUJO could not read the format of ${count} chat(s) written by ${name}.\n\nThis report holds nothing of the chats.`,
     labels: ['bug'],
@@ -67,7 +68,6 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
 }) {
   const { t, tp, formatDate } = useI18n();
   const size = useSize();
-  const refusal = useRefusalWords();
   const [since] = useState(() => Date.now() - LATELY_MS);
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [search, setSearch] = useState('');
@@ -170,7 +170,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
       </div>
       {unreadable.map(one => <CannotRead key={`${one.app} ${one.version}`} unreadable={one} />)}
       <div className={styles.act}>
-        {failure !== undefined && <Typography role="alert" color="error" sx={{ width: '100%' }}>{refusal(failure)}</Typography>}
+        {failure !== undefined && <Typography component="div" role="alert" color="error" sx={{ width: '100%' }}><Reason>{reasonOf(failure)}</Reason></Typography>}
         <MainButton disabled={chosen.length === 0} loading={isStarting} onClick={() => void start()}>
           {chosen.length === 0 ? t('bringIn.title') : tp('bringIn.act', chosen.length)}
         </MainButton>

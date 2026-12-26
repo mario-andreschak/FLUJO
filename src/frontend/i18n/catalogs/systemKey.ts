@@ -40,16 +40,9 @@ export const systemKeyMessageRows = {
   'settings.systemKey.copy': ['Copy', 'Copiar', 'Kopieren', 'Copier', 'Copia', 'Copiar', '复制'],
   'settings.systemKey.copied': ['Copied.', 'Copiado.', 'Kopiert.', 'Copié.', 'Copiato.', 'Copiado.', '已复制。'],
   'settings.systemKey.download': ['Save as file', 'Guardar como archivo', 'Als Datei speichern', 'Enregistrer dans un fichier', 'Salva come file', 'Salvar como arquivo', '保存为文件'],
+  'settings.systemKey.fileNote': ['Keep this private. It opens the saved keys of this FLUJO.', 'Guárdala en privado. Abre las claves guardadas de este FLUJO.', 'Zeig ihn niemandem. Er öffnet die gespeicherten Schlüssel dieses FLUJO.', 'Gardez-la pour vous. Elle ouvre les clés enregistrées de ce FLUJO.', 'Tienila per te. Apre le chiavi salvate di questo FLUJO.', 'Guarde-a só para você. Ela abre as chaves salvas deste FLUJO.', '请妥善保密。它可以打开此 FLUJO 中保存的密钥。'],
   'settings.systemKey.markSaved': ['I keep it somewhere safe', 'La guardo en un lugar seguro', 'Ich bewahre ihn sicher auf', 'Je la garde en lieu sûr', 'La conservo in un posto sicuro', 'Guardo em local seguro', '我已妥善保存'],
-  'settings.systemKey.revealFailed': [
-    'The recovery key could not be shown. Unlock FLUJO first, and open Settings on the computer FLUJO runs on.',
-    'No se pudo mostrar la clave de recuperación. Desbloquea FLUJO primero y abre Ajustes en el ordenador donde se ejecuta FLUJO.',
-    'Der Wiederherstellungsschlüssel konnte nicht angezeigt werden. Entsperre zuerst FLUJO und öffne die Einstellungen auf dem Computer, auf dem FLUJO läuft.',
-    'La clé de récupération n’a pas pu être affichée. Déverrouillez d’abord FLUJO et ouvrez les paramètres sur l’ordinateur où FLUJO fonctionne.',
-    'Impossibile mostrare la chiave di ripristino. Sblocca prima FLUJO e apri le Impostazioni sul computer su cui gira FLUJO.',
-    'Não foi possível mostrar a chave de recuperação. Desbloqueie o FLUJO primeiro e abra as Configurações no computador onde o FLUJO roda.',
-    '无法显示恢复密钥。请先解锁 FLUJO，并在运行 FLUJO 的电脑上打开设置。',
-  ],
+  'settings.systemKey.revealFailed': ['The recovery key could not be shown.', 'No se pudo mostrar la clave de recuperación.', 'Der Wiederherstellungsschlüssel konnte nicht angezeigt werden.', 'La clé de récupération n’a pas pu être affichée.', 'Non è stato possibile mostrare la chiave di ripristino.', 'Não foi possível mostrar a chave de recuperação.', '无法显示恢复密钥。'],
   'settings.systemKey.locked': [
     'FLUJO cannot open your saved keys right now.',
     'FLUJO no puede abrir tus claves guardadas en este momento.',

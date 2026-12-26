@@ -5,6 +5,7 @@ import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecu
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { json } from '../../_helpers';
+import { refusal } from '@/shared/refusal';
 
 /**
  * DELETE /api/planned-executions/{id}/starts
@@ -21,7 +22,7 @@ async function DELETE_handler(request: NextRequest, { params }: { params: Promis
     if (notLocal) return notLocal;
   }
   const cleared = await scheduler.clearStarts(id);
-  return cleared ? json(cleared) : json({ error: `No planned execution with id "${id}"` }, 404);
+  return cleared ? json(cleared) : json(refusal('automation-gone', `No planned execution with id "${id}"`), 404);
 }
 
 export const DELETE = withWorkspaceRoute(DELETE_handler);

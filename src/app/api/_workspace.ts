@@ -33,6 +33,7 @@ import { startsAiWork } from '@/backend/services/fleet/scopes';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import { PASS_HEADER, runWithPass } from '@/backend/execution/flow/runBarrier';
 import type { AccountPrincipal, BackgroundActor } from '@/shared/types/accounts';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/_workspace');
 
@@ -127,7 +128,7 @@ export async function resolveWorkspace(request: Request): Promise<string> {
 }
 
 function errorResponse(error: WorkspaceRequestError): Response {
-  return new Response(JSON.stringify({ error: error.message, code: error.code }), {
+  return new Response(JSON.stringify(refusalOf(error)), {
     status: error.status,
     headers: {
       'Content-Type': 'application/json',

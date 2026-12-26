@@ -7,6 +7,7 @@ import {
 } from '@/shared/types/model/response';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { modelService } from '@/backend/services/model';
+import { refusal } from '@/shared/refusal';
 
 // Create a logger instance for this file
 const log = createLogger('app/api/model/model-adapter');
@@ -57,7 +58,7 @@ export async function getModel(modelId: string): Promise<ModelOperationResponse>
   try {
     const model = await modelService.getModel(modelId);
     if (!model) {
-      return { success: false, error: `Model not found: ${modelId}` };
+      return { success: false, ...refusal('ai-gone', `Model not found: ${modelId}`) };
     }
     
     // Sanitize model before sending to frontend

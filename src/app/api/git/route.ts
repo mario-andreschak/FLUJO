@@ -19,6 +19,7 @@ import { canonicalRealpath } from '@/utils/realpath';
 import { McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
 import { assertRepoHostInstallationAllowed, runInstallerCommand, type InstallerSelection } from '@/backend/services/mcp/installerCommand';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/git/route');
 
@@ -282,7 +283,7 @@ async function POST_handler(request: NextRequest) {
         await assertRepoHostInstallationAllowed(savePath, requestBody);
       } catch (error) {
         if (!(error instanceof McpHostInstallationError)) throw error;
-        return NextResponse.json({ error: error.message }, { status: 403 });
+        return NextResponse.json(refusalOf(error), { status: 403 });
       }
     }
 

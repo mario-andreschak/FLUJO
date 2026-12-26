@@ -5,6 +5,7 @@ import { isAntigravitySignInFlowError } from '@/backend/services/model/adapters/
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 import { HOSTED_CUSTOMER_REFUSED, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 import { createLogger } from '@/utils/logger';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/model/antigravity');
 
@@ -30,7 +31,7 @@ export function refusedOnHostedCustomer(): Response | undefined {
 export function signInFailure(error: unknown): Response {
   if (isAntigravityProblem(error) || isAntigravitySignInFlowError(error) || isAntigravitySignInError(error)
     || error instanceof HostAccessRequiredError) {
-    return signInReply({ error: error.message, code: error.code }, error.status);
+    return signInReply(refusalOf(error), error.status);
   }
   log.warn('An Antigravity sign-in request failed unexpectedly.');
   return signInReply({ error: 'Antigravity sign-in did not work. Try again.' }, 500);

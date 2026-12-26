@@ -7,6 +7,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 export const runtime = 'nodejs';
 
@@ -31,7 +32,7 @@ async function PATCH_handler(request: Request) {
   if (!jsonBody.ok) return jsonBody.response;
   const validation = validateAgentCapacityPatch(jsonBody.value);
   if (!validation.ok) {
-    return NextResponse.json({ error: validation.error, field: validation.field }, { status: 400 });
+    return NextResponse.json({ ...refusalOf(validation), field: validation.field }, { status: 400 });
   }
   try {
     const saved = await updateAgentCapacitySettings(validation.patch);

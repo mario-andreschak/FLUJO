@@ -2,12 +2,11 @@
 
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Box, Dialog, Stack, Typography } from '@mui/material';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
-import { request, RequestError } from '@/frontend/utils/request';
+import { reasonOf, request } from '@/frontend/utils/request';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import { getSelectedWorkspace, getStoredWorkspacePreference, setSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
@@ -20,7 +19,6 @@ const CHECK_MS = 10_000;
 
 function SignInAgain() {
   const { t } = useI18n();
-  const wordsOf = useRefusalWords();
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -34,7 +32,7 @@ function SignInAgain() {
       await request('/api/accounts/session', 'POST', { name, password });
       await accessWatch.check();
     } catch (cause) {
-      setProblem(cause instanceof RequestError ? wordsOf(cause) : t('signIn.owner.account.unreachable'));
+      setProblem(reasonOf(cause));
     }
     setPassword('');
     setIsBusy(false);
@@ -43,7 +41,7 @@ function SignInAgain() {
   return (
     <Stack component="form" spacing={2} onSubmit={signIn}>
       <Field label={t('signIn.owner.account.name')} autoComplete="username" required value={name} onChange={({ target }) => setName(target.value)} />
-      <Field label={t('signIn.owner.account.password')} type="password" autoComplete="current-password" required value={password} error={problem} onChange={({ target }) => setPassword(target.value)} />
+      <Field label={t('signIn.owner.account.password')} type="password" autoComplete="current-password" required value={password} error={problem && <Reason>{problem}</Reason>} onChange={({ target }) => setPassword(target.value)} />
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
         <MainButton type="submit" loading={isBusy}>{t('signIn.owner.submit')}</MainButton>
         <CopyTypedText />

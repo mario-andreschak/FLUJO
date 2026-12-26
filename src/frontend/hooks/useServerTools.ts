@@ -4,6 +4,7 @@ import { createLogger } from '@/utils/logger';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { useResetOnChange } from './useResetOnChange';
 import { useLater } from './timing';
+import { reasonOf } from '@/frontend/utils/request';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/hooks/useServerTools');
@@ -113,7 +114,7 @@ export function useServerTools(serverName: string | null) {
           return;
         }
         log.warn(`Failed to load tools for server ${requestedServer}:`, loadError);
-        setError(`Failed to load tools: ${loadError instanceof Error ? loadError.message : 'Unknown error'}`);
+        setError(reasonOf(loadError));
         dropOtherServersTools();
       })
       .finally(() => {
@@ -222,7 +223,7 @@ export function useServerTools(serverName: string | null) {
       return {
         success: false,
         output: '',
-        error: error instanceof Error ? error.message : 'Unknown error occurred',
+        error: reasonOf(error),
       };
     }
   }, [serverName]);

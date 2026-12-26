@@ -6,13 +6,14 @@ import {
   PersonaDomainNotFoundError,
   PersonaRuntimeUnavailableError,
 } from '@/backend/services/enduringAgents';
+import { refusalOf } from '@/shared/refusal';
 
 export function personaDomainErrorResponse(error: unknown): NextResponse | null {
   if (error instanceof ZodError || error instanceof TypeError) {
     return NextResponse.json({ error: 'Invalid Persona domain request.' }, { status: 400 });
   }
   if (error instanceof PersonaDomainNotFoundError) {
-    return NextResponse.json({ error: error.message }, { status: 404 });
+    return NextResponse.json(refusalOf(error), { status: 404 });
   }
   if (error instanceof PersonaDomainConflictError) {
     return NextResponse.json({
@@ -22,7 +23,7 @@ export function personaDomainErrorResponse(error: unknown): NextResponse | null 
     }, { status: 409 });
   }
   if (error instanceof PersonaRuntimeUnavailableError) {
-    return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
+    return NextResponse.json(refusalOf(error), { status: 409 });
   }
   return null;
 }

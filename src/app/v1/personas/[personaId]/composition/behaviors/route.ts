@@ -8,6 +8,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/composition/behaviors/route');
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,7 @@ async function POST_handler(
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error(`Failed to add Persona Behavior for ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to add Persona Behavior.' }, { status: 500 });
+    return brokeOff(error, 'Failed to add Persona Behavior.');
   }
 }
 

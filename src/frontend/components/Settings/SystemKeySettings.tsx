@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { Alert, Box, TextField, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { QuietButton, Reason } from '@/frontend/components/ui';
 import { useMay } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
+import { reasonOf, request } from '@/frontend/utils/request';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 export type SystemKeyStoreKind = 'windows' | 'macos' | 'linux';
@@ -49,21 +49,15 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(saved);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ severity: 'error' | 'success'; text: string } | null>(null);
-  const refusalWords = useRefusalWords();
+  const [notice, setNotice] = useState<{ severity: 'error' | 'success'; text: React.ReactNode } | null>(null);
 
   const send = async (action: 'reveal' | 'saved'): Promise<Record<string, unknown> | null> => {
     setBusy(true);
     setNotice(null);
     try {
-      const response = await fetch(withWorkspaceUrl('/api/encryption/system-key', workspace), {
-        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw Object.assign(new Error(t('settings.systemKey.revealFailed')), { code: body.code });
-      return body;
+      return await request(withWorkspaceUrl('/api/encryption/system-key', workspace), 'POST', { action });
     } catch (error) {
-      setNotice({ severity: 'error', text: refusalWords(error) });
+      setNotice({ severity: 'error', text: <Reason says={t('settings.systemKey.revealFailed')}>{reasonOf(error)}</Reason> });
       return null;
     } finally {
       setBusy(false);
@@ -84,7 +78,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
 
   const download = () => {
     if (!recoveryKey) return;
-    const text = `FLUJO recovery key\n\n${recoveryKey}\n\nKeep this private. It opens the saved keys of this FLUJO.\n`;
+    const text = `${t('settings.systemKey.recoveryTitle')} (FLUJO)\n\n${recoveryKey}\n\n${t('settings.systemKey.fileNote')}\n`;
     saveAsFile(new Blob([text], { type: 'text/plain' }), 'flujo-recovery-key.txt');
   };
 

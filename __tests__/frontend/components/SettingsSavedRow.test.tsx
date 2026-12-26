@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ChoiceRow, SwitchRow, TextRow } from '@/frontend/components/Settings/SavedRow';
 import { chooseOption } from '../../helpers/chooseOption';
+import { showDetails } from '../../helpers/showDetails';
+import { RequestError } from '@/frontend/utils/request';
 
 beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
 
 const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-const refusal = (status: number, code?: string) => Object.assign(new Error('Too long.'), { status, code });
+const refusal = (status: number, code?: string) => new RequestError({ error: 'Too long.', code }, status);
 
 it('saves a switch at once, says so where it stands, and stops saying it after a moment', async () => {
   const save = jest.fn().mockResolvedValue(undefined);
@@ -64,5 +66,6 @@ it('keeps typed text that was refused, so it can be corrected', async () => {
   await pass(0);
   expect(field).toHaveValue('nonsense');
   expect(field).toBeInvalid();
-  expect(screen.getByRole('alert')).toHaveTextContent('Not saved: Too long.');
+  await showDetails();
+  expect(screen.getByRole('alert')).toHaveTextContent(/^Not saved\..*Too long\.$/);
 });

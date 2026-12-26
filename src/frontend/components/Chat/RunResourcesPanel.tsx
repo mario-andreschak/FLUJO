@@ -18,6 +18,8 @@ import LinkIcon from '@mui/icons-material/Link';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { reasonOf } from '@/frontend/utils/request';
+import { Reason } from '@/frontend/components/ui';
 
 const log = createLogger('frontend/components/Chat/RunResourcesPanel');
 
@@ -82,14 +84,14 @@ const RunResourcesPanel: React.FC<RunResourcesPanelProps> = ({ conversationId, r
       .catch((err) => {
         if (!cancelled) {
           log.warn('Failed to load run resources', err);
-          setError(err instanceof Error ? err.message : String(err));
+          setError(reasonOf(err));
         }
       });
     return () => { cancelled = true; };
   }, [conversationId, refreshToken]);
 
   if (error) {
-    return <Typography variant="caption" color="text.secondary">{t('chat.resources.unavailable', { error })}</Typography>;
+    return <Typography component="div" variant="caption" color="text.secondary"><Reason says={t('chat.resources.unavailable')}>{error}</Reason></Typography>;
   }
   if (resources === null) {
     return <Box sx={{ display: 'flex', justifyContent: 'center', p: 1 }}><CircularProgress size={16} /></Box>;

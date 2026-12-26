@@ -12,6 +12,7 @@ import {
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/improvements/route');
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json(payload);
   } catch (error) {
     log.error('Failed to list Persona improvements', error);
-    return NextResponse.json({ error: 'Could not load improvements.' }, { status: 500 });
+    return brokeOff(error, 'Could not load improvements.');
   }
 }
 

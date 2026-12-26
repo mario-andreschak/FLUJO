@@ -26,9 +26,10 @@ export async function agentsCanWorkIn(folder: string): Promise<boolean> {
 export async function assertAgentsCanWorkIn(folder: string): Promise<void> {
   if (await agentsCanWorkIn(folder)) return;
   throw new WorkspaceMutationError(
-    'WORKSPACE_INVALID_ROOTS',
+    'folder-not-allowed',
     `Agents cannot work in ${folder}: "Folders apps may use" in Settings limits them to `
       + 'your projects and this folder is outside them. Add it as a project first, or choose "Every folder" there.',
+    { folder },
   );
 }
 

@@ -4,6 +4,8 @@ import type { AvatarConnectionCandidate, AvatarConnectionDiscovery } from '@/sha
 import type { Model } from '@/shared/types/model';
 import type { ModelTestResult } from '@/shared/types/model/response';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
+import { Reason } from '@/frontend/components/ui';
 import styles from './world.module.css';
 
 async function readConnections(): Promise<AvatarConnectionDiscovery> {
@@ -32,7 +34,7 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
   // Loads the discovery; the caller shows the loading state first.
   const discover = () => readConnections()
     .then(value => setDiscovery(value))
-    .catch(() => setError(t('world.discoveryFailed')))
+    .catch(() => setError(reasonText(t('world.discoveryFailed'))))
     .finally(() => setLoading(false));
   const refresh = () => { setLoading(true); setError(null); void discover(); };
   useEffect(() => { void discover(); /* User explicitly refreshes discovery after changes. */ }, []);
@@ -52,18 +54,18 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
             adapter: candidate.kind === 'claude-subscription' ? 'claude-cli' : 'codex-cli', supportsTools: true };
           const created = await fetch('/api/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model) });
           const value = await created.json().catch(() => null);
-          if (!created.ok) throw new Error(value?.error || t('world.connectFailed'));
+          if (!created.ok) throw new RequestError(value, created.status);
           id = value.id;
           savedDraft.current = { signature, id: id! };
         }
       }
       const response = await fetch('/api/avatar/work-model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelId: id }) });
       const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error || t('world.connectFailed'));
+      if (!response.ok) throw new RequestError(result, response.status);
       setTest(result.test);
       if (result.ready) { setToken(''); await onVerified(); onClose(); }
-      else setError(t('world.connectFailed'));
-    } catch (err) { setError(err instanceof Error ? err.message : t('world.connectFailed')); }
+      else setError(reasonText(t('world.connectFailed')));
+    } catch (err) { setError(reasonOf(err)); }
     finally { setBusy(false); }
   };
   const description = (value: AvatarConnectionCandidate) => value.runtime === 'missing' ? t('world.runtimeMissing')
@@ -98,7 +100,7 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
         || candidate.kind === 'codex-subscription' && candidate.authentication !== 'login-detected'}>{busy ? t('world.verifying') : t('world.verify')}</button>
       {candidate.runtime !== 'available' && <button onClick={onOther} disabled={busy}>{t('world.other')}</button>}
     </div>}
-    {error && <p className={styles.error} role="alert">{error}</p>}
+    {error && <div className={styles.error} role="alert"><Reason>{error}</Reason></div>}
     {test && <details className={styles.testDetails}><summary>{test.diagnosis}</summary><pre>{JSON.stringify({ model: test.model, adapter: test.adapter, tool: test.tool }, null, 2)}</pre></details>}
     <button className={styles.textButton} onClick={() => { setCandidate(null); void refresh(); }} disabled={busy || loading}>↻ {t('world.retry')}</button>
   </section>;

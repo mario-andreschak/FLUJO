@@ -16,8 +16,8 @@ afterEach(() => {
   delete globalThis.document;
 });
 
-const on = [['Step next', false], ['Continue', false]];
-const off = [['Step next', true], ['Continue', true]];
+const on = [['Next step', false], ['Continue', false]];
+const off = [['Next step', true], ['Continue', true]];
 
 test('lit buttons on the same stop are not a new stop (#1647)', () => {
   showDebugger({ stop: 'B3: After tool call', buttons: on });

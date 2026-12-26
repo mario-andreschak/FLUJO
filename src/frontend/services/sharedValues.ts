@@ -1,3 +1,4 @@
+import { RequestError } from '@/frontend/utils/request';
 import type { ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
 
 interface SharedValueChange {
@@ -7,11 +8,6 @@ interface SharedValueChange {
   renames?: Record<string, string>;
   /** The revision of each value the person saw. */
   seen?: Record<string, string | null>;
-}
-
-/** `apps` start with a value this person wanted to change. */
-class SharedValuesRefused extends Error {
-  constructor(message: string, readonly code?: string, readonly apps?: string[]) { super(message); }
 }
 
 /** Others changed the same values, so nothing was saved. `current` is what is there now. */
@@ -29,8 +25,8 @@ export async function changeSharedValues(change: SharedValueChange): Promise<Sho
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
   });
-  const { variables, current, error, code, apps } = await answer.json().catch(() => ({}));
-  if (answer.ok) return variables;
-  if (code === 'VALUES_CHANGED_MEANWHILE') throw new ValuesChanged(current);
-  throw new SharedValuesRefused(error ?? `HTTP ${answer.status}`, code, apps);
+  if (answer.ok) return (await answer.json()).variables;
+  const refused = await answer.json().catch(() => ({}));
+  if (refused.code === 'VALUES_CHANGED_MEANWHILE') throw new ValuesChanged(refused.current);
+  throw new RequestError(refused, answer.status);
 }

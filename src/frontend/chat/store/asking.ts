@@ -1,3 +1,4 @@
+import { RequestError } from '@/frontend/utils/request';
 import type { ChatProblem } from './state';
 
 /** The answer to a request may still come, but nobody waits for it: the connection it went over is gone. */
@@ -29,7 +30,9 @@ export function isGone(error: unknown): boolean {
   return status === 404 || status === 410;
 }
 
+/** Why, without what the status already says in `problemOf`. */
 export function detailOf(error: unknown): string | undefined {
+  if (error instanceof RequestError) return error.told ? error.message : error.words;
   return error instanceof Error ? error.message : undefined;
 }
 
@@ -39,6 +42,7 @@ export function problemOf(error: unknown): ChatProblem {
   const isUnanswered = error instanceof TypeError || (status !== undefined && !isRefusal(error));
   return {
     key: isUnanswered ? 'chat.page.notReached'
+      : error instanceof RequestError && error.told ? 'chat.page.didNotWork'
       : isGone(error) ? 'chat.page.notThereAnyMore'
         : status === 409 ? 'chat.page.changedMeanwhile' : 'chat.page.didNotWork',
     detail: detailOf(error),

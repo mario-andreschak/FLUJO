@@ -20,10 +20,11 @@ jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({
 }));
 
 import GlobalEnvSettings from '@/frontend/components/Settings/GlobalEnvSettings';
+import { RequestError } from '@/frontend/utils/request';
 import { ValuesChanged } from '@/frontend/services/sharedValues';
 
 const SAVED = 'Saved';
-const FAILED = 'Not saved. Try again.';
+const FAILED = 'Not saved.';
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -59,10 +60,10 @@ it('shows the saved message and hides it after 3 seconds', async () => {
 });
 
 it('says which app starts with a value this person may not change', async () => {
-  setGlobalEnvVarsMock.mockRejectedValue(Object.assign(new Error('x'), { code: 'HOST_ACCESS_REQUIRED', apps: ['files', 'mail'] }));
+  setGlobalEnvVarsMock.mockRejectedValue(new RequestError({ error: 'x', code: 'start-value', values: { names: ['files', 'mail'] } }, 403));
   render(<GlobalEnvSettings />);
   await save();
-  expect(screen.getByRole('alert')).toHaveTextContent('Not saved: Apps that start with one of these values: files and mail. Only someone who may use the computer FLUJO runs on may change such a value.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Not saved. Apps that start with one of these values: files and mail. Only someone who may use the computer FLUJO runs on may change such a value.');
 });
 
 it('starts the 3 seconds again when the user saves again', async () => {

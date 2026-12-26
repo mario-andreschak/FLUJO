@@ -8,6 +8,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { StorageKey } from '@/shared/types/storage';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/attach/route');
 
@@ -38,13 +39,13 @@ async function POST_handler(
   try {
     const sharedState = await loadConversationState(conversationId);
     if (!sharedState) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isAnsweredByPersona(sharedState)) {
       const personaNotLocal = assertLocalRequest(request);
       if (personaNotLocal) return personaNotLocal;
       return NextResponse.json(
-        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
         { status: 409 },
       );
     }
@@ -84,11 +85,11 @@ async function DELETE_handler(
   try {
     const sharedState = await loadConversationState(conversationId);
     if (!sharedState) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isAnsweredByPersona(sharedState)) {
       return NextResponse.json(
-        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
         { status: 409 },
       );
     }

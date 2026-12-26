@@ -15,6 +15,7 @@ import type {
   RegistryDeleteResult,
   RegistryOAuthProvider,
 } from '@/shared/types/registry';
+import { answerOf, RequestError } from '@/frontend/utils/request';
 
 const log = createLogger('frontend/services/registry');
 
@@ -34,8 +35,7 @@ async function parse<T>(response: Response): Promise<T> {
 class RegistryService {
   async getStatus(): Promise<RegistryAccountStatus> {
     const response = await fetch('/api/registry/auth', { method: 'GET' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return parse<RegistryAccountStatus>(response);
+    return answerOf<RegistryAccountStatus>(response);
   }
 
   private async auth(
@@ -51,7 +51,7 @@ class RegistryService {
     });
     const body = await parse<RegistryAuthResult & { error?: string }>(response);
     if (!response.ok && body?.status === undefined) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
+      throw new RequestError(body, response.status);
     }
     return body;
   }
@@ -66,7 +66,7 @@ class RegistryService {
 
   async logout(): Promise<void> {
     const response = await fetch('/api/registry/auth', { method: 'DELETE' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) await answerOf(response);
   }
 
   /**
@@ -81,7 +81,7 @@ class RegistryService {
     });
     const body = await parse<{ authorizationUrl?: string; error?: string }>(response);
     if (!response.ok || !body?.authorizationUrl) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
+      throw new RequestError(body, response.status);
     }
     return { authorizationUrl: body.authorizationUrl };
   }
@@ -108,8 +108,7 @@ class RegistryService {
 
   async getSettings(): Promise<RegistrySettingsView> {
     const response = await fetch('/api/registry/settings', { method: 'GET' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return parse<RegistrySettingsView>(response);
+    return answerOf<RegistrySettingsView>(response);
   }
 
   async saveSettings(baseUrl: string): Promise<{ success: boolean; message?: string }> {
@@ -129,11 +128,7 @@ class RegistryService {
       body: JSON.stringify({ manifest }),
     });
     const body = await parse<RegistryPublishResult>(response);
-    if (body?.ok === undefined) {
-      log.warn('Unexpected publish response shape', { status: response.status });
-      return { ok: false, code: 'error', error: `HTTP ${response.status}` };
-    }
-    return body;
+    return body?.ok ? body : { ...body, ok: false, error: new RequestError(body, response.status).message };
   }
 
   /** Permanently delete one of the signed-in publisher's packages. */
@@ -144,11 +139,7 @@ class RegistryService {
       body: JSON.stringify({ packageId }),
     });
     const body = await parse<RegistryDeleteResult & { error?: string }>(response);
-    if (body?.ok === undefined) {
-      log.warn('Unexpected package deletion response shape', { status: response.status });
-      return { ok: false, code: 'error', error: body?.error || `HTTP ${response.status}` };
-    }
-    return body;
+    return body?.ok ? body : { ...body, ok: false, error: new RequestError(body, response.status).message };
   }
 }
 

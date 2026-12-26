@@ -47,6 +47,6 @@ describe('local speech lifetime',()=>{
     const request=jest.fn(async()=>({ok:false} as Response));
     const {result}=renderHook(()=>usePocketSpeech(request));
     await act(async()=>result.current.speak({conversationId:'saved',messageId:'reply',locale:'es'}));
-    expect(request).toHaveBeenCalledTimes(2);expect(result.current.error).toContain('saved');expect(global.Audio).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(2);expect(result.current.error).toContain('guardada');expect(global.Audio).not.toHaveBeenCalled();
   });
 });

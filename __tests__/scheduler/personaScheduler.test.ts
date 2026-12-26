@@ -734,6 +734,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
       error: 'A retired Persona planned execution cannot be run',
     });
     await expect(scheduler.update(execution.id, { enabled: true })).resolves.toEqual({
+      code: 'automation-agent-deleted',
       error: 'A retired Persona planned execution is read-only',
     });
     await expect(scheduler.fire(
@@ -802,6 +803,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
       error: 'A retired Persona planned execution cannot be run',
     });
     await expect(scheduler.update(execution.id, { enabled: true })).resolves.toEqual({
+      code: 'automation-agent-deleted',
       error: 'A retired Persona planned execution is read-only',
     });
     await expect(scheduler.get(otherExecution.id)).resolves.toEqual(otherExecution);

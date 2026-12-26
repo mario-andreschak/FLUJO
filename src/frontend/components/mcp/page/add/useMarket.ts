@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { RegistryListResponse, RegistryServerResult } from '@/utils/mcp/registry';
+import { reasonOf } from '@/frontend/utils/request';
 
 const PER_PAGE = 30;
 const TYPING_MS = 300;
@@ -26,8 +27,6 @@ interface Found extends MarketPage {
   failed?: string;
 }
 
-const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
-
 /** What the open market of apps has for some words, while the person types them. */
 export function useMarket(words: string) {
   const search = useDebouncedValue(words.trim(), TYPING_MS);
@@ -40,7 +39,7 @@ export function useMarket(words: string) {
     const reading = new AbortController();
     read(search, undefined, reading.signal).then(
       page => setFound({ search, ...page }),
-      error => { if (!reading.signal.aborted) setFound({ search, results: [], failed: messageOf(error) }); },
+      error => { if (!reading.signal.aborted) setFound({ search, results: [], failed: reasonOf(error) }); },
     );
     return () => reading.abort();
   }, [search, round]);
@@ -50,7 +49,7 @@ export function useMarket(words: string) {
     if (!found?.next) return;
     setIsLoadingMore(true);
     const { failed, ...page } = await read(found.search, found.next)
-      .then(answer => ({ ...answer, failed: undefined }), (error: unknown) => ({ results: [], next: found.next, failed: messageOf(error) }));
+      .then(answer => ({ ...answer, failed: undefined }), (error: unknown) => ({ results: [], next: found.next, failed: reasonOf(error) }));
     setFound(before => before?.search !== found.search ? before : {
       ...before,
       ...page,

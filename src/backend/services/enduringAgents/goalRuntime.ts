@@ -6,6 +6,7 @@ import {
   type PersonaGoalState,
   type PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
+import { OWN_TEXTS } from '@/shared/ownTexts';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
 import { onStoredChange } from '@/utils/storage/storedChanges';
@@ -140,8 +141,8 @@ export function projectPersonaGoalOutcome(
     recovering ? Math.min(6 * 60 * 60 * 1_000, 5 * 60_000 * 2 ** Math.min(original.recoveryCount ?? 0, 6))
       : progress ? 0 : Math.min(6 * 60 * 60 * 1_000, original.continuationIntervalMs * 2 ** Math.min(failures - 1, 10)));
   const reason = humanBlocker
-    ? outcome?.nextAction ?? outcome?.summary ?? 'This goal needs information or authorization before it can continue.'
-    : 'Repeated attempts made no verified progress. Reassess the approach, inspect prior effects, and execute a different strategy.';
+    ? outcome?.nextAction ?? outcome?.summary ?? OWN_TEXTS['goal-needs-somebody']
+    : OWN_TEXTS['goal-tries-another-way'];
   const taskStatus = achieved ? 'completed'
     : isRoot ? 'open'
       : success ? taskDependenciesComplete ? 'completed' : 'open'
@@ -434,7 +435,7 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
       if (goal.maxRounds !== undefined && goal.rounds >= goal.maxRounds) {
         await lock.assertOwned();
         await savePersonaWorkItem({ ...root, status: 'blocked', updatedAt: Math.max(now, root.updatedAt + 1),
-          goal: { ...goal, state: 'needs_input', nextRunAt: undefined, interventionReason: 'The configured total round limit was reached. Increase the limit or remove it, then resume.' } });
+          goal: { ...goal, state: 'needs_input', nextRunAt: undefined, interventionReason: OWN_TEXTS['goal-rounds-used-up'] } });
         continue;
       }
       if (now - goal.dailyWindowStartedAt >= DAY_MS) {
@@ -587,7 +588,7 @@ async function recordGoalAdmissionFailure(personaId: string, root: PersonaWorkIt
     const now = clock.now();
     await lock.assertOwned();
     await savePersonaWorkItem({ ...current, updatedAt: Math.max(now, current.updatedAt + 1),
-      nextAction: `Inspect and recover the previous admission failure before repeating work: ${message.slice(0, 2_000)}`,
+      nextAction: `${OWN_TEXTS['goal-round-did-not-start']} ${message.slice(0, 2_000)}`,
       goal: {
         ...(clearPending ? clearPersonaGoalPending(current.goal) : current.goal),
         consecutiveFailures: failures,

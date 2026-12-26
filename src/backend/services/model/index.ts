@@ -33,7 +33,7 @@ import {
   getProviderFromBaseUrl
 } from './provider';
 import { modelCache, filterModels } from './cache';
-import { keyForDestination, keyNeededMessage, type KeyRequest } from './storedKey';
+import { keyForDestination, keyNeededAt, type KeyRequest } from './storedKey';
 import { testModelConnection } from './testConnection';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { ModelTestResult } from '@/shared/types/model/response';
@@ -67,6 +67,7 @@ import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+import { refusal, refusalOf, type ProblemCode } from '@/shared/refusal';
 
 /** A Fleet model without the name FLUJO gives it after its machine's. */
 function withoutFollowedName(model: Model | null): Model | null {
@@ -89,10 +90,8 @@ type ModelToSave = Model & {
 };
 
 function catalogWriteFailure(error: unknown): ModelServiceResponse {
-  return {
-    success: false,
-    error: error instanceof Error ? error.message : 'Model catalog is unavailable',
-  };
+  const refused = refusalOf(error, 'Model catalog is unavailable');
+  return { success: false, ...refused, ...(refused.code === 'PERSONA_RUNTIME_LOCK_TIMEOUT' && { code: 'ai-list-busy' satisfies ProblemCode }) };
 }
 
 /**
@@ -384,7 +383,7 @@ class ModelService {
       const existingModel = models.find(m => m.id === model.id);
       if (!existingModel) {
         log.warn('updateModel: Model not found', { modelId: model.id });
-        return { success: false, error: 'Model not found' };
+        return { success: false, ...refusal('ai-gone', 'Model not found') };
       }
 
       // Validate model data
@@ -407,7 +406,7 @@ class ModelService {
       const standInError = validateStandIn(candidateForValidation, models);
       if (standInError) return { success: false, error: standInError };
       if (model.fallbackPolicy && models.some(item => item.id !== model.id && item.fallbackPolicy?.modelIds.includes(model.id))) {
-        return { success: false, error: 'A referenced model cannot become a fallback policy' };
+        return { success: false, ...refusal('ai-is-stand-in', 'A referenced model cannot become a fallback policy') };
       }
 
       if (model.displayName?.trim()) model.displayName = model.displayName.trim();
@@ -484,7 +483,7 @@ class ModelService {
       return await withModelCatalogEdit(async () => {
         const { models } = await loadStoredModels();
         const position = models.findIndex(model => model.id === id);
-        if (position < 0) return { success: false, error: 'Model not found' };
+        if (position < 0) return { success: false, ...refusal('ai-gone', 'Model not found') };
         const model = models[position];
         const remaining = models.filter(other => other !== model);
         const { deleted, standIn } = await this.agentsLeftBy(id, remaining);
@@ -777,8 +776,9 @@ class ModelService {
       wanted: { provider, adapter, baseUrl }, models,
     });
     if (savedFor) {
-      const skipped = { ok: false, skipped: true, durationMs: 0, content: 'Not sent: the key for this address is missing.' };
-      return { ok: false, model: modelName, baseUrl, provider, sdk: skipped, axios: skipped, diagnosis: keyNeededMessage(keyDestinationName(savedFor)) };
+      const { error: message, ...why } = keyNeededAt(keyDestinationName(savedFor));
+      const notSent = { ok: false, skipped: true, durationMs: 0, error: { message, ...why } };
+      return { ok: false, model: modelName, baseUrl, provider, sdk: notSent, axios: notSent, diagnosis: message };
     }
     let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {

@@ -10,6 +10,7 @@ import {
   FLUJO_STANDALONE_SKILL_SCHEME,
 } from '@/backend/services/mcp/standaloneSkills';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/mcp/flujo/resources/read/route');
 
@@ -40,7 +41,7 @@ async function POST_handler(request: NextRequest) {
       );
       await assertBundledFlujoWorkloadAction('readResource', 'POST', '/api/mcp/flujo/resources/read', { uri });
       if (!result.success || !result.data) {
-        return json({ error: result.error || 'Failed to verify MCP Skill resource.' }, result.statusCode || 502);
+        return json(refusalOf(result, 'Failed to verify MCP Skill resource.'), result.statusCode || 502);
       }
       return json({
         contents: [

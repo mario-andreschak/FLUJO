@@ -4,6 +4,7 @@ import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadC
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { MeetingActionError } from '@/backend/execution/meeting/meetingAccess';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusalOf } from '@/shared/refusal';
 
 /**
  * Seats only the person at this machine may choose: a Persona or an outside A2A agent, and a machine's model or agent
@@ -32,5 +33,5 @@ export async function participantsDenied(request: Request, participants: unknown
 
 /** The answer for a meeting action that was refused with a reason the caller can act on, else null. */
 export function refusedMeetingAction(error: unknown): NextResponse | null {
-  return error instanceof MeetingActionError ? NextResponse.json({ error: error.message, ...(error.code ? { code: error.code } : {}) }, { status: error.status }) : null;
+  return error instanceof MeetingActionError ? NextResponse.json(refusalOf(error), { status: error.status }) : null;
 }

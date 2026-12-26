@@ -2,6 +2,7 @@ import type { ChatProjectBinding } from '@/backend/services/projects/chatProject
 import type { ApprovalLevel } from '@/shared/types/approval';
 import type { AnsweredBy, ChatSetup } from '@/shared/types/chatPage';
 import type { SharedState } from '../types';
+import { RefusedError } from '@/shared/refusal';
 
 export interface ChosenForChat {
   level?: Exclude<ApprovalLevel, 'ask' | 'never'>;
@@ -38,12 +39,7 @@ export interface AnswerBeingWritten {
   messageId?: string;
 }
 
-export class ChatSetupError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
-    super(message);
-    this.name = 'ChatSetupError';
-  }
-
+export class ChatSetupError extends RefusedError {
   get details() {
     return { message: this.message, type: 'invalid_request_error', code: this.code, status: this.status };
   }

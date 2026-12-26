@@ -15,6 +15,7 @@ import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 /** Deletes chats that are in the trash already, with their helpers. */
 async function deleteForGood(chats: Parameters<typeof helpersBelow>[0], ids: readonly string[]) {
@@ -53,7 +54,7 @@ async function POST_handler(request: NextRequest) {
       chosen = rows.map(row => row.id);
       if (query.view === 'deleted') return await deleteForGood(chats, chosen);
     } catch (error) {
-      if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
+      if (error instanceof ChatListQueryError) return NextResponse.json(refusalOf(error), { status: 400 });
       throw error;
     }
   }

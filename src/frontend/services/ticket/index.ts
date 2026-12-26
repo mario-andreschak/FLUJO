@@ -1,6 +1,5 @@
 import { readTicketEvent, type CreateTicketInput, type Ticket, type TicketPage, type TicketPatch, type TicketQuery } from '@/shared/types/ticket';
-
-async function parse<T>(response: Response): Promise<T> { const body = await response.json().catch(() => undefined); if (!response.ok) throw new Error(body?.error ?? 'Ticket request failed.'); return body as T; }
+import { answerOf } from '@/frontend/utils/request';
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 const optional = (key: string, value: unknown) => (str(value) === undefined ? {} : { [key]: value as string });
@@ -51,12 +50,12 @@ export function normalizeTicketPage(value: unknown): TicketPage {
 }
 
 class TicketService {
-  async listTickets(query: TicketQuery = {}): Promise<TicketPage> { const params = new URLSearchParams(); for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value)); return normalizeTicketPage(await parse<unknown>(await fetch('/api/tickets?' + params.toString()))); }
-  async getTicket(id: string): Promise<Ticket> { return parse<Ticket>(await fetch('/api/tickets/' + encodeURIComponent(id))); }
-  async createTicket(input: CreateTicketInput): Promise<Ticket> { return parse<Ticket>(await fetch('/api/tickets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })); }
-  async updateTicket(id: string, patch: TicketPatch): Promise<Ticket> { return parse<Ticket>(await fetch('/api/tickets/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })); }
-  async deleteTicket(id: string): Promise<{ undoId?: string }> { const body = await parse<{ undoId?: unknown }>(await fetch('/api/tickets/' + encodeURIComponent(id), { method: 'DELETE' })); return { undoId: str(body?.undoId) }; }
-  async deleteTickets(ids: string[]): Promise<{ deleted: number; errors: number; undoId?: string }> { const body = await parse<{ deleted?: unknown; errors?: unknown; undoId?: unknown }>(await fetch('/api/tickets', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })); return { deleted: typeof body?.deleted === 'number' ? body.deleted : 0, errors: typeof body?.errors === 'number' ? body.errors : 0, undoId: str(body?.undoId) }; }
+  async listTickets(query: TicketQuery = {}): Promise<TicketPage> { const params = new URLSearchParams(); for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value)); return normalizeTicketPage(await answerOf<unknown>(await fetch('/api/tickets?' + params.toString()))); }
+  async getTicket(id: string): Promise<Ticket> { return answerOf<Ticket>(await fetch('/api/tickets/' + encodeURIComponent(id))); }
+  async createTicket(input: CreateTicketInput): Promise<Ticket> { return answerOf<Ticket>(await fetch('/api/tickets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })); }
+  async updateTicket(id: string, patch: TicketPatch): Promise<Ticket> { return answerOf<Ticket>(await fetch('/api/tickets/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })); }
+  async deleteTicket(id: string): Promise<{ undoId?: string }> { const body = await answerOf<{ undoId?: unknown }>(await fetch('/api/tickets/' + encodeURIComponent(id), { method: 'DELETE' })); return { undoId: str(body?.undoId) }; }
+  async deleteTickets(ids: string[]): Promise<{ deleted: number; errors: number; undoId?: string }> { const body = await answerOf<{ deleted?: unknown; errors?: unknown; undoId?: unknown }>(await fetch('/api/tickets', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })); return { deleted: typeof body?.deleted === 'number' ? body.deleted : 0, errors: typeof body?.errors === 'number' ? body.errors : 0, undoId: str(body?.undoId) }; }
 }
 
 export const ticketService = new TicketService();

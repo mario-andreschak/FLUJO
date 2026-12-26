@@ -56,7 +56,7 @@ describe('a copy into a team workspace', () => {
     put('sales-ws', [model({ id: 'team', displayName: 'Team', ApiKey: variable })]);
     const { copied, missingValues } = await copy();
     expect(modelsIn('sales-ws').find(item => item.id === copied.id)?.ApiKey).toBe('');
-    expect(missingValues).toEqual([{ field: 'API key', hint: 'The saved key belongs to api.openai.com. Enter the key to use here.' }]);
+    expect(missingValues).toEqual([expect.objectContaining({ field: 'API key', why: 'keyElsewhere', place: 'api.openai.com' })]);
   });
 
   it('is complete when the team uses the variable at the same address', async () => {

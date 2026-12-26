@@ -11,6 +11,7 @@ import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import type { NormalizedModel } from '@/shared/types/model/response';
+import { showDetails } from '../../helpers/showDetails';
 
 const mockStorage = { globalEnvVars: { OPENAI: { value: '', metadata: { isSecret: true } } }, settings: {} };
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => mockStorage }));
@@ -134,7 +135,8 @@ it('keeps everything typed when it could not be saved, and says so', async () =>
   onSave.mockResolvedValue('The service said no.');
   type('Model at this service', 'mine');
   await saved(onSave);
-  expect(await screen.findByText('The service said no.')).toBeInTheDocument();
+  await showDetails();
+  expect(screen.getByText('The service said no.')).toBeInTheDocument();
   expect(screen.getByLabelText('Model at this service')).toHaveValue('mine');
 });
 

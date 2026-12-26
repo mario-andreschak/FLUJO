@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getLastInstallSummary } from '@/backend/services/packages/installPackage';
+import { refusal } from '@/shared/refusal';
 
 /**
  * The last install summary of one package, from the record of installed packages.
@@ -22,7 +23,7 @@ async function GET_handler(request: NextRequest) {
 
   const summary = await getLastInstallSummary(packageName);
   if (!summary) {
-    return NextResponse.json({ error: `No install record for package "${packageName}"` }, { status: 404 });
+    return NextResponse.json(refusal('package-gone', `No install record for package "${packageName}"`), { status: 404 });
   }
 
   return NextResponse.json({ package: packageName, summary }, { status: 200 });

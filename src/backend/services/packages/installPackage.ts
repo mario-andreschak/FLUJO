@@ -75,7 +75,7 @@ import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 import { isRepositoryGone } from '@/utils/git/repositoryGone';
 import { installGithubServer, parseGithubRepositoryReference, prepareGithubServerRuntime } from '@/backend/services/mcp/githubInstall';
 import { modelService } from '@/backend/services/model';
-import { keyNeededMessage } from '@/backend/services/model/storedKey';
+import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -439,6 +439,11 @@ async function collectRenameErrors(
 // Ordered install steps (issue #407)
 // ---------------------------------------------------------------------------
 
+const savedKeyStays = (place: string) => {
+  const refusal = keyNeededAt(place);
+  return { note: refusal.error, refusal };
+};
+
 const waitsFor = (names: string[]) => `Asks for ${names.join(', ')}. Enter it on the Apps page.`;
 
 /**
@@ -527,6 +532,8 @@ export function buildInstallSteps(
       name,
       status,
       ...(ref?.id ? { id: ref.id } : {}),
+      ...(ref?.needs ? { needs: ref.needs } : {}),
+      ...(ref?.refusal ? { refusal: ref.refusal } : {}),
       ...(ref?.note ? { detail: ref.note } : status === 'skipped' ? { detail: 'Not reported by the installer' } : {}),
     });
   }
@@ -2193,7 +2200,7 @@ async function installModel(
   // Resolve the API key: global-var binding, provided secret, or empty (a
   // missing REQUIRED secret installs the model DISABLED, i.e. keyless).
   let apiKey = '';
-  let disabledNote: string | undefined;
+  let waits: Pick<InstallEntityRef, 'note' | 'needs' | 'refusal'> | undefined;
   if (model.apiKeyRef.kind === 'global') {
     apiKey = `\${global:${model.apiKeyRef.var}}`;
   } else if (model.apiKeyRef.kind === 'secret') {
@@ -2201,7 +2208,7 @@ async function installModel(
     if (secretProvided(secretName)) {
       apiKey = secrets[secretName];
     } else if (secretRequired(secretName)) {
-      disabledNote = `Needs its key (${secretName}) before an agent can use it.`;
+      waits = { note: `Needs its key (${secretName}) before an agent can use it.`, needs: [secretName] };
     }
   }
 
@@ -2239,7 +2246,7 @@ async function installModel(
     const part = { type: 'model' as const, id: existing.id, name: existing.displayName || displayName };
     const now = changes.now(part, fields);
     const merged = takeOver(changes.before(part), now, existing, ONE_AI);
-    if (!apiKey && existing.ApiKey) disabledNote = undefined;
+    if (!apiKey && existing.ApiKey) waits = undefined;
     const res = await modelService.updateModel({
       ...existing,
       ...resolveSecretPlaceholders(merged.settings, secrets),
@@ -2248,10 +2255,10 @@ async function installModel(
     } as Model);
     if (res.success) {
       changes.remember(part, now, merged);
-      if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
+      if (res.keyNeeded) waits ??= savedKeyStays(res.keyNeeded);
       ledgerEntities.models[displayName] = existing.id;
       const ref: InstallEntityRef = { type: 'model', name: displayName, id: existing.id };
-      if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
+      if (waits) summary.disabled.push({ ...ref, ...waits });
       else summary.updated.push(ref);
       return { id: existing.id, name: merged.settings.name ?? existing.name };
     }
@@ -2263,11 +2270,11 @@ async function installModel(
   const res = await modelService.addModel({ ApiKey: apiKey, id, ...resolveSecretPlaceholders(fields, secrets) } as Model);
   if (res.success) {
     changes.remember({ type: 'model', id, name: displayName }, fields);
-    if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
+    if (res.keyNeeded) waits ??= savedKeyStays(res.keyNeeded);
     ledgerEntities.models[displayName] = id;
     ledgerCreated.models.push(id);
     const ref: InstallEntityRef = { type: 'model', name: displayName, id };
-    if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
+    if (waits) summary.disabled.push({ ...ref, ...waits });
     else summary.created.push(ref);
     return { id, name: model.name };
   }

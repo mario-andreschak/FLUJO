@@ -12,8 +12,9 @@ import {
 import SentimentDissatisfiedOutlinedIcon from '@mui/icons-material/SentimentDissatisfiedOutlined';
 import SentimentSatisfiedAltOutlinedIcon from '@mui/icons-material/SentimentSatisfiedAltOutlined';
 import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
-import { MainButton } from '@/frontend/components/ui';
+import { MainButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { reasonOf, refusalIn } from '@/frontend/utils/request';
 
 type Sentiment = 'happy' | 'unhappy';
 
@@ -47,15 +48,14 @@ export default function Feedback() {
           rating: ratingFor(sentiment),
         }),
       });
-      const body = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(typeof body.error === 'string' ? body.error : t('feedback.submitFailed'));
+        setError((await refusalIn(response)) ?? '');
         setFallbackAvailable(response.status >= 500);
         return;
       }
       setSubmitted(true);
-    } catch {
-      setError(t('feedback.unavailable'));
+    } catch (error) {
+      setError(reasonOf(error));
       setFallbackAvailable(true);
     } finally {
       setSubmitting(false);
@@ -65,6 +65,7 @@ export default function Feedback() {
   const handleGitHubFallback = () => {
     if (!sentiment) return;
     openGitHubNewIssue({
+      // eslint-disable-next-line flujo/ui-text-from-catalogs -- a report on GitHub is written for the developers of FLUJO
       title: 'FLUJO feedback',
       body: `Sentiment: ${sentiment === 'happy' ? 'Happy' : 'Not really'}\n\n${notice.trim()}`,
     });
@@ -124,7 +125,7 @@ export default function Feedback() {
             </Button>
           ) : undefined}
         >
-          {error}
+          <Reason says={t('feedback.submitFailed')}>{error}</Reason>
           {fallbackAvailable && ` ${t('feedback.githubFallback')}`}
         </Alert>
       )}

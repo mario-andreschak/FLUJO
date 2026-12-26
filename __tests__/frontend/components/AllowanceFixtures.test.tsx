@@ -44,7 +44,7 @@ describe.each(claudeAllowanceFixtures(now).map(fixture => [fixture.name, fixture
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     }
     if (fixture.shows.detail) {
-      if (!screen.queryByText(new RegExp(fixture.shows.detail))) fireEvent.click(screen.getByRole('button', { name: /Subscription allowance/ }));
+      if (!screen.queryByText(new RegExp(fixture.shows.detail))) fireEvent.click(screen.getByRole('button', { name: /What is left of your plans/ }));
       expect(screen.getByText(new RegExp(fixture.shows.detail))).toBeInTheDocument();
     }
   });

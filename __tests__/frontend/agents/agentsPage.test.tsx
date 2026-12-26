@@ -21,6 +21,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
+import { showDetails } from '../../helpers/showDetails';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
@@ -417,6 +418,7 @@ describe('the page of an agent', () => {
     click(await screen.findByRole('button', { name: 'More for Check' }));
     click(screen.getByRole('menuitem', { name: 'Make it an agent of its own' }));
     expect(await screen.findByText('This step could not become an agent of its own. Nothing was changed.')).toBeInTheDocument();
+    await showDetails();
     expect(screen.getByText('The disk is full.')).toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(({ data }) => data.type)).not.toContain('subflow');
   });
@@ -499,7 +501,7 @@ describe('the page of an agent', () => {
     const chosen = { boundModel: 'Claude', promptTemplate: 'Write it.', serviceTier: 'priority', thinkingLevel: 'high', temperature: 1.5 };
     const { flujo } = renderAgents({ agents: [{ ...simpleAgent(step('write', 'process', chosen, 'Write')), id: 'report', name: 'Weekly report' }], address: page });
     click(await screen.findByRole('button', { name: 'More options for this step' }));
-    for (const [label, value] of [['Priority', 'Priority (faster)'], ['Thinking level', 'High']]) {
+    for (const [label, value] of [['Priority', 'Priority (faster)'], ['How hard it thinks', 'High']]) {
       expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(value);
       fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
       click(await screen.findByRole('option', { name: 'As the AI model decides' }));

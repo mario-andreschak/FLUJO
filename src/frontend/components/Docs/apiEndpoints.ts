@@ -142,8 +142,8 @@ const CURATED_GROUPS: ApiGroup[] = [
   },
   {
     id: 'persistent-agents',
-    name: 'Personas and Roles (experimental)',
-    description: 'Persistent agents and reusable role definitions. These are guarded administration endpoints, not ordinary OpenAI-compatible model calls.',
+    name: 'Agents with memory (personas and roles)',
+    description: 'Agents that remember, and the abilities they are made from. These are guarded administration endpoints, not ordinary OpenAI-compatible model calls.',
     endpoints: [
       { method: 'GET', path: '/v1/personas', summary: 'List Personas in the selected workspace.' },
       { method: 'POST', path: '/v1/personas', summary: 'Create a Persona from a Role using the current Persona factory schema.', notes: ['Requires local access and an unlocked workspace. Invalid configuration returns 400; missing role version returns 404; conflicts return 409.'] },

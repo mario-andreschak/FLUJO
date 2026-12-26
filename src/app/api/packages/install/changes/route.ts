@@ -5,6 +5,7 @@ import { takePackageChange } from '@/backend/services/packages/takePackageChange
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 const TakeChange = z.object({
   packageName: z.string().min(1),
@@ -27,7 +28,7 @@ async function POST_handler(request: NextRequest) {
 
   const { packageName, whose, ...part } = wanted.data;
   const { found, error, keyNeeded } = await takePackageChange(packageName, part, whose);
-  if (!found) return NextResponse.json({ error: 'This part of the package is not there any more.' }, { status: 404 });
+  if (!found) return NextResponse.json(refusal('package-gone', 'This part of the package is not there any more.'), { status: 404 });
   return error ? NextResponse.json({ error }, { status: 409 }) : NextResponse.json({ ok: true, needsKey: keyNeeded !== undefined });
 }
 

@@ -93,7 +93,7 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
         return;
       }
       if (outcome.kind === 'accounts-damaged') {
-        setError({ key: 'signIn.owner.account.damaged' });
+        setError({ key: 'problem.ACCOUNTS_DAMAGED' });
         setStatus('error');
         return;
       }

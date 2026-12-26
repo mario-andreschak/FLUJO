@@ -9,6 +9,8 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { refusalOf } from '@/shared/refusal';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/deletion-preview/route');
 export const dynamic = 'force-dynamic';
@@ -26,10 +28,10 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json(await previewPersonaDeletion(personaId));
   } catch (error) {
     if (error instanceof PersonaDeletionNotFoundError) {
-      return NextResponse.json({ error: error.message }, { status: 404 });
+      return NextResponse.json(refusalOf(error), { status: 404 });
     }
     log.error(`Failed to preview Persona deletion ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to preview Persona deletion.' }, { status: 500 });
+    return brokeOff(error, 'Failed to preview Persona deletion.');
   }
 }
 

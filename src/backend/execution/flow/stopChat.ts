@@ -13,6 +13,7 @@ import { endStandingPersonaRun, isUnderWay, stopConversationRun } from './stopCo
 import { clearPendingApprovals } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/execution/flow/stopChat');
 
@@ -61,7 +62,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
   }
 
   if (sharedState.personaArchived) {
-    return { status: 409, body: { error: 'An anonymized Persona archive cannot be cancelled or resumed.' } };
+    return { status: 409, body: refusal('agent-deleted-chat', 'An anonymized Persona archive cannot be cancelled or resumed.') };
   }
   if (isAnsweredByPersona(sharedState)) {
     if (isUnderWay(sharedState) && !attributedWork(sharedState)) {

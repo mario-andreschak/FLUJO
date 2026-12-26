@@ -3,6 +3,7 @@ import { z, ZodError } from 'zod';
 
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/_partOf');
 
@@ -17,7 +18,7 @@ export async function partOfPersona<Query>(
   { params }: PersonaRoute,
   schema: z.ZodType<Query>,
   read: (personaId: string, query: Query) => Promise<object | null>,
-): Promise<NextResponse> {
+): Promise<Response> {
   const { personaId } = await params;
   try {
     const part = EnduringAgentIdSchema.safeParse(personaId).success
@@ -26,6 +27,6 @@ export async function partOfPersona<Query>(
   } catch (error) {
     if (error instanceof ZodError) return NextResponse.json({ error: 'Invalid query.', issues: error.issues }, { status: 400 });
     log.error(`Failed to read a part of Persona ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json({ error: 'Failed to read Persona.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read Persona.');
   }
 }

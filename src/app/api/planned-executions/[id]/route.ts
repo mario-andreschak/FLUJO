@@ -7,6 +7,7 @@ import { json } from '../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/planned-executions/[id]/route');
 
@@ -25,7 +26,7 @@ async function GET_handler(
     const { id } = await params;
     const execution = await getSchedulerService().get(id);
     if (!execution) {
-      return json({ error: `No planned execution with id "${id}"` }, 404);
+      return json(refusal('automation-gone', `No planned execution with id "${id}"`), 404);
     }
     if (isPersonaControlledPlannedExecution(execution)) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
@@ -83,7 +84,7 @@ async function PATCH_handler(
     const result = await scheduler.update(id, patch);
     if (result.error || !result.execution) {
       const missing = result.error?.startsWith('No planned execution');
-      return json({ error: result.error ?? 'Failed to update' }, missing ? 404 : 400);
+      return json(refusalOf(result, 'Failed to update'), missing ? 404 : 400);
     }
     return json({ execution: result.execution, status: scheduler.getStatus(result.execution) }, 200);
   } catch (error) {
@@ -113,7 +114,7 @@ async function DELETE_handler(
     }
     const result = await scheduler.delete(id);
     if (!result.success) {
-      return json({ error: result.error ?? 'Failed to delete' }, 404);
+      return json(refusalOf(result, 'Failed to delete'), 404);
     }
     return json({ success: true, undoId: result.undoId }, 200);
   } catch (error) {

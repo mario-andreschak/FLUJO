@@ -338,7 +338,7 @@ describe('switching a message off and on', () => {
     expect((await disable(['u-1'], 'yes')).status).toBe(400);
     expect((await disable(['only-in-another-chat'])).status).toBe(404);
     await saveChat(MESSAGES, { personaTargetId: 'persona_jim' });
-    expect(await disable(['u-1'])).toMatchObject({ status: 409, body: { code: 'agent_keeps_its_memory' } });
+    expect(await disable(['u-1'])).toMatchObject({ status: 409, body: { code: 'agent-keeps-chat' } });
     chatId = 'gone';
     expect((await disable(['u-1'])).status).toBe(404);
   });

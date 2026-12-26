@@ -133,7 +133,7 @@ describe('what waits for the person', () => {
     }
     return await agent('Look')`;
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run_workflow', arguments: JSON.stringify({ script }) } });
-    const plan = within(screen.getByRole('region', { name: 'Start this workflow with several helpers?' }));
+    const plan = within(screen.getByRole('region', { name: 'Let several helpers do this job?' }));
     expect(plan.getByText('Check the shop')).toBeTruthy();
     expect(plan.getByText('Looks at every page')).toBeTruthy();
     expect(plan.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Look · Two helpers', 'Report']);
@@ -262,7 +262,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'Failed', actions: ['retry'],
       options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
     });
-    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this/ });
+    const card = screen.getByRole('region', { name: /^Only someone who may use the computer FLUJO runs on can do this/ });
     expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByRole('link')).toBeNull();
     expect(within(card).queryByText(/Try again\./)).toBeNull();
@@ -570,7 +570,7 @@ describe('what is finished', () => {
 
   it('follows a workflow while it works, and asks for it only when the server says that it moved', async () => {
     const { server, network, onShow } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
-    await click(/^Workflow: Check Working · 1 of 2 helpers finished/);
+    await click(/^Job: Check Working · 1 of 2 helpers finished/);
     expect(screen.getByText('Helper 2')).toBeTruthy();
     await click('Pause');
     expect(server.workflows.get('chat')![0].status).toBe('paused');
@@ -593,7 +593,7 @@ describe('what is finished', () => {
     ]).flat();
     const { server, network } = await openTalk([asks('1'), ...many], on =>
       on.workflows.set('chat', many.map((_, index) => run({ runId: `wf-${index}`, name: `Check ${index}`, status: index ? 'completed' : 'running' }))));
-    expect(screen.getAllByText(/^Workflow: Check/)).toHaveLength(12);
+    expect(screen.getAllByText(/^Job: Check/)).toHaveLength(12);
     const first = network.count('workflows');
     expect(first).toBeLessThanOrEqual(2);
     await wait(60_000);
@@ -654,9 +654,9 @@ describe('what is finished', () => {
     network.refuseNext('workflows', 503);
     server.setWork('chat', { workflows: [run({ status: 'completed' })] });
     await wait(100);
-    expect(screen.getByRole('button', { name: /^Workflow: Check Working/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Job: Check Working/ })).toBeTruthy();
     await wait(aWhile);
-    expect(screen.getByRole('button', { name: /^Workflow: Check Finished/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Job: Check Finished/ })).toBeTruthy();
   });
 });
 

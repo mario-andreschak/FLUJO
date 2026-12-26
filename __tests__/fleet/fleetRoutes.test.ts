@@ -54,6 +54,10 @@ const offline = new Set<string>();
 const slow = new Map<string, number>();
 const checks = new Map<string, number>();
 const rpcs: string[] = [];
+const TEAM_ANSWERS: Record<string, object> = {
+  known: { error: 'Bo builds.', code: 'team-member-has-work', values: { member: 'Bo' } },
+  newer: { error: 'Later.', code: 'from-a-newer-flujo' },
+};
 /** The machines a copy with keys arrived at. */
 const received: string[] = [];
 const notices: Array<{ from: string; to: string; path: string }> = [];
@@ -100,6 +104,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   const me = (await getThisMachine()).card.machineId;
   const principal = await readFleetPrincipal(request);
   try {
+    if (url.pathname.startsWith('/api/ultrateam/')) return Response.json(TEAM_ANSWERS[url.pathname.split('/')[3]], { status: 409 });
     if (url.pathname === '/v1/models') return Response.json({ machine: me, from: principal?.peerId });
     if (url.pathname === '/api/fleet/receive') {
       received.push(me);
@@ -260,6 +265,13 @@ describe('route choice', () => {
     expect(a.run(() => routeViews(link!))[0]).toMatchObject({
       address: ADDRESS.b, state: 'verified', kind: 'public', checkedAt: expect.any(String), answeredAt: expect.any(String),
     });
+  });
+
+  it('keeps the reason a linked computer names, and leaves out one this FLUJO does not know', async () => {
+    const problemOf = async (team: string) => (await a.run(() => fleetJson(ids.b, `/api/ultrateam/${team}`)).catch((error: FleetError) => error) as FleetError).problem;
+    expect(await problemOf('known')).toMatchObject({ code: 'PEER_REFUSED', detail: '409: Bo builds.', refusal: { code: 'team-member-has-work', values: { member: 'Bo' } } });
+    expect(await problemOf('newer')).toMatchObject({ code: 'PEER_REFUSED', detail: '409: Later.' });
+    expect(await problemOf('newer')).not.toHaveProperty('refusal');
   });
 
   it('skips an address where another machine answers and says ROUTE_MISMATCH', async () => {

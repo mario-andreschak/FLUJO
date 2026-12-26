@@ -2,6 +2,7 @@ import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
 import type {
   ApiResult, ApiToken, Loaded, PeopleList, Person, TeamCandidate, TeamMemberRow, TeamName, TeamRow, TeamsList,
 } from './types';
+import { RequestError } from '@/frontend/utils/request';
 
 export async function callApi(url: string, method: string, body: unknown, signal: AbortSignal): Promise<ApiResult> {
   const response = await fetch(url, {
@@ -22,7 +23,7 @@ export async function callApi(url: string, method: string, body: unknown, signal
     ok: response.ok,
     status: response.status,
     body: parsed,
-    error: typeof parsed.error === 'string' && parsed.error ? parsed.error : null,
+    error: response.ok ? null : new RequestError(parsed, response.status).message,
     code: typeof parsed.code === 'string' ? parsed.code : null,
   };
 }
@@ -97,7 +98,7 @@ export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
   if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') {
     return { kind: 'ready', mode: 'damaged', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
   }
-  if (!session.ok) return { kind: 'failed', message: session.error };
+  if (!session.ok) return { kind: 'failed', reason: session.error };
   if (session.body.mode !== 'on') {
     return { kind: 'ready', mode: 'off', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
   }
@@ -120,6 +121,6 @@ export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
       : null,
     teams: teams.ok ? teamsListFrom(teams.body) : null,
     loadedAt,
-    problem: problems[0] ? { message: problems[0].error } : null,
+    problem: problems[0] ? { reason: problems[0].error } : null,
   };
 }

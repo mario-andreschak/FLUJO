@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import AppLoading from '@/frontend/components/AppLoading';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { useRouter } from 'next/navigation';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import { Reason } from '@/frontend/components/ui';
 import { RequestError } from '@/frontend/utils/request';
 
 /** `off` shows the owner credential page, also while the check is still running; `on` and `damaged` belong to multi-user mode. */
@@ -52,14 +52,13 @@ export default function OwnerLoginPage() {
 
 function OwnerLogin() {
   const { t } = useI18n();
-  const wordsOf = useRefusalWords();
   const router = useRouter();
   const [token, setToken] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<AccountMode>('off');
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<ReactNode>();
   const [busy, setBusy] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -84,7 +83,7 @@ function OwnerLogin() {
     const captured = generation.current;
     const current = () => captured === generation.current && !request.signal.aborted;
     setBusy(true);
-    setMessage('');
+    setMessage(undefined);
     try {
       const response = await fetch('/api/owner/session', {
         method: 'POST', credentials: 'same-origin', signal: request.signal,
@@ -122,7 +121,7 @@ function OwnerLogin() {
     const captured = generation.current;
     const current = () => captured === generation.current && !request.signal.aborted;
     setBusy(true);
-    setMessage('');
+    setMessage(undefined);
     try {
       const response = await fetch('/api/accounts/session', {
         method: 'POST', credentials: 'same-origin', signal: request.signal,
@@ -133,7 +132,7 @@ function OwnerLogin() {
       if (response.ok) { forgetWhatHasNoPerson(); router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
-      setMessage(typeof body.error === 'string' && body.error ? wordsOf(new RequestError(body.error, response.status, String(body.code))) : t('signIn.owner.account.failed'));
+      setMessage(<Reason>{new RequestError(body, response.status).message}</Reason>);
     } catch { if (current()) setMessage(t('signIn.owner.account.unreachable')); }
     finally {
       if (captured === generation.current) { setPassword(''); setBusy(false); requestRef.current = null; }
@@ -158,7 +157,7 @@ function OwnerLogin() {
   if (mode === 'damaged') {
     return <main className="mx-auto max-w-md p-8">
       <h1 className="mb-4 text-2xl font-semibold">{t('signIn.owner.account.title')}</h1>
-      <p role="alert">{t('signIn.owner.account.damaged')}</p>
+      <p role="alert">{t('problem.ACCOUNTS_DAMAGED')}</p>
     </main>;
   }
 
@@ -182,7 +181,7 @@ function OwnerLogin() {
       <button type="button" disabled={busy} onClick={accountSignOut} className="mt-4 rounded border px-4 py-2">
         {t('signIn.owner.signOut')}
       </button>
-      {message && <p role="status" className="mt-4">{message}</p>}
+      {message && <div role="status" className="mt-4">{message}</div>}
     </main>;
   }
 
@@ -197,7 +196,7 @@ function OwnerLogin() {
       <button type="submit" disabled={busy} className="rounded border px-4 py-2">{t('signIn.owner.submit')}</button>
     </form>
     <button type="button" disabled={busy} onClick={logout} className="mt-4 rounded border px-4 py-2">{t('signIn.owner.signOut')}</button>
-    {message && <p role="status" className="mt-4">{message}</p>}
+    {message && <div role="status" className="mt-4">{message}</div>}
     <FirstOwnerPairing />
   </main>;
 }

@@ -220,7 +220,7 @@ it('shows a failed sign-out in FLUJO\'s words and stays signed in', async () => 
   const { onChanged } = show({ kind: 'signed_in' });
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
   fireEvent.click(screen.getByRole('button', { name: 'Sign out of Google' }));
-  expect(await screen.findByText('This Antigravity CLI does not offer what FLUJO needs. Update the CLI and FLUJO.')).toBeInTheDocument();
+  expect(await screen.findByText('Antigravity on this computer cannot do what FLUJO needs. Update both, then try again.')).toBeInTheDocument();
   expect(screen.getByText('Signed in to Google through Antigravity on this computer.')).toBeInTheDocument();
   expect(onChanged).not.toHaveBeenCalled();
 });
@@ -246,10 +246,10 @@ it('points a suspended account to Google\'s appeal and to Test model, and offers
 });
 
 it.each([
-  ['an outdated agy', refused('agy_outdated', 'Antigravity CLI 1.4.8 is too old for FLUJO. Run "agy update".', 503), 'The Antigravity CLI on this computer is too old for FLUJO. Run "agy update" to get 1.5.22 or newer in the 1.x series, then try again.'],
-  ['an agy that would not start', refused('agy_start_failed', 'The official Antigravity CLI could not start.', 503), 'The official Antigravity CLI could not start. Repair its installation, then try again.'],
-  ['missing host access', refused('HOST_ACCESS_REQUIRED', 'This AI runs as a command-line program on the server computer.'), 'With several people on this FLUJO, only admins and people an admin trusted with host access may start the Antigravity CLI on the computer running FLUJO. Ask an admin.'],
-  ['an unknown failure', new Error('Unable to connect to the server.'), 'Could not load Antigravity models. Check the CLI installation and your API key or account sign-in, then retry. Saved model names are kept.'],
+  ['an outdated agy', refused('agy_outdated', 'Antigravity CLI 1.4.8 is too old for FLUJO. Run "agy update".', 503), 'Antigravity on this computer is too old for FLUJO. Type “agy update” in a terminal to get version 1.5.22 or newer, then try again.'],
+  ['an agy that would not start', refused('agy_start_failed', 'The official Antigravity CLI could not start.', 503), 'Antigravity could not start on this computer. Install it again, then try again.'],
+  ['missing host access', refused('HOST_ACCESS_REQUIRED', 'This AI runs as a command-line program on the server computer.'), 'Only admins and people who may use this computer can start Antigravity here. Ask an admin.'],
+  ['an unknown failure', new Error('Unable to connect to the server.'), 'The AIs of Antigravity could not be listed. Check that Antigravity is installed and signed in, then try again. The names you saved stay.'],
 ])('shows %s in FLUJO\'s words without offering a sign-in', (_case, error, text) => {
   show({ kind: 'failed', error });
   expect(screen.getByText(text)).toBeInTheDocument();
@@ -297,5 +297,5 @@ it('speaks the person\'s language', async () => {
 it('tells agy problems in the person\'s language too', async () => {
   window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
   show({ kind: 'failed', error: refused('agy_outdated', 'Antigravity CLI 1.4.8 is too old for FLUJO.', 503) }, panel => <I18nProvider>{panel}</I18nProvider>);
-  expect(await screen.findByText(/Die Antigravity CLI auf diesem Computer ist zu alt für FLUJO\. Führe "agy update" aus, um 1\.5\.22/)).toBeInTheDocument();
+  expect(await screen.findByText(/Antigravity auf diesem Computer ist zu alt für FLUJO\. Gib in einem Terminal „agy update“ ein, um Version 1\.5\.22/)).toBeInTheDocument();
 });

@@ -88,7 +88,7 @@ export function debuggerStop() {
  */
 export function debuggerMovedOn({ before, orClosed = true }) {
   const stop = document.querySelector('[data-testid="debug-boundary-row"]')?.textContent.trim() ?? null;
-  const controls = [...document.querySelectorAll('button')].filter((element) => /^(Step next|Next trace step|Continue)$/.test(element.textContent.trim()));
+  const controls = [...document.querySelectorAll('button')].filter((element) => /^(Next step|Next|Continue)$/.test(element.textContent.trim()));
   if (stop === null) return orClosed && controls.length === 0;
   return stop !== before && controls.length > 0 && controls.every((element) => !element.disabled);
 }
@@ -105,10 +105,10 @@ export function lastToolResultShows(modelInputJson, phrase) {
   return last?.role === 'tool' && JSON.stringify(last.content ?? '').includes(phrase);
 }
 
-/** Opens "Model input at this boundary" at the current stop and checks that its last message is the read_file result. */
+/** Opens "What the AI gets here" at the current stop and checks that its last message is the read_file result. */
 async function showsReadResult(page) {
   const detail = visible(page.getByTestId('debug-boundary-detail'));
-  const summary = detail.getByRole('button', { name: 'Model input at this boundary' });
+  const summary = detail.getByRole('button', { name: 'What the AI gets here' });
   if (!(await summary.count())) return false;
   if ((await summary.getAttribute('aria-expanded')) === 'false') await summary.click();
   const modelInput = detail.locator('pre').filter({ hasText: '"wireMessages"' }).first();
@@ -254,20 +254,20 @@ export const TASKS = Object.freeze([
         const stop = await page.evaluate(debuggerStop);
         if (stop === null) throw new Error(runEnded);
         const receipt = stop.includes('After tool call') && await showsReadResult(page);
-        const next = button(page, /^(Step next|Next trace step)$/);
+        const next = button(page, /^(Next step|Next)$/);
         const label = (await next.textContent({ timeout: 5_000 }).catch(() => ''))?.trim();
         trail.push({ button: label, stop, receipt, ms: Date.now() - started });
         if (receipt) break;
         if (steps >= 20) throw new Error(`The test never showed what ${NAMES.readTool} returned after ${steps} steps.`);
         if (!label) throw new Error(runEnded);
-        const reply = label === 'Step next'
+        const reply = label === 'Next step'
           ? page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/debug/step'), { timeout: WAIT })
             .catch((error) => error)
           : null;
         await next.click({ timeout: 5_000 }).catch(() => { throw new Error(runEnded); });
         if (!reply) continue;
         const answer = await reply;
-        if (answer instanceof Error) throw new Error(`Step next sent no step request within ${WAIT / 1000}s.`);
+        if (answer instanceof Error) throw new Error(`Next step sent no step request within ${WAIT / 1000}s.`);
         if (!answer.ok()) throw new Error(`The step failed: the server answered ${answer.status()} at ${stop}.`);
         await page.waitForFunction(debuggerMovedOn, { before: stop }, { timeout: WAIT });
       }

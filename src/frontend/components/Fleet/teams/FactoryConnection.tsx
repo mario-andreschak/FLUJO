@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Alert, Stack, Switch, Typography } from '@mui/material';
-import { Field, Fold, MainButton, QuietButton, SettingRow } from '@/frontend/components/ui';
+import { Field, Fold, MainButton, QuietButton, Reason, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FactoryFleetLinks, FactoryFleetSettingsView } from '@/shared/types/factoryFleets';
 import SheetButtons from '../sheets/SheetButtons';
 import { FACTORY_CONTROL_URL } from './useFactoryRequests';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 /**
  * Where the FACTORY teams are (#1817): the address, the keys to read and to change them (kept encrypted here and
@@ -24,7 +25,7 @@ export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds
   const [isRemovingControl, setIsRemovingControl] = useState(false);
   const [by, setBy] = useState('');
   const [links, setLinks] = useState<Record<string, FactoryFleetLinks>>({});
-  const [result, setResult] = useState<{ isOk: boolean; message: string } | null>(null);
+  const [result, setResult] = useState<{ isOk: boolean; message: ReactNode } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const show = (view: FactoryFleetSettingsView) => {
@@ -51,7 +52,7 @@ export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds
   const save = async () => {
     setIsSaving(true);
     setResult(null);
-    const failed = (message: string) => setResult({ isOk: false, message: t('ultrateam.fleet.connection.failed', { message }) });
+    const failed = (reason: string) => setResult({ isOk: false, message: <Reason says={t('ultrateam.fleet.connection.failed')}>{reason}</Reason> });
     try {
       const response = await fetch(FACTORY_CONTROL_URL, {
         method: 'PUT',
@@ -63,14 +64,14 @@ export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds
       });
       const body = await response.json().catch(() => null) as (FactoryFleetSettingsView & { error?: { message?: string } }) | null;
       if (!response.ok || !body || body.error) {
-        failed(body?.error?.message ?? `HTTP ${response.status}`);
+        failed(new RequestError(body, response.status).message);
         return;
       }
       show(body);
       setResult({ isOk: true, message: t('ultrateam.fleet.connection.saved') });
       onSaved?.();
     } catch (error) {
-      failed(error instanceof Error ? error.message : String(error));
+      failed(reasonOf(error));
     } finally {
       setIsSaving(false);
     }

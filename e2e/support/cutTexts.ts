@@ -1,0 +1,113 @@
+import type { Page } from '@playwright/test';
+
+interface CutText {
+  mark: string;
+  text: string;
+  how: string;
+}
+
+/** Runs in the page: marks every element whose text a person cannot see completely, and says how it is cut. */
+function findCutTexts(): CutText[] {
+  const TOLERANCE = 1.5;
+  window.scrollTo(0, window.scrollY);
+  const found = new Map<HTMLElement, string>();
+  const styleOf = (element: Element) => getComputedStyle(element);
+  const lettersOf = (element: HTMLElement) => (element.innerText || element.textContent || '').trim();
+
+  const isMeantToBeSeen = (element: HTMLElement) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    && !element.closest('[aria-hidden="true"], svg, canvas, iframe, noscript, .cm-editor, pre, code');
+
+  const isOnlyForScreenReaders = (element: Element) => {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const { width, height } = node.getBoundingClientRect();
+      if (width <= 1.5 && height <= 1.5 && styleOf(node).overflow === 'hidden') return true;
+      if (styleOf(node).clipPath === 'inset(50%)') return true;
+    }
+    return false;
+  };
+
+  const howItIsCut = (text: Text, element: HTMLElement): string | undefined => {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lines = [...range.getClientRects()].filter(({ width, height }) => width > 0.5 && height > 0.5);
+    if (lines.length === 0) return undefined;
+    const [left, right] = [Math.min(...lines.map(line => line.left)), Math.max(...lines.map(line => line.right))];
+    const [top, bottom] = [Math.min(...lines.map(line => line.top)), Math.max(...lines.map(line => line.bottom))];
+    const lineHeight = Math.max(...lines.map(line => line.height));
+    let scrollsX = false;
+    let scrollsY = false;
+    let isInBlock = false;
+    let leavesFlow = false;
+    for (let box: HTMLElement | null = element; box && box !== document.body; box = box.parentElement) {
+      const style = styleOf(box);
+      if (leavesFlow && style.position === 'static') continue;
+      leavesFlow = style.position === 'absolute';
+      const place = box.getBoundingClientRect();
+      const isBlock = !style.display.startsWith('inline') || style.display !== 'inline';
+      if (isBlock && !isInBlock) {
+        isInBlock = true;
+        if (!scrollsX && style.overflowX === 'visible' && (right > place.right + TOLERANCE || left < place.left - TOLERANCE)) return 'sticks out of its place';
+      }
+      if (box.matches('button, a, [role="button"], [role="tab"], [role="menuitem"], [role="option"], .MuiChip-root') && style.display !== 'inline'
+        && (bottom > place.bottom + lineHeight * 0.3 || top < place.top - lineHeight * 0.3)) return 'is higher than its control';
+      if (['auto', 'scroll'].includes(style.overflowX)) scrollsX = true;
+      if (['auto', 'scroll'].includes(style.overflowY)) scrollsY = true;
+      const clips = (overflow: string) => overflow === 'hidden' || overflow === 'clip';
+      if (!scrollsX && clips(style.overflowX) && (right > place.right + TOLERANCE || left < place.left - TOLERANCE)) return 'is cut at the side';
+      if (!scrollsY && clips(style.overflowY) && (bottom > place.bottom + lineHeight * 0.3 || top < place.top - lineHeight * 0.3)) return 'is cut below';
+      if (style.position === 'fixed') return !scrollsX && (right > window.innerWidth + TOLERANCE || left < -TOLERANCE) ? 'leaves the window' : undefined;
+    }
+    return !scrollsX && (right > window.innerWidth + TOLERANCE || left < -TOLERANCE) ? 'leaves the window' : undefined;
+  };
+
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode() as Text | null; text; text = walker.nextNode() as Text | null) {
+    const element = text.parentElement;
+    if (!element || !text.data.trim() || element.matches('script, style, option') || !isMeantToBeSeen(element) || isOnlyForScreenReaders(element)) continue;
+    const how = howItIsCut(text, element);
+    if (how && !found.has(element)) found.set(element, how);
+  }
+
+  const pen = document.createElement('canvas').getContext('2d')!;
+  for (const field of document.querySelectorAll<HTMLInputElement>('input[placeholder]')) {
+    const { font, paddingLeft, paddingRight } = styleOf(field);
+    pen.font = font;
+    const room = field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+    if (!field.value && room > 1 && pen.measureText(field.placeholder).width > room + TOLERANCE) found.set(field, 'does not fit in its field');
+  }
+
+  return [...found].map(([element, how], index) => {
+    element.dataset.cutText = String(index);
+    return { mark: String(index), how, text: element instanceof HTMLInputElement ? element.placeholder : lettersOf(element) };
+  });
+}
+
+/** A name that is shortened is fine when the pointer on it brings the whole one, as `CutText` does. */
+async function showsItAll(page: Page, { mark, text }: CutText): Promise<boolean> {
+  const element = page.locator(`[data-cut-text="${mark}"]`).first();
+  try {
+    await element.hover({ timeout: 1_000, force: true });
+    await page.getByRole('tooltip').filter({ hasText: text }).first().waitFor({ timeout: 1_500 });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await page.mouse.move(0, 0);
+  }
+}
+
+/** Every text on the page that a person cannot read completely, with what cuts it. */
+export async function cutTexts(page: Page, isKnown: (text: string) => boolean = () => false): Promise<string[]> {
+  await page.evaluate(() => Promise.all([
+    document.fonts.ready,
+    ...document.getAnimations().filter(({ effect }) => Number.isFinite(effect?.getComputedTiming().endTime)).map(({ finished }) => finished.catch(() => undefined)),
+  ]));
+  const found = await page.evaluate(findCutTexts);
+  const cut: string[] = [];
+  for (const one of found) {
+    if (!isKnown(one.text) && !(await showsItAll(page, one))) cut.push(`„${one.text.slice(0, 160)}“ ${one.how}`);
+  }
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-cut-text]').forEach(element => { delete element.dataset.cutText; }));
+  const wider = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  return wider > 1 ? [...cut, `the page is ${wider} px wider than the window`] : cut;
+}

@@ -14,6 +14,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/memories/route');
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to search Persona memory', error);
-    return NextResponse.json({ error: 'Failed to search Persona memory.' }, { status: 500 });
+    return brokeOff(error, 'Failed to search Persona memory.');
   }
 }
 
@@ -84,7 +85,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to remember Persona memory', error);
-    return NextResponse.json({ error: 'Failed to remember Persona memory.' }, { status: 500 });
+    return brokeOff(error, 'Failed to remember Persona memory.');
   }
 }
 

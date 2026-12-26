@@ -11,6 +11,7 @@ import { json } from '@/app/api/mcp/_helpers';
 import { McpListSkillsResultSchema } from '@/shared/types/mcp';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 async function GET_handler(request: NextRequest) {
   const lock = await assertUnlocked();
@@ -62,7 +63,7 @@ async function POST_handler(request: NextRequest) {
     const result = await mcpService.getServerSkill(decoded.serverName, decoded.skillUri);
     await assertBundledFlujoWorkloadAction('getSkill', 'POST', '/api/mcp/flujo/skills', { uri });
     if (!result.success || !result.data) {
-      return json({ error: result.error || 'MCP Skill not found.' }, result.statusCode || 502);
+      return json(refusalOf(result, 'MCP Skill not found.'), result.statusCode || 502);
     }
     const skill = rewriteMcpSkillEntryForStandalone(
       decoded.serverName,

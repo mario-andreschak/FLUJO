@@ -6,6 +6,7 @@ import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { json } from '../_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/quick-chat/route');
 
@@ -69,7 +70,7 @@ async function POST_handler(request: NextRequest) {
     });
 
     if (!built.success) {
-      return json({ error: built.error }, built.statusCode);
+      return json(refusalOf(built), built.statusCode);
     }
 
     log.info(`Synthesized quick-chat flow for conversation ${conversationId}`);

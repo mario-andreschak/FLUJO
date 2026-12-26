@@ -4,6 +4,7 @@ import React from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { Fold, MoreMenu, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ownWords } from '@/frontend/i18n/ownWords';
 import { useReachedAt } from '@/frontend/hooks/timing';
 import type { PersonaGoalState, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
@@ -89,6 +90,8 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
   const next = goal.state !== 'active' ? undefined
     : inSession ? t('agentPage.goal.inSession')
       : goal.nextRunAt === undefined ? undefined : t('agentPage.goal.nextSession', { date: at(goal.nextRunAt) });
+  const step = ownWords(item.nextAction, t);
+  const reason = ownWords(goal.interventionReason, t);
   const facts = [
     tp('agentPage.goal.sessions', goal.rounds),
     t('agentPage.goal.today', { count: goal.roundsInWindow, limit: goal.maxRoundsPerDay }),
@@ -112,10 +115,10 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
       </Box>
       {item.description ? <Typography color="textSecondary">{item.description}</Typography> : null}
       {goal.progressSummary ? <Typography>{goal.progressSummary}</Typography> : null}
-      {item.nextAction ? <Typography>{t('agentPage.task.nextStep', { step: item.nextAction })}</Typography> : null}
-      {goal.interventionReason ? (
+      {step && !step.startsWith(reason ?? '\n') ? <Typography>{t('agentPage.task.nextStep', { step })}</Typography> : null}
+      {reason ? (
         <Typography color={goal.state === 'needs_input' ? 'warning' : undefined}>
-          {goal.state === 'active' ? t('agentPage.goal.waitsButGoesOn', { reason: goal.interventionReason }) : goal.interventionReason}
+          {goal.state === 'active' ? t('agentPage.goal.waitsButGoesOn', { reason }) : reason}
         </Typography>
       ) : null}
       {interrupted.map((work) => (

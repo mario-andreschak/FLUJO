@@ -8,12 +8,11 @@ import { useNewsWords, whatHappensToWork } from '@/frontend/components/NewVersio
 import { useVersionNews, type KnownNews } from '@/frontend/components/NewVersion/useVersionNews';
 import { TurnOnForm } from '@/frontend/components/Settings/accounts/SignIn';
 import WhenRead from '@/frontend/components/shared/WhenRead';
-import { MainButton, PageHead, QuietButton, Section } from '@/frontend/components/ui';
+import { MainButton, PageHead, QuietButton, Reason, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useReading } from '@/frontend/hooks/useReading';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
-import { request } from '@/frontend/utils/request';
+import { reasonOf, request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
 import type { WayIn } from '@/shared/types/phones';
 import type { NetworkExposure } from '@/shared/types/storage';
@@ -60,7 +59,6 @@ function Starting({ news, isAway, notDone }: KnownNews) {
 /** Lets the devices at home in. The rules are those of Settings: first a sign-in, then a new start. */
 function OpenForHome() {
   const { t } = useI18n();
-  const wordsOf = useRefusalWords();
   const exposure = useReading<NetworkExposure>(EXPOSURE, request, VERSIONS);
   const [asksForSignIn, setAsksForSignIn] = useState(false);
   const [failure, setFailure] = useState<unknown>();
@@ -92,7 +90,7 @@ function OpenForHome() {
           <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
             <Typography>{t('phone.open.means')}</Typography>
             <MainButton onClick={() => { if (isSignInSetUp) open().catch(setFailure); else setAsksForSignIn(true); }}>{t('phone.open')}</MainButton>
-            {failure !== undefined && <Typography role="alert" color="error">{wordsOf(failure)}</Typography>}
+            {failure !== undefined && <Typography component="div" role="alert" color="error"><Reason>{reasonOf(failure)}</Reason></Typography>}
           </Stack>
         );
       }}

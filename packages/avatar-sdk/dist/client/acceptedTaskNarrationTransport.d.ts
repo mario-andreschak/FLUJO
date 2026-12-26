@@ -1,5 +1,5 @@
 import { type NativeVoiceTransport } from './nativeVoiceTransport';
-import type { Locale } from './locale';
+import { type Locale } from './locale';
 /** Host opt-in after qualification. This descriptor is not a server grant.
  * The callback owns the authenticated route and captured session; revision is public. */
 export interface AcceptedTaskNarrationBinding {

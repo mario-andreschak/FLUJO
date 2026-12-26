@@ -11,6 +11,7 @@ import { hashPassword, passwordProblem } from './passwords';
 import { appendAudit, loadAccountsState, mutateAccounts } from './store';
 import { endAllSessions, endSessionsForUser } from './sessions';
 import { DEFAULT_TOKEN_LIFETIME_MS, issueAccountToken, ownerTokensFor } from './tokens';
+import { RefusedError, type ProblemCode, type ProblemValues } from '@/shared/refusal';
 
 const log = createLogger('backend/services/accounts/admin');
 
@@ -20,12 +21,9 @@ const log = createLogger('backend/services/accounts/admin');
  * Every change is one atomic write of `accounts.json` plus one audit line.
  */
 
-export class AccountInputError extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.name = 'AccountInputError';
-    this.status = status;
+export class AccountInputError extends RefusedError {
+  constructor(message: string, status = 400, code?: ProblemCode, values?: ProblemValues) {
+    super(message, status, code, values);
   }
 }
 
@@ -72,20 +70,20 @@ function newUserId(): string {
 function cleanName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim().toLowerCase() : '';
   if (!USER_NAME_PATTERN.test(name)) {
-    throw new AccountInputError('Use a sign-in name of 1 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.');
+    throw new AccountInputError('Use a sign-in name of 1 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.', 400, 'sign-in-name-invalid');
   }
   return name;
 }
 
 function cleanDisplayName(value: unknown, fallback: string): string {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (text.length > 100) throw new AccountInputError('Use a display name of at most 100 characters.');
+  if (text.length > 100) throw new AccountInputError('Use a display name of at most 100 characters.', 400, 'display-name-long');
   return text || fallback;
 }
 
 function checkPassword(password: unknown, names: readonly string[]): string {
   const problem = passwordProblem(typeof password === 'string' ? password : '', names);
-  if (problem) throw new AccountInputError(problem);
+  if (problem) throw new AccountInputError(problem.error, 400, problem.code, problem.values);
   return password as string;
 }
 
@@ -97,8 +95,8 @@ async function write(change: (current: AccountsFile | null) => AccountsFile | Pr
   } catch (error) {
     if (error instanceof ZodError) {
       const issue = error.issues[0]?.message ?? 'The change is not valid.';
-      throw new AccountInputError(/active admin/.test(issue)
-        ? 'There must always be at least one active admin.' : issue);
+      throw /active admin/.test(issue)
+        ? new AccountInputError('There must always be at least one active admin.', 400, 'last-admin') : new AccountInputError(issue);
     }
     throw error;
   }
@@ -106,7 +104,7 @@ async function write(change: (current: AccountsFile | null) => AccountsFile | Pr
 
 async function enabledAccounts(): Promise<AccountsFile> {
   const state = await loadAccountsState();
-  if (state.mode !== 'on') throw new AccountInputError('Multi-user mode is off.', 409);
+  if (state.mode !== 'on') throw new AccountInputError('Multi-user mode is off.', 409, 'MULTI_USER_OFF');
   return state.accounts;
 }
 
@@ -153,7 +151,7 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
     };
     file.enabled = true;
     if (admin) {
-      if (file.users.some(user => user.name === admin!.name)) throw new AccountInputError('That sign-in name is already taken.', 409);
+      if (file.users.some(user => user.name === admin!.name)) throw new AccountInputError('That sign-in name is already taken.', 409, 'sign-in-name-taken');
       file.users.push(admin);
       const firstAdmin = admin;
       for (const workspace of context.workspaces) {
@@ -204,7 +202,7 @@ export async function addUser(input: AddUserInput, actorUserId: string | null, n
     disabled: false, generation: 1, createdAt: now,
   };
   await write(current => {
-    if (current!.users.some(existing => existing.name === name)) throw new AccountInputError('That sign-in name is already taken.', 409);
+    if (current!.users.some(existing => existing.name === name)) throw new AccountInputError('That sign-in name is already taken.', 409, 'sign-in-name-taken');
     return { ...current!, users: [...current!.users, user] };
   });
   await appendAudit({ action: 'user-added', actorUserId, target: { type: 'user', id: user.id }, detail: { role } });
@@ -227,7 +225,7 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
   expectedRevision?: number): Promise<PublicUser> {
   const accounts = await enabledAccounts();
   const existing = accounts.users.find(user => user.id === userId);
-  if (!existing) throw new AccountInputError('No such person.', 404);
+  if (!existing) throw new AccountInputError('No such person.', 404, 'person-gone');
   const passwordHash = change.password === undefined ? undefined
     : await hashPassword(checkPassword(change.password, [existing.name, existing.displayName]));
   let updated: AccountUser | undefined;
@@ -281,13 +279,13 @@ export async function upgradePasswordHash(userId: string, passwordHash: string):
 export async function assignWorkspace(workspace: string, ownerId: string, actor: AccountUser | null,
   now = Date.now(), ownerType: 'user' | 'team' = 'user'): Promise<void> {
   const accounts = await enabledAccounts();
-  if (!WORKSPACE_NAME_PATTERN.test(workspace)) throw new AccountInputError('Unknown workspace.', 404);
+  if (!WORKSPACE_NAME_PATTERN.test(workspace)) throw new AccountInputError('Unknown workspace.', 404, 'WORKSPACE_NOT_FOUND');
   const known = ownerType === 'user'
     ? accounts.users.some(user => user.id === ownerId)
     : accounts.teams.some(team => team.id === ownerId);
-  if (!known) throw new AccountInputError(ownerType === 'user' ? 'No such person.' : 'No such team.', 404);
+  if (!known) throw ownerType === 'user' ? new AccountInputError('No such person.', 404, 'person-gone') : new AccountInputError('No such team.', 404, 'people-group-gone');
   if (actor && !mayTransferWorkspace(accounts, actor, workspace, { ownerType, ownerId })) {
-    throw new AccountInputError('Unknown workspace.', 404);
+    throw new AccountInputError('Unknown workspace.', 404, 'WORKSPACE_NOT_FOUND');
   }
   await write(current => ({
     ...current!,
@@ -347,7 +345,7 @@ export async function createToken(userId: string, input: TokenInput, now = Date.
   const scopes = Array.isArray(input.scopes)
     ? ACCOUNT_TOKEN_SCOPES.filter(scope => (input.scopes as unknown[]).includes(scope))
     : ['openai:read', 'openai:execute', 'mcp:access'] as AccountTokenScope[];
-  if (scopes.length === 0) throw new AccountInputError('Choose at least one permission for the token.');
+  if (scopes.length === 0) throw new AccountInputError('Choose at least one permission for the token.', 400, 'token-needs-permission');
   const days = typeof input.expiresInDays === 'number' && Number.isFinite(input.expiresInDays) ? input.expiresInDays : 365;
   const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim().slice(0, 100) : undefined;
   const { token, record } = issueAccountToken({

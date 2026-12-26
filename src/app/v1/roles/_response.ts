@@ -5,6 +5,7 @@ import {
   RoleAdminConflictError,
   RoleAdminNotFoundError,
 } from '@/backend/services/enduringAgents';
+import { refusalOf } from '@/shared/refusal';
 
 export function roleAdminErrorResponse(
   error: unknown,
@@ -14,7 +15,7 @@ export function roleAdminErrorResponse(
     return NextResponse.json({ error: invalidMessage }, { status: 400 });
   }
   if (error instanceof RoleAdminNotFoundError) {
-    return NextResponse.json({ error: error.message }, { status: 404 });
+    return NextResponse.json(refusalOf(error), { status: 404 });
   }
   if (error instanceof RoleAdminConflictError) {
     return NextResponse.json({

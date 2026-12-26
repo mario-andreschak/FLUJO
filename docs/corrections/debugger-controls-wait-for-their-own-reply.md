@@ -1,4 +1,4 @@
-# Step next and Continue of the debugger stay off until it is known where the work stands now
+# Next step and Continue of the debugger stay off until it is known where the work stands now
 
 The server sends the live "paused" or "done" event of a step before it answers
 the step request, and what it saved about the new stop comes after that. Until

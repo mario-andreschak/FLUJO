@@ -11,6 +11,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { contentDisposition } from '@/shared/contentDisposition';
+import { refusalOf } from '@/shared/refusal';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/export/route');
 export const dynamic = 'force-dynamic';
@@ -54,13 +56,10 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       );
     }
     if (error instanceof PersonaConfigurationExportNotFoundError) {
-      return NextResponse.json({ error: error.message }, { status: 404 });
+      return NextResponse.json(refusalOf(error), { status: 404 });
     }
     log.error(`Failed to export Persona ${JSON.stringify(personaId)}`, error);
-    return NextResponse.json(
-      { error: 'Failed to export Persona.' },
-      { status: 500 },
-    );
+    return brokeOff(error, 'Failed to export Persona.');
   }
 }
 

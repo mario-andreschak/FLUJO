@@ -146,7 +146,7 @@ describe('chat slash commands (#1225)', () => {
 
     const rejected = Object.assign(new Error('Invalid goal'), { status: 400 });
     const refusal = setup(personaChat, { createGoal: jest.fn(async () => { throw rejected; }) });
-    expect(await refusal.host.run('goal', 'x')).toMatchObject({ tone: 'error', lines: ['It did not work: Invalid goal'] });
+    expect(await refusal.host.run('goal', 'x')).toMatchObject({ tone: 'error', reason: 'Invalid goal' });
     expect(refusal.services.getGoal).not.toHaveBeenCalled();
   });
 
@@ -211,7 +211,7 @@ describe('chat slash commands (#1225)', () => {
     expect(await nothing.host.run('compact', '')).toEqual({
       tone: 'info',
       title: 'Nothing to summarize yet',
-      lines: ['The chat (about 1,200 tokens) has nothing older than its newest exchange to summarize.'],
+      lines: ['Nothing in this chat (about 1,200 tokens) is old enough to be summed up.'],
     });
 
     const owned = Object.assign(new Error('A Persona manages the memory'), { status: 409, body: { reason: 'persona_owned' } });
@@ -245,7 +245,7 @@ describe('chat slash commands (#1225)', () => {
       '12 messages in this chat',
       '2 messages wait to be sent',
       'When it asks you: Ask when it matters',
-      'Ultracode is off: type "ultracode" in a message to ask for a workflow.',
+      'Ultracode is off: write "ultracode" in a message to get many helpers.',
     ]);
   });
 
@@ -380,16 +380,16 @@ describe('Ultracode commands (#1706)', () => {
     const { host, actions } = setup({ ...flowChat, ultracode: 'off' }, { setChatUltracode });
     actions.workflowsChanged = jest.fn();
     expect((await host.run('ultracode', ''))?.lines?.[0]).toContain('Ultracode is off for this chat');
-    expect((await host.run('ultracode', 'on'))?.lines).toEqual(['Ultracode is on for this chat. From the next message on, the AI decides when a workflow helps.']);
+    expect((await host.run('ultracode', 'on'))?.lines).toEqual(['Ultracode is on for this chat. From the next message on, the AI decides when many helpers are useful.']);
     expect(setChatUltracode).toHaveBeenCalledWith('conv-1', 'on');
     expect((await host.run('ultracode', 'sometimes'))?.tone).toBe('warning');
-    expect((await host.run('status', ''))?.lines).toContain('Ultracode is off: type "ultracode" in a message to ask for a workflow.');
+    expect((await host.run('status', ''))?.lines).toContain('Ultracode is off: write "ultracode" in a message to get many helpers.');
   });
 
   it('/workflows lists the runs of the chat', async () => {
     const { host } = setup(flowChat, { listWorkflows: jest.fn(async () => [run]) });
     const notice = await host.run('workflows', '');
-    expect(notice?.title).toBe('Workflows of this chat');
+    expect(notice?.title).toBe('Jobs with many helpers in this chat');
     expect(notice?.lines).toEqual(['Three checks: finished, 3 helpers, 120 tokens']);
   });
 
@@ -398,7 +398,7 @@ describe('Ultracode commands (#1706)', () => {
     const { host } = setup({ ...flowChat, workflowCommands: [{ name: 'checks', description: 'Check three things' }] }, { runWorkflowCommand });
     const saved = host.commands?.find((command) => command.name === 'checks');
     expect(saved).toMatchObject({ id: 'workflow-command', descriptionText: 'Check three things', acceptsArgs: true });
-    expect((await host.run('workflow-command', 'go now', 'checks'))?.lines?.[0]).toContain('The workflow "Three checks" started.');
+    expect((await host.run('workflow-command', 'go now', 'checks'))?.lines?.[0]).toContain('“Three checks” has started.');
     expect(runWorkflowCommand).toHaveBeenCalledWith('conv-1', 'checks', 'go now');
     expect((await host.run('help', ''))?.lines?.some((line) => line.startsWith('/checks'))).toBe(true);
   });

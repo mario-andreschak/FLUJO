@@ -6,6 +6,7 @@ import { areConversationIds, openChats } from '@/backend/execution/flow/conversa
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 type Context = { params: Promise<{ conversationId: string; clientId: string }> };
 
@@ -13,7 +14,7 @@ async function noSuchMessage(request: NextRequest, conversationId: string, clien
   const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
   const isKnown = areConversationIds([conversationId]) && isMessageId(clientId)
     && !(await openChats(personas)).isHidden(conversationId);
-  return isKnown ? undefined : NextResponse.json({ error: 'There is no such message.' }, { status: 404 });
+  return isKnown ? undefined : NextResponse.json(refusal('message-gone', 'There is no such message.'), { status: 404 });
 }
 
 /** Changes the text of a waiting message or when it goes out, and sends a message that failed again. */

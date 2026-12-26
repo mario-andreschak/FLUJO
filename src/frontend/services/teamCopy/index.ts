@@ -1,4 +1,6 @@
 import type { SharedItemKind } from '@/frontend/services/sharedItems';
+import type { LeftOutValue } from '@/shared/types/teamCopy';
+import { answerOf, reasonOf, RequestError } from '@/frontend/utils/request';
 
 /**
  * Browser side of "Copy to a team workspace" (#575). The server copies the
@@ -16,11 +18,6 @@ export interface CopyTarget {
   readonly mine: boolean;
 }
 
-export interface CopyMissingValue {
-  readonly field: string;
-  readonly hint: string;
-}
-
 export interface CopyDependency {
   readonly kind: SharedItemKind;
   readonly id: string;
@@ -30,15 +27,13 @@ export interface CopyDependency {
 export interface CopyResult {
   readonly copied: { readonly kind: SharedItemKind; readonly id: string; readonly name: string };
   readonly targetWorkspace: string;
-  readonly missingValues: readonly CopyMissingValue[];
+  readonly missingValues: readonly LeftOutValue[];
   readonly missingDependencies: readonly CopyDependency[];
 }
 
 export type CopyAnswer =
   | { readonly ok: true; readonly result: CopyResult }
   | { readonly ok: false; readonly error: string; readonly missingDependencies: readonly CopyDependency[]; readonly hostAccessRequired?: boolean };
-
-const UNREACHABLE = 'Could not reach FLUJO. Check that it is still running, then try again.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -54,21 +49,12 @@ function dependencies(value: unknown): CopyDependency[] {
     ? [{ kind: item.kind, id: item.id, name: item.name }] : []);
 }
 
-function missingValues(value: unknown): CopyMissingValue[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap(item => isRecord(item) && typeof item.field === 'string' && typeof item.hint === 'string'
-    ? [{ field: item.field, hint: item.hint }] : []);
-}
-
 /** The workspaces the signed-in person may copy into. `null` while multi-user mode is off. */
 export async function listCopyTargets(signal?: AbortSignal): Promise<CopyTarget[] | null> {
   const response = await fetch('/api/team-copy', {
     credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}),
   });
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(isRecord(body) && typeof body.error === 'string' ? body.error : UNREACHABLE);
-  }
+  const body = await answerOf<unknown>(response);
   if (!isRecord(body) || body.enabled !== true || !Array.isArray(body.targets)) return null;
   return body.targets.flatMap(item => isRecord(item) && typeof item.workspace === 'string'
     ? [{
@@ -92,14 +78,14 @@ export async function copyToWorkspace(kind: SharedItemKind, id: string, targetWo
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind, id, targetWorkspace }),
     });
-  } catch {
-    return { ok: false, error: UNREACHABLE, missingDependencies: [] };
+  } catch (error) {
+    return { ok: false, error: reasonOf(error), missingDependencies: [] };
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(body) || !isRecord(body.copied)) {
     return {
       ok: false,
-      error: isRecord(body) && typeof body.error === 'string' ? body.error : 'The copy did not work. Try again.',
+      error: new RequestError(body, response.status).message,
       missingDependencies: isRecord(body) ? dependencies(body.missingDependencies) : [],
       hostAccessRequired: isRecord(body) && body.code === 'HOST_ACCESS_REQUIRED',
     };
@@ -114,7 +100,7 @@ export async function copyToWorkspace(kind: SharedItemKind, id: string, targetWo
         name: typeof copied.name === 'string' ? copied.name : id,
       },
       targetWorkspace: typeof body.targetWorkspace === 'string' ? body.targetWorkspace : targetWorkspace,
-      missingValues: missingValues(body.missingValues),
+      missingValues: Array.isArray(body.missingValues) ? body.missingValues as LeftOutValue[] : [],
       missingDependencies: dependencies(body.missingDependencies),
     },
   };

@@ -12,7 +12,7 @@ const watchers = new Set<() => void>();
 const asking = createAsking();
 
 /** After an update the words may miss one an open page still shows. Then the language it had before has it. */
-const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
+export const wordOf = (locale: SupportedLocale, key: string): string | undefined =>
   loaded.get(locale)?.[key] ?? [...loaded.values()].find(words => key in words)?.[key];
 
 export const { translate, translatePlural } = createTranslate(wordOf);

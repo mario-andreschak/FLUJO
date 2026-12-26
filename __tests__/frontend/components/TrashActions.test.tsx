@@ -37,7 +37,7 @@ it('keeps Undo while the person clicks elsewhere, and restores with it', async (
   fireEvent.click(screen.getByRole('button', { name: 'ui.undo' }));
   await waitFor(() => expect(onRestored).toHaveBeenCalled());
   expect(onClose).toHaveBeenCalledTimes(1);
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash/trash-1/restore', { method: 'POST' });
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/trash-1/restore', expect.objectContaining({ method: 'POST' }));
 });
 
 it('offers Undo for each of two quick deletes', async () => {
@@ -51,7 +51,7 @@ it('offers Undo for each of two quick deletes', async () => {
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[0]);
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'ui.undo' })).toHaveLength(1));
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash/one/restore', { method: 'POST' });
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/one/restore', expect.objectContaining({ method: 'POST' }));
   expect(screen.getByText('Second')).toBeInTheDocument();
 });
 
@@ -66,7 +66,7 @@ it('says when Undo did not work and still offers it', async () => {
 it('lists what was deleted, restores one thing and deletes another for good', async () => {
   let items = [item('one', 2), item('two')];
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (!init) return answer(items);
+    if (init?.method !== 'POST' && init?.method !== 'DELETE') return answer(items);
     items = items.filter(({ id }) => !url.includes(id));
     return answer({});
   });
@@ -74,14 +74,14 @@ it('lists what was deleted, restores one thing and deletes another for good', as
   render(<RecentlyDeletedMenu kind="ticket" onRestored={onRestored} />);
   await openList();
   expect(await screen.findByText('trash.labelAndMore {"name":"one","count":2}')).toBeInTheDocument();
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash?kind=ticket', undefined);
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash?kind=ticket', expect.objectContaining({ method: 'GET' }));
 
   fireEvent.click(screen.getAllByRole('button', { name: 'trash.restore' })[0]);
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'trash.restore' })).toHaveLength(1));
   expect(onRestored).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'trash.deleteForGood' }));
   expect(await screen.findByText('trash.none')).toBeInTheDocument();
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash/two', { method: 'DELETE' });
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/two', expect.objectContaining({ method: 'DELETE' }));
 });
 
 it('lists several kinds together, the last deleted first, and names a draft without a name', async () => {

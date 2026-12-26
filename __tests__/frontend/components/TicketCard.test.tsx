@@ -158,15 +158,13 @@ describe('TicketCard', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('puts delimited, untrusted words into the message box for Ask FLUJO', () => {
+  it('puts the ticket as mere information into the message box for Ask FLUJO', () => {
     render(<TicketCard onAsk={onAsk} ticket={ticket()} />);
 
     fireEvent.click(screen.getByText('tickets.action.askFlujo'));
 
     const draft = String(onAsk.mock.lastCall?.[0]);
-    expect(draft).toContain('--- BEGIN TICKET ---');
-    expect(draft).toContain('Please review the deploy');
-    expect(draft).toContain('Labels: ops, review');
+    expect(draft).toBe('tickets.ask\n---\nPlease review the deploy\nops, review\n---');
     expect(onAsk).toHaveBeenCalledWith(draft, undefined);
   });
 
@@ -253,7 +251,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
     fireEvent.click(screen.getByText('FLUJO fragen'));
     const draft = String(onAsk.mock.lastCall?.[0]);
     expect(draft).toContain('die er nicht selbst lösen konnte');
-    expect(draft).toContain('Labels: Gemeldetes Problem, Anmeldung oder Schlüssel, mine');
+    expect(draft).toContain('\nGemeldetes Problem, Anmeldung oder Schlüssel, mine');
   });
 
   it.each(SUPPORTED_LOCALES.map(({ code }) => code))('leaves no gap and no English behind in %s', (locale) => {

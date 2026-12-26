@@ -2,9 +2,10 @@
 
 import React from 'react';
 import { Box, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Reading } from '@/frontend/hooks/useReading';
+import { reasonOf } from '@/frontend/utils/request';
 
 type Tried = Omit<Reading<unknown>, 'value' | 'show'>;
 
@@ -16,7 +17,7 @@ export function NotLoaded({ from, children }: { from: Tried; children: React.Rea
   const { t } = useI18n();
   return (
     <Box role="alert" sx={{ p: 1 }}>
-      <Typography color="textSecondary">{children}</Typography>
+      <Box sx={{ color: 'text.secondary' }}><Reason says={children}>{reasonOf(from.failure)}</Reason></Box>
       {!isForbidden(from) && (
         <QuietButton onClick={() => void from.readAgain()}>{t(from.isReadingAgain ? 'common.loading' : 'common.tryAgain')}</QuietButton>
       )}
