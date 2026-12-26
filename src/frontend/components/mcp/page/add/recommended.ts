@@ -1,37 +1,41 @@
-import type { Translator, TranslationKey } from '@/frontend/i18n';
+import type { Translator } from '@/frontend/i18n';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { AppOffer } from './offers';
 
-const TITLES = {
-  'com.zapier/mcp': 'apps.recommended.mail',
-  'ai.keenable/web-search': 'apps.recommended.web',
-  'ai.parallel/search-mcp': 'apps.recommended.moreWeb',
-  'io.github.mario-andreschak/mcp-cad-studio': 'apps.recommended.cad',
-  'io.github.mario-andreschak/mcp-audio-studio': 'apps.recommended.audio',
-  'io.github.mario-andreschak/mcp-abap-adt': 'apps.recommended.abap',
-} satisfies Record<string, TranslationKey>;
+/** The ones whose maker named them for programmers. */
+const WITH_A_NAME = {
+  'com.zapier/mcp': 'mail',
+  'ai.keenable/web-search': 'web',
+  'ai.parallel/search-mcp': 'moreWeb',
+  'io.github.mario-andreschak/mcp-cad-studio': 'cad',
+  'io.github.mario-andreschak/mcp-audio-studio': 'audio',
+  'io.github.mario-andreschak/mcp-abap-adt': 'abap',
+} as const;
 
 const PRODUCTS = {
-  'com.notion/mcp': ['Notion', 'apps.recommended.notion.about'],
-  'com.evernote/mcp': ['Evernote', 'apps.recommended.evernote.about'],
-  'net.todoist/mcp': ['Todoist', 'apps.recommended.todoist.about'],
-  'com.canva.mcp/mcp': ['Canva', 'apps.recommended.canva.about'],
-  'io.github.dosev-ai/mcp-office-word': ['Word', 'apps.recommended.word.about'],
-  'io.github.dosev-ai/mcp-office-excel': ['Excel', 'apps.recommended.excel.about'],
-  'io.github.dosev-ai/mcp-office-powerpoint': ['PowerPoint', 'apps.recommended.powerpoint.about'],
-  'io.github.microsoft/playwright-mcp': ['Playwright', 'apps.recommended.playwright.about'],
-  'io.github.mario-andreschak/mcp-vscode': ['Visual Studio Code', 'apps.recommended.vscode.about'],
-} satisfies Record<string, [string, TranslationKey]>;
+  'com.notion/mcp': ['Notion', 'notion'],
+  'com.evernote/mcp': ['Evernote', 'evernote'],
+  'net.todoist/mcp': ['Todoist', 'todoist'],
+  'com.canva.mcp/mcp': ['Canva', 'canva'],
+  'io.github.dosev-ai/mcp-office-word': ['Word', 'word'],
+  'io.github.dosev-ai/mcp-office-excel': ['Excel', 'excel'],
+  'io.github.dosev-ai/mcp-office-powerpoint': ['PowerPoint', 'powerpoint'],
+  'io.github.microsoft/playwright-mcp': ['Playwright', 'playwright'],
+  'io.github.mario-andreschak/mcp-vscode': ['Visual Studio Code', 'vscode'],
+} as const;
 
-/** What FLUJO recommends, in the words of the person instead of the ones the maker wrote for programmers. */
+const isIn = <Known extends object>(known: Known, id: PropertyKey): id is keyof Known => id in known;
+
+/** What FLUJO recommends, in the words of the person instead of the ones its maker wrote for programmers. */
 export function inWords(offer: AppOffer, t: Translator): AppOffer {
-  if (offer.id in TITLES) {
-    const title = TITLES[offer.id as keyof typeof TITLES];
-    return { ...offer, title: t(title), about: t(`${title}.about`) };
+  const { id } = offer;
+  if (isIn(WITH_A_NAME, id)) {
+    const app = WITH_A_NAME[id];
+    return { ...offer, title: t(`apps.recommended.${app}`), about: t(`apps.recommended.${app}.about`) };
   }
-  if (offer.id in PRODUCTS) {
-    const [title, about] = PRODUCTS[offer.id as keyof typeof PRODUCTS];
-    return { ...offer, title, about: t(about) };
+  if (isIn(PRODUCTS, id)) {
+    const [title, app] = PRODUCTS[id];
+    return { ...offer, title, about: t(`apps.recommended.${app}.about`) };
   }
   return offer;
 }
