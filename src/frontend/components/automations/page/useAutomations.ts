@@ -23,7 +23,7 @@ interface Loaded {
   at: number;
 }
 
-export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorite' | 'folder'>;
+export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorite' | 'folder'> & { pausedUntil?: string | null };
 
 /**
  * The automations as FLUJO has them, read again when one of them or a run
@@ -89,9 +89,10 @@ export function useAutomations() {
   /** One after another, so hundreds do not ask at the same time. */
   const change = async (ids: readonly string[], changes: AutomationChanges) => {
     setRefused(undefined);
+    const pausedUntil = changes.pausedUntil ?? undefined;
     setLoaded(shown => shown && {
       ...shown,
-      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: { ...entry.execution, ...changes } } : entry),
+      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: { ...entry.execution, ...changes, pausedUntil } } : entry),
     });
     await write(async () => {
       for (const id of ids) {

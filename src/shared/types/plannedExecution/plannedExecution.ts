@@ -1,7 +1,7 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
-import type { ChatRun, ChatSetup } from '@/shared/types/chatPage';
+import type { ChatRun, ChatSetup, EndReason } from '@/shared/types/chatPage';
 import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
@@ -295,6 +295,14 @@ export interface ShownRun extends RunRecord {
   hasChat?: true;
 }
 
+/** What one automation did in a span of time. */
+export interface RunsOfAutomation {
+  id: string;
+  count: number;
+  /** The newest first, not always all of them. */
+  runs: ShownRun[];
+}
+
 export const AUTOMATION_TELLS = ['always', 'problems', 'never'] as const;
 export type AutomationTell = typeof AUTOMATION_TELLS[number];
 
@@ -526,6 +534,8 @@ export type AutomationReason =
   | { kind: 'had-to-ask' }
   /** A person stopped it. */
   | { kind: 'stopped' }
+  /** Its work ended as that of any chat does. The two below are such ends from before FLUJO kept this. */
+  | { kind: 'ended'; error: EndReason; modelId?: string }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | AppProblem

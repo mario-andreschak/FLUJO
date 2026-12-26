@@ -1337,7 +1337,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
 
     const inDebugger = { ...approval, waitingReason: 'debug' };
     mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({ dispatch: inDebugger, decision: 'queued' });
-    const { execution: other } = await scheduler.create(scheduleInput({ name: 'Another one', personaId: PERSONA_ID }));
+    const { execution: other } = await scheduler.create(scheduleInput({ id: 'another_one', name: 'Another one', personaId: PERSONA_ID }));
     await expect(scheduler.fire(other!, { kind: 'schedule', summary: 'Debugger' }, 'run_debug'))
       .resolves.toMatchObject({ status: 'needs_approval', pausedInDebugger: true });
     expect(approvalRecord).not.toHaveProperty('pausedInDebugger');

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RunRecord } from '@/shared/types/plannedExecution';
 import {
-  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadLastRunRecord, loadRunHistoryPage, loadRunRecords, updateRunRecord,
+  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadLastRunRecord, loadRunHistoryPage, loadRunRecords, loadRunsBetween, updateRunRecord,
   upsertStableRunRecord,
 } from '@/backend/services/scheduler/runHistory';
 import { DEFAULT_WORKSPACE, getWorkspaceDataDir } from '@/utils/workspace';
@@ -38,6 +38,14 @@ describe('the run history of an automation', () => {
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
     await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('finds the runs of a span of time, also those that moved to older pages', async () => {
+    await runs(260);
+    const between = async (from: number, to: number) => (await loadRunsBetween('plan', Date.parse(run(from).firedAt), Date.parse(run(to).firedAt))).map(({ runId }) => runId);
+    expect(await between(10, 13)).toEqual(['run-12', 'run-11', 'run-10']);
+    expect(await between(0, 260)).toHaveLength(260);
+    expect(await between(400, 500)).toEqual([]);
   });
 
   /** The first 199 are in the file already, as FLUJO writes them; the others arrive one by one. */

@@ -95,12 +95,14 @@ function RunFacts({ record, names, onRunAgain }: {
           {record.hasChat && <TextLink component={Link} href="/?tickets=problem-report" variant="body2">{t('automations.run.ticket')}</TextLink>}
         </section>
       ) : null}
-      <section aria-label={t('automations.run.output')}>
-        <Typography component="h3" variant="h3" sx={{ mb: 0.5 }}>{t('automations.run.output')}</Typography>
-        {record.outputText
-          ? <RichText text={withoutHelperNotes(record.outputText)} />
-          : <Typography color="textSecondary">{t('automations.run.noOutput')}</Typography>}
-      </section>
+      {record.status !== 'skipped' && (
+        <section aria-label={t('automations.run.output')}>
+          <Typography component="h3" variant="h3" sx={{ mb: 0.5 }}>{t('automations.run.output')}</Typography>
+          {record.outputText
+            ? <RichText text={withoutHelperNotes(record.outputText)} />
+            : <Typography color="textSecondary">{t('automations.run.noOutput')}</Typography>}
+        </section>
+      )}
     </Stack>
   );
 }

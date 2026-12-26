@@ -18,8 +18,9 @@ export interface AutomationSection {
 
 export const folderOf = ({ execution }: PlannedExecutionListEntry): string => execution.folder?.trim() ?? '';
 
-export function stateGroupOf({ execution, status, lastRun, missing, appProblem }: PlannedExecutionListEntry): StateGroup {
+export function stateGroupOf({ execution, status, lastRun, missing, appProblem, now = [] }: PlannedExecutionListEntry): StateGroup {
   if (status.running) return 'working';
+  if (now.some(({ asks }) => asks) && execution.enabled) return 'problem';
   if (missing) return 'problem';
   if (!execution.enabled) return 'off';
   return appProblem || status.lastTriggerError || lastRun?.status === 'error' || lastRun?.status === 'needs_approval' ? 'problem' : 'on';

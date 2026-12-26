@@ -2,6 +2,7 @@ import type { Flow } from '@/shared/types/flow/flow';
 import type {
   PlannedExecutionStatus,
   RunRecordStatus,
+  ScheduleTriggerConfig,
 } from '@/shared/types/plannedExecution';
 import type { WaveTriggerKind } from './waves';
 
@@ -57,7 +58,7 @@ export interface AutomationMapScheduleSummary {
  * execution policies deliberately stay server-side.
  */
 export type AutomationMapTrigger =
-  | { type: 'schedule'; cron: string; timezone?: string }
+  | { type: 'schedule'; cron: string; timezone?: string; everyWeeks?: ScheduleTriggerConfig['everyWeeks'] }
   | { type: 'webhook' }
   | { type: 'file-watch' }
   | { type: 'mcp-poll'; serverName: string; toolName: string; cron?: string; timezone?: string }
@@ -74,6 +75,7 @@ export interface AutomationMapExecution {
   name: string;
   flowId: string;
   enabled: boolean;
+  pausedUntil?: string;
   folder?: string;
   packageNames: string[];
   /** Sanitized trigger presentation; never contains credentials or payload arguments. */

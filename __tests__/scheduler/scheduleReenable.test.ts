@@ -143,6 +143,67 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
     ]);
   });
 
+  describe('starts that nothing came of', () => {
+    const HOUR = 60 * 60_000;
+    const daily = { ...input, trigger: { ...input.trigger, timezone: 'UTC', cron: '0 14 * * *' } };
+    const leftOut = () => rows(execution.id).filter(({ status }) => status === 'skipped').map(({ reason, missed }) => [reason?.kind, missed]);
+    const passWithoutFlujo = async (hours: number) => {
+      jest.clearAllTimers();
+      jest.setSystemTime(Date.now() + hours * HOUR);
+      scheduler = new SchedulerService();
+      await scheduler.reconcile();
+      await flush();
+    };
+
+    it('says in one line which ones FLUJO was closed for, and says it once', async () => {
+      execution = (await scheduler.create({ ...input, trigger: { ...input.trigger, timezone: 'UTC', cron: '*/5 * * * *', catchUp: false } })).execution!;
+      await passWithoutFlujo(2);
+      expect(leftOut()).toEqual([['flujo-closed', { count: 24, from: '2026-10-01T13:00:00.000Z', to: '2026-10-01T14:55:00.000Z' }]]);
+      expect(mockRunFlow).not.toHaveBeenCalled();
+      await scheduler.reconcile();
+      await flush();
+      expect(leftOut()).toHaveLength(1);
+    });
+
+    it('says nothing when none was missed', async () => {
+      execution = (await scheduler.create(daily)).execution!;
+      await passWithoutFlujo(1);
+      expect(rows(execution.id)).toEqual([]);
+    });
+
+    it('leaves out the next start and goes on with the one after it', async () => {
+      execution = (await scheduler.create(daily)).execution!;
+      const { nextRun } = scheduler.getStatus(execution);
+      execution = (await scheduler.update(execution.id, { pausedUntil: nextRun! })).execution!;
+      expect(scheduler.getStatus(execution).nextRun).toBe('2026-10-02T14:00:00.000Z');
+      await jest.advanceTimersByTimeAsync(2 * HOUR);
+      await flush();
+      expect(mockRunFlow).not.toHaveBeenCalled();
+      expect(leftOut()).toEqual([['paused', { count: 1, from: '2026-10-01T14:00:00.000Z', to: '2026-10-01T14:00:00.000Z' }]]);
+      await jest.advanceTimersByTimeAsync(24 * HOUR);
+      await flush();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts as planned when the person takes that back', async () => {
+      execution = (await scheduler.create(daily)).execution!;
+      await scheduler.update(execution.id, { pausedUntil: '2026-10-01T14:00:00.000Z' });
+      await scheduler.update(execution.id, { pausedUntil: undefined });
+      await jest.advanceTimersByTimeAsync(2 * HOUR);
+      await flush();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(leftOut()).toEqual([]);
+    });
+
+    it('says what it slept through, beside the one start it makes up for', async () => {
+      execution = (await scheduler.create({ ...input, trigger: { ...input.trigger, timezone: 'UTC', cron: '0 * * * *' } })).execution!;
+      jest.setSystemTime(new Date('2026-10-01T16:30:00.000Z'));
+      await jest.advanceTimersByTimeAsync(HOUR);
+      await flush();
+      expect(leftOut()).toEqual([['computer-slept', { count: 3, from: '2026-10-01T14:00:00.000Z', to: '2026-10-01T16:00:00.000Z' }]]);
+    });
+  });
+
   it('still admits the first future tick after a normal disable and re-enable', async () => {
     execution = (await scheduler.create(input)).execution!;
     await scheduler.update(execution.id, { enabled: false });

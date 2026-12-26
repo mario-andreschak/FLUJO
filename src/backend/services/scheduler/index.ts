@@ -7,6 +7,7 @@ import {
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
+import pick from 'lodash/pick';
 import uniq from 'lodash/uniq';
 import zip from 'lodash/zip';
 import { v4 as uuidv4 } from 'uuid';
@@ -40,6 +41,7 @@ import {
   TriggerFirePayload,
   type WorkerRecoveryStatus,
 } from '@/shared/types/plannedExecution';
+import { END_REASON, type EndReason } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
@@ -315,15 +317,13 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
   if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
   const modelId = modelsUsed?.at(-1);
-  const { code, errorClass } = normalizeChatError(error);
-  if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
-  const app = sharedState?.lastError?.app;
-  if (app) return app;
-  switch (errorClass) {
-    case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
-    case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };
-    default: return undefined;
-  }
+  return reasonOfEnd(sharedState?.lastError ?? (error && normalizeChatError(error)), modelId);
+}
+
+function reasonOfEnd(error: EndReason | undefined, modelId?: string): AutomationReason | undefined {
+  if (!error) return undefined;
+  if (error.code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
+  return error.app ?? { kind: 'ended', error: pick(error, END_REASON), ...(modelId ? { modelId } : {}) };
 }
 
 /** How an automation stood until now: not known because FLUJO was closed, or switched on, or off or paused. */
@@ -3064,6 +3064,11 @@ export class SchedulerService {
         record = await this.registerPersonaPendingApproval(execution, record, payload);
         asks = true;
         this.open.set(conversationId, { ...run, asks });
+      }
+      if (record.status === 'error' && !record.reason) {
+        const chat = (await openConversationIndex()).get(conversationId);
+        const reason: AutomationReason | undefined = chat?.recovery?.classification === 'cancelled' ? { kind: 'stopped' } : reasonOfEnd(chat?.lastError);
+        if (reason) record = { ...record, reason };
       }
       record = await this.finishFireRecord(execution, payload, record, projection.id);
       if (

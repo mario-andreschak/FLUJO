@@ -147,7 +147,7 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled).map(({ execution }) => execution.id)).toEqual(['third']));
     click(within(bar).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('2 automations deleted.')).toBeInTheDocument();
-    await press('Undo');
+    click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
     await waitFor(() => expect(flujo.entries.map(({ execution }) => execution.id).sort()).toEqual(['mail', 'report', 'third']));
   });
 });
@@ -350,8 +350,55 @@ describe('one automation', () => {
     const ended = run('ended', { status: 'error', reason: { kind: 'stopped' } });
     renderPage([mail({}, { lastRun: ended })], { address: '/automation/triggers?automation=mail', runs: [ended] });
     const runs = await screen.findByRole('region', { name: 'Last runs' });
-    expect(await within(runs).findByText('Stopped · Somebody stopped this run')).toBeInTheDocument();
+    expect(await within(runs).findByText('Somebody stopped this run')).toBeInTheDocument();
     expect(screen.queryByText(/Failed/)).toBeNull();
+  });
+
+  describe('its next start', () => {
+    const daily = () => mail({ trigger: { type: 'schedule', cron: '0 9 * * *', timezone: 'UTC' } }, { status: { nextRun: '2026-12-25T09:00:00.000Z' } });
+    const page = { address: '/automation/triggers?automation=mail' };
+
+    it('is skipped from the place that says when it is, and comes back with Undo', async () => {
+      const { update } = renderPage([daily()], page);
+      await press('The next start of “Morning mail”');
+      click(await screen.findByRole('menuitem', { name: /^Skip the next start/ }));
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: '2026-12-25T09:00:00.000Z' }));
+      expect(await screen.findByText(/“Morning mail” leaves out this start: tomorrow/)).toBeInTheDocument();
+      await press('Undo');
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: null }));
+    });
+
+    it('waits until the day and time a person chose', async () => {
+      const { update } = renderPage([daily()], page);
+      await press('The next start of “Morning mail”');
+      click(await screen.findByRole('menuitem', { name: 'Pause until …' }));
+      const until = await screen.findByLabelText('Until');
+      fireEvent.change(until, { target: { value: '2020-01-01T08:00' } });
+      expect(await button('Pause')).toBeDisabled();
+      fireEvent.change(until, { target: { value: '2027-01-04T08:00' } });
+      await press('Pause');
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: new Date('2027-01-04T08:00').toISOString() }));
+    });
+  });
+
+  it('names a run that goes on when its automation is switched off or deleted, and stops it', async () => {
+    const stopRun = jest.spyOn(chatService, 'cancel').mockResolvedValue(undefined as never);
+    const going = () => mail({}, { now: [{ runId: '1', since: minutesAgo(2), conversationId: 'c1' }, { runId: '2', since: minutesAgo(1), conversationId: 'c2', asks: true }] });
+    renderPage([going(), report()], { address: '/automation/triggers?automation=mail' });
+    click(await screen.findByRole('switch', { name: 'Switched on' }));
+    expect(await screen.findByText('“Morning mail” is switched off. A run still works: Morning mail.')).toBeInTheDocument();
+    await press('Stop it');
+    expect(stopRun.mock.calls.map(([id]) => id)).toEqual(['c1']);
+  });
+
+  it('says in one line which starts were left out, and offers to make up for them', async () => {
+    const closed = run('closed', { status: 'skipped', firedAt: minutesAgo(180), finishedAt: minutesAgo(180), reason: { kind: 'flujo-closed' }, missed: { count: 24, from: minutesAgo(300), to: minutesAgo(180) } });
+    const { runNow } = renderPage([mail({}, { lastRun: closed })], { address: '/automation/triggers?automation=mail', runs: [closed] });
+    const runs = await screen.findByRole('region', { name: 'Last runs' });
+    expect(await within(runs).findByText('FLUJO was closed')).toBeInTheDocument();
+    expect(runs).toHaveTextContent('24 starts left out');
+    click(within(runs).getByRole('button', { name: 'Run it now' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalled());
   });
 
   it('leads to the chat of a run that waits for an answer', async () => {
@@ -665,6 +712,18 @@ describe('the other tabs', () => {
     paused: false, flows: [{ flow: { id: 'write', name: 'Writer', nodes: [], edges: [] }, packageNames: [], waveIds: [] }], relations: [], waves: [],
     executions: [planned('mail', 'Morning mail'), planned('report', 'Weekly report', { trigger: { type: 'webhook' }, triggerKind: 'webhook' })],
   } as unknown as AutomationMapResponse;
+
+  it('shows above now what really ran and how it went, and opens that run', async () => {
+    const runs = [
+      run('1', { status: 'error', firedAt: minutesAgo(90), finishedAt: minutesAgo(89), reason: { kind: 'stopped' } }),
+      run('2', { status: 'skipped', firedAt: minutesAgo(30), reason: { kind: 'still-running' } }),
+    ];
+    renderPage([mail(), report()], { address: '/automation/triggers?view=day', map, runs });
+    const row = await screen.findByRole('button', { name: /Morning mail.*Somebody stopped this run/ });
+    expect(screen.getByRole('button', { name: /Morning mail.*The run before was still going/ })).toBeInTheDocument();
+    click(row);
+    expect(await screen.findByRole('dialog', { name: /Today/ })).toBeInTheDocument();
+  });
 
   it('shows a day, moves to another one in the address and opens what is clicked', async () => {
     renderPage([mail(), report()], { address: '/automation/triggers?view=day&day=2026-12-31', map });

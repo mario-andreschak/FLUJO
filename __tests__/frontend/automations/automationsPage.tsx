@@ -69,6 +69,10 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   });
   const setPaused = jest.spyOn(plannedExecutionsService, 'setPaused').mockImplementation(async paused => { flujo.paused = paused; return { success: true }; });
   const runNow = jest.spyOn(plannedExecutionsService, 'runNow').mockResolvedValue({ success: true });
+  jest.spyOn(plannedExecutionsService, 'loadRunsBetween').mockImplementation(async (from, to) => {
+    const ran = flujo.runs.filter(({ firedAt }) => Date.parse(firedAt) >= from && Date.parse(firedAt) < to);
+    return ran.length ? [{ id: flujo.entries[0].execution.id, count: ran.length, runs: ran }] : [];
+  });
   const loadRuns = jest.spyOn(plannedExecutionsService, 'loadRuns').mockImplementation(async () => ({ runs: flujo.runs, older: null }));
   jest.spyOn(plannedExecutionsService, 'previewSchedule').mockResolvedValue({ valid: true, nextRuns: [new Date(NOW + 60_000).toISOString()] });
   jest.spyOn(trashService, 'restore').mockImplementation(async trashId => { flujo.entries = [...flujo.entries, flujo.trash.get(trashId)!]; });

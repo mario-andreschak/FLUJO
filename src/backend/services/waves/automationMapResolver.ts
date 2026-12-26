@@ -185,6 +185,7 @@ function publicTriggerOf(trigger: TriggerConfig): AutomationMapTrigger {
       return {
         type: 'schedule',
         cron: trigger.cron,
+        ...(trigger.everyWeeks ? { everyWeeks: trigger.everyWeeks } : {}),
         ...(trigger.timezone ? { timezone: trigger.timezone } : {}),
       };
     case 'webhook':
@@ -333,6 +334,7 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
       name: execution.name,
       flowId: execution.flowId,
       enabled: execution.enabled,
+      ...(execution.pausedUntil ? { pausedUntil: execution.pausedUntil } : {}),
       ...(execution.folder ? { folder: execution.folder } : {}),
       packageNames: packageNames.executions.get(execution.id) ?? [],
       trigger: publicTriggerOf(execution.trigger),
