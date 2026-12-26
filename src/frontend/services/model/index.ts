@@ -127,12 +127,15 @@ export class ModelService {
    */
   async tryLoadModels(): Promise<Model[] | null> {
     try {
-      const models = await this.fetchWithErrorHandling<Model[]>('/api/model');
-      return Array.isArray(models) ? models : null;
+      return await this.readModels();
     } catch (error) {
       log.error('Failed to load models', error);
       return null;
     }
+  }
+
+  readModels(): Promise<Model[]> {
+    return this.fetchWithErrorHandling<Model[]>('/api/model');
   }
 
   async loadModels(): Promise<Model[]> {

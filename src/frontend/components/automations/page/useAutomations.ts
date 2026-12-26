@@ -8,6 +8,7 @@ import {
   type SaveAnswer,
 } from '@/frontend/services/plannedExecutions';
 import { serverNow } from '@/frontend/services/serverClock';
+import { reasonOf } from '@/frontend/utils/request';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/automations/page/useAutomations');
@@ -31,7 +32,8 @@ export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorit
  */
 export function useAutomations() {
   const [loaded, setLoaded] = useState<Loaded>();
-  const [isStale, setIsStale] = useState(false);
+  /** Why the last read did not work, for `Reason`. */
+  const [failed, setFailed] = useState<string>();
   const [refused, setRefused] = useState<string>();
   /** What "Pause all" or "Go on" asked for while nobody knows whether it arrived. */
   const [pauseInDoubt, setPauseInDoubt] = useState<boolean>();
@@ -47,13 +49,13 @@ export function useAutomations() {
     return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone, folder }) => {
       if (!isCurrent()) return true;
       setLoaded({ entries: executions, paused, timezone, folder, at: serverNow() });
-      setIsStale(false);
+      setFailed(undefined);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
       return true;
     }, error => {
       if (!isCurrent()) return true;
       log.warn('Could not read the automations', error);
-      setIsStale(true);
+      setFailed(reasonOf(error));
       return false;
     }).finally(() => { if (isCurrent()) isReading.current = false; });
   }, []);
@@ -114,7 +116,7 @@ export function useAutomations() {
     at: loaded?.at ?? 0,
     timezone: loaded?.timezone,
     folder: loaded?.folder,
-    isStale,
+    failed,
     load,
     save,
     change,

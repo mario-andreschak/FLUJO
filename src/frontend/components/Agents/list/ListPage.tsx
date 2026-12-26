@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
+import { ListNotLoaded } from '@/frontend/components/shared/Loaded';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton } from '@/frontend/components/ui';
@@ -173,8 +174,8 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
 
   const content = () => {
     if (!items) {
-      return list.hasFailed && !agents
-        ? <EmptyState title={t('agents.notRead')} action={<QuietButton onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>} />
+      return list.failed !== undefined && !agents
+        ? <ListNotLoaded title={t('agents.notRead')} reason={list.failed} onAgain={list.readAgain} />
         : <Spinner />;
     }
     if (items.length === 0) {
@@ -212,7 +213,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
       <PageHead title={t('agents.title')} action={items?.length !== 0 && add} />
       <Box sx={{ mt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
         {items && navigation.agent && !navigation.isPage && !wanted && <Alert severity="info" onClose={() => navigation.change({ agent: undefined })}>{t('magicLink.notFound')}</Alert>}
-        {items && list.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.stale')}</Alert>}
+        {items && list.failed !== undefined && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.stale')}</Alert>}
         {items && memory.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void memory.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.memoryNotRead')}</Alert>}
         {content()}
       </Box>

@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ConnectPage } from '@/frontend/chat/setup/ConnectPages';
 import { ConnectSheet } from '@/frontend/chat/setup/ConnectSheet';
 import type { SetupServices } from '@/frontend/chat/setup/services';

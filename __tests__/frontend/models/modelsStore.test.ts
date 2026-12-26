@@ -15,7 +15,7 @@ async function start(answer?: (id: string, changes: ModelChanges) => Promise<{ s
     saved = saved.map(item => item.id === id ? changedModel(item, changes) : item);
     return { success: true, model: saved.find(item => item.id === id) };
   });
-  const store = new ModelsStore({ tryLoadModels: async () => saved, changeModel });
+  const store = new ModelsStore({ readModels: async () => saved, changeModel });
   await store.load();
   return { store, changeModel, others: { delete: (gone: string) => { saved = saved.filter(({ id }) => id !== gone); } } };
 }

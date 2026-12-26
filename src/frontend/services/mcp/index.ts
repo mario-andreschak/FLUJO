@@ -76,7 +76,7 @@ class MCPService {
   /**
    * Load server configurations from the backend
    */
-  async loadServerConfigs() {
+  async loadServerConfigs(): Promise<MCPServerConfig[] | { error: string }> {
     try {
       const response = await fetch('/api/mcp/servers');
       const data = await response.json();
@@ -88,7 +88,7 @@ class MCPService {
       }
 
       // GET /api/mcp/servers returns the configs array directly.
-      return Array.isArray(data) ? data.map(namedInWords) : data;
+      return data.map(namedInWords);
     } catch (error) {
       log.warn('Failed to load server configs:', error);
       return { error: reasonOf(error) };
