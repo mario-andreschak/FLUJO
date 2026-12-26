@@ -10,16 +10,13 @@ import {
   listPersonaFlowDispatches,
   listPersonaRuntimeRecordsStrict,
   movePersonaToTrash,
-  nothingNewSummary,
   pumpPersonaFlowDispatches,
   projectPersonaPresentation,
   readPersonaRuntimeSnapshot,
-  type MemoryMaintenanceResult,
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
-import { describeReading } from '@/backend/services/enduringAgents/memoryUpkeepReading';
-import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
-import { EnduringAgentIdSchema, type PersonaMemoryUpkeepResult } from '@/shared/types/enduringAgent';
+import { interruptedAmong, resultsOf } from '@/backend/services/enduringAgents/personaResults';
+import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -30,38 +27,7 @@ export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ personaId: string }> };
 
-const PERSONA_RESULT_SUMMARY_LIMIT = 600;
-
-function boundedResultSummary(value: string | undefined): string | undefined {
-  const compact = value?.trim().replace(/\s+/g, ' ');
-  if (!compact) return undefined;
-  if (compact.length <= PERSONA_RESULT_SUMMARY_LIMIT) return compact;
-  return `${compact.slice(0, PERSONA_RESULT_SUMMARY_LIMIT - 3).trimEnd()}...`;
-}
-
-function maintenanceResultSummary(result: MemoryMaintenanceResult): string {
-  switch (result.status) {
-    case 'saved':
-      return nothingNewSummary(result) ?? `Saved ${result.createdCount} of ${result.proposedCount} proposed memory candidate${result.proposedCount === 1 ? '' : 's'}.${
-        result.known.length > 0 ? ` ${result.known.length} already known.` : ''
-      }`;
-    case 'no_proposals':
-      return 'No durable memory candidates were proposed.';
-    case 'invalid_output': {
-      const first = result.issues[0];
-      const location = first?.path ? ` at ${first.path}` : '';
-      const count = result.proposedCount;
-      return count > 0
-        ? `Rejected ${count} proposed memory candidate${count === 1 ? '' : 's'}: maintenance output failed validation${location}.`
-        : `Saved 0 memory candidates: maintenance output failed validation${location}.`;
-    }
-    case 'rejected':
-      return `Saved 0 of ${result.proposedCount} proposed memory candidate${result.proposedCount === 1 ? '' : 's'} because the proposals did not reference supplied evidence.`;
-    case 'disabled':
-      return 'Memory candidate creation was disabled for this Activity.';
-  }
-}
-
+/** @deprecated `GET /v1/personas/{personaId}/page` gives its state and tasks, `GET /v1/personas/{personaId}/notes` its notes, and `GET /v1/personas/{personaId}/history` its chats and what it did. */
 async function GET_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
@@ -75,36 +41,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       listPersonaFlowDispatches(personaId),
       listPersonaRuntimeRecordsStrict(personaId),
     ]);
-    const resultByActivityId = new Map<string, string>();
-    const memoryUpkeepByActivityId = new Map<string, PersonaMemoryUpkeepResult>();
-    for (const dispatch of dispatches) {
-      if (dispatch.state === 'completed' && dispatch.admission.kind === 'maintenance') {
-        const activityId = dispatch.activityId ?? dispatch.outcome?.activityId;
-        if (activityId && dispatch.maintenanceResult) {
-          const { status, createdCount } = dispatch.maintenanceResult;
-          const read = dispatch.maintenancePlan?.read;
-          memoryUpkeepByActivityId.set(activityId, {
-            status,
-            createdCount,
-            ...(read && read.done < read.of ? { read: describeReading(read) } : {}),
-            ...(read?.passedOver ? { passedOver: read.passedOver } : {}),
-          });
-          resultByActivityId.set(activityId, maintenanceResultSummary(dispatch.maintenanceResult));
-        }
-        continue;
-      }
-      if (
-        dispatch.state !== 'completed'
-        || dispatch.outcome?.status !== 'completed'
-      ) continue;
-      const activityId = dispatch.activityId ?? dispatch.outcome?.activityId;
-      const result = boundedResultSummary(dispatch.outcome.outputText);
-      if (activityId && result) resultByActivityId.set(activityId, result);
-    }
-    const atWork = new Set(dispatches.filter(({ state }) => !['completed', 'error', 'cancelled'].includes(state))
-      .map(({ admission }) => admission.source.sourceId));
-    const interruptedTaskIds = await interruptedTasks(personaId, (snapshot?.bundle.workItems ?? [])
-      .filter(({ id, status }) => !atWork.has(id) && status !== 'completed' && status !== 'cancelled').map(({ id }) => id));
+    const interruptedTaskIds = await interruptedAmong(personaId, snapshot?.bundle.workItems ?? [], dispatches);
     return snapshot
       ? NextResponse.json({
           ...snapshot.bundle,
@@ -153,8 +90,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
           runtime: snapshot.runtime,
           presentation: projectPersonaPresentation(snapshot.bundle, {
             activeActivityId: snapshot.runtime.projection.active?.activityId,
-            resultByActivityId,
-            memoryUpkeepByActivityId,
+            ...resultsOf(dispatches),
             interruptedTaskIds,
           }),
         })

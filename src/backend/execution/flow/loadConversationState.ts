@@ -6,6 +6,7 @@ import { SharedState } from './types';
 import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
 import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
@@ -189,6 +190,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // synthetic results to the append-only log AND back to the snapshot so the
         // repair survives even if no runFlow follows.
         try {
+          await shortTurn();
           const repaired = repairDanglingToolCalls(state);
           if (repaired.length) {
             log.info('Repaired dangling tool call(s) on load', { conversationId, count: repaired.length });

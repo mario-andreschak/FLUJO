@@ -577,7 +577,7 @@ type PersonsMessageEvent = Extract<MeetingEvent, { type: 'moderator:intervention
 async function withFiles(meetingId: string, text: string, files: FileReference[] | undefined): Promise<FlujoChatMessage['content']> {
   if (!files?.length) return text;
   try {
-    const { content } = await talkMessageOf(meetingId, { clientId: meetingId, text, files, when: 'now', state: 'waiting', acceptedAt: 0 });
+    const { content } = await talkMessageOf(meetingId, { clientId: meetingId, text, files });
     return content;
   } catch (error) {
     log.warn('The files of a message in a meeting could not be read', { meetingId, error });
