@@ -180,7 +180,7 @@ describe('An agent while a person works on it', () => {
 
     it('says what was put aside once the other one counts', async () => {
       const all = server(first);
-      const document = new AgentDocument(first, all.save);
+      const document = new AgentDocument(first, all.save, always);
       document.change(text('look', 'mine'));
       await document.flush();
       const { updatedAt } = all.stored;
@@ -191,7 +191,7 @@ describe('An agent while a person works on it', () => {
 
     it('says nothing about what others change elsewhere, or add to a text', async () => {
       const all = server(first);
-      const document = new AgentDocument(first, all.save);
+      const document = new AgentDocument(first, all.save, always);
       document.change(text('look', 'Mine.'));
       await document.flush();
       document.learn(all.byOthers(text('write', 'theirs')));
@@ -200,7 +200,7 @@ describe('An agent while a person works on it', () => {
 
     it('lets the server know that it replaces theirs, also when it has seen theirs before', async () => {
       const all = server(first);
-      const document = new AgentDocument(first, all.save);
+      const document = new AgentDocument(first, all.save, always);
       document.change(text('look', 'mine'));
       document.learn(all.byOthers(agent => text('write', 'theirs too')(text('look', 'theirs')(agent))));
       await document.flush();
@@ -212,7 +212,7 @@ describe('An agent while a person works on it', () => {
 
     it('goes back to theirs when the own change is undone', async () => {
       const all = server(first);
-      const document = new AgentDocument(first, all.save);
+      const document = new AgentDocument(first, all.save, always);
       document.change(text('look', 'mine'));
       document.learn(all.byOthers(text('look', 'theirs')));
       document.undo();
