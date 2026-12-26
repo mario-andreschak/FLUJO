@@ -7,6 +7,7 @@ import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import type { SecondOpinion } from '@/frontend/chat/api';
+import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';

@@ -16,5 +16,3 @@ export async function openFolder(folder: string): Promise<void> {
     child.once('spawn', () => { child.unref(); resolve(); });
   });
 }
-
-export const openEarlierFilesFolder = () => openFolder(earlierFilesFolder());
