@@ -29,14 +29,14 @@ export interface LongListProps<Item> {
  */
 export default function LongList<Item>({ items, itemKey, children, label, main = false, step = main ? GROWS_BY : STEP, atLeast = -1 }: LongListProps<Item>) {
   const { t } = useI18n();
-  const [grown, setGrown] = useState(step);
+  const [shown, setShown] = useState(step);
   const list = useRef<HTMLUListElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
-  const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + step);
+  if (atLeast >= shown) setShown(atLeast + step);
   const rest = items.length - shown;
   const growsItself = main && rest > 0;
 
-  const end = useMoreOnScroll(growsItself ? () => setGrown(shown + GROWS_BY) : null, 800);
+  const end = useMoreOnScroll(growsItself ? () => setShown(shown + GROWS_BY) : null, 800);
 
   useLayoutEffect(() => {
     const row = inUse.current;
@@ -67,7 +67,7 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
         {growsItself ? <li key={shown} ref={end} aria-hidden="true" /> : null}
       </Box>
       {!main && rest > 0 ? (
-        <QuietButton onClick={() => setGrown(shown + step)}>
+        <QuietButton onClick={() => setShown(shown + step)}>
           {t('ui.showMore', { count: rest })}
         </QuietButton>
       ) : null}
