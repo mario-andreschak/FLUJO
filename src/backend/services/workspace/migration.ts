@@ -14,7 +14,7 @@ import { createLogger } from '@/utils/logger';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from './backupRestoreFs';
-import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
+import { withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { tellFolderProblem } from './folderProblem';
 import {
   failWorkspaceLayoutPreparation,
@@ -742,11 +742,7 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
       targetExisting.add(subtree);
     }
   }
-  // Acquire snapshot store lease to coordinate with capture/cleanup operations
-  // that may be in progress. This prevents concurrent mutations of the snapshot
-  // store during migration (issue #414).
-  const snapshotRoots = [snapshotStore.rootPath()];
-  return await snapshotStore.withMigrationAccess(snapshotRoots, async () => {
+  return await withoutEarlierFiles(async () => {
     const errors: string[] = [];
     const warnings: string[] = [];
     const narration: MigrationNarration[] = [];

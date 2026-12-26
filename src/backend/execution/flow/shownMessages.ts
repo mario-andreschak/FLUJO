@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
+import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
+import { afterFilesBack, carriesFilesOf, withChangedFiles } from '@/shared/utils/changedFilesInTalk';
 import { inShortTurns } from '@/utils/shortTurn';
 
 /**
@@ -38,6 +40,9 @@ export class LoggedMessages {
     return this;
   }
 
+  /** Files of steps whose message is not there yet, by the call of the tool. */
+  private readonly earlyFiles = new Map<string, ChangedFileInTalk[]>();
+
   has(id: string): boolean { return this.index().has(id); }
 
   get(id: string): FlujoChatMessage | undefined {
@@ -57,10 +62,23 @@ export class LoggedMessages {
   put(message: FlujoChatMessage): void {
     const index = this.index(), known = index.get(message.id);
     if (known !== undefined) {
-      const answeredBy = this.messages[known]?.answeredBy;
-      this.messages[known] = answeredBy && !message.answeredBy ? { ...message, answeredBy } : message;
+      const { answeredBy, changedFiles } = this.messages[known] ?? {};
+      const keeps = { ...(answeredBy && !message.answeredBy ? { answeredBy } : {}), ...(changedFiles && !message.changedFiles ? { changedFiles } : {}) };
+      this.messages[known] = Object.keys(keeps).length > 0 ? { ...message, ...keeps } : message;
     }
     else { index.set(message.id, this.messages.length); this.messages.push(message); }
+    if (this.earlyFiles.size === 0) return;
+    for (const { id } of message.tool_calls ?? []) {
+      const files = this.earlyFiles.get(id);
+      if (files && this.earlyFiles.delete(id)) this.addFiles(files, id);
+    }
+  }
+
+  private addFiles(files: ChangedFileInTalk[], toolCallId: string | undefined): void {
+    const carries = carriesFilesOf(toolCallId);
+    const index = this.messages.findLastIndex(message => message !== undefined && carries(message));
+    if (index >= 0) this.messages[index] = withChangedFiles(this.messages[index]!, files);
+    else if (toolCallId) this.earlyFiles.set(toolCallId, files);
   }
 
   accept(event: ChatEvent): void {
@@ -76,6 +94,10 @@ export class LoggedMessages {
         this.messages[index] = { ...message, changedFiles: event.changedFiles.map(({ path, status }) => ({ path, status })) };
         return;
       }
+    } else if (event.type === 'files:changed') {
+      this.addFiles(event.files, event.toolCallId);
+    } else if (event.type === 'files:back') {
+      this.messages = this.messages.map(message => message && afterFilesBack(message, event));
     } else if (event.type === 'message:removed') {
       const known = this.index().get(event.messageId);
       if (known === undefined) return;

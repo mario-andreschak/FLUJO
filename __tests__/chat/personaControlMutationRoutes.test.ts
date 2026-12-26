@@ -50,13 +50,10 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: { conversationStates: new Map() },
 }));
 
-const shadowRevertMock = jest.fn(async () => 'snapshot');
-jest.mock('@/backend/services/snapshot/ShadowRepoService', () => ({
-  shadowRepoService: {
-    diff: jest.fn(async () => ''),
-    revert: (...args: unknown[]) => shadowRevertMock(...(args as [])),
-  },
-  snapshotsEnabled: jest.fn(async () => true),
+const bringBackMock = jest.fn(async () => ({ id: 1, files: [] }));
+jest.mock('@/backend/services/earlierFiles/changedFiles', () => ({
+  changedFiles: jest.fn(async () => ({ files: [], isElsewhere: false, goesOn: false })),
+  bringBackFiles: (...args: unknown[]) => bringBackMock(...(args as [])),
 }));
 
 import { PUT as replaceBreakpoints } from '@/app/v1/chat/conversations/[conversationId]/breakpoints/route';
@@ -116,7 +113,7 @@ describe('Persona-owned legacy conversation controls', () => {
     loadConversationStateMock.mockClear();
     persistConversationStateMock.mockClear();
     appendRawForStateMock.mockClear();
-    shadowRevertMock.mockClear();
+    bringBackMock.mockClear();
   });
 
   it.each(controlCases)('returns 409 before %s can mutate attributed state', async (_label, invoke) => {
@@ -128,7 +125,7 @@ describe('Persona-owned legacy conversation controls', () => {
     });
     expect(persistConversationStateMock).not.toHaveBeenCalled();
     expect(appendRawForStateMock).not.toHaveBeenCalled();
-    expect(shadowRevertMock).not.toHaveBeenCalled();
+    expect(bringBackMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -150,6 +147,6 @@ describe('Persona-owned legacy conversation controls', () => {
     expect(response.status).toBe(409);
     expect(persistConversationStateMock).not.toHaveBeenCalled();
     expect(appendRawForStateMock).not.toHaveBeenCalled();
-    expect(shadowRevertMock).not.toHaveBeenCalled();
+    expect(bringBackMock).not.toHaveBeenCalled();
   });
 });

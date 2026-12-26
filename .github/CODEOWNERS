@@ -22,7 +22,7 @@
 /SECURITY.md @mario-andreschak
 /src/backend/execution/ @mario-andreschak
 /src/backend/services/mcp/ @mario-andreschak
-/src/backend/services/snapshot/ @mario-andreschak
+/src/backend/services/earlierFiles/ @mario-andreschak
 /src/backend/services/model/encryption.ts @mario-andreschak
 # SDK/provider authority and workspace credential/snapshot/worker boundaries.
 /src/backend/services/model/ @mario-andreschak

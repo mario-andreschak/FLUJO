@@ -41,7 +41,7 @@ const { saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backen
 const {
   admitCatalogModel, withModelCatalogEdit,
 } = require(path.join(repositoryRoot, 'src/backend/services/model/catalogAdmission.ts'));
-const { runWithWorkspace, getWorkspaceDataDir } = require(path.join(repositoryRoot, 'src/utils/workspace.ts'));
+const { runWithWorkspace } = require(path.join(repositoryRoot, 'src/utils/workspace.ts'));
 const { withWorkspaceMutation, withWorkspaceRecoveryCapture } = require(path.join(
   repositoryRoot, 'src/backend/services/workspace/workspaceMutationGate.ts',
 ));
@@ -167,10 +167,6 @@ async function execute(command) {
         };
         state.done = (command.mode === 'flow'
           ? require(path.join(repositoryRoot, 'src/backend/services/flow/personaOwnedFlows.ts')).withFlowMutationLock(task)
-          : command.mode === 'snapshot-store'
-          ? require(path.join(repositoryRoot, 'src/backend/services/snapshot/snapshotLock.ts')).withSnapshotStoreLease(
-            path.join(getWorkspaceDataDir(), 'snapshots'), 'capture', task,
-          )
           : command.mode === 'writer'
           ? withWorkspaceMutation(task)
           : withWorkspaceRecoveryCapture(task, { timeoutMs: command.timeoutMs }))

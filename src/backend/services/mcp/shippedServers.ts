@@ -35,7 +35,6 @@ export const SHIPPED_MCP_SERVERS: readonly ShippedMcpServerDescriptor[] = [
     icons: [{ src: '/mcp-icons/filesystem.svg', mimeType: 'image/svg+xml' }],
     hostPathAccess: {
       environmentRootVariables: ['FLUJO_FS_ROOTS'],
-      snapshots: true,
     },
   },
   {
@@ -47,7 +46,6 @@ export const SHIPPED_MCP_SERVERS: readonly ShippedMcpServerDescriptor[] = [
     enableMcpApps: true,
     hostPathAccess: {
       environmentRootVariables: ['FLUJO_BASH_ROOTS', 'FLUJO_FS_ROOTS'],
-      snapshots: true,
     },
   },
   {

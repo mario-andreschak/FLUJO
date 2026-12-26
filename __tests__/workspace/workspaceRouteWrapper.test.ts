@@ -1,15 +1,13 @@
 const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockEnsureWorkspaceDirs = jest.fn(async (_workspace?: string) => undefined);
-const mockOpenSnapshotFolder = jest.fn(async () => undefined);
+const mockOpenEarlierFilesFolder = jest.fn(async () => undefined);
 
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutReady: () => mockEnsureWorkspaceLayoutReady(),
 }));
 
-jest.mock('@/backend/services/snapshot/SnapshotStore', () => ({
-  snapshotStore: {
-    openFolder: () => mockOpenSnapshotFolder(),
-  },
+jest.mock('@/backend/services/earlierFiles/openFolder', () => ({
+  openEarlierFilesFolder: () => mockOpenEarlierFilesFolder(),
 }));
 
 jest.mock('@/utils/encryption/lockGate', () => ({
@@ -26,7 +24,7 @@ jest.mock('@/utils/workspace', () => {
 });
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { POST as openSnapshotFolder } from '@/app/api/snapshots/open-folder/route';
+import { POST as openFolderOfEarlierFiles } from '@/app/api/snapshots/open-folder/route';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { makeLocalRequest } from '../utils/localRequest';
 
@@ -40,7 +38,7 @@ describe('withWorkspaceRoute compatibility', () => {
   beforeEach(() => {
     mockEnsureWorkspaceLayoutReady.mockReset().mockResolvedValue(undefined);
     mockEnsureWorkspaceDirs.mockReset().mockResolvedValue(undefined);
-    mockOpenSnapshotFolder.mockReset().mockResolvedValue(undefined);
+    mockOpenEarlierFilesFolder.mockReset().mockResolvedValue(undefined);
   });
 
   it('normalizes a missing request before parsing and invoking the handler', async () => {
@@ -131,13 +129,13 @@ describe('withWorkspaceRoute compatibility', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  it('selects the requested workspace before opening its snapshot folder', async () => {
+  it('selects the requested workspace before opening its folder of earlier files', async () => {
     let openedWorkspace: string | undefined;
-    mockOpenSnapshotFolder.mockImplementationOnce(async () => {
+    mockOpenEarlierFilesFolder.mockImplementationOnce(async () => {
       openedWorkspace = getCurrentWorkspace();
     });
 
-    const response = await openSnapshotFolder(makeLocalRequest({
+    const response = await openFolderOfEarlierFiles(makeLocalRequest({
       url: 'http://localhost/api/snapshots/open-folder?workspace=research',
     }));
 

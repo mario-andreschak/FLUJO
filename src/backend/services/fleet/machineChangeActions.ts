@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -13,8 +14,7 @@ import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
-import { goesOnIn, lookAnew, noteUntilNow } from '@/backend/services/snapshot/toolCallFiles';
-import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import { discardTrashItem, readTrashItems } from '@/backend/services/trash';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { StorageKey } from '@/shared/types/storage';
@@ -23,7 +23,7 @@ import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError } from './errors';
 import {
-  contentOf, forgetMachineChanges, getMachineChange, keepOnlyFiles, machineChangeView, settingContent, type MachineChange, type PersonaParts,
+  contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, keepOnlyFiles, machineChangeView, settingContent, type MachineChange, type PersonaParts,
 } from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
@@ -165,23 +165,28 @@ async function partValues(personaId: string, { apps, memories }: PersonaParts): 
   ].filter(({ before, after }) => before !== after);
 }
 
-/** The change with everything that the work of the other machine has done until now. */
-async function changeUntilNow(id: string): Promise<MachineChange | null> {
-  const change = await getMachineChange(id);
-  if (change?.kind !== 'files' || !goesOnIn(change.itemId)) return change;
-  await noteUntilNow(change.itemId);
-  return getMachineChange(id);
+/** The files that are different, with everything the work of the other machine has done until now. */
+async function filesNow(change: MachineChange): Promise<Pick<MachineChangeDetail, 'files' | 'goesOn'>> {
+  const selection = await filesOfMachines(change);
+  const { files, goesOn } = await changedFiles(selection);
+  const shown = files.filter(({ path }) => !change.left || change.left.includes(path));
+  const differences = await differencesOf(selection, shown.map(({ path }) => path));
+  return {
+    files: shown.map(file => ({
+      ...file, shown: path.relative(change.itemId, file.path), ...(file.from ? { from: path.relative(change.itemId, file.from) } : {}), ...differences.get(file.path),
+    })),
+    goesOn,
+  };
 }
 
 /** One change with what differs between now and before it. */
 export async function describeMachineChange(id: string): Promise<MachineChangeDetail> {
-  const change = await changeUntilNow(id);
+  const change = await getMachineChange(id);
   if (!change) throw gone();
   const view = await machineChangeView(change);
   if (change.kind !== 'files') return { ...view, values: await itemValues(change), canUndo: true };
-  const snapshot = String(change.before);
-  const canUndo = await shadowRepoService.isAvailable(change.itemId, snapshot);
-  return { ...view, values: [], canUndo, patch: canUndo ? await shadowRepoService.diff(change.itemId, snapshot, undefined, change.files?.map(file => file.path)) : '' };
+  const now = await filesNow(change);
+  return { ...view, ...now, values: [], canUndo: now.files!.some(({ canComeBack, isUnsure }) => canComeBack && !isUnsure) };
 }
 
 function refused(what: string, reason: string | undefined): FleetError {
@@ -249,12 +254,11 @@ async function undoSetting(change: MachineChange): Promise<void> {
 }
 
 async function undoFiles(change: MachineChange): Promise<string[]> {
-  const putBack = await shadowRepoService.revert(change.itemId, String(change.before), change.files?.map(file => file.path));
-  await lookAnew(change.itemId);
-  if (!putBack) {
-    throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored, or the folder cannot be reached.');
+  const { files } = await bringBackFiles(await filesOfMachines(change), { paths: change.left, call: { machine: change.by.at(-1)?.machineId } });
+  if (files.every(({ outcome }) => outcome === 'notKept')) {
+    throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored.');
   }
-  return putBack.left;
+  return files.filter(({ outcome }) => outcome === 'held').map(({ path: file }) => file);
 }
 
 const TRASH_KINDS: Partial<Record<MachineChange['kind'], FleetRemoveKind>> = { agent: 'flow', model: 'model', app: 'mcp-server' };
@@ -270,7 +274,7 @@ async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
  * not be put back: the change goes on with only these, so another try leaves the others alone.
  */
 export async function undoMachineChange(id: string): Promise<string[]> {
-  const change = await changeUntilNow(id);
+  const change = await getMachineChange(id);
   if (!change) throw gone();
   let filesLeft: string[] = [];
   switch (change.kind) {
@@ -284,11 +288,11 @@ export async function undoMachineChange(id: string): Promise<string[]> {
   if (change.deleted) await leaveTrash(change);
   if (filesLeft.length > 0) await keepOnlyFiles(id, filesLeft);
   else await forgetMachineChanges(change.kind, [change.itemId]);
-  return filesLeft;
+  return filesLeft.map(file => path.relative(change.itemId, file));
 }
 
 /** The person looked at the change and leaves it as it is. */
 export async function keepMachineChange(id: string): Promise<void> {
-  const change = await changeUntilNow(id);
+  const change = await getMachineChange(id);
   if (change) await forgetMachineChanges(change.kind, [change.itemId]);
 }

@@ -1,5 +1,6 @@
 // Deleting a workspace: stop its backups, the chats that are coming in, Persona goals and tool servers, then remove its files.
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
+import { withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { removeWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { stopBackups } from '@/backend/services/backups';
@@ -18,10 +19,10 @@ export async function deleteWorkspace(workspace: string): Promise<void> {
     await runWithWorkspace(workspace, stopBackups);
     await runWithWorkspace(workspace, stopBringingIn);
     await runWithWorkspace(workspace, pauseInstallations);
-    await removeWorkspace(workspace, async () => {
+    await runWithWorkspace(workspace, () => withoutEarlierFiles(() => removeWorkspace(workspace, async () => {
       await stopWorkspaceRuntime();
       letSearchAgain = await pauseConversationSearch();
-    });
+    })));
     await forgetKeyFileCopies(workspace).catch(error => log.warn(`Copies of the key file of the deleted workspace "${workspace}" are still there`, error));
   } finally { letSearchAgain?.(); }
 }

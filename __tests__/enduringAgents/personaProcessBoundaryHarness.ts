@@ -56,7 +56,7 @@ export type PersonaProcessCommand =
   | { type: 'inspect'; personaId: string }
   | { type: 'appendEvent'; personaId: string; event: Record<string, unknown> }
   | { type: 'readEvents'; personaId: string }
-  | { type: 'captureGateEnter'; token: string; mode: 'writer' | 'snapshot' | 'flow' | 'snapshot-store'; timeoutMs?: number }
+  | { type: 'captureGateEnter'; token: string; mode: 'writer' | 'snapshot' | 'flow'; timeoutMs?: number }
   | { type: 'readFlow'; flowId: string }
   | { type: 'saveFlow'; flow: import('@/shared/types/flow').Flow }
   | { type: 'previewDeletion'; personaId: string }

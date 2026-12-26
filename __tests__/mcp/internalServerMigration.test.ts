@@ -130,7 +130,7 @@ describe('shipped MCP package migration (#347)', () => {
       disabled: true,
       roots: ['/workspace'],
       source: { type: 'marketplace', id: '@mario.andreschak/mcp-bash' },
-      hostPathAccess: { snapshots: true },
+      hostPathAccess: { environmentRootVariables: ['FLUJO_BASH_ROOTS', 'FLUJO_FS_ROOTS'] },
     });
     expect(shell).not.toHaveProperty('internalPackage');
     expect(shell).not.toHaveProperty('packageCapabilities');

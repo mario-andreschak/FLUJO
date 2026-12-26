@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
-import type { FileWatch } from '@/backend/services/snapshot/toolCallFiles';
 
 /**
  * Work a linked machine set going on this FLUJO (#1894): a call it made through the fleet link and everything that
@@ -58,8 +57,6 @@ export const LINKED_MACHINE_MARK = /^m_[A-Za-z0-9]{26}(?:\+person)?$/;
 /** One piece of work a linked machine set going. */
 export interface LinkedWork {
   readonly mark: string;
-  /** The project folders it works in right now (`snapshot/toolCallFiles.ts`). */
-  watch?: FileWatch;
 }
 
 const host = globalThis as typeof globalThis & { __flujoFleetCaller?: AsyncLocalStorage<LinkedWork | undefined> };
