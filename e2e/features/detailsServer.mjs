@@ -99,7 +99,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     goal: () => json({ goal }),
     workflows: () => json({ runs: [workflow] }),
     resources: () => json({ resources }),
-    files: asked => json(asked.has('path') ? { steps } : { files, isElsewhere: true, goesOn: false }),
+    files: asked => json(asked.has('path') ? { steps } : { files, asBefore: [], isElsewhere: true, goesOn: false, isForgotten: false }),
     'model-turns': () => json({ conversationId: chat, turns: requests }),
     'debug/state': () => json({
       status: isPaused ? 'paused_debug' : 'completed',
