@@ -1,5 +1,6 @@
 import { databaseOfThisPerson, endOf, resultOf } from '@/frontend/utils/deviceDatabase';
 import { triedAgent } from '@/frontend/utils/insideOtherPage';
+import { createLeftBehind } from '@/frontend/utils/leftBehind';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import {
@@ -42,6 +43,13 @@ export interface SavedList {
   total: number;
 }
 
+/** What stood in the boxes of a page that went away before it was written here. */
+export interface LeftDrafts {
+  drafts: ChatDraft[];
+  /** The page had not yet seen what stood in the boxes from before. */
+  beforeReading: boolean;
+}
+
 /** What another window of this device changed. A draft without text and files is one that is gone. */
 export type DeviceNews = { draft: ChatDraft } | { sent: string };
 
@@ -50,6 +58,10 @@ export interface DeviceStorage {
   readAll(): Promise<{ drafts: ChatDraft[]; unsent: UnsentMessage[]; places: SavedPlace[]; opened: SavedOpened[] }>;
   /** Keeps the newest draft, whichever window wrote it. `files` are the bytes of files that are new in it. */
   putDraft(draft: ChatDraft, files: ReadonlyMap<string, Blob>): Promise<void>;
+  /** At once, for a page that goes away. It replaces what this page left before. */
+  leaveDrafts(left: LeftDrafts | undefined): void;
+  /** Once, after `readAll`: what other pages left. */
+  takeLeftDrafts(isForThisPage?: (left: LeftDrafts) => boolean): LeftDrafts[];
   readFile(fileId: string): Promise<Blob | undefined>;
   /** In one step, so that a reload finds the text either in the box or on its way: `draftOf` names the box. */
   putUnsent(message: UnsentMessage, draftOf?: string, files?: ReadonlyMap<string, Blob>): Promise<void>;
@@ -95,6 +107,7 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
 export function createDeviceStorage(named: string | (() => Promise<string>) = () => databaseOfThisPerson('flujo-chat-page')): DeviceStorage {
   const shared = typeof named === 'string' ? named : workspaceStorageKey('flujo-chat-page');
   const listKey = `${shared}:list`;
+  const leftBehind = createLeftBehind<LeftDrafts>(shared);
   let name = typeof named === 'string' ? named : undefined;
   let opening: Promise<IDBDatabase> | undefined;
   const listeners = new Set<BroadcastChannel>();
@@ -193,6 +206,8 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
       });
       if (written) tell({ draft });
     },
+    leaveDrafts: left => leftBehind.keep(left, name),
+    takeLeftDrafts: isForThisPage => name === undefined ? [] : leftBehind.take(name, isForThisPage),
     readFile: fileId => transact(['files'], 'readonly', transaction =>
       resultOf<Blob | undefined>(transaction.objectStore('files').get(fileId))),
     async putUnsent(message, draftOf, files) {
@@ -260,6 +275,7 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
 /** The same device, but the box of the new chat is one of its own, kept there as `box`. */
 function withNewChatIn(box: string, device: DeviceStorage): DeviceStorage {
   const keptAs = (chat: string) => chat === NEW_CHAT ? box : chat;
+  const kept = (draft: ChatDraft): ChatDraft => ({ ...draft, chat: keptAs(draft.chat) });
   const shown = (draft: ChatDraft): ChatDraft[] =>
     draft.chat === NEW_CHAT ? [] : [draft.chat === box ? { ...draft, chat: NEW_CHAT } : draft];
   return {
@@ -268,7 +284,10 @@ function withNewChatIn(box: string, device: DeviceStorage): DeviceStorage {
       const { drafts, ...rest } = await device.readAll();
       return { ...rest, drafts: drafts.flatMap(shown) };
     },
-    putDraft: (draft, files) => device.putDraft({ ...draft, chat: keptAs(draft.chat) }, files),
+    putDraft: (draft, files) => device.putDraft(kept(draft), files),
+    leaveDrafts: left => device.leaveDrafts(left && { ...left, drafts: left.drafts.map(kept) }),
+    takeLeftDrafts: () => device.takeLeftDrafts(({ drafts }) => drafts.every(({ chat }) => chat !== NEW_CHAT))
+      .map(left => ({ ...left, drafts: left.drafts.flatMap(shown) })),
     putUnsent: (message, draftOf, files) => device.putUnsent(message, draftOf && keptAs(draftOf), files),
     listen: onNews => device.listen(news => {
       if ('draft' in news) for (const draft of shown(news.draft)) onNews({ draft });

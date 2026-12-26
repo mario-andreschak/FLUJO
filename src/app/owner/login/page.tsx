@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
+import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { useRouter } from 'next/navigation';
 
 /** `off` shows the owner credential page, also while the check is still running; `on` and `damaged` belong to multi-user mode. */
@@ -125,7 +126,7 @@ function OwnerLogin() {
         body: JSON.stringify({ name, password }),
       });
       if (!current()) return;
-      if (response.ok) { router.replace(returnDestination()); router.refresh(); return; }
+      if (response.ok) { forgetWhatHasNoPerson(); router.replace(returnDestination()); router.refresh(); return; }
       const body = await readBody(response);
       if (!current()) return;
       setMessage(typeof body.error === 'string' && body.error ? body.error : t('signIn.owner.account.failed'));

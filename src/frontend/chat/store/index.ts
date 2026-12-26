@@ -200,7 +200,7 @@ export function createChatStore(
         core.setLocal({
           unfolded: new Map([...unfolded, ...opened.map(({ chat, parts }) => [chat, new Set([...parts, ...unfolded.get(chat) ?? []])] as const)]),
         });
-        drafts.takeSaved(written);
+        drafts.takeSaved(written, device.takeLeftDrafts());
         forgetClosedCards();
         sending.goOn(unsent);
       } finally {
