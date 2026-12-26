@@ -1,34 +1,14 @@
 'use client';
 
-import LastRuns from '@/frontend/components/automations/page/LastRuns';
-import { useAutomationNames } from '@/frontend/components/automations/page/useAutomationNames';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useReading } from '@/frontend/hooks/useReading';
-import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
-import { serverNow } from '@/frontend/services/serverClock';
+import { lazyOptional } from '@/frontend/lazy';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useChatStore } from './store/react';
 import styles from './ChatPage.module.css';
 
-const readAutomations = () => plannedExecutionsService.list({ throwOnError: true });
-
-function EarlierRuns({ automation, lastRun, onAsked }: { automation: string; lastRun: string; onAsked: () => void }) {
-  const { value } = useReading('automations', readAutomations);
-  const { names } = useAutomationNames(value?.executions, value?.timezone);
-  const entry = value?.executions.find(({ execution }) => execution.id === automation);
-  return entry && (
-    <LastRuns
-      execution={entry.execution}
-      now={entry.now ?? []}
-      lastRunId={lastRun}
-      at={serverNow()}
-      names={names}
-      onRunAgain={run => { void plannedExecutionsService.runNow(automation, run).then(onAsked); }}
-    />
-  );
-}
+const EarlierRuns = lazyOptional(() => import('./EarlierRuns'), { name: 'EarlierRuns' });
 
 /** Above the answer of an automation: the way to its other answers and to the automation itself. */
 export function EarlierAnswers({ chatId, onOpen }: {
