@@ -10,6 +10,7 @@ import type { PartProps } from '../types';
 import { useChangesOf } from '../useServerCopy';
 import { useUsage } from '../useUsage';
 import { useWork } from '../useWork';
+import { StepByStep } from './StepByStep';
 import { WorkTree } from './WorkTree';
 
 const ExecutedFlowPanel = lazyOptional(
@@ -51,6 +52,7 @@ export default function Steps({ chatId, talk }: PartProps) {
   ])];
   return (
     <>
+      <StepByStep chatId={chatId} talk={talk} since={work.turns.at(-1)?.startedAt} />
       {answerer?.kind === 'agent' && <Path chatId={chatId} agentId={answerer.id} visited={visited} />}
       <Section title={t('chat.details.steps.title')}>
         {cost && <Quiet>{cost}</Quiet>}

@@ -1,5 +1,6 @@
 /** Shared package install DTOs. Types only; backend operations remain with their services. */
 import type { FlujoPackage, PackagedMcpTransport } from './package';
+import type { PackageReadProblem } from './package.read';
 import type { McpSourceType } from './installOrigin';
 
 export type PackageEntityType = 'server' | 'model' | 'flow' | 'plannedExecution';
@@ -209,8 +210,8 @@ export interface InstallStep {
   id?: string;
   /** The keys or settings an app waits for (`status: 'needs-key'`). */
   needs?: string[];
-  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. Or the address of an app leads nowhere. */
-  note?: 'old-app-stays' | 'automation-off' | 'address-gone';
+  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. Or the address of an app leads nowhere, an AI answers only where the package was made, or an app is off in the package. */
+  note?: 'app-is-off' | 'old-app-stays' | 'automation-off' | 'address-gone' | 'only-there';
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
 }
@@ -223,7 +224,7 @@ export interface InstallPreview {
     installCommand?: string;
     buildCommand?: string;
   }>;
-  models: Array<{ id: string; displayName: string; apiKeyFrom?: string; missingRequiredSecret?: boolean }>;
+  models: Array<{ id: string; displayName: string; apiKeyFrom?: string; missingRequiredSecret?: boolean; /** It answers only where the package was made. */ onlyThere?: true }>;
   installedModels: Array<{ id: string; displayName: string; name: string }>;
   /** What to use for the package's models unless the person chooses otherwise: an installed model, or '' for its own. */
   modelMappings?: Record<string, string>;
@@ -239,6 +240,13 @@ export interface InstallPreview {
    * consent screen surfaces them so the user knows to set them afterwards.
    */
   missingGlobals: string[];
+
+  /** The version that is here already, and that this package takes the place of. */
+  installedVersion?: string;
+  /** Apps the agents use that are neither in the package nor here. */
+  missingApps?: string[];
+  /** Settings of a newer FLUJO that this one does not know. */
+  leftOut?: Array<{ of: string; setting: string }>;
 
   // --- issue #407 inspection data (additive; always present on new servers) ---
   /** Package identity/description metadata for the wizard header. */
@@ -276,6 +284,8 @@ export interface InstallSummary {
   disabled: InstallEntityRef[];
   servers: InstallServerResult[];
   errors: string[];
+  /** Why the package cannot be read. */
+  problem?: PackageReadProblem;
   /** What stayed as the person had it. */
   kept?: KeptSettings[];
   /** `requiredGlobals` names that are still unset on this host after install. */

@@ -54,7 +54,18 @@ function readKeptNote(message: FlujoChatMessage): { id: string; personaId: strin
   }
 }
 
+/** The step the work was passed on to. Older chats do not say it. */
+function readStep(result: FlujoChatMessage): string | undefined {
+  try {
+    const { step } = JSON.parse(textOf(result)) as { step?: unknown };
+    return typeof step === 'string' ? step : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const keptNoteIn = readOnce(readKeptNote);
+export const stepIn = readOnce(readStep);
 export const helpersIn = readOnce(readHelpers);
 export const checklistIn = readOnce(readChecklist);
 export const answeredIn = readOnce((_result, step: TalkStep) => answeredOf(step));

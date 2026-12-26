@@ -14,6 +14,7 @@ const parts = {
   get index() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationIndex')>(`${flow}/conversationIndex`); },
   get list() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationList')>(`${flow}/conversationList`); },
   get marks() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationMarks')>(`${flow}/conversationMarks`); },
+  get teams() { return jest.requireActual<typeof import('@/backend/execution/flow/teamsOfChats')>(`${flow}/teamsOfChats`); },
   get trash() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationTrash')>(`${flow}/conversationTrash`); },
   get deletion() { return jest.requireActual<typeof import('@/backend/execution/flow/deleteConversations')>(`${flow}/deleteConversations`); },
   get summaries() { return jest.requireActual<typeof import('@/backend/execution/flow/conversationSummaryStore')>(`${flow}/conversationSummaryStore`); },
