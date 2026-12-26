@@ -3,8 +3,8 @@ import { board } from './fakeFactoryTeam';
 
 jest.mock('flujo-factory/team', () => jest.requireActual('./fakeFactoryTeam'), { virtual: true });
 jest.mock('@/backend/services/ultrateam/teamRunner', () => {
-  const { FactoryTeam } = jest.requireActual('./fakeFactoryTeam');
-  return { withUltrateamBoard: async (teamId: string, read: (team: unknown) => Promise<unknown>) => read(new FactoryTeam(`/data/${teamId}`)) };
+  const { BesideTeam } = jest.requireActual('./fakeFactoryTeam');
+  return { withUltrateamBoard: async (teamId: string, read: (team: unknown) => Promise<unknown>) => read(new BesideTeam(`/data/${teamId}`)) };
 });
 
 import { decodeEventsCursor, encodeEventsCursor, pageUltrateamEvents, readEventsLimit } from '@/backend/services/ultrateam/teamEvents';
