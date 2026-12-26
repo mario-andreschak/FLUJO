@@ -18,7 +18,6 @@ export interface TalkHelper {
 export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helperName'> {
   /** `stopped`: the work ended before this step had a result. */
   state: StepLine['state'] | 'stopped';
-  app?: string;
   /** The app runs on this other machine. */
   machine?: string;
   /** The chat it was done in, when it is the one of a helper. */

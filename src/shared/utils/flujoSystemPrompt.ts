@@ -384,7 +384,7 @@ export function estimateFlujoSystemPromptContext(flow: FlowGraphLike | null | un
     ...(subflows.length > 0
       ? ['subflow_task_get', 'subflow_task_cancel', 'subflow_list', 'subflow_send_message', 'subflow_wait']
       : []),
-    ...(properties.allowQuestion === true ? ['question'] : []),
+    ...(properties.allowQuestion ?? properties.terminalRouting !== 'tool-free' ? ['question'] : []),
     // A saved chat stores run resources from its first fold on, so its step offers read_resource from turn 1.
     ...(properties.terminalRouting === 'tool-free' ? [] : ['read_resource']),
     // `auto` depends on the tools a server lists at run time, so only explicit settings show here.

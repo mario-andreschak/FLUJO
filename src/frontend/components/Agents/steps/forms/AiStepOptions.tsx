@@ -169,6 +169,12 @@ function Tools({ step }: { step: FlowNode }) {
         onChange={isOn => set({ requireApprovalForWrites: isOn || undefined })}
       />
       <Toggle
+        label={t('agentEdit.mayAsk')}
+        help={t('agentEdit.mayAsk.help')}
+        checked={values.allowQuestion !== false}
+        onChange={isOn => set({ allowQuestion: isOn ? undefined : false })}
+      />
+      <Toggle
         label={t('agentEdit.checklist')}
         checked={values.enableTodoTool === true}
         onChange={isOn => set({ enableTodoTool: isOn || undefined })}

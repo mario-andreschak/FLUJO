@@ -30,6 +30,13 @@ describe('what the list says about an automation', () => {
     expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'gave-up', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times and now waits for the next change', detail: 'Last: done, 3 hours ago' });
   });
 
+  it('says which app its agent lacks and where to choose another, also while it is switched off', () => {
+    const appProblem = { kind: 'app-missing' as const, app: 'gmail', agentId: 'a1' };
+    const fix = { label: 'Choose another app', href: '/flows?flow=a1' };
+    expect(stateOf('a', { enabled: false }, { appProblem })).toEqual({ text: 'Switched off', detail: 'The app Gmail is missing', fix });
+    expect(stateOf('a', {}, { appProblem, status: { nextRun: minutesAgo(-20 * 60) } })).toMatchObject({ state: 'failed', text: expect.stringMatching(/^Next: /), detail: 'The app Gmail is missing', fix });
+  });
+
   it('sends nobody to a healthy setting when a start failed for another reason', () => {
     const shown = stateOf('a', {}, { lastRun: run('1'), status: { lastTriggerError: 'ENOSPC', startProblem: { kind: 'tries-again' } } });
     expect(shown).toEqual({ state: 'failed', text: 'A start could not begin. FLUJO tries again by itself', detail: 'Last: done, 3 hours ago', technical: 'ENOSPC' });

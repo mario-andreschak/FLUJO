@@ -246,7 +246,7 @@ export function synthesizeQuickChatFlow(
         model: resolvedModelId,
         // It keeps a checklist for multi-step work (#1706).
         // ... and offers workflows when the person asks for them (#1706).
-        ...(identity || elsewhere ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
+        ...(elsewhere ? { allowQuestion: false } : identity ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : identity && selection.systemPrompt ? { prompt: selection.systemPrompt } : {}),
         ...(serverRefs.length > 0 ? { servers: serverRefs } : {}),
       },

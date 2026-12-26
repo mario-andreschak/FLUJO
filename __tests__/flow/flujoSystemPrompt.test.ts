@@ -308,6 +308,7 @@ describe('design-time estimate from the flow graph', () => {
       edges: [{ source: 'p', target: 'm', data: { edgeType: 'mcp' } }],
     };
     expect(estimateFlujoSystemPromptContext(wired, 'p').tools).toEqual([
+      { name: 'question' },
       { name: 'read_resource' },
       { name: 'kv_get', originalName: 'kv_get', server: 'flujo' },
     ]);
