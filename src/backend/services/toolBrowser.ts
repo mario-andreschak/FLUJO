@@ -12,7 +12,12 @@ const log = createLogger('backend/services/toolBrowser');
 const FIRST_WAIT_MS = 60_000;
 const LONGEST_WAIT_MS = 10 * 60_000;
 
-const browser = ((globalThis as { __flujoToolBrowser?: { fetch?: BrowserFetch } }).__flujoToolBrowser ??= {});
+interface ToolBrowser {
+  fetch?: BrowserFetch;
+  stop: AbortController;
+  work?: Promise<void>;
+}
+const browser = ((globalThis as { __flujoToolBrowser?: ToolBrowser }).__flujoToolBrowser ??= { stop: new AbortController() });
 
 /** What the installer calls the causes a person can do something about (classifyBrowserInstallFailure). */
 const CAUSES: Record<string, BrowserFetch | undefined> = {
@@ -32,7 +37,7 @@ function tell(fetch?: BrowserFetch): void {
 function run(...step: string[]) {
   const app = shippedMcpAppRoot();
   const script = path.join(app, 'mcp-servers', 'browser', 'scripts', 'install-browser.mjs');
-  return runToEnd([process.execPath, script, ...step], { cwd: app, env: { ...programEnvironment(), FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '0' } });
+  return runToEnd([process.execPath, script, ...step], { cwd: app, env: { ...programEnvironment(), FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '0' }, signal: browser.stop.signal });
 }
 
 const isLeftOut = ({ FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: skip, FLUJO_BROWSER_EXECUTABLE_PATH: own } = process.env) =>
@@ -42,15 +47,25 @@ const isLeftOut = ({ FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: skip, FLUJO_BROWSER_EXECUTA
  * Fetches the browser that the browser app drives, when this computer does not have it. It is no part of the installation,
  * so FLUJO opens without waiting for it. An agent that needs it sooner waits for the same download.
  */
-export async function fetchToolBrowser(): Promise<void> {
-  if (isLeftOut()) return;
+export function fetchToolBrowser(): Promise<void> {
+  return browser.work = isLeftOut() ? Promise.resolve() : fetchUntilThere(browser.stop.signal);
+}
+
+/** FLUJO ends, and with it the download. The next start fetches the browser. */
+export async function endToolBrowserFetch(): Promise<void> {
+  browser.stop.abort();
+  await browser.work;
+}
+
+async function fetchUntilThere(ends: AbortSignal): Promise<void> {
   for (let wait = FIRST_WAIT_MS; (await run('--is-there')).code !== 0; wait = Math.min(wait * 2, LONGEST_WAIT_MS)) {
     tell('running');
     const { code, output } = await run();
-    if (code === 0) break;
+    if (code === 0 || ends.aborted) break;
     log.warn('The browser of the browser app could not be fetched yet', output.trim());
     tell(causeIn(output));
-    await sleep(wait, undefined, { ref: false });
+    await sleep(wait, undefined, { ref: false, signal: ends }).catch(() => undefined);
+    if (ends.aborted) break;
   }
   tell(undefined);
 }
