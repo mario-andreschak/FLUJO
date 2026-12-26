@@ -1,7 +1,7 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import { whenText } from '@/frontend/utils/automationText';
 import { flujoToolSays, type AskedFlujoTool } from '@/shared/flujoTools';
-import type { TriggerConfig } from '@/shared/types/plannedExecution';
+import type { AskedCall } from '@/shared/types/approval';
 
 type Given = Readonly<Record<string, unknown>>;
 
@@ -14,13 +14,8 @@ export interface FlujoQuestion {
   said?: string;
 }
 
-const namesAsWritten = { agent: (id: string) => id, automation: (id: string) => id, app: (name: string) => name };
-
-/** The automations tools take a whole start, or only its rhythm. */
-function startIn({ trigger, cron }: Given): TriggerConfig | undefined {
-  if (trigger && typeof trigger === 'object' && 'type' in trigger) return trigger as TriggerConfig;
-  return typeof cron === 'string' ? { type: 'schedule', cron } : undefined;
-}
+/** The server has put the names into the start. */
+const namesInIt = { agent: () => undefined, automation: () => undefined, app: (name: string) => name };
 
 const thingsIn = (given: Given): unknown[] => Array.isArray(given.items) ? given.items : [given];
 const nameIn = (thing: unknown): string[] => {
@@ -28,13 +23,12 @@ const nameIn = (thing: unknown): string[] => {
   return typeof name === 'string' ? [name] : [];
 };
 
-export function flujoQuestionOf(tool: AskedFlujoTool, given: Given, about: string | undefined, i18n: ReturnType<typeof useI18n>): FlujoQuestion {
+export function flujoQuestionOf(tool: AskedFlujoTool, given: Given, { about, who: worker, start }: AskedCall, i18n: ReturnType<typeof useI18n>): FlujoQuestion {
   const { t, formatList } = i18n;
   const values = { thing: about ?? t('flujo.asks.someone'), what: formatList(thingsIn(given).flatMap(nameIn)) };
   const said = flujoToolSays(tool, given);
-  const start = startIn(given);
-  const when = start && whenText(start, i18n, namesAsWritten);
-  const who = typeof (given.flowId ?? given.flow) === 'string' ? [t('automations.form.choice', { what: t('chat.setup.who'), chosen: String(given.flowId ?? given.flow) })] : [];
+  const when = start && whenText(start, i18n, namesInIt);
+  const who = worker ? [t('automations.form.choice', { what: t('chat.setup.who'), chosen: worker })] : [];
   switch (tool) {
     case 'create_planned_execution':
       return given.enabled === false || !when

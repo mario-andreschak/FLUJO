@@ -9,6 +9,7 @@ import { causeText, dayAndTime, sentence } from '@/frontend/utils/automationText
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { problemReportLine } from '@/frontend/utils/ticketText';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import type { ShownRun } from '@/shared/types/plannedExecution';
 import { runState } from './automationState';
 import TechnicalText from './TechnicalText';
@@ -97,7 +98,7 @@ function RunFacts({ record, names, onRunAgain }: {
       <section aria-label={t('automations.run.output')}>
         <Typography component="h3" variant="h3" sx={{ mb: 0.5 }}>{t('automations.run.output')}</Typography>
         {record.outputText
-          ? <RichText text={record.outputText} />
+          ? <RichText text={withoutHelperNotes(record.outputText)} />
           : <Typography color="textSecondary">{t('automations.run.noOutput')}</Typography>}
       </section>
     </Stack>

@@ -120,7 +120,7 @@ function FlujoCard({ matter, call, asks, own }: { matter: Matter; call: MatterOp
   const i18n = useI18n();
   const { t } = i18n;
   const { given, whole } = toolRequestOf(call);
-  const { title, lines, said } = flujoQuestionOf(own, given, asks.about, i18n);
+  const { title, lines, said } = flujoQuestionOf(own, given, asks, i18n);
   return (
     <Decide
       matter={matter}

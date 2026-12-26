@@ -15,6 +15,7 @@ export function validateSchedule(
   cron: string,
   timezone?: string
 ): { valid: boolean; error?: string } {
+  if (typeof cron !== 'string' || !cron.trim()) return { valid: false, error: 'a cron pattern is missing' };
   try {
     // paused: never schedules a timer, just parses. Croner validates the
     // timezone lazily, so compute a next run to surface bad timezones too.
@@ -82,7 +83,7 @@ export function timedStart(due: Date, now = Date.now()): Pick<TriggerFirePayload
   const kind = isLate ? 'schedule-catchup' : 'schedule';
   return {
     kind,
-    summary: isLate ? 'Schedule (late, because FLUJO was not running)' : 'Schedule',
+    summary: isLate ? 'Schedule (late)' : 'Schedule',
     cause: { kind, ...(isLate ? { due: at } : {}) },
     context: { scheduledOccurrence: at },
   };

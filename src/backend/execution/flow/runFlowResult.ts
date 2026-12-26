@@ -3,6 +3,7 @@
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
 import { latestAssistantMedia, upsertMessageById } from './conversationMessages';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import type { FlowRunInput } from './runFlowContract';
 
 /** Resuming after an approval starts a new logical run, so each response reports only its own stretch. */
@@ -79,7 +80,7 @@ export function runSuccessOutput(
   if (typeof sharedState.lastResponse === 'object' && sharedState.lastResponse !== null && '_flujo_xml_tools' in sharedState.lastResponse) {
     externalToolsXml = sharedState.lastResponse._flujo_xml_tools as string;
     if (lastMessage?.role === 'assistant' && typeof lastMessage.content === 'string') {
-      responseContent = lastMessage.content;
+      responseContent = withoutHelperNotes(lastMessage.content);
     } else {
       responseContent = '';
     }
@@ -89,7 +90,7 @@ export function runSuccessOutput(
   } else if (typeof sharedState.lastResponse === 'string') {
     responseContent = sharedState.lastResponse;
   } else if (lastMessage?.role === 'assistant' && typeof lastMessage.content === 'string') {
-    responseContent = lastMessage.content;
+    responseContent = withoutHelperNotes(lastMessage.content);
   } else {
     responseContent = (currentAction === TOOL_CALL_ACTION && !flujo) ? '' : 'Processing complete.';
   }
