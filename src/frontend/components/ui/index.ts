@@ -1,5 +1,5 @@
 export { default as AppFrame, MenuButton, useFrame } from './AppFrame';
-export { default as Sidebar, isPlainClick, useGoing } from './Sidebar';
+export { default as Sidebar, isPlainClick } from './Sidebar';
 export { default as PageHead } from './PageHead';
 export { default as HeadSearch } from './HeadSearch';
 export { default as WayUp } from './WayUp';
