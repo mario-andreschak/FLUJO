@@ -778,7 +778,7 @@ test('a meeting that could not finish for a reason nobody knows says what the pe
   server.addChat({ id: 'Talk', title: 'Talk', source: 'meeting', status: 'error', finishedAt: 5, lastError: { message: 'x' } });
   await start({ server });
   const card = within((await region()).getByRole('group', { name: 'Talk' }));
-  expect(card.getByText('There you see what happened and can let it go on.')).toBeTruthy();
+  expect(card.getByText('In the meeting you see what happened and can let it go on.')).toBeTruthy();
   expect(card.queryByText(/Try again/)).toBeNull();
 });
 
