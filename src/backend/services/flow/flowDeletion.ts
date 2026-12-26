@@ -14,7 +14,7 @@ import {
 } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { getPersonaDeletionTombstone, listPersonas } from '@/backend/services/enduringAgents/store';
 import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
-import { automationPutBack, type PutBack, type Replaced } from '@/backend/services/missing/replaced';
+import type { HelpersChange, PutBack, Replaced } from '@/backend/services/missing/replaced';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
@@ -309,18 +309,29 @@ function rewriteSubflowSteps(parent: Flow, flowId: string, choice: FlowUseChoice
 
 const HELPERS = ['subflowId', 'parallelSubflowIds'];
 
+const helpersOf = ({ data }: Flow['nodes'][number]): object => pick(data?.properties, HELPERS);
+
+function helpersChange({ id, name, nodes }: Flow, now: Flow): HelpersChange {
+  const change: HelpersChange = { kind: 'agent', id, name, before: {}, changed: {} };
+  nodes.forEach((node, index) => {
+    const [before, changed] = [node, now.nodes[index]].map(helpersOf);
+    if (isEqual(before, changed)) return;
+    change.before[node.id] = before;
+    change.changed[node.id] = changed;
+  });
+  return change;
+}
+
 /** The steps that still start what they were given start again what they started before. */
-async function putBackHelpers(before: Flow, changed: Flow, editor: SharedEditor | null): Promise<boolean> {
-  const helpersOf = (flow: Flow, nodeId: string) => pick(flow.nodes.find(({ id }) => id === nodeId)?.data?.properties, HELPERS);
-  const steps = changed.nodes.map(({ id }) => id).filter((id) => !isEqual(helpersOf(before, id), helpersOf(changed, id)));
-  const isAsChanged = (flow: Flow, nodeId: string) => isEqual(helpersOf(flow, nodeId), helpersOf(changed, nodeId));
+export async function putBackHelpers({ id, before, changed }: HelpersChange, editor: SharedEditor | null): Promise<boolean> {
   let isWhole = false;
-  const error = await rewriteSavedFlow(before.id, () => true, (now) => {
-    isWhole = steps.every((id) => isAsChanged(now, id));
+  const error = await rewriteSavedFlow(id, () => true, (now) => {
+    const asChanged = now.nodes.filter((node) => isEqual(helpersOf(node), changed[node.id]));
+    isWhole = asChanged.length === Object.keys(changed).length;
     return {
       ...now,
-      nodes: now.nodes.map((node) => !steps.includes(node.id) || !isAsChanged(now, node.id) ? node
-        : { ...node, data: { ...node.data, properties: { ...omit(node.data.properties, HELPERS), ...helpersOf(before, node.id) } } }),
+      nodes: now.nodes.map((node) => !asChanged.includes(node) ? node
+        : { ...node, data: { ...node.data, properties: { ...omit(node.data.properties, HELPERS), ...before[node.id] } } }),
     };
   }, editor);
   if (error) throw new Error(error);
@@ -337,7 +348,7 @@ async function releasePersonas(
   for (const [personaId, { name, answers }] of personaAnswers) {
     const released = await orKept(`Persona "${name}"`, () => releasePersonaFlow(personaId, flowId, answers));
     if (released?.changed && !summary.personas.includes(name)) summary.personas.push(name);
-    if (released?.putBack) putBack?.push({ name, run: released.putBack });
+    if (released?.putBack) putBack?.push({ kind: 'memory', id: personaId, name, ...released.putBack });
     if (released?.paused) summary.pausedPersonas.push(name);
   }
 }
@@ -431,10 +442,10 @@ async function moveUses(
       if (!execution) continue;
       const patch = automationPatch(execution, flowId, answers);
       await orKept(`Automation "${execution.name}"`, async () => {
-        const { error } = await scheduler.update(executionId, patch);
-        if (error) throw new Error(error);
+        const { execution: changed, error } = await scheduler.update(executionId, patch);
+        if (error || !changed) throw new Error(error ?? 'It is not here any more.');
         summary.automations.push(execution.name);
-        putBack?.push({ name: execution.name, run: await automationPutBack(execution) });
+        putBack?.push({ kind: 'automation', id: executionId, name: execution.name, before: execution, changed });
         if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
       });
     }
@@ -445,20 +456,20 @@ async function moveUses(
     const { flowId: parentId, flowName } = use.place;
     const choice = plan.choices[use.key];
     await orKept(`Flow "${flowName}"`, async () => {
-      let undo: PutBack['run'] | undefined;
+      let change: HelpersChange | undefined;
       const error = await rewriteSavedFlow(
         parentId,
         (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flowId)),
         (parent) => {
           const changed = rewriteSubflowSteps(parent, flowId, choice);
-          undo = () => putBackHelpers(parent, changed, editor);
+          change = helpersChange(parent, changed);
           return changed;
         },
         editor,
       );
       if (error) throw new Error(error);
       summary.flows.push(flowName);
-      if (undo) putBack?.push({ name: flowName, run: undo });
+      if (change) putBack?.push(change);
     });
   }
 }

@@ -14,7 +14,7 @@ import {
 } from '@/backend/services/enduringAgents/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
-import { automationPutBack, type PutBack, type Replaced } from '@/backend/services/missing/replaced';
+import type { PutBack, Replaced } from '@/backend/services/missing/replaced';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { deletedSummary, firstNames } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
@@ -297,7 +297,7 @@ async function moveAutomations(serverName: string, uses: readonly McpServerUse[]
     const result = await scheduler.update(execution.id, patch);
     if (result.error) return `Could not change automation "${execution.name}": ${result.error}.`;
     summary.automations.push(execution.name);
-    putBack?.push({ name: execution.name, run: await automationPutBack(execution) });
+    if (result.execution) putBack?.push({ kind: 'automation', id: execution.id, name: execution.name, before: execution, changed: result.execution });
     if (patch.enabled === false) summary.turnedOffAutomations.push(execution.name);
   }
   return undefined;
