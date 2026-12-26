@@ -118,6 +118,7 @@ it('says the news of another folder until somebody has read them', async () => {
   await startIn(path.join(root, 'empty'), 'empty');
   await fs.mkdir(data);
   expect(hasStartNews()).toBe(true);
+  expect((await news()).before).toBeUndefined();
   const told: string[] = [];
   const stop = followWorkspaceChanges((topic) => told.push(topic));
   await noteThisStart();

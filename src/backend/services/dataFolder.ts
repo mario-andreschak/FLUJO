@@ -56,14 +56,14 @@ const whyNot = (error: unknown): WhyNotThere => {
 export async function dataFolder(): Promise<DataFolderNews> {
   const folder = getDataDir();
   const isGiven = isGivenOutside();
-  const { folder: before } = isGiven ? {} : await readLastStart(directory());
+  const { place, folder: before } = isGiven ? {} : await readLastStart(directory());
   const { moving, problem } = runtime;
   const { configured } = await readRuntimeEnvironmentFile();
   return {
     folder,
     isGiven,
     isWaiting: startNews(configured).waiting.includes(FOLDER),
-    ...(before && before.before !== folder && { before: { folder: before.before, how: before.how, isSaid: before.isSaid === true } }),
+    ...(before && place === folder && { before: { folder: before.before, how: before.how, isSaid: before.isSaid === true } }),
     ...(moving && { moving: { to: moving.to, share: moving.share } }),
     ...(problem && { problem }),
     canOpen: snapshotFolderAccessSupported(),
