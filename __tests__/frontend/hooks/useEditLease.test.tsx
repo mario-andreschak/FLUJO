@@ -5,7 +5,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
-import { isMultiUserMode, resetMultiUserModeCache } from '@/frontend/services/sharedItems';
+import { isMultiUserMode, resetMultiUserModeCache, signedInPerson } from '@/frontend/services/sharedItems';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -38,6 +38,16 @@ it('asks nothing beyond the mode while multi-user mode is off', async () => {
   expect(result.current.enabled).toBe(false);
   expect(urls()).toEqual(['GET /api/accounts/session']);
   expect(urls().some(url => url.includes('/api/edit-locks') || url.includes('/api/history'))).toBe(false);
+});
+
+it('asks once who is signed in, however many parts of the page need it at the same time, and again when nobody could say', async () => {
+  fetchMock.mockResolvedValueOnce(jsonResponse({}, 503));
+  await expect(Promise.all([signedInPerson(), isMultiUserMode()])).rejects.toThrow('503');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockResolvedValue(jsonResponse({ mode: 'on', user: { id: 'u_anna' } }));
+  await expect(Promise.all([signedInPerson(), signedInPerson(), isMultiUserMode()])).resolves.toEqual(['u_anna', 'u_anna', true]);
+  await expect(isMultiUserMode()).resolves.toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it('asks for no lease for a person who may only look, and for one as soon as they may change it', async () => {

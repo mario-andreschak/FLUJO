@@ -6,6 +6,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import type { ProjectAction, ProjectInfo } from './projects';
+import { encryptionStatusOfThisPage } from '@/frontend/utils/encryptionStatus';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -172,7 +173,7 @@ export function createSetupServices(): SetupServices {
     },
 
     async keysHaveNoPassword() {
-      const { protection, holdsKeys } = await jsonOf<{ protection: string; holdsKeys?: boolean }>(await fetch('/api/encryption/secure'));
+      const { protection, holdsKeys } = await encryptionStatusOfThisPage();
       return protection === 'legacy-default' && holdsKeys === true;
     },
   };

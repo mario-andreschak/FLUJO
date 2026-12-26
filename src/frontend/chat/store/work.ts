@@ -58,9 +58,11 @@ export function createChatWork({ api, asking, core, chats }: Options) {
     let isOver = false;
     let isReading = false;
     let hasMoved = false;
+    /** While the chat is still being read, its words do not say yet what moves. When it is there, everybody hears so. */
+    const isComing = () => chatId === core.openedChat() && !core.server.content(chatId);
     const look = async () => {
       hasMoved = true;
-      if (isReading) return;
+      if (isReading || isComing()) return;
       isReading = true;
       while (hasMoved && !isOver) {
         hasMoved = false;
@@ -90,8 +92,8 @@ export function createChatWork({ api, asking, core, chats }: Options) {
       const name = nameOf(chatId, topic);
       const reading = readings.get(name) ?? createReading(chatId, topic);
       readings.set(name, reading);
+      if (!reading.followers) void reading.look();
       reading.followers += 1;
-      void reading.look();
       return () => {
         reading.followers -= 1;
         if (reading.followers) return;

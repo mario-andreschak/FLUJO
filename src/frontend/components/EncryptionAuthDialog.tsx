@@ -23,7 +23,8 @@ import {
 } from '@/frontend/utils/encryptionLock';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import CredentialMigrationRecovery from './CredentialMigrationRecovery';
-import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { readEncryptionStatus } from '@/frontend/utils/encryptionStatus';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
 import { parseSystemKeyStatus, STORE_NAME_KEYS, type SystemKeyStatus } from './Settings/SystemKeySettings';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -31,12 +32,6 @@ import { useMay } from '@/frontend/access/rights';
 
 /** Looks again this often while FLUJO does not answer, or somebody or something else has to unlock the keys. */
 const RECHECK_MS = 10_000;
-
-async function readEncryptionStatus(workspace: string) {
-  const response = await fetch(withWorkspaceUrl('/api/encryption/secure', workspace), { cache: 'no-store' });
-  if (!response.ok) throw new Error('Encryption status unavailable');
-  return response.json();
-}
 
 export default function EncryptionAuthDialog() {
   const { verifyKey } = useStorage();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
@@ -57,9 +57,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
 }) {
   const { t } = useI18n();
   const titleId = useId();
-  const use = useReading(row.id, readUse);
-  const { readAgain } = use;
-  useEffect(() => { void readAgain(); }, [readAgain, row.usedAt, row.state]);
+  const use = useReading(row.id, readUse, undefined, `${row.usedAt} ${row.state}`);
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={3} sx={{ minWidth: 0, pb: 4 }}>

@@ -135,6 +135,24 @@ test('the column stays while the pages change: its place, its one connection, an
   await expect(page).toHaveURL(`${environment.baseURL}/settings`);
 });
 
+test('what several parts of a page show is asked for once', async ({ page }) => {
+  test.skip(!isWide(page), 'The parts are the same on every screen.');
+  const once = /^\/api\/(encryption\/secure|accounts\/session|avatar\/world|ultrateam|flow\/[^/]+\/use)$|^\/v1\/(meetings|chat\/conversations\/[^/]+\/(goal|workflows))$/;
+  let asked = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (once.test(pathname)) asked.push(`${request.method()} ${pathname}`);
+  });
+  for (const [path, questions] of [['/', 2], ['/flows', 3], ['/models', 2], ['/mcp', 2], ['/world', 3], ['/chat?conversation=chat-0', 6]]) {
+    asked = [];
+    await open(page, path);
+    await expect.poll(() => new Set(asked).size, path).toBeGreaterThanOrEqual(questions);
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForTimeout(1_000);
+    expect(asked, path).toEqual([...new Set(asked)]);
+  }
+});
+
 /** Clicks on a page in the column. Says when its entry was marked and when its head stood there instead of the page before. */
 const headAfterClick = (page, name) => page.evaluate(async wanted => {
   const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === wanted);

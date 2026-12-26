@@ -6,6 +6,7 @@ import AppWrapper from '@/frontend/components/AppWrapper';
 import { detectBrowserLocale, getLocaleInfo, LOCALE_STORAGE_KEY, resolveLocale } from '@/frontend/i18n/locales';
 import { WORD_FILES } from '@/frontend/i18n/wordFiles';
 import { modelService } from '@/frontend/services/model';
+import { isMultiUserMode } from '@/frontend/services/sharedItems';
 import { startScript } from '@/frontend/utils/startScript';
 import { discoverWorkspaces } from '@/frontend/utils/workspaceDiscovery';
 import {
@@ -97,6 +98,18 @@ describe('what the first picture shows', () => {
     await waitFor(() => expect(screen.getByLabelText('Message')).toBeTruthy());
     expect(asked.filter(question => early.includes(question))).toEqual(early);
     expect(window.flujoEarlyAnswers).toBeUndefined();
+  });
+
+  it('and whether FLUJO is locked and who is signed in are asked for once, whoever needs to know', async () => {
+    ANSWERS['/api/encryption/secure'] = () => ({ initialized: true, locked: false, protection: 'legacy-default', holdsKeys: true });
+    ANSWERS['/api/accounts/session'] = () => ({ mode: 'off', user: null });
+    open();
+    await showPage(<ChatPage />);
+    await screen.findByText(/have no password yet/);
+    await isMultiUserMode();
+    const askedFor = (address: string) => asked.filter(question => question.startsWith(address));
+    expect(askedFor('/api/encryption/secure')).toHaveLength(1);
+    expect(askedFor('/api/accounts/session')).toHaveLength(1);
   });
 
   it('is not what a page opened later shows, when the first one had no use for it', async () => {
