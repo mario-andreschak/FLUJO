@@ -13,3 +13,4 @@ events; reading from the beginning until a time limit runs out showed the oldest
 Enforced by:
 - `@typescript-eslint/no-restricted-imports` for `FactoryTeam` in `eslint.config.mjs`
 - `__tests__/ultrateam/teamLooksRealBoard.test.ts`
+- `__tests__/ultrateam/testRunOnBusyBoard.test.ts`
