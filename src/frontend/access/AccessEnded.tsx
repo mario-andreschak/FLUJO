@@ -57,7 +57,7 @@ function Ended({ end, workspace }: { end: AccessEnd; workspace: string }) {
   return (
     <Dialog open fullScreen aria-labelledby="access-ended" sx={{ zIndex: 'tooltip' }}>
       <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 440, m: 'auto', p: 3 }}>
-        <Typography id="access-ended" component="h1" variant="h2">
+        <Typography id="access-ended" component="h1" variant="h2" sx={{ overflowWrap: 'anywhere' }}>
           {end.why === 'sign-in' ? t('people.ended.signIn') : t(end.deleted ? 'workspace.gone' : 'people.ended.workspace', { name: workspace })}
         </Typography>
         {end.why === 'sign-in' ? <AccountSignIn onSignedIn={accessWatch.check}><CopyTypedText /></AccountSignIn> : <Closed end={end} />}

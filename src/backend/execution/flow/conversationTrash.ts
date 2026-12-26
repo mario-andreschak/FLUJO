@@ -292,6 +292,13 @@ export async function restoreConversations(
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
+/** The chats that were deleted at this moment or later. */
+export async function restoreConversationsDeletedSince(moment: number): Promise<void> {
+  await listConversationSummaries();
+  const deleted = await deletedConversations();
+  await restoreConversations([...deleted].filter(([, { deletedAt }]) => deletedAt >= moment).map(([id]) => id), () => true);
+}
+
 /**
  * Removes what these chats left outside the trash, while their records are still in it: what cannot be removed now is
  * found again with the next try. Returns the chats that have to wait for it.

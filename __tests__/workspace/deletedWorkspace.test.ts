@@ -79,16 +79,23 @@ const begin = async (chat: string) => {
   await waitUntil(async () => JSON.stringify(await open(chat)).includes(words), { waitingFor: 'the first words in the chat' });
 };
 const isLeftAlone = (chat: string) => waitUntil(() => !flujo.ai.isThinkingAbout(`letter ${chat}`), { waitingFor: 'the AI to be left alone' });
+/** FLUJO saves them every few seconds, so one that is killed starts with lists from before. */
+const saveLists = () => Promise.all([...(globalThis as unknown as { __flujoUnsavedIndexes: Set<{ save(): Promise<void> }> }).__flujoUnsavedIndexes].map(list => list.save()));
+const filesOf = (part: string) => fs.readdir(folder('db', part), { recursive: true }).catch(() => []);
 const goesOn = () => waitUntil(() => flujo.ai.isThinkingAbout(words), { waitingFor: 'the AI to go on from its words' });
 
 it.each(['at once', 'after a restart', 'twice'])('comes back with the answer that was being written, which goes on (%s)', async when => {
   const chat = `letter-${when.replaceAll(' ', '-')}`;
   await begin(chat);
+  await saveLists();
   expect(await remove()).toMatchObject({ status: 200 });
   expect(await names()).not.toContain(side);
   expect((await fetch('/v1/models')).status).toBe(404);
   await isLeftAlone(chat);
-  if (when === 'after a restart') await flujo.restart();
+  if (when === 'after a restart') {
+    await waitUntil(async () => (await filesOf('conversation-trash')).some(file => file.endsWith(`${chat}.json`)), { waitingFor: 'the chat to be put away' });
+    await flujo.restart();
+  }
 
   expect(await bringBack()).toEqual({ status: 200, body: { ok: true } });
   expect(await names()).toContain(side);

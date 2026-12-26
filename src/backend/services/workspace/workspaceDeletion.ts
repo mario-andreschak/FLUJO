@@ -2,7 +2,7 @@
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
-import { deletedConversations, restoreConversations } from '@/backend/execution/flow/conversationTrash';
+import { restoreConversationsDeletedSince } from '@/backend/execution/flow/conversationTrash';
 import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { recordWorkspaceDeleted } from '@/backend/services/accounts/admin';
@@ -82,10 +82,7 @@ export function restoreWorkspace(workspace: string): Promise<void> {
     await runWithWorkspace(workspace, async () => {
       for (const undo of wake.get(workspace) ?? []) await quietly('Waking a workspace that is back', undo);
       wake.delete(workspace);
-      await quietly('Bringing back the chats that worked in a workspace', async () => {
-        const stopped = [...await deletedConversations()].filter(([, chat]) => chat.deletedAt >= deletedAt).map(([id]) => id);
-        await restoreConversations(stopped, () => true);
-      });
+      await quietly('Bringing back the chats that worked in a workspace', () => restoreConversationsDeletedSince(deletedAt));
       tellItsPages();
     });
     const { startWorkspaceAgain } = await import('@/backend/init');

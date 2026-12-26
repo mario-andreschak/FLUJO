@@ -14,7 +14,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { Sheet, UndoToast } from '@/frontend/components/ui';
+import { CutText, Sheet, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { needsInvitation, TrashError, trashService } from '@/frontend/services/trash';
@@ -38,7 +38,7 @@ export interface DeletedNotice {
 export function DeletedMessage({ name, message }: Pick<DeletedNotice, 'name' | 'message'>) {
   return (
     <>
-      <Typography sx={{ fontWeight: 'fontWeightMedium' }}>{name}</Typography>
+      <CutText lines={2} sx={{ fontWeight: 'fontWeightMedium' }}>{name}</CutText>
       <Typography>{message}</Typography>
     </>
   );
@@ -174,11 +174,11 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}
           >
             <Box sx={{ minWidth: 0, flex: '1 1 200px' }}>
-              <Typography sx={{ overflowWrap: 'anywhere' }}>
+              <CutText lines={2}>
                 {item.counts?.more
                   ? t('trash.labelAndMore', { name: nameOf(item), count: item.counts.more })
                   : nameOf(item)}
-              </Typography>
+              </CutText>
               <Typography variant="body2" color="text.secondary">
                 {t('trash.keptUntil', { date: formatDate(item.expiresAt, { month: 'long', day: 'numeric' }) })}
               </Typography>
