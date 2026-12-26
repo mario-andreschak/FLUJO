@@ -88,4 +88,5 @@ export const systemKeyMessageRows = {
     '你保存的密钥由{store}为 FLUJO 保管的密钥保护，但 FLUJO 未能取得该密钥。FLUJO 会自动继续尝试。你也可以使用恢复密钥解锁。',
   ],
   'encryption.systemKey.label': ['Recovery key', 'Clave de recuperación', 'Wiederherstellungsschlüssel', 'Clé de récupération', 'Chiave di ripristino', 'Chave de recuperação', '恢复密钥'],
+  'encryption.systemKey.invalid': ['That is not the recovery key.', 'Esa no es la clave de recuperación.', 'Das ist nicht der Wiederherstellungsschlüssel.', 'Ce n’est pas la clé de récupération.', 'Questa non è la chiave di ripristino.', 'Essa não é a chave de recuperação.', '这不是恢复密钥。'],
 } satisfies Record<string, MessageRow>;

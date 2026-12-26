@@ -14,6 +14,7 @@ The page where somebody signs in to FLUJO, in the colours and the language of FL
 - `owner-login-no-workspace`: a signed-in person with no workspace sees "You do not have a workspace yet. Ask an admin to give you one." and "Sign in as someone else".
 - `owner-login-ended`: when the sign-in ends while a page is open, "Your sign-in has ended." covers it with "Name", "Password", "Sign in" and "Copy my text"; after signing in the same page goes on and saves what was typed. A person who may no longer open the workspace reads "You can no longer open <workspace>." with "To my workspace" and "Copy my text"; the page comes back by itself when they may again.
 - `owner-login-look-only`: a team viewer opens every page and reads "You can look here. Ask an owner of the team if you want to change something." on top; fields and switches are off.
+- `keys-locked`: while the saved keys of a workspace are locked, a window over the page says whose they are ("The keys of office are locked"), who can unlock them, and takes the password of the workspace. The menu of the workspaces leads elsewhere, and "Read the chats meanwhile" leaves one line with "Unlock" above the chats. As soon as somebody unlocks the keys, it goes in every window by itself, with nothing lost that was typed.
 
 ## How to get to it (user POV)
 

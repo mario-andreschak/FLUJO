@@ -1,16 +1,11 @@
 import { connect, createServer } from 'node:net';
 import process from 'node:process';
+import { isPortNumber } from './port-number.mjs';
 
 /** One canonical port for Next, instance discovery and browser opening in every exposure mode. */
 export function launcherPort(value) {
-  if (typeof value !== 'string' || value.length === 0 || /[^0-9]/.test(value)) {
-    throw new Error('Invalid FLUJO port.');
-  }
-  const port = Number(value);
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    throw new Error('Invalid FLUJO port.');
-  }
-  return String(port);
+  if (typeof value !== 'string' || !isPortNumber(value)) throw new Error('Invalid FLUJO port.');
+  return String(Number(value));
 }
 
 const LOOPBACK = ['127.0.0.1', '::1'];
@@ -25,23 +20,29 @@ function answers(host, port) {
   });
 }
 
-function canListen(port) {
+/** Mac and Linux keep some ports for the administrator. Windows says the same of a port another program holds. */
+function whyNotListen(port) {
   return new Promise((resolve) => {
     const server = createServer();
-    // Mac and Linux keep some ports for the administrator. Windows says the same of a port another program holds.
-    server.once('error', ({ code }) => resolve(code === 'EACCES' && process.platform !== 'win32'));
-    server.listen({ host: '127.0.0.1', port, exclusive: true }, () => server.close(() => resolve(true)));
+    server.once('error', ({ code }) => resolve(code === 'EACCES' && process.platform !== 'win32' ? 'notAllowed' : 'taken'));
+    server.listen({ host: '127.0.0.1', port, exclusive: true }, () => server.close(() => resolve(undefined)));
   });
 }
 
 /**
- * Windows lets a program listen on 127.0.0.1 while another one holds the same port on every address or on ::1, and
- * "localhost" would then reach either of them. So a port counts as free only when nothing answers on it.
+ * Why FLUJO cannot be reached on this port, or nothing. Windows lets a program listen on 127.0.0.1 while another one holds the
+ * same port on every address or on ::1, and "localhost" would then reach either of them. So a port counts as free only when
+ * nothing answers on it.
+ * @param {string} port @returns {Promise<'invalid' | 'taken' | 'notAllowed' | undefined>}
  */
-export async function isPortFree(port) {
+export async function portProblem(port) {
+  try { launcherPort(port); } catch { return 'invalid'; }
   const taken = await Promise.all(LOOPBACK.map((host) => answers(host, port)));
-  return !taken.includes(true) && canListen(port);
+  return taken.includes(true) ? 'taken' : whyNotListen(port);
 }
+
+/** Whether no other program holds it. */
+export const isPortFree = async (port) => await portProblem(String(port)) !== 'taken';
 
 /** The wanted port, or the next free one after it when another program holds it. */
 export async function nextFreePort(wanted, { isFree = isPortFree, attempts = 100 } = {}) {
