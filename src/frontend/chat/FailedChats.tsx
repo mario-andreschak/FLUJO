@@ -1,6 +1,5 @@
 'use client';
 
-import uniqBy from 'lodash/uniqBy';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
@@ -11,19 +10,17 @@ import { putAway } from './store';
 import { useChatActions } from './store/react';
 import { AskCard } from './talk/cards/Card';
 
-/** So many of them say why. */
-const AT_MOST = 3;
-
-/** One card for all chats that could not finish. `rows` are the ones the list has under "Needs you", newest first. */
-export function FailedChats({ rows, showAll, onOpenChat }: {
+/** One card for all chats that could not finish. `rows` are the ones the list has under "Needs you". */
+export function FailedChats({ rows, why, showAll, onOpenChat }: {
   rows: readonly ConversationListItem[];
+  /** Those of them that say why. */
+  why: readonly ConversationListItem[];
   showAll: string;
   onOpenChat: (chatId: string) => void;
 }) {
   const i18n = useI18n();
   const { t, tp, formatNumber } = i18n;
   const store = useChatActions();
-  const newest = uniqBy(rows, row => troubleOf(row) ?? row.id).slice(0, AT_MOST);
 
   return (
     <AskCard
@@ -37,7 +34,7 @@ export function FailedChats({ rows, showAll, onOpenChat }: {
       )}
     >
       <div>
-        {newest.map(row => {
+        {why.map(row => {
           const trouble = troubleOf(row);
           const times = trouble === undefined ? 1 : rows.filter(other => troubleOf(other) === trouble).length;
           return (

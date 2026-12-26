@@ -1,7 +1,7 @@
 import isEqual from 'lodash/isEqual';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { rowOfChat, shiftOf, type ListLayout, type PlacedRow } from './listLayout';
+import { shiftOf, type ListLayout, type PlacedRow } from './listLayout';
 
 /** Rows are drawn so far before they come into view, and new ones are added in steps of this size. */
 const AHEAD = 400;
@@ -48,7 +48,6 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
   const [list, setList] = useState<HTMLElement | null>(null);
   const [drawn, setDrawn] = useState({ from: 0, to: 2 * AHEAD });
   const last = useRef<Seen>(undefined);
-  const beforeChange = useRef<Seen>(undefined);
   const whole = useRef<Seen>(undefined);
 
   const look = useCallback((scroller: HTMLElement, list: HTMLElement) => {
@@ -68,7 +67,6 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
     } else if (before && before.shown.layout !== layout && before.view.from > 0) {
       scrollOn(scroller, sameRows(before, layout) - from);
     }
-    if (before && before.shown.layout !== layout) beforeChange.current = before;
     last.current = { shown: { name, isWhole, layout }, view: lookAt(scroller, list) };
   }, [name, isWhole, layout, scroller, list]);
 
@@ -101,12 +99,5 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
     return true;
   }, [scroller, list, look]);
 
-  /** Whether the person saw this chat before rows last came, went or changed their places. */
-  const sawBefore = useCallback((chatId: string): boolean => {
-    const { shown, view } = beforeChange.current ?? {};
-    const row = shown && rowOfChat(shown.layout, chatId);
-    return row !== undefined && row.top + row.height > view!.from && row.top < view!.to;
-  }, []);
-
-  return { list, setList, drawn, showRow, sawBefore };
+  return { list, setList, drawn, showRow };
 }

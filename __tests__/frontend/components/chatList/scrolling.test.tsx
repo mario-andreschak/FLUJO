@@ -165,28 +165,20 @@ it('the chat that is opened comes into view once, and what changes afterwards mo
   expect(scroller().scrollTop).toBe(50 * ROW);
 });
 
-it('a failure that is opened stays in view when it goes to its date, unless the person has scrolled on', async () => {
-  for (const scrollsOn of [false, true]) {
-    const server = new StandInServer();
-    for (let index = 0; index < 100; index += 1) server.addChat({ id: `Chat ${index}`, title: `Chat ${index}`, updatedAt: hoursAgo(1) - index, source: 'chat' });
-    server.addChat(failed(1, { createdAt: hoursAgo(1) - 60 }));
-    const { view, store } = await openPage(server);
-    const column = screen.getByRole('region', { name: 'Chats' });
-    fireEvent.pointerMove(document.querySelector('[data-chat="Failed 1"]')!);
-    fireEvent.click(document.querySelector('[data-chat="Failed 1"] a')!);
-    await act(() => store.markChats(['Failed 1'], { seenAt: today }));
-    await pass();
-    expect(document.querySelector('h3')).toHaveTextContent('Needs you');
-    if (scrollsOn) await scrollTo(90 * ROW);
-    const { scrollTop } = scroller();
-    fireEvent.pointerLeave(column);
-    await pass(1_000);
-    fireEvent.scroll(scroller());
-    await pass();
-    expect(document.querySelector('h3')).toHaveTextContent('Today');
-    expect(isSeen('Failed 1')).toBe(!scrollsOn);
-    if (scrollsOn) expect(Math.abs(scroller().scrollTop - scrollTop)).toBeLessThan(4 * ROW);
-    view.unmount();
-    window.history.replaceState(null, '', '/');
-  }
+it('stays where it is when a failure that was opened goes to its date, so that the next one stands there', async () => {
+  const server = new StandInServer();
+  for (let index = 0; index < 100; index += 1) server.addChat({ id: `Chat ${index}`, title: `Chat ${index}`, updatedAt: hoursAgo(1) - index, source: 'chat' });
+  for (let index = 0; index < 3; index += 1) server.addChat(failed(index, { createdAt: hoursAgo(1) - 60 }));
+  const { store } = await openPage(server);
+  fireEvent.pointerMove(document.querySelector('[data-chat="Failed 0"]')!);
+  fireEvent.click(document.querySelector('[data-chat="Failed 0"] a')!);
+  await act(() => store.markChats(['Failed 0'], { seenAt: today }));
+  await pass();
+  expect(isSeen('Failed 0')).toBe(true);
+  fireEvent.pointerLeave(screen.getByRole('region', { name: 'Chats' }));
+  await pass(1_000);
+  fireEvent.scroll(scroller());
+  await pass();
+  expect(scroller().scrollTop).toBe(0);
+  expect(['Failed 0', 'Failed 1', 'Failed 2'].map(isSeen)).toEqual([false, true, true]);
 });

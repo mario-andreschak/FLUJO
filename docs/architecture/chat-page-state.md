@@ -250,7 +250,13 @@ is shown is folded: counts, "choose all" and "Put away everything that failed" g
 by the whole list. "Put away" in the list and on Start sets the mark `seenAt` of
 each chat, for this person, so "Undo" takes the mark back and nothing about the
 chat itself has changed. "Put away" on the card inside a chat ends the question
-for everybody.
+for everybody. "Try again" lets the chats begin again; its "Undo" is the answer
+`take-back`: the work stops and the chat ends again for the reason it had before
+(`endBefore` in its state). `canTryAgain` says for which chats there is a "Try
+again": not for a meeting, which goes on in its own way.
+
+A chat that is opened comes into view once. What happens to its row afterwards
+moves nothing, so a person can open one failure after the other.
 
 A chat of a linked machine has no row on this machine's server. What was seen of
 it here is kept in the same marks under its id (`PATCH

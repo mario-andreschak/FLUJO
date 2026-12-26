@@ -321,6 +321,7 @@ export function createChatStore(
     copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
+    beginAgain: actions.beginAgain,
 
     leaveOut: talk.leaveOut,
     findInChat: api.findInChat,

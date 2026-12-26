@@ -5,18 +5,17 @@ import { rowOfChat, type ListLayout, type PlacedRow } from './listLayout';
 import type { ShownChats } from './useShownChats';
 
 /**
- * The chat that was opened comes into view, once. Looking at it can move it to its date: then the list goes along when it
- * moves, which is when the pointer has left the list. One that is further down than the list was read is read for.
+ * The chat that was opened comes into view, once. Looking at it can move it to its date later: then the list stays where
+ * it is. One that is further down than the list was read is read for.
  */
-export function useOpenedInView({ openedChat, shown, layout, showRow, sawBefore }: {
+export function useOpenedInView({ openedChat, shown, layout, showRow }: {
   openedChat: string | undefined;
   shown: ShownChats;
   layout: ListLayout;
   showRow: (row: PlacedRow) => boolean;
-  sawBefore: (chatId: string) => boolean;
 }) {
   const { showMore } = useChatActions();
-  const wasShown = useRef<{ chat: string; held: boolean }>(undefined);
+  const wasShown = useRef<string>(undefined);
   const { list, held, more, read } = shown;
   const isListed = useChatStore(({ rows }) => {
     const row = openedChat === undefined ? undefined : rows.get(openedChat);
@@ -25,12 +24,9 @@ export function useOpenedInView({ openedChat, shown, layout, showRow, sawBefore 
 
   useEffect(() => {
     if (openedChat === undefined) wasShown.current = undefined;
-    if (!isListed || openedChat === undefined) return;
-    const before = wasShown.current?.chat === openedChat ? wasShown.current : undefined;
-    if (before && (held || !before.held)) return;
+    if (!isListed || openedChat === undefined || wasShown.current === openedChat) return;
     const row = rowOfChat(layout, openedChat);
-    const isDone = before && !sawBefore(openedChat) ? true : row ? showRow(row) : !more;
-    if (isDone) wasShown.current = { chat: openedChat, held };
+    if (row ? showRow(row) : !more) wasShown.current = openedChat;
     else if (!row) void showMore();
-  }, [openedChat, isListed, held, layout, more, read, showRow, sawBefore, showMore]);
+  }, [openedChat, isListed, layout, more, read, showRow, showMore]);
 }

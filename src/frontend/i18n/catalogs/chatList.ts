@@ -48,6 +48,8 @@ export const chatListMessageRows = {
   'chat.list.putAwayFailed': ['Put away everything that failed', 'Quitar de aquí todo lo que falló', 'Alles Fehlgeschlagene weglegen', 'Ranger tout ce qui a échoué', 'Metti via tutto ciò che non è riuscito', 'Guardar tudo o que falhou', '收起所有失败的聊天'],
   'chat.list.wasPutAway.one': ['Put away', 'Quitado de aquí', 'Weggelegt', 'Rangé', 'Messa via', 'Guardado', '已收起'],
   'chat.list.wasPutAway.other': ['{count} chats put away', '{count} chats quitados de aquí', '{count} Chats weggelegt', '{count} chats rangés', '{count} chat messe via', '{count} chats guardados', '已收起 {count} 个聊天'],
+  'chat.list.thisMany.one': ['{count} chat', '{count} chat', '{count} Chat', '{count} chat', '{count} chat', '{count} chat', '{count} 个聊天'],
+  'chat.list.thisMany.other': ['{count} chats', '{count} chats', '{count} Chats', '{count} chats', '{count} chat', '{count} chats', '{count} 个聊天'],
   'chat.list.tryAgain.one': ['The chat begins again', 'El chat vuelve a empezar', 'Der Chat versucht es noch einmal', 'Le chat recommence', 'La chat ricomincia', 'O chat recomeça', '聊天正在重试'],
   'chat.list.tryAgain.other': ['{count} chats begin again', '{count} chats vuelven a empezar', '{count} Chats versuchen es noch einmal', '{count} chats recommencent', '{count} chat ricominciano', '{count} chats recomeçam', '{count} 个聊天正在重试'],
   'chat.list.goesOn': ['Goes on at {time}', 'Continúa a las {time}', 'Geht um {time} weiter', 'Reprend à {time}', 'Continua alle {time}', 'Continua às {time}', '将于 {time} 继续'],

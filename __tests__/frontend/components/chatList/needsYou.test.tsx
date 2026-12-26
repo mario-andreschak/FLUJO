@@ -122,11 +122,58 @@ it('several chosen chats are put away together', async () => {
   expect(shownGroups()).toEqual({ 'Needs you\u00b7 1': ['Failed 2'], Today: ['Failed 1', 'Failed 3'] });
 });
 
-it('Try again is for all runs of the row', async () => {
-  const server = serverWith(run('Run 1', 3), run('Run 2', 2));
-  for (const id of ['Run 1', 'Run 2']) server.ask(id, `${id}~ended`, { kind: 'decision', actions: ['retry', 'put-away'], options: { error: { message: 'x' } } });
-  await openPage(server);
-  await menuOf('Run 2');
-  await choose('Try again');
-  expect(['Run 1', 'Run 2'].map(id => server.row(id).status)).toEqual(['running', 'running']);
+describe('Try again', () => {
+  const error = { message: 'x' };
+  async function openRuns(...more: ConversationListItem['source'][]) {
+    const server = serverWith(run('Run 1', 3), run('Run 2', 2), ...more.map(source => failure('Another', 1, { source })));
+    for (const id of ['Run 1', 'Run 2']) server.ask(id, `${id}~ended`, { kind: 'decision', actions: ['retry', 'put-away'], options: { error } });
+    return openPage(server);
+  }
+  const tryAgain = async () => {
+    await menuOf('Run 2');
+    await choose('Try again');
+  };
+  const states = (server: Awaited<ReturnType<typeof openRuns>>['server']) => ['Run 1', 'Run 2'].map(id => server.row(id).status);
+
+  it('is for all runs of the row, and Undo brings back that they could not finish, and why', async () => {
+    const { server } = await openRuns();
+    await tryAgain();
+    expect(states(server)).toEqual(['running', 'running']);
+    expect(screen.getByText('2 chats begin again')).toBeInTheDocument();
+    await undo();
+    expect(states(server)).toEqual(['error', 'error']);
+    expect(shownGroups()).toEqual({ 'Needs you\u00b7 2': ['Run 2'] });
+    expect(rowOf('Run 2')).toHaveTextContent(/App shop does not answer.*2 times/);
+  });
+
+  it('says once for all of them why the server said no, and offers no Undo for what never began', async () => {
+    const { server, network } = await openRuns();
+    for (let times = 0; times < 2; times += 1) network.refuseNext('answerMatter', 409, 'This agent was deleted.');
+    await tryAgain();
+    expect(states(server)).toEqual(['error', 'error']);
+    expect(shownGroups()).toEqual({ 'Needs you\u00b7 2': ['Run 2'] });
+    expect(screen.queryByText(/begin again|begins again/)).toBeNull();
+    const [problem, ...others] = screen.getAllByRole('alert');
+    expect(others).toEqual([]);
+    expect(problem).toHaveTextContent(/^2 chats/);
+    await click('Details', within(problem));
+    expect(problem).toHaveTextContent('This agent was deleted.');
+    await click('Close', within(problem));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('counts only the chats that began again', async () => {
+    const { network } = await openRuns();
+    network.refuseNext('answerMatter', 409, 'This agent was deleted.');
+    await tryAgain();
+    expect(screen.getByText('The chat begins again')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('is not offered for a meeting, which goes on in its own way', async () => {
+    await openRuns('meeting');
+    await menuOf('Another');
+    expect(screen.getByRole('menuitem', { name: 'Put away' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Try again' })).toBeNull();
+  });
 });

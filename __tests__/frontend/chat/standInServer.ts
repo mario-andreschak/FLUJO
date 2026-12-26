@@ -142,6 +142,8 @@ export class StandInServer {
   private answers = new Map<string, MatterAnswer>();
   private answeredOn = new Map<string, string>();
   private answersToEnd = new Set<string | undefined>();
+  /** Why a chat had ended before this answer let it begin again. */
+  private takenUp = new Map<MatterAnswer['id'], { row: ConversationListItem; matter?: Matter }>();
   /** Agents that were made of a chat, by the id the page gave them. */
   readonly savedAgents = new Map<string, { chat: string; name: string; setup: ChatSetup }>();
   /** The answers that count, as they came. */
@@ -735,6 +737,14 @@ export class StandInServer {
 
   /** A chat that ended early goes on, or stays as it is. The same answer sent again changes nothing. */
   private answerToEnd(chatId: string, { action, id }: MatterAnswer): void {
+    if (action === 'take-back') {
+      const end = this.takenUp.get(id);
+      if (!end) throw new StandInApiError('Nothing waits for this answer any more.', 404);
+      this.endRun(chatId);
+      if (end.matter) this.waits(end.matter);
+      this.changeRow(chatId, { ...end.row, run: undefined });
+      return;
+    }
     if (this.answersToEnd.has(id)) return;
     this.answersToEnd.add(id);
     const asksNothing = { waitingFor: undefined, waitingSince: undefined, waitingText: undefined, lastError: undefined };
@@ -742,6 +752,7 @@ export class StandInServer {
       this.changeRow(chatId, { ...asksNothing, status: 'completed', recovery: { classification: 'cancelled' } as ConversationListItem['recovery'] });
       return;
     }
+    this.takenUp.set(id, { row: this.row(chatId), matter: this.matters.get(matterOfEnd(chatId)) });
     const chat = this.chat(chatId);
     const waits = this.isFull ? { waitsFor: 'place' as const } : undefined;
     chat.run = { ...beginningAgain(id!, this.now()), ...waits };

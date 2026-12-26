@@ -1,6 +1,7 @@
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
+import { sayRest } from '@/frontend/utils/meetingWords';
 import type { ConversationListItem, Matter, MatterOptions, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { lineOf } from '@/shared/utils/lineOf';
@@ -53,6 +54,8 @@ export function endedWords({ lastError, recovery }: Ended, t: Translator): Ended
   const words = (title: string, help?: string, short = title) => ({ title, help, short });
   const machine = fleetErrorWords(lastError?.fleet, t);
   if (machine) return words(machine.message, machine.said);
+  const rest = sayRest(lastError?.code, t);
+  if (rest) return words(rest);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
   if (lastError.app) return words(t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app }), t('chat.card.errorHelp.app-silent'));

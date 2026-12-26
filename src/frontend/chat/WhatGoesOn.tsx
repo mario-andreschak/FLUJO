@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FocusEvent } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import isEqual from 'lodash/isEqual';
 import orderBy from 'lodash/orderBy';
 import sortBy from 'lodash/sortBy';
@@ -11,13 +11,15 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import {
-  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, type ConversationListItem, type Matter,
+  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, placeOfMatter, troubleOf,
+  type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { FailedChats } from './FailedChats';
-import { useHeld, usePointerIsHere } from './list/useHeld';
-import type { ChatPageState } from './store';
-import { useChatStore } from './store/react';
+import { useFocusIsHere, useHeld, usePointerIsHere } from './list/useHeld';
+import { putAway, type ChatPageState } from './store';
+import { useChatActions, useChatStore } from './store/react';
+import { DecisionCard } from './talk/cards/DecisionCard';
 import { MatterCard } from './talk/cards/MatterCard';
 import { matterOfRow } from './talk/cards/useEndedCard';
 import styles from './Start.module.css';
@@ -25,13 +27,13 @@ import styles from './Start.module.css';
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
 
-/** The oldest question of each chat, in the order of the list. As there, an archived chat waits quietly. */
+/** The first question of each chat, in the order of the list. As there, an archived chat waits quietly. */
 const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
-  const waits = ({ id, chat }: Matter, row = rows.get(chat)) =>
-    row ? isInChatList(row, {}) && chatStateOf(row) !== 'failed' : chatOfEnd(id) === undefined;
-  const open = [...matters.values()].filter(matter => matter.answeredAt === undefined && waits(matter));
+  const isListed = (row: ConversationListItem | undefined) => row === undefined || isInChatList(row, {});
+  const open = [...matters.values()].filter(({ id, chat, answeredAt }) =>
+    answeredAt === undefined && chatOfEnd(id) === undefined && isListed(rows.get(chat)));
   const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
-  return orderBy(uniqBy(sortBy(open, 'askedAt'), 'chat'), timeOf, 'desc');
+  return orderBy(uniqBy(sortBy(open, [placeOfMatter, 'askedAt']), 'chat'), [placeOfMatter, timeOf], ['asc', 'desc']);
 };
 
 /** The chats of the whole list that are so, whatever it shows now. */
@@ -40,58 +42,89 @@ const chatsThat = (are: (row: ConversationListItem) => boolean) => ({ rows }: Ch
 const chatsThatFailed = chatsThat(isNewFailure);
 const chatsThatWork = chatsThat(row => chatStateOf(row) === 'working');
 
-interface Cards {
-  all: readonly Matter[];
-  shown: readonly Matter[];
+interface Shown {
+  asks: readonly Matter[];
+  cards: readonly Matter[];
+  /** A line says how many more ask. */
+  hasMore: boolean;
+  failed: readonly ConversationListItem[];
+  /** The one that could not finish, or those that say why in the one card for all of them. */
+  why: readonly ConversationListItem[];
+  isOneForAll: boolean;
+  work: readonly ConversationListItem[];
+  working: readonly ConversationListItem[];
 }
 
-/** The cards that stand here stay, as long as they ask. One that was answered makes room for another one. */
-function heldCards({ shown }: Cards, { all }: Cards): Cards {
-  const ids = shown.map(({ id }) => id);
-  const stay = ids.flatMap(id => all.find(matter => matter.id === id) ?? []);
-  return { all, shown: [...stay, ...all.filter(({ id }) => !ids.includes(id))].slice(0, shown.length) };
+const oncePerTrouble = (failed: readonly ConversationListItem[]) => uniqBy(failed, row => troubleOf(row) ?? row.id);
+
+function newestOf({ asks, failed, work }: Pick<Shown, 'asks' | 'failed' | 'work'>): Shown {
+  return {
+    asks, cards: asks.slice(0, AT_MOST), hasMore: asks.length > AT_MOST,
+    failed, why: oncePerTrouble(failed).slice(0, AT_MOST), isOneForAll: failed.length > 1,
+    work, working: work.slice(0, Math.max(0, AT_MOST - asks.length - Math.min(1, failed.length))),
+  };
+}
+
+/** Those that stand here keep their places. One that is gone makes room for another one. */
+function samePlaces<T extends { id: string }>(shown: readonly T[], all: readonly T[]): T[] {
+  const stay = shown.flatMap(({ id }) => all.find(one => one.id === id) ?? []);
+  return [...stay, ...all.filter(one => !stay.includes(one))].slice(0, shown.length);
+}
+
+/** While somebody is about to click here, what stands here stays, and nothing new comes above it but the first question. */
+function held(shown: Shown, next: Shown): Shown {
+  const cards = samePlaces(shown.cards, next.asks);
+  const why = shown.isOneForAll ? samePlaces(shown.why, oncePerTrouble(next.failed)) : next.failed.filter(({ id }) => id === shown.why[0]?.id);
+  const staysAsItIs = shown.why.length ? why.length > 0 : shown.working.length > 0;
+  const isLast = !shown.why.length && !shown.working.length;
+  return {
+    ...next,
+    ...(cards.length ? { cards, hasMore: shown.hasMore || isLast } : {}),
+    ...(staysAsItIs ? { why, isOneForAll: shown.isOneForAll } : {}),
+    ...(shown.working.length ? { working: samePlaces(shown.working, next.work) } : {}),
+  };
 }
 
 /** At most three chats that wait for the person or go on without them, and in one card what could not finish. */
 export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => void }) {
   const { t, tp } = useI18n();
+  const store = useChatActions();
   const pointer = usePointerIsHere();
-  const [hasFocus, setHasFocus] = useState(false);
-  const all = useChatStore(chatsThatAsk);
-  const newest = useMemo<Cards>(() => ({ all, shown: all.slice(0, AT_MOST) }), [all]);
-  const { shown: waiting } = useHeld(newest, { held: pointer.isHere || hasFocus, hold: heldCards, isSame: isEqual });
+  const focus = useFocusIsHere();
+  const asks = useChatStore(chatsThatAsk);
   const failed = useChatStore(chatsThatFailed);
-  const work = useChatStore(chatsThatWork).filter(({ id }) => !all.some(({ chat }) => chat === id));
-  const working = work.slice(0, Math.max(0, AT_MOST - waiting.length - Math.min(1, failed.length)));
+  const everyWork = useChatStore(chatsThatWork);
+  const newest = useMemo(
+    () => newestOf({ asks, failed, work: everyWork.filter(({ id }) => !asks.some(({ chat }) => chat === id)) }),
+    [asks, failed, everyWork],
+  );
+  const { cards, hasMore, why, isOneForAll, work, working } = useHeld(newest, {
+    held: pointer.isHere || focus.isHere, hold: held, isSame: isEqual,
+  });
   const rows = useChatStore(state => state.rows);
   const matters = useChatStore(state => state.matters);
-  if (!all.length && !failed.length && !working.length) return null;
+  if (!cards.length && !why.length && !working.length) return null;
 
-  const card = (matter: Matter) => {
-    const title = nameOfRow(rows.get(matter.chat) ?? { title: chatNameOf(matter) }, t);
+  const under = (row: Pick<ConversationListItem, 'id' | 'title' | 'missing'>, card: ReactNode) => {
+    const title = nameOfRow(row, t);
     return (
-      <div key={matter.id} role="group" aria-label={title}>
-        <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}><span className={styles.name}>{title}</span></QuietButton>
-        <MatterCard matter={matter} />
+      <div key={row.id} role="group" aria-label={title}>
+        <QuietButton size="small" onClick={() => onOpenChat(row.id)}><span className={styles.name}>{title}</span></QuietButton>
+        {card}
       </div>
     );
   };
+  const more = asks.length - cards.length;
 
   return (
-    <section
-      aria-label={t('chat.start.goesOn')}
-      className={styles.goesOn}
-      data-cards
-      {...pointer.handlers}
-      onFocus={() => setHasFocus(true)}
-      onBlur={(event: FocusEvent) => setHasFocus(event.currentTarget.contains(event.relatedTarget))}
-    >
-      {waiting.map(card)}
-      {all.length > waiting.length && (
-        <QuietButton size="small" href={CHATS_THAT_NEED_YOU}>{tp('chat.start.moreAsk', all.length - waiting.length)}</QuietButton>
-      )}
-      {failed.length === 1 && card(matters.get(matterOfEnd(failed[0].id)) ?? matterOfRow(failed[0], ['retry', 'put-away'], t))}
-      {failed.length > 1 && <FailedChats rows={failed} showAll={CHATS_THAT_FAILED} onOpenChat={onOpenChat} />}
+    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn} data-cards {...pointer.handlers} {...focus.handlers}>
+      {cards.map(matter => under(rows.get(matter.chat) ?? { id: matter.chat, title: chatNameOf(matter) }, <MatterCard matter={matter} />))}
+      {hasMore && more > 0 && <QuietButton size="small" href={CHATS_THAT_NEED_YOU}>{tp('chat.start.moreAsk', more)}</QuietButton>}
+      {isOneForAll
+        ? <FailedChats rows={failed} why={why} showAll={CHATS_THAT_FAILED} onOpenChat={onOpenChat} />
+        : why.map(row => under(row, (
+          <DecisionCard matter={matters.get(matterOfEnd(row.id)) ?? matterOfRow(row, t)} onPutAway={() => putAway(store, [row.id])} />
+        )))}
       {working.map(row => (
         <ItemRow
           key={row.id}
@@ -101,7 +134,9 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
         />
       ))}
       {work.length > working.length && (
-        <Typography variant="body2" color="textSecondary" className={styles.note}>{tp('chat.start.moreWork', work.length - working.length)}</Typography>
+        <Typography variant="body2" color="textSecondary" className={styles.note}>
+          {tp(working.length ? 'chat.start.moreWork' : 'chat.start.atWork', work.length - working.length)}
+        </Typography>
       )}
     </section>
   );

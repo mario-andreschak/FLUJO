@@ -127,6 +127,10 @@ export function chatGroupOf(row: ConversationListItem): ChatGroup {
 /** Chats that could not finish and that nobody has looked at. */
 export const isNewFailure = (row: ConversationListItem): boolean => chatStateOf(row) === 'failed' && isUnread(row);
 
+/** A helper goes on from the chat it helps, and a meeting has its own way to go on. */
+export const canTryAgain = (row: ConversationListItem): boolean =>
+  chatStateOf(row) === 'failed' && !row.parentConversationId && sourceOf(row) !== 'meeting';
+
 /** What runs without the person has the same trouble again and again: all of it for one automation or one agent is one. */
 export function troubleOf(row: ConversationListItem): string | undefined {
   if (chatStateOf(row) !== 'failed' || row.elsewhere) return undefined;
@@ -491,6 +495,10 @@ export const matterOfEnd = (chat: string): string => `${chat}${END}`;
 export const chatOfEnd = (matterId: string): string | undefined =>
   matterId.endsWith(END) ? matterId.slice(0, -END.length) : undefined;
 
+/** A chat asks its questions before it says why it ended, and what an agent wants to remember comes last. */
+export const placeOfMatter = ({ id, kind }: Pick<Matter, 'id' | 'kind'>): number =>
+  kind === 'note' ? 2 : Number(chatOfEnd(id) !== undefined);
+
 const NOTE = 'note.';
 export const matterOfNote = (chat: string, noteId: string): string => `${chat}~${NOTE}${noteId}`;
 
@@ -569,7 +577,7 @@ export interface MatterOptions {
 
 export interface MatterAnswer {
   action: string;
-  /** Of the end of a chat, made by the page: the same answer sent again changes nothing. */
+  /** Of the end of a chat, made by the page: the same answer sent again changes nothing. `take-back` has the id of the answer that is taken back. */
   id?: string;
   answers?: string[][];
   content?: Record<string, unknown>;

@@ -3,16 +3,16 @@
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import { chatStateOf, matterOfEnd, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { canTryAgain, chatStateOf, matterOfEnd, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { AskCard } from './Card';
 import { DecisionCard } from './DecisionCard';
 
 /** Asks about the end of a chat that asks nothing itself, for example a run of an automation. */
-export const matterOfRow = (row: ConversationListItem, actions: string[], t: Translator): Matter => ({
+export const matterOfRow = (row: ConversationListItem, t: Translator): Matter => ({
   id: matterOfEnd(row.id), kind: 'decision', source: 'chat', chat: row.id, title: row.title, text: t('chat.list.stoppedEarly'), askedAt: row.updatedAt,
-  options: { error: row.lastError, recovery: row.recovery }, actions,
+  options: { error: row.lastError, recovery: row.recovery }, actions: canTryAgain(row) ? ['retry'] : [],
 });
 
 /**
@@ -31,7 +31,7 @@ export function useEndedCard(chatId: string) {
   if (!row || !hasTalk || row.run || row.elsewhere || row.deletedAt || isAsked) return undefined;
   const isLed = Boolean(row.parentConversationId) || row.source === 'meeting';
   const state = chatStateOf(row);
-  if (state === 'failed') return <DecisionCard matter={matterOfRow(row, isLed ? [] : ['retry'], t)} />;
+  if (state === 'failed') return <DecisionCard matter={matterOfRow(row, t)} />;
   if (isLed || state !== 'done' || row.recovery?.classification !== 'cancelled') return undefined;
   const automation = row.recovery.failure?.automation;
   return (

@@ -1,5 +1,6 @@
 'use client';
 
+import without from 'lodash/without';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
@@ -26,8 +27,8 @@ const actions: Record<string, TranslationKey> = {
   'put-away': 'chat.card.putAway',
 };
 
-/** Work stopped, and only the person can say how it goes on. */
-export function DecisionCard({ matter }: { matter: Matter }) {
+/** Work stopped, and only the person can say how it goes on. `onPutAway`: where it stands beside others, it is put away as in the list. */
+export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?: () => void }) {
   const { t, tp, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const answerer = useChatStore(state => {
@@ -56,7 +57,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
       : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
         : undefined;
-  const [first, ...others] = matter.actions;
+  const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
     <AskCard
@@ -78,6 +79,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
+          {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
           {error && !lacksApp && isHere && offers('retry') && button}
         </>
       )}

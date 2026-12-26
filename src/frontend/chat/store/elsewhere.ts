@@ -1,5 +1,6 @@
+import sortBy from 'lodash/sortBy';
 import { askedBy } from '@/frontend/utils/waitingWords';
-import { chatNameOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { chatNameOf, placeOfMatter, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 
 /**
  * The chats on linked machines that wait for the person, and what is missing, as rows of the list. More than that is not
@@ -8,8 +9,7 @@ import { chatNameOf, type ConversationListItem, type Matter } from '@/shared/typ
  */
 export function rowsElsewhere(matters: Iterable<Matter>): Map<string, ConversationListItem> {
   const rows = new Map<string, ConversationListItem>();
-  const openFirst = [...matters].sort((left, right) =>
-    Number(left.answeredAt !== undefined) - Number(right.answeredAt !== undefined) || left.askedAt - right.askedAt);
+  const openFirst = sortBy([...matters], [({ answeredAt }) => answeredAt !== undefined, placeOfMatter, 'askedAt']);
   for (const matter of openFirst) {
     const { chat: id, machine, askedAt, answeredAt, seenAt } = matter;
     if (!(machine || matter.kind === 'missing') || rows.has(id) || (answeredAt !== undefined && machine?.knownAt === undefined)) continue;

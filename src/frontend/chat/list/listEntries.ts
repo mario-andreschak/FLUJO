@@ -149,6 +149,7 @@ export function isSameList(before: readonly ListEntry[], after: readonly ListEnt
 export function heldEntries(shown: readonly ListEntry[], next: readonly ListEntry[]): readonly ListEntry[] {
   if (!shown.length) return next;
   const known = new Set(shown.map(entry => entry.id));
-  const further = next.slice(next.findLastIndex(entry => known.has(entry.id)) + 1);
+  const chats = new Set(shown.flatMap(chatsOf));
+  const further = next.slice(next.findLastIndex(entry => known.has(entry.id)) + 1).filter(entry => !chatsOf(entry).some(id => chats.has(id)));
   return further.length ? [...shown, ...further] : shown;
 }

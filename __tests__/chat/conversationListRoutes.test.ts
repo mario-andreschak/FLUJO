@@ -280,6 +280,18 @@ describe('why a chat could not finish', () => {
   });
 });
 
+it('puts what a helper still asks before the failure of its chat, also when somebody has seen that', async () => {
+  const lastError = { message: 'Bad key.', errorClass: 'authentication', occurredAt: 5 } as const;
+  await saveChat(server, 'chat-a', { source: 'chat', status: 'error', lastError });
+  await saveChat(server, 'chat-helper', {
+    parentConversationId: 'chat-a', source: 'subflow', status: 'running',
+    pendingInputs: [{ kind: 'question', id: 'q', askedAt: 9, text: 'Which one?', askedBy: { kind: 'model' }, questions: [] }],
+  });
+  await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-a', marks: { seenAt: Date.now() } }] });
+  const { json } = await call('conversations/list', 'GET');
+  expect(json.groups.needsYou).toEqual([expect.objectContaining({ id: 'chat-a', waitingFor: 'question', waitingText: 'Which one?' })]);
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);

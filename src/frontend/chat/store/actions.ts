@@ -12,6 +12,7 @@ import {
   chatOfEnd,
   isInChatList,
   isUnread,
+  matterOfEnd,
   type ChangeAnswer,
   type ChatListQuery,
   type ChatMarks,
@@ -65,6 +66,8 @@ function messagesAtWork({ outbox, pages }: ChatContent): string[] {
 /** What a person does with whole chats. Each of these shows at once and is taken back only when the server says no. */
 export function createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending }: Options) {
   const nameOf = (chatIds: readonly string[]) => chatIds.length === 1 ? chatIds[0] : '';
+
+  const lanesOf = (matterId: string, endedChat?: string) => [`matter:${matterId}`, ...(endedChat === undefined ? [] : [workLane(endedChat)])];
 
   const mark = async (chatIds: readonly string[], marks: ChatMarks, byItself?: true) => {
     const answer = await changes.make({
@@ -235,6 +238,31 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
       if (answer && row?.parentConversationId) await list.helpersOf(row.parentConversationId);
     },
+    /** Several chats that could not finish begin again. `refused`: those for which the server said no. */
+    beginAgain(chatIds: readonly string[]) {
+      const failed = core.state.getState().rows;
+      const answers = new Map(chatIds.map(chatId => [chatId, uuid()]));
+      const say = async (chatId: string, action: 'retry' | 'take-back') => {
+        const matterId = matterOfEnd(chatId);
+        const answer = { action, id: answers.get(chatId)! };
+        const isTaken = await changes.make({
+          chats: new Set([chatId]),
+          ...(action === 'retry' ? afterAnswerToEnd(matterId, answer)
+            : { row: (row: ConversationListItem | undefined) => row && { ...failed.get(chatId)!, ...pick(row, 'pinned', 'archivedAt', 'seenAt') } }),
+          lanes: lanesOf(matterId, chatId),
+          request: () => api.answerMatter(matterId, answer),
+          about: 'again',
+          id: chatId,
+          refused: 'chat.page.answerNotTaken',
+          refusedWith: { 404: 'chat.page.nobodyWaits' },
+        });
+        return isTaken ? [] : [chatId];
+      };
+      return {
+        refused: Promise.all(chatIds.map(chatId => say(chatId, 'retry'))).then(refused => refused.flat()),
+        takeBack: (begun: readonly string[]) => { for (const chatId of begun) void say(chatId, 'take-back'); },
+      };
+    },
     async answerMatter(matterId: string, answer: MatterAnswer) {
       const matter = core.server.matters().get(matterId);
       const ended = chatOfEnd(matterId);
@@ -248,7 +276,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
           if (matter.id !== matterId) return matter;
           return matter.machine && { ...matter, answeredAt };
         },
-        lanes: [`matter:${matterId}`, ...(ended === undefined ? [] : [workLane(ended)])],
+        lanes: lanesOf(matterId, ended),
         request: () => api.answerMatter(matterId, given),
         about: 'matter',
         id: matterId,

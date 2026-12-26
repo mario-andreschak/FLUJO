@@ -139,6 +139,7 @@ describe('the list under the pointer', () => {
       .toEqual([...shown, entry('d'), entry('e')]);
     expect(heldEntries(shown, [entry('c'), entry('a')])).toBe(shown);
     expect(heldEntries([], shown)).toBe(shown);
+    expect(heldEntries(shown, [entry('a'), entry('runs', { runs: ['new', 'b'] }), entry('d')])).toEqual([...shown, entry('d')]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { chatStateOf, hasNoChatHere, isNewFailure, type ConversationListItem } from '@/shared/types/chatPage';
+import { canTryAgain, chatStateOf, hasNoChatHere, isNewFailure, type ConversationListItem } from '@/shared/types/chatPage';
 
 export type RowAction =
   | 'put-away'
@@ -24,7 +24,7 @@ export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<R
   if (rows.some(row => row.parentConversationId)) return new Set(stop);
   return new Set([
     ...putAway,
-    ...(rows.every(row => chatStateOf(row) === 'failed') ? ['retry'] as const : []),
+    ...(rows.every(canTryAgain) ? ['retry'] as const : []),
     ...stop,
     ...(single ? ['rename'] as const : []),
     ...(single && rows[0].source !== 'meeting' ? ['duplicate'] as const : []),

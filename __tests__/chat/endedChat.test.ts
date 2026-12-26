@@ -113,6 +113,56 @@ describe('goes on with one answer', () => {
     };
   }
 
+  describe('that can be taken back', () => {
+    const takeBack = () => flujo.api().answerMatter(matterOfEnd(chat), { action: 'take-back', id: again.id });
+    const failedAsBefore = async () => {
+      const { row, matters } = await open();
+      expect(row).toMatchObject({ status: 'error', waitingFor: 'decision', lastError: { message: expect.stringContaining('No money.') } });
+      expect(row).not.toHaveProperty('run');
+      expect(matters).toEqual([expect.objectContaining({ id: matterOfEnd(chat), actions: ['retry', 'put-away'] })]);
+      expect((await flujo.api().list({})).groups.needsYou.map(({ id }) => id)).toContain(chat);
+    };
+
+    it('while it waits for a place', async () => {
+      await failsWith('No money.');
+      takeEveryPlace();
+      await goOn();
+      await takeBack();
+      await failedAsBefore();
+      freePlaces();
+      await flujo.rest();
+      await takeBack();
+      await failedAsBefore();
+      expect(timesAsked()).toBe(1);
+    });
+
+    it('and once it is at work, and the chat can begin again after that', async () => {
+      await failsWith('No money.');
+      flujo.ai.thinks = true;
+      await goOn();
+      await isWorkingOn('first');
+      await takeBack();
+      await failedAsBefore();
+      await flujo.restart();
+      await waitUntil(async () => (await open()).matters.length === 1, { waitingFor: 'the chat to be read again' });
+      await failedAsBefore();
+      flujo.ai.forgetOpen();
+      flujo.ai.thinks = false;
+      await answer('retry');
+      await has('completed');
+    });
+
+    it('but not once it is done', async () => {
+      await failsWith('No money.');
+      await goOn();
+      await has('completed');
+      await flujo.rest();
+      await takeBack();
+      expect((await open()).row).toMatchObject({ status: 'completed' });
+      expect((await open()).row.recovery?.classification).toBe('completed');
+    });
+  });
+
   it('and says at once that it does, and what it waits for, when there is no room for the work', async () => {
     await failsWith('No money.');
     takeEveryPlace();

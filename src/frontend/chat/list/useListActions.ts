@@ -5,7 +5,7 @@ import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
-import { matterOfEnd, type ChatListQuery } from '@/shared/types/chatPage';
+import type { ChatListQuery } from '@/shared/types/chatPage';
 import { chatsWhereSaid, putAway } from '../store';
 import { useChatActions } from '../store/react';
 
@@ -83,13 +83,16 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         putAway(store, ids);
         done(ids);
       },
-      retry(ids: readonly string[]) {
-        for (const id of ids) void store.answerMatter(matterOfEnd(id), { action: 'retry' });
+      async retry(ids: readonly string[]) {
+        const { refused, takeBack } = store.beginAgain(ids);
         done(ids);
-        store.offerUndo({
-          says: ({ tp }) => tp('chat.list.tryAgain', ids.length),
-          undo: () => ids.forEach(id => void store.stopChat(id)),
+        const offer = (begun: readonly string[]) => ({
+          says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.tryAgain', begun.length),
+          undo: () => takeBack(begun),
         });
+        const change = store.offerUndo(offer(ids));
+        const begun = difference(ids, await refused);
+        if (begun.length < ids.length) change(begun.length ? offer(begun) : undefined);
       },
       unarchive(ids: readonly string[]) {
         void store.markChats(ids, { archivedAt: null });
