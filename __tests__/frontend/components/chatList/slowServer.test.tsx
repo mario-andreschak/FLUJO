@@ -76,6 +76,22 @@ describe('when the server is slow', () => {
     expect(rowOf('Works')).not.toHaveTextContent('Stopping');
   });
 
+  it('a stop that did not arrive yet is said in the list, but not for the chat whose box says it', async () => {
+    const server = serverWith({ id: 'Works' }, { id: 'Other' });
+    server.startRun('Works');
+    const { store, network } = await openPage(server);
+    const said = () => screen.queryByText('FLUJO does not answer right now. It stops as soon as it does.');
+    network.offline = true;
+    await menuOf('Works');
+    await choose('Stop');
+    expect(said()).toBeInTheDocument();
+    act(() => store.openChat('Works'));
+    expect(said()).not.toBeInTheDocument();
+    network.offline = false;
+    await pass(60_000);
+    expect(server.talk('Works').run).toBeUndefined();
+  });
+
   it('a chat that was open before is stopped at what it does now', async () => {
     const server = serverWith({ id: 'Works' }, { id: 'Other' });
     server.startRun('Works');

@@ -8,6 +8,7 @@ import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { lazyOptional } from '@/frontend/lazy';
 import { causeText, type Words } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -21,6 +22,8 @@ import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
 import { Versions } from './Versions';
 import styles from './ReadingColumn.module.css';
+
+const AllowApp = lazyOptional(() => import('@/frontend/components/mcp/page/AllowApp'), { name: 'AllowApp' });
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
@@ -49,6 +52,7 @@ function WorksWithout({ app: { name, why, values = [], away } }: { app: MissingA
   return (
     <p className={styles.worksWithout}>
       {t(`chat.messages.worksWithout.${why}`, { name, values: formatList(values) })}{' '}
+      {why === 'approval' && <AllowApp name={name} />}
       <QuietButton
         size="small"
         href={magicLinkPath({ kind: 'mcp-server', id: name })}

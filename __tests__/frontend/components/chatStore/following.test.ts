@@ -442,6 +442,23 @@ describe('when the connection breaks', () => {
     expect(page.content()?.open?.content).toBe('unheard');
   });
 
+  it('goes on with a half answer at once when the device wakes up and the stream from before is dead', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.startRun('a');
+    const page = await openWindow(server, { chat: 'a' });
+    server.write('a', 'answer', 'half ');
+    await settle();
+    server.silent = true;
+    server.write('a', 'answer', 'an answer');
+    await settle(5_000);
+    server.silent = false;
+    expect(page.content()?.open?.content).toBe('half ');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle(1_000);
+    expect(page.content()?.open?.content).toBe('half an answer');
+  });
+
   it('fetches what happened meanwhile: messages, waiting messages, setup, questions', async () => {
     const server = new StandInServer();
     server.addChats(2);
