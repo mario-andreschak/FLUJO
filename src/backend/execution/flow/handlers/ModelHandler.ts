@@ -847,8 +847,7 @@ export class ModelHandler {
                     const nativeTools = structuredClone(attemptTools ?? []);
                     const nativeBindings = structuredClone(opts.toolNameMap ?? {});
                     const nativeExecutors = Object.freeze({ ...localToolExecutors });
-                    const hasHandoff = nativeTools.some(tool => tool.type === 'function'
-                      && isHandoffToolName(tool.function.name));
+                    const hasHandoff = nativeTools.some(tool => tool.type === 'function' && isHandoffToolName(tool.function.name));
                     const terminationProtocol = hasHandoff && opts.nativeOriginalProcessHost
                       ? model.adapter === 'claude-cli' ? NATIVE_HANDOFF_PROTOCOL
                         : model.adapter === 'codex-cli' ? CODEX_NATIVE_HANDOFF_PROTOCOL : undefined

@@ -132,8 +132,8 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
-import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
-import { passForServer } from "./runPass";
+import { foldersForResourceList, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { carriedByToolCall } from "./runPass";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -1627,12 +1627,7 @@ export class MCPService {
     // only). Resolved up front because it reads — and on a chat's first call
     // writes — workspace metadata, which must not sit between the dispatch
     // checks and the dispatch.
-    const folders = protectedDispatch || !trustedContext?.conversationId
-      ? {}
-      : await foldersForToolCall(
-          await this.getServerConfig(serverName).catch(() => null),
-          trustedContext.conversationId,
-        );
+    const carried = await carriedByToolCall(() => this.getServerConfig(serverName), protectedDispatch ? undefined : trustedContext?.conversationId);
     // Customer authority is checked before config side effects, connections or leases.
     // Testers, Apps, proxy, scheduler and missing-context resumes cannot mint assertions.
     try {
@@ -1777,13 +1772,11 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
-      const runPass = await passForServer(() => this.getServerConfig(serverName));
       const result = await withToolCallInFlight(serverName, { timeout, signal, toolName }, async (limit, callSignal) => {
         for (let round = 0; ; round += 1) {
           const outcome = await withHarnessOutsideWork(() => callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
-            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId,
-            { ...folders, runPass },
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, carried,
           ));
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.

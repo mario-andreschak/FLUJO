@@ -22,8 +22,18 @@ export class EndedByAutomationError extends Error {
   }
 }
 
-export function automationThatEnded(signal: AbortSignal | undefined): AloneAutomation | undefined {
+function automationThatEnded(signal: AbortSignal | undefined): AloneAutomation | undefined {
   return signal?.reason instanceof EndedByAutomationError ? signal.reason.automation : undefined;
+}
+
+export function whyCancelled(signal: AbortSignal | undefined, byAncestor: boolean) {
+  const automation = automationThatEnded(signal);
+  return {
+    ...(automation ? { automation } : {}),
+    category: byAncestor ? 'ancestor_cancelled' as const : 'user_cancelled' as const,
+    message: byAncestor ? 'Execution was cancelled because an ancestor run was cancelled.' : 'Execution was cancelled by the user.',
+    retryable: false,
+  };
 }
 
 export function isParkAbortSignal(signal: AbortSignal | undefined): boolean {
