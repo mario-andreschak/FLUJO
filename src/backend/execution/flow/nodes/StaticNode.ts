@@ -17,7 +17,7 @@ import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
-import { cutOffResult } from '../pendingInputs';
+import { cutOffResult, hasResult } from '../pendingInputs';
 import { toolEffect } from '../recoveryCheckpoint';
 import { variablesSince } from '../recoveryRecord';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -125,7 +125,7 @@ function resultInTalk(talk: FlujoChatMessage[], toolCallId: string): MCPServiceR
   try {
     return { success: true, data: JSON.parse(result.content) };
   } catch {
-    return { success: true, data: result.content };
+    return result.toolFailed ? { success: false, error: result.content } : { success: true, data: result.content };
   }
 }
 
@@ -274,9 +274,13 @@ export class StaticNode extends BaseNode<
         log.info('Waiting for a person', { nodeId, entryIndex });
         return HUMAN_APPROVAL_ACTION;
       };
-      const answerHold = (toolCallId: string, content: string) => messages.push({
-        role: 'tool', tool_call_id: toolCallId, content, ...(content === HUMAN_GATE_REJECTED_RESULT ? { toolFailed: true } : {}), id: crypto.randomUUID(), timestamp: Date.now(),
-      } as FlujoChatMessage);
+      const answerCall = (toolCallId: string, content: string, toolFailed: boolean) => {
+        if (hasResult(sharedState, toolCallId)) return;
+        messages.push({
+          role: 'tool', tool_call_id: toolCallId, content, ...(toolFailed ? { toolFailed } : {}), id: crypto.randomUUID(), timestamp: Date.now(),
+        } as FlujoChatMessage);
+      };
+      const answerHold = (toolCallId: string, content: string) => answerCall(toolCallId, content, content === HUMAN_GATE_REJECTED_RESULT);
       const stopAfterRejection = async (rejectedText: string | undefined): Promise<string> => {
         const output = boundStaticText(await resolve(rejectedText ?? 'Not approved.'));
         messages.push({ role: 'assistant', content: output, id: crypto.randomUUID(), timestamp: Date.now() } as FlujoChatMessage);
@@ -582,14 +586,7 @@ export class StaticNode extends BaseNode<
 
           // The conversation already holds a call that waited for a person or was written down before it ran.
           if (!heldHere && !hasEnded) addToolCall(toolCall, serverName ? { serverName, toolName } : undefined);
-          if (!ended) messages.push({
-            role: 'tool',
-            tool_call_id: toolCallId,
-            content: resultContent,
-            ...(toolFailed ? { toolFailed: true } : {}),
-            id: crypto.randomUUID(),
-            timestamp: Date.now(),
-          } as FlujoChatMessage);
+          answerCall(toolCallId, resultContent, toolFailed);
           await hasEnded?.();
           if (failure) {
             sharedState.messages.push(...messages);

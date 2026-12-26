@@ -1,4 +1,4 @@
-import { filesTouchedBy, needsApproval, type ChatPlace, type KnownPermission, type ToolAction } from '@/backend/services/approvals/needsApproval';
+import { filesTouchedBy, needsApproval, reachesOthers, type ChatPlace, type KnownPermission, type ToolAction } from '@/backend/services/approvals/needsApproval';
 import type { ApprovalLevel, AskReason } from '@/shared/types/approval';
 
 const LINKS: Record<string, string> = {
@@ -938,6 +938,26 @@ describe('what a person allowed for good', () => {
     const decide = (definitionNow: string) => needsApproval('matters', send, linux, [{ reason: 'appSend', definition: 'a' }], 'never', definitionNow);
     expect((await decide('a')).ask).toBe(false);
     expect(await decide('b')).toMatchObject({ ask: true, isChanged: true, question: { reason: 'appSend' } });
+  });
+});
+
+describe('a call that was cut off', () => {
+  const app = (tool: string, more: Partial<ToolAction> = {}): ToolAction => ({ kind: 'app', app: 'mail', tool, args: {}, ...more });
+  it.each<[string, ToolAction, boolean]>([
+    ['a message', app('send_mail'), true],
+    ['a payment', app('pay_invoice'), true],
+    ['a change in a service', app('update_ticket'), true],
+    ['a look into a service', app('get_ticket', { readOnly: true }), false],
+    ['git push', command('git add . && git commit -m x && git push'), true],
+    ['a letter from the terminal', command('sendmail anna@example.com < letter.txt'), true],
+    ['a build', command('npm run build'), false],
+    ['a file outside the folder', command('rm -rf /tmp/old'), false],
+    ['a program nobody knows', command('./tidy-up --all'), false],
+    ['a click on a page', { kind: 'browser', app: 'browser', tool: 'browser_click', args: {} }, true],
+    ['a written file', { kind: 'files', app: 'files', tool: 'write_file', args: { path: 'a.txt' } }, false],
+    ['a tool of FLUJO', { kind: 'own', tool: 'start_subflow_x', args: {} }, false],
+  ])('%s: does a second time reach somebody else?', async (_, action, expected) => {
+    expect(await reachesOthers(action, linux)).toBe(expected);
   });
 });
 

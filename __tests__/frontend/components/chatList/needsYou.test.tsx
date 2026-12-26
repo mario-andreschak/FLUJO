@@ -54,11 +54,11 @@ describe('the runs of one automation that could not finish', () => {
 
   it('are one row, which says how many, since when and why, and opens to the runs', async () => {
     await openPage(night());
-    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Run 3', 'Trip'] });
+    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Trip', 'Run 3'] });
     expect(rowOf('Run 3')).toHaveTextContent(/App shop does not answer.*3 times.*since 9:00/);
     fireEvent.click(within(rowOf('Run 3')).getByRole('button', { name: 'Show the runs of Run 3' }));
     await pass();
-    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Run 3', '11:00 AM · App shop does not answer', '10:00 AM · App shop does not answer', '9:00 AM · App shop does not answer', 'Trip'] });
+    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Trip', 'Run 3', '11:00 AM · App shop does not answer', '10:00 AM · App shop does not answer', '9:00 AM · App shop does not answer'] });
   });
 
   it('are put away together, and Undo brings them all back', async () => {
@@ -68,7 +68,7 @@ describe('the runs of one automation that could not finish', () => {
     expect(shownGroups()).toEqual({ 'Needs you\u00b7 1': ['Trip'], Today: ['Run 3'] });
     expect(['Run 1', 'Run 2', 'Run 3'].map(id => server.row(id).seenAt)).toEqual(Array(3).fill(expect.any(Number)));
     await undo();
-    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Run 3', 'Trip'] });
+    expect(shownGroups()).toEqual({ 'Needs you\u00b7 4': ['Trip', 'Run 3'] });
   });
 });
 
@@ -108,6 +108,43 @@ describe('a long "Needs you"', () => {
     await openPage(serverWith(...failures(12)));
     await waitFor(() => expect(within(needsYou()).getAllByRole('link')).toHaveLength(12));
     expect(window.location.search).toBe('');
+  });
+});
+
+describe('since the last visit', () => {
+  const MONDAY = 72;
+  const visitedBefore = async (hours: number, server: ReturnType<typeof serverWith>) => {
+    jest.setSystemTime(hoursAgo(hours));
+    const { view, device } = await openPage(server, { page: <ChatPage /> });
+    view.unmount();
+    jest.setSystemTime(hoursAgo(0));
+    return openPage(server, { device, page: <ChatPage /> });
+  };
+  const weekend = () => serverWith(
+    { id: 'Seen before', createdAt: hoursAgo(90), finishedAt: hoursAgo(80) },
+    { id: 'Done 1', createdAt: hoursAgo(90), finishedAt: hoursAgo(50) }, { id: 'Done 2', createdAt: hoursAgo(90), finishedAt: hoursAgo(40) },
+    { id: 'Asks', createdAt: hoursAgo(90), waitingFor: 'question', waitingSince: hoursAgo(30) }, failure('Trip', 20),
+  );
+  const line = () => screen.queryByRole('link', { name: /^Since / });
+
+  it('Start says in one line what happened, and it leads to exactly these chats', async () => {
+    await visitedBefore(MONDAY, weekend());
+    expect(line()).toHaveTextContent('Since Sunday: 2 finished, 1 waits for you, 1 could not go on');
+    window.history.replaceState(null, '', line()!.getAttribute('href'));
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    await pass();
+    expect(Object.values(shownGroups()).flat().sort()).toEqual(['Asks', 'Done 1', 'Done 2', 'Trip']);
+    expect(screen.getByText(/^Since Sunday · 4 chats/)).toBeTruthy();
+  });
+
+  it('says nothing to somebody who was here a moment ago, on a first visit, and when all of it was seen', async () => {
+    await visitedBefore(0.2, weekend());
+    expect(line()).toBeNull();
+    window.localStorage.clear();
+    const seen = weekend();
+    for (const id of ['Done 1', 'Done 2', 'Asks', 'Trip']) seen.changeRow(id, { seenAt: hoursAgo(1) });
+    await visitedBefore(MONDAY, seen);
+    expect(line()).toBeNull();
   });
 });
 

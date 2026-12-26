@@ -1,7 +1,7 @@
 import { followAccounts } from '@/backend/services/accounts/store';
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { openChats, rowMaker } from '@/backend/execution/flow/conversationList';
-import { loadConversationMarks, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
+import { loadConversationMarks, markOf, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
@@ -271,7 +271,7 @@ async function openNews(): Promise<MatterNews> {
 /** With up to when this person has seen that a chat could not finish, here or on its machine. */
 const seenIn = (marks: PersonMarks) => (matter: Matter): Matter => {
   const chat = chatOfEnd(matter.id);
-  return chat === undefined ? matter : { ...matter, seenAt: Math.max(marks.marks[chat]?.seenAt ?? marks.since, matter.seenAt ?? 0) };
+  return chat === undefined ? matter : { ...matter, seenAt: Math.max(markOf(marks, chat)?.seenAt ?? marks.since, matter.seenAt ?? 0) };
 };
 
 const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: string) =>

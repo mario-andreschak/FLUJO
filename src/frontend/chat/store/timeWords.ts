@@ -30,6 +30,16 @@ export function timeWords(time: number, today: number, { formatDate }: Pick<I18n
   return formatDate(time, startOfDay(time) === today ? clock : { ...clock, day: 'numeric', month: 'short' });
 }
 
+const DAYS_WITH_A_NAME = 6;
+
+/** "Since 14:05" today, "Since Friday" within a week, else with the date. */
+export function sayDayOf(time: number, today: number, { t, formatDate }: Pick<I18n, 't' | 'formatDate'>): string {
+  if (startOfDay(time) === today) return t('chat.since.time', { time: formatDate(time, clock) });
+  return time >= startOfDay(today, DAYS_WITH_A_NAME)
+    ? t('chat.since.day', { day: formatDate(time, { weekday: 'long' }) })
+    : t('chat.since.date', { date: formatDate(time, { day: 'numeric', month: 'long' }) });
+}
+
 /** Where an answer to a linked machine is that this machine does not have yet. */
 export function sayAnswer({ name, knownAt, isAsleep }: MatterMachine, { t }: Pick<I18n, 't'>): string {
   return t(knownAt === undefined || isAsleep ? 'chat.elsewhere.answerOnItsWay' : 'chat.elsewhere.answerWaits', { machine: name });

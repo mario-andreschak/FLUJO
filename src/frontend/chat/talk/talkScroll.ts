@@ -186,7 +186,10 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
 
     const isAtEnd = hasEnd && end() - where() <= 1;
     if (wished) {
-      if (wish!.isShown) wished.animate([{ backgroundColor: 'var(--selected)' }, { backgroundColor: 'transparent' }], SHOWN_FOR);
+      if (wish!.isShown) {
+        wished.animate([{ backgroundColor: 'var(--selected)' }, { backgroundColor: 'transparent' }], SHOWN_FOR);
+        if (document.activeElement === document.body) wished.focus({ preventScroll: true });
+      }
       wish = undefined;
       follow = isAtEnd;
     } else if (isAtEnd) follow ||= moved >= 0;

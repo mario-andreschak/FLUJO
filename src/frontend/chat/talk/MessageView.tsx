@@ -20,6 +20,7 @@ import { MessageActions } from './MessageActions';
 import { byAutomation, mediaOf, noteOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
+import { Versions } from './Versions';
 import styles from './ReadingColumn.module.css';
 
 const AllowApp = lazyOptional(() => import('@/frontend/components/mcp/page/AllowApp'), { name: 'AllowApp' });
@@ -201,6 +202,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       {own && <SendingState own={own} isHeld={isHeld} />}
       {hasActions && (
         <div className={styles.below}>
+          {isMine && <Versions messageId={message.id} />}
           {(isActive || menuAt) && (
             <>
               <MessageActions message={message} isMine={isMine} menuAt={menuAt} onMenu={setMenuAt} />

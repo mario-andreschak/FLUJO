@@ -28,10 +28,15 @@
   border-top: 1px solid var(--line);
 }
 
-/* On Start the box keeps its place. What comes and goes stands below it. */
+/* On Start the box keeps its place from the moment somebody writes in it. What comes and goes stands below it. */
 .chat[data-new]::before {
   flex: 0 0 20dvh;
   content: '';
+}
+
+/* What waits for the person needs that room. */
+.chat[data-full]::before {
+  flex-basis: 0;
 }
 
 .chat[data-new] > * {

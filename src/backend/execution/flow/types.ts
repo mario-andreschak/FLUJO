@@ -126,6 +126,8 @@ export interface DebugBoundary {
   previousOperation?: DebugBoundaryOperation;
   nextOperation?: DebugBoundaryOperation;
   stateSnapshot: DebugBoundaryStateSnapshot;
+  /** What comes next, in the words of the person. */
+  held?: import('@/shared/types/chatPage').HeldWork;
 }
 
 // --- Core Flow Types ---
@@ -1195,6 +1197,8 @@ export interface SharedState extends DebuggerStateView {
     isTry?: true;
     /** It is a copy of a chat of another app. */
     broughtIn?: import('@/backend/services/otherChats/types').BroughtInAs;
+    branchOf?: import('@/shared/types/conversationSummary').BranchOf;
+    versionOf?: import('@/shared/types/conversationSummary').VersionOf;
     /** The setup of the next answer. Kept apart while an answer goes on with the one it started with. */
     nextSetup?: NextSetup;
     answer?: AnswerBeingWritten;

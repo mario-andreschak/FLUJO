@@ -78,6 +78,7 @@ export const chatBoxMessageRows = {
   'chat.box.suggestions': ['Suggestions', 'Sugerencias', 'Vorschläge', 'Suggestions', 'Suggerimenti', 'Sugestões', '建议'],
   'chat.box.searching': ['Searching…', 'Buscando…', 'Wird gesucht …', 'Recherche…', 'Ricerca…', 'Pesquisando…', '正在搜索…'],
   'chat.box.alongside': ['Goes on in this chat', 'En marcha en este chat', 'Läuft in diesem Chat', 'En cours dans ce chat', 'In corso in questa chat', 'Em andamento neste chat', '此聊天中正在进行'],
+  'chat.box.takesOver': ['{now} finishes this first, then {next} answers.', '{now} termina esto primero; después responde {next}.', '{now} macht das noch fertig, danach antwortet {next}.', '{now} termine d’abord ceci, puis {next} répond.', '{now} finisce prima questo, poi risponde {next}.', '{now} termina isto primeiro; depois {next} responde.', '{now} 先完成这项工作，然后由 {next} 回答。'],
   'chat.box.goal': ['Goal: {goal} · round {round}', 'Objetivo: {goal} · ronda {round}', 'Ziel: {goal} · Runde {round}', 'Objectif : {goal} · tour {round}', 'Obiettivo: {goal} · giro {round}', 'Objetivo: {goal} · rodada {round}', '目标：{goal} · 第 {round} 轮'],
   'chat.box.goalState': ['Goal: {goal} · {state}', 'Objetivo: {goal} · {state}', 'Ziel: {goal} · {state}', 'Objectif : {goal} · {state}', 'Obiettivo: {goal} · {state}', 'Objetivo: {goal} · {state}', '目标：{goal} · {state}'],
   'chat.box.team': ['Team of {members}', 'Equipo de {members}', '{members}er-Team', 'Équipe de {members}', 'Team di {members}', 'Equipe de {members}', '{members} 人团队'],
