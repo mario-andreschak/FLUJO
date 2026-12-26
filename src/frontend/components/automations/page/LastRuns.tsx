@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { dayAndTime, sentence } from '@/frontend/utils/automationText';
@@ -41,7 +41,7 @@ function RunRow({ record, at, names, onSelect }: { record: ShownRun; at: number;
       <ItemRow
         onSelect={onSelect}
         primary={sentence(dayAndTime(record.firedAt, at, i18n))}
-        secondary={answer && <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{answer}</Box>}
+        secondary={answer && <CutText variant="inherit">{answer}</CutText>}
         state={<Typography component="span" variant="body2" color={state === 'failed' ? 'error' : 'textSecondary'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{facts}</Typography>}
       />
     </Box>
