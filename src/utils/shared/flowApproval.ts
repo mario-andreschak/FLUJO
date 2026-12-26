@@ -5,20 +5,23 @@ export const HUMAN_GATE_APPROVED_RESULT = 'approved';
 /** Conversation result of a rejected wait, the same fixed text a rejected tool call gets. */
 export const HUMAN_GATE_REJECTED_RESULT = 'tool denied';
 
-type FlowShape = {
+export type FlowShape = {
+  id?: string;
   nodes?: ReadonlyArray<{ type?: string; data?: { properties?: Record<string, unknown> | object | null } | null }> | null;
 } | null | undefined;
 
 /**
  * Whether a run of this flow may stop for a person: one of its steps does or may ask a question, or
  * a sub-flow it names does (#1095). Such a run must be saved, so its wait can come back.
+ * `asksFirst` knows what else the agent of a flow has to ask for.
  */
 export async function flowMayWaitForPerson(
   flow: FlowShape,
   loadFlow: (id: string) => Promise<FlowShape>,
+  asksFirst: (flow: FlowShape) => boolean = () => false,
   seen: Set<string> = new Set(),
 ): Promise<boolean> {
-  if (flowRequiresStepApproval(flow) || flowMayAskQuestion(flow)) return true;
+  if (flowRequiresStepApproval(flow) || flowMayAskQuestion(flow) || asksFirst(flow)) return true;
   for (const node of flow?.nodes ?? []) {
     if (node.type !== 'subflow') continue;
     const properties = (node.data?.properties ?? {}) as { subflowId?: unknown; parallelSubflowIds?: unknown };
@@ -26,7 +29,7 @@ export async function flowMayWaitForPerson(
     for (const id of ids) {
       if (typeof id !== 'string' || !id || seen.has(id)) continue;
       seen.add(id);
-      if (await flowMayWaitForPerson(await loadFlow(id).catch(() => undefined), loadFlow, seen)) return true;
+      if (await flowMayWaitForPerson(await loadFlow(id).catch(() => undefined), loadFlow, asksFirst, seen)) return true;
     }
   }
   return false;

@@ -16,6 +16,7 @@ export const FLUJO_NOTICE_KINDS = [
   'restarted',
   'late_result',
   'broken_off',
+  'missing_app',
 ] as const;
 
 export type FlujoNoticeKind = typeof FLUJO_NOTICE_KINDS[number];

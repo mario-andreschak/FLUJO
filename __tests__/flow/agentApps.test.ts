@@ -107,16 +107,15 @@ describe('an automation', () => {
     await getSchedulerService().delete(made.id);
   });
 
-  it('shows in the list and after a run which app is missing and where to choose another', async () => {
+  it('shows in the list which app is missing and where to choose another, and its run goes on without it', async () => {
     const agentId = await agentWithoutItsApp();
     const made = await automate(agentId, { enabled: false });
     const { GET } = await import('@/app/api/planned-executions/route');
     const listed = (await (await GET(new Request('http://localhost/api/planned-executions', { headers: { host: 'localhost' } }))).json())
       .executions.find(({ execution }: { execution: { id: string } }) => execution.id === made.id);
-    const problem = { kind: 'app-missing', app: 'bash', agentId };
-    expect(listed.appProblem).toEqual(problem);
+    expect(listed.appProblem).toEqual({ kind: 'app-missing', app: 'bash', agentId });
     const { record } = await getSchedulerService().runNow(made.id);
-    expect(record).toMatchObject({ status: 'error', reason: problem, error: expect.stringContaining('The app "bash" is missing.') });
+    expect(record).toMatchObject({ status: 'completed' });
   });
 });
 
@@ -136,12 +135,14 @@ it('a problem that belongs to no app names none', () => {
   expect(appUnavailable(error, { name: 'Write', agentId: 'a' })).toEqual(new Error('No space left'));
 });
 
-it('a chat says which app is missing', async () => {
+it('a chat says which app is missing, and goes on without it', async () => {
   const { flowId } = await makeAgent(['bash/write_file']);
   apps = [];
   const chat = randomUUID();
   await chats.newChat(chat, { flowId });
   await chats.send(chat, 'Write it');
   await chats.settle();
-  expect(getConversationStates().get(chat)?.lastError).toMatchObject({ app: { kind: 'app-missing', app: 'bash', agentId: flowId } });
+  const state = getConversationStates().get(chat);
+  expect(state?.lastError).toBeUndefined();
+  expect(state?.messages.flatMap(({ missingApps }) => missingApps ?? [])).toEqual(['bash']);
 });

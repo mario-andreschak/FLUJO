@@ -63,7 +63,7 @@ beforeEach(() => {
   // Default: no resources (graceful fallback for all existing tests)
   mockService.listServerResources?.mockResolvedValue({ resources: [] });
   mockService.listServerResourceTemplates?.mockResolvedValue({ resourceTemplates: [] });
-  mockService.loadServerConfigs.mockResolvedValue([]);
+  mockService.loadServerConfigs.mockResolvedValue(['demo-mcp-server'].map((name) => ({ name })));
 });
 
 describe('ToolHandler.processMCPNodes', () => {
@@ -123,13 +123,24 @@ describe('ToolHandler.processMCPNodes', () => {
     expect(mockService.listServerTools).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['app-missing', []],
-    ['app-off', [{ name: 'demo-mcp-server', disabled: true }]],
-  ])('says %s when that is why the connection failed', async (code, configs) => {
-    mockService.loadServerConfigs.mockResolvedValue(configs);
+  it('goes on without an app that was deleted, and says so when the list of apps could not be read', async () => {
+    mockService.connectServer.mockResolvedValue({ success: true });
+    mockService.listServerTools.mockResolvedValue({ tools: [{ name: 'demo_read', inputSchema: { type: 'object' } }] });
+    const both = { mcpNodes: [mcpNode('deleted-app', ['demo_read']), mcpNode('demo-mcp-server', ['demo_read'])] as any };
+
+    const result = await ToolHandler.processMCPNodes(both);
+    expect(result).toMatchObject({ success: true, value: { availableTools: [{ server: 'demo-mcp-server' }] } });
+    expect(mockService.connectServer.mock.calls.map(([server]) => server)).toEqual(['demo-mcp-server']);
+
+    mockService.connectServer.mockImplementation(async (server: string) => ({ success: server !== 'deleted-app' }));
+    mockService.loadServerConfigs.mockResolvedValue({ success: false, error: 'busy' });
+    await expect(ToolHandler.processMCPNodes(both)).resolves.toMatchObject({ success: false, error: { code: 'server_connection_failed' } });
+  });
+
+  it('says that the app is off when that is why the connection failed', async () => {
+    mockService.loadServerConfigs.mockResolvedValue([{ name: 'demo-mcp-server', disabled: true }]);
     mockService.connectServer.mockResolvedValue({ success: false, error: 'no' });
-    expect(await ToolHandler.processMCPNodes({ mcpNodes: [mcpNode('demo-mcp-server', ['demo_read'])] as any })).toMatchObject({ error: { code } });
+    expect(await ToolHandler.processMCPNodes({ mcpNodes: [mcpNode('demo-mcp-server', ['demo_read'])] as any })).toMatchObject({ error: { code: 'app-off' } });
   });
 
   it('says that the app is signed out when that is why the connection failed', async () => {
@@ -139,6 +150,7 @@ describe('ToolHandler.processMCPNodes', () => {
   });
 
   it('names the app it was preparing when something else breaks', async () => {
+    mockService.loadServerConfigs.mockResolvedValue([{ name: 'demo-mcp-server' }, { name: 'files' }]);
     mockService.listServerTools.mockResolvedValue({ tools: [] });
     mockService.connectServer.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error('EMFILE: too many open files'));
     expect(await ToolHandler.processMCPNodes({ mcpNodes: [mcpNode('demo-mcp-server', []), mcpNode('files', [])] as any }))

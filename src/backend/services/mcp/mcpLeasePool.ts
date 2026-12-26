@@ -116,7 +116,7 @@ declare global {
   var __flujo_mcp_running_calls: Map<Client, RunningCalls> | undefined;
 }
 
-const RETIREMENT_CHECK_MS = 1_000;
+export const RETIREMENT_CHECK_MS = 1_000;
 
 function usedByWork(serverName: string, begunBy: number): boolean {
   const record = peekRuntime(serverName);
@@ -132,8 +132,8 @@ export function retireServer(
   backend: Pick<LeaseBackend, 'getClient' | 'disconnectServer'>,
   config: MCPServerConfig,
   onClosed: () => Promise<void>,
+  deletedAt = Date.now(),
 ): () => Promise<void> {
-  const deletedAt = Date.now();
   const isRetiring = () => retiringServerConfig(config.name) === config;
   const mayClose = () => isRetiring() && !usedByWork(config.name, deletedAt);
   keepRetiringServer(config);

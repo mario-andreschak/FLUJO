@@ -8,6 +8,7 @@ import {
 import { Result } from '../errors';
 import { createToolError, createMCPError } from '../errorFactory';
 import { mcpService } from '@/backend/services/mcp';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 import { ToolDefinition } from '../types';
 import { encodeToolName, hashSchema } from './toolNamespace';
@@ -221,7 +222,7 @@ export class ToolHandler {
   static async processMCPNodes(
     input: MCPNodeProcessingInput
   ): Promise<Result<MCPNodeProcessingResult>> {
-    const { mcpNodes } = input;
+    let { mcpNodes } = input;
     const assertCurrent = async () => {
       if (input.executionExtensionContext) {
         await assertExecutionExtensionCurrent(input.executionExtensionContext);
@@ -248,11 +249,13 @@ export class ToolHandler {
       await assertCurrent();
       const allTools: ToolDefinition[] = [];
       let serverConfigs: MCPServerConfig[] = [];
-      let configsWereRead = false;
       try {
         const loadedConfigs = await mcpService.loadServerConfigs?.();
-        configsWereRead = Array.isArray(loadedConfigs);
         serverConfigs = Array.isArray(loadedConfigs) ? loadedConfigs : [];
+        // The talk already says which app is gone (appsOfRun.ts). The step goes on with the others.
+        if (Array.isArray(loadedConfigs) && !input.executionExtensionContext) {
+          mcpNodes = mcpNodes.filter(({ properties }) => !properties?.boundServer || serverConfigInUse(loadedConfigs, properties.boundServer));
+        }
       } catch (error) {
         // Listing/using tools remains available if config storage has a
         // transient read failure; only server-wide presets are unavailable.
@@ -272,7 +275,7 @@ export class ToolHandler {
             throw new ExecutionExtensionError('execution_mcp_server_forbidden');
           }
           const toolTimeout = properties.toolTimeout;
-          const serverConfig = serverConfigs.find((config) => config.name === boundServer);
+          const serverConfig = serverConfigInUse(serverConfigs, boundServer);
 
           const browser = input.executionExtensionContext ? 'unavailable' : await offerBrowser(serverConfig, input.conversationId, input.signal);
           if (browser === 'declined') continue;
@@ -303,9 +306,8 @@ export class ToolHandler {
             return {
               success: false,
               error: createMCPError(
-                configsWereRead && !serverConfig ? 'app-missing'
-                  : serverConfig?.disabled ? 'app-off'
-                    : connectResult.requiresAuthentication ? 'app-signed-out' : 'server_connection_failed',
+                serverConfig?.disabled ? 'app-off'
+                  : connectResult.requiresAuthentication ? 'app-signed-out' : 'server_connection_failed',
                 `Failed to connect to MCP server '${boundServer}': ${connectResult.error}`,
                 boundServer,
                 'connect'

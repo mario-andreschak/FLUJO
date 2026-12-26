@@ -250,6 +250,16 @@ it('saves a list of only the chosen apps', async () => {
   expect(text).not.toContain('calendar');
 });
 
+it('says which agent added an app by itself, when and what for', async () => {
+  renderPage([
+    app('prices', { installedByItself: { at: '2026-12-24T10:00:00.000Z', agent: 'Reporter', chat: 'chat-1', why: 'To look up prices.' } }),
+    app('mine'),
+  ], { address: '/mcp?app=prices' });
+  expect(await screen.findByText(/The agent “Reporter” added this app by itself on December 24, 2026/)).toBeInTheDocument();
+  expect(screen.getByText('Reason: To look up prices.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open the chat it worked in' })).toHaveAttribute('href', '/chat?conversation=chat-1');
+});
+
 it('switches an app off at once and saves it by itself', async () => {
   const { update } = renderPage(three());
   await heading('calendar');

@@ -23,11 +23,13 @@ jest.mock('@/backend/services/model/adapters', () => ({
 const loadServerConfigsMock = jest.fn();
 const getServerStatusMock = jest.fn();
 const listServerToolsMock = jest.fn();
+const updateServerConfigMock = jest.fn();
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: (...a: unknown[]) => loadServerConfigsMock(...a),
     getServerStatus: (...a: unknown[]) => getServerStatusMock(...a),
     listServerTools: (...a: unknown[]) => listServerToolsMock(...a),
+    updateServerConfig: (...a: unknown[]) => updateServerConfigMock(...a),
   },
 }));
 
@@ -437,6 +439,7 @@ describe('generateFlow — marketplace tools', () => {
     expect(searchRegistryMock).toHaveBeenCalledWith('voice');
     expect(installRegistryServerMock).toHaveBeenCalledWith('io.github.acme/voice');
     expect(result.installedServers).toEqual([{ name: 'voice', tools: ['sing'] }]);
+    expect(updateServerConfigMock).toHaveBeenCalledWith('voice', { installedByItself: expect.objectContaining({ why: 'sing me a song' }) });
     // The freshly installed server validates clean (no server-unknown warning).
     expect(result.validation.errorCount).toBe(0);
     expect(result.validation.issues.map((i) => i.code)).not.toContain('server-unknown');
