@@ -9,7 +9,7 @@ import { partOfPersona, shownCount, type PersonaRoute } from '../_partOf';
 
 export const dynamic = 'force-dynamic';
 
-const Query = z.object({ endedTasks: shownCount });
+const Query = z.object({ endedTasks: shownCount, task: z.string().optional() });
 
 async function GET_handler(request: NextRequest, route: PersonaRoute) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;

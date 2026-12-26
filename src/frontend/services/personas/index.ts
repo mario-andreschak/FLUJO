@@ -217,10 +217,9 @@ class PersonasService {
     return parse(fetch(withWorkspaceUrl(BASE)));
   }
 
-  /** What the page of the agent shows, with the results of the last `endedTasks`. */
-  page(personaId: string, endedTasks?: number): Promise<PersonaDetail> {
-    const query = endedTasks === undefined ? '' : `?endedTasks=${endedTasks}`;
-    return parse(fetch(withWorkspaceUrl(personaPath(personaId, `/page${query}`))));
+  /** What the page of the agent shows, with the results of as many ended tasks as the query asks for. */
+  page(personaId: string, query: string): Promise<PersonaDetail> {
+    return parse(fetch(withWorkspaceUrl(`${personaPath(personaId, '/page')}?${query}`)));
   }
 
   /** What it did, as much as the query asks for. */

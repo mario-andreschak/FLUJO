@@ -351,7 +351,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/readiness` | POST | [source](../../src/app/v1/personas/readiness/route.ts) | |
 | `/v1/personas/settings-options` | GET | [source](../../src/app/v1/personas/settings-options/route.ts) | |
 | `/v1/personas/summary` | GET | [source](../../src/app/v1/personas/summary/route.ts) | |
-| `/v1/personas/{personaId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/route.ts) | |
+| `/v1/personas/{personaId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/route.ts) | `GET /v1/personas/{personaId}/page` gives its state and tasks, `GET /v1/personas/{personaId}/notes` its notes, and `GET /v1/personas/{personaId}/history` its chats and what it did. |
 | `/v1/personas/{personaId}/app-grants` | GET, POST | [source](../../src/app/v1/personas/[personaId]/app-grants/route.ts) | |
 | `/v1/personas/{personaId}/app-grants/{grantId}` | DELETE, PATCH | [source](../../src/app/v1/personas/[personaId]/app-grants/[grantId]/route.ts) | |
 | `/v1/personas/{personaId}/app-grants/{grantId}/launch` | POST | [source](../../src/app/v1/personas/[personaId]/app-grants/[grantId]/launch/route.ts) | |

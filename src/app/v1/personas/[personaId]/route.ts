@@ -15,8 +15,7 @@ import {
   readPersonaRuntimeSnapshot,
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
-import { resultsOf, sourcesAtWork } from '@/backend/services/enduringAgents/personaResults';
-import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
+import { interruptedAmong, resultsOf } from '@/backend/services/enduringAgents/personaResults';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -28,6 +27,7 @@ export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ personaId: string }> };
 
+/** @deprecated `GET /v1/personas/{personaId}/page` gives its state and tasks, `GET /v1/personas/{personaId}/notes` its notes, and `GET /v1/personas/{personaId}/history` its chats and what it did. */
 async function GET_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
@@ -41,9 +41,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       listPersonaFlowDispatches(personaId),
       listPersonaRuntimeRecordsStrict(personaId),
     ]);
-    const atWork = sourcesAtWork(dispatches);
-    const interruptedTaskIds = await interruptedTasks(personaId, (snapshot?.bundle.workItems ?? [])
-      .filter(({ id, status }) => !atWork.has(id) && status !== 'completed' && status !== 'cancelled').map(({ id }) => id));
+    const interruptedTaskIds = await interruptedAmong(personaId, snapshot?.bundle.workItems ?? [], dispatches);
     return snapshot
       ? NextResponse.json({
           ...snapshot.bundle,

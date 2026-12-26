@@ -73,7 +73,8 @@ export interface InspectPersonaRuntimeOptions {
 /** The work of a Persona, whole records or what the indexes say of them. */
 interface RuntimeWork extends Pick<PersonaBundle, 'persona' | 'lease'> {
   activities: ReadonlyArray<Pick<PersonaActivity, 'id' | 'kind' | 'status'> & { source: Partial<PersonaActivity['source']> }>;
-  mailboxItems: ReadonlyArray<Pick<PersonaMailboxItem, 'status'> & Partial<Pick<PersonaMailboxItem, 'claimedActivityId' | 'idempotencyKey'>> & {
+  mailboxItems: ReadonlyArray<Partial<Pick<PersonaMailboxItem, 'claimedActivityId' | 'idempotencyKey'>> & {
+    status?: string;
     notBefore?: number | null;
   }>;
 }

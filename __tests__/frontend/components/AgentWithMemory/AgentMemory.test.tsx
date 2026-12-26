@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { note, openAgent, serve, setNote, type FakeServer } from './agentPageHarness';
@@ -190,8 +190,22 @@ it('chooses every note of a long list, also the ones that are not shown yet', as
   fireEvent.click(within(look).getByRole('button', { name: 'Choose all' }));
   expect(await within(look).findByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
   expect(within(look).getAllByRole('listitem')).toHaveLength(50);
+  fireEvent.click(within(look).getByRole('button', { name: 'Show more (70)' }));
+  await waitFor(() => expect(within(look).getAllByRole('listitem')).toHaveLength(100));
+  await act(async () => { await Promise.resolve(); });
+  expect(within(look).getByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
   fireEvent.click(within(look).getByRole('button', { name: 'Choose none' }));
   expect(within(look).queryByRole('button', { name: /^Keep \(/ })).not.toBeInTheDocument();
+});
+
+it('chooses every note also when the agent writes down another one meanwhile', async () => {
+  const candidate = (index: number) => note({ id: `n${index}`, status: 'candidate' });
+  const server = serveNotes(Array.from({ length: 60 }, (_, index) => candidate(index)));
+  await openAgent('?area=memory');
+  const look = await section(/^Have a look \(60\)/);
+  server.memoryItems = [...server.memoryItems, candidate(60)];
+  fireEvent.click(within(look).getByRole('button', { name: 'Choose all' }));
+  expect(await within(look).findByRole('button', { name: 'Keep (61)' })).toBeInTheDocument();
 });
 
 it('says that the notes could not be read, and shows them on the next try', async () => {

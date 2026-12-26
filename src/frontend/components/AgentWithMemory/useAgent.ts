@@ -6,6 +6,7 @@ import { PersonasApiError, personasService, type PersonaDetail } from '@/fronten
 import { warnBeforeLeaving } from '@/frontend/services/personas/unsavedValues';
 import { trashService } from '@/frontend/services/trash';
 import type { TrashEntry } from '@/shared/types/trash';
+import { queryOf } from './usePart';
 
 const READS_APART_MS = 3_000;
 
@@ -37,7 +38,7 @@ async function whereItWent(agentId: string): Promise<AgentLoad> {
   return entry ? { kind: 'deleted', entry } : { kind: 'missing' };
 }
 
-export function useAgent(agentId: string): LoadedAgent {
+export function useAgent(agentId: string, openedTask?: string): LoadedAgent {
   const [load, setLoad] = useState<AgentLoad>({ kind: 'loading' });
   const [saves, setSaves] = useState({ open: 0, done: false });
   const [endedTasks, setEndedTasks] = useState<number>();
@@ -50,7 +51,7 @@ export function useAgent(agentId: string): LoadedAgent {
 
   const readPage = useCallback(async () => {
     const request = ++newest.current;
-    const next = await personasService.page(agentId, endedTasks).then(
+    const next = await personasService.page(agentId, queryOf({ endedTasks, task: openedTask })).then(
       (detail): AgentLoad => ({ kind: 'ready', detail }),
       (cause): AgentLoad | Promise<AgentLoad> => (
         cause instanceof PersonasApiError && cause.status === 404
@@ -61,7 +62,7 @@ export function useAgent(agentId: string): LoadedAgent {
     if (request !== newest.current) return true;
     setLoad((current) => (next.kind === 'failed' && current.kind === 'ready' ? current : next));
     return next.kind !== 'failed';
-  }, [agentId, endedTasks]);
+  }, [agentId, endedTasks, openedTask]);
   const reload = useCallback(async () => {
     const [isRead] = await Promise.all([readPage(), ...[...parts.current].map((read) => read())]);
     return isRead;

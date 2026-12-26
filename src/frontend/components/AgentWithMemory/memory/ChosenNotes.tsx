@@ -32,7 +32,7 @@ export default function ChosenNotes({ notes, total, onMore, actions, children }:
     setIds(new Set(notes.map(({ id }) => id)));
   }
   const chooseAll = () => {
-    if (notes.length < total) onMore(total);
+    if (notes.length < total) onMore(Number.MAX_SAFE_INTEGER);
     setWaitsForRest(true);
   };
   const choose = (id: string, on: boolean) => setIds((current) => {

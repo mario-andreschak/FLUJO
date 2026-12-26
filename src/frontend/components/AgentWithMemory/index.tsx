@@ -25,7 +25,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
   const { t } = useI18n();
   const params = useSearchOf(`/personas/${encodeURIComponent(agentId)}`);
   const place = agentPlace(params);
-  const { load, reload, change, alsoRead, showEndedTasks, saveState } = useAgent(agentId);
+  const { load, reload, change, alsoRead, showEndedTasks, saveState } = useAgent(agentId, place.tab === 'tasks' ? place.section : undefined);
   const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(change);
 
   const [partsRead] = useState(() => new Map<string, unknown>());

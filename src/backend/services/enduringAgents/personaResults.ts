@@ -1,4 +1,5 @@
-import type { PersonaMemoryUpkeepResult } from '@/shared/types/enduringAgent';
+import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
+import type { PersonaMemoryUpkeepResult, PersonaWorkItem } from '@/shared/types/enduringAgent';
 
 import { nothingNewSummary, type MemoryMaintenanceResult } from './memoryMaintenance';
 import { describeReading } from './memoryUpkeepReading';
@@ -72,8 +73,12 @@ export function dispatchesToShow(personaId: string, activityIds: ReadonlySet<str
   );
 }
 
-/** What the dispatches that are not over yet work on. */
-export function sourcesAtWork(dispatches: readonly PersonaFlowDispatchRecord[]): Set<string | undefined> {
-  return new Set(dispatches.filter(({ state }) => !['completed', 'error', 'cancelled'].includes(state))
+/** The tasks that stopped in the middle: not over yet, and nothing works on them. */
+export function interruptedAmong(
+  personaId: string, workItems: readonly PersonaWorkItem[], dispatches: readonly PersonaFlowDispatchRecord[],
+): Promise<Set<string>> {
+  const atWork = new Set(dispatches.filter(({ state }) => !['completed', 'error', 'cancelled'].includes(state))
     .map(({ admission }) => admission.source.sourceId));
+  return interruptedTasks(personaId, workItems
+    .filter(({ id, status }) => !atWork.has(id) && status !== 'completed' && status !== 'cancelled').map(({ id }) => id));
 }

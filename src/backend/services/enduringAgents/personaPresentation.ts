@@ -196,7 +196,7 @@ export function latestTaskActivities({ activities }: PersonaWork): ReadonlyMap<s
   return latestBy(activities, ({ source }) => (source.kind === 'assignment' ? source.sourceId : undefined));
 }
 
-export function currentActivity({ activities }: PersonaWork, activeActivityId?: string): Activity | undefined {
+function currentActivity({ activities }: PersonaWork, activeActivityId?: string): Activity | undefined {
   return activeActivityId
     ? activities.find((activity) => activity.id === activeActivityId)
     : activities.find((activity) => activity.status === 'running' || activity.status === 'waiting');
@@ -204,7 +204,7 @@ export function currentActivity({ activities }: PersonaWork, activeActivityId?: 
 
 export function projectTasks(
   work: PersonaWork,
-  options: { activeActivityId?: string; now?: number; interruptedTaskIds?: ReadonlySet<string> } & ActivityResults = {},
+  options: { activeActivityId?: string; now?: number } = {},
 ): PersonaTaskSummary[] {
   const now = options.now ?? Date.now();
   const byWorkItemId = byIdOf(work);
@@ -233,9 +233,6 @@ export function projectTasks(
   return work.workItems.map((item) => {
     const latestActivity = latestByTask.get(item.id);
     const links = latestActivity ? recordLinks(latestActivity) : [];
-    const resultSummary = latestActivity
-      ? options.resultByActivityId?.get(latestActivity.id)
-      : undefined;
     return {
       id: item.id,
       title: item.title,
@@ -247,10 +244,8 @@ export function projectTasks(
       blockerTitles: item.dependencyIds
         .filter((id) => byWorkItemId.get(id)?.status !== 'completed')
         .map((id) => byWorkItemId.get(id)?.title ?? 'Unavailable task'),
-      ...(options.interruptedTaskIds?.has(item.id) ? { interrupted: true as const } : {}),
       ...(item.status === 'blocked' && item.goalControlState === 'paused' ? { paused: true as const } : {}),
       ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
-      ...(item.status === 'completed' && resultSummary ? { resultSummary } : {}),
       ...(links.length > 0 ? { recordLinks: links } : {}),
       expectedUpdatedAt: item.updatedAt,
     };
@@ -270,6 +265,26 @@ export function projectTasks(
       - (right.deadline ?? Number.MAX_SAFE_INTEGER)
     || right.expectedUpdatedAt - left.expectedUpdatedAt
   ));
+}
+
+export interface TaskResults extends ActivityResults {
+  interruptedTaskIds?: ReadonlySet<string>;
+}
+
+/** The tasks with what came of them. */
+export function withResults(
+  tasks: readonly PersonaTaskSummary[], work: PersonaWork, { interruptedTaskIds, resultByActivityId }: TaskResults,
+): PersonaTaskSummary[] {
+  const latestByTask = latestTaskActivities(work);
+  return tasks.map((task) => {
+    const latest = task.state === 'completed' ? latestByTask.get(task.id) : undefined;
+    const resultSummary = latest && resultByActivityId?.get(latest.id);
+    return {
+      ...task,
+      ...(interruptedTaskIds?.has(task.id) ? { interrupted: true as const } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
+    };
+  });
 }
 
 /** The chats of a Persona, the one it last worked in first; `shown` of them, or all. */
@@ -327,12 +342,12 @@ export function projectCurrent(work: PersonaWork, activeActivityId?: string, res
  */
 export function projectPersonaPresentation(
   work: PersonaWork,
-  options: Parameters<typeof projectTasks>[1] = {},
+  options: Parameters<typeof projectTasks>[1] & TaskResults = {},
 ): PersonaPresentationSummary {
   const history = projectHistory(work);
   return {
     conversations: projectConversations(work, undefined, options.activeActivityId).shown,
-    tasks: projectTasks(work, options),
+    tasks: withResults(projectTasks(work, options), work, options),
     history: history.entriesOf(history.activities, options),
     current: projectCurrent(work, options.activeActivityId, options),
     queuedInputCount: queuedInputCount(work),

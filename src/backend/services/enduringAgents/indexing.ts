@@ -447,9 +447,10 @@ async function takeSharedIndexApart(config: Config, files: readonly string[]): P
 }
 
 /**
- * Up to 3.51 one index held the records of all Personas. The first start of a newer version takes it apart, so hardly a
- * record has to be read again. When there are indexes here as well, somebody went back to such a version in between. They do not
- * know what it changed, so they go and are made again from the records.
+ * Up to 3.51 one index held the records of all Personas. The first start of a newer version takes it apart and
+ * reads only the records of entries that say too little. The entries of Activities all do: their indexes are made again from the
+ * records, once. When there are indexes here as well, somebody went back to such a version in between. They do not know what it
+ * changed, so they go and are made again from the records.
  */
 async function splitSharedIndex(config: Config): Promise<void> {
   const files = ['index', 'generation'].map(part => path.join(getWorkspaceDbDir(), `${config.collection}.${part}.json`));

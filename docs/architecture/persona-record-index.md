@@ -12,8 +12,11 @@ an index for each Persona. It is derived data; the records in
 A Persona that has nothing in a collection has none of these files. They go with
 the folder of its records when the Persona is deleted. Up to version 3.51 one
 index held all Personas (`db/<collection>.index.json`). The first use of an index in
-a newer version takes it apart, without opening the records, and everybody waits for
-that, so nothing is saved beside it. When that file is there again although there are
+a newer version takes it apart, and everybody waits for that, so nothing is saved
+beside it. Most entries are taken over as they are. The records of forgotten notes are
+opened, because their old entries do not say whether a note went into another one. The old
+entries of Activities say too little altogether, so these indexes are made again from
+every Activity record. An agent with much finished work pays for this once. When that file is there again although there are
 indexes for each Persona, somebody went back to an older version in between. Then
 everything in `db/indexes/<collection>/` is removed and made again from the records.
 
@@ -84,9 +87,10 @@ right now. Its entries of Activities say what a list and its filters need (what 
 ended, which chat and which task it belongs to), so older ones are completed once from their records.
 
 The page of an agent asks for the parts it shows: `GET /v1/personas/{id}/page` for its state and its tasks,
-`/notes` for its memory and `/history` for its chats and what it did. Search, filters and counts are answered from the
+`/notes` for its memory and `/history` for its chats and what it did. Filters and counts are answered from the
 indexes, and only the records of the shown entries are opened, so an agent with 10,000 finished works opens as fast
-as a new one.
+as a new one. A search for words reads every note: the index does not hold their text. A note whose record cannot be
+read is left out, also of the count, and the next one takes its place.
 
 Role versions, behavior bindings and app grants are global collections;
 a small index of owners ([quiet at rest](./quiet-at-rest.md)) names the bindings

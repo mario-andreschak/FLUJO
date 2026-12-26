@@ -13,6 +13,7 @@ import { readPersonaHistory, readPersonaPage } from '@/backend/services/enduring
 import { resultsOf } from '@/backend/services/enduringAgents/personaResults';
 import type { MemoryItem, PersonaNoteGroup, PersonaNotes } from '@/shared/types/enduringAgent';
 import { getCurrentWorkspace, getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 import { saveFinishedWork } from '../../scripts/lots-of-data/finishedWork';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
@@ -65,8 +66,8 @@ it('shows the same tasks, history and state as the whole record of the agent', f
   expect(page!.presentation).toEqual({ tasks: whole.tasks, current: whole.current, queuedInputCount: whole.queuedInputCount });
   expect(page!.presentation.current).not.toBeNull();
   expect(page!.runtime.projection).toEqual(snapshot!.runtime.projection);
-  expect(history.entries).toEqual(whole.history);
-  expect(history.chats).toEqual({ count: whole.conversations.length, shown: whole.conversations });
+  expect(history!.entries).toEqual(whole.history);
+  expect(history!.chats).toEqual({ count: whole.conversations.length, shown: whole.conversations });
 }));
 
 it('lets others work in between while it looks through all finished work', fresh(async () => {
@@ -97,16 +98,23 @@ it('opens the results of the tasks it shows and no other finished work', fresh(a
   expect((await openedDuring('activities', () => readPersonaPage('ada', { endedTasks: 2 }))).opened).toEqual([]);
 }));
 
+it('gives the result of the task somebody opened, however long ago it ended', fresh(async () => {
+  await agentWithWork();
+  const page = await readPersonaPage('ada', { endedTasks: 1, task: 'work-ada-0' });
+  expect(page!.presentation.tasks.map(({ resultSummary }) => resultSummary).filter(Boolean)).toEqual([`Answer ${WORKS - 3}`, 'Answer 0']);
+}));
+
 it('filters what the agent did, and opens only what is shown of it', fresh(async () => {
   await agentWithWork();
   const { value: history, opened } = await openedDuring('flowDispatches', () => (
     readPersonaHistory('ada', { chats: 5, entries: 2, kind: 'assignment', since: 1_000_000 * 31 })
   ));
   expect(history).toMatchObject({ total: WORKS, count: 10, kinds: expect.arrayContaining(['assignment', 'interactive_chat']), outcomes: ['completed'] });
-  expect(history.entries.map(({ resultSummary }) => resultSummary)).toEqual([`Answer ${WORKS - 3}`, `Answer ${WORKS - 6}`]);
-  expect(history.chats).toMatchObject({ count: WORKS, shown: { length: 5 } });
+  expect(history!.entries.map(({ resultSummary }) => resultSummary)).toEqual([`Answer ${WORKS - 3}`, `Answer ${WORKS - 6}`]);
+  expect(history!.chats).toMatchObject({ count: WORKS, shown: { length: 5 } });
   expect(opened.sort()).toEqual([`dispatch-ada-${WORKS - 3}`, `dispatch-ada-${WORKS - 6}`].sort());
   expect(await readPersonaHistory('ada', { chats: 0, entries: 5, outcome: 'cancelled' })).toMatchObject({ total: WORKS, count: 0, entries: [] });
+  expect(await readPersonaHistory('nobody', { chats: 5, entries: 5 })).toBeNull();
 }));
 
 it('gives the notes that are shown with those that contradict them, and finds words in all of them', fresh(async () => {
@@ -127,6 +135,19 @@ it('gives the notes that are shown with those that contradict them, and finds wo
   expect(found).toMatchObject({ total: 84, groups: { remembered: { count: 11 }, look: { count: 0, notes: [] } } });
   expect(shownIds(found, 'remembered')).toEqual(['n79', 'n78', 'n77']);
   expect(await readPersonaNotes('nobody', { show: SHOW })).toBeNull();
+}));
+
+it('leaves out a note that cannot be read, also of the count, and shows the next one instead', fresh(async () => {
+  await createPersonaFromRole({ id: 'ada', name: 'Ada' });
+  await saveMemoryItems('ada', ['a', 'b', 'c', 'd'].map((id, index) => note(id, { updatedAt: 9 - index })));
+  const { content: _content, ...withoutText } = note('b', { updatedAt: 8 });
+  await fs.writeFile(path.join(getWorkspaceDbDir(), ENDURING_AGENT_COLLECTIONS.memoryItems, 'ada', 'b.json'), JSON.stringify(withoutText));
+  forgetCachedWorkspace(getCurrentWorkspace());
+  for (const [remembered, query, shown] of [[2, '', ['a', 'c']], [Number.MAX_SAFE_INTEGER, '', ['a', 'c', 'd']], [2, 'text', ['a', 'c']]] as const) {
+    const notes = await readPersonaNotes('ada', { query, show: { ...SHOW, remembered } });
+    expect(notes).toMatchObject({ total: 3, groups: { remembered: { count: 3 } } });
+    expect(shownIds(notes, 'remembered')).toEqual(shown);
+  }
 }));
 
 it('opens a note as it is today, also by the address of an earlier text', fresh(async () => {

@@ -51,7 +51,7 @@ export default function Memory({ section }: { section?: string }) {
       onDecide={(other) => setPair({ note, other })}
     />
   );
-  const show = (group: PersonaNoteGroup, count: number) => setWanted((now) => ({ ...now, [group]: count }));
+  const show = (group: PersonaNoteGroup, count: number) => setWanted((now) => ({ ...now, [group]: Math.max(now[group] ?? 0, count) }));
   const listOf = (group: PersonaNoteGroup, { count, notes }: PersonaNotes['groups'][PersonaNoteGroup]) => ({
     notes: notes.map(({ note }) => note),
     total: count,

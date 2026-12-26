@@ -1,4 +1,3 @@
-import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
 import type {
   MemoryItem,
   PersonaActivityKind,
@@ -18,11 +17,13 @@ import {
   projectHistory,
   projectTasks,
   queuedInputCount,
+  withResults,
   type PersonaWork,
 } from './personaPresentation';
-import { dispatchesToShow, resultsOf, sourcesAtWork } from './personaResults';
+import { dispatchesToShow, interruptedAmong, resultsOf } from './personaResults';
 import { observeRuntime } from './runtimeObservability';
 import {
+  getPersona,
   getPersonaLease,
   getPersonaSetup,
   listPersonaAppGrants,
@@ -66,14 +67,15 @@ async function observe(persona: PersonaSetup['persona'], work: PersonaWork, leas
     activities: work.activities,
     mailboxItems: entries.map((entry) => opened.get(entry.id) ?? {
       ...entry,
-      status: entry.status as 'completed',
       claimedActivityId: endedEarly && activityIdForMailbox(entry.id) === endedEarly ? endedEarly : undefined,
     }),
   });
 }
 
-/** One Persona for its page. The page asks for its notes and its history apart, a part at a time. */
-export async function readPersonaPage(personaId: string, { endedTasks }: { endedTasks: number }): Promise<PersonaPage | null> {
+/** One Persona for its page, with the results of the last `endedTasks` and of the opened `task`. Its notes and its history are asked for apart. */
+export async function readPersonaPage(
+  personaId: string, { endedTasks, task: opened }: { endedTasks: number; task?: string },
+): Promise<PersonaPage | null> {
   const setup = await getPersonaSetup(personaId);
   if (!setup) return null;
   const [work, lease, appGrants, memory] = await Promise.all([
@@ -85,12 +87,14 @@ export async function readPersonaPage(personaId: string, { endedTasks }: { ended
   const runtime = await observe(setup.persona, work, lease);
   const activeActivityId = runtime.projection.active?.activityId;
 
+  const tasks = projectTasks(work, { activeActivityId });
   const latest = latestTaskActivities(work);
-  const shown = projectTasks(work, { activeActivityId }).filter(({ state }) => state === 'completed').slice(0, endedTasks);
+  const shown = [
+    ...tasks.filter(({ state }) => state === 'completed').slice(0, endedTasks),
+    ...tasks.filter(({ id }) => id === opened),
+  ];
   const dispatches = await dispatchesToShow(personaId, new Set(shown.flatMap(({ id }) => latest.get(id)?.id ?? [])));
-  const atWork = sourcesAtWork(dispatches);
-  const interruptedTaskIds = await interruptedTasks(personaId, work.workItems
-    .filter(({ id, status }) => !atWork.has(id) && status !== 'completed' && status !== 'cancelled').map(({ id }) => id));
+  const interruptedTaskIds = await interruptedAmong(personaId, work.workItems, dispatches);
   return {
     ...setup,
     appGrants: appGrants.sort((left, right) => left.mcpServerName.localeCompare(right.mcpServerName) || left.id.localeCompare(right.id)),
@@ -99,7 +103,7 @@ export async function readPersonaPage(personaId: string, { endedTasks }: { ended
     memory,
     runtime,
     presentation: {
-      tasks: projectTasks(work, { activeActivityId, interruptedTaskIds, ...resultsOf(dispatches) }),
+      tasks: withResults(tasks, work, { interruptedTaskIds, ...resultsOf(dispatches) }),
       current: projectCurrent(work, activeActivityId),
       queuedInputCount: queuedInputCount(work),
     },
@@ -115,7 +119,8 @@ export interface PersonaHistoryQuery {
 }
 
 /** What a Persona did, `entries` of it and `chats` of its chats. Only the results of these are opened. */
-export async function readPersonaHistory(personaId: string, query: PersonaHistoryQuery): Promise<PersonaHistory> {
+export async function readPersonaHistory(personaId: string, query: PersonaHistoryQuery): Promise<PersonaHistory | null> {
+  if (!await getPersona(personaId)) return null;
   const work = await readWork(personaId);
   const { activities, entriesOf } = projectHistory(work);
   const found = activities.filter(({ kind, outcome, occurredAt }) => (
