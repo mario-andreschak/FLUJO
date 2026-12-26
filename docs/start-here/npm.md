@@ -15,7 +15,16 @@ an empty one. MCP servers may still need `git`, `python`/`uv`, or Node on your
 `flujo-ai` — the name `flujo` is blocked by npm's similarity rules — but the
 installed command is still `flujo`.)
 
-Ctrl+C closes FLUJO. If something is not saved yet, for example because the disk is full, one line says what, and FLUJO
+The first start takes a few minutes, because npm downloads FLUJO first (about
+800 MB); it shows only a turning line meanwhile. Later starts take seconds. The
+window then says where to open FLUJO and where your data is. While you already
+work, FLUJO gets the browser for its browser app in the background (about 200 MB,
+once); the page Apps shows it at that app. `FLUJO_SKIP_PATCHRIGHT_DOWNLOAD=1`
+leaves it out. If a start says that another program uses the port, use the free
+one it names.
+
+Leave the window open while you use FLUJO. Ctrl+C or closing the window ends it
+and everything its tools started. If something is not saved yet, for example because the disk is full, one line says what, and FLUJO
 closes once it is saved. Ctrl+C again closes it at once and gives that up.
 
 Embedding launchers can set `FLUJO_BOOTSTRAP_DIR` to an absolute directory before
