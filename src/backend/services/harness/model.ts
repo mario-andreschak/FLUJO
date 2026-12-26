@@ -70,7 +70,8 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
     tokens = tokens === null || more === null ? null : tokens + more;
   }
   const content = result.completion.choices[0]?.message?.content;
-  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started, tokens };
+  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started, tokens,
+    ...(context.answeredBy ? { answeredBy: [...context.answeredBy] } : {}) };
 }
 
 export async function harnessModelOptions() {

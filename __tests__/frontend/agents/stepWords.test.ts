@@ -13,10 +13,10 @@ const about = (...data: Parameters<typeof step>) => aboutStep(step(...data).data
 
 describe('What a step says about itself', () => {
   it('names steps nobody has named in the words of the person', () => {
-    expect(stepName(step('a', 'process', {}, 'Process Node'), en.t)).toBe('AI');
-    expect(stepName(step('a', 'start', {}, 'Start'), en.t)).toBe('For every step');
-    expect(translate('de', 'agentEdit.kind.subflow')).toBe(stepName(step('a', 'subflow', {}, 'Subflow Node'), key => translate('de', key)));
-    expect(stepName(step('a', 'process', {}, 'Look it up'), en.t)).toBe('Look it up');
+    expect(stepName(step('a', 'process', {}, 'Process Node'), en.t, undefined)).toBe('AI');
+    expect(stepName(step('a', 'start', {}, 'Start'), en.t, undefined)).toBe('For every step');
+    expect(translate('de', 'agentEdit.kind.subflow')).toBe(stepName(step('a', 'subflow', {}, 'Subflow Node'), key => translate('de', key), undefined));
+    expect(stepName(step('a', 'process', {}, 'Look it up'), en.t, undefined)).toBe('Look it up');
   });
 
   it('says in one line what a person wrote or chose', () => {
@@ -39,6 +39,18 @@ describe('What a step says about itself', () => {
     expect(stepSummary(agent.nodes[1], known, en)).toBe('Claude Opus · Web search');
     expect(stepProblem(agent.nodes[1], known, en.t)).toBeUndefined();
     expect(stepText(agent.nodes.at(-1)!, known, en).name).toBe('Web search');
+  });
+
+  it('calls an app what the list of apps calls it today, and keeps a name a person typed', () => {
+    const app = (name: string, more = {}) => step('app', 'mcp', { boundServer: 'github-studio-pc', ...more }, name);
+    const named = (shownName: string) => [{ name: 'github-studio-pc', shownName }];
+    for (const saved of ['github-studio-pc', 'MCP Node', 'GitHub · Studio PC']) {
+      expect(stepName(app(saved), en.t, named('GitHub · Studio PC'))).toBe('GitHub · Studio PC');
+      expect(stepName(app(saved), en.t, named('GitHub · Workshop'))).toBe('GitHub · Workshop');
+    }
+    expect(stepName(app('My code', { nameIsCustom: true }), en.t, named('GitHub · Workshop'))).toBe('My code');
+    expect(stepName(app('GitHub · Studio PC'), en.t, [])).toBe('GitHub · Studio PC');
+    expect(stepName(app('GitHub · Studio PC'), en.t, undefined)).toBe('GitHub · Studio PC');
   });
 
   it('says what is still missing, and nothing while it is not known yet', () => {

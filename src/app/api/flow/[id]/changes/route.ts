@@ -5,7 +5,7 @@ import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { createLogger } from '@/utils/logger';
-import { json } from '../../_helpers';
+import { failed, json } from '../../_helpers';
 
 const log = createLogger('app/api/flow/[id]/changes/route');
 
@@ -40,7 +40,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     return json(outcome.flow, 200);
   } catch (error) {
     log.error('Error handling POST request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 

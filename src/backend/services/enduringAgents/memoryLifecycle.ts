@@ -35,6 +35,9 @@ const LONGEST_REST_MS = 24 * HOUR_MS;
 /** Notes saved per lock, so an Activity that wants to start waits for one such step at most. */
 const NOTES_PER_LOCK = 50;
 const LIVE_STATUSES = ['candidate', 'active'];
+/** What the agent concluded itself is kept without a person only when it came up in more chats than this. */
+const CHATS_BEFORE_CONFIRMING = 3;
+const CONFIRM_AFTER_MS = 24 * HOUR_MS;
 
 export interface SweepStatistics {
   promoted: number;
@@ -96,10 +99,10 @@ async function loadState(): Promise<UpkeepState> {
 }
 
 /** What decides whether a Persona's notes may be confirmed without a person. */
-async function confirmationRules(personaId: string, settings: Required<MemorySettings>): Promise<string> {
+async function confirmationRules(personaId: string, settings: MemorySettings): Promise<string> {
   if (!settings.autoPromoteEnabled) return 'off';
   if ((await getPersona(personaId))?.autonomyLevel === 'locked') return 'locked';
-  return `${settings.autoPromoteMinCorroborations}:${settings.autoPromoteMinAgeHours}`;
+  return 'on';
 }
 
 /** One value per Persona that differs as soon as one of its notes was added, changed or removed. */
@@ -123,8 +126,8 @@ function mayBecomeActive(note: MemoryItem): boolean {
 }
 
 /** A correction replaces another note, so it always waits for a person. */
-function wasSeenOften(note: MemoryItem, settings: Required<MemorySettings>): boolean {
-  const needed = note.trust === 'model_inference' ? Math.max(1, settings.autoPromoteMinCorroborations) : 1;
+function wasSeenOften(note: MemoryItem): boolean {
+  const needed = note.trust === 'model_inference' ? CHATS_BEFORE_CONFIRMING : 1;
   return !note.supersedes?.length
     && countMemorySightings(note.sourceRefs) > needed
     && mayBecomeActive(note);
@@ -148,7 +151,6 @@ export function linksBetween(live: ReadonlyMap<string, MemoryItem>): Map<string,
 function planUpkeep(
   notes: readonly MemoryItem[],
   mayConfirm: boolean,
-  settings: Required<MemorySettings>,
   now: number,
 ): UpkeepPlan {
   const changes: NoteChange[] = [];
@@ -159,7 +161,7 @@ function planUpkeep(
 
   for (const note of notes) {
     if (note.status === 'candidate') {
-      if (mayConfirm && wasSeenOften(note, settings)) {
+      if (mayConfirm && wasSeenOften(note)) {
         confirmable.add(note.id);
       } else if (note.expiresAt !== undefined && note.reviewedAt === undefined) {
         if (note.expiresAt <= now) {
@@ -180,7 +182,7 @@ function planUpkeep(
   for (const note of live.values()) {
     const { conflictsWith = [], ...rest } = note;
     const open = [...(links.get(note.id) ?? [])].sort();
-    const confirmFrom = note.createdAt + settings.autoPromoteMinAgeHours * HOUR_MS;
+    const confirmFrom = note.createdAt + CONFIRM_AFTER_MS;
     if (confirmable.has(note.id) && open.length === 0) {
       if (confirmFrom <= now) {
         changes.push({
@@ -225,7 +227,7 @@ function concernsOneNote(error: unknown): boolean {
 async function sweepPersona(
   personaId: string,
   now: number,
-  settings: Required<MemorySettings>,
+  settings: MemorySettings,
   stats: SweepStatistics,
 ): Promise<Pick<PersonaProgress, 'dueAt'> | undefined> {
   const persona = await getPersona(personaId);
@@ -233,7 +235,6 @@ async function sweepPersona(
   const { changes, dueAt } = planUpkeep(
     await listMemoryItems(personaId, { statuses: LIVE_STATUSES }),
     settings.autoPromoteEnabled && persona.autonomyLevel !== 'locked',
-    settings,
     now,
   );
   const failures: unknown[] = [];

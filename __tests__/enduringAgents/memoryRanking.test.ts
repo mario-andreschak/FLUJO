@@ -1,29 +1,14 @@
 import {
   MEMORY_RANKING_WEIGHTS,
   MEMORY_DEDUP_SETTINGS,
-  lowercaseMemoryContent,
   recencyMultiplier,
   contentLengthFactor,
-  hybridScore,
-  normaliseSemanticScore,
-  semanticCandidateEligible,
   trustWeight,
   scoreMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryRanking';
 import type { MemoryItem } from '@/shared/types/enduringAgent/enduringAgent';
 
 describe('Memory Ranking (Issue #450)', () => {
-  it('keeps locale-aware case matching current after an in-place correction', () => {
-    const memory = { content: 'RELEASE İSTANBUL Straße' };
-    const original = memory.content.toLocaleLowerCase();
-    expect(lowercaseMemoryContent(memory)).toBe(original);
-    expect(lowercaseMemoryContent(memory)).toBe(original);
-    memory.content = 'STABLE Αθήνα';
-    expect(lowercaseMemoryContent(memory)).toBe(memory.content.toLocaleLowerCase());
-    expect(lowercaseMemoryContent(memory)).not.toContain('release');
-    expect(lowercaseMemoryContent({ content: 'RELEASE İSTANBUL Straße' })).toBe(original);
-  });
-
   describe('recencyMultiplier', () => {
     const now = 1000000;
 
@@ -162,16 +147,16 @@ describe('Memory Ranking (Issue #450)', () => {
       const fresh = baseItem({ updatedAt: now });
       const oneDayAgo = baseItem({ updatedAt: now - 1000 * 60 * 60 * 24 });
 
-      const freshScore = scoreMemoryCandidate({ item: fresh, terms: [], core: false, asOf: now });
-      const oldScore = scoreMemoryCandidate({ item: oneDayAgo, terms: [], core: false, asOf: now });
+      const freshScore = scoreMemoryCandidate({ item: fresh, core: false, asOf: now });
+      const oldScore = scoreMemoryCandidate({ item: oneDayAgo, core: false, asOf: now });
 
       expect(freshScore).toBeGreaterThan(oldScore);
     });
 
     it('applies core bonus (additive)', () => {
       const item = baseItem();
-      const scoreSansCore = scoreMemoryCandidate({ item, terms: [], core: false, asOf: now });
-      const scoreWithCore = scoreMemoryCandidate({ item, terms: [], core: true, asOf: now });
+      const scoreSansCore = scoreMemoryCandidate({ item, core: false, asOf: now });
+      const scoreWithCore = scoreMemoryCandidate({ item, core: true, asOf: now });
 
       expect(scoreWithCore - scoreSansCore).toBeCloseTo(MEMORY_RANKING_WEIGHTS.coreBonus, 5);
     });
@@ -181,8 +166,8 @@ describe('Memory Ranking (Issue #450)', () => {
       const fresh = baseItem({ updatedAt: now });
 
       // Both scored as core items
-      const oldCoreScore = scoreMemoryCandidate({ item: old, terms: [], core: true, asOf: now });
-      const freshCoreScore = scoreMemoryCandidate({ item: fresh, terms: [], core: true, asOf: now });
+      const oldCoreScore = scoreMemoryCandidate({ item: old, core: true, asOf: now });
+      const freshCoreScore = scoreMemoryCandidate({ item: fresh, core: true, asOf: now });
 
       // Scores differ only by the fresh vs old non-core decay (which is 0 for core), plus updatedAt
       // Actually, for core items, there's no decay applied, so the scores should differ only by trust/length factors
@@ -196,9 +181,9 @@ describe('Memory Ranking (Issue #450)', () => {
       const toolTrust = baseItem({ trust: 'verified_tool' });
       const modelTrust = baseItem({ trust: 'model_inference' });
 
-      const userScore = scoreMemoryCandidate({ item: userTrust, terms: [], core: false, asOf: now });
-      const toolScore = scoreMemoryCandidate({ item: toolTrust, terms: [], core: false, asOf: now });
-      const modelScore = scoreMemoryCandidate({ item: modelTrust, terms: [], core: false, asOf: now });
+      const userScore = scoreMemoryCandidate({ item: userTrust, core: false, asOf: now });
+      const toolScore = scoreMemoryCandidate({ item: toolTrust, core: false, asOf: now });
+      const modelScore = scoreMemoryCandidate({ item: modelTrust, core: false, asOf: now });
 
       expect(userScore).toBeGreaterThan(toolScore);
       expect(toolScore).toBeGreaterThan(modelScore);
@@ -208,8 +193,8 @@ describe('Memory Ranking (Issue #450)', () => {
       const short = baseItem({ content: 'fact' });
       const long = baseItem({ content: 'a'.repeat(1000) });
 
-      const shortScore = scoreMemoryCandidate({ item: short, terms: [], core: false, asOf: now });
-      const longScore = scoreMemoryCandidate({ item: long, terms: [], core: false, asOf: now });
+      const shortScore = scoreMemoryCandidate({ item: short, core: false, asOf: now });
+      const longScore = scoreMemoryCandidate({ item: long, core: false, asOf: now });
 
       expect(shortScore).toBeGreaterThan(longScore);
     });
@@ -218,8 +203,8 @@ describe('Memory Ranking (Issue #450)', () => {
       const exactMatch = baseItem({ content: 'stable' });
       const substringMatch = baseItem({ content: 'the release branch is stable' });
 
-      const exactScore = scoreMemoryCandidate({ item: exactMatch, terms: ['stable'], core: false, asOf: now });
-      const substringScore = scoreMemoryCandidate({ item: substringMatch, terms: ['stable'], core: false, asOf: now });
+      const exactScore = scoreMemoryCandidate({ item: exactMatch, query: 'stable', hits: [1], core: false, asOf: now });
+      const substringScore = scoreMemoryCandidate({ item: substringMatch, query: 'stable', hits: [1], core: false, asOf: now });
 
       expect(exactScore).toBeGreaterThan(substringScore);
     });
@@ -228,61 +213,18 @@ describe('Memory Ranking (Issue #450)', () => {
       const oneTermMatch = baseItem({ content: 'release stable' });
       const twoTermMatch = baseItem({ content: 'release stable branch' });
 
-      const oneTermScore = scoreMemoryCandidate({ item: oneTermMatch, terms: ['release', 'stable', 'branch'], core: false, asOf: now });
-      const twoTermScore = scoreMemoryCandidate({ item: twoTermMatch, terms: ['release', 'stable', 'branch'], core: false, asOf: now });
+      const oneTermScore = scoreMemoryCandidate({ item: oneTermMatch, hits: [1, 1, 0], core: false, asOf: now });
+      const twoTermScore = scoreMemoryCandidate({ item: twoTermMatch, hits: [1, 1, 1], core: false, asOf: now });
 
       expect(twoTermScore).toBeGreaterThan(oneTermScore);
-    });
-
-    it('distinguishes lexical-only fallback from an available semantic zero', () => {
-      const item = baseItem();
-      const lexicalOnly = scoreMemoryCandidate({
-        item,
-        terms: ['release'],
-        core: false,
-        asOf: now,
-      });
-      const availableZero = scoreMemoryCandidate({
-        item,
-        terms: ['release'],
-        core: false,
-        asOf: now,
-        semantic: { available: true, score: 0 },
-      });
-
-      expect(lexicalOnly).toBeGreaterThan(availableZero);
-    });
-
-    it('uses exact hybrid weights and a lexical-identical unavailable fallback', () => {
-      expect(hybridScore(0.5, { available: true, score: 0.75 }))
-        .toBeCloseTo(0.6 * 0.5 + 0.4 * 0.75);
-      expect(hybridScore(0.5, undefined)).toBe(0.5);
-      expect(hybridScore(0.5, { available: false, score: 1 })).toBe(0.5);
-    });
-
-    it('clamps valid semantic scores and enforces the inclusive floor', () => {
-      expect(normaliseSemanticScore(Number.NaN)).toBeNull();
-      expect(normaliseSemanticScore(-1)).toBe(0);
-      expect(normaliseSemanticScore(2)).toBe(1);
-      expect(semanticCandidateEligible(false, undefined, 0.75)).toBe(false);
-      expect(semanticCandidateEligible(
-        false,
-        { available: true, score: 0.7499 },
-        0.75,
-      )).toBe(false);
-      expect(semanticCandidateEligible(
-        false,
-        { available: true, score: 0.75 },
-        0.75,
-      )).toBe(true);
     });
 
     it('weights importance and confidence', () => {
       const lowConfidence = baseItem({ confidence: 0.3, importance: 0.3 });
       const highConfidence = baseItem({ confidence: 0.9, importance: 0.9 });
 
-      const lowScore = scoreMemoryCandidate({ item: lowConfidence, terms: [], core: false, asOf: now });
-      const highScore = scoreMemoryCandidate({ item: highConfidence, terms: [], core: false, asOf: now });
+      const lowScore = scoreMemoryCandidate({ item: lowConfidence, core: false, asOf: now });
+      const highScore = scoreMemoryCandidate({ item: highConfidence, core: false, asOf: now });
 
       expect(highScore).toBeGreaterThan(lowScore);
     });

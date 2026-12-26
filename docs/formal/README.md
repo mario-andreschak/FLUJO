@@ -53,6 +53,7 @@ same steps as the code:
 | Append, roll back a failed append, or fence an unknown outcome | `withConversationLogWriter` in `conversationPublicationIO.ts` |
 | Write new message files, replace the state file, then remove the files it no longer names | `writeConversationFile` in `conversationFiles.ts` |
 | Settle: release the slot and any quarantine; clear the fence on success | `publishConversation` in `conversationPublication.ts` |
+| A failed save is wanted again, until it is stored; an answer goes on meanwhile | `saveChatLater.ts` for the state, `addToLog` in `conversationLog.ts` for the lines |
 | A backup or restore waits until no live writer lock is left | `withWorkspaceProcessSnapshot` in `runtimeLock.ts` |
 | A crash keeps the files and loses everything in memory; a restart is a new process instance | |
 
