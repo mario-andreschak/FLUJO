@@ -228,7 +228,7 @@ export const chatSetupMessageRows = {
   'chat.setup.speedFast': ['Fast', 'Rápida', 'Schnell', 'Rapide', 'Veloce', 'Rápida', '快速'],
   'chat.setup.longestAnswer': ['Longest answer (tokens)', 'Respuesta más larga (tokens)', 'Längste Antwort (Tokens)', 'Réponse la plus longue (jetons)', 'Risposta più lunga (token)', 'Resposta mais longa (tokens)', '最长回答（令牌）'],
   'chat.setup.moreNotLoaded': ['More settings could not be loaded.', 'No se pudieron cargar más opciones.', 'Weitere Einstellungen konnten nicht geladen werden.', 'D’autres paramètres n’ont pas pu être chargés.', 'Non è stato possibile caricare altre impostazioni.', 'Não foi possível carregar mais configurações.', '无法加载更多设置。'],
-  'chat.setup.startAt': ['Start at step', 'Empezar en el paso', 'Beginnt bei Schritt', 'Commencer à l’étape', 'Inizia dal passo', 'Começar na etapa', '从步骤开始'],
+  'chat.setup.startAt': ['Start at step', 'Empezar en el paso', 'Beginnt bei Schritt', 'Commencer à l’étape', 'Inizia dal passo', 'Começar no passo', '从步骤开始'],
   'chat.setup.fromTheStart': ['From the start', 'Desde el principio', 'Von Anfang an', 'Depuis le début', 'Dall’inizio', 'Do começo', '从头开始'],
   'chat.setup.ability': ['Uses the ability', 'Usa la habilidad', 'Nutzt die Fähigkeit', 'Utilise la capacité', 'Usa la capacità', 'Usa a habilidade', '使用能力'],
   'chat.setup.everything': ['Everything it can do', 'Todo lo que sabe hacer', 'Alles, was er kann', 'Tout ce qu’il sait faire', 'Tutto ciò che sa fare', 'Tudo o que sabe fazer', '它的全部能力'],

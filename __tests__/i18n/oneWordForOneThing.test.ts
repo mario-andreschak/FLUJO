@@ -58,14 +58,14 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
   it: [
     { word: /\bconversazion[ei]\b/i, use: 'chat' },
     { word: /\bfluss[oi] di lavoro\b|\bworkflow\b|\bsotto-?(?:fluss[oi]|agent[ei])\b/i, use: 'agente, or aiutante' },
-    { word: /\bnod[oi]\b/i, use: 'passo' },
+    { word: /\bnod[oi]\b|\bpassagg(?:io|i)\b(?! all’altra)/i, use: 'passo' },
     { word: /\bserver MCP\b|\bapplicazion[ei]\b/i, use: 'app', fitsForDevelopers: true },
     { word: /\bmodell[oi] (?:IA|AI)\b|\bconnession[ei] (?:IA|AI|di IA|all’IA)\b/i, use: 'modello di IA' },
   ],
   pt: [
     { word: /\bconversas?\b/i, use: 'chat' },
     { word: /\bfluxos? de trabalho\b|\bfluxos\b|\bsub(?:fluxo|agente)s?\b/i, use: 'agente, or ajudante' },
-    { word: /\bnós? de\b|\bnó\b/i, use: 'passo' },
+    { word: /\bnós? de\b|\bnó\b|\betapas?\b/i, use: 'passo' },
     { word: /\bservidor(?:es)? MCP\b|\baplicativos?\b|\baplicaç(?:ão|ões)\b/i, use: 'app', fitsForDevelopers: true },
     { word: /\b(?:definições|ajustes)\b/i, use: 'configurações' },
     { word: /\bconex(?:ão|ões) (?:de|com a) IA\b/i, use: 'modelo de IA' },
