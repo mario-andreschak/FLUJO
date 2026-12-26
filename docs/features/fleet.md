@@ -617,7 +617,10 @@ reply.
   on (FLUJO may have restarted there), so the machine that keeps the line
   posts every 15 seconds which calls it is working on (`working` in the same
   POST, announced by `working=1` in the signed inbox path). A call it no
-  longer names fails after two minutes. When FLUJO was started again there, its
+  longer names fails after two minutes. A line can break without a word, and
+  what was written into it is lost: when the same FLUJO opens its next line, a
+  call it never named or answered is written into that one again, unchanged, so
+  its signature lets it run only once. When FLUJO was started again there, its
   first line says so (`run=` in the same path) and the calls it does not know
   fail at once; one nobody waits for any more is
   stopped there. An older FLUJO names none and gets 61 minutes to start its

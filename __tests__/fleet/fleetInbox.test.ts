@@ -181,6 +181,31 @@ describe('a call that is still worked on, or not any more', () => {
     expect(meanwhile.outcome()).toBeUndefined();
   });
 
+  it('sends a call that was lost in a broken line again as soon as the next line opens, and only that one', async () => {
+    const line = () => asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'first' }));
+    line();
+    const [lost, atWork] = [ask(), ask()];
+    asking.run(() => acceptReplyChunks(PEER, [], [atWork.id]));
+    const next = line();
+    const later = ask();
+    const frames = await readFrames(next.body!, 2);
+    expect(frames.map((frame) => (JSON.parse((JSON.parse(frame) as FleetRpcEnvelope).body) as { id: string }).id)).toEqual([lost.id, later.id]);
+  });
+
+  it('goes on waiting when the call it sent again had arrived the first time', async () => {
+    const line = () => asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true, run: 'first' }));
+    line();
+    const { id, outcome } = ask();
+    line();
+    const problem = FleetError.of('REPLAYED', 'This request was already received once and is not run again.').problem;
+    asking.run(() => acceptReplyChunks(PEER, [{ id, seq: 0, problem }]));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(outcome()).toBeUndefined();
+    asking.run(() => acceptReplyChunks(PEER, [{ id, seq: 0, status: 200, done: true }]));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(outcome()).toBe(200);
+  });
+
   it('keeps the calls of a second FLUJO on the same folder, and of one that only opens its line again', async () => {
     const other = new AbortController();
     asking.run(() => openInboxStream(PEER, other.signal, { encrypted: true, namesCalls: true, run: 'first' }));

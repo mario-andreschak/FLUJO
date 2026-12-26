@@ -31,6 +31,9 @@ const log = createLogger('backend/services/fleet/inbox');
  * `working=1` in the same path and posts every 15 seconds which calls it is working on; a call it stops naming fails
  * after two minutes. An older FLUJO names none. The path also names the run of FLUJO that keeps the line (`run=`): when
  * a FLUJO that was just started opens its first line, the calls of the one before it are over at once.
+ *
+ * A line can break without a word, and what was written into it is lost. So when the same run opens its next line, every
+ * call that showed no sign of life goes down that one again, unchanged: its signature lets it run only once.
  */
 
 export const INBOX_WINDOW_MS = 50_000;
@@ -58,9 +61,13 @@ interface InboxStream {
   send(frame: string): boolean;
 }
 
-interface QueuedCall {
+interface WrittenCall {
   frame: string;
+  signedAt: number;
   encrypted: boolean;
+}
+
+interface QueuedCall extends WrittenCall {
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
   sent(stream: InboxStream): void;
@@ -95,6 +102,10 @@ const fits = (encrypted: boolean, need: InboxNeed): boolean => encrypted || !nee
 
 interface PendingAnswer {
   peerId: string;
+  call: WrittenCall;
+  /** The other machine named the call, or answered it. */
+  isHeardOf: boolean;
+  isSentAgain: boolean;
   /** The run of FLUJO there that got the call; missing until one did. */
   takenBy?: { run?: string };
   /** Since the call was last heard of, counted by the sweep: time this computer slept is not silence of the other. */
@@ -206,6 +217,15 @@ function endCallsOfEarlierRuns(holding: Holder, peerId: string, state: InboxStat
   }
 }
 
+/** What was written into a line that broke is lost; the machine runs a call that did arrive only once. */
+function sendAgain(holding: Holder, peerId: string, stream: InboxStream): void {
+  const lost = [...holding.pending.values()].filter(({ call, isHeardOf, takenBy, ...pending }) => pending.peerId === peerId && !isHeardOf
+    && stream.run && takenBy?.run === stream.run && fits(stream.encrypted, call) && Date.now() - call.signedAt < STALE_MS);
+  for (const pending of lost) {
+    pending.isSentAgain = stream.send(pending.call.frame) || pending.isSentAgain;
+  }
+}
+
 /** The SSE answer to a verified `GET /api/fleet/protocol/inbox` from `peerId`. */
 export function openInboxStream(peerId: string, signal: AbortSignal, options: { encrypted: boolean; namesCalls?: boolean; run?: string } = { encrypted: false }): Response {
   const encoder = new TextEncoder();
@@ -252,6 +272,7 @@ export function openInboxStream(peerId: string, signal: AbortSignal, options: { 
       state.streams.push(stream);
       state.lastHeardAt = Date.now();
       stream.send(': open\n\n');
+      sendAgain(holding, peerId, stream);
       flushQueue(state);
       keepalive = setInterval(() => {
         state.lastHeardAt = Date.now();
@@ -354,8 +375,12 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
         }));
       }
     }, options.timeoutMs);
+    const call: WrittenCall = { frame: rpcFrame(envelope), signedAt: now, encrypted: Boolean(need.encrypted) };
     const pending: PendingAnswer = {
       peerId,
+      call,
+      isHeardOf: false,
+      isSentAgain: false,
       quietMs: 0,
       nextSeq: 0,
       early: new Map(),
@@ -372,18 +397,16 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
     timer.unref?.();
     if (options.signal?.aborted) { onAbort(); return; }
     options.signal?.addEventListener('abort', onAbort, { once: true });
-    const frame = rpcFrame(envelope);
     const sent = ({ run }: InboxStream) => { pending.takenBy = { run }; };
-    const stream = deliver(inbox, frame, need);
+    const stream = deliver(inbox, call.frame, need);
     if (stream) sent(stream);
     else {
-      const call: QueuedCall = {
-        frame,
-        encrypted: Boolean(need.encrypted),
+      const queued: QueuedCall = {
+        ...call,
         expiresAt: now + REOPEN_GRACE_MS,
         timer: setTimeout(() => {
-          inbox.queue = inbox.queue.filter(entry => entry !== call);
-          call.fail(notPickedUp(`Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`));
+          inbox.queue = inbox.queue.filter(entry => entry !== queued);
+          queued.fail(notPickedUp(`Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`));
         }, REOPEN_GRACE_MS),
         sent,
         fail: error => {
@@ -391,8 +414,8 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
           if (current) fail(state, id, current, error);
         },
       };
-      call.timer.unref?.();
-      inbox.queue.push(call);
+      queued.timer.unref?.();
+      inbox.queue.push(queued);
     }
   });
 }
@@ -428,6 +451,11 @@ function applyChunk(state: Holder, id: string, pending: PendingAnswer, chunk: Fl
   }
 }
 
+function hear(pending: PendingAnswer): void {
+  pending.quietMs = 0;
+  pending.isHeardOf = true;
+}
+
 /**
  * Pieces of answers posted by `from`, and the ids of the calls it is `working` on. Answers nobody waits for any more
  * (the caller gave up or went away) come back in `unknown`, so the answering machine stops producing them.
@@ -439,7 +467,7 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[], wo
   if (inbox) inbox.lastHeardAt = Date.now();
   for (const id of working) {
     const pending = state.pending.get(id);
-    if (pending?.peerId === from) pending.quietMs = 0;
+    if (pending?.peerId === from) hear(pending);
     else unknown.push(id);
   }
   for (const chunk of chunks) {
@@ -448,7 +476,8 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[], wo
       if (!unknown.includes(chunk.id)) unknown.push(chunk.id);
       continue;
     }
-    pending.quietMs = 0;
+    if (pending.isSentAgain && chunk.problem?.code === 'REPLAYED') continue;
+    hear(pending);
     if (chunk.seq < pending.nextSeq) continue;
     if (chunk.seq > pending.nextSeq) {
       pending.early.set(chunk.seq, chunk);
