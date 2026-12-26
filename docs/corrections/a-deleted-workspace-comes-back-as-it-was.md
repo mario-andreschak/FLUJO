@@ -10,8 +10,10 @@ removed, and nothing new is put into the folder of a deleted one.
 
 Enforced by:
 - `__tests__/workspace/deletedWorkspace.test.ts`
-- `__tests__/enduringAgents/personaRecoveryRestore.test.ts`
 - `__tests__/encryption/credentialTransfer.test.ts`
 - `__tests__/frontend/components/access/accessEnded.test.tsx`
 - `__tests__/frontend/components/WorkspaceBootstrap.test.tsx`
 - `__tests__/frontend/components/WorkspaceMenu.test.tsx`
+
+Verified by:
+- `__tests__/enduringAgents/personaRecoveryRestore.test.ts`
