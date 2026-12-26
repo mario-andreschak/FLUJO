@@ -35,7 +35,6 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   'was given to exactly this name by a person, who is asked again for another': ['services/security/bundledMcpConsent.ts'],
   'names only apps that are gone, and those get no other name': ['services/pendingInputs/missingThings.ts'],
   'shows the name an app had when something happened': ['services/statistics/index.ts'],
-  'names an app only while it is gone, and forgets it once it is back': ['services/pendingInputs/missingThings.ts'],
   'saves something else and only speaks of apps': [
     'services/agentPermissions.ts', 'services/model/adapters/antigravityAcpProfile.ts', 'services/model/adapters/codexAdapter.ts',
     'services/newVersions/fetchBeside.ts', 'services/spotlight/index.ts',

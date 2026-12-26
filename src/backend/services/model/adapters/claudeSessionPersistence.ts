@@ -17,6 +17,11 @@ export interface ClaudeTranscriptCheckpoint { bytes: number; records: number; sh
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? '';
 const exists = (file: string) => fsp.access(file).then(() => true, () => false);
 
+/** Who made a mark. One that a power failure cut off names nobody. */
+function makerIn(mark: string): Partial<RuntimeProcessIdentity> {
+  try { return JSON.parse(mark); } catch { return {}; }
+}
+
 /** Canonicalize object keys, retaining array order and every provider-visible value. */
 export function canonicalSessionValue(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalSessionValue).join(',')}]`;
@@ -201,8 +206,8 @@ export async function acquireDurableClaudeSession(key: string, signal?: AbortSig
           const identity = owners.length === 1 && /^([1-9][0-9]*)\.([a-f0-9-]{36})\.json$/.exec(owners[0]);
           if (!identity) throw new Error('Unknown Claude session lease ownership.');
           const observedFile = path.join(lease, owners[0]);
-          const mark: Partial<RuntimeProcessIdentity> = await fsp.readFile(observedFile, 'utf8').then(JSON.parse).catch(() => ({}));
-          if (!await isRuntimeProcessIdentityAlive({ ...mark, pid: Number(identity[1]) })) {
+          const maker = makerIn(await fsp.readFile(observedFile, 'utf8'));
+          if (!await isRuntimeProcessIdentityAlive({ ...maker, pid: Number(identity[1]) })) {
             // Remove only the generation we observed. A competing recoverer
             // that already removed it gets ENOENT and cannot delete a new
             // owner's directory or nonce file.

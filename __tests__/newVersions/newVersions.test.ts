@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import packageJson from '../../package.json';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import type { StorageKey } from '@/shared/types/storage';
 import { processAlive } from '@/utils/process/processAlive';
 import { tryWaitingSavesNow, saveUntilStored } from '@/utils/durableSave';
@@ -402,6 +403,13 @@ describe('renewing', () => {
         await startAnew();
         expect((await versions()).sort()).toEqual(['3.50.0-bbbbbb', '99.1.0-aaaaaa']);
         expect((await flujo.versionNews()).problem).toBeUndefined();
+
+        await fs.writeFile(path.join(root, 'versions', 'news.json'), JSON.stringify({
+          renewal: { version: NEWEST, folder: '99.1.0-aaaaaa', process: { ...await getRuntimeProcessIdentity(), pid: other.pid }, isBack: false },
+        }));
+        await startAnew();
+        expect(await versions()).toEqual(['3.50.0-bbbbbb']);
+        expect(await flujo.versionNews()).toMatchObject({ problem: { version: NEWEST, reason: 'interrupted' } });
       } finally {
         other.kill();
         await once(other, 'exit');

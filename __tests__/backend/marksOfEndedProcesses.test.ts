@@ -52,3 +52,13 @@ it('goes on with a chat whose answer was cut by a hard end', async () => {
     await release();
   }
 });
+
+it('waits for a chat that is being answered, also when the mark cannot be read for a moment', async () => {
+  const release = await acquireDurableClaudeSession('busy');
+  const read = fs.readFile;
+  jest.spyOn(fs, 'readFile').mockImplementation(((file: string, ...rest: []) => String(file).includes(`${path.sep}leases${path.sep}`)
+    ? Promise.reject(Object.assign(new Error('too many open files'), { code: 'EMFILE' })) : read(file, ...rest)) as never);
+  await expect(acquireDurableClaudeSession('busy', AbortSignal.timeout(300))).rejects.toThrow('cancelled');
+  jest.restoreAllMocks();
+  await release();
+});
