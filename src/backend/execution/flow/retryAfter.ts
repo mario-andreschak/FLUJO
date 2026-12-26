@@ -237,7 +237,7 @@ export const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export async function waitForRetryWindow(
   delayMs: number,
-  options: { signal?: AbortSignal; shouldAbort?: () => boolean; pollMs?: number } = {},
+  options: { signal?: AbortSignal; shouldAbort?: () => boolean; pollMs?: number; wake?: (goOn: () => void) => () => void } = {},
 ): Promise<'ready' | 'aborted'> {
   const { signal, shouldAbort } = options;
   if (signal?.aborted || shouldAbort?.()) return 'aborted';
@@ -248,12 +248,14 @@ export async function waitForRetryWindow(
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
     let poll: NodeJS.Timeout | undefined;
+    const stopListening = options.wake?.(() => settle('ready'));
 
     const settle = (outcome: 'ready' | 'aborted') => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
       if (poll) clearInterval(poll);
+      stopListening?.();
       signal?.removeEventListener('abort', onAbort);
       resolve(outcome);
     };

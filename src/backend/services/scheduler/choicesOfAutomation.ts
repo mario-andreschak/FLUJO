@@ -1,9 +1,11 @@
 /** An automation has the choices of a chat: who answers, with what, in which folder, and when it asks. */
 import type { FlowRunInput } from '@/backend/execution/flow/runFlowContract';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { forgetFolderOfChat, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { forgetFolderOfChat, placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { getChatProject } from '@/backend/services/projects/projectStore';
 import { AutomationProblem, POLICY_OF_LEVEL, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { WorkspaceMutationError } from '@/utils/workspace';
+import { loadRunRecords } from './runHistory';
 
 export type ChosenForAutomation = Pick<PlannedExecution, 'flowId' | 'modelId' | 'given' | 'workFolder' | 'approvalPolicy'>;
 
@@ -40,14 +42,25 @@ export async function whoRuns(
   return { ...(flowSnapshot ? { flowDefinition: flowSnapshot } : { flowId }), ...(modelOverrides ? { modelOverrides } : {}), ...(chosen ? { chosen } : {}) };
 }
 
+/** Older automations did not say where they work: each run took the folder that was chosen last. They keep the one of their latest run. */
+export async function folderOfAutomation({ id, workFolder }: PlannedExecution): Promise<string | null> {
+  if (workFolder !== undefined) return workFolder;
+  for (const { conversationId } of (await loadRunRecords(id)).reverse()) {
+    const folder = conversationId && (await getChatProject(conversationId))?.path;
+    if (folder) return folder;
+  }
+  return null;
+}
+
 /** The run with this chat works in the folder of its automation. */
-export async function takeToFolderOf({ workFolder }: PlannedExecution, conversationId: string): Promise<void> {
-  if (workFolder === undefined) return;
-  const folder = workFolder === null ? null : await placeInFolder(workFolder).catch((error: unknown) => {
+export async function takeToFolderOf(execution: PlannedExecution, conversationId: string): Promise<void> {
+  const workFolder = await folderOfAutomation(execution);
+  if (!workFolder) return;
+  const folder = await placeInFolder(workFolder).catch((error: unknown) => {
     if (!(error instanceof WorkspaceMutationError)) throw error;
     throw new AutomationProblem(`It cannot work in "${workFolder}": ${error.message}`, { kind: 'folder-gone', folder: workFolder });
   });
-  await withFolderOfChat(conversationId, folder, async () => undefined);
+  await setFolderOfChat(conversationId, folder);
 }
 
 /** A run that keeps no chat leaves no note about its folder either. */
@@ -60,7 +73,7 @@ export async function inFolderOf<T>(
   try {
     return await run();
   } finally {
-    if (mode === 'ephemeral' && execution.workFolder !== undefined) await forgetFolderOfChat(conversationId);
+    if (mode === 'ephemeral') await forgetFolderOfChat(conversationId);
   }
 }
 

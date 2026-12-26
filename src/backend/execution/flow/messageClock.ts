@@ -94,12 +94,25 @@ export function stampWorkingFolder(
   return messages;
 }
 
-/** For a model that works on another computer, where this computer's folder does not exist. */
+/** For an outside agent, which gets none of this computer's tools. */
 export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): FlujoChatMessage[] {
   return messages.map((message) => ({ ...message, workingFolder: undefined }));
 }
 
+const FOLDER_THERE_LINE = '[FLUJO] The person chats from ';
+
+/** For an AI on another machine: the folder is on this one, where only the tools of this one reach it. */
+export function withFolderOnMachine(messages: readonly FlujoChatMessage[], machine: string): FlujoChatMessage[] {
+  return messages.map(({ workingFolder, ...message }) => (workingFolder === undefined ? message : {
+    ...message,
+    folderThere: `${FOLDER_THERE_LINE}${machine}. ${workingFolder
+      ? `This chat works there in the folder ${workingFolder}. Only tools that run on ${machine} reach it.`
+      : 'This chat works in no folder there now.'}`,
+  }));
+}
+
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
+export const isFolderThereLine = (line: string): boolean => line.startsWith(FOLDER_THERE_LINE);
 
 /** Sent before the time line of the message that follows a cut-off reply. */
 export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
@@ -118,12 +131,13 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
  */
 export function withFlujoLines(
   said: OpenAI.ChatCompletionUserMessageParam['content'],
-  { clock, afterCutOff, workingFolder, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'agentMessage'>,
+  { clock, afterCutOff, workingFolder, folderThere, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'folderThere' | 'agentMessage'>,
 ): OpenAI.ChatCompletionUserMessageParam['content'] {
   const content = agentMessage?.kind === 'voice' && typeof said === 'string' ? `[${agentMessage.senderName} in the meeting]\n${said}` : said;
   const lines = [
     afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
     isClockLine(clock) ? clock : undefined,
+    folderThere,
     workingFolder === undefined ? undefined : `${FOLDER_LINE}${workingFolder || 'none'}`,
   ].filter(Boolean).join('\n');
   if (!lines) return content;
@@ -131,8 +145,30 @@ export function withFlujoLines(
   return [...content, { type: 'text', text: lines }];
 }
 
+const FLUJO_LINES_AT_END = /(?:^|\n\n)((?:\[FLUJO\] [^\n]*\n)*\[FLUJO\] [^\n]*)$/;
+
+/** A message as another FLUJO sent it, with the lines that FLUJO wrote below it in fields of their own again. */
+export function withLinesInFields(message: OpenAI.ChatCompletionUserMessageParam): OpenAI.ChatCompletionUserMessageParam & Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'folderThere'> {
+  const { content } = message;
+  const last = typeof content === 'string' ? undefined : content.at(-1);
+  const text = typeof content === 'string' ? content : last?.type === 'text' ? last.text : '';
+  const found = FLUJO_LINES_AT_END.exec(text);
+  const lines = found?.[1].split('\n') ?? [];
+  if (!found || !lines.every((line) => isClockLine(line) || isFolderThereLine(line) || line === AFTER_CUT_OFF_LINE)) return message;
+  const clock = lines.find(isClockLine);
+  const folderThere = lines.find(isFolderThereLine);
+  const said = text.slice(0, found.index);
+  return {
+    ...message,
+    content: typeof content === 'string' ? said : [...content.slice(0, -1), ...(said ? [{ type: 'text' as const, text: said }] : [])],
+    ...(clock ? { clock } : {}),
+    ...(folderThere ? { folderThere } : {}),
+    ...(lines.includes(AFTER_CUT_OFF_LINE) ? { afterCutOff: true as const } : {}),
+  };
+}
+
 /** The time and folder of the newest user message that has them: an isolated step's brief was sent then. */
-export function latestFlujoLines(messages: readonly FlujoChatMessage[]): Pick<FlujoChatMessage, 'clock' | 'workingFolder'> {
+export function latestFlujoLines(messages: readonly FlujoChatMessage[]): Pick<FlujoChatMessage, 'clock' | 'workingFolder' | 'folderThere'> {
   const newest = messages.findLast((message) => message.role === 'user' && isClockLine(message.clock));
-  return { clock: newest?.clock, workingFolder: newest?.workingFolder };
+  return { clock: newest?.clock, workingFolder: newest?.workingFolder, folderThere: newest?.folderThere };
 }

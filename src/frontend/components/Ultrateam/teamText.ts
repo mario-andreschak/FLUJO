@@ -43,8 +43,11 @@ export function lastErrorWords({ lastError = '', lastProblem }: UltrateamViewMem
 
 /** How many of the tasks are done: the same words wherever a team is shown. */
 export function tasksDoneText({ tasks }: Pick<UltrateamView, 'tasks'>, t: Translator): string | undefined {
-  return tasks.length ? t('chat.card.tasksDone', { done: tasks.filter(({ column }) => column === 'done').length, count: tasks.length }) : undefined;
+  return doneText({ done: tasks.filter(({ column }) => column === 'done').length, total: tasks.length }, t);
 }
+
+export const doneText = ({ done, total }: { done: number; total: number }, t: Translator): string | undefined =>
+  (total ? t('chat.card.tasksDone', { done, count: total }) : undefined);
 
 /** Go on takes up a team that was paused, and one that was stopped. */
 export const canGoOn = ({ status }: Pick<UltrateamView, 'status'>): boolean => status === 'paused' || status === 'stopped';

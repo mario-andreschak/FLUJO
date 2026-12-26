@@ -286,7 +286,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'List the project folders of the workspace with their git branches and worktrees, the one new chats start in, and the folder one conversation works in.',
         paramsLabel: 'Query',
         params: [{ name: 'conversationId', type: 'string', description: 'Also answer with the folder of this conversation.' }],
-        response: '{ projects: [{ path, name, git }], activeProject, chat: { project, path, pinned, missing, agentsCanWork, git } | null }',
+        response: '{ projects: [{ path, name, git }], activeProject, chat: { project, path, missing, agentsCanWork, git } | null }',
         notes: ['With people signing in, git is null for whoever may not use the computer FLUJO runs on.'],
       },
       {

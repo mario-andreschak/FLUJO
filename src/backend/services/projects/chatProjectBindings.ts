@@ -143,25 +143,6 @@ export async function removeChatProjectRecord(chatId: string): Promise<void> {
   await runInWriteChain(chainKey(chatId), () => fs.rm(bindingFile(chatId), { force: true }));
 }
 
-/**
- * Store a first choice only when the chat has none yet, checked inside the
- * chat's write queue so a choice made meanwhile is never overwritten.
- * `choose` sees the current `.workspace.json` record and may decline.
- */
-export async function writeChatProjectRecordIfUnset(
-  chatId: string,
-  choose: (metadata: WorkspaceMetadata) => ChatProjectBinding | undefined,
-): Promise<void> {
-  if (!isStorableChatId(chatId)) return;
-  await runInWriteChain(chainKey(chatId), async () => {
-    if (await readBindingFile(chatId) !== undefined) return;
-    const metadata = await readWorkspaceMetadata();
-    if (legacyChatProjects(metadata).has(chatId)) return;
-    const binding = choose(metadata);
-    if (binding) await writeFileAtomic(bindingFile(chatId), serialize(binding));
-  });
-}
-
 async function chatExists(chatId: string): Promise<boolean> {
   if (getConversationStates().has(chatId)) return true;
   try {

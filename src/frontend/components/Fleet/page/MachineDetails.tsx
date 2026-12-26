@@ -1,7 +1,8 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { Box, Button, Stack, Typography } from '@mui/material';
+import { Box, Button, Link, Stack, Typography } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu, Question, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetControlReason, FleetControlState, FleetMachineView } from '@/shared/types/fleet';
@@ -15,7 +16,7 @@ import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
 import { chatsAfterUpdate, MACHINE_CAN } from './machineCan';
-import { machineWhat } from './machineWords';
+import { hasNewer, machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
 import NeedsYou from './NeedsYou';
@@ -30,6 +31,8 @@ import WorkingThere from './WorkingThere';
 type Opened = 'copy' | 'use' | 'size' | 'power' | 'team' | 'delete' | 'name';
 
 const UPDATE_WORDS = { goOn: 'machines.updateGoesOn', stop: 'machines.updateHelp', unknown: 'machines.updateTakes' } as const;
+
+const HOW_TO_UPDATE = 'https://github.com/mario-andreschak/FLUJO/blob/main/docs/start-here/new-versions.md#how-renewing-works';
 
 /** With these there is nothing to do, so there is nothing to say either. */
 const NOTHING_TO_SAY: ReadonlySet<FleetControlReason | undefined> = new Set<FleetControlReason>(['not-managed', 'awake', 'not-running', 'this-flujo']);
@@ -117,22 +120,32 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         </Box>
         {!controls.open.available && !isWhyItCannotOpenSaid && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t(UPDATE_WORDS[chatsAfterUpdate(machine)], { version: machine.flujoVersion ?? '' })}</Typography>}
+        {!managed && hasNewer(machine, thisVersion) && (
+          <Typography variant="body2" color="textSecondary">
+            {t('machines.updateThere', { name })} <Link href={HOW_TO_UPDATE} target="_blank" rel="noopener noreferrer">{t('machines.updateHow')}</Link>
+          </Typography>
+        )}
+        {machine.notIntroduced && <Typography variant="body2" color="textSecondary">{t('machines.notIntroduced')}</Typography>}
       </Stack>
 
-      <NeedsYou chats={page.waitingOn(machine.machineId)} />
-      <WorkingThere machine={machine} page={page} actions={actions} there={there} />
-      <WhatItMayDo machine={machine} page={page} />
-      <KeepInStep machine={machine} />
-      <WhatItHas machine={machine} actions={actions} there={there} onUseHere={() => setOpened('use')} />
-      <WhatHappened page={page} of={machine.machineId} />
-      <Box>
-        {(routes.length > 0 || homeNetworkNotEncrypted) && (
-          <Fold title={t('fleet.address.title')}>
-            <MachineAddresses routes={routes} notEncrypted={homeNetworkNotEncrypted && t(NOT_ENCRYPTED_KEYS[homeNetworkNotEncrypted], { name })} />
-          </Fold>
-        )}
-        <Fold title={t('machines.about.title')}><AboutMachine machine={machine} /></Fold>
-      </Box>
+      {page.isWaitingKnown ? (
+        <>
+          <NeedsYou chats={page.waitingOn(machine.machineId)} />
+          <WorkingThere machine={machine} page={page} actions={actions} there={there} />
+          <WhatItMayDo machine={machine} page={page} />
+          <KeepInStep machine={machine} />
+          <WhatItHas machine={machine} actions={actions} there={there} onUseHere={() => setOpened('use')} />
+          <WhatHappened page={page} of={machine.machineId} />
+          <Box>
+            {(routes.length > 0 || homeNetworkNotEncrypted) && (
+              <Fold title={t('fleet.address.title')}>
+                <MachineAddresses routes={routes} notEncrypted={homeNetworkNotEncrypted && t(NOT_ENCRYPTED_KEYS[homeNetworkNotEncrypted], { name })} />
+              </Fold>
+            )}
+            <Fold title={t('machines.about.title')}><AboutMachine machine={machine} /></Fold>
+          </Box>
+        </>
+      ) : <Spinner className="after-a-second" />}
 
       <CopySheet isOpen={opened === 'copy'} machines={[machine]} page={page} onClose={close} />
       <UseHereSheet isOpen={opened === 'use'} machine={machine} page={page} onClose={close} />

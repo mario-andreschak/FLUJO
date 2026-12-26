@@ -85,6 +85,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/introductions/forget': 'protocol', // the introducing FLUJO removed a machine; the fleet principal is checked (#1945)
   '/api/fleet/introductions/invite': 'protocol', // a FLUJO with "manage" here asks for an invite for another machine; the fleet principal is checked (#1945)
   '/api/fleet/invites': 'admin', // an invite links another machine with the whole installation (#1883)
+  '/api/fleet/linked': 'workspace', // names of linked machines, for the lists their AIs and apps stand in
   '/api/fleet/links': 'admin', // linked machines (#1883)
   '/api/fleet/links/[machineId]': 'admin', // rename, narrow or remove a link (#1883)
   '/api/fleet/links/deleted': 'admin', // machines that were disconnected here

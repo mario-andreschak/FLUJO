@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import {
   Box,
   Button,
-  Chip,
   Divider,
   IconButton,
   List,
@@ -127,9 +126,6 @@ function DescribeWorkspace({ workspace, name, edit }: {
             <Box component="li" key={folder} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }}>
               <FolderOutlined fontSize="small" color="action" />
               <Typography sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder}</Typography>
-              {folder === workspace.activeProject && (
-                <Chip size="small" variant="outlined" label={t('workspace.folders.newChats')} />
-              )}
               {mayUseComputer && (
                 <Tooltip title={t('workspace.folders.remove')}>
                   <IconButton

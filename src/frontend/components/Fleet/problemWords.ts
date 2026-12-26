@@ -13,6 +13,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   PEER_REFUSED: { message: 'fleet.problemCode.PEER_REFUSED', action: 'fleet.problemCode.PEER_REFUSED.action' },
   SIGNATURE_REJECTED: { message: 'fleet.problemCode.SIGNATURE_REJECTED', action: 'fleet.problemCode.SIGNATURE_REJECTED.action' },
   NOT_LINKED: { message: 'fleet.problemCode.NOT_LINKED', action: 'fleet.problemCode.NOT_LINKED.action' },
+  NOT_USED_HERE: { message: 'fleet.problemCode.NOT_USED_HERE', action: 'fleet.problemCode.NOT_USED_HERE.action' },
   LINK_REVOKED: { message: 'fleet.problemCode.LINK_REVOKED', action: 'fleet.problemCode.LINK_REVOKED.action' },
   SCOPE_DENIED: { message: 'fleet.problemCode.SCOPE_DENIED', action: 'fleet.problemCode.SCOPE_DENIED.action' },
   INVITE_INVALID: { message: 'fleet.problemCode.INVITE_INVALID', action: 'fleet.problemCode.INVITE_INVALID.action' },
@@ -62,9 +63,17 @@ export function clockWords(aheadMs: number | undefined, machine: string | undefi
   });
 }
 
+export const isDisconnected = (code: FleetErrorCode): boolean => code === 'NOT_LINKED' || code === 'LINK_REVOKED';
+
+export const isAway = (code: FleetErrorCode | undefined): boolean => code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT';
+
+/** The machine does not answer, or is not connected any more. */
+export const isMachineMissing = (code: FleetErrorCode | undefined): boolean => isAway(code) || (code !== undefined && isDisconnected(code));
+
 /** What is wrong with a machine, in one sentence with its name. */
 export function machineProblem(code: FleetErrorCode, machine: string, t: Translator): string {
-  return code === 'PEER_UNREACHABLE' || code === 'PEER_TIMEOUT' ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
+  if (isDisconnected(code)) return t('fleet.notConnected', { machine });
+  return isAway(code) ? t('fleet.away', { machine }) : `${machine}: ${t((PROBLEM_KEYS[code] ?? PROBLEM_KEYS.INTERNAL).message)}`;
 }
 
 /** Why an app on another machine cannot be used right now. */

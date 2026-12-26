@@ -56,6 +56,16 @@ it('shows what is left of each plan, what was spent, a bar per day and a row per
   expect(Object.fromEntries(asked[0].searchParams)).toMatchObject({ view: 'usage', by: 'models', from: dayAfter(TODAY, -6), to: TODAY, sort: 'tokens' });
 });
 
+it('says which machine pays for an AI of another machine', async () => {
+  answers(() => usage({ daily, rows: [
+    row('plan', { name: 'Claude · Laptop', billing: 'subscription', paidBy: 'Laptop' }),
+    row('key', { name: 'GPT · Laptop', billing: 'api', paidBy: 'Laptop' }),
+  ] }), []);
+  open();
+  await screen.findByRole('link', { name: 'Claude · Laptop' });
+  expect(screen.getAllByRole('row').slice(1).map(line => within(line).getAllByRole('cell').at(-1)?.textContent)).toEqual(['in the plan on Laptop', 'paid by Laptop']);
+});
+
 it('keeps the days and the table in the address, so Back returns to them', async () => {
   const asked = answers(() => usage({ daily, rows: [row('github', { toolCalls: 5, toolFailures: 1 })] }));
   open();

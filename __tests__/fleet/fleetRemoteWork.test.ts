@@ -13,6 +13,7 @@ import { getLink } from '@/backend/services/fleet/links';
 import {
   askMachine, changeTeamOn, checkTeamWorkspace, readTeamOn, startTeamOn, teamEventsOn, teamOn, validateAsk, validateTeamChange, validateTeamStart,
 } from '@/backend/services/fleet/remoteWork';
+import { isDescriptionCurrent, startDescribeRead } from '@/backend/services/fleet/describeFreshness';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 
@@ -103,10 +104,13 @@ describe('askMachine', () => {
 describe('teams on another machine', () => {
   it('starts a team through the other machine\'s team API', async () => {
     jest.mocked(fleetJson).mockResolvedValue({ teamId: TEAM, conversationId: 'c-9' });
-    const request = validateTeamStart({ goal: 'Ship it', members: [{ name: 'Ada', role: 'tests', model: 'Qwen' }], checklist: ['green'] });
+    const request = validateTeamStart({ goal: 'Ship it', members: [{ name: 'Ada', role: 'tests', model: 'Qwen' }], checklist: ['green'], folder: '/home/me/docs' });
+    expect(request.folder).toBe('/home/me/docs');
+    const before = startDescribeRead();
     expect(await startTeamOn(MACHINE, request)).toEqual({ machineId: MACHINE, teamId: TEAM, conversationId: 'c-9' });
     expect(fleetJson).toHaveBeenCalledWith(MACHINE, '/api/ultrateam', expect.objectContaining({ method: 'POST' }));
     expect(JSON.parse(jest.mocked(fleetJson).mock.calls[0][2]!.body as string)).toEqual(request);
+    expect(isDescriptionCurrent(before, MACHINE)).toBe(false);
   });
 
   it('refuses a team without members and an answer without a team id', async () => {
