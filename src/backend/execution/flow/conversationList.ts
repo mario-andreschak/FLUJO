@@ -19,7 +19,7 @@ import {
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
-import { isBeginningAgain, isHeldBeforeItBegan } from '@/shared/chatRun';
+import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
 import { conversationActivity, openConversationIndex } from './conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
@@ -65,7 +65,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const beginsAgain = isBeginningAgain(run) || (isHeldBeforeItBegan(run) && summary.waitingFor === undefined);
   const saved = live?.status ?? summary.status;
   const answered = live !== undefined && (hasAllAnswers(live) || haveHelpersAnswers(live));
-  const recovery = beginsAgain || run?.waitsFor === 'automation' ? undefined : live?.recovery ?? summary.recovery;
+  const recovery = beginsAgain || waitsForItsTurn(run) ? undefined : live?.recovery ?? summary.recovery;
   // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
   const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })
     && (!live || executionEventBus.currentSeq(summary.id) === 0);

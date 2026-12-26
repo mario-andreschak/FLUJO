@@ -57,7 +57,7 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
         {t('agentPage.turnOn')}
       </MainButton>
     ) : (
-      <MainButton loading={starting} onClick={() => void chat()}>{t('agentPage.chat')}</MainButton>
+      <MainButton loading={starting} onClick={() => void chat()}>{t('agents.chat')}</MainButton>
     ),
     sheet: <SaveCopySheet open={copying} onClose={() => setCopying(false)} />,
   };

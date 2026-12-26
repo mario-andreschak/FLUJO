@@ -10,6 +10,7 @@ import {
 import { Box, Button, Checkbox, Chip, IconButton, Paper, Stack, Tooltip, Typography } from '@mui/material';
 import { useRouter } from 'next/navigation';
 
+import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   buildBugReportContext,
@@ -118,19 +119,7 @@ export function TicketCard({
                 <Chip size="small" color="success" variant="outlined" label={t('tickets.status.done')} />
               )}
             </Stack>
-            <Typography
-              variant="body2"
-              sx={{
-                whiteSpace: 'pre-wrap',
-                overflowWrap: 'anywhere',
-                display: '-webkit-box',
-                WebkitBoxOrient: 'vertical',
-                WebkitLineClamp: 6,
-                overflow: 'hidden',
-              }}
-            >
-              {message}
-            </Typography>
+            <CutText lines={6} variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{message}</CutText>
           </Box>
 
           {labels.length > 0 && (

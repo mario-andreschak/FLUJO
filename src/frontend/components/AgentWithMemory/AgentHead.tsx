@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useSyncExternalStore } from 'react';
-import Link from 'next/link';
 import { Avatar, Box, Typography } from '@mui/material';
 import { MoreMenu, PageHead, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -36,17 +35,8 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
       <PageHead
         compact
         title={persona.name}
-        leading={(
-          <>
-            <Typography component={Link} href={listHref()} color="textSecondary" sx={{ textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
-              {t('agentPage.list')}
-            </Typography>
-            <Typography component="span" aria-hidden color="textSecondary">/</Typography>
-            {persona.presentation?.avatarUrl
-              ? <Avatar src={persona.presentation.avatarUrl} alt="" sx={{ width: 28, height: 28 }} />
-              : null}
-          </>
-        )}
+        back={{ label: t('agentPage.list'), href: listHref() }}
+        leading={persona.presentation?.avatarUrl && <Avatar src={persona.presentation.avatarUrl} alt="" sx={{ width: 28, height: 28 }} />}
         badge={(
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
             {status ? <StatusLabel state={status.state} label={t(status.key)} /> : null}

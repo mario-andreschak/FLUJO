@@ -9,7 +9,8 @@ import { CapacityWaitQueue, type CapacityWaitOptions } from '@/utils/capacityWai
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { testSetting } from '@/shared/testSetting';
 import { agentCapacityNow } from './agentCapacityNow';
-import { isHeldBack, whenOthersMayGoOn } from './runBarrier';
+import { executionEventBus } from './engine/ExecutionEventBus';
+import { automationAtWorkAlone, isHeldBack, whenOthersMayGoOn } from './runBarrier';
 
 const MiB = 1024 * 1024;
 const MIN_RESERVATION_BYTES = MiB;
@@ -345,6 +346,7 @@ const runWaitRules = {
  * Admission for a caller that can wait: when runs or memory are momentarily
  * full, it waits in arrival order and is admitted as soon as a run finishes.
  * At the deadline it gets the same retryable refusal as an immediate caller.
+ * A chat in which nothing else works says meanwhile what it waits for.
  */
 export function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmissionInput>(
   input: T,
@@ -369,9 +371,19 @@ export async function reserveRunPlace(
   }
 }
 
+type ReasonToWait = 'place' | 'memory' | 'automation';
+
 async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitOptions, spare?: () => FlowRunAdmissionPermit | undefined): Promise<FlowRunAdmissionPermit> {
   let freed = false;
   const run = {}, tellFrom = Date.now() + TELL_WAIT_AFTER_MS;
+  const { conversationId } = input;
+  const isChatAtWork = conversationId !== undefined && runtime.workspaces.get(getCurrentWorkspace())?.conversations.has(conversationId);
+  const tellChat = conversationId === undefined || isChatAtWork ? undefined : executionEventBus.emitterFor(conversationId);
+  let waitsFor: ReasonToWait = 'place', said: ReasonToWait | undefined;
+  const sayWait = () => {
+    if (waitsFor !== said) tellChat?.({ type: 'run:held', ...(waitsFor === 'automation' ? { automation: automationAtWorkAlone() } : { waitsFor }) });
+    said = waitsFor;
+  };
   const tellShortOfMemory = (isShort: boolean) => {
     const before = doesWorkWaitForMemory();
     if (isShort) shortOfMemory.add(run);
@@ -383,7 +395,10 @@ async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitO
       () => quietRefusals.run(true, () => {
         try { return acquireFlowRunAdmission(input); }
         catch (error) {
-          tellShortOfMemory(isFlowRunPressureError(error) && error.code === 'FLOW_RUN_MEMORY' && Date.now() >= tellFrom);
+          const isShort = isFlowRunPressureError(error) && error.code === 'FLOW_RUN_MEMORY';
+          tellShortOfMemory(isShort && Date.now() >= tellFrom);
+          waitsFor = isShort ? 'memory' : isHeldBack() ? 'automation' : 'place';
+          if (said) sayWait();
           if (!freed && isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') {
             freed = freeWaitingSlot(error.code === 'FLOW_RUN_MEMORY' ? 'memory' : 'slots');
           }
@@ -391,7 +406,7 @@ async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitO
         }
       }),
       runWaitRules,
-      options,
+      { ...options, onWait: sayWait },
       spare,
     );
   } catch (error) {
@@ -399,6 +414,7 @@ async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitO
     throw error;
   } finally {
     tellShortOfMemory(false);
+    if (said) tellChat?.({ type: 'run:held', over: true });
   }
 }
 

@@ -34,6 +34,7 @@ import {
   toolNodeBreakpointIds,
   TOOL_NODE_BREAKPOINT_PREFIX,
 } from '@/utils/shared/debugBreakpoints';
+import { Raw } from '@/frontend/components/ui';
 import { loadChatAgent } from './chatAgent';
 import RunResourcesPanel from './RunResourcesPanel';
 import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
@@ -68,11 +69,6 @@ const RESOURCE_HIGHLIGHT = '#009688';
 /** So long a step or a resource stays marked after something happened there. */
 const LIVE_HIGHLIGHT_TTL_MS = 4_000;
 const EMPTY_EXECUTION_EVENTS: readonly ExecutionEvent[] = [];
-
-const RAW: React.CSSProperties = {
-  whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '260px', overflowY: 'auto', background: 'var(--surface-raised)',
-  color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0,
-};
 
 function escapeCssAttribute(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -337,9 +333,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
         selectors[`& .react-flow__node[data-id="${nodeId}"] [data-handleid="${handleId}"]`] = {
           backgroundColor: boundaryColor,
           borderColor: theme.palette.background.paper,
-          boxShadow: `0 0 0 4px ${alpha(boundaryColor, 0.24)}, 0 0 14px ${boundaryColor}`,
           transform: 'scale(1.28)',
-          transition: 'transform 140ms ease, box-shadow 140ms ease',
+          transition: 'transform 140ms ease',
           zIndex: 20,
         };
       }
@@ -408,15 +403,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
             : isCurrent
             ? `2px solid ${theme.palette.warning.main}`
             : live
-              ? `2px solid ${liveColor}`
+              ? `2px solid ${alpha(liveColor, liveOpacity)}`
               : (node.style?.border as string | undefined),
-          boxShadow: isBoundaryNode
-            ? `0 0 0 5px ${alpha(boundaryColor, 0.18)}, 0 0 16px ${boundaryColor}`
-            : isCurrent
-            ? `0 0 10px ${theme.palette.warning.light}`
-            : live
-              ? `0 0 ${live.kind === 'resource-write' ? 14 : 10}px ${liveColor}${Math.round(liveOpacity * 255).toString(16).padStart(2, '0')}`
-              : undefined,
         },
       };
     });
@@ -565,7 +553,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                       variant={frame.key === selectedFrame.key ? 'outlined' : 'text'}
                       color={frame.status === 'error' ? 'error' : 'inherit'}
                       onClick={() => setSelectedFrameKey(frame.key)}
-                      sx={{ minWidth: 0, py: 0, whiteSpace: 'nowrap', textTransform: 'none', fontSize: '0.7rem' }}
+                      sx={{ minWidth: 0, py: 0, whiteSpace: 'nowrap', textTransform: 'none' }}
                     >
                       {frameLabel(frame)} · {frame.status}
                     </Button>
@@ -594,7 +582,6 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 outline: `3px solid ${theme.palette.error.main}`,
                 outlineOffset: '2px',
                 borderRadius: '8px',
-                boxShadow: `0 0 0 7px ${alpha(theme.palette.error.main, 0.16)}, 0 0 14px ${alpha(theme.palette.error.main, 0.5)}`,
               },
               '& .react-flow__node.flujo-breakpoint::before': {
                 content: '""',
@@ -606,7 +593,6 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 borderRadius: '50%',
                 backgroundColor: theme.palette.error.main,
                 border: `2px solid ${theme.palette.background.paper}`,
-                boxShadow: `0 0 8px ${theme.palette.error.main}`,
                 zIndex: 12,
                 pointerEvents: 'none',
               },
@@ -745,7 +731,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     <Typography variant="caption" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
                       {call.function.name}
                     </Typography>
-                    <pre style={RAW}>{formatToolArguments(call.function.arguments)}</pre>
+                    <Raw scrolls text={formatToolArguments(call.function.arguments)} />
                   </Box>
                 ))}
               </AccordionDetails>
@@ -758,7 +744,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 <Typography variant="caption">{t('chat.debug.boundary.modelInput')}</Typography>
               </AccordionSummary>
               <AccordionDetails sx={{ p: 0 }}>
-                <pre style={RAW}>{JSON.stringify(debugBoundary.modelInput, null, 2)}</pre>
+                <Raw scrolls text={JSON.stringify(debugBoundary.modelInput, null, 2) ?? ''} />
               </AccordionDetails>
             </Accordion>
           )}
@@ -768,7 +754,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.boundary.state')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={RAW}>{JSON.stringify(debugBoundary.stateSnapshot, null, 2)}</pre>
+              <Raw scrolls text={JSON.stringify(debugBoundary.stateSnapshot, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
         </Box>
@@ -789,7 +775,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.prepResult')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={RAW}>{JSON.stringify(currentStepData.prepResultSnapshot, null, 2)}</pre>
+              <Raw scrolls text={JSON.stringify(currentStepData.prepResultSnapshot, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
 
@@ -808,11 +794,11 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     {typeof execResultSnapshot.error === 'string' ? execResultSnapshot.error : t('chat.debug.unknownError')}
                   </Typography>
                   {execResultSnapshot.errorDetails !== undefined && (
-                     <pre style={RAW}>{JSON.stringify(execResultSnapshot.errorDetails, null, 2)}</pre>
+                     <Raw scrolls text={JSON.stringify(execResultSnapshot.errorDetails, null, 2) ?? ''} />
                   )}
                 </Box>
               ) : (
-                <pre style={RAW}>{JSON.stringify(currentStepData.execResultSnapshot, null, 2)}</pre>
+                <Raw scrolls text={JSON.stringify(currentStepData.execResultSnapshot, null, 2) ?? ''} />
               )}
             </AccordionDetails>
           </Accordion>
@@ -823,7 +809,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.stateBefore')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={RAW}>{JSON.stringify(currentStepData.stateBefore, null, 2)}</pre>
+              <Raw scrolls text={JSON.stringify(currentStepData.stateBefore, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
 
@@ -833,7 +819,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.stateAfter')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={RAW}>{JSON.stringify(currentStepData.stateAfter, null, 2)}</pre>
+              <Raw scrolls text={JSON.stringify(currentStepData.stateAfter, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
         </Box>

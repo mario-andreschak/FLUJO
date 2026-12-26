@@ -260,14 +260,12 @@ async function take(
 }
 
 /** Waits until no automation works alone and FLUJO has room for work with these messages. */
-export async function freePlace(
-  chat: string, messages: FlujoChatMessage[], signal: AbortSignal, onWait?: () => void,
-): Promise<FlowRunAdmissionPermit> {
+export async function freePlace(chat: string, messages: FlujoChatMessage[], signal: AbortSignal): Promise<FlowRunAdmissionPermit> {
   for (;;) {
     await waitForTurnOfChat(chat, {}, signal);
     try {
       return await acquireFlowRunAdmissionWhenAvailable(
-        { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal, onWait });
+        { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
     } catch (error) {
       if (signal.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
     }

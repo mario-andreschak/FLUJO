@@ -42,7 +42,7 @@ function NeedsYou() {
           trailing={<RecordLinks links={asks.recordLinks} />}
         />
       ) : null}
-      <LongList items={tasks} itemKey={(task) => task.id} step={LATEST}>
+      <LongList items={tasks} itemKey={(task) => task.id} first={LATEST}>
         {(task) => (
           <ItemRow
             href={openHref(task.id)}
@@ -116,7 +116,7 @@ function Now() {
       {next.length > 0 ? (
         <>
           <Typography component="h3" variant="h3" sx={{ mt: 1.5 }}>{t('agentPage.next')}</Typography>
-          <LongList items={next} itemKey={(task) => task.id} step={LATEST}>
+          <LongList items={next} itemKey={(task) => task.id} first={LATEST}>
             {(task) => <ItemRow href={openHref(task.id)} primary={task.title} />}
           </LongList>
         </>
@@ -139,7 +139,7 @@ function Goals() {
       action={<QuietButton onClick={() => setOpen(true)}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>}
     >
       {goals.length === 0 ? <Typography color="textSecondary">{t('agentPage.goal.none')}</Typography> : (
-        <LongList items={goals} itemKey={(goal) => goal.id} step={LATEST}>
+        <LongList items={goals} itemKey={(goal) => goal.id} first={LATEST}>
           {(goal) => <GoalItem item={goal} />}
         </LongList>
       )}

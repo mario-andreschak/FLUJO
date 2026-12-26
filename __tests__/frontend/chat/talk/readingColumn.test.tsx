@@ -109,6 +109,7 @@ describe('ReadingColumn', () => {
 
   it.each<[NonNullable<ChatRun['waitsFor']>, string]>([
     ['app', 'Mail is being updated. The chat goes on by itself when that is done.'],
+    ['memory', 'FLUJO has too little free memory right now. This chat goes on by itself as soon as there is room, or when you stop another one.'],
     ['test', 'Paused before the next step. You let it go on in “Details” under “Test”.'],
   ])('says what holds the work (%s)', (waitsFor, says) => {
     show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], waitsFor, app: 'Mail' } });

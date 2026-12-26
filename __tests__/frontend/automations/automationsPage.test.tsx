@@ -320,6 +320,14 @@ describe('one automation', () => {
     expect(within(await screen.findByRole('dialog')).getAllByRole('link', { name: 'Open the chat' })).toHaveLength(1);
   });
 
+  it('says that a run stands in the debugger instead of that it asks', async () => {
+    const stopped = run('debug', { status: 'needs_approval', pausedInDebugger: true });
+    renderPage([mail({}, { lastRun: stopped })], { runs: [stopped] });
+    click(await screen.findByRole('button', { name: /Needs you/ }));
+    expect(await within(await screen.findByRole('dialog')).findByText('It stands in the debugger until you let it go on')).toBeInTheDocument();
+    expect(screen.queryByText(/It asks before it goes on/)).not.toBeInTheDocument();
+  });
+
   it('keeps older runs in view when a new one comes', async () => {
     const early = run('early', { firedAt: minutesAgo(900), status: 'skipped', reason: { kind: 'locked' } });
     const { flujo, loadRuns } = renderPage([mail({}, { lastRun: run('1') })], { runs: [run('1')] });
@@ -560,7 +568,8 @@ describe('the form', () => {
     const trigger = type === 'mcp-poll' ? { type, serverName: 'gmail', toolName: 'search', evaluate: { mode: 'on-change' } } : { type, serverName: 'gmail', eventName: 'mail', secret: '' };
     renderPage([mail({ trigger })], { address: '/automation/triggers?edit=mail' });
     jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([{ name: 'gmail', shownName: 'Gmail' }, { name: 'old', disabled: true }] as never);
-    jest.spyOn(mcpService, 'getServerStatus').mockResolvedValue(status);
+    const ask = jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({ gmail: status });
+    const askOne = jest.spyOn(mcpService, 'getServerStatus');
     jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [], error: 'spawn failed' });
     jest.spyOn(mcpService, 'listServerEvents').mockResolvedValue({ supported: false, channel: false, events: [], error: 'spawn failed' });
     const form = await screen.findByRole('dialog', { name: 'Change the automation' });
@@ -570,6 +579,8 @@ describe('the form', () => {
     fireEvent.mouseDown(within(form).getByRole('combobox', { name: 'App' }));
     expect(await screen.findByRole('option', { name: /old is switched off/ })).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: new RegExp(`Gmail ${why}`) })).toBeInTheDocument();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(askOne).not.toHaveBeenCalled();
   });
 
   it('does not say that no app is connected when the apps could not be read', async () => {

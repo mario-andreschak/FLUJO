@@ -1,4 +1,5 @@
 import isEqual from 'lodash/isEqual';
+import { waitsForItsTurn } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
@@ -309,7 +310,7 @@ function workOf(
     work.addFact(step, () => step.startedAt >= allLoadedSince && !isOfEarlierTurn(step.id));
   }
   work.takeAsked(asked);
-  if (run?.waitsFor === 'automation') work.passAnswered();
+  if (waitsForItsTurn(run)) work.passAnswered();
   const files = [begin, ...gaps.map(gap => gap.begin)].map(done => done?.files)
     .concat(messages.map(message => message.changedFiles))
     .reduce<TurnBegin['files']>(withFiles, []);

@@ -147,6 +147,14 @@ function manyMachines({ overview }) {
   overview.machines.push(...Array.from({ length: 40 }, (_, index) => ({ ...machine, machineId: `m_worker${index}`, name: `Fleet worker node ${String(index + 1).padStart(2, '0')}`, swarms: [] })));
 }
 
+/** More machines and teams than anybody has: the map stands within a second and moves smoothly. */
+function crowd({ overview }) {
+  const [machine] = overview.machines;
+  const [team] = overview.swarms;
+  overview.machines.push(...Array.from({ length: 1_990 }, (_, index) => ({ ...machine, machineId: `m_worker${index}`, name: `Fleet worker node ${index + 1}`, swarms: [] })));
+  overview.swarms.push(...Array.from({ length: 300 }, (_, index) => ({ ...team, swarmId: `team-${index}`, title: `Team ${index + 1}`, machineId: `m_worker${index * 6}` })));
+}
+
 function mayNotManage({ overview }) {
   const home = overview.machines.find(({ name }) => name === 'Home server');
   home.scopesHeld = ['read', 'chat'];
@@ -348,6 +356,8 @@ const SCENES = [
   { name: '30c-map-team', at: () => '?view=map&team=team-relaunch' },
   { name: '30e-map-many', prepare: manyMachines, at: () => '?view=map' },
   { name: '30f-map-many-phone', viewport: PHONE, prepare: manyMachines, at: () => '?view=map' },
+  { name: '30g-map-crowd', prepare: crowd, at: () => '?view=map' },
+  { name: '30h-map-crowd-phone', viewport: PHONE, prepare: crowd, at: () => '?view=map' },
   { name: '30d-map-alone', options: { empty: true }, at: () => '?view=map' },
 ];
 
