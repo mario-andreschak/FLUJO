@@ -79,6 +79,23 @@ describe('work beside the talk', () => {
     expect(page.network.count(topic)).toBe(read + 1);
     stop();
   });
+
+  it('is asked for once when a chat opens, however many parts of the page show it', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server);
+    for (let part = 0; part < 3; part += 1) page.store.followWork('a', 'goal');
+    page.store.openChat('a');
+    await settle();
+    page.store.followWork('a', 'goal');
+    await settle();
+    expect(page.content()).toBeUndefined();
+    expect(page.content('a')).toBeDefined();
+    expect(page.network.count('goal')).toBe(1);
+    server.event('a', { type: 'goal:update' });
+    await settle();
+    expect(page.network.count('goal')).toBe(2);
+  });
 });
 
 describe('the to-do list', () => {

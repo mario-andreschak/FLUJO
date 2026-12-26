@@ -9,13 +9,26 @@ import { serviceNameOf } from '@/shared/types/model/serviceNames';
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
 export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
 
+const NOBODY = { starter: 'chat.missing.no.starter', owner: 'automations.state.waits.no.owner' } as const;
+
 /** What a row is called. What is missing may have no name any more. */
-export function nameOfRow(row: Pick<ConversationListItem, 'title' | 'missing'>, t: Translator): string {
-  return row.title || (row.missing ? t('chat.missing.noName') : '');
+export function nameOfRow({ title, missing }: Pick<ConversationListItem, 'title' | 'missing'>, t: Translator): string {
+  if (title || !missing) return title;
+  return t(missing.kind === 'starter' || missing.kind === 'owner' ? NOBODY[missing.kind] : 'chat.missing.noName');
+}
+
+/** That something is gone, or that a person may not run things any more. */
+export function missingTitle(kind: MissingThing['kind'], name: string, t: Translator): string {
+  switch (kind) {
+    case 'starter': return name ? t('chat.missing.starter', { name }) : t(NOBODY.starter);
+    case 'owner': return name ? t('automations.state.waits.owner', { name }) : t(NOBODY.owner);
+    default: return name ? t('chat.missing.deleted', { name }) : t('chat.missing.noNameDeleted');
+  }
 }
 
 /** What cannot do its work because something is missing. */
 export function missingWords({ kind, automations, agents }: MissingThing, { tp }: Pick<ReturnType<typeof useI18n>, 'tp'>): string {
+  if (kind === 'starter' || kind === 'owner') return tp('chat.missing.automationsWait', automations.length);
   return [
     ...(automations.length ? [tp(kind === 'app' ? 'chat.missing.automationsNeedApp' : 'chat.missing.automationsNeedAgent', automations.length)] : []),
     ...(agents.length ? [tp('chat.missing.agentsNeedAgent', agents.length)] : []),
@@ -24,6 +37,10 @@ export function missingWords({ kind, automations, agents }: MissingThing, { tp }
 
 const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonNullable<Ended['lastError']>): boolean =>
   httpStatus === 402 || /insufficient_quota|billing/i.test(`${code} ${providerType}`) || /credit balance is too low/i.test(message);
+
+/** A service also answers 404 when the AI is there but cannot do what was asked, such as use tools, or the settings of the account there leave it out. */
+const isNoSuchAi = ({ httpStatus, code = '', message }: NonNullable<Ended['lastError']>): boolean =>
+  code === 'model_not_found' || code === 'flow_not_found' || (httpStatus === 404 && !/\bsupport|\bpolicy\b|\ballowed providers\b/i.test(message));
 
 /** What helps with these is no new try. */
 const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);
@@ -54,6 +71,8 @@ export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<R
     const service = lastError.provider && serviceNameOf(lastError.provider);
     return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
   }
+  if (lastError.code === 'asks_itself') return words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false);
+  if (isNoSuchAi(lastError)) return words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'));
   const kind = lastError.errorClass ?? 'unknown';
   return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined, !HELPED_OTHERWISE.has(kind));
 }

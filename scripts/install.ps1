@@ -230,36 +230,6 @@ function Write-InstallerStage {
     if ($State -eq 'started') { Write-Step $Name } else { Write-Host "    $marker" }
 }
 
-function Stop-FlujoInstallProcesses {
-    param([Parameter(Mandatory)] [string]$InstallDir)
-
-    if (-not (Test-Path -LiteralPath $InstallDir)) { return }
-    try {
-        $own = @($PID)
-        $parent = (Get-CimInstance Win32_Process -Filter "ProcessId = $PID" -ErrorAction Stop).ParentProcessId
-        if ($parent) { $own += [int]$parent }
-        $running = Select-FlujoInstallProcesses -InstallDir $InstallDir -ExcludeProcessIds $own `
-            -Processes @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ExecutablePath, CommandLine)
-    } catch {
-        Write-Warn2 "Could not list running FLUJO processes: $($_.Exception.Message)"
-        return
-    }
-    if ($running.Count -eq 0) { return }
-    # A running FLUJO and the MCP servers it started hold files in node_modules
-    # and .next open; Windows then refuses to replace them (issue #1283).
-    Write-Step "Closing the running FLUJO so its files can be updated"
-    foreach ($process in $running) {
-        if ($process.CommandLine -match '(bin[\\/]flujo|scripts[\\/]launch-next)\.mjs') { Stop-FlujoOnceSaved -ProcessId $process.ProcessId }
-    }
-    foreach ($process in $running) {
-        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-    }
-    $deadline = (Get-Date).AddSeconds(15)
-    while ((Get-Date) -lt $deadline -and @($running | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }).Count -gt 0) {
-        Start-Sleep -Milliseconds 250
-    }
-}
-
 function Invoke-InstallerCommand {
     param(
         [Parameter(Mandatory)] [string]$Stage,

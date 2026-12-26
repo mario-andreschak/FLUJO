@@ -241,7 +241,7 @@ it('says so when the machine no longer knows the run, and goes on when the perso
   expect((await open('gone')).matters).toEqual([expect.objectContaining({ options: expect.objectContaining({ error: expect.objectContaining({ fleet: { code: 'run-gone', machineId: BOX, machineName: 'Box' } }) }) })]);
   const asked = askedAbout('gone');
 
-  await server.ai.goOn('about gone', 'Nobody hears this.');
+  expect(server.ai.isThinkingAbout('about gone')).toBe(false);
   await server.api().answerMatter(matterOfEnd('gone'), { action: 'retry' });
   await server.ai.goOn('about gone', 'Done after all.');
   await ended('gone');

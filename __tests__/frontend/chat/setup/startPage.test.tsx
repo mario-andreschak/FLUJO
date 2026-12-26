@@ -12,7 +12,7 @@ import type { ProjectInfo } from '@/frontend/chat/setup/projects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { ticketService } from '@/frontend/services/ticket';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import { matterOfMissing, type ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
@@ -511,6 +511,11 @@ test('on a device without a last setup, a new chat asks as often as the newest o
   server.addChat({ id: 'older', setup: { answerer: claude, apps: [], level: 'never' } });
   server.addChat({ id: 'mine', setup: { answerer: claude, apps: [], level: 'ask' } });
   server.addChat({ id: 'by itself', source: 'schedule', setup: { answerer: claude, apps: [], level: 'never' } });
+  const missing = matterOfMissing({ kind: 'agent', id: 'writer' });
+  server.waits({
+    id: missing, kind: 'missing', source: 'automation', chat: missing, title: 'Writer', text: '', askedAt: Date.now() + 60_000,
+    options: { kind: 'agent', id: 'writer', automations: ['Morning'], agents: [], others: [] }, actions: ['let-rest'],
+  });
   await start({ server });
   await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
   await waitFor(() => expect(level().textContent).toBe('Ask first'));

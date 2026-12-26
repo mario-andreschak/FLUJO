@@ -46,7 +46,7 @@ async function askWithFullDisk(chat: string): Promise<ChatPageWord[]> {
   await api.sendMessage(chat, { clientId: chat, text: `about ${chat}`, when: 'after', setup: realSetup });
   const { at } = await api.openChat(chat, {});
   const heard: ChatPageWord[] = [];
-  api.stream({ chat, from: at.chat }, { onWord: word => heard.push(word), onLost: () => undefined });
+  api.stream(() => ({ chat, from: at.chat }), { onWord: word => heard.push(word), onLost: () => undefined });
   await waitUntil(() => server.ai.isThinkingAbout(`about ${chat}`));
   makeRoom = fillDisk();
   return heard;
