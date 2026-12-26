@@ -179,8 +179,8 @@ test('the map can be read when it opens, and shows the steps again after an undo
     return isInside ? parseFloat(getComputedStyle(name).fontSize) * at.width / step.offsetWidth : 0;
   })).toBeGreaterThanOrEqual(11.9);
   await isReadable();
-  await box.focus();
-  await page.keyboard.press('Delete');
+  await box.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
   await expect(box).toHaveCount(0);
   await page.getByRole('button', { name: /^Undo/ }).click();
   await isReadable();

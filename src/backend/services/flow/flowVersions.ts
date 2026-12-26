@@ -143,14 +143,14 @@ async function pruneOldVersions(flowId: string): Promise<void> {
   }
 }
 
-/** Version summaries for a flow, newest first, with the agent as it is `now` before them, once. Empty when there is no history. */
+/** Version summaries for a flow, newest first, with the agent as it is `now` before them. What a change and its undo left the same stands there once. Empty when there is no history. */
 export async function listFlowVersions(flowId: string, now?: Flow): Promise<FlowVersionSummary[]> {
-  const [newest, ...older] = (await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId))).sort((a, b) => b.savedAt - a.savedAt);
-  const contentOf = (flow: Flow) => omit(inTodaysForm(flow), 'updatedAt');
-  const records = !newest || (now && newest.flow && isSame(contentOf(newest.flow), contentOf(now))) ? older : [newest, ...older];
+  const records = (await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId))).sort((a, b) => b.savedAt - a.savedAt);
   const person = now && await personWhoMade(now);
   const inUse: FlowVersionRecord[] = now ? [{ versionId: VERSION_IN_USE, flowId, savedAt: now.updatedAt ?? Date.now(), flow: now, ...(person ? { person } : {}) }] : [];
+  const contentOf = ({ flow }: FlowVersionRecord) => flow && omit(inTodaysForm(flow), 'updatedAt');
   return [...inUse, ...records]
+    .filter((record, index, all) => index === 0 || !isSame(contentOf(record), contentOf(all[index - 1])))
     .map((r, index, versions) => ({
       versionId: r.versionId,
       savedAt: r.savedAt,
