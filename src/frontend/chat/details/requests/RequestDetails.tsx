@@ -10,6 +10,7 @@ import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInsp
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import type { ChatWord } from '../../store';
 import { useChatStore } from '../../store/react';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { Fold, LongList, Mark, Quiet, Section, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
 import { useLiveCopy } from '../useServerCopy';
@@ -55,7 +56,7 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
         <span>
           {[
             t(`chat.details.ai.outcome.${entry.outcome}`),
-            entry.node.nodeName,
+            ownStepName(entry.node.nodeName),
             formatDate(entry.timestamp, { dateStyle: 'short', timeStyle: 'medium' }),
             entry.attempt > 1 && t('chat.details.ai.attempt', { number: formatNumber(entry.attempt) }),
           ].filter(Boolean).join(' · ')}

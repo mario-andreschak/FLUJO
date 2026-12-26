@@ -4,6 +4,7 @@ import { flowService } from '@/backend/services/flow';
 import { FlowConverter } from '../FlowConverter';
 import { createLogger } from '@/utils/logger';
 import { BACK_TO_WORK_ACTION, ExecResult, IMPLICIT_SUBFLOW_RETURN_ACTION, PrepResult, ProcessNodePrepResult, SharedState } from '../types';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { stepBehind } from '../stepBehind';
 import { EmitFn } from '@/shared/types/execution/events';
 import { answererIsMissing } from '../chatSetup/types';
@@ -287,6 +288,7 @@ export class PocketflowEngine implements FlowEngine {
       isSuccessorEdge: true,
       targetNodeId: typeof nextNodeId === 'string' && nextNodeId.length > 0 ? nextNodeId : null,
       targetNodeType: typeof nextNodeType === 'string' ? nextNodeType : null,
+      targetStep: ownStepName(nextNode?.node_params?.label),
       ...(implicitSubflowReturn ? { implicitSubflowReturn } : {}),
     };
   }

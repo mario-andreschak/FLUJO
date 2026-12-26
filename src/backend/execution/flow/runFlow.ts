@@ -1250,6 +1250,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   content: JSON.stringify({
                     status: 'Handoff processed',
                     targetNodeId: nextNodeId,
+                    step: handoff.targetStep,
                     ...(callsToAnswer.length > 1 ? { lane: laneIdx + 1, laneCount: callsToAnswer.length } : {}),
                   }),
                   timestamp: Date.now(),

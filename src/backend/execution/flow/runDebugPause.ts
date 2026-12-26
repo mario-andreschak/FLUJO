@@ -10,6 +10,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { HeldWork } from '@/shared/types/chatPage';
 import { agentOfChat } from './chatSetup/agentOfChat';
 import { decodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { ATTACH_BREAKPOINT, matchToolBreakpoint } from '@/utils/shared/debugBreakpoints';
 
 const log = createLogger('backend/execution/flow/runDebugPause');
@@ -139,7 +140,8 @@ export const inferredBoundary = (sharedState: SharedState,
 async function whatComesNext(sharedState: SharedState, { operation, phase, nodeId, targetNodeId, toolCalls }: BoundaryDetails): Promise<HeldWork> {
   const agent = await agentOfChat(sharedState).catch(() => null);
   const node = agent?.nodes.find(({ id }) => id === (operation === 'handoff' ? targetNodeId : nodeId));
-  const step = node?.data.label ? { step: node.data.label } : {};
+  const name = ownStepName(node?.data.label);
+  const step = name ? { step: name } : {};
   if (operation === 'handoff' || (operation === 'node' && phase === 'before')) {
     if (node?.type === 'start') return { does: 'starts' };
     return node?.type === 'finish' ? { does: 'ends' } : { does: 'begins', ...step };

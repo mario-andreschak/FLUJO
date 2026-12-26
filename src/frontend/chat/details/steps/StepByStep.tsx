@@ -6,6 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { DebuggerStateView } from '@/shared/types/execution/debuggerState';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { isHeldBeforeStep } from '../../store';
 import { useChatStore } from '../../store/react';
 import { Buttons, Card, Fold, LongList, Quiet, Section, Trouble, Waiting } from '../pieces';
@@ -27,9 +28,9 @@ function StepsSoFar({ requests }: { requests: readonly ModelTurnIndexEntry[] }) 
         <li key={id}>
           <Card
             state={markOfRequest[outcome]}
-            title={node.nodeName || modelName}
+            title={ownStepName(node.nodeName) || modelName}
             detail={t('chat.details.test.gotAndAnswered')}
-            onOpen={() => openItem({ kind: 'request', id, title: node.nodeName || modelName })}
+            onOpen={() => openItem({ kind: 'request', id, title: ownStepName(node.nodeName) || modelName })}
           />
         </li>
       )}

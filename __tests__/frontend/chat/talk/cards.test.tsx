@@ -816,7 +816,7 @@ it('still says which app it worked without when the work is folded into one line
     { id: '5', role: 'assistant', content: 'Done.', timestamp: 5 },
   ] as FlujoChatMessage[]);
   expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
-  expect(screen.getByText(/1 step/)).toBeTruthy();
+  expect(screen.getByText(/1 action/)).toBeTruthy();
 });
 
 describe('work that goes on step by step', () => {

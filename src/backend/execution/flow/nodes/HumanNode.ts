@@ -30,6 +30,7 @@ import {
   isAcceptingOutcome,
   humanRouteOf,
 } from '@/utils/shared/humanStep';
+import { ownStepName } from '@/utils/shared/stepNames';
 import { addToolResult, latestAnswer, wordsOfPerson } from '../conversationMessages';
 import { stepBehind } from '../stepBehind';
 import { contentDigest, humanTaskCall, humanTaskDigest } from '../humanTask';
@@ -167,7 +168,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       nodeId,
       ...(sharedState.logicalRunId ? { logicalRunId: sharedState.logicalRunId } : {}),
       mode,
-      title: (properties.title ?? '').trim() || (properties.name ?? '').trim() || node_params?.label || 'Human step',
+      title: (properties.title ?? '').trim() || ownStepName(properties.name) || ownStepName(node_params?.label),
       prompt: (await resolve(properties.prompt)).trim(),
       ...(candidate !== undefined ? { candidate } : {}),
       ...(review?.format ? { format: review.format } : {}),
