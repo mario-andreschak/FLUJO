@@ -2750,7 +2750,7 @@ export class PersonaFlowDispatcher {
     const [asked] = (flowInput.messages ?? []) as FlujoChatMessage[];
     if (!startedBefore && asked && claim.activity.kind === 'interactive_chat') {
       const { isStillAsked } = await import('@/backend/execution/flow/chatDelivery');
-      if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked.id))) {
+      if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked))) {
         await this.requestCancellation(record, 'Somebody else answers in this chat now.');
         control.rerunRequested = true;
       }

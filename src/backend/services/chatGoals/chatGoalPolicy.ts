@@ -11,8 +11,6 @@ export const GOAL_BLOCKED_LINE = 'GOAL BLOCKED';
 /** How long FLUJO waits after a failed goal turn; doubles per failure up to the maximum. */
 export const GOAL_RETRY_BASE_MS = 60_000;
 export const GOAL_RETRY_MAX_MS = 5 * 60_000;
-/** How long FLUJO waits when it is too busy to start a goal turn. */
-export const GOAL_BUSY_RETRY_MS = 30_000;
 const NOTE_LIMIT = 280;
 const DETAIL_LIMIT = 500;
 
@@ -217,7 +215,13 @@ export function canStartChatGoalTurn(goal: ChatGoal, now: number): boolean {
   return goal.state === 'active' && !goal.turn && (goal.retryAt === undefined || goal.retryAt <= now);
 }
 
-export function beginChatGoalTurn(goal: ChatGoal, messageId: string, now: number): ChatGoal {
+/** `inboxOf` is the agent with memory that gets the turn. */
+export function beginChatGoalTurn(goal: ChatGoal, messageId: string, now: number, inboxOf?: string): ChatGoal {
   const round = goal.rounds + 1;
-  return { ...goal, rounds: round, turn: { messageId, round, startedAt: now }, retryAt: undefined, updatedAt: now };
+  return { ...goal, rounds: round, turn: { messageId, round, startedAt: now, ...(inboxOf ? { inboxOf } : {}) }, retryAt: undefined, updatedAt: now };
+}
+
+/** The goal as it was before a turn that nobody has begun. */
+export function withoutChatGoalTurn(goal: ChatGoal): ChatGoal {
+  return { ...goal, rounds: goal.rounds - 1, turn: undefined };
 }

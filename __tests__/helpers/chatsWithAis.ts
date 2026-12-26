@@ -38,6 +38,8 @@ export class ChatsWithAis {
   readonly asked: AskedAi[] = [];
   /** The tools the AIs use next, one after the other, before they answer in words. */
   toolsToUse: Array<string | { name: string; args: object }> = [];
+  /** What an AI says instead of its usual answer. */
+  says: (asked: AskedAi) => string | undefined = () => undefined;
   private held: Array<() => void> | undefined;
   private env: Array<string | undefined> = [];
   private logs = '';
@@ -118,14 +120,15 @@ export class ChatsWithAis {
   private async answer({ model, messages, tools = [] }: RequestBody): Promise<object> {
     const role = 'assistant';
     if (messages[0]?.content === CHAT_NAME_INSTRUCTION) return { role, content: 'A chat with AIs' };
-    this.asked.push({
+    const asked = {
       model,
       said: messages.map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content)).join('\n'),
       tools: tools.flatMap(tool => tool.function ? [tool.function.name] : []),
-    });
+    };
+    this.asked.push(asked);
     if (this.held) await new Promise<void>(resolve => this.held?.push(resolve));
     const next = this.toolsToUse.shift();
-    if (!next) return { role, content: `Answer of ${model}` };
+    if (!next) return { role, content: this.says(asked) ?? `Answer of ${model}` };
     const wanted = typeof next === 'string' ? { name: next, args: {} } : next;
     const name = tools.find(tool => tool.function?.name.includes(wanted.name))?.function?.name;
     const call = { name, arguments: JSON.stringify(wanted.args) };
