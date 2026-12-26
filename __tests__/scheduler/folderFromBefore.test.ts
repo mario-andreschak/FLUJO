@@ -1,8 +1,9 @@
 /** @jest-environment node */
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
+import { addProject, bindChatProject, getChatProject } from '@/backend/services/projects/projectStore';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { takeToFolderOf } from '@/backend/services/scheduler/choicesOfAutomation';
 import { appendRunRecords } from '@/backend/services/scheduler/runHistory';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
@@ -24,6 +25,9 @@ it('automations of an older FLUJO keep the folder their runs worked in, not the 
   ] });
   await bindChatProject('first-run', reports);
   await appendRunRecords('worked', ['first-run', 'run-without-a-tool'].map(conversationId => ({ runId: conversationId, conversationId, firedAt: at, status: 'completed', triggerSummary: '' }) satisfies RunRecord));
+
+  await takeToFolderOf(old, 'run-while-flujo-starts');
+  expect((await getChatProject('run-while-flujo-starts'))?.path).toBe(reports);
 
   await getSchedulerService().start();
   const folderOf = async (id: string) => (await getSchedulerService().get(id))?.workFolder;

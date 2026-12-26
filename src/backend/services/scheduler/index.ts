@@ -94,7 +94,7 @@ import { runInfoOf } from './runInfo';
 import { runsNow } from './runsNow';
 import { forTheWholeAgent } from './wholeAgent';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
-import { folderFromBefore, inFolderOf, nameOfWorker, takeToFolderOf, whoRuns } from './choicesOfAutomation';
+import { folderOfAutomation, inFolderOf, nameOfWorker, takeToFolderOf, whoRuns } from './choicesOfAutomation';
 import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import {
   listPersonaSchedulerProjections,
@@ -519,7 +519,7 @@ export class SchedulerService {
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const executions = await Promise.all(file.executions.map(async (saved) => {
-        const execution = saved.workFolder === undefined ? { ...saved, workFolder: await folderFromBefore(saved.id) } : saved;
+        const execution = saved.workFolder === undefined ? { ...saved, workFolder: await folderOfAutomation(saved) } : saved;
         const whole = await forTheWholeAgent(execution);
         return whole === execution || await this.validatePersonaTarget(whole) ? execution : whole;
       }));

@@ -12,4 +12,6 @@ Enforced by:
 - `__tests__/projects/projectStore.test.ts`
 - `__tests__/projects/foldersForToolCall.test.ts`
 - `__tests__/meetings/modelParticipants.test.ts`
+- `__tests__/meetings/meetingTeams.test.ts`
+- `__tests__/flow/behaviorToolInvocation.test.ts`
 - `__tests__/scheduler/folderFromBefore.test.ts`

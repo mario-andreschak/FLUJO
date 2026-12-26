@@ -43,8 +43,9 @@ export async function whoRuns(
 }
 
 /** Older automations did not say where they work: each run took the folder that was chosen last. They keep the one of their latest run. */
-export async function folderFromBefore(automationId: string): Promise<string | null> {
-  for (const { conversationId } of (await loadRunRecords(automationId)).reverse()) {
+export async function folderOfAutomation({ id, workFolder }: PlannedExecution): Promise<string | null> {
+  if (workFolder !== undefined) return workFolder;
+  for (const { conversationId } of (await loadRunRecords(id)).reverse()) {
     const folder = conversationId && (await getChatProject(conversationId))?.path;
     if (folder) return folder;
   }
@@ -52,7 +53,8 @@ export async function folderFromBefore(automationId: string): Promise<string | n
 }
 
 /** The run with this chat works in the folder of its automation. */
-export async function takeToFolderOf({ workFolder }: PlannedExecution, conversationId: string): Promise<void> {
+export async function takeToFolderOf(execution: PlannedExecution, conversationId: string): Promise<void> {
+  const workFolder = await folderOfAutomation(execution);
   if (!workFolder) return;
   const folder = await placeInFolder(workFolder).catch((error: unknown) => {
     if (!(error instanceof WorkspaceMutationError)) throw error;
@@ -71,7 +73,7 @@ export async function inFolderOf<T>(
   try {
     return await run();
   } finally {
-    if (mode === 'ephemeral' && execution.workFolder) await forgetFolderOfChat(conversationId);
+    if (mode === 'ephemeral') await forgetFolderOfChat(conversationId);
   }
 }
 
