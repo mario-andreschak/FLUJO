@@ -182,8 +182,9 @@ and the owner policy is ignored with a clear log line.
 1. Turning on (Settings, from the local machine, or `node bin/flujo.mjs users init`):
    create the first admin; every existing workspace becomes owned by that admin;
    owner-policy tokens are copied to the admin. Nothing in `workspaces/` changes.
-2. Turning off: set `"enabled": false` (in Settings or the CLI). FLUJO is a
-   single-user install again, with all data where it was.
+2. Turning off: in Settings or with the CLI. FLUJO is a single-user install
+   again, with all data where it was. A list of people that is missing never
+   turns sign-in off ([contracts](multi-user-contracts.md#files-under-dataaccounts)).
 3. A workspace with no owner record (for example created while the mode was off)
    is visible to admins only and listed as "unassigned" on the admin page.
 4. Restoring a workspace backup in multi-user mode: it belongs to the person who

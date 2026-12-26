@@ -6,8 +6,8 @@ import { z } from 'zod';
  * The design lives in `docs/architecture/multi-user-plan.md` and the security
  * contracts (sign-in, sessions, API tokens, encryption keys) in
  * `docs/architecture/multi-user-contracts.md`. Multi-user mode is opt-in: none
- * of this is read while `<data>/accounts/accounts.json` is missing or says
- * `"enabled": false`.
+ * of this is there until somebody turns sign-in on, and it stays on until
+ * somebody turns it off (`scripts/sign-in-note.mjs`).
  *
  * Everything here is pure data. Reading and writing the files is the job of
  * `src/backend/services/accounts/store.ts` (#574); the access rules are in
