@@ -46,3 +46,18 @@ export function resolvePackageFlowIds(
   }
   return idMap;
 }
+
+/** A name without any Latin letter or digit gets one of its own, so that two of them are not taken for the same. */
+function slug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || createHash('sha256').update(value).digest('hex').slice(0, 12);
+}
+
+/** Planned-execution ids allow /^[A-Za-z0-9._:-]{1,128}$/. */
+export function deterministicExecutionId(packageName: string, name: string): string {
+  const base = `pkg-${slug(packageName)}-${slug(name)}`;
+  const safe = base.replace(/[^A-Za-z0-9._:-]/g, '-');
+  return safe.slice(0, 128);
+}

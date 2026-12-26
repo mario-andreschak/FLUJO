@@ -170,7 +170,11 @@
   margin: 8px 20px;
 }
 
-.pane h3 {
+.pane section > section {
+  margin-bottom: 8px;
+}
+
+.pane h3:not([class]) {
   margin: 16px 0 8px;
   font-size: 13px;
   font-weight: 620;

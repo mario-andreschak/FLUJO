@@ -219,9 +219,27 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       await api.actOnWorkflow(chatId, runId, action);
       await work.look(chatId, 'workflows');
     },
+    /** A stopped team can be taken back like everything a person stops: it goes on, or is paused when it was. */
     async actOnTeam(chatId: string, teamId: string, action: UltrateamAction) {
-      await api.actOnTeam(teamId, action);
-      await work.look(chatId, 'teams');
+      const before = core.state.getState().work.get(chatId)?.teams?.find(team => team.teamId === teamId);
+      const act = async (does: UltrateamAction) => {
+        await api.actOnTeam(teamId, does);
+        await work.look(chatId, 'teams');
+      };
+      await act(action);
+      if (action.action !== 'stop') return;
+      const stopped: UndoOffer = {
+        says: ({ t }) => t('chat.card.teamStopped'),
+        undo: async () => {
+          try {
+            await act({ action: 'resume' });
+            if (before?.status === 'paused') await act({ action: 'pause' });
+          } catch (error) {
+            undos.offer({ ...stopped, says: ({ t }) => t(problemOf(error).key) });
+          }
+        },
+      };
+      undos.offer(stopped);
     },
     async goOnWithMeeting(chatId: string, rounds?: number) {
       await api.goOnWithMeeting(chatId, rounds);

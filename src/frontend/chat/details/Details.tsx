@@ -28,7 +28,6 @@ const parts: Record<Exclude<DetailsPart, 'apps'>, ComponentType<PartProps>> = {
   files: lazyOptional(() => import('./files/Files'), options('DetailsFiles')),
   steps: lazyOptional(() => import('./steps/Steps'), options('DetailsSteps')),
   ai: lazyOptional(() => import('./requests/Requests'), options('DetailsRequests')),
-  test: lazyOptional(() => import('./test/Test'), options('DetailsTest')),
 };
 
 const Apps = lazyOptional(() => import('./Apps'), options('DetailsApps'));

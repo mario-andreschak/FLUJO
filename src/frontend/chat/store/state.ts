@@ -274,6 +274,12 @@ export function isAtWork(state: ChatPageState, chatId: string): boolean {
   return state.chats.get(chatId)?.run !== undefined || atWork.has(state.rows.get(chatId)?.status);
 }
 
+/** The work is held before its next step. After a restart only the list still says so. */
+export function isHeldBeforeStep(state: ChatPageState, chatId: string): boolean {
+  const run = state.chats.get(chatId)?.run;
+  return run ? run.waitsFor === 'test' : state.rows.get(chatId)?.status === 'paused_debug';
+}
+
 /** How a chat stands, also while the server does not know yet what this person just sent. */
 export function stateOfChat(state: ChatPageState, chatId: string): ChatState | undefined {
   const row = state.rows.get(chatId);

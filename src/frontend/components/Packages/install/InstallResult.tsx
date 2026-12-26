@@ -4,6 +4,7 @@ import { Alert, Stack, Typography } from '@mui/material';
 import { Fold, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { InstallSummary } from '@/frontend/services/packages';
 import type { InstallStep, InstallStepStatus } from '@/shared/types/package/install';
 import KeptChanges from './KeptChanges';
@@ -18,7 +19,7 @@ const STATUS: Record<InstallStepStatus, TranslationKey> = {
   'needs-key': 'packages.install.status.needsKey',
   failed: 'packages.install.status.failed',
 };
-const NOTES = { 'old-app-stays': 'packages.install.oldAppStays', 'automation-off': 'packages.install.automationOff', 'address-gone': 'apps.install.gone' } as const;
+const NOTES = { 'app-is-off': 'packages.install.appIsOff', 'old-app-stays': 'packages.install.oldAppStays', 'automation-off': 'packages.install.automationOff', 'address-gone': 'apps.install.gone', 'only-there': 'packages.install.onlyThere' } as const;
 const NEEDS_A_LOOK: readonly InstallStepStatus[] = ['skipped', 'disabled', 'needs-key', 'failed'];
 
 function Steps({ steps }: { steps: InstallStep[] }) {
@@ -31,6 +32,11 @@ function Steps({ steps }: { steps: InstallStep[] }) {
     <div key={`${step.order}:${step.name}`}>
       <Typography sx={{ overflowWrap: 'anywhere' }}>{step.name} · {t(STATUS[step.status])}</Typography>
       <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{about(step)}</Typography>
+      {step.entityType === 'server' && step.id && NEEDS_A_LOOK.includes(step.status) && (
+        <QuietButton size="small" sx={{ ml: -1 }} href={magicLinkPath({ kind: 'mcp-server', id: step.id })} aria-label={t('chat.messages.showAppNamed', { name: step.name })}>
+          {t('chat.messages.showApp')}
+        </QuietButton>
+      )}
     </div>
   ));
 }

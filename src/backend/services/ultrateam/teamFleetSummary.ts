@@ -11,6 +11,8 @@ const COLUMN: Record<string, UltrateamViewTask['column']> = {
   accepted: 'done', delivered: 'done',
 };
 
+export const isDoneOnBoard = (status: string): boolean => COLUMN[status] === 'done';
+
 interface BoardTask extends Pick<GatedTask, 'gates' | 'verifications'> {
   taskId: string;
   problem: string;
@@ -73,6 +75,7 @@ export async function readUltrateamSummaryView(
     };
   });
   const viewTasks: UltrateamViewTask[] = tasks.map((task) => ({
+    ...(task.candidate ? { handedIn: task.candidate.id } : {}),
     taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), ...(task.assignee ? { assignee: task.assignee } : {}), reviewer: task.reviewerId,
     status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
     ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
@@ -82,6 +85,11 @@ export async function readUltrateamSummaryView(
     ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),
     ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale } : {}) } : {}),
   }));
+  for (const { name, state } of members) {
+    const theirs = viewTasks.filter(({ assignee }) => assignee === name);
+    const begun = theirs.find(({ status }) => status === 'ready');
+    if (state === 'working' && begun && !theirs.some(({ column }) => column === 'doing')) begun.column = 'doing';
+  }
   const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
   const takenBack = viewTasks.filter((task) => task.status === 'cancelled');
   const view: UltrateamView = {

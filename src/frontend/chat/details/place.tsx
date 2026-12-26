@@ -7,7 +7,7 @@ import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useChatStore } from '../store/react';
 
-export type DetailsPart = 'progress' | 'files' | 'apps' | 'steps' | 'ai' | 'test';
+export type DetailsPart = 'progress' | 'files' | 'apps' | 'steps' | 'ai';
 export type ProgressSection = 'goal' | 'todos' | 'team' | 'workflows' | 'helpers' | 'people';
 
 /** Something opened inside a part. `title` stands beside the way back. */
@@ -68,7 +68,7 @@ const DEVICE_KEY = 'flujo-chat-details';
 const WINDOW_KEY = 'flujo-chat-details-place';
 const closed: OnThisDevice = { isOpen: false, width: 380, part: 'progress' };
 
-const everyPart: readonly DetailsPart[] = ['progress', 'files', 'apps', 'steps', 'ai', 'test'];
+const everyPart: readonly DetailsPart[] = ['progress', 'files', 'apps', 'steps', 'ai'];
 /** Those who take part in a meeting have chats of their own, with the steps and the AI of each. */
 const partsOfMeeting: ReadonlySet<DetailsPart> = new Set(['progress', 'files', 'apps']);
 
