@@ -6,7 +6,9 @@ import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { NeedsYouNews } from '@/frontend/chat/list/NeedsYouNews';
 import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
 
-jest.mock('@/frontend/chat/store/react', () => ({ useChatStore: (read: (state: unknown) => unknown) => read({ list: { needsYou: 2, order: [] }, rows: new Map() }) }));
+jest.mock('@/frontend/chat/store/react', () => ({ useChatStore: (read: (state: unknown) => unknown) => read({ list: { needsYou: mockChatsThatNeedYou, order: [] }, rows: new Map() }) }));
+
+let mockChatsThatNeedYou = 2;
 
 const originalFetch = global.fetch;
 const sent: [string, string, unknown][] = [];
@@ -15,6 +17,7 @@ const workspace = { name: 'default-workspace', color: '#000', isDefault: true, r
 let workspaces: object[];
 
 beforeEach(() => {
+  mockChatsThatNeedYou = 2;
   sent.length = 0;
   workspaces = [{ ...workspace, may: ['read'] }];
   news = { invitations: [{ teamId: 't_office', team: 'office', from: 'Ravi' }], deletedWorkspaces: [] };
@@ -46,6 +49,16 @@ test('an invitation needs the person, with who asks, and Yes says where they are
   expect(onOpen).toHaveBeenCalledWith('office-ws');
   fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   expect(await screen.findByText('nothing')).toBeInTheDocument();
+});
+
+test('no number stands there once nothing waits any more', async () => {
+  mockChatsThatNeedYou = 0;
+  knownWorkspaces.set([{ ...workspace, may: ['read'] }]);
+  render(<NewsHere />);
+  expect(await screen.findByRole('heading', { name: /Needs you.*1/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Accept the invitation to office' }));
+  await screen.findByText('You are in office now.');
+  expect(screen.getByRole('heading')).toHaveTextContent(/^Needs you$/);
 });
 
 test('somebody hears that their workspace was deleted, and brings it back', async () => {

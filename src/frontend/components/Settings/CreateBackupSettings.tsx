@@ -52,6 +52,7 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
         onClick={() => void attempt(() => create(chosen), 'settings.backup.createFailed')}
         disabled={chosen.length === 0}
         loading={isWorking}
+        sx={{ my: 1 }}
       >
         {t('settings.backup.create')}
       </MainButton>

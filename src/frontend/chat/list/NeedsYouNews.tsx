@@ -14,11 +14,12 @@ export function NeedsYouNews({ people, onOpen, onPutAway }: {
 }) {
   const { t, formatNumber } = useI18n();
   const chats = useChatStore(({ list }) => list.needsYou);
+  const waiting = people.count + chats;
   const name = t('chat.list.group.needsYou');
   return (
     <section aria-labelledby={NEEDS_YOU_HEADING}>
       <div className={styles.heading}>
-        <h3 id={NEEDS_YOU_HEADING} className={styles.needsYou}><span>{name}</span><span>· {formatNumber(people.count + chats)}</span></h3>
+        <h3 id={NEEDS_YOU_HEADING} className={styles.needsYou}><span>{name}</span>{waiting > 0 && <span>· {formatNumber(waiting)}</span>}</h3>
         {chats > 0 && <TidyUp name={name} onPutAway={onPutAway} />}
       </div>
       <div className={styles.news}><PeopleNewsRows {...people} onOpen={onOpen} /></div>

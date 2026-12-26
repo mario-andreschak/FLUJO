@@ -49,7 +49,7 @@ export default function RestoreBackupSettings({ open }: { open: boolean }) {
             disabled={false}
             defaultOpen={open}
           />
-          <MainButton onClick={() => { if (file) void bringBack(file, chosen); setFile(null); }} disabled={!file || chosen.length === 0} loading={isSending}>
+          <MainButton onClick={() => { if (file) void bringBack(file, chosen); setFile(null); }} disabled={!file || chosen.length === 0} loading={isSending} sx={{ my: 1 }}>
             {t('settings.backup.restore')}
           </MainButton>
         </>

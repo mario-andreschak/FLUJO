@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useForkRef } from '@mui/material/utils';
 import { isPlainClick, QuietButton, Sidebar, useFrame } from '@/frontend/components/ui';
 import { ComingInLine } from '@/frontend/components/BringIn/ComingInLine';
-import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
+import type { usePeopleNews } from '@/frontend/access/PeopleNews';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -28,10 +28,11 @@ const AlsoInFlujo = lazyOptional(() => import('./AlsoInFlujo'), { name: 'AlsoInF
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
+  people: ReturnType<typeof usePeopleNews>;
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
-export function ChatColumn({ view, ...place }: ChatColumnProps) {
+export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
   const { t } = useI18n();
   const frame = useFrame();
   const pointer = usePointerIsHere();
@@ -42,7 +43,6 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
     .some(id => id !== undefined && (order.includes(id) || rows.get(id)?.parentConversationId)));
   const shown = useShownChats(view, pointer.isHere || isAtWork, place.openedChat);
   if (renaming !== undefined && !shown.known.includes(renaming)) setRenaming(undefined);
-  const people = useMyPeopleNews();
   const { select } = useWorkspaces();
   const hasNews = view.isWhole && (people.count > 0 || people.joined !== undefined);
   const choosing = useChoosing(shown.ids, shown.known);

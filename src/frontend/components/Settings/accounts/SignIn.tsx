@@ -78,7 +78,7 @@ function SignOutButton({ address }: { address: '/api/accounts/session' | '/api/o
   };
   return (
     <>
-      <Box><QuietButton disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton></Box>
+      <Box sx={{ ml: -1.5 }}><QuietButton disabled={busy} onClick={() => void signOut()}>{t('settings.users.signedIn.signOut')}</QuietButton></Box>
       <NoticeAlert notice={notice} />
     </>
   );
@@ -160,7 +160,7 @@ export function TurnOffPanel({ reloadPage }: { reloadPage: () => void }) {
     <Stack spacing={1.5}>
       <Typography variant="h3" component="h3">{t('settings.users.turnOff.title')}</Typography>
       {isClosing && <StartAgain why={t('people.reach.turnOffLater')} />}
-      <Box>
+      <Box sx={{ ml: -1.5 }}>
         <QuietButton disabled={busy} onClick={() => setConfirming(true)}>{t('settings.users.turnOff.open')}</QuietButton>
       </Box>
       <Question
