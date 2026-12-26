@@ -1,3 +1,4 @@
+import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
@@ -298,15 +299,14 @@ export function createChatStore(
       chats.setReadingPlace(chatId, place);
       device.putPlace(chatId, place).catch(() => undefined);
     },
-    /** Remembers for this chat whether a part of the talk is open, on this device also after a reload. */
-    unfold(chatId: string, part: string, open: boolean) {
+    /** Remembers for this chat that parts of the talk are open, or closed, on this device also after a reload. */
+    unfold(chatId: string, parts: string | readonly string[], open: boolean) {
       const { unfolded } = state.getState();
-      const parts = new Set(unfolded.get(chatId));
-      if (open) parts.add(part);
-      else parts.delete(part);
-      core.setLocal({ unfolded: new Map(unfolded).set(chatId, parts) });
+      const changed = castArray(parts);
+      const before = [...unfolded.get(chatId) ?? []].filter(part => !changed.includes(part));
+      core.setLocal({ unfolded: new Map(unfolded).set(chatId, new Set([...before, ...(open ? changed : [])])) });
       core.publish();
-      device.putOpened(chatId, parts).catch(() => undefined);
+      device.putOpened(chatId, changed, open).catch(() => undefined);
     },
 
     renameChat: actions.renameChat,

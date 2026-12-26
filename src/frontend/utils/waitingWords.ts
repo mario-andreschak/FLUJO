@@ -6,7 +6,7 @@ import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { lineOf } from '@/shared/utils/lineOf';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
-type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
+export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
 
 /** What a matter asks, as the row of its chat has it. */
 export function askedBy({ kind, text, options }: Matter): Asked {
@@ -65,8 +65,10 @@ export function endedWords({ lastError, recovery }: Ended, t: Translator): Ended
 }
 
 /** What a chat asks the person: in their language where FLUJO itself asks, else as it was written. */
-export function waitingWords(asked: Asked, t: Translator): string | undefined {
-  const { waitingFor, waitingAbout, waitingText } = asked;
+export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string | undefined {
+  const { t } = i18n;
+  const { waitingFor, waitingAbout, waitingText, missing } = asked;
+  if (missing) return missingWords(missing, i18n);
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
   if (waitingFor === 'decision') return endedWords(asked, t)?.title ?? t('chat.card.cutOff');

@@ -156,7 +156,9 @@ describe('what this device keeps', () => {
     await before.putDraft(draft(1, 'Hello', { files: [file('f')] }), new Map([['f', new Blob(['bytes'])]]));
     await before.putUnsent(message());
     await before.putPlace('a', { messageId: 'm', offset: 4 });
-    await before.putOpened('a', new Set(['1', 'step:c']));
+    await before.putOpened('a', ['1', '2'], true);
+    await createDeviceStorage(name).putOpened('a', ['step:c'], true);
+    await before.putOpened('a', ['2'], false);
     const after = createDeviceStorage(name);
     expect(await after.readAll()).toEqual({
       drafts: [draft(1, 'Hello', { files: [file('f')] })],
@@ -229,7 +231,7 @@ describe('what this device keeps', () => {
     await device.putDraft(draft(1, 'Other', { chat: 'b' }), nothing);
     await device.putUnsent(message());
     await device.putPlace('a', { messageId: 'm', offset: 4 });
-    await device.putOpened('a', new Set(['1']));
+    await device.putOpened('a', ['1'], true);
     await device.putUnsent(message({ clientId: 'later', createdAt: 21 }));
     await device.forgetChats(['a'], 20);
     expect(await device.readAll()).toEqual({ drafts: [draft(1, 'Other', { chat: 'b' })], unsent: [message({ clientId: 'later', createdAt: 21 })], places: [], opened: [] });
@@ -253,7 +255,7 @@ describe('what this device keeps', () => {
       };
     });
     const device = createDeviceStorage(name);
-    await device.putOpened('a', new Set(['1']));
+    await device.putOpened('a', ['1'], true);
     expect(await device.readAll()).toMatchObject({ drafts: [draft(1, 'Hello')], opened: [{ chat: 'a', parts: ['1'] }] });
   });
 

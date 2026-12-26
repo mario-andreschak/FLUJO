@@ -68,7 +68,7 @@ export interface DeviceStorage {
   dropUnsent(clientId: string): Promise<void>;
   /** Without a place the person reads at the end. */
   putPlace(chat: string, place: ReadingPlace | undefined): Promise<void>;
-  putOpened(chat: string, parts: ReadonlySet<string>): Promise<void>;
+  putOpened(chat: string, parts: readonly string[], isOpen: boolean): Promise<void>;
   /** The person deleted these chats at that time. What was written for them later stays. */
   forgetChats(chatIds: readonly string[], deletedAt: number): Promise<void>;
   /** At once, so that the first picture of the page has it. Without this storage there is just no such copy. */
@@ -236,9 +236,11 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
       if (place) places.put({ chat, ...place });
       else places.delete(chat);
     }),
-    putOpened: (chat, parts) => transact(['opened'], 'readwrite', async transaction => {
+    putOpened: (chat, changed, isOpen) => transact(['opened'], 'readwrite', async transaction => {
       const opened = transaction.objectStore('opened');
-      if (parts.size) opened.put({ chat, parts: [...parts] } satisfies SavedOpened);
+      const saved = await resultOf<SavedOpened | undefined>(opened.get(chat));
+      const parts = [...(saved?.parts ?? []).filter(part => !changed.includes(part)), ...(isOpen ? changed : [])];
+      if (parts.length) opened.put({ chat, parts } satisfies SavedOpened);
       else opened.delete(chat);
     }),
     forgetChats: (chatIds, deletedAt) => transact(['drafts', 'files', 'unsent', 'places', 'opened'], 'readwrite', async transaction => {

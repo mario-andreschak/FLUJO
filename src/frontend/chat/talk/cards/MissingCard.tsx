@@ -36,7 +36,6 @@ export function MissingCard({ matter }: { matter: Matter }) {
       <p className={styles.small}>{formatList([...thing.automations, ...thing.agents])}</p>
       {canChoose && isChoosing && (
         <Autocomplete
-          autoHighlight
           openOnFocus
           noOptionsText={t('ui.list.nothingFound')}
           options={thing.others}

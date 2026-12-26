@@ -42,7 +42,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
     onLetGo: (messageIds: ReadonlySet<string>) => store.letGo(chatId, messageIds),
     onPlace: (place: ReadingColumnProps['place']) => store.setReadingPlace(chatId, place),
     onSeen: (messageId: string) => store.setLastSeen(chatId, messageId),
-    onUnfold: (id: string, open: boolean) => store.unfold(chatId, id, open),
+    onUnfold: (ids: string | readonly string[], open: boolean) => store.unfold(chatId, ids, open),
   }), [store, chatId]);
   if (!chat || (!chat.setup && !own.length)) {
     return hasProblem ? null : <p role="status" className={`${styles.loading} ${styles.late}`}>{t('chat.talk.loading')}</p>;

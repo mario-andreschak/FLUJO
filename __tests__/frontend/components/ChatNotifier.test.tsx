@@ -4,6 +4,7 @@ import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import ChatNotifier from '@/frontend/notifications/ChatNotifier';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
+import { matterOfMissing, type MissingThing } from '@/shared/types/chatPage';
 import { settle } from '../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInServer';
 import { standInLocks } from '../../helpers/windowLocks';
@@ -143,4 +144,22 @@ it('says why a chat could not finish, and has one note for an automation however
   expect(second).toBe(first);
   expect(trip).not.toBe(first);
   expect(looks.map(look => (look as { renotify?: boolean }).renotify)).toEqual([false, false, true]);
+});
+
+it('says what needs something that was deleted, also when its name is not known any more', async () => {
+  const server = new StandInServer();
+  await openWindow(server);
+  for (const title of ['Report writer', '']) {
+    const thing: MissingThing = { kind: 'agent', id: title, automations: ['Morning', 'Noon', 'Evening'], agents: [], others: [] };
+    const id = matterOfMissing(thing);
+    await act(async () => {
+      await settle(1_000);
+      server.waits({
+        id, kind: 'missing', source: 'automation', chat: id, title, text: 'Needed by: Morning', options: thing, actions: ['let-rest'], askedAt: Date.now(),
+      });
+      await settle();
+    });
+  }
+  expect(said).toEqual(['Report writer', 'A deleted agent']);
+  expect(looks.map(({ body }) => body)).toEqual(Array(2).fill('3 automations need another agent'));
 });

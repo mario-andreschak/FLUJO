@@ -31,7 +31,8 @@ async function resume(chatId: string): Promise<void> {
 }
 
 export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; says?: string; onChanged: () => void }) {
-  const { t, tp } = useI18n();
+  const i18n = useI18n();
+  const { t, tp } = i18n;
   const { stopChat } = useChatActions();
   const { openItem } = useDetails();
   const { isBusy, problem, start } = useDoing();
@@ -41,7 +42,7 @@ export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; sa
   const isWorking = goesOn(state);
   const facts = [
     says,
-    waitingWords(helper, t) ?? (isWorking && helper.activity ? sayStep(helper.activity, t, true) : t(`chat.details.state.${state}`)),
+    waitingWords(helper, i18n) ?? (isWorking && helper.activity ? sayStep(helper.activity, t, true) : t(`chat.details.state.${state}`)),
     helper.machine && t('chat.details.onMachine', { machine: helper.machine }),
     helper.children.length > 0 && tp('chat.details.helperCount', helper.children.length),
   ];

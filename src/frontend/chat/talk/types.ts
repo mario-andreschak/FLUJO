@@ -77,6 +77,8 @@ export interface StepGap extends TalkGap {
   at: number;
   /** How many steps are in them. */
   steps: number;
+  /** The messages that say or do something in the loaded page above them, and in the one below. */
+  beside: ReadonlyArray<readonly string[]>;
 }
 
 /** `by`: the name of who says it, when it is known. */
@@ -162,7 +164,7 @@ export interface ReadingColumnProps {
   isCatchingUp?: boolean;
   /** Where the talk stood when the person left it. Nothing means at the end. */
   place?: ReadingPlace;
-  /** Ids of the turns, blocks of steps and steps the person opened. */
+  /** Ids of the turns, blocks of steps, groups of steps and steps the person opened. */
   unfolded: ReadonlySet<string>;
   /** How much of the work the person wants to see. */
   shownWork?: ShownWork;
@@ -195,6 +197,6 @@ export interface ReadingColumnProps {
   onPlace: (place: ReadingPlace | undefined) => void;
   /** The newest message the person has seen. */
   onSeen: (messageId: string) => void;
-  onUnfold: (id: string, open: boolean) => void;
+  onUnfold: (ids: string | readonly string[], open: boolean) => void;
   onAction: (action: MessageAction, messageId: string) => void;
 }

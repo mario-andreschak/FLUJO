@@ -8,13 +8,21 @@ const SAME_CLOCK_MS = 1000;
 
 /** How far the clock of the computer with FLUJO is ahead of the one of this device. */
 let ahead = 0;
+/** What the word before said about it. */
+let heardBefore: number | undefined;
 const watchers = new Set<() => void>();
 
-/** Both connections say it with their first word and with every ping. A window of an earlier version passes words on without it. */
+/**
+ * Both connections say it with their first word and with every ping. A window of an earlier version passes words on
+ * without it. A word can only come late, as after a phone slept: that the clock is further back counts when the next
+ * word says the same.
+ */
 export function serverSaysItIs(time: number | undefined): void {
   if (time === undefined) return;
   const heard = time - Date.now();
-  if (Math.abs(heard - ahead) < SAME_CLOCK_MS) return;
+  const mayBeLate = heard < ahead && heardBefore !== undefined && Math.abs(heard - heardBefore) >= SAME_CLOCK_MS;
+  heardBefore = heard;
+  if (mayBeLate || Math.abs(heard - ahead) < SAME_CLOCK_MS) return;
   ahead = Math.abs(heard) < SAME_CLOCK_MS ? 0 : heard;
   watchers.forEach(watcher => watcher());
 }
@@ -25,7 +33,7 @@ export const serverNow = (): number => Date.now() + ahead;
 /** The same moment by the clock of the server. */
 export const byServerClock = (deviceTime: number): number => deviceTime + ahead;
 
-const watch = (onChange: () => void) => {
+export const watchServerClock = (onChange: () => void) => {
   watchers.add(onChange);
   return () => {
     watchers.delete(onChange);
@@ -36,5 +44,5 @@ const watch = (onChange: () => void) => {
 export function useServerNow(everyMs: number | null): number {
   const [now, setNow] = useState(() => Date.now());
   useInterval(() => setNow(Date.now()), everyMs);
-  return now + useSyncExternalStore(watch, () => ahead, () => 0);
+  return now + useSyncExternalStore(watchServerClock, () => ahead, () => 0);
 }

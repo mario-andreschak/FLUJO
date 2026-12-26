@@ -21,13 +21,39 @@ describe('steps of the same kind that follow each other', () => {
     expect(sizes([read('a'), read('b', { state: 'failed' }), read('c'), read('d', { state: 'working', endedAt: undefined })]))
       .toEqual([[0, 1], [1, 1], [2, 1], [3, 1]]);
     expect(sizes([step('call_subflow_tester'), step('call_subflow_tester')])).toEqual([[0, 1], [1, 1]]);
-    expect(sizes([read('a'), read('b'), read('c')], [{ at: 1, steps: 4 }])).toEqual([[0, 1], [1, 2]]);
+    expect(sizes([read('a'), read('b'), read('c')], [{ at: 1, steps: 4, beside: [['said', 'a'], ['b', 'c', 'said']] }])).toEqual([[0, 1], [1, 2]]);
   });
 
   it('count files and not how often they were read, and say it when it was the same one each time', () => {
     expect(groupSentence([read('a'), read('b'), read('a')])).toEqual({ key: 'chat.step.many.read', count: 2 });
     expect(groupSentence([read('a'), read('a'), read('a')])).toEqual({
       again: { key: 'chat.step.read', values: { target: 'a' } }, count: 3,
+    });
+  });
+
+  it('stay together over missing messages when a whole page beside them did the same', () => {
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(name => read(name, { messageId: name }));
+    const other = step('run_command', { command: 'npm test' }, { messageId: 'd' });
+    const beside = [['question', 'a'], ['b', 'c']];
+    expect(groupSteps([a, b, c, d], [{ at: 1, steps: 4, beside }])).toMatchObject([{ at: 0, steps: [a, b, c, d], gaps: [{ at: 1, steps: 4 }] }]);
+    expect(sizes([a, b, c, d, other], [{ at: 1, steps: 4, beside: [['question', 'a'], ['b', 'c', 'd']] }])).toEqual([[0, 1], [1, 3], [4, 1]]);
+  });
+
+  it('count files of the same name in different folders apart', () => {
+    const pages = ['/work/shop/src/a/page.tsx', '/work/shop/src/b/page.tsx', '/elsewhere/c/page.tsx', '/elsewhere/d/page.tsx'].map(path => read(path));
+    expect(groupSentence(pages, '/work/shop')).toEqual({ key: 'chat.step.many.read', count: 4 });
+    expect(groupSentence(pages)).toEqual({ key: 'chat.step.many.read', count: 4 });
+    expect(groupSentence([pages[0], read('src/a/page.tsx')], '/work/shop')).toEqual({
+      again: { key: 'chat.step.read', values: { target: 'src/a/page.tsx' } }, count: 2,
+    });
+  });
+
+  it('name the file when it was written and then changed, and count nothing they do not know', () => {
+    expect(groupSentence([step('Write', { file_path: '/shop/a.ts' }), step('Edit', { file_path: '/shop/a.ts' })])).toEqual({
+      again: { key: 'chat.step.changed', values: { target: 'a.ts' } }, count: 2,
+    });
+    expect(groupSentence([read('a'), step('read_multiple_files', { paths: ['b', 'c'] })])).toEqual({
+      again: { key: 'chat.step.readFiles' }, count: 2,
     });
   });
 

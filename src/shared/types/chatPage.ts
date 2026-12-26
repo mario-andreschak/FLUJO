@@ -7,6 +7,7 @@ import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
+import type { BroughtIn } from './broughtChats';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
@@ -74,6 +75,8 @@ export interface ConversationListItem {
   elsewhere?: MatterMachine & { isAnswered?: true };
   /** This is no chat: something is missing that others need. */
   missing?: MissingThing;
+  /** It is a copy of a chat of another app. */
+  broughtIn?: BroughtIn;
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;
