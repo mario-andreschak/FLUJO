@@ -7,7 +7,11 @@ import {
   type PersonaActivityClaim,
   type PersonaLeaseFence,
 } from '@/backend/services/enduringAgents';
+import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
+import { pumpPersonaFlowDispatches, quiescePersonaFlowDispatcher, submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { MeetingPersonas } from '@/backend/execution/meeting/meetingPersonas';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+import { waitUntil } from '../helpers/waitFor';
 import {
   completeMeetingPersonaReservations,
   MEETING_PERSONA_LEASE_TTL_MS,
@@ -16,6 +20,8 @@ import {
 } from '@/backend/execution/meeting/personaReservations';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import { runWithWorkspace } from '@/utils/workspace';
+
+jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: jest.fn() }));
 
 let workspaceSequence = 0;
 
@@ -144,6 +150,7 @@ describe('meeting Persona reservation against the durable runtime', () => {
         summary: 'Queued behind meeting',
       });
       await completeMeetingPersonaReservations(reservations, 'completed');
+      await pumpPersonaFlowDispatches(persona.id);
 
       expect(await getPersonaActivity(
         reservations[0].claim.activity.personaId,
@@ -159,6 +166,36 @@ describe('meeting Persona reservation against the durable runtime', () => {
         status: 'completed',
         outcomeRef: 'test:after',
       });
+    });
+  });
+
+  it('lets an agent go without waiting for the other work that begins then', async () => {
+    await inFreshWorkspace(async () => {
+      const { persona } = await createPersonaFromRole({ name: 'Leaves early', idempotencyKey: 'meeting-runtime-leaves' });
+      const personas = new MeetingPersonas('attempt', new AbortController().signal);
+      personas.hold(await reserveMeetingPersonas(meeting(persona.id)));
+      let end!: () => void;
+      jest.mocked(runFlow).mockImplementation((input) => new Promise((resolve) => {
+        end = () => resolve({
+          status: 'completed', conversationId: input.conversationId!, runId: input.runId!, outputText: 'done', messages: [], sharedState: {},
+        } as unknown as FlowRunResult);
+      }));
+      await submitPersonaFlowDispatch({
+        personaId: persona.id, idempotencyKey: 'other-work', kind: 'interactive_chat', source: { kind: 'chat', sourceId: 'other-work' },
+        summary: 'Other work', flowInput: { source: 'api', prompt: 'Other work', mode: 'conversation' },
+      });
+      expect(runFlow).not.toHaveBeenCalled();
+
+      const hasLeft = jest.fn();
+      const leaving = personas.letGo('living').then(hasLeft);
+      try {
+        await waitUntil(() => jest.mocked(runFlow).mock.calls.length === 1);
+        await waitUntil(() => hasLeft.mock.calls.length === 1);
+      } finally {
+        end();
+        await leaving;
+        await quiescePersonaFlowDispatcher(persona.id);
+      }
     });
   });
 

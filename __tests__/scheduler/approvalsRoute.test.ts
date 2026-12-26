@@ -94,7 +94,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 
 import { GET } from '@/app/api/approvals/route';
 import { POST } from '@/app/api/approvals/[id]/route';
-import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { cancelAllToolCalls, listInFlightToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { waitUntil } from '../helpers/waitFor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';

@@ -10,6 +10,7 @@ import {
   scopeMessagesForInput,
   toApiMessages,
 } from './buildNodeContext';
+import { keepMessage } from './conversationMessages';
 import { withoutDisabledMessages } from './disabledMessages';
 import type { ModelInputSnapshot } from './types';
 
@@ -51,10 +52,6 @@ export interface ModelInputMaterialization {
   wireChanged: boolean;
 }
 
-function cloneMessage(message: FlujoChatMessage): FlujoChatMessage {
-  return structuredClone(message);
-}
-
 /**
  * Start the immutable model-input pipeline with canonical, scope-local history.
  * Display-only nested projections are excluded by construction.
@@ -64,8 +61,8 @@ export function prepareModelInputMaterialization(
 ): ModelInputMaterializationBase {
   const canonical = args.canonicalMessages
     .filter(message => (message.depth ?? 0) === 0)
-    .map(cloneMessage);
-  const threaded = buildNodeContext(canonical, cloneMessage(args.systemMessage));
+    .map(keepMessage);
+  const threaded = buildNodeContext(canonical, keepMessage(args.systemMessage));
   const folded = collapseNodeOutputs(
     withoutDisabledMessages(threaded),
     args.collapsedNodeIds ?? new Set<string>(),
@@ -85,8 +82,8 @@ export function finalizeModelInputMaterialization(
       ? args.wireContentByMessageId?.get(message.id)
       : undefined;
     return replacement === undefined
-      ? cloneMessage(message)
-      : { ...cloneMessage(message), content: structuredClone(replacement) } as FlujoChatMessage;
+      ? keepMessage(message)
+      : { ...keepMessage(message), content: structuredClone(replacement) } as FlujoChatMessage;
   });
 
   const inputMode = args.inputMode ?? 'full-history';
@@ -101,7 +98,7 @@ export function finalizeModelInputMaterialization(
   if (args.additionalWireMessages?.length) {
     scoped = [
       ...scoped,
-      ...args.additionalWireMessages.map(cloneMessage),
+      ...args.additionalWireMessages.map(keepMessage),
     ];
   }
 
@@ -112,7 +109,7 @@ export function finalizeModelInputMaterialization(
     systemContent: args.systemContent,
     inputMode,
   });
-  const wireMessages = snapshot.wireMessages.map(cloneMessage);
+  const wireMessages = snapshot.wireMessages.map(keepMessage);
 
   return {
     threaded: args.threaded,

@@ -11,7 +11,7 @@ import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { startBackendInBackground } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { unattributedAutomationsNeedSomeone } from '@/backend/services/accounts/automationStarter';
+import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -20,9 +20,11 @@ const log = createLogger('app/api/planned-executions/route');
 /**
  * GET /api/planned-executions
  * List all planned executions with live trigger status and last run.
- * Response: { paused, timezone, executions: [{ execution, status, lastRun, needsStarter?, missing?, appProblem? }] }
+ * Response: { paused, timezone, executions: [{ execution, status, lastRun, runsFor?, needsStarter?, mayNotRun?, missing?, appProblem? }] }
+ * With several people, `runsFor` is the name of the person whose rights it has.
  * `needsStarter` marks an automation of a team that nobody is recorded for:
- * it still acts for the team's owners until somebody takes it over. `missing`
+ * it still acts for the team's owners until somebody takes it over. `mayNotRun`
+ * says that its person may not run things here now, so its starts wait. `missing`
  * (`agent` or `app`) marks one whose agent or app was deleted, and `appProblem`
  * one whose agent has an app that is gone or switched off. While FLUJO is
  * starting, the answer has `status.notArmedReason` `starting`; the page hears when that changes.
@@ -33,8 +35,7 @@ async function GET_handler(request: Request) {
 
   try {
     const scheduler = getSchedulerService();
-    const markUnattributed = await unattributedAutomationsNeedSomeone();
-    const [paused, all] = await Promise.all([scheduler.isPaused(), scheduler.list()]);
+    const [paused, all, peopleOf] = await Promise.all([scheduler.isPaused(), scheduler.list(), peopleOfAutomations()]);
     // Public callers never see Persona-targeted work, nor arm it by starting the backend.
     const ownWork = all.filter(entry => !isPersonaControlledPlannedExecution(entry.execution));
     const entries = ownWork.length < all.length && assertLocalRequest(request, { strictLoopback: true }) ? ownWork : all;
@@ -49,8 +50,7 @@ async function GET_handler(request: Request) {
       timezone: OWN_ZONE,
       executions: entries.map(entry => ({
         ...entry,
-        ...(markUnattributed && !entry.execution.startedBy && !entry.execution.personaRetired && !entry.execution.personaArchived
-          ? { needsStarter: true } : {}),
+        ...(entry.execution.personaRetired || entry.execution.personaArchived ? {} : peopleOf(entry.execution.startedBy)),
         ...(missing.has(entry.execution.id) ? { missing: missing.get(entry.execution.id) } : {}),
         appProblem: appProblem(entry),
       })),

@@ -28,7 +28,6 @@ export enum StorageKey {
   SPOTLIGHT_SERVERS = 'spotlight_servers',
   PLANNED_EXECUTIONS = 'planned_executions',
   MCP_AUTO_INSTALL_SETTINGS = 'mcp_auto_install_settings',
-  MCP_QUALITY_SETTINGS = 'mcp_quality_settings',
   /** Which agents may use the browser and see the screen of this computer. */
   AGENT_PERMISSIONS = 'agent_permissions',
   /** What people allowed for good, and how often this computer asks at least. */
@@ -255,6 +254,8 @@ export interface Settings {
   /** Work that a closed FLUJO left behind goes on by itself after the start. Missing: it does. */
   goOnAfterRestart?: boolean;
   onboarding?: OnboardingSettings;
+  /** The line on the start page about the chats of other apps was used or clicked away. */
+  otherChatsLine?: 'gone';
   telemetry?: TelemetrySettings;
   /** Missing on existing installs; the secure default is localhost-only. */
   network?: NetworkSettings;

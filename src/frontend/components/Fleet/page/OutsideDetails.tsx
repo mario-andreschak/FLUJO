@@ -9,7 +9,7 @@ import type { A2APeerView } from '@/shared/types/a2a';
 import OutsideFailure, { failureOf, type Failure } from './OutsideFailure';
 
 /** An agent of another program: what it can do, whether it answers, and where it is. */
-export default function OutsideDetails({ agent, onChanged, onRemove }: { agent: A2APeerView; onChanged: (agent: A2APeerView) => void; onRemove: () => void }) {
+export default function OutsideDetails({ agent, onChanged, onDelete }: { agent: A2APeerView; onChanged: (agent: A2APeerView) => void; onDelete: () => void }) {
   const { t } = useI18n();
   const id = useId();
   const [isChecking, setIsChecking] = useState(false);
@@ -37,7 +37,7 @@ export default function OutsideDetails({ agent, onChanged, onRemove }: { agent: 
         id={id}
         name={name}
         about={t('machines.outside.what')}
-        menu={<MoreMenu label={t('machines.more', { name })} items={[{ key: 'remove', label: t('fleet.outside.remove'), onSelect: onRemove }]} />}
+        menu={<MoreMenu label={t('machines.more', { name })} items={[{ key: 'delete', label: t('ui.delete'), onSelect: onDelete }]} />}
       >
         <Button variant="outlined" color="inherit" disabled={isChecking} onClick={() => { void check(); }}>{t('fleet.outside.check')}</Button>
       </DetailsHead>

@@ -128,6 +128,17 @@ test('a workflow that was not allowed is one line and leaves no gap', async ({ p
 test.describe('in German', () => {
   test.use({ locale: 'de-DE' });
 
+  test('buttons that do not fit side by side stand below each other, all from the same edge', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await open(page, 'needs-you');
+    const rows = () => talk(page).locator('[data-below-each-other]').evaluateAll(found => found.map(row => {
+      const buttons = [...row.children].map(button => button.getBoundingClientRect());
+      return { edges: new Set(buttons.flatMap(({ left, right }) => [Math.round(left), Math.round(right)])).size, tops: new Set(buttons.map(({ top }) => Math.round(top))).size === buttons.length };
+    }));
+    await expect.poll(async () => (await rows()).length).toBeGreaterThan(0);
+    expect(await rows()).toEqual((await rows()).map(() => ({ edges: 2, tops: true })));
+  });
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`every card fits at every width and at 200 %, and no word is cut (${colorScheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

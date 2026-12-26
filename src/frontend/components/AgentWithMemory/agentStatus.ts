@@ -41,10 +41,6 @@ export function tasksThatNeedYou(detail: PersonaDetail): PersonaTaskSummary[] {
   });
 }
 
-export const notesToLookAt = (detail: PersonaDetail) => (
-  detail.memoryItems.filter((note) => note.status === 'candidate').length
-);
-
 /** Nothing for an agent that is free: only what differs from that is said. */
 export function agentStatus(detail: PersonaDetail): AgentStatus | null {
   switch (detail.persona.lifecycleState) {

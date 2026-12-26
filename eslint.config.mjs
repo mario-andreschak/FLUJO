@@ -288,6 +288,7 @@ export default defineConfig([
     ignores: ['src/utils/oneAfterTheOther.ts', 'src/vendor/**'],
     rules: {
       'flujo/queue-through-helper': 'error',
+      'flujo/handoff-name-through-helper': 'error',
     },
   },
   {
@@ -298,7 +299,8 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/frontend/{chat,components}/**/*.{ts,tsx}'],
+    files: ['src/{app,frontend}/**/*.{ts,tsx}'],
+    ignores: ['src/frontend/hooks/useSearchOf.ts'],
     rules: {
       'flujo/address-through-helper': 'error',
     },
@@ -313,7 +315,7 @@ export default defineConfig([
       'flujo/no-raw-colour-in-ui': 'error',
       'flujo/dialog-through-shell': 'error',
       'flujo/ui-text-from-catalogs': ['error', {
-        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama · OpenRouter · API'],
+        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'HTTP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama · OpenRouter · API'],
       }],
     },
   },

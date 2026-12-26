@@ -29,6 +29,7 @@ export interface AutomationDraft {
   behaviorSlotKey?: string;
   prompt: string;
   saveConversations: boolean;
+  approvalPolicy: NonNullable<PlannedExecution['approvalPolicy']>;
   overlapStrategy: OverlapStrategy;
   startRestriction: StartRestriction;
   superExclusive: boolean;
@@ -63,6 +64,7 @@ export function draftOf(execution?: PlannedExecution, timezone?: string): Automa
     behaviorSlotKey: execution?.behaviorSlotKey,
     prompt: execution?.prompt ?? '',
     saveConversations: execution?.saveConversations === true,
+    approvalPolicy: execution?.approvalPolicy ?? 'auto',
     // "Only one at a time" says the same as every overlap rule except side by side.
     overlapStrategy: startRestriction === 'singleton' && overlapStrategy === 'parallel' ? 'queue' : overlapStrategy,
     startRestriction: startRestriction === 'exclusive' ? 'exclusive' : 'unrestricted',
@@ -127,7 +129,7 @@ const NOT_COPIED = [
   'personaId', 'behaviorSlotKey',
 ] as const satisfies readonly (keyof PlannedExecution)[];
 
-/** A copy also has what the form does not show, such as asking before it uses tools, its folder, and being switched off. */
+/** A copy also has what the form does not show, such as its folder, and being switched off. */
 export function inputOf({ condition, personaId, behaviorSlotKey, ...draft }: AutomationDraft, name: string, copied?: PlannedExecution): PlannedExecutionInput {
   return {
     enabled: true,

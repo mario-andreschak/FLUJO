@@ -1,4 +1,5 @@
 import {
+  PeopleOfAutomation,
   PlannedExecution,
   PlannedExecutionStatus,
   RunRecord,
@@ -29,12 +30,10 @@ async function withRequestDeadline<T>(request: (signal: AbortSignal) => Promise<
   }
 }
 
-export interface PlannedExecutionListEntry {
+export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
-  /** Nobody is recorded for this automation of a team, so it acts for the team's owners until somebody takes it over. */
-  needsStarter?: boolean;
   /** Its agent or its app was deleted, so it needs another one. */
   missing?: 'agent' | 'app';
   /** Its agent, or a helper of it, has an app that is gone or switched off. */
@@ -175,6 +174,19 @@ class PlannedExecutionsService {
       });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
+    }
+  }
+
+  /** Takes the starts that wait in line out of it. */
+  async clearStarts(id: string): Promise<{ cleared: number; undoId?: string } | { error: string }> {
+    try {
+      return await withRequestDeadline(async (signal) => {
+        const response = await fetch(`/api/planned-executions/${id}/starts`, { method: 'DELETE', signal });
+        const body = await response.json();
+        return response.ok ? body : { error: body?.error || `HTTP ${response.status}` };
+      });
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : 'Request failed' };
     }
   }
 

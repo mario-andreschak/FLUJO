@@ -2,7 +2,7 @@
 
 import { useId, useMemo } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
-import { DetailsHead, GrowingList, ItemRow, Section, StatusLabel } from '@/frontend/components/ui';
+import { DetailsHead, ItemRow, LongList, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FactoryObservatorySnapshot } from '@/shared/types/factoryObservatory';
 import { clock } from '../page/machineWords';
@@ -43,23 +43,21 @@ export default function FactoryTree({ tree: { snapshot, isStale } }: { tree: Fac
         <Typography variant="body2" color="textSecondary">{t('machines.factory.onlyLook')}</Typography>
       </Stack>
       <Section title={t('ultrateam.members')}>
-        <GrowingList items={cells}>
+        <LongList items={cells} itemKey={({ id: cell }) => cell}>
           {(cell) => {
             const count = tasksOf(cell);
             const what = cell.status === 'retired' ? t('ultrateam.fleet.state.retired') : count > 0 && tp('machines.factory.tasks', count);
             return (
-              <li key={cell.id}>
-                <Box sx={{ ml: Math.min(cell.depth, DEEPEST_SHOWN) * 2 - 1 }}>
-                  <ItemRow
-                    primary={cell.id}
-                    secondary={[cell.role, cell.purpose].filter(Boolean).join(' · ')}
-                    state={what && <Typography component="span" variant="body2" color="textSecondary">{what}</Typography>}
-                  />
-                </Box>
-              </li>
+              <Box sx={{ ml: Math.min(cell.depth, DEEPEST_SHOWN) * 2 - 1 }}>
+                <ItemRow
+                  primary={cell.id}
+                  secondary={[cell.role, cell.purpose].filter(Boolean).join(' · ')}
+                  state={what && <Typography component="span" variant="body2" color="textSecondary">{what}</Typography>}
+                />
+              </Box>
             );
           }}
-        </GrowingList>
+        </LongList>
       </Section>
     </Stack>
   );

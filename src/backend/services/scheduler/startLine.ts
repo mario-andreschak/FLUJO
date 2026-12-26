@@ -6,7 +6,7 @@ import {
 } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { StorageKey } from '@/shared/types/storage';
-import type { TriggerFirePayload } from '@/shared/types/plannedExecution';
+import type { PlannedExecution, TriggerFirePayload } from '@/shared/types/plannedExecution';
 import type { EventSteeringRequest } from './eventSteering';
 
 /**
@@ -31,6 +31,14 @@ export interface SchedulerStart {
   conversationId?: string;
   /** FLUJO ended during the run and the run history says so. The file stays for "Run again". */
   interruptedAt?: string;
+  /** Cleared and brought back. What started it does not look at that change again, so it is written down whatever it was. */
+  broughtBack?: true;
+}
+
+/** What "Clear them" puts in the trash. */
+export interface ClearedStarts {
+  execution: PlannedExecution;
+  starts: SchedulerStart[];
 }
 
 const COLLECTION = StorageKey.SCHEDULER_STARTS;

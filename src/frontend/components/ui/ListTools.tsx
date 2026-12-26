@@ -21,18 +21,20 @@ export interface ListToolsProps<View extends string> {
 export default function ListTools<View extends string>({ search, onSearch, view, views, onView, more }: ListToolsProps<View>) {
   const { t } = useI18n();
   return (
-    <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
-      <SearchField search={search} onSearch={onSearch} sx={{ flex: '1 1 152px', minWidth: 0 }} />
-      <TextField
-        select
-        size="small"
-        value={view}
-        onChange={(event) => onView(event.target.value as View)}
-        slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
-        sx={{ flex: '0 1 auto', minWidth: 0 }}
-      >
-        {views.map(({ key, label }) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
-      </TextField>
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mb: 1.5 }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ flex: 1, minWidth: 0, flexWrap: 'wrap', alignItems: 'center' }}>
+        <SearchField search={search} onSearch={onSearch} sx={{ flex: '1 1 152px', minWidth: 0 }} />
+        <TextField
+          select
+          size="small"
+          value={view}
+          onChange={(event) => onView(event.target.value as View)}
+          slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
+          sx={{ flex: '0 1 auto', minWidth: 0 }}
+        >
+          {views.map(({ key, label }) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+        </TextField>
+      </Stack>
       <MoreMenu label={t('ui.list.more')} items={more} />
     </Stack>
   );

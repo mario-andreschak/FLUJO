@@ -30,6 +30,8 @@ export interface ChatPlace {
   /** Where a path really leads once every link is followed; `undefined` when nobody can tell. */
   leadsTo(file: string): Promise<string | undefined>;
   exists(file: string): Promise<boolean>;
+  /** The names of the folders in a folder, and of the links, which may lead to one; `undefined` when nobody can tell. */
+  foldersIn(folder: string): Promise<string[] | undefined>;
   /** The port FLUJO itself answers on. */
   ownPort?: string;
 }
@@ -92,6 +94,10 @@ function patternOf(step: string): RegExp {
   }
 }
 
+const PATTERN = /[*?[]/;
+/** What only some shells know, such as `[[:alpha:]]` and `@(a|b)`. */
+const SPECIAL_PATTERN = /\[[[:]|[()|\\]/;
+
 /** Whether a path, or a pattern such as `.e*`, reaches a file that holds passwords or keys. */
 function isSecret(word: string): boolean {
   const file = word.replaceAll(SOME_FOLDER, '');
@@ -124,6 +130,8 @@ const together = (...folders: Folder[][]): Folder[] => [...new Set(folders.flat(
 class EffectReader {
   private readonly path: path.PlatformPath;
   readonly questions: Question[] = [];
+  /** The most folders a pattern has found. */
+  private mostFound = 0;
 
   constructor(private readonly place: ChatPlace, private readonly lasting: Question['lasting']) {
     this.path = place.isWindows ? path.win32 : path.posix;
@@ -179,13 +187,49 @@ class EffectReader {
 
   /** Several changes of folder that may each have failed leave more places than anybody can follow. */
   private async enter(words: Word[], folders: Folder[]): Promise<Folder[]> {
-    if (folders.length > 16) return [undefined];
-    // What `packages/*` finds may be a link that leads anywhere.
-    return together(await Promise.all(folders.flatMap((folder) => words.map((word) => this.really(/[*?[]/.test(word ?? '') ? undefined : word, folder)))));
+    if (folders.length > 16 + this.mostFound) return [undefined];
+    return together(...await Promise.all(folders.flatMap((folder) => words.map((word) => this.places(word, folder, true)))));
+  }
+
+  /**
+   * Where everything lies that a word names. `packages/*` may find a link that leads anywhere, so FLUJO looks what is
+   * there. The last step of a path is only looked up when somebody goes to that folder.
+   */
+  private async places(word: Word, folder: Folder, isFolder = false): Promise<Folder[]> {
+    const written = word?.replaceAll(SOME_FOLDER, '').replaceAll('\\', '/').replace(/\/+$/, '');
+    if (!written || !PATTERN.test(isFolder ? written : written.slice(0, Math.max(0, written.lastIndexOf('/'))))) return [await this.really(word, folder)];
+    const file = /[*?[].*\/\.\.(\/|$)/.test(written) ? undefined : await this.written(written, folder);
+    if (!file) return [undefined];
+    // Only what the word itself says is a pattern, not a sign in the name of the folder it begins in.
+    const { root } = this.path.parse(file);
+    const begin = folder && this.path.parse(folder).root === root ? folder : root;
+    const steps = this.path.relative(begin, file).split(this.path.sep);
+    let found = [begin];
+    for (const [index, step] of steps.entries()) {
+      if (!PATTERN.test(step) || (!isFolder && index === steps.length - 1)) {
+        found = found.map((at) => this.path.join(at, step));
+        continue;
+      }
+      const fits = SPECIAL_PATTERN.test(step) ? /^/ : patternOf(step);
+      // Some shells find the folder above with `.*`, and folders at any depth with `**`.
+      if (step.includes('**') || (/^[.[]/.test(step) && fits.test('..'))) return [undefined];
+      const names = await Promise.all(found.map((at) => this.place.foldersIn(at)));
+      if (names.includes(undefined)) return [undefined];
+      found = found.flatMap((at, place) => names[place]!.filter((name) => fits.test(name)).map((name) => this.path.join(at, name)));
+    }
+    this.mostFound = Math.max(this.mostFound, found.length);
+    // A shell that finds nothing goes on with the pattern itself.
+    return Promise.all((found.length > 0 ? found : [file]).map((at) => isFolder ? this.place.leadsTo(at) : this.followed(at)));
   }
 
   /** Where the path a word names really lies, or `undefined` when only the running program knows. */
   async really(word: Word, folder: Folder): Promise<Folder> {
+    const at = await this.written(word, folder);
+    return at && this.followed(at);
+  }
+
+  /** The whole path a word names, before the links in it are followed. */
+  private async written(word: Word, folder: Folder): Promise<Folder> {
     if (word === undefined || word.includes(SOME_FOLDER) || /^~[^\\/]/.test(word)) return undefined;
     const { isWindows, home } = this.place;
     let file = isWindows ? word : word.replaceAll('\\', '/');
@@ -202,7 +246,7 @@ class EffectReader {
       const real = at && await this.place.leadsTo(at);
       at = real && this.path.join(real, step);
     }
-    return at && this.followed(at);
+    return at;
   }
 
   /** What a pattern finds lies in the folder the pattern stands in. */
@@ -229,7 +273,11 @@ class EffectReader {
   async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: Folder): Promise<void> {
     if (kind === 'change' && word !== undefined && NO_FILE.test(word)) return;
     // Some shells find the folder above with `.*`.
-    const real = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!) ? undefined : await this.really(word, folder);
+    const isAbove = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!);
+    for (const real of isAbove ? [undefined] : await this.places(word, folder)) this.touchesPlace(kind, word, real);
+  }
+
+  private touchesPlace(kind: 'delete' | 'change' | 'runs', word: Word, real: Folder): void {
     if (!real) return this.ask('unclear', word, undefined);
     if (this.place.keptByFlujo.some((kept) => holds(this.path, kept, real))) return this.ask('flujo', real, undefined);
     if (kind !== 'runs' && this.place.keptByFlujo.some((kept) => holds(this.path, real, kept))) return this.ask(kind, real, undefined);

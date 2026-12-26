@@ -8,7 +8,9 @@ const resolve = jest.fn();
 const unlock = jest.fn();
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: () => unlock() }));
-jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => 'fixture-workspace', getWorkspaceDataDir: () => 'PRIVATE_PATH' }));
+jest.mock('@/utils/workspace', () => ({
+  ...jest.requireActual('@/utils/workspace'), getCurrentWorkspace: () => 'fixture-workspace', getWorkspaceDataDir: () => 'PRIVATE_PATH',
+}));
 jest.mock('@/backend/services/operations/boundedRead', () => ({ boundedJsonReader: () => read }));
 jest.mock('@/backend/services/scheduler', () => ({ getSchedulerService: () => ({ inspectOperations: inspect }) }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));

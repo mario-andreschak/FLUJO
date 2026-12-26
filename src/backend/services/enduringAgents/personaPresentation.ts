@@ -1,6 +1,6 @@
 import type {
-  PersonaActivity,
   PersonaActivitySourceKind,
+  PersonaConversationSummary,
   PersonaHistoryEntry,
   PersonaMemoryUpkeepResult,
   PersonaMailboxItem,
@@ -9,11 +9,22 @@ import type {
   PersonaPresentationRecordLink,
   PersonaPresentationSummary,
   PersonaTaskDisplayState,
+  PersonaTaskSummary,
   PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
 
 import { stableEnduringAgentId } from './ids';
-import type { PersonaBundle } from './store';
+import type { PersonaActivityIndexEntry } from './indexing';
+
+type Activity = PersonaActivityIndexEntry;
+
+/** The work of a Persona, whole records or what the indexes say of them. */
+export interface PersonaWork {
+  workItems: readonly PersonaWorkItem[];
+  activities: readonly Activity[];
+  /** Those that wait or are being worked on; more of them change nothing. */
+  mailboxItems: readonly PersonaMailboxItem[];
+}
 
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
 const TASK_STATE_RANK: Record<PersonaTaskDisplayState, number> = {
@@ -47,7 +58,7 @@ function presentationOrigin(source: PersonaActivitySourceKind): PersonaPresentat
 }
 
 function presentationOutcome(
-  activity: PersonaActivity,
+  activity: Activity,
   byWorkItemId?: ReadonlyMap<string, PersonaWorkItem>,
 ): PersonaPresentationOutcome {
   switch (activity.status) {
@@ -72,12 +83,12 @@ function presentationOutcome(
   }
 }
 
-function activityTime(activity: PersonaActivity): number {
+function activityTime(activity: Activity): number {
   return activity.completedAt ?? activity.startedAt ?? activity.updatedAt ?? activity.createdAt;
 }
 
 function activitySummary(
-  activity: PersonaActivity,
+  activity: Activity,
   byWorkItemId?: ReadonlyMap<string, PersonaWorkItem>,
 ): string {
   switch (activity.kind) {
@@ -93,7 +104,7 @@ function activitySummary(
   }
 }
 
-function recordLinks(activity: PersonaActivity): PersonaPresentationRecordLink[] {
+function recordLinks(activity: Activity): PersonaPresentationRecordLink[] {
   return [
     ...(activity.conversationId
       ? [{ kind: 'conversation' as const, id: activity.conversationId }]
@@ -104,20 +115,21 @@ function recordLinks(activity: PersonaActivity): PersonaPresentationRecordLink[]
   ];
 }
 
-interface ActivityResults {
+/** What came of finished work, by its Activity. */
+export interface ActivityResults {
   resultByActivityId?: ReadonlyMap<string, string>;
   memoryUpkeepByActivityId?: ReadonlyMap<string, PersonaMemoryUpkeepResult>;
 }
 
 /** Opaque: it names an entry of the history without giving away the Activity's id. */
-export function personaHistoryKey({ id, personaId }: Pick<PersonaActivity, 'id' | 'personaId'>): string {
+export function personaHistoryKey({ id, personaId }: Pick<Activity, 'id' | 'personaId'>): string {
   return stableEnduringAgentId('history', { purpose: 'persona-history-presentation-v1', personaId, activityId: id });
 }
 
 function historyEntry(
-  activity: PersonaActivity,
+  activity: Activity,
   byWorkItemId: ReadonlyMap<string, PersonaWorkItem>,
-  { resultByActivityId, memoryUpkeepByActivityId }: ActivityResults,
+  { resultByActivityId, memoryUpkeepByActivityId }: ActivityResults = {},
 ): PersonaHistoryEntry {
   const resultSummary = resultByActivityId?.get(activity.id);
   const memoryUpkeep = memoryUpkeepByActivityId?.get(activity.id);
@@ -166,32 +178,39 @@ function taskDisplayState(
   return 'ready';
 }
 
-/**
- * Build the default Persona product view from an explicit allowlist.
- *
- * Raw Activity ids, mailbox ids/sequences/payloads, leases, fencing data,
- * revisions, trace material, and internal error strings never enter this DTO.
- */
-export function projectPersonaPresentation(
-  bundle: PersonaBundle,
-  options: {
-    activeActivityId?: string;
-    now?: number;
-    interruptedTaskIds?: ReadonlySet<string>;
-  } & ActivityResults = {},
-): PersonaPresentationSummary {
-  const now = options.now ?? Date.now();
-  const byWorkItemId = new Map(bundle.workItems.map((item) => [item.id, item]));
-  const latestAssignmentByWorkItemId = new Map<string, PersonaActivity>();
-  for (const activity of bundle.activities) {
-    if (activity.source.kind !== 'assignment' || !activity.source.sourceId) continue;
-    const current = latestAssignmentByWorkItemId.get(activity.source.sourceId);
-    if (!current || activityTime(activity) > activityTime(current)) {
-      latestAssignmentByWorkItemId.set(activity.source.sourceId, activity);
-    }
+const byIdOf = ({ workItems }: PersonaWork): ReadonlyMap<string, PersonaWorkItem> => new Map(workItems.map((item) => [item.id, item]));
+
+function latestBy(activities: readonly Activity[], keyOf: (activity: Activity) => string | undefined): Map<string, Activity> {
+  const latest = new Map<string, Activity>();
+  for (const activity of activities) {
+    const key = keyOf(activity);
+    if (!key) continue;
+    const known = latest.get(key);
+    if (!known || activityTime(activity) > activityTime(known)) latest.set(key, activity);
   }
+  return latest;
+}
+
+/** The last Activity that worked on each task. */
+export function latestTaskActivities({ activities }: PersonaWork): ReadonlyMap<string, Activity> {
+  return latestBy(activities, ({ source }) => (source.kind === 'assignment' ? source.sourceId : undefined));
+}
+
+function currentActivity({ activities }: PersonaWork, activeActivityId?: string): Activity | undefined {
+  return activeActivityId
+    ? activities.find((activity) => activity.id === activeActivityId)
+    : activities.find((activity) => activity.status === 'running' || activity.status === 'waiting');
+}
+
+export function projectTasks(
+  work: PersonaWork,
+  options: { activeActivityId?: string; now?: number } = {},
+): PersonaTaskSummary[] {
+  const now = options.now ?? Date.now();
+  const byWorkItemId = byIdOf(work);
+  const latestByTask = latestTaskActivities(work);
   const queuedAssignmentRank = new Map(
-    bundle.mailboxItems
+    work.mailboxItems
       .filter((item) => item.source.kind === 'assignment' && isPendingMailboxItem(item))
       .sort((left, right) => (
         PRIORITY_RANK[left.priority] - PRIORITY_RANK[right.priority]
@@ -203,68 +222,30 @@ export function projectPersonaPresentation(
         item.source.sourceId ? [[item.source.sourceId, index] as const] : []
       )),
   );
-  const history = bundle.activities
-    .map((activity) => historyEntry(activity, byWorkItemId, options))
-    .sort((left, right) => right.occurredAt - left.occurredAt || left.key.localeCompare(right.key));
-
-  const currentActivity = options.activeActivityId
-    ? bundle.activities.find((activity) => activity.id === options.activeActivityId)
-    : bundle.activities.find((activity) => (
-      activity.status === 'running' || activity.status === 'waiting'
-    ));
-  const current = currentActivity
-    ? historyEntry(currentActivity, byWorkItemId, options)
-    : null;
   // An ongoing goal stays open across rounds. Its currently claimed assignment
   // is working, while separate queued child assignments still belong in Up next.
-  const currentTaskId = currentActivity && (currentActivity.status === 'running' || currentActivity.status === 'waiting')
-    ? (currentActivity.source.kind === 'assignment' ? currentActivity.source.sourceId : undefined)
-      ?? bundle.mailboxItems.find((item) => item.claimedActivityId === currentActivity.id && item.source.kind === 'assignment')?.source.sourceId
+  const current = currentActivity(work, options.activeActivityId);
+  const currentTaskId = current && (current.status === 'running' || current.status === 'waiting')
+    ? (current.source.kind === 'assignment' ? current.source.sourceId : undefined)
+      ?? work.mailboxItems.find((item) => item.claimedActivityId === current.id && item.source.kind === 'assignment')?.source.sourceId
     : undefined;
 
-  const latestByConversation = new Map<string, PersonaActivity>();
-  for (const activity of bundle.activities) {
-    if (!activity.conversationId || activity.kind === 'maintenance') continue;
-    const currentConversation = latestByConversation.get(activity.conversationId);
-    if (!currentConversation || activityTime(activity) > activityTime(currentConversation)) {
-      latestByConversation.set(activity.conversationId, activity);
-    }
-  }
-
-  const conversations = [...latestByConversation.entries()].map(([conversationId, activity]) => ({
-    conversationId,
-    origin: presentationOrigin(activity.source.kind),
-    outcome: presentationOutcome(activity, byWorkItemId),
-    occurredAt: activityTime(activity),
-    active: currentActivity?.conversationId === conversationId,
-    queuedInputCount: bundle.mailboxItems.filter((item) => (
-      item.source.kind === 'chat'
-      && item.source.sourceId === conversationId
-      && isPendingMailboxItem(item)
-    )).length,
-  })).sort((left, right) => right.occurredAt - left.occurredAt);
-
-  const tasks = bundle.workItems.map((item) => {
-    const latestActivity = latestAssignmentByWorkItemId.get(item.id);
+  return work.workItems.map((item) => {
+    const latestActivity = latestByTask.get(item.id);
     const links = latestActivity ? recordLinks(latestActivity) : [];
-    const resultSummary = latestActivity
-      ? options.resultByActivityId?.get(latestActivity.id)
-      : undefined;
     return {
       id: item.id,
       title: item.title,
       ...(item.description ? { description: item.description } : {}),
-      state: taskDisplayState(item, byWorkItemId, bundle.mailboxItems, now, currentTaskId),
+      state: taskDisplayState(item, byWorkItemId, work.mailboxItems, now, currentTaskId),
       priority: item.priority,
       ...(item.nextAction ? { nextAction: item.nextAction } : {}),
       ...(item.deadline !== undefined ? { deadline: item.deadline } : {}),
       blockerTitles: item.dependencyIds
         .filter((id) => byWorkItemId.get(id)?.status !== 'completed')
         .map((id) => byWorkItemId.get(id)?.title ?? 'Unavailable task'),
-      ...(options.interruptedTaskIds?.has(item.id) ? { interrupted: true as const } : {}),
       ...(item.status === 'blocked' && item.goalControlState === 'paused' ? { paused: true as const } : {}),
       ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
-      ...(item.status === 'completed' && resultSummary ? { resultSummary } : {}),
       ...(links.length > 0 ? { recordLinks: links } : {}),
       expectedUpdatedAt: item.updatedAt,
     };
@@ -284,14 +265,91 @@ export function projectPersonaPresentation(
       - (right.deadline ?? Number.MAX_SAFE_INTEGER)
     || right.expectedUpdatedAt - left.expectedUpdatedAt
   ));
+}
 
+export interface TaskResults extends ActivityResults {
+  interruptedTaskIds?: ReadonlySet<string>;
+}
+
+/** The tasks with what came of them. */
+export function withResults(
+  tasks: readonly PersonaTaskSummary[], work: PersonaWork, { interruptedTaskIds, resultByActivityId }: TaskResults,
+): PersonaTaskSummary[] {
+  const latestByTask = latestTaskActivities(work);
+  return tasks.map((task) => {
+    const latest = task.state === 'completed' ? latestByTask.get(task.id) : undefined;
+    const resultSummary = latest && resultByActivityId?.get(latest.id);
+    return {
+      ...task,
+      ...(interruptedTaskIds?.has(task.id) ? { interrupted: true as const } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
+    };
+  });
+}
+
+/** The chats of a Persona, the one it last worked in first; `shown` of them, or all. */
+export function projectConversations(work: PersonaWork, shown?: number, activeActivityId?: string): { count: number; shown: PersonaConversationSummary[] } {
+  const byWorkItemId = byIdOf(work);
+  const current = currentActivity(work, activeActivityId);
+  const latest = [...latestBy(work.activities, ({ kind, conversationId }) => (kind === 'maintenance' ? undefined : conversationId))]
+    .sort(([, left], [, right]) => activityTime(right) - activityTime(left));
   return {
-    conversations,
-    tasks,
-    history,
-    current,
-    queuedInputCount: bundle.mailboxItems.filter((item) => (
-      item.source.kind === 'chat' && isPendingMailboxItem(item)
-    )).length,
+    count: latest.length,
+    shown: latest.slice(0, shown).map(([conversationId, activity]) => ({
+      conversationId,
+      origin: presentationOrigin(activity.source.kind),
+      outcome: presentationOutcome(activity, byWorkItemId),
+      occurredAt: activityTime(activity),
+      active: current?.conversationId === conversationId,
+      queuedInputCount: work.mailboxItems.filter((item) => (
+        item.source.kind === 'chat'
+        && item.source.sourceId === conversationId
+        && isPendingMailboxItem(item)
+      )).length,
+    })),
+  };
+}
+
+/** What a Persona did, the latest first. An entry is made only when somebody looks at it: `entriesOf` gives those asked for. */
+export function projectHistory(work: PersonaWork) {
+  const byWorkItemId = byIdOf(work);
+  return {
+    activities: work.activities.toSorted((left, right) => (
+      activityTime(right) - activityTime(left) || left.id.localeCompare(right.id)
+    )).map((activity) => ({
+      kind: activity.kind, outcome: presentationOutcome(activity, byWorkItemId), occurredAt: activityTime(activity), activity,
+    })),
+    entriesOf: (activities: readonly { activity: Activity }[], results: ActivityResults = {}): PersonaHistoryEntry[] => (
+      activities.map(({ activity }) => historyEntry(activity, byWorkItemId, results))
+    ),
+  };
+}
+
+export const queuedInputCount = ({ mailboxItems }: PersonaWork): number => mailboxItems.filter((item) => (
+  item.source.kind === 'chat' && isPendingMailboxItem(item)
+)).length;
+
+export function projectCurrent(work: PersonaWork, activeActivityId?: string, results?: ActivityResults): PersonaHistoryEntry | null {
+  const activity = currentActivity(work, activeActivityId);
+  return activity ? historyEntry(activity, byIdOf(work), results) : null;
+}
+
+/**
+ * Build the default Persona product view from an explicit allowlist.
+ *
+ * Raw Activity ids, mailbox ids/sequences/payloads, leases, fencing data,
+ * revisions, trace material, and internal error strings never enter this DTO.
+ */
+export function projectPersonaPresentation(
+  work: PersonaWork,
+  options: Parameters<typeof projectTasks>[1] & TaskResults = {},
+): PersonaPresentationSummary {
+  const history = projectHistory(work);
+  return {
+    conversations: projectConversations(work, undefined, options.activeActivityId).shown,
+    tasks: withResults(projectTasks(work, options), work, options),
+    history: history.entriesOf(history.activities, options),
+    current: projectCurrent(work, options.activeActivityId, options),
+    queuedInputCount: queuedInputCount(work),
   };
 }

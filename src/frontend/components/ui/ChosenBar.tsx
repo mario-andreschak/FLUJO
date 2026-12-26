@@ -21,16 +21,15 @@ export default function ChosenBar({ count, onAll, children, onDone }: ChosenBarP
     <Stack
       role="toolbar"
       aria-label={t('ui.list.chosenBar')}
-      direction="row"
-      useFlexGap
-      spacing={0.5}
-      sx={{ position: 'sticky', bottom: 0, zIndex: 1, flexWrap: 'wrap', alignItems: 'center', py: 1, px: 2, bgcolor: 'background.default', borderTop: 1, borderColor: 'divider' }}
+      sx={{ position: 'sticky', bottom: 0, zIndex: 1, py: 1, pl: 2, pr: 1, bgcolor: 'background.default', borderTop: 1, borderColor: 'divider' }}
     >
-      <Typography role="status">{count ? tp('ui.list.chosen', count) : t('ui.list.chooseSome')}</Typography>
-      {onAll && <QuietButton onClick={onAll}>{t('ui.list.chooseAll')}</QuietButton>}
-      <Box sx={{ flex: 1 }} />
-      {count > 0 ? children : null}
-      <QuietButton onClick={onDone}>{t('ui.list.chosenDone')}</QuietButton>
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+        <Typography role="status">{count ? tp('ui.list.chosen', count) : t('ui.list.chooseSome')}</Typography>
+        {onAll && <QuietButton onClick={onAll}>{t('ui.list.chooseAll')}</QuietButton>}
+        <Box sx={{ flex: 1 }} />
+        <QuietButton onClick={onDone}>{t('ui.list.chosenDone')}</QuietButton>
+      </Stack>
+      {count > 0 && <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap', alignItems: 'center', ml: -1 }}>{children}</Stack>}
     </Stack>
   );
 }

@@ -96,10 +96,12 @@ describe('receiveItems', () => {
         transfer('setting', 'theme', 'dark'),
         transfer('setting', 'experimental_settings', true),
         transfer('setting', 'theme_style', 'modern'),
+        transfer('setting', 'mcp_quality_settings', { minScore: 0.5 }),
       ],
     });
     expect(result.results.map(item => [item.item.id, item.ok, item.problem?.code])).toEqual([
       ['haiku', false, 'SCOPE_DENIED'], ['codex', false, 'SCOPE_DENIED'], ['theme', true, undefined], ['experimental_settings', true, undefined], ['theme_style', true, undefined],
+      ['mcp_quality_settings', true, undefined],
     ]);
     expect(modelService.addModel).not.toHaveBeenCalled();
     expect(receiveCopiedLogin).not.toHaveBeenCalled();

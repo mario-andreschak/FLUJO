@@ -13,6 +13,7 @@ const agentHeadMessageRows = {
   'agentEdit.linkCopied': ['Link copied', 'Enlace copiado', 'Link kopiert', 'Lien copié', 'Link copiato', 'Link copiado', '链接已复制'],
   'agentEdit.linkNotCopied': ['The link could not be copied', 'No se pudo copiar el enlace', 'Der Link ließ sich nicht kopieren', 'Impossible de copier le lien', 'Impossibile copiare il link', 'Não foi possível copiar o link', '无法复制链接'],
   'agentEdit.rename': ['Name of the agent', 'Nombre del agente', 'Name des Agenten', 'Nom de l’agent', 'Nome dell’agente', 'Nome do agente', '智能体名称'],
+  'agentEdit.about': ['Name and description', 'Nombre y descripción', 'Name und Beschreibung', 'Nom et description', 'Nome e descrizione', 'Nome e descrição', '名称和说明'],
   'agentEdit.changeDescription': ['What this agent does', 'Qué hace este agente', 'Was dieser Agent macht', 'Ce que fait cet agent', 'Cosa fa questo agente', 'O que este agente faz', '此智能体的用途'],
   'agentEdit.addDescription': ['Add what this agent does', 'Añade qué hace este agente', 'Beschreiben, was dieser Agent macht', 'Décrire ce que fait cet agent', 'Aggiungi cosa fa questo agente', 'Adicione o que este agente faz', '添加此智能体的用途'],
   'agentEdit.tryIt': ['Try it', 'Probar', 'Ausprobieren', 'Essayer', 'Prova', 'Testar', '试一试'],

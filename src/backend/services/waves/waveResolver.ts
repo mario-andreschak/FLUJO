@@ -56,16 +56,12 @@ export interface ResolveWavesInput {
   paused?: boolean;
   /** Injectable clock for deterministic tests. */
   now?: number;
-  /** Depth cap for the nested subflow tree. */
-  maxSubflowDepth?: number;
   /** Cap on chain traversal hops (mirrors flow-event default). */
   maxChainDepth?: number;
   /** How chains are grouped into waves. Default 'per-root'. */
   grouping?: WaveGrouping;
 }
 
-/** Default subflow-tree recursion cap. */
-const DEFAULT_MAX_SUBFLOW_DEPTH = 10;
 /** Default chain traversal cap (mirrors flowEvent DEFAULT_MAX_CHAIN_DEPTH). */
 const DEFAULT_MAX_CHAIN_DEPTH = 100;
 
@@ -79,41 +75,25 @@ function isRootKind(kind: WaveTriggerKind): boolean {
   return kind !== 'flow-event';
 }
 
-/**
- * Build a recursive, depth-capped subflow tree for a flow. Cycles (a flow that
- * transitively calls itself) are flagged with `truncated: true` and not
- * re-expanded, so the tree always terminates.
- */
-function buildSubflowTree(
-  flowId: string,
-  flowsById: Map<string, Flow>,
-  maxDepth: number,
-  ancestors: Set<string>,
-  depth: number,
-): WaveSubflowRef[] {
-  const flow = flowsById.get(flowId);
-  const childIds = directSubflowIds(flow);
-  const refs: WaveSubflowRef[] = [];
-  for (const childId of childIds) {
+/** Every flow is read once, so shared helpers and circles cost no more than their calls. */
+function buildSubflowTree(rootFlowId: string, flowsById: Map<string, Flow>): WaveSubflowRef[] {
+  const callsOf = (flowId: string): WaveSubflowRef[] => directSubflowIds(flowsById.get(flowId)).map((childId) => {
     const child = flowsById.get(childId);
-    const ref: WaveSubflowRef = {
-      flowId: childId,
-      flowName: child?.name,
-      children: [],
-    };
-    if (!child) {
-      ref.missing = true;
-    } else if (depth + 1 >= maxDepth || ancestors.has(childId)) {
-      // Depth cap or a back-reference (recursion) — stop expanding.
-      ref.truncated = true;
-    } else {
-      const nextAncestors = new Set(ancestors);
-      nextAncestors.add(childId);
-      ref.children = buildSubflowTree(childId, flowsById, maxDepth, nextAncestors, depth + 1);
+    return { flowId: childId, flowName: child?.name, children: [], ...(child ? {} : { missing: true }) };
+  });
+  const tree = callsOf(rootFlowId);
+  const listed = new Set([rootFlowId]);
+  const open = [...tree];
+  for (const ref of open) {
+    if (listed.has(ref.flowId)) {
+      if (directSubflowIds(flowsById.get(ref.flowId)).length > 0) ref.truncated = true;
+      continue;
     }
-    refs.push(ref);
+    listed.add(ref.flowId);
+    ref.children = callsOf(ref.flowId);
+    for (const child of ref.children) open.push(child);
   }
-  return refs;
+  return tree;
 }
 
 /** Build the timing descriptor for a chain node from its trigger. */
@@ -192,7 +172,6 @@ function findCycleNodes(edges: WaveChainEdge[], nodeIds: string[]): Set<string> 
  * Resolve Planned Executions + Flows into a deterministic Wave graph.
  */
 export function resolveWaves(input: ResolveWavesInput): WavesResponse {
-  const maxSubflowDepth = input.maxSubflowDepth ?? DEFAULT_MAX_SUBFLOW_DEPTH;
   const maxChainDepth = input.maxChainDepth ?? DEFAULT_MAX_CHAIN_DEPTH;
   const grouping: WaveGrouping = input.grouping ?? 'per-root';
   const generatedAt = new Date(input.now ?? Date.now()).toISOString();
@@ -226,7 +205,7 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
   const topicsOf = (flowId: string): Set<string> => {
     let t = topicCache.get(flowId);
     if (!t) {
-      t = reachableTopics(flowId, flowsById, maxSubflowDepth);
+      t = reachableTopics(flowId, flowsById);
       topicCache.set(flowId, t);
     }
     return t;
@@ -248,7 +227,7 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
       triggerKind: kind,
       isRoot: isRootKind(kind),
       timing,
-      subflows: buildSubflowTree(exec.flowId, flowsById, maxSubflowDepth, new Set([exec.flowId]), 0),
+      subflows: buildSubflowTree(exec.flowId, flowsById),
       emittedSignals: emittedSignalsFor(exec.flowId, flow, topicsOf),
     });
   }

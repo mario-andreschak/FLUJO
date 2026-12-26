@@ -308,7 +308,7 @@ it('does one thing with several chosen ones', async () => {
   click(boxes[1]);
   click(screen.getByText('Qwen'));
   expect(boxes.map(box => (box as HTMLInputElement).checked)).toEqual([false, true, true]);
-  const bar = screen.getByRole('toolbar', { name: 'For all chosen ones' });
+  const bar = screen.getByRole('toolbar', { name: 'For the chosen ones' });
   expect(within(bar).getByText('2 chosen')).toBeInTheDocument();
   click(within(bar).getByRole('button', { name: 'Add a star' }));
   await waitFor(() => expect(flujo.models.map(({ favorite }) => favorite)).toEqual([undefined, true, true]));

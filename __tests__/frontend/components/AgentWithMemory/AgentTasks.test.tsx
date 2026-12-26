@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaVersion } from '@/shared/types/enduringAgent';
-import { goal, openAgent, serve, task, trashEntry, workItem } from './agentPageHarness';
+import { agentDetail, goal, openAgent, serve, task, trashEntry, workItem } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
@@ -284,6 +284,16 @@ it('shows a goal with its work and changes its limits in place', async () => {
   await more('Goal mails', 'Stop this goal');
   await undo();
   await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'mails', 'retry'));
+});
+
+it('shows the result of a task that ended long ago when its address is opened', async () => {
+  serve();
+  const old = task({ id: 'old', state: 'completed' });
+  jest.spyOn(personasService, 'page').mockImplementation(async (_agent, query) => agentDetail({
+    tasks: [new URLSearchParams(query).get('task') === 'old' ? { ...old, resultSummary: 'All sent' } : old],
+  }));
+  await openAgent('?area=tasks&section=old');
+  expect(within(await screen.findByRole('dialog', { name: 'Task old' })).getByText('All sent')).toBeInTheDocument();
 });
 
 it('reads the versions of a task page by page', async () => {

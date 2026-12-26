@@ -20,11 +20,8 @@ export default function TryPanel({ agent, isBeside, onClose }: { agent: Flow; is
   }, []);
   if (!isBeside) {
     return (
-      <Sheet open title={t('agentEdit.tryIt')} onClose={onClose}>
-        <Stack sx={{ height: '100%', m: -2 }}>
-          <Box sx={{ px: 2, py: 0.5 }}>{again}</Box>
-          {frame}
-        </Stack>
+      <Sheet open isFilled title={t('agentEdit.tryIt')} action={again} onClose={onClose}>
+        <Stack sx={{ height: '100%' }}>{frame}</Stack>
       </Sheet>
     );
   }

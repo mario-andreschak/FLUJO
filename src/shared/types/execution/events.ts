@@ -158,6 +158,8 @@ export interface RecoveryFailureDetails {
   code?: string;
   status?: number;
   retryable: boolean;
+  /** The EMERGENCY automation that ended the work. */
+  automation?: AloneAutomation;
 }
 
 /** Version 1 recovery record persisted additively on SharedState. */
@@ -284,20 +286,28 @@ export interface ExecutionEventBase {
   laneRun?: string;
 }
 
-/** An automation that runs alone holds this chat back. `over`: nobody waits for it any more. */
+/** An automation that works alone and holds everything else back. */
+export interface AloneAutomation {
+  id: string;
+  name: string;
+}
+/**
+ * This chat cannot go on yet. `place`: too much works at the same time; `memory`: this computer has too little free
+ * memory; else an automation that runs alone holds it back. `over`: it does not wait any more.
+ */
 export interface RunHeldEvent extends ExecutionEventBase {
   type: 'run:held';
+  waitsFor?: 'place' | 'memory';
+  automation?: AloneAutomation;
   over?: true;
 }
 /**
- * The work that ended begins again. `place`: FLUJO has no room for it yet. A `run:start` follows, or a `run:done` when
- * nothing came of it.
+ * The work that ended begins again. A `run:start` follows, or a `run:done` when nothing came of it.
  */
 export interface RunBeginsEvent extends ExecutionEventBase {
   type: 'run:begins';
   /** The answer of the person that lets it go on. */
   id: string;
-  waitsFor?: 'place';
 }
 export interface RunStartEvent extends ExecutionEventBase {
   type: 'run:start';

@@ -47,9 +47,9 @@ export interface WaveSubflowRef {
   flowName?: string;
   /** The referenced flow could not be found. */
   missing?: boolean;
-  /** Nested subflow calls (recursive, depth-capped). */
+  /** Nested subflow calls. Each flow's calls are listed once per tree, where the flow is nearest to the top. */
   children: WaveSubflowRef[];
-  /** A depth/cycle cap was hit while expanding this subtree. */
+  /** This flow's own calls are listed at another place of the tree. */
   truncated?: boolean;
 }
 

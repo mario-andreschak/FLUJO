@@ -12,6 +12,7 @@ const heartbeatFactoryMock = jest.fn();
 const completeReservationsMock = jest.fn();
 const cancelReservationsMock = jest.fn();
 const heartbeatStopMock = jest.fn();
+const heartbeatLetGoMock = jest.fn();
 const authorityAssertMock = jest.fn();
 const authorityCommitMock = jest.fn();
 
@@ -239,6 +240,7 @@ beforeEach(() => {
     personaReservation(meeting.id, 'living'),
   ]);
   heartbeatStopMock.mockReset().mockResolvedValue(undefined);
+  heartbeatLetGoMock.mockReset().mockResolvedValue(undefined);
   authorityAssertMock.mockReset().mockResolvedValue(undefined);
   authorityCommitMock.mockReset().mockImplementation(
     async (task: () => Promise<unknown>) => task(),
@@ -246,6 +248,7 @@ beforeEach(() => {
   heartbeatFactoryMock.mockReset().mockReturnValue({
     authorityFor: (participantId: string) => participantId === 'living' ? authority : undefined,
     lost: (participantId: string) => leaseLost && participantId === 'living',
+    letGo: heartbeatLetGoMock,
     stop: heartbeatStopMock,
   });
   completeReservationsMock.mockReset().mockResolvedValue(undefined);
@@ -777,5 +780,73 @@ describe('MeetingEngine Persona integration', () => {
     expect(over).toMatchObject({ status: 'completed' });
     expect((await readMeetingEvents(meeting.id)).find((event) => event.type === 'participant:error'))
       .toMatchObject({ participantId: 'living', errorCode: 'gone' });
+  });
+
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    return { open, opened };
+  };
+  const setFree = (meetingId: string) => completeReservationsMock.mock.calls
+    .filter(([reservations]) => reservations[0]?.meetingId === meetingId).map(([, status]) => status);
+
+  it('is free for other work as soon as it left by itself, while the others still answer', async () => {
+    const meeting = await createMixedMeeting();
+    const baseRun = runFlowMock.getMockImplementation()!;
+    const others = gate();
+    runFlowMock.mockImplementation(async (input: FlowRunInput) => {
+      const result = await baseRun(input);
+      if (input.meetingParticipant!.participantId === 'legacy') await others.opened;
+      else result.sharedState.meetingTurn.actions.push({ type: 'control', action: 'leave' });
+      return result;
+    });
+
+    const run = meetingEngine.runToCompletion(meeting.id);
+    try {
+      await waitUntil(async () => setFree(meeting.id).length === 1);
+      expect(heartbeatLetGoMock).toHaveBeenCalledWith('living');
+      expect(meetingEngine.isRunning(meeting.id)).toBe(true);
+    } finally {
+      others.open();
+    }
+
+    expect((await run).participants[0]).toMatchObject({ status: 'left', leftByItself: true });
+    expect(setFree(meeting.id)).toEqual(['completed']);
+  });
+
+  it('is free once its answer has ended after the person took it out, and is asked anew when it comes back', async () => {
+    const meeting = await createMixedMeeting();
+    await meetingEngine.changePlan(meeting.id, { policy: { maxRounds: 2, allSilentBehavior: 'continue' } });
+    const [living, legacy] = meeting.participants.map(({ id, name, personaId, flowId }) => ({ id, name, ...(personaId ? { personaId } : { flowId }) }));
+    const baseRun = runFlowMock.getMockImplementation()!;
+    const answer = gate();
+    const others = gate();
+    const asked: string[] = [];
+    runFlowMock.mockImplementation(async (input: FlowRunInput) => {
+      const { participantId } = input.meetingParticipant!;
+      asked.push(participantId);
+      if (asked.length <= 2) await (participantId === 'living' ? answer : others).opened;
+      return baseRun(input);
+    });
+
+    const run = meetingEngine.runToCompletion(meeting.id);
+    try {
+      await waitUntil(async () => asked.length === 2);
+      await meetingEngine.changePlan(meeting.id, { participants: [legacy] });
+      expect(setFree(meeting.id)).toEqual([]);
+      answer.open();
+      await waitUntil(async () => setFree(meeting.id).length === 1);
+      expect(meetingEngine.isRunning(meeting.id)).toBe(true);
+      await meetingEngine.changePlan(meeting.id, { participants: [living, legacy] });
+    } finally {
+      answer.open();
+      others.open();
+    }
+
+    expect(await run).toMatchObject({ status: 'completed' });
+    expect(asked.filter((id) => id === 'living')).toHaveLength(2);
+    const [first, second] = reserveMock.mock.calls.map(([{ participants }]) => participants.find(({ id }: { id: string }) => id === 'living'));
+    expect([first.cameBackSeq, second.cameBackSeq]).toEqual([undefined, expect.any(Number)]);
+    expect(setFree(meeting.id)).toEqual(['completed', 'completed']);
   });
 });

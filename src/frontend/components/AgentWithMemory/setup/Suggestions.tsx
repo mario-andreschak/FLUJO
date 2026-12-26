@@ -44,7 +44,7 @@ export default function Suggestions() {
           </Typography>
         ) : <CircularProgress size={20} aria-label={t('agentPage.loading')} />
       ) : shown.length === 0 ? <Typography color="textSecondary">{t('agentPage.suggestions.none')}</Typography> : (
-        <LongList items={shown} itemKey={(suggestion) => suggestion.id} step={10}>
+        <LongList items={shown} itemKey={(suggestion) => suggestion.id} first={10}>
           {(suggestion) => (
             <SuggestionItem
               suggestion={suggestion}

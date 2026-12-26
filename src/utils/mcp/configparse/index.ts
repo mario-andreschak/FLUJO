@@ -4,10 +4,9 @@ import { parsePythonConfig } from './python';
 import { parseJavaConfig } from './java';
 import { parseKotlinConfig } from './kotlin';
 import { createLogger } from '@/utils/logger';
-import { configFromReadme } from './readme';
+import { configFromReadme, isPublishedPackageRunner } from './readme';
 import { readFile } from './utils';
-import { MCPServerConfig } from '@/shared/types/mcp/mcp';
-import { isPublishedPackageRunner } from '@/utils/mcp/explicitStdioConfig';
+import { plainMcpValues } from '@/utils/mcp/values';
 
 const log = createLogger('utils/mcp/configparse/index');
 
@@ -22,10 +21,8 @@ export async function parseRepositoryConfig(options: ConfigParseOptions): Promis
 
   // README first: when the author documents an explicit MCP config block
   // (an mcpServers JSON snippet), that is the intended way to run the server.
-  // This is the same logic as the Local Server tab's "Parse README" button, so
-  // auto-detection and manual README parsing can't disagree. Language-specific
-  // filesystem heuristics below only kick in when the README doesn't spell out
-  // a runnable config.
+  // Language-specific filesystem heuristics below only kick in when the README
+  // doesn't spell out a runnable config.
   const readmeResult = await parseReadmeConfig(repoPath, repoName);
   if (readmeResult.detected && readmeResult.foundExplicitConfig && readmeResult.runCommand) {
     log.debug(`Explicit configuration found in README for ${repoPath}`);
@@ -142,47 +139,25 @@ async function parseReadmeConfig(repoPath: string, repoName: string): Promise<Co
       };
     }
     
-    // Default config to use for README parsing
-    const defaultConfig = {
-      name: repoName,
-      transport: 'stdio' as const,
-      command: '',
-      args: [],
-      env: {},
-      disabled: false,
-      rootPath: repoPath,
-      _buildCommand: '',
-      _installCommand: '',
-    };
-    
-    // Parse README content
-    const parseResult = configFromReadme(readme, defaultConfig, repoName);
-    
-    if (parseResult.config && 
-        ((parseResult.config.transport === 'stdio' && parseResult.config.command) || 
-         parseResult.config._buildCommand || 
-         parseResult.config._installCommand)) {
+    const { config, isExplicit, installCommand, buildCommand } = configFromReadme(readme, repoName);
+    if (config || installCommand || buildCommand) {
       return {
         detected: true,
         language: 'unknown',
-        foundExplicitConfig: parseResult.foundExplicitConfig,
-        installCommand: parseResult.config._installCommand || '',
-        buildCommand: parseResult.config._buildCommand || '',
-        runCommand: parseResult.config.transport === 'stdio' ? parseResult.config.command || '' : '',
-        args: parseResult.config.transport === 'stdio' ? parseResult.config.args || [] : [],
-        env: parseResult.config.env
-          ? Object.fromEntries(
-              Object.entries(parseResult.config.env).map(([key, value]) => [
-                key,
-                typeof value === 'string' ? value : value.value,
-              ])
-            )
-          : {},
+        foundExplicitConfig: isExplicit,
+        installCommand,
+        buildCommand,
+        runCommand: config?.command ?? '',
+        args: config?.args ?? [],
+        env: plainMcpValues(config?.env),
         message: {
           type: 'success',
           text: 'Configuration extracted from README.'
         },
-        config: parseResult.config
+        config: {
+          transport: 'stdio', command: '', args: [], env: {}, ...config,
+          name: repoName, disabled: false, rootPath: repoPath, _installCommand: installCommand, _buildCommand: buildCommand,
+        },
       };
     }
     

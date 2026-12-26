@@ -33,8 +33,10 @@ const workloadCredential = (() => {
  * changes that work makes as that machine's (#1926).
  */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
-/** The linked machine a request works for, and the run in FLUJO that sent it. */
-const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string }>();
+/** The header that tells FLUJO that a call belongs to the automation that works alone there. */
+export const PASS_HEADER = 'x-flujo-run-pass';
+/** The linked machine a request works for, the run in FLUJO that sent it, and the pass of the automation that works alone. */
+const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runPass?: string }>();
 
 function flujoMeta(meta: unknown): Record<string, unknown> {
   const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
@@ -48,8 +50,12 @@ export function fleetCallerOf(meta: unknown): string | undefined {
 
 /** Runs one request of this server as the work `_meta` names. */
 export function withFleetCaller<T>(meta: unknown, work: () => T): T {
-  const { ownerScope } = flujoMeta(meta);
-  return askers.run({ fleetCaller: fleetCallerOf(meta), ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}) }, work);
+  const { ownerScope, runPass } = flujoMeta(meta);
+  return askers.run({
+    fleetCaller: fleetCallerOf(meta),
+    ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
+    ...(typeof runPass === 'string' ? { runPass } : {}),
+  }, work);
 }
 
 /** The run in FLUJO this request belongs to, so FLUJO can ask the person in its chat and bring a later result there. */
@@ -58,8 +64,8 @@ export function askingRun(): string | undefined {
 }
 
 export function fleetCallerHeaders(): Record<string, string> {
-  const caller = askers.getStore()?.fleetCaller;
-  return caller ? { [FLEET_CALLER_HEADER]: caller } : {};
+  const { fleetCaller, runPass } = askers.getStore() ?? {};
+  return { ...(fleetCaller ? { [FLEET_CALLER_HEADER]: fleetCaller } : {}), ...(runPass ? { [PASS_HEADER]: runPass } : {}) };
 }
 
 export type FlujoOperation =
@@ -128,6 +134,7 @@ const AUTOMATION_TOOLS = new Set([
   'update_planned_execution',
   'create_planned_execution',
   'delete_planned_execution',
+  'clear_waiting_starts',
   'create_ticket_for_human',
 ]);
 const STATE_TOOLS = new Set([

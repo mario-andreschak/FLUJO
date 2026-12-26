@@ -208,6 +208,8 @@ describe('installGithubServer', () => {
           PATH: 'synthetic-toolchain-path',
           HOME: 'synthetic-installer-home',
           npm_config_include: 'dev',
+          LC_ALL: 'C',
+          GIT_TERMINAL_PROMPT: '0',
         });
       }
       expect(rawMock).toHaveBeenCalledWith(['fetch', '--depth=1', 'origin', 'release/2.x']);
@@ -301,6 +303,13 @@ describe('installGithubServer', () => {
         _buildCommand: 'pnpm run compile',
       }),
     );
+  });
+
+  it('says only why it did not work, and never repeats a secret value', async () => {
+    cloneMock.mockRejectedValue(new Error('nobody answers for super-secret'));
+    expect(await installGithubServer({
+      name: 'server', repositoryUrl: 'https://github.com/acme/server.git', env: { API_TOKEN: 'super-secret' }, secretEnvNames: ['API_TOKEN'],
+    })).toEqual({ installed: false, error: 'nobody answers for [REDACTED]' });
   });
 
   it('derives package-manager-specific commands for legacy manifests', async () => {

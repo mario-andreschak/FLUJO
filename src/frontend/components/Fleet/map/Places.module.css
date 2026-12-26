@@ -1,0 +1,64 @@
+.place {
+  position: absolute;
+  left: calc(var(--x) * 1px);
+  top: calc(var(--y) * 1px);
+  width: max(var(--r) * 2px, 5px / var(--zoom));
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: calc(1px / var(--zoom)) solid var(--strong);
+  border-radius: 50%;
+  background: var(--page);
+  color: var(--text);
+  pointer-events: all;
+}
+
+.place[data-state='away'] { border-color: var(--line); color: var(--text-3); }
+.place[data-state='failed'] { border: calc(2px / var(--zoom)) solid var(--bad); }
+.place:hover { border-color: var(--text-2); }
+.place:focus-visible { outline: calc(2px / var(--zoom)) solid var(--focus-ring); outline-offset: calc(2px / var(--zoom)); }
+
+.far { background: var(--strong); }
+.far[data-state='away'] { background: var(--page); border-color: var(--strong); }
+.far[data-state='failed'] { background: var(--bad); }
+.far[data-state='working'] { background: var(--accent); border-color: var(--accent); }
+
+.place[data-named] { z-index: 1; }
+.place[data-this] {
+  z-index: 2;
+  width: max(var(--r) * 2px, 32px / var(--zoom));
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--page);
+}
+.place[aria-current] { z-index: 3; border: calc(2px / var(--zoom)) solid var(--accent); }
+.place[data-this][aria-current] { outline: calc(3px / var(--zoom)) solid var(--accent); outline-offset: calc(2px / var(--zoom)); }
+
+.picture { width: 100%; height: 100%; display: grid; place-items: center; }
+.picture > svg { font-size: clamp(var(--r) * 1px, 20px / var(--zoom), var(--r) * 1.4px); }
+.place[data-this] .picture > svg { font-size: max(var(--r) * 1px, 20px / var(--zoom)); }
+
+.name {
+  position: absolute;
+  width: max-content;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--text);
+  font-size: var(--font-small);
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.name[data-side='below'] { top: 100%; transform-origin: top center; transform: scale(calc(1 / var(--zoom))) translateY(2px); }
+.name[data-side='above'] { bottom: 100%; transform-origin: bottom center; transform: scale(calc(1 / var(--zoom))) translateY(-2px); }
+.name[data-side='right'] { left: 100%; transform-origin: center left; transform: scale(calc(1 / var(--zoom))) translateX(2px); }
+.name[data-side='left'] { right: 100%; transform-origin: center right; transform: scale(calc(1 / var(--zoom))) translateX(-2px); }
+
+.called { display: block; font-weight: 600; }
+.says { display: block; color: var(--text-2); }
+.place[data-state='failed'] .says { color: var(--bad); }

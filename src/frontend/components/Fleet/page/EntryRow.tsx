@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Checkbox, Typography } from '@mui/material';
+import { Checkbox, Typography } from '@mui/material';
 import { ItemRow, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
@@ -51,10 +51,10 @@ function TeamStateIn({ team }: { team: FleetSwarmSummary }) {
     <RowState>
       {!isPlain && <StateWords shown={shown} />}
       {progress.total > 0 && (
-        <Box sx={{ display: 'grid', gap: 0.5 }}>
-          <Typography component="span" variant="body2" color="textSecondary">{words.t('machines.team.tasksDone', { ...progress })}</Typography>
+        <div>
+          <Typography component="div" variant="body2" color="textSecondary">{words.t('machines.team.tasksDone', { ...progress })}</Typography>
           <ProgressBar {...progress} />
-        </Box>
+        </div>
       )}
     </RowState>
   );

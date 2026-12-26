@@ -1,6 +1,6 @@
 import { isTextFile, readAttachment } from '@/backend/services/chatAttachments/readAttachment';
 import { fileFromPerson, getRunResourceLocalPath, writeRunResource } from '@/backend/services/runResources';
-import { isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
+import { DiskFullError, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
 import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -38,7 +38,7 @@ async function keep(chat: string, file: FileReference, { upload, id, isText }: {
     if (fileErrorCode(error) === 'ENOENT') throw notHere(file);
     throw error;
   });
-  if ('skipped' in kept) throw notHere(file);
+  if ('skipped' in kept) throw new DiskFullError(file.size ?? 0, 0);
   return kept;
 }
 
@@ -68,7 +68,7 @@ async function attachmentOf(chat: string, file: FileReference): Promise<Attachme
 }
 
 /** The message as it stands in the talk: the words of the person and what the AI gets of the files. */
-export async function talkMessageOf(chat: string, waiting: WaitingMessage): Promise<FlujoChatMessage> {
+export async function talkMessageOf(chat: string, waiting: Pick<WaitingMessage, 'clientId' | 'text' | 'files' | 'from'>): Promise<FlujoChatMessage> {
   const { clientId: id, text, files, from } = waiting;
   const message: FlujoChatMessage = {
     id, role: 'user', content: text, timestamp: Date.now(), ...(from ? { injected: true, agentMessage: from } : {}),

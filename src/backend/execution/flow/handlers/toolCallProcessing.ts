@@ -1,4 +1,5 @@
 // Runs one model turn's tool calls: approval, MCP and internal tools, subflows, results in call order.
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { harnessAnswersTool, noteHarnessToolRun, replayHarnessTool } from '@/backend/services/harness/executionScope';
 import { createHash } from 'node:crypto';
 import { assertExecutionModelTool, ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -8,7 +9,8 @@ import { classifyToolExitCode } from '../toolRepeatGuard';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
 import { createToolError } from '../errorFactory';
-import { decodeToolName, assertToolIdentityFresh, isToolOfferedInStep } from './toolNamespace';
+import { appsOfNow, liveSessionToolIdentities } from './liveToolIdentities';
+import { decodeToolName, isToolOfferedInStep, toolOfNow } from './toolNamespace';
 import OpenAI from 'openai';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { mcpService } from '@/backend/services/mcp';
@@ -174,7 +176,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
     const LOCAL_GROUP = '__local__';
     const groupKeyForCall = (tc: OpenAI.ChatCompletionMessageFunctionToolCall): string => {
       const toolName = tc.function.name;
-      if (toolName.startsWith('handoff_to_') || toolName === 'handoff') return LOCAL_GROUP;
+      if (isHandoffToolName(toolName)) return LOCAL_GROUP;
       if (isMCPResourceToolName(toolName)) return LOCAL_GROUP;
       if (isRunResourceToolName(toolName)) return LOCAL_GROUP;
       if (isQuestionToolName(toolName)) return LOCAL_GROUP;
@@ -320,7 +322,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         }
 
         // Check if it's a handoff tool
-        if (name.startsWith('handoff_to_') || name === 'handoff') {
+        if (isHandoffToolName(name)) {
           const refusal = input.refusedHandoffs?.[id];
           if (refusal) {
             emit?.({ type: 'tool:result', toolCallId: id, name, result: refusal, isError: true });
@@ -540,8 +542,10 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           // A program can run long: Stop, cancel_tool_call and the run's end reach it by this call's id.
           const programCancelScope = conversationId ?? runId;
           const programCall = programCancelScope ? registerToolCall(programCancelScope, id) : undefined;
+          const callSignal = combineAbortSignals(signal, programCall?.signal);
           const outcome = await executeToolLoadingTool(name, args, {
             catalog: input.toolCatalog,
+            identities: liveSessionToolIdentities(toolNameMap, input.executionExtensionContext ? 'protected' : { conversationId, signal: callSignal }),
             toolNameMap: toolNameMap ?? {},
             offeredToolNames: input.offeredToolNames,
             mcpNodes,
@@ -553,7 +557,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             conversationId,
             runId,
             nodeId: node?.nodeId,
-            signal: combineAbortSignals(signal, programCall?.signal),
+            signal: callSignal,
             beforeToolDispatch: input.beforeToolDispatch,
             authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
             contextWindow: input.modelContextWindow,
@@ -716,31 +720,21 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // Decode the model-facing name back to (server, tool). New names use the
         // mcp_<slug>_<hash> scheme (decoded via toolNameMap); legacy conversations
         // used _-_-_SERVER_-_-_TOOL (decoded by decodeToolName's fallback).
-        const decoded = decodedForUi;
-        if (!decoded) {
+        if (!decodedForUi) {
           log.error("invalid tool format", name)
           throw new Error(`Invalid tool name format: ${name}`);
         }
 
-        const serverName = decoded.server;
-        const toolName = decoded.tool;
-
-        // Issue #255: staleness guard. If the MCP client for this server was
-        // (re)registered, or the tool's schema changed, after this call was
-        // planned/advertised, do NOT dispatch it against the re-created
-        // instance. Return a tool ERROR telling the model to re-check its
-        // tools. Skipped for legacy/synthetic tools (no identity token). This
-        // also covers the approval-resume path, which funnels through here.
-        const freshness = assertToolIdentityFresh(name, decoded, mcpService);
+        const freshness = await toolOfNow(name, decodedForUi, mcpService, input.executionExtensionContext ? undefined : appsOfNow({ conversationId, signal }));
         if (!freshness.ok) {
           log.warn(`Rejecting stale/invalid tool call ${name}: ${freshness.reason}`);
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           emit?.({ type: 'tool:result', toolCallId: id, name, result: freshness.reason, isError: true });
           const uiLink = await resolveToolUiLink(
-            decoded.server,
-            decoded.tool,
+            decodedForUi.server,
+            decodedForUi.tool,
             undefined,
-            decoded.uiResourceUri,
+            decodedForUi.uiResourceUri,
             invocationArgsForUi,
           );
           toolCallMessages.push({
@@ -756,6 +750,9 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           processedToolCalls.push({ name, args, id, result: freshness.reason });
           return;
         }
+
+        const decoded = freshness.tool;
+        const { server: serverName, tool: toolName } = decoded;
 
         // Fixed server/node arguments are resolved only at dispatch time and
         // win over anything the model attempted to provide. They were removed
@@ -1217,7 +1214,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         if (runId) {
           const cancelled = Boolean(signal?.aborted || input.shouldAbort?.() || /\bcancel(?:led|ed|ation)\b/i.test(content));
           const failed = processed[callIndex]?.exitCode === 1;
-          const kind = name.startsWith('handoff_to_') || name === 'handoff'
+          const kind = isHandoffToolName(name)
             ? 'handoff' as const
             : isRunResourceToolName(name) || isMCPResourceToolName(name)
               ? 'resource' as const

@@ -7,7 +7,7 @@ import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
-import { isGoalOpen, notesToLookAt, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
+import { isGoalOpen, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
 import CanDo from './CanDo';
 import RecordLinks from './RecordLinks';
 import StuckNote from './StuckNote';
@@ -29,7 +29,7 @@ function NeedsYou() {
   const { detail, hrefTo } = useAgentPage();
   const { control, openHref } = useTaskActions();
   const tasks = tasksThatNeedYou(detail);
-  const notes = notesToLookAt(detail);
+  const notes = detail.memory.toLookAt;
   const { current } = detail.presentation;
   const asks = current?.outcome === 'waiting' ? current : null;
   if (!asks && tasks.length === 0 && notes === 0) return null;
@@ -42,7 +42,7 @@ function NeedsYou() {
           trailing={<RecordLinks links={asks.recordLinks} />}
         />
       ) : null}
-      <LongList items={tasks} itemKey={(task) => task.id} step={LATEST}>
+      <LongList items={tasks} itemKey={(task) => task.id} first={LATEST}>
         {(task) => (
           <ItemRow
             href={openHref(task.id)}
@@ -116,7 +116,7 @@ function Now() {
       {next.length > 0 ? (
         <>
           <Typography component="h3" variant="h3" sx={{ mt: 1.5 }}>{t('agentPage.next')}</Typography>
-          <LongList items={next} itemKey={(task) => task.id} step={LATEST}>
+          <LongList items={next} itemKey={(task) => task.id} first={LATEST}>
             {(task) => <ItemRow href={openHref(task.id)} primary={task.title} />}
           </LongList>
         </>
@@ -139,7 +139,7 @@ function Goals() {
       action={<QuietButton onClick={() => setOpen(true)}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>}
     >
       {goals.length === 0 ? <Typography color="textSecondary">{t('agentPage.goal.none')}</Typography> : (
-        <LongList items={goals} itemKey={(goal) => goal.id} step={LATEST}>
+        <LongList items={goals} itemKey={(goal) => goal.id} first={LATEST}>
           {(goal) => <GoalItem item={goal} />}
         </LongList>
       )}
@@ -153,10 +153,7 @@ function Lately() {
   const { detail, hrefTo } = useAgentPage();
   const { openHref } = useTaskActions();
   const done = detail.presentation.tasks.filter((task) => task.state === 'completed').slice(0, LATEST);
-  const learned = detail.memoryItems
-    .filter((note) => note.status === 'active' || note.status === 'candidate')
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-    .slice(0, LATEST);
+  const learned = detail.memory.latest;
   return (
     <>
       {done.length > 0 ? (

@@ -1,6 +1,6 @@
 /** Agents of other programs on the page Machines: connect one, agree when it answers somewhere else, check it, remove it. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { answerOnce, choose, closeToast, details, noRow, openedAt, row, showPage, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { answerOnce, choose, details, noRow, openedAt, row, showPage, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const PEERS = '/api/a2a/peers';
 const PAPERS = `${PEERS}/peer-papers`;
@@ -75,16 +75,15 @@ it('says what an agent can do, and whether it answers when it is asked', async (
   expect(within(papers).queryByText('The agent cannot be reached.')).toBeNull();
 });
 
-it('is removed at once, comes back with Undo, and names the AIs that stay', async () => {
+it('is deleted at once, comes back with Undo, and names the AIs that stay', async () => {
   showPage({ at: '?outside=peer-papers' });
-  const remove = async () => choose(await details('Paper reader'), 'Paper reader', t('fleet.outside.remove'));
+  const remove = async () => choose(await details('Paper reader'), 'Paper reader', t('ui.delete'));
   await remove();
   await waitFor(() => expect(noRow('Paper reader')).toBeNull());
+  await waitFor(() => expect(writes(PAPERS)).toHaveLength(1));
   fireEvent.click(await screen.findByRole('button', { name: t('ui.undo') }));
   fireEvent.click(await row('Paper reader'));
+  answerOnce(`DELETE ${PAPERS}`, { status: 200, body: { trashId: 'trash-1', modelsLeft: ['Paper reader · Read'] } });
   await remove();
-  expect(writes(PAPERS)).toHaveLength(0);
-  answerOnce(`DELETE ${PAPERS}`, { status: 200, body: { deleted: true, modelsLeft: ['Paper reader · Read'] } });
-  await closeToast();
   expect(await screen.findByText(/Paper reader · Read/)).toBeInTheDocument();
 });

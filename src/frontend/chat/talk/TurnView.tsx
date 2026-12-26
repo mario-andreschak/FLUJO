@@ -56,6 +56,7 @@ function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: b
   const words = () => {
     if (isStopping) return t('chat.talk.stopping');
     if (run.retryAt) return t('chat.talk.retry', { time: changeTime(run.retryAt, formatDate) });
+    if (run.automation) return t('chat.talk.state.automationNamed', { name: run.automation });
     return run.waitsFor ? t(`chat.talk.state.${run.waitsFor}`, { app: run.app ?? '' }) : t('chat.talk.thinking');
   };
   return (
@@ -147,7 +148,7 @@ export const TurnView = memo(function TurnView({
       {turn.request && (
         <>
           {mark?.messageId === turn.request.id && mark.element}
-          <MessageView message={turn.request} as="request" own={own} />
+          <MessageView message={turn.request} as="request" own={own} isHeld={run !== undefined} />
         </>
       )}
       {isFolded && turn.stepCount > 0 && (isOpen || !isOnlyAnswer) && (

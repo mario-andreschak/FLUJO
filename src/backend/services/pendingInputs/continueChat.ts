@@ -3,7 +3,6 @@
 import type { StorageKey } from '@/shared/types/storage';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { withAskersTools } from '@/backend/execution/flow/askersTools';
-import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { isInterruptedRun, takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
@@ -12,6 +11,7 @@ import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
 import { ancestorsOf, dropAnsweredInputs, hasAllAnswers, saveChats } from '@/backend/execution/flow/pendingInputs';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
+import { aloneRunOf, withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { endStandingPersonaRun } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -111,7 +111,7 @@ export async function runAnsweredChat(conversationId: string): Promise<void> {
 async function runWithAnswers(conversationId: string, onStart: () => void): Promise<void> {
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
-  await withWorkspaceRunAdmission({ conversationId, runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
+  await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));
   await tellWhoWaited(conversationId);
 }
 

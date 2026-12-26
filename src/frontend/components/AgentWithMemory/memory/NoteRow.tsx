@@ -80,7 +80,7 @@ export default function NoteRow({ note, now, important, others, actions, chosen,
           )}
         />
         {others.length > 0 ? (
-          <LongList items={others} itemKey={(other) => other.id} step={FIRST_OTHERS}>
+          <LongList items={others} itemKey={(other) => other.id} first={FIRST_OTHERS}>
             {(other) => (
               <ItemRow
                 primary={<CutText lines={4} sx={{ whiteSpace: 'pre-wrap' }}>{t('agentPage.memory.contradicts', { note: other.content })}</CutText>}

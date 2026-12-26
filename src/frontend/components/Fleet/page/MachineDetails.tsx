@@ -14,7 +14,7 @@ import MachineAddresses from '../MachineAddresses';
 import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
-import { chatsGoOnAfterUpdate, MACHINE_CAN } from './machineCan';
+import { chatsAfterUpdate, MACHINE_CAN } from './machineCan';
 import { machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
@@ -28,6 +28,8 @@ import WhatItHas from './WhatItHas';
 import WorkingThere from './WorkingThere';
 
 type Opened = 'copy' | 'use' | 'size' | 'power' | 'team' | 'delete' | 'name';
+
+const UPDATE_WORDS = { goOn: 'machines.updateGoesOn', stop: 'machines.updateHelp', unknown: 'machines.updateTakes' } as const;
 
 /** With these there is nothing to do, so there is nothing to say either. */
 const NOTHING_TO_SAY: ReadonlySet<FleetControlReason | undefined> = new Set<FleetControlReason>(['not-managed', 'awake', 'not-running', 'this-flujo']);
@@ -96,7 +98,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
           {trouble && <FleetProblemAlert dense problem={trouble} heading={failed && t('machines.didNotWork', { what: t(CONTROL_KEYS[failed]) })} onClose={actions.trouble && (() => { void actions.forgetTrouble(); })} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
-        {isUpdatable && <Typography variant="body2" color="textSecondary">{t(chatsGoOnAfterUpdate(machine) ? 'machines.updateGoesOn' : 'machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
+        {isUpdatable && <Typography variant="body2" color="textSecondary">{t(UPDATE_WORDS[chatsAfterUpdate(machine)], { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
 
       <NeedsYou matters={page.mattersOf(machine.machineId)} />

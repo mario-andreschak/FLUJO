@@ -162,6 +162,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/runFlow') as typeof import('@/backend/execution/flow/runFlow'),
     ...require('@/backend/execution/flow/runAdmission') as typeof import('@/backend/execution/flow/runAdmission'),
     ...require('@/backend/execution/flow/toolApprovalGate') as typeof import('@/backend/execution/flow/toolApprovalGate'),
+    ...require('@/backend/execution/flow/runTurn') as typeof import('@/backend/execution/flow/runTurn'),
     ...require('@/backend/execution/flow/cancellationCoordinator') as typeof import('@/backend/execution/flow/cancellationCoordinator'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
@@ -302,7 +303,7 @@ let requests: Array<{ step: string; messages: WireMessage[] }>;
 /** `isRepeat`: the client of the provider sends a refused request again at once, before FLUJO hears of the refusal. */
 function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boolean; messages: WireMessage[] }): void {
   const text = JSON.stringify(body.messages);
-  const step = Object.keys(script).find((prompt) => text.includes(prompt))!;
+  const [step, turns] = Object.entries(script).find(([prompt]) => text.includes(prompt))!;
   if (!isRepeat) requests.push({ step, messages: body.messages });
   if (step === thinksAbout) return;
   const refusal = refusals[requests.length];
@@ -313,7 +314,7 @@ function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boo
     return;
   }
   const turn = body.messages.filter((message) => message.role === 'assistant' && message.tool_calls?.length).length;
-  const planned = script[step][turn] ?? `${step} is done`;
+  const planned = turns.at(turn) ?? `${step} is done`;
   const now = typeof planned === 'function' ? planned(text) : planned;
   const calls = Array.isArray(now) ? now.map((call, index) => ({
     id: `${step.replace(/\W/g, '')}_${turn}_${index}`, index, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
@@ -1172,13 +1173,6 @@ describe('an app that was deleted after its chat began, once FLUJO was restarted
     expect(chat.messages.some(({ missingApps }) => missingApps)).toBe(false);
     await waitUntil(() => mockDisconnectServer.mock.calls.length > 0, { waitingFor: 'the app to be closed' });
     expect(mockDisconnectServer).toHaveBeenCalledWith('srv', expect.anything());
-  });
-
-  it('is named to the person and the AI when it is gone from the trash too', async () => {
-    await beginAndDelete('gone-for-good', async () => undefined);
-    const chat = await finished('gone-for-good');
-    expect(chat.messages.filter(({ missingApps }) => missingApps)).toEqual([expect.objectContaining({ flujoNotice: 'missing_app', missingApps: ['srv'] })]);
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps are not here, so you do not have their tools: \\"srv\\"');
   });
 });
 

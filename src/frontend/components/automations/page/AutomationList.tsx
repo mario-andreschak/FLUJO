@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { Typography } from '@mui/material';
-import { GrowingList } from '@/frontend/components/ui';
+import { LongList } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { whenText } from '@/frontend/utils/automationText';
@@ -40,21 +40,18 @@ export default function AutomationList({ sections, at, names, openId, chosen, hr
   ]), [sections]);
 
   return (
-    <GrowingList items={lines} atLeast={lines.findIndex(line => 'entry' in line && line.entry.execution.id === openId)}>
+    <LongList main items={lines} itemKey={line => ('heading' in line ? `heading:${line.heading}` : line.entry.execution.id)} atLeast={lines.findIndex(line => 'entry' in line && line.entry.execution.id === openId)}>
       {line => {
         if ('heading' in line) {
           return (
-            <li key={`heading:${line.heading}`}>
-              <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
-                {line.heading}
-              </Typography>
-            </li>
+            <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
+              {line.heading}
+            </Typography>
           );
         }
         const { execution } = line.entry;
         return (
           <AutomationRow
-            key={execution.id}
             execution={execution}
             sentence={sentenceOf(execution)}
             shown={automationState(line.entry, at, i18n, names)}
@@ -65,6 +62,6 @@ export default function AutomationList({ sections, at, names, openId, chosen, hr
           />
         );
       }}
-    </GrowingList>
+    </LongList>
   );
 }

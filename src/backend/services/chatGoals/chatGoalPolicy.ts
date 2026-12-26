@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { type ChatGoal, type ChatGoalPauseReason } from '@/shared/types/chatGoal';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 
 export const GOAL_ACHIEVED_LINE = 'GOAL ACHIEVED';
@@ -10,8 +11,6 @@ export const GOAL_BLOCKED_LINE = 'GOAL BLOCKED';
 /** How long FLUJO waits after a failed goal turn; doubles per failure up to the maximum. */
 export const GOAL_RETRY_BASE_MS = 60_000;
 export const GOAL_RETRY_MAX_MS = 5 * 60_000;
-/** How long FLUJO waits when it is too busy to start a goal turn. */
-export const GOAL_BUSY_RETRY_MS = 30_000;
 const NOTE_LIMIT = 280;
 const DETAIL_LIMIT = 500;
 
@@ -35,6 +34,7 @@ export interface ChatTurnReview {
   goalTurnSeen: boolean;
   /** The goal turn FLUJO started is in the chat. */
   pendingTurnLanded: boolean;
+  /** Passing the work on to the next step is not a tool. */
   usedTools: boolean;
   verdict?: GoalVerdict;
   note?: string;
@@ -117,13 +117,21 @@ export function reviewChatTurn(messages: readonly FlujoChatMessage[], goal: Chat
   const fresh = messages.slice(start);
   const lastReply = [...fresh].reverse().find((message) => message.role === 'assistant' && messageText(message).trim());
   const parsed = lastReply ? parseGoalVerdict(messageText(lastReply)) : undefined;
+  const passedOn = new Set<string>();
+  let usedTools = false;
+  for (const message of fresh) {
+    if (message.role === 'tool' && !passedOn.has(message.tool_call_id)) usedTools = true;
+    for (const call of message.role === 'assistant' ? message.tool_calls ?? [] : []) {
+      if (call.type === 'function' && isHandoffToolName(call.function.name)) passedOn.add(call.id);
+      else usedTools = true;
+    }
+  }
   return {
     lastMessageId: messages.at(-1)?.id,
     personWrote: fresh.some(isPersonMessage),
     goalTurnSeen: fresh.some((message) => message.goalTurn?.goalId === goal.id),
     pendingTurnLanded: !goal.turn || messages.some((message) => message.id === goal.turn!.messageId),
-    usedTools: fresh.some((message) => message.role === 'tool'
-      || (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0)),
+    usedTools,
     verdict: parsed?.verdict,
     note: parsed ? shorten(parsed.rest, NOTE_LIMIT) : undefined,
     answerFingerprint: parsed?.rest.replace(/\s+/g, ' ').trim() || undefined,
@@ -207,7 +215,13 @@ export function canStartChatGoalTurn(goal: ChatGoal, now: number): boolean {
   return goal.state === 'active' && !goal.turn && (goal.retryAt === undefined || goal.retryAt <= now);
 }
 
-export function beginChatGoalTurn(goal: ChatGoal, messageId: string, now: number): ChatGoal {
+/** `inboxOf` is the agent with memory that gets the turn. */
+export function beginChatGoalTurn(goal: ChatGoal, messageId: string, now: number, inboxOf?: string): ChatGoal {
   const round = goal.rounds + 1;
-  return { ...goal, rounds: round, turn: { messageId, round, startedAt: now }, retryAt: undefined, updatedAt: now };
+  return { ...goal, rounds: round, turn: { messageId, round, startedAt: now, ...(inboxOf ? { inboxOf } : {}) }, retryAt: undefined, updatedAt: now };
+}
+
+/** The goal as it was before a turn that nobody has begun. */
+export function withoutChatGoalTurn(goal: ChatGoal): ChatGoal {
+  return { ...goal, rounds: goal.rounds - 1, turn: undefined };
 }

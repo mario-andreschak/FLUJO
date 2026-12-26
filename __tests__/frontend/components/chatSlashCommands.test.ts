@@ -149,6 +149,17 @@ describe('chat slash commands (#1225)', () => {
     expect(refusal.services.getGoal).not.toHaveBeenCalled();
   });
 
+  it('/goal shows, holds and clears the goal the chat has before the goals of its agent with memory', async () => {
+    const { host, actions, services } = setup(personaChat, { getChatGoal: jest.fn(async () => chatGoal()) });
+    expect((await host.run('goal', ''))?.lines?.[0]).toBe('Ship the release notes');
+    await host.run('goal', 'pause');
+    expect(services.updateChatGoal).toHaveBeenCalledWith('conv-1', 'pause');
+    await host.run('goal', 'clear');
+    expect(services.clearChatGoal).toHaveBeenCalledWith('conv-1');
+    expect(actions.goalChanged).toHaveBeenCalledTimes(2);
+    expect(services.listGoals).not.toHaveBeenCalled();
+  });
+
   it('/goal alone lists the open goals with their state', async () => {
     const { host } = setup(personaChat, {
       listGoals: jest.fn(async () => [

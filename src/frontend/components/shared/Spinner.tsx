@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { CircularProgress, Box, SxProps, Theme } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 
 interface SpinnerProps {
   size?: 'small' | 'medium' | 'large';
@@ -19,6 +21,7 @@ const Spinner: React.FC<SpinnerProps> = ({
   className = '',
   sx = {}
 }) => {
+  const { t } = useI18n();
   // Determine size in pixels
   const sizeInPx = {
     small: 16,
@@ -31,7 +34,7 @@ const Spinner: React.FC<SpinnerProps> = ({
   
   // Custom styles for white color
   const customSx = color === 'white' ? {
-    color: '#fff',
+    color: 'common.white',
     ...sx
   } : sx;
 
@@ -51,22 +54,7 @@ const Spinner: React.FC<SpinnerProps> = ({
         color={muiColor}
         aria-hidden="true"
       />
-      <Box
-        component="span"
-        sx={{
-          position: 'absolute',
-          width: '1px',
-          height: '1px',
-          padding: 0,
-          margin: '-1px',
-          overflow: 'hidden',
-          clip: 'rect(0, 0, 0, 0)',
-          whiteSpace: 'nowrap',
-          borderWidth: 0,
-        }}
-      >
-        Loading...
-      </Box>
+      <Box component="span" sx={visuallyHidden}>{t('common.loading')}</Box>
     </Box>
   );
 };

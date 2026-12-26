@@ -44,7 +44,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 }));
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { clockLine } from '@/backend/execution/flow/messageClock';
+import { clockLine } from '@/utils/shared/ownLines';
 import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';

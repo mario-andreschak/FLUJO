@@ -1,5 +1,5 @@
 ; Before the setup replaces or removes files, it asks a running app to quit and waits for it, so FLUJO can finish what it
-; is writing. What still runs after that is ended by the packager's own check.
+; is writing. While something is not saved yet, the app says what it is, and the setup waits. What still runs after that is ended by the packager's own check.
 !include "getProcessInfo.nsh"
 Var pid
 

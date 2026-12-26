@@ -11,7 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, IconButton, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, Tooltip } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 
 import DevCanvasDock, {
@@ -27,6 +27,7 @@ import {
   setActiveCanvasTab,
   type CanvasState,
 } from '@/frontend/components/Chat/canvasState';
+import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   subscribeLaunchGlobalMcpApp,
@@ -230,9 +231,7 @@ export default function GlobalMcpAppsHost() {
                   borderColor: 'divider',
                 }}
               >
-                <Typography variant="caption" noWrap sx={{ flex: 1, minWidth: 0 }}>
-                  {entry.serverName} — {entry.uri}
-                </Typography>
+                <CutText variant="caption" sx={{ flex: 1 }}>{`${entry.serverName} — ${entry.uri}`}</CutText>
                 <Tooltip title={t('common.close')}>
                   <IconButton
                     size="small"

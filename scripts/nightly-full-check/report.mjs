@@ -27,8 +27,10 @@ export const GATE_JOB = 'verification';
 export const ALERTS_JOB = 'Open security alerts (npm run check:security-response)';
 /** What the names of the jobs in verify-full.yml start with that run the tests about programs and files on Windows. */
 export const WINDOWS_JOB = 'Tests about programs and files on Windows';
+/** What the names of the jobs in verify-full.yml start with that use apps the way a person does. */
+export const APPS_JOB = 'Apps end to end';
 /** Jobs the night reports but the gate does not ask: red, they say nothing about whether main can be released. */
-export const besideTheGate = (name) => name === ALERTS_JOB || name.startsWith(WINDOWS_JOB);
+export const besideTheGate = (name) => name === ALERTS_JOB || name.startsWith(WINDOWS_JOB) || name.startsWith(APPS_JOB);
 /** How long the report waits for the run it was handed to finish: its last job hands it over a few seconds before the end. */
 export const FINISH_WAIT_MS = 20 * 60_000;
 /**

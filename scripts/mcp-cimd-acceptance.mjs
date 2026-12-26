@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+async function freePort(){const probe=createServer();await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(0,'127.0.0.1',resolve);});const {port}=probe.address();await new Promise(resolve=>probe.close(resolve));return port;}
 const root=process.cwd();
 assert(process.env.CIMD_ACCEPTANCE_RUN_DIR,'Set a private, task-owned CIMD_ACCEPTANCE_RUN_DIR');
 const run=path.resolve(process.env.CIMD_ACCEPTANCE_RUN_DIR);
@@ -16,7 +17,8 @@ const helper=await import(pathToFileURL(path.join(root,'scripts/feature-surface-
 const {provisionOwnerBootstrap}=await import(pathToFileURL(path.join(root,'scripts/owner-bootstrap.mjs')));
 const metadata=JSON.parse(await fs.readFile(path.join(root,'githubpages/oauth/client-metadata.json'),'utf8'));
 const attempt=Date.now().toString();
-const base='http://127.0.0.1:4200',profile=path.join(run,'journey-profile-'+attempt),authority=path.join(run,'journey-authority-'+attempt);
+const [port,sandboxPort]=await Promise.all([freePort(),freePort()]);
+const base=`http://127.0.0.1:${port}`,redirectUris=metadata.redirect_uris.map(uri=>uri.replace(':4200',':'+port)),profile=path.join(run,'journey-profile-'+attempt),authority=path.join(run,'journey-authority-'+attempt);
 await helper.inspectCandidateRoot(root);
 const candidateTree=execFileSync('git',['write-tree']).toString().trim();
 const inputs={candidateTree,applicationSourceTree:execFileSync('git',['rev-parse',candidateTree+':src']).toString().trim()};
@@ -35,7 +37,7 @@ const fixture=createServer(async(req,res)=>{try{
   if(url.pathname==='/register'){registrationRequests++;reply(res,400,{error:'DCR intentionally unavailable'});return;}
   if(url.pathname==='/authorize'||url.pathname==='/approve'){
     const params=url.searchParams;
-    assert.equal(params.get('client_id'),metadata.client_id);assert(metadata.redirect_uris.includes(params.get('redirect_uri')));assert.equal(params.get('code_challenge_method'),'S256');assert(params.get('state'));
+    assert.equal(params.get('client_id'),metadata.client_id);assert(redirectUris.includes(params.get('redirect_uri')));assert.equal(params.get('code_challenge_method'),'S256');assert(params.get('state'));
     if(url.pathname==='/authorize'){
       res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html><html><body><h1>Connect the local test app</h1><p>This consent page belongs to the controlled acceptance server.</p><form action="/approve">'+[...params].map(([key,value])=>'<input type="hidden" name="'+key+'" value="'+value.replaceAll('&','&amp;').replaceAll('"','&quot;')+'">').join('')+'<button type="submit">Allow</button></form></body></html>');return;
     }
@@ -73,9 +75,9 @@ async function request(route,body,{workspace='team-a',method,expected=[200],toke
   const savedCookie=res.headers.get('set-cookie');if(savedCookie)cookie=savedCookie.split(';')[0];return data;
 }
 async function start(config){
-  const env=helper.fixtureRuntimeEnvironment({dataDir:profile,baseURL:base,fixtureUrl:asOrigin,sandboxPort:4201});
-  Object.assign(env,{FLUJO_APP_ROOT:root,FLUJO_OWNER_AUTH_FILE:config.policyFile,FLUJO_OWNER_BOOTSTRAP_FILE:config.bootstrapFile,FLUJO_OWNER_BROWSER_ORIGIN:base,FLUJO_ENCRYPTION_SECRET_FILE:config.secretFile});
-  child=fork(path.join(root,'scripts/persona-browser-acceptance/next-process.cjs'),['4200'],{cwd:root,env,silent:true,windowsHide:true});owned=helper.observeOwnedCandidate(child);receipt.epochs.push(owned.epoch);child.stdout.pipe(log,{end:false});child.stderr.pipe(log,{end:false});
+  const env=helper.fixtureRuntimeEnvironment({dataDir:profile,baseURL:base,fixtureUrl:asOrigin,sandboxPort});
+  Object.assign(env,{FLUJO_APP_ROOT:root,FLUJO_OWNER_AUTH_FILE:config.policyFile,FLUJO_OWNER_BOOTSTRAP_FILE:config.bootstrapFile,FLUJO_OWNER_BROWSER_ORIGIN:base,FLUJO_ENCRYPTION_SECRET_FILE:config.secretFile,FLUJO_OAUTH_CLIENT_METADATA_URL:metadata.client_id});
+  child=fork(path.join(root,'scripts/persona-browser-acceptance/next-process.cjs'),[String(port)],{cwd:root,env,silent:true,windowsHide:true});owned=helper.observeOwnedCandidate(child);receipt.epochs.push(owned.epoch);child.stdout.pipe(log,{end:false});child.stderr.pipe(log,{end:false});
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Owned app startup timeout')),60000);child.on('message',m=>{if(m?.type==='journey-server-ready'&&m.pid===child.pid){clearTimeout(timer);resolve();}});child.once('error',reject);child.once('exit',code=>{clearTimeout(timer);reject(Error('Owned app exited '+code));});});
   if(!ownerToken){await request('/api/owner/bootstrap',undefined,{workspace:null});return;}
   for(let attempt=0;attempt<100;attempt++){
@@ -101,7 +103,7 @@ try{
   for(const server of await request('/api/mcp/servers'))await request('/api/mcp/servers/'+encodeURIComponent(server.name),{disabled:true},{method:'PUT'});
   const settings=await request('/api/storage?key=speech_settings');await request('/api/storage',{key:'speech_settings',value:{...settings.value,telemetry:{enabled:false,notifyDaily:false},onboarding:{completed:true}}});
   await request('/api/mcp/servers',{name:'CIMD acceptance',transport:'streamable',serverUrl:asOrigin+'/mcp',headers:{},env:{},disabled:true,rootPath:'',_buildCommand:'',_installCommand:''},{expected:[201]});
-  const first=await initiate('CIMD acceptance');check(first.searchParams.get('client_id')===metadata.client_id&&!first.searchParams.get('redirect_uri').includes('workspace'),'Built initiation selects CIMD with the published stable callback');
+  const first=await initiate('CIMD acceptance');check(first.searchParams.get('client_id')===metadata.client_id&&!first.searchParams.get('redirect_uri').includes('workspace'),'Built initiation selects CIMD with one stable callback');
   const before=receipt.tokenExchanges.length;const changed=await authorize(new URL(first));changed.searchParams.set('state',changed.searchParams.get('state').replace('team-a','team-b'));
   const missingWorkspace=await fetch(changed,{redirect:'manual'});check(missingWorkspace.status===404&&receipt.tokenExchanges.length===before,'Unknown workspace state cannot create storage or exchange a token');
   const wrongIssuer=await callback(await authorize(new URL(first)),{issuer:asOrigin+'/wrong'});check(wrongIssuer.searchParams.get('oauth_error')==='invalid_issuer'&&receipt.tokenExchanges.length===before,'Issuer mismatch is refused before token exchange');
@@ -115,7 +117,7 @@ try{
   await helper.stopOwnedCandidate(owned);await start(config);const resumed=await request('/api/oauth/initiate',{serverName:'CIMD acceptance'});check(resumed.alreadyAuthorized===true,'Stored CIMD credentials survive application restart without new consent');
   const saved=JSON.parse(await fs.readFile(path.join(profile,'workspaces/team-a/db/mcp_servers.json'),'utf8'));const credentials=saved['CIMD acceptance'];check(credentials.oauthClientInformation?.ciphertext?.startsWith('v2:')&&credentials.oauthTokens?.ciphertext?.startsWith('v2:')&&!credentials.oauthState,'CIMD client and tokens persist encrypted with consumed state cleared');
   await request('/api/oauth/reset',{serverName:'CIMD acceptance'});const browserAuthorization=await initiate('CIMD acceptance');
-  browser=await chromium.launch({headless:true,channel:'msedge'});receipt.browserVersion=browser.version();
+  browser=await chromium.launch({headless:true,...(process.env.FLUJO_ACCEPTANCE_BROWSER_EXECUTABLE?{executablePath:process.env.FLUJO_ACCEPTANCE_BROWSER_EXECUTABLE}:{})});receipt.browserVersion=browser.version();
   for(const width of [320,390]){
     const context=await browser.newContext({viewport:{width,height:844},locale:'en-US',timezoneId:'America/Bogota',reducedMotion:'reduce'});const [name,value]=cookie.split('=');await context.addCookies([{name,value,url:base}]);await context.addInitScript(()=>localStorage.setItem('flujo.locale','en'));const page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',e=>receipt.browserErrors.push(e.message));
     await page.goto(width===320?browserAuthorization.href:base+'/mcp?workspace=team-a');

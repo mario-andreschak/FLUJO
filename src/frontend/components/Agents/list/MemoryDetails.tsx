@@ -34,12 +34,12 @@ function Head({ onDelete }: { onDelete: () => void }) {
 
 /** An agent with memory: its goal, what it does now and what it may do on its own. The rest is on its page. */
 export default function MemoryDetails({ id, onDelete }: { id: string; onDelete: () => void }) {
-  const { load, reload, change } = useAgent(id);
-  const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(change);
+  const { load, ...agent } = useAgent(id);
+  const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(agent.change);
   if (load.kind === 'loading') return <Spinner />;
-  if (load.kind !== 'ready') return <AgentGone load={load} reload={reload} listHref={listHref()} />;
+  if (load.kind !== 'ready') return <AgentGone load={load} reload={agent.reload} listHref={listHref()} />;
   return (
-    <AgentProvider detail={load.detail} change={change} reload={reload} act={act} offerUndo={offerUndo}>
+    <AgentProvider detail={load.detail} {...agent} act={act} offerUndo={offerUndo}>
       <Stack component="section" aria-label={load.detail.persona.name} spacing={3} sx={{ minWidth: 0, pb: 4 }}>
         <Head onDelete={onDelete} />
         {problem && <ProblemNote problem={problem} onClose={forgetProblem} />}

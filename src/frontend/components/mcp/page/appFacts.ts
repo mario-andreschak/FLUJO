@@ -10,7 +10,7 @@ export type AppState =
   | { kind: 'works' | 'sleeps' | 'starting' | 'off' | 'startUnknown' }
   /** Without a step it waits until others are finished. */
   | { kind: 'installing'; step?: AppInstallation['step'] }
-  | { kind: 'notInstalled'; isUpdate: boolean }
+  | { kind: 'notInstalled'; isUpdate: boolean; hasFailed: boolean; isGone?: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
   | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
@@ -19,7 +19,9 @@ export type AppState =
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
   const installation = status?.installation;
   if (installation && isInstalling(installation)) return { kind: 'installing', step: installation.state === 'waiting' ? undefined : installation.step };
-  if (installation?.needsInstall) return { kind: 'notInstalled', isUpdate: installation.kind === 'update' };
+  if (installation?.needsInstall) {
+    return { kind: 'notInstalled', isUpdate: installation.kind === 'update', hasFailed: installation.state === 'failed', isGone: installation.isGone };
+  }
   if (app.disabled) return { kind: 'off' };
   if (app.transport === 'stdio' && app.source?.type === 'github' && !app.command?.trim() && !('launch' in app)) return { kind: 'startUnknown' };
   if (isStarting) return { kind: 'starting' };
@@ -29,7 +31,7 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
     case 'connecting': return { kind: 'starting' };
     case 'disconnected': return { kind: 'sleeps' };
     case 'requires_authentication': {
-      const names = missingRequiredValues(app);
+      const names = status.waitsFor ?? missingRequiredValues(app);
       return names.length ? { kind: 'needsValues', names } : { kind: 'signIn', isAgain: 'oauthTokens' in app && app.oauthTokens !== undefined };
     }
     default: return { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode };

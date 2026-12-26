@@ -31,6 +31,7 @@ import {
   replaceStatisticsFile,
   runsFile,
   START_BYTES,
+  todayFile,
   totalsFile,
   utcToday,
   writeFramed,
@@ -90,22 +91,52 @@ export async function* eventsOf(directory: string, day: string): AsyncGenerator<
   if (damaged > 0) log.warn('Ignored invalid statistics records', { day, count: damaged });
 }
 
-interface LiveDay { file: number; reached: number; folder: DayFolder; turn: Promise<unknown> }
+/** Today as far as it was added up; `file` tells whether the records up to `reached` are still the same ones. */
+interface ReadSoFar { file: number; reached: number; folder: DayFolder }
+interface LiveDay extends ReadSoFar { turn: Promise<unknown>; saved: number }
 /** Today, read on from where the last question stopped. */
 const liveDays = new Map<string, LiveDay>();
+const nothingRead = (file = 0): ReadSoFar => ({ file, reached: 0, folder: new DayFolder() });
+
+interface SavedToday extends DayRecords, Pick<ReadSoFar, 'file' | 'reached'> { format: number; metrics: readonly string[]; day: string; counted: string[] }
+
+/** Where the last FLUJO stopped with today, so that a start does not begin at midnight. */
+async function readToday(directory: string, day: string): Promise<ReadSoFar> {
+  const packed = await fs.readFile(todayFile(directory)).catch(() => undefined);
+  try {
+    const { format, metrics, day: of, file, reached, counted, ...records } = JSON.parse((await unpack(packed!)).toString('utf8')) as SavedToday;
+    if (format !== FORMAT || of !== day) return nothingRead();
+    readTallies(metrics, records);
+    return { file, reached, folder: new DayFolder(records, counted) };
+  } catch {
+    return nothingRead();
+  }
+}
+
+async function saveToday(directory: string, day: string, live: ReadSoFar): Promise<void> {
+  if (!await isRoomy()) return;
+  const { file, reached, folder } = live;
+  const today: SavedToday = { format: FORMAT, metrics: METRICS, day, file, reached, counted: folder.counted, ...folder.day };
+  await replaceStatisticsFile(todayFile(directory), await pack(JSON.stringify(today)));
+  // The records were written anew meanwhile, as when an agent with memory was deleted: it must not come back from here.
+  if ((await fs.stat(recordsFile(directory, day)).catch(absentAs(undefined)))?.ino !== file) await fs.rm(todayFile(directory), { force: true });
+}
 
 async function readLiveDay(directory: string, day: string): Promise<DayRecords> {
   const key = recordsFile(directory, day);
   for (const other of liveDays.keys()) {
     if (path.basename(other) < `${utcToday()}.jsonl`) liveDays.delete(other);
   }
-  const live = liveDays.get(key) ?? { file: 0, reached: 0, folder: new DayFolder(), turn: Promise.resolve() };
-  liveDays.set(key, live);
-  const turn = live.turn.catch(() => undefined).then(async () => {
+  let live = liveDays.get(key);
+  if (!live) {
+    const started: LiveDay = { ...nothingRead(), saved: 0, turn: Promise.resolve() };
+    started.turn = readToday(directory, day).then(today => Object.assign(started, today, { saved: today.reached }));
+    liveDays.set(key, live = started);
+  }
+  const { turn: before } = live;
+  const turn = before.catch(() => undefined).then(async () => {
     const stat = await fs.stat(key).catch(absentAs(undefined));
-    if (stat?.ino !== live.file || stat.size < live.reached) {
-      Object.assign(live, { file: stat?.ino ?? 0, reached: 0, folder: new DayFolder() });
-    }
+    if (stat?.ino !== live.file || stat.size < live.reached) Object.assign(live, nothingRead(stat?.ino), { saved: 0 });
     if (!stat || stat.size === live.reached) return;
     for await (const { lines, reached } of linesOf(key, { from: live.reached, unfinished: false })) {
       for (const line of lines) {
@@ -117,7 +148,13 @@ async function readLiveDay(directory: string, day: string): Promise<DayRecords> 
   });
   live.turn = turn;
   await turn;
-  return withEarlierParts(directory, day, live.folder.day);
+  const records = await withEarlierParts(directory, day, live.folder.day);
+  // Each time a tenth is new, so that saving never costs more than adding up again.
+  if (live.reached > live.saved * 1.1) {
+    live.saved = live.reached;
+    void inTurn(directory, day, () => saveToday(directory, day, live)).catch(error => log.warn('Today is added up again after a start', { error }));
+  }
+  return records;
 }
 
 /**
@@ -400,11 +437,12 @@ async function makeRoom(directory: string): Promise<void> {
   }
 }
 
-/** Part of the hourly clean-up: finished days are added up and packed, one after another. */
-export async function packFinishedDays(directory: string): Promise<{ packed: number }> {
+/** Part of the hourly clean-up: finished days are added up and packed, one after another. `areNew` when there were any. */
+export async function packFinishedDays(directory: string): Promise<{ packed: number; areNew: boolean }> {
   const today = utcToday();
   const rest = inBackground();
   let packed = 0;
+  let addedUp = 0;
   for (const files of await listDays(directory)) {
     const { day, recordStamp } = files;
     if (day >= today) continue;
@@ -414,6 +452,7 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
         packed += 1;
       } else if (!await isBuilt(directory, files) && await isRoomy()) {
         await inTurn(directory, day, () => buildDay(directory, day, { mustSave: true }));
+        addedUp += 1;
       }
     } catch (error) {
       log.warn('A day of statistics is finished on the next hourly clean-up', { day, error });
@@ -421,7 +460,9 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
     await rest();
   }
   await makeRoom(directory).catch(error => log.warn('Statistics make room on the next hourly clean-up', { error }));
-  return { packed };
+  // Also when nobody looks at the numbers, so that the first look after a start has little left to add up.
+  await dayRecords(directory, await dayFiles(directory, utcToday())).catch(error => log.warn('Today is added up when somebody asks', { error }));
+  return { packed, areNew: packed + addedUp > 0 };
 }
 
 /** Takes a deleted agent with memory out of what is kept about one day. */
@@ -430,6 +471,7 @@ export async function forgetPersonaInTotals(directory: string, day: string, pers
   const kept = await readKept(directory, files);
   // Last, so a month that is written meanwhile either finds the day changed or is deleted here.
   const forgetMonth = () => fs.rm(monthFile(directory, monthOf(day)), { force: true });
+  await fs.rm(todayFile(directory), { force: true });
   if (!kept) {
     // Made from records that changed since; they are made again from the records without the persona.
     await Promise.all([runsFile, columnsFile, totalsFile].map(file => fs.rm(file(directory, day), { force: true })));

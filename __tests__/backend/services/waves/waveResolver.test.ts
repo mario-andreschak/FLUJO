@@ -177,6 +177,33 @@ describe('resolveWaves', () => {
     expect(planner.children.map((c) => c.flowName)).toEqual(['Explorer']);
   });
 
+  test('lists helpers of thirty levels, and what each helper calls once', () => {
+    const flows = Array.from({ length: 30 }, (_, level) => ['a', 'b'].map((side) => flowWithSubflows(
+      `${side}${level}`, `${side}${level}`, level < 29 ? [`a${level + 1}`, `b${level + 1}`] : [],
+    ))).flat();
+    const res = resolveWaves({ executions: [exec('e', 'a0', schedule())], flows, now: NOW });
+
+    let calls = res.waves[0].nodes[0].subflows;
+    for (let level = 1; level < 30; level += 1) {
+      expect(calls.map((call) => call.flowId)).toEqual([`a${level}`, `b${level}`]);
+      expect(calls.some((call) => call.truncated)).toBe(false);
+      calls = calls[0].children;
+    }
+    expect(calls).toEqual([]);
+    expect(res.waves[0].nodes[0].subflows[1].children).toEqual([
+      expect.objectContaining({ flowId: 'a2', children: [], truncated: true }),
+      expect.objectContaining({ flowId: 'b2', children: [], truncated: true }),
+    ]);
+  });
+
+  test('lists a circle of helpers up to where it closes', () => {
+    const flows = [flowWithSubflows('fA', 'A', ['fB']), flowWithSubflows('fB', 'B', ['fA'])];
+    const res = resolveWaves({ executions: [exec('e', 'fA', schedule())], flows, now: NOW });
+    expect(res.waves[0].nodes[0].subflows).toEqual([
+      { flowId: 'fB', flowName: 'B', children: [{ flowId: 'fA', flowName: 'A', children: [], truncated: true }] },
+    ]);
+  });
+
   test('topic linking works when a subflow (not the parent) emits the topic', () => {
     const flows = [
       flowWithSubflows('fParent', 'Parent', ['fChild']),

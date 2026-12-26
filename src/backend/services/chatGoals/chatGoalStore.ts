@@ -54,8 +54,8 @@ export async function mutateChatGoal<T>(
   });
 }
 
-/** Hold the goal. `person` waits for `/goal resume`; `stopped` (Stop) goes on with the person's next message. */
-export async function pauseChatGoal(conversationId: string, reason: 'person' | 'stopped'): Promise<ChatGoal | null> {
+/** Hold the goal. `person` waits for `/goal resume`; all others go on with the person's next message. */
+export async function pauseChatGoal(conversationId: string, reason: 'person' | 'stopped' | 'nobody'): Promise<ChatGoal | null> {
   return mutateChatGoal(conversationId, (goal) => {
     if (!goal || goal.state !== 'active') return { result: goal };
     const now = Date.now();

@@ -1,7 +1,9 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Box, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import ListRounded from '@mui/icons-material/ListRounded';
+import MapOutlined from '@mui/icons-material/MapOutlined';
+import { Box, IconButton, ToggleButton, ToggleButtonGroup, Typography, useMediaQuery, useTheme } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { ListAndDetails } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -16,13 +18,19 @@ const MapView = lazyEssential(() => import('../map/MapView'), { name: 'MapView',
 
 type View = 'list' | 'map';
 
-/** The list or the map. An agent whose ways cross has only the map. */
+/** The list or the map, on a phone as one button that leads to the other. An agent whose ways cross has only the map. */
 export function ViewChoice({ view, onView }: { view?: View; onView: (view: View) => void }) {
   const { t } = useI18n();
   const { agent } = useAgentEditor();
   const hasList = useMemo(() => stepList(agent) !== null, [agent]);
+  const shown: View = view === 'map' || !hasList ? 'map' : 'list';
+  const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true });
+  if (isPhone) {
+    const other: View = shown === 'map' ? 'list' : 'map';
+    return hasList && <IconButton aria-label={t(`agentEdit.${other}`)} onClick={() => onView(other)}>{other === 'map' ? <MapOutlined /> : <ListRounded />}</IconButton>;
+  }
   return (
-    <ToggleButtonGroup exclusive size="small" value={view === 'map' || !hasList ? 'map' : 'list'} aria-label={t('agentEdit.view')} onChange={(_event, next: View | null) => { if (next) onView(next); }}>
+    <ToggleButtonGroup exclusive size="small" value={shown} aria-label={t('agentEdit.view')} onChange={(_event, next: View | null) => { if (next) onView(next); }}>
       <ToggleButton value="list" disabled={!hasList}>{t('agentEdit.list')}</ToggleButton>
       <ToggleButton value="map">{t('agentEdit.map')}</ToggleButton>
     </ToggleButtonGroup>

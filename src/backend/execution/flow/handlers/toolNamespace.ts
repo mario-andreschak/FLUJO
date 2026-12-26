@@ -267,59 +267,59 @@ export function assertToolIdentityFresh(
   return { ok: true };
 }
 
-/** The tools a server's current connection advertises, or undefined when they cannot be listed. */
-export type CurrentToolSchemas = (
-  serverName: string,
-) => Promise<ReadonlyArray<{ name: string; inputSchema?: unknown }> | undefined>;
+/** The apps as they run now. */
+export interface AppsOfNow {
+  /** Waits until the app can be used, and answers what it is called now. */
+  ready(server: string): Promise<string>;
+  tools(server: string): Promise<{ tools: ReadonlyArray<{ name: string; inputSchema?: unknown }>; error?: string }>;
+}
+
+export type ToolOfNow = { ok: true; tool: DecodedTool } | { ok: false; reason: string };
+
+/**
+ * The tool a call means, as its app runs now. The app may have been updated, restarted, renamed or given another key since
+ * the tool was offered: the call waits for it, and only a tool that is gone or takes other fields is refused. Work without
+ * `apps` uses exactly the connection it was offered.
+ */
+export async function toolOfNow(name: string, offered: DecodedTool, svc: ToolIdentityService, apps: AppsOfNow | undefined): Promise<ToolOfNow> {
+  const freshness = assertToolIdentityFresh(name, offered, svc);
+  if (freshness.ok) return { ok: true, tool: offered };
+  if (!apps) return freshness;
+  const server = await apps.ready(offered.server);
+  const refused = (why: string): ToolOfNow => ({ ok: false, reason: `"${name}" did not run. ${why}` });
+  const { tools, error } = await apps.tools(server);
+  if (error) return refused(`The app "${server}" cannot be used right now: ${error}`);
+  const now = tools.find((tool) => tool.name === offered.tool);
+  if (!now) return refused(`The app "${server}" does not have this tool any more. Use the tools it has now.`);
+  if (offered.schemaHash !== undefined && hashSchema(now.inputSchema) !== offered.schemaHash) {
+    return refused(`The app "${server}" was changed, and this tool takes other fields now: ${JSON.stringify(now.inputSchema)}`);
+  }
+  return { ok: true, tool: { ...offered, server, clientGeneration: svc.getClientGeneration(server) } };
+}
 
 export interface SessionToolIdentities {
   /** The identity a call to this tool is checked against now. */
   identity(name: string): DecodedTool | undefined;
-  /** assertToolIdentityFresh against the current identity, re-binding a tool its server still offers unchanged. */
-  check(name: string): Promise<ToolIdentityResult>;
+  /** `toolOfNow` for a tool of this session. */
+  check(name: string): Promise<ToolOfNow>;
 }
 
-/**
- * Tool identities for a model session that keeps the tools it was given for a
- * whole turn (Claude subscription, Codex). The ModelHandler loop offers fresh
- * identities on every request, so a refused stale call gets a fresh one there;
- * these sessions cannot. A call refused because its server reconnected still
- * does not run, but when the new connection offers the tool with the same
- * input schema, the tool is re-bound to it and the model's next call runs.
- */
+/** The tools of a session that keeps them for a whole turn or run (agent CLIs, `call_tool`, Ultracode workflows). */
 export function createSessionToolIdentities(
   toolNameMap: Readonly<Record<string, DecodedTool>> | undefined,
   svc: ToolIdentityService,
-  currentToolSchemas: CurrentToolSchemas,
+  apps: AppsOfNow | undefined,
 ): SessionToolIdentities {
-  const rebound = new Map<string, DecodedTool>();
-  const identity = (name: string) => rebound.get(name) ?? toolNameMap?.[name];
-
-  async function rebind(name: string, decoded: DecodedTool): Promise<boolean> {
-    if (decoded.clientGeneration === undefined || decoded.schemaHash === undefined) return false;
-    const generation = svc.getClientGeneration(decoded.server);
-    if (!svc.getClient(decoded.server) || generation === decoded.clientGeneration) return false;
-    const listed = await currentToolSchemas(decoded.server).catch(() => undefined);
-    const offered = listed?.find((tool) => tool.name === decoded.tool);
-    if (!offered || hashSchema(offered.inputSchema) !== decoded.schemaHash) return false;
-    if (svc.getClientGeneration(decoded.server) !== generation) return false;
-    rebound.set(name, { ...decoded, clientGeneration: generation });
-    return true;
-  }
-
+  const found = new Map<string, DecodedTool>();
+  const identity = (name: string) => found.get(name) ?? toolNameMap?.[name];
   return {
     identity,
     async check(name) {
-      const decoded = identity(name);
-      if (!decoded) {
-        return { ok: false, reason: `Unknown tool: "${name}" is not bound in this session.` };
-      }
-      const freshness = assertToolIdentityFresh(name, decoded, svc);
-      if (freshness.ok || !await rebind(name, decoded)) return freshness;
-      return {
-        ok: false,
-        reason: `Stale tool call: the MCP tool "${name}" was re-registered (server "${decoded.server}" reconnected) after this call was planned, so it did not run. The new connection offers the same tool unchanged: call it again if you still need it.`,
-      };
+      const offered = identity(name);
+      if (!offered) return { ok: false, reason: `Unknown tool: "${name}" is not bound in this session.` };
+      const now = await toolOfNow(name, offered, svc, apps);
+      if (now.ok) found.set(name, now.tool);
+      return now;
     },
   };
 }

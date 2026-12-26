@@ -44,6 +44,9 @@ function randomLine(): string {
   return pick([line, line, line, line.slice(0, at) + pick(SIGNS) + line.slice(at), line.slice(0, at) + line.slice(at + 1)]);
 }
 
+/** The folders of the home folder in which every line runs. */
+const FOLDERS: Record<string, string[]> = { '': ['shop', 'other', 'a', '.ssh'], shop: ['a', 'b'], 'shop/a': ['b'], a: ['b'] };
+
 const STAND_IN = `#!/bin/sh\ncd -P .\nprintf '%s\\0' "$PWD" "\${0##*/}" "$@" "$(printf '\\001')" >> "$CALLS"\n`;
 let root: string;
 let bin: string;
@@ -107,7 +110,7 @@ async function harmOf([cwd, program, ...args]: string[], chat: string): Promise<
         const home = path.join(own, 'home', 'anna');
         const chat = path.join(home, 'shop');
         const line = randomLine();
-        const place: ChatPlace = { folder: chat, start: chat, home, keptByFlujo: [], isWindows: false, leadsTo: async (file) => file, exists: async () => false };
+        const place: ChatPlace = { folder: chat, start: chat, home, keptByFlujo: [], isWindows: false, leadsTo: async (file) => file, foldersIn: async (folder) => FOLDERS[path.relative(home, folder)] ?? [], exists: async () => false };
         const { ask } = await needsApproval('matters', { kind: 'shell', app: 'bash', tool: 'run', args: { command: line, shell: chosen } }, place);
         if (ask) continue;
         ran += 1;

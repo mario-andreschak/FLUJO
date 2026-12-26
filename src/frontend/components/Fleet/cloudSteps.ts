@@ -22,8 +22,8 @@ export const STEP_HELP: Record<FleetCreationStep, TranslationKey> = {
   done: 'fleet.cloud.stepHelp.done',
 };
 
-/** A size to pick: the provider's own preset, or one of the fallbacks (without a type name or cost) when its list could not be read. */
-export type SizeChoice = Pick<FleetSizePreset, 'id' | 'size'> & Partial<Pick<FleetSizePreset, 'providerType' | 'cost'>>;
+/** A size to pick: the provider's own preset, or one of the fallbacks (without a cost) when its list could not be read. */
+export type SizeChoice = Pick<FleetSizePreset, 'id' | 'size'> & Partial<Pick<FleetSizePreset, 'cost'>>;
 
 export type StepStatus = 'waiting' | 'running' | 'done' | 'failed';
 

@@ -9,6 +9,7 @@ One record per deleted thing, in the storage collection `trash`: its kind, id, n
 | Kind | Saved thing | Kept beside it until the record goes |
 | --- | --- | --- |
 | `automation` | the automation | waiting starts, run history, trigger state |
+| `automation-starts` | the starts that waited in line and were cleared, and the automation as it was then | one skipped run for each in the run history, gone again after a restore |
 | `ticket` | the tickets deleted together | |
 | `flow` | the agent | its older versions |
 | `mcp-server` | the app's settings | the unpacked files of an MCP bundle |

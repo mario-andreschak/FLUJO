@@ -8,26 +8,8 @@
  * text on every request: the same bytes each time, so the history stays
  * append-only. Older messages without a line are sent as they always were.
  */
-import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { AFTER_CUT_OFF_LINE, CLOCK_LINE, FOLDER_LINE, OWN_LINES, withoutOwnLines } from '@/utils/shared/ownLines';
-
-export { AFTER_CUT_OFF_LINE };
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** `[FLUJO] Sent Thu 2026-12-11 14:03 (UTC-06:00)`, in this computer's time zone. */
-export function clockLine(date: Date = new Date(Date.now())): string {
-  const offset = -date.getTimezoneOffset();
-  const sign = offset < 0 ? '-' : '+';
-  const zone = `UTC${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
-  return `[FLUJO] Sent ${WEEKDAYS[date.getDay()]} ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
-    + `${pad(date.getHours())}:${pad(date.getMinutes())} (${zone})`;
-}
-
-export const isClockLine = (value: unknown): value is string => typeof value === 'string' && CLOCK_LINE.test(value);
+import { AFTER_CUT_OFF_LINE, FOLDER_LINE, OWN_LINES, clockLine, isClockLine, withoutOwnLines } from '@/utils/shared/ownLines';
 
 /**
  * Keeps the lines saved earlier (a client may send history without them) and writes
@@ -39,14 +21,14 @@ export function stampTurnClock(
   previous: readonly FlujoChatMessage[],
   now: Date = new Date(Date.now()),
 ): FlujoChatMessage[] {
-  const saved = new Map(previous.filter((message) => message.id && isClockLine(message.clock)).map((message) => [message.id, message.clock]));
-  const known = new Set(previous.map((message) => message.id));
+  const ids = new Set(incoming.map((message) => message.id));
+  const known = new Map(previous.filter((message) => ids.has(message.id)).map((message) => [message.id, message.clock]));
   let newest = -1;
   for (let index = 0; index < incoming.length; index++) {
     const message = incoming[index];
     const { clock: suppliedClock, ...fields } = message;
-    const kept = message.id ? saved.get(message.id) : undefined;
-    const next = kept ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
+    const kept = message.id ? known.get(message.id) : undefined;
+    const next = isClockLine(kept) ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
     incoming[index] = next;
     if (next.role === 'user' && !known.has(next.id)) newest = index;
   }
@@ -70,10 +52,12 @@ export function stampWorkingFolder(
   previous: readonly FlujoChatMessage[],
   folder: string | undefined,
 ): FlujoChatMessage[] {
-  const told = new Map(previous.map((message) => [message.id, message.workingFolder]));
   const last = messages.length - 1;
+  const changed = messages.findIndex((message, index) => message !== previous[index]);
+  const unchanged = changed < 0 ? last : changed;
+  const told = new Map(previous.slice(unchanged).map((message) => [message.id, message.workingFolder]));
   const lost = folder === undefined && previous.some((message) => message.workingFolder) ? '' : undefined;
-  for (let index = 0; index <= last; index++) {
+  for (let index = Math.max(0, unchanged); index <= last; index++) {
     const { workingFolder, ...message } = messages[index];
     const saved = told.get(message.id);
     const now = index === last && message.role === 'user' ? folder ?? lost ?? saved : saved;
@@ -96,25 +80,6 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
   return message.role === 'user' && !isClockLine(message.clock)
     ? { ...message, clock: clockLine(now) }
     : message;
-}
-
-/**
- * A user message's content as the model gets it: its own text, then FLUJO's lines. Where several took part in a
- * meeting, each of their messages says whose it is.
- */
-export function withFlujoLines(
-  said: OpenAI.ChatCompletionUserMessageParam['content'],
-  { clock, afterCutOff, workingFolder, agentMessage }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'agentMessage'>,
-): OpenAI.ChatCompletionUserMessageParam['content'] {
-  const content = agentMessage?.kind === 'voice' && typeof said === 'string' ? `[${agentMessage.senderName} in the meeting]\n${said}` : said;
-  const lines = [
-    afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
-    isClockLine(clock) ? clock : undefined,
-    workingFolder === undefined ? undefined : `${FOLDER_LINE}${workingFolder || 'none'}`,
-  ].filter(Boolean).join('\n');
-  if (!lines) return content;
-  if (typeof content === 'string') return content ? `${content}\n\n${lines}` : lines;
-  return [...content, { type: 'text', text: lines }];
 }
 
 /**

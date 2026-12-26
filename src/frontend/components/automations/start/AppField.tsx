@@ -7,7 +7,7 @@ import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { appReason } from '@/frontend/utils/automationText';
-import { problemOf, problemsOf, readApps, type App } from './apps';
+import { problemOf, readApps, readStatuses, type App } from './apps';
 import NotRead from './NotRead';
 
 interface AppFieldProps {
@@ -25,9 +25,10 @@ export default function AppField({ app, onPick, offer }: AppFieldProps) {
   const [isListOpen, setIsListOpen] = useState(false);
   const { value: apps, failure, readAgain } = useReading('apps', readApps);
   const chosen = app ? apps?.find(({ name }) => name === app) ?? { name: app } : null;
-  const listed = useReading(isListOpen && apps ? 'problems' : null, () => problemsOf(apps ?? []));
-  const own = useReading(chosen && offer.failure ? `${app}:${chosen.disabled}` : null, () => problemOf(chosen!));
-  const reason = own.value && appReason(own.value, app, shownNameOf(chosen!), t);
+  const listed = useReading(isListOpen ? 'list' : null, readStatuses);
+  const own = useReading(chosen && offer.failure ? app : null, readStatuses);
+  const problem = chosen && problemOf(chosen, own.value);
+  const reason = problem && appReason(problem, app, shownNameOf(chosen), t);
 
   return (
     <div>
@@ -44,7 +45,7 @@ export default function AppField({ app, onPick, offer }: AppFieldProps) {
         isOptionEqualToValue={(option, value) => option.name === value.name}
         onChange={(_event, picked) => onPick(picked?.name ?? '')}
         renderOption={({ key, ...props }, option) => {
-          const problem = option.disabled ? 'app-off' : listed.value?.get(option.name);
+          const problem = problemOf(option, listed.value);
           return (
             <li key={key} {...props}>
               <Stack sx={{ minWidth: 0 }}>

@@ -40,7 +40,7 @@ describe('a chat on a linked machine that waits for the person', () => {
   it('stands with the others that wait, with the name of its machine, and offers only what can be done from here', async () => {
     await openWithTrip();
     expect(shownGroups()['Needs you· 1']).toEqual(['Trip']);
-    expect(rowOf('Trip')).toHaveTextContent('Asks: Which day? · Studio');
+    expect(rowOf('Trip')).toHaveTextContent('Studio · Asks: Which day?');
     await menuOf('Trip');
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Copy link']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -55,7 +55,7 @@ describe('a chat on a linked machine that waits for the person', () => {
 
   it('asks in the words of this FLUJO when the other FLUJO itself asks', async () => {
     await openWithTrip(studio, { text: 'As the other one says it', options: [{ prompt: 'As the other one says it', options: ['Yes', 'No'], permission: 'screen' }] });
-    expect(rowOf('Trip')).toHaveTextContent('Asks: This agent wants to see your screen. · Studio');
+    expect(rowOf('Trip')).toHaveTextContent('Studio · Asks: This agent wants to see your screen.');
   });
 
   it('has the name of its chat, also when an agent or a step asks', async () => {
@@ -92,7 +92,7 @@ describe('a chat on a linked machine that waits for the person', () => {
 
   it('says that the answer goes there while the machine is away', async () => {
     const { server, openTrip } = await openWithTrip({ ...studio, knownAt: hoursAgo(2) });
-    expect(rowOf('Trip')).toHaveTextContent(/Asks: Which day\? · Studio, as of 10:00\sAM/);
+    expect(rowOf('Trip')).toHaveTextContent(/Studio, as of 10:00\sAM · Asks: Which day\?/);
     await openTrip();
     expect(screen.getByText(/^Studio does not answer right now\. This is from 10:00\sAM\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Friday' }));

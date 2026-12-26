@@ -16,7 +16,7 @@ import type {
   RoutePersonaMailboxResult,
 } from '@/backend/services/enduringAgents/activityRuntime';
 import { PersonaLeaseLostError } from '@/backend/services/enduringAgents/activityRuntime';
-import { currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { currentAutomationStarter, runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { getFlowDispatchRetentionPolicy } from '@/backend/services/enduringAgents/compactRuntime';
 import {
@@ -1658,6 +1658,23 @@ describe('Persona Flow dispatcher', () => {
     expect(seen).toEqual([anna, undefined]);
     expect(fromAutomation.dispatch.startedBy).toBe(anna);
     expect(fromNobody.dispatch.startedBy).toBeUndefined();
+  });
+
+  it('runs what a person asked for with the rights of that person, also after a restart', async () => {
+    const ben = 'u_ben0000000000000000';
+    const workspaceId = workspace('person-asks');
+    const harness = makeHarness(workspaceId);
+    let seen: string | undefined;
+    (harness.dependencies.runFlow as jest.Mock).mockImplementationOnce(async (input: FlowRunInput) => {
+      seen = currentAutomationStarter();
+      return successfulResult(input, 'done');
+    });
+    const { dispatch } = await runWithAccountPrincipal({ kind: 'session', userId: ben, sessionId: 's_ben', generation: 1 },
+      () => harness.dispatcher.submit(dispatchInput('persona_test', 'ben-asks'), { startPump: false }));
+    const restarted = new PersonaFlowDispatcher({ workspaceId, dependencies: harness.dependencies });
+    await restarted.reconcileAndDrain();
+    expect(await restarted.get(dispatch.id)).toMatchObject({ state: 'completed' });
+    expect(seen).toBe(ben);
   });
 
   it('keeps terminal evidence queryable without reconciling settled history again', async () => {

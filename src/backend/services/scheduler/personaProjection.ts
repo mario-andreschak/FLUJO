@@ -29,6 +29,8 @@ export interface PersonaSchedulerProjection {
     'kind' | 'summary' | 'cause' | 'chainDepth' | 'parentConversationId' | 'deliveryId'
   >;
   submission: SubmitPersonaFlowDispatchInput;
+  /** Multi-user mode: whom this work is done for. */
+  startedBy?: string;
   runId: string;
   conversationId: string;
   firedAt: string;
@@ -96,6 +98,7 @@ export async function putPersonaSchedulerProjection(
         firedAt: _existingFiredAt,
         createdAt: _existingCreatedAt,
         updatedAt: _existingUpdatedAt,
+        startedBy: _existingStartedBy,
         ...existingIntent
       } = existing;
       const {
@@ -103,6 +106,7 @@ export async function putPersonaSchedulerProjection(
         firedAt: _candidateFiredAt,
         createdAt: _candidateCreatedAt,
         updatedAt: _candidateUpdatedAt,
+        startedBy: _candidateStartedBy,
         ...candidateIntent
       } = projection;
       if (canonicalJson(existingIntent) !== canonicalJson(candidateIntent)) {

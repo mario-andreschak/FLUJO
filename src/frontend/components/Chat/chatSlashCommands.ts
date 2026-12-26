@@ -299,7 +299,7 @@ export function createChatSlashCommands(
       const reason = errorReason(error);
       if (reason === 'no_goal') return chatGoalStatus(null);
       if (reason === 'not_found') return { tone: 'warning', title: '/goal', lines: [t('chat.slash.goal.notSaved')] };
-      if (reason === 'read_only' || reason === 'protected') {
+      if (reason === 'protected') {
         return { tone: 'warning', title: '/goal', lines: [t('chat.slash.unavailable.readOnly')] };
       }
       throw error;
@@ -399,6 +399,10 @@ export function createChatSlashCommands(
           return statusNotice();
         case 'goal':
           if (!context.personaId) return await chatGoal(context.conversationId!, args);
+          if (context.conversationId && (!args || GOAL_CONTROL_WORDS.has(args.toLowerCase()))) {
+            const ofChat = await services.getChatGoal(context.conversationId);
+            if (ofChat && ofChat.state !== 'achieved') return await chatGoal(context.conversationId, args);
+          }
           // A Persona's goals are managed on its page; control words never become a goal.
           if (GOAL_CONTROL_WORDS.has(args.toLowerCase())) return { tone: 'info', title: '/goal', lines: [t('chat.slash.goal.manage')] };
           return args ? await createGoal(context.personaId, args) : await listGoals(context.personaId);

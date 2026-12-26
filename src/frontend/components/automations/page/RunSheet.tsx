@@ -68,7 +68,7 @@ function RunFacts({ record, execution, names, onRunAgain }: {
   const { durationOf, sizeOf } = useRunFacts();
   const { state, text, detail, fix, technical } = runState(record, i18n, names);
   const chat = magicLinkPath({ kind: 'conversation', id: record.conversationId });
-  const keepsChats = execution.saveConversations || execution.approvalPolicy === 'pause';
+  const keepsChats = execution.saveConversations || execution.approvalPolicy === 'pause' || execution.approvalPolicy === 'matters';
   return (
     <Stack useFlexGap spacing={2.5}>
       <div>

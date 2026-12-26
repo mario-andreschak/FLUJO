@@ -31,6 +31,25 @@ describe('Next request proxy configuration', () => {
   });
 });
 
+describe('the code that runs at the start (#2119)', () => {
+  it('is built like the routes, so the first request finds it loaded', async () => {
+    const script = `
+      import { getInstrumentationEntry, getAppEntry } from 'next/dist/build/entries.js';
+      import config from './next.config.mjs';
+      const route = getAppEntry({ name: 'app/api/cwd/route' });
+      const instrumentation = getInstrumentationEntry({ absolutePagePath: 'src/instrumentation.ts' });
+      const before = instrumentation.layer;
+      const { entry } = config.webpack({ entry: async () => ({ 'app/api/cwd/route': route, instrumentation }) }, { dev: false, isServer: true });
+      process.stdout.write(JSON.stringify({ before, route: route.layer, now: (await entry()).instrumentation.layer }));
+    `;
+    const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], { cwd: process.cwd() });
+    const { before, route, now } = JSON.parse(stdout);
+
+    expect(now).toBe(route);
+    expect(before).not.toBe(route);
+  });
+});
+
 describe('the memory a development start needs (#1984)', () => {
   it('stores no cache, shares our own code between server files and maps only our own code', async () => {
     const script = `

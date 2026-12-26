@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/EncryptionAuthDialog');
 import {
+  // eslint-disable-next-line flujo/dialog-through-shell -- a Question and a Sheet can be closed, and nothing works before this lock is open
   Dialog,
   DialogTitle,
   DialogContent,

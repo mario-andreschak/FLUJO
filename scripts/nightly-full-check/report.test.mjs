@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { ALERTS_JOB, besideTheGate, FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE, WINDOWS_JOB } from './report.mjs';
+import { ALERTS_JOB, APPS_JOB, besideTheGate, FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE, WINDOWS_JOB } from './report.mjs';
 
 const runUrl = 'https://github.com/o/r/actions/runs/7';
 const sha = 'abcdef0123456789';
@@ -125,6 +125,20 @@ test('last night on main: three Mac jobs got no machine, so their jobs run again
   assert.ok(gh.calls.includes('run rerun 7 --repo o/r --failed'));
   assert.deepEqual(gh.wrote(), []);
   assert.equal(gh.calls.filter((call) => call.includes('annotations')).length, 3, 'only the jobs that never started are asked about');
+});
+
+test('every check of the apps starts by itself each night and is named in the issue when it fails', () => {
+  const full = YAML.parse(readFileSync(new URL('../../.github/workflows/verify-full.yml', import.meta.url), 'utf8'));
+  const { name, strategy, steps } = full.jobs['apps-end-to-end'];
+  const started = strategy.matrix.include.map(({ run }) => run).join('\n');
+  const programs = readdirSync(new URL('..', import.meta.url)).filter((file) => /^smoke-mcp-.*\.mjs$/.test(file) && !file.endsWith('.test.mjs') && file !== 'smoke-mcp-artifacts.mjs');
+  for (const program of [...programs, 'mcp-cimd-acceptance.mjs']) {
+    assert.ok(started.includes(`scripts/${program}`), `${program}: start it in apps-end-to-end`);
+  }
+  assert.ok(steps.at(-1).run.includes('${{ matrix.run }}'));
+  const red = strategy.matrix.include.map(({ check }) => name.replace('${{ matrix.check }}', check));
+  assert.ok(red.every((job) => job.startsWith(APPS_JOB) && besideTheGate(job)));
+  assert.match(planReport({ conclusion: 'failure', failed: [red[0]], runUrl, sha }).body, new RegExp(red[0]));
 });
 
 test('a test that is red on Windows is named in the issue, although the check that a release needs passed', async () => {

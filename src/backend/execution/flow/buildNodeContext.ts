@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import OpenAI from 'openai';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { PROVENANCE_PREVIEW_LENGTH } from '@/shared/types/execution/modelInput';
@@ -6,7 +7,8 @@ import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
 import { answerEndingAt } from './conversationMessages';
-import { latestFlujoLines, withFlujoLines } from './messageClock';
+import { latestFlujoLines } from './messageClock';
+import { withFlujoLines } from '@/utils/shared/ownLines';
 import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /** True when this assistant turn is mid-action (made tool calls). */
@@ -266,10 +268,6 @@ export function collapseNodeOutputs(
 // un-stall the receiving model. No longer produced; also stripped from the wire
 // defensively (old conversations may still contain it).
 const HANDOFF_CONTINUE_MESSAGE = 'The handoff was successful. Continue';
-
-function isHandoffToolName(name: string): boolean {
-  return name === 'handoff' || name.startsWith('handoff_to_');
-}
 
 /**
  * Assemble a node's conversation history: drop any pre-existing system messages,

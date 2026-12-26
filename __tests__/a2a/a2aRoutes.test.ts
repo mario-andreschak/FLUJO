@@ -1426,13 +1426,47 @@ describe('A2A server and connected outside agents', () => {
       const { body: { peer } } = await connect({ name: 'Leaves' });
       const { modelService } = await import('@/backend/services/model');
       const stillUsed = jest.spyOn(modelService, 'deleteModel').mockResolvedValueOnce({ success: false, error: 'still used' });
-      await expect(remove(peer.id)).resolves.toEqual({ status: 200, body: { deleted: true, modelsLeft: ['Leaves'] } });
+      await expect(remove(peer.id)).resolves.toEqual({ status: 200, body: { deleted: true, trashId: expect.any(String), modelsLeft: ['Leaves'] } });
       stillUsed.mockRestore();
       expect((await remove(peer.id)).status).toBe(404);
 
       const again = (await connect({ name: 'Leaves too' })).body.peer;
       await expect(remove(again.id)).resolves.toMatchObject({ body: { modelsLeft: [] } });
       expect((await savedModels()).map(({ id }) => id)).not.toContain(again.localModelId);
+    });
+
+    it('comes back from the trash with its access key and its AIs, also after a restart', async () => {
+      const { body: { peer } } = await connect({ name: 'Comes back', authToken: 'secret' });
+      const { a2aModelFor } = await import('@/backend/services/a2a/peers');
+      const skill = await a2aModelFor(peer.id, peer.card.skills[0].id);
+      const before = (await savedModels()).filter((model) => model.a2a?.peerId === peer.id);
+      const { body: { trashId } } = await remove(peer.id);
+      expect((await savedModels()).some((model) => model.a2a?.peerId === peer.id)).toBe(false);
+
+      jest.resetModules();
+      const { GET } = await import('@/app/api/trash/route');
+      const listed = await (await GET(new NextRequest('http://localhost:4200/api/trash?kind=outside-agent', { headers: { host: 'localhost:4200' } }))).json();
+      expect(listed).toMatchObject([{ id: trashId, itemId: peer.id, label: 'Comes back' }]);
+      expect(JSON.stringify(listed)).not.toContain('secret');
+      const { POST } = await import('@/app/api/trash/[id]/restore/route');
+      const restored = await POST(ownerWriteRequest(`http://localhost:4200/api/trash/${trashId}/restore`, {}), { params: Promise.resolve({ id: trashId }) });
+      expect(restored.status).toBe(200);
+
+      const { a2aPeerAuthToken, getStoredA2APeer } = await import('@/backend/services/a2a/peers');
+      const back = await getStoredA2APeer(peer.id);
+      expect(back).toMatchObject({ name: 'Comes back', url: peer.url });
+      await expect(a2aPeerAuthToken(back!)).resolves.toBe('secret');
+      const after = (await savedModels()).filter((model) => model.a2a?.peerId === peer.id);
+      expect(after.map(({ id }) => id)).toContain(skill.id);
+      expect(after).toEqual(before);
+    });
+
+    it('is really gone with its AIs when the trash lets it go', async () => {
+      const { body: { peer } } = await connect({ name: 'Goes for good' });
+      const { body: { trashId } } = await remove(peer.id);
+      const { deleteTrashItemForGood, readTrashItems } = await import('@/backend/services/trash');
+      await deleteTrashItemForGood(trashId);
+      await expect(readTrashItems()).resolves.toEqual([]);
     });
 
     it('stays removed when it is checked at the same moment', async () => {

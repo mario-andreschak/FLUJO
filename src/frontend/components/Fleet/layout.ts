@@ -22,8 +22,6 @@ export interface MapMachineNode {
   x: number;
   y: number;
   r: number;
-  /** Room for its name beside the next machine on its ring. */
-  nameRoom: number;
   machine: FleetMachineView;
 }
 
@@ -84,8 +82,6 @@ const RING_MARGIN = 54;
 const MACHINE_ROOM = 140;
 /** Room under a machine for its name and state line, in world units. */
 const LABEL_ROOM = 46;
-const NAME_ROOM = 240;
-const NAME_GAP = 8;
 
 export const swarmNodeId = (machineId: string, swarmId: string) => `swarm:${machineId}:${swarmId}`;
 const agentNodeId = (machineId: string, swarmId: string, name: string) => `agent:${machineId}:${swarmId}:${name}`;
@@ -237,8 +233,8 @@ export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachin
   const links: MapLink[] = [];
   const rings: number[] = [];
 
-  const placeMachine = (machine: FleetMachineView, at: Vec, r: number, nameRoom: number): MapMachineNode => {
-    const node: MapMachineNode = { kind: 'machine', id: machine.machineId, machineId: machine.machineId, ...at, r, nameRoom, machine };
+  const placeMachine = (machine: FleetMachineView, at: Vec, r: number): MapMachineNode => {
+    const node: MapMachineNode = { kind: 'machine', id: machine.machineId, machineId: machine.machineId, ...at, r, machine };
     nodes.push(node);
     return node;
   };
@@ -250,7 +246,7 @@ export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachin
     return Math.hypot(at.x, at.y) + r;
   };
 
-  const center = placeMachine(thisMachine, { x: 0, y: 0 }, THIS_MACHINE_RADIUS, NAME_ROOM);
+  const center = placeMachine(thisMachine, { x: 0, y: 0 }, THIS_MACHINE_RADIUS);
   const ownTeams = swarmsOf(thisMachine, allSwarms);
   const ownPlaces = placeSwarms(center, THIS_MACHINE_RADIUS, -Math.PI / 4, ownTeams, true);
   let reached = Math.max(THIS_MACHINE_RADIUS + LABEL_ROOM, ...ownTeams.map((team, index) => placeTeam(center, team, ownPlaces[index]) + 16));
@@ -267,10 +263,9 @@ export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachin
     const phase = ringPhase(rings.length, here.length, anglesInside);
     anglesInside = here.map((_, index) => phase + (index / here.length) * Math.PI * 2);
     rings.push(radius);
-    const nameRoom = Math.min(NAME_ROOM, (2 * Math.PI * radius) / here.length - NAME_GAP);
     here.forEach(({ machine, teams }, index) => {
       const angle = anglesInside[index];
-      const node = placeMachine(machine, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }, MACHINE_RADIUS, nameRoom);
+      const node = placeMachine(machine, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }, MACHINE_RADIUS);
       links.push({
         id: `link:${machine.machineId}`, kind: 'machine', fromId: thisMachine.machineId, toId: machine.machineId,
         from: center, control: curveBetween(center, node, 0.12), to: node, route: machine.route,

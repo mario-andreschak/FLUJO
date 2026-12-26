@@ -305,6 +305,40 @@ describe('simple Automation Playground graph', () => {
   });
 });
 
+describe('circles and shared helpers', () => {
+  const sidesOf = ({ edges }: { edges: Edge[] }) => edges.map(({ sourceHandle, targetHandle }) => [sourceHandle, targetHandle]);
+
+  test('two agents that use each other are joined by two lines that do not lie on each other', () => {
+    const graph = buildSimpleMap(automationMap([entry('a'), entry('b')], [subflowRelation('there', 'a', 'b', []), subflowRelation('back', 'b', 'a', [])]), undefined);
+    expect(sidesOf(graph)).toEqual([['relation-out-right', 'relation-in-left'], ['relation-out-bottom', 'relation-in-bottom']]);
+  });
+
+  test('a line to an agent behind another one goes around that one', () => {
+    const agents = ['a', 'b', 'c', 'd', 'e'].map((id) => entry(id));
+    const graph = buildSimpleMap(automationMap(agents, [subflowRelation('past', 'a', 'c', []), subflowRelation('beside', 'b', 'c', [])]), undefined);
+    expect(sidesOf(graph)).toEqual([['relation-out-top', 'relation-in-top'], ['relation-out-right', 'relation-in-left']]);
+  });
+
+  test('an agent that starts itself has a line back to itself', () => {
+    const data = automationMap([entry('a', [], [], undefined, undefined, ['consumer-again'])], [completionRelation('again', 'a', 'a', [])], [execution('consumer-again', 'a', [])]);
+    const simple = buildSimpleMap(data, undefined);
+    expect(simple.edges).toEqual([expect.objectContaining({ source: 'simple-flow:a', target: 'simple-flow:a', sourceHandle: 'relation-out-right', targetHandle: 'relation-in-bottom' })]);
+    expect(buildStepsMap(data, undefined).edges.filter(({ id }) => id.startsWith('expert-relation:'))).toHaveLength(1);
+  });
+
+  test('a signal of a helper is one line, however many automations reach it', () => {
+    const relations = ['one', 'two'].map((id) => ({
+      ...signalRelation(id, id, 'listener', 'done', []),
+      consumerExecutionId: 'listens',
+      source: { kind: 'flow-node' as const, flowId: 'helper', nodeId: 'signal' },
+    }));
+    const data = automationMap([entry('helper', [], [], [flowNode('signal', 'signal')], []), entry('listener', [], [], [flowNode('trigger', 'trigger')], [])], relations);
+    for (const graph of [buildSimpleMap(data, undefined), buildStepsMap(data, undefined)]) {
+      expect(graph.edges).toEqual([expect.objectContaining({ data: { relationIds: ['one', 'two'] } })]);
+    }
+  });
+});
+
 describe('expert Automation Playground graph', () => {
   test('namespaces identical FlowBuilder ids and anchors an exact signal-to-trigger relation', () => {
     const producer = entry(

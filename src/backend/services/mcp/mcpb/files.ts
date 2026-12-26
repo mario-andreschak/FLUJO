@@ -19,7 +19,8 @@ import { createLogger } from '@/utils/logger';
 const log = createLogger('backend/services/mcp/mcpb/files');
 
 export const LEFTOVER_AGE_MS = 10 * 60 * 1000;
-const LEFTOVER_PREFIXES = ['.staging-', '.old-'] as const;
+export const LEFTOVER_PREFIX = '.old-';
+const LEFTOVER_PREFIXES = ['.staging-', LEFTOVER_PREFIX] as const;
 
 export function mcpbRoot(): string {
   return path.join(getWorkspaceDataDir(), 'mcp-servers', 'mcpb');
@@ -79,7 +80,7 @@ export async function removeMcpbServerFiles(folder: string): Promise<void> {
     await removeTree(target);
   } catch (error) {
     log.warn(`Could not remove ${target} now; it is removed later.`, error);
-    await moveDir(target, path.join(mcpbRoot(), `.old-${path.basename(target)}-${randomUUID()}`))
+    await moveDir(target, path.join(mcpbRoot(), `${LEFTOVER_PREFIX}${path.basename(target)}-${randomUUID()}`))
       .catch((renameError: unknown) => log.warn(`The folder is still in use: ${target}`, renameError));
   }
   await sweepMcpbLeftovers();

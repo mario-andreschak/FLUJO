@@ -25,6 +25,8 @@ export default function TabbedContent<Key extends string>({ label, tabs, selecte
           onChange={(_event, key: Key) => onSelect(key)}
           aria-label={label}
           sx={{
+            flex: 1,
+            minWidth: 'min(100%, 220px)',
             minHeight: 0,
             '& .MuiTabs-list': { flexWrap: 'wrap', gap: 0.5 },
             '& .MuiTabs-indicator': { display: 'none' },

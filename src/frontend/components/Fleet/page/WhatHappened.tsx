@@ -1,8 +1,7 @@
 'use client';
 
-import { useState } from 'react';
 import { Box, Link, Typography } from '@mui/material';
-import { GrowingList, QuietButton, Section } from '@/frontend/components/ui';
+import { LongList, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { STEP_LABELS } from '../cloudSteps';
@@ -22,7 +21,7 @@ function Line({ event, machineId, page, isAbout }: { event: FleetEvent; machineI
     <Link component="button" type="button" underline="hover" sx={{ verticalAlign: 'baseline' }} onClick={() => page.open({ kind: 'machine', id: machineId })}>{name}</Link>
   );
   return (
-    <Box component="li" sx={{ display: 'flex', columnGap: 2, py: 0.5, alignItems: 'baseline' }}>
+    <Box sx={{ display: 'flex', columnGap: 2, py: 0.5, alignItems: 'baseline' }}>
       <Typography component="div" variant="body2" title={line === event.text ? undefined : event.text} sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
         {found ? <>{before}{link || found}{after}</> : <>{link}{link && ' · '}{line}</>}
       </Typography>
@@ -34,7 +33,6 @@ function Line({ event, machineId, page, isAbout }: { event: FleetEvent; machineI
 /** The newest first: of one machine, or of all of them. */
 export default function WhatHappened({ page, of }: { page: PageParts; of?: string }) {
   const { t } = useI18n();
-  const [isAll, setIsAll] = useState(false);
   const names = new Map([page.thisMachine, ...page.machines].map(({ machineId, name }) => [machineId, name]));
   const lines = page.events
     .flatMap((event) => {
@@ -45,10 +43,9 @@ export default function WhatHappened({ page, of }: { page: PageParts; of?: strin
   if (lines.length === 0) return null;
   return (
     <Section title={t('machines.happened.title')}>
-      <GrowingList items={isAll ? lines : lines.slice(0, FIRST)}>
-        {({ event, machineId }) => <Line key={event.id} event={event} machineId={machineId} page={page} isAbout={machineId === of} />}
-      </GrowingList>
-      {!isAll && lines.length > FIRST && <QuietButton size="small" sx={{ ml: -1 }} onClick={() => setIsAll(true)}>{t('machines.happened.more')}</QuietButton>}
+      <LongList items={lines} itemKey={({ event }) => event.id} first={FIRST}>
+        {({ event, machineId }) => <Line event={event} machineId={machineId} page={page} isAbout={machineId === of} />}
+      </LongList>
     </Section>
   );
 }

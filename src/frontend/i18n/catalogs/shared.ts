@@ -135,6 +135,14 @@ export const sharedMessageRows = {
     'Anche {names} lo ha aperto. Vale l’ultima modifica.', '{names} também está com isto aberto. Vale a última alteração.', '{names} 也打开了此项。以最后一次更改为准。',
   ],
   'ui.bringBack': ['Bring back', 'Recuperar', 'Zurückholen', 'Récupérer', 'Recupera', 'Recuperar', '恢复'],
+  'schemaParams.list': [
+    '{name} (a list, as JSON)', '{name} (una lista, como JSON)', '{name} (eine Liste, als JSON)', '{name} (une liste, en JSON)',
+    '{name} (un elenco, in JSON)', '{name} (uma lista, em JSON)', '{name}（列表，JSON 格式）',
+  ],
+  'schemaParams.object': [
+    '{name} (several values, as JSON)', '{name} (varios valores, como JSON)', '{name} (mehrere Werte, als JSON)', '{name} (plusieurs valeurs, en JSON)',
+    '{name} (più valori, in JSON)', '{name} (vários valores, em JSON)', '{name}（多个值，JSON 格式）',
+  ],
   'ui.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],

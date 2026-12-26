@@ -1,3 +1,4 @@
+import { isLoopbackHost } from './addressKinds';
 import { FleetError } from './errors';
 
 /**
@@ -50,6 +51,17 @@ export function localOrigin(env: NodeJS.ProcessEnv = process.env): string {
     detail: 'Neither the web server (PORT) nor the launcher (FLUJO_PORT, FLUJO_BASE_URL) told FLUJO which port it uses.',
     action: 'Start FLUJO with its launcher, or set FLUJO_PORT to the port FLUJO listens on.',
   });
+}
+
+/** Whether this address leads to this FLUJO itself. */
+export function isOwnAddress(address: string | undefined): boolean {
+  if (!address || !URL.canParse(address)) return false;
+  const { hostname, port, protocol } = new URL(address);
+  try {
+    return isLoopbackHost(hostname) && port === new URL(localOrigin()).port && protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 interface OriginGlobals { verified?: { origin: string; machineId: string; at: number } }

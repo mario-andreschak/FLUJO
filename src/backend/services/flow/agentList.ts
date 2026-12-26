@@ -2,6 +2,7 @@ import { chatsInList, conversationNow, openChats } from '@/backend/execution/flo
 import { flowService } from '@/backend/services/flow';
 import { findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { modelService } from '@/backend/services/model';
+import { hasUltrateamEnded, listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import { chatStateOf, type ConversationListItem } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
@@ -64,5 +65,9 @@ export async function agentUse(flowId: string, personas: boolean): Promise<Agent
   if (!usage) return null;
   const { rows } = await chatsInList({ view: 'all' }, personas);
   const own = rows.filter(row => row.flowId === flowId);
-  return { uses: usage.uses, hasOutsidePrograms: own.some(row => row.source === 'api'), chats: own.slice(0, LAST_CHATS) };
+  const chatIds = new Set(own.map(({ id }) => id));
+  const teams = (await listUltrateams(team => team.open && chatIds.has(team.conversationId)))
+    .filter(team => !hasUltrateamEnded(team))
+    .map(({ teamId, title, goal, conversationId }) => ({ teamId, name: title ?? goal, conversationId }));
+  return { uses: usage.uses, teams, hasOutsidePrograms: own.some(row => row.source === 'api'), chats: own.slice(0, LAST_CHATS) };
 }

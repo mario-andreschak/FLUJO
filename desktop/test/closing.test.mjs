@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
+import { connect } from 'node:net';
 import test from 'node:test';
-import { CHOICES, mayClose } from '../src/closing.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { CHOICES, mayClose, tellWhoAsked, waitUntilGone } from '../src/closing.mjs';
 import { LANGUAGES, rowOf, textFor } from '../src/text.mjs';
 
 const CHAT = ['The storage is full. Waiting: a chat.', '', 'Der Speicher ist voll. Wartet noch: ein Chat.', '', '', '', ''];
@@ -68,4 +70,48 @@ test('names the choices and what is not saved in the language of the system', ()
   assert.deepEqual(CHOICES.map((choice) => rowOf(choice)[0]), ['Wait', 'Try again', 'Close anyway']);
   assert.equal(textFor(CHAT, 'de-AT'), CHAT[2]);
   assert.equal(textFor(CHAT, 'nl'), CHAT[0]);
+});
+
+const waitFor = async (isTrue) => { while (!isTrue()) await delay(10); };
+
+/** The setup asks a running app to quit. `answers` is what that app does with the first request. */
+function setupAsks(answers) {
+  const app = { asked: 0, isGone: false };
+  const ended = waitUntilGone((address) => {
+    if (!app.isGone && app.asked++ === 0) answers(address, app);
+    return app.isGone;
+  }, { waitMs: 150, lookEveryMs: 10 });
+  return { app, ended };
+}
+
+test('the setup waits for an app that says it still saves, however long that takes, and goes on once it is gone', async () => {
+  const { server } = closing();
+  let isOver = false;
+  const { app, ended } = setupAsks((address) => tellWhoAsked(server, address));
+  void ended.then(() => { isOver = true; });
+  await delay(600);
+  assert.equal(isOver, false);
+  server.saved();
+  setTimeout(() => { app.isGone = true; }, 50);
+  assert.equal(await ended, true);
+});
+
+test('the setup gives up on an app that says nothing, and on one that saved everything and still does not end', async () => {
+  assert.equal(await setupAsks(() => {}).ended, false);
+  const { server } = closing();
+  const { ended } = setupAsks((address) => {
+    tellWhoAsked(server, address);
+    setTimeout(server.saved, 200);
+  });
+  const from = Date.now();
+  assert.equal(await ended, false);
+  assert.ok(Date.now() - from >= 300);
+  await waitFor(() => server.listenerCount('saving') === 0);
+});
+
+test('an app that breaks down while it still saves holds the setup up no longer', async () => {
+  const { ended } = setupAsks((address) => {
+    const app = connect(address, () => app.write('s', () => setTimeout(() => app.destroy(), 200)));
+  });
+  assert.equal(await ended, false);
 });

@@ -6,7 +6,7 @@
  * downloads, registry status, and later aggregators like Glama/PulseMCP). Each is
  * a self-contained module implementing `QualitySignalProvider`; the swap/add/
  * remove point is the single array in `providers/index.ts`. The orchestrator
- * (`orchestrator.ts`) runs the enabled providers over the registry candidates,
+ * (`orchestrator.ts`) runs the providers over the registry candidates,
  * blends their normalized scores (`scorer.ts`) and ranks best-first.
  *
  * Rate-limit posture is a PROVIDER-INTERNAL concern: a provider that talks to a
@@ -35,12 +35,10 @@ export interface QualitySignal {
 }
 
 export interface QualitySignalProvider {
-  /** Stable id — used as the settings key and the cache namespace. */
+  /** Stable id, also the cache namespace. */
   readonly id: string;
-  /** Human-facing label for settings UI. */
-  readonly label: string;
-  /** Weight used when settings don't override it. */
-  readonly defaultWeight: number;
+  /** Share in the blended score, relative to the other providers. */
+  readonly weight: number;
 
   /**
    * Whether this provider can say anything about the candidate. A provider that

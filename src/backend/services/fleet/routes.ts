@@ -165,6 +165,13 @@ async function readCardInPlain(link: FleetLinkRecord, address: string, fetcher: 
     .catch(error => log.warn(`Could not read the card of ${link.machineId} at its home-network address`, error));
 }
 
+/** No computer took the connection, so asking there in another way would only take as long again. */
+function isNobodyThere(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'TimeoutError') return true;
+  const code = (error as { cause?: { code?: unknown } })?.cause?.code;
+  return ['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'EHOSTUNREACH', 'EHOSTDOWN', 'ENETUNREACH'].includes(String(code));
+}
+
 async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFetch): Promise<RouteCheck> {
   const state = shared();
   const key = keyOf(link.machineId, address);
@@ -193,8 +200,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFe
     if (peerKey && answeredWithOtherKey(error)) {
       return noteMismatch(link, address, `${address} is answered by a machine that does not hold the key of ${link.machineId}.`, took());
     }
-    const somebodyThere = !(error instanceof Error && error.name === 'TimeoutError');
-    if (peerKey && somebodyThere) await readCardInPlain(link, address, fetcher);
+    if (peerKey && !isNobodyThere(error)) await readCardInPlain(link, address, fetcher);
     const cause = (error as { cause?: { message?: string } })?.cause?.message;
     return nobodyThere(cause ?? (error instanceof Error ? error.message : String(error)));
   }
@@ -412,10 +418,10 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
   stage: RouteStage;
   /** When the call began. */
   began: number;
-  /** The call was sent before: an address where nobody was found since it began is not checked again. */
-  isAgain: boolean;
+  /** An address where nobody was found after this moment is not checked again. */
+  since?: number;
 }): Promise<DirectDelivery | null> {
-  const since = options.isAgain || rereading.getStore() !== undefined ? options.began : Infinity;
+  const since = options.since ?? rereading.getStore() ?? Infinity;
   const attempt = async (target: FleetLinkRecord): Promise<DirectDelivery | null> => {
     for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage, since)) {
       try {

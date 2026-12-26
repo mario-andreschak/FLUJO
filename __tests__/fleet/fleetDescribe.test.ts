@@ -42,6 +42,8 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from '@/backend/services/fleet/describeFreshness';
 import { describeThisMachine, forgetFleetDescriptions } from '@/backend/services/fleet/overview';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 import { waitUntil } from '../helpers/waitFor';
@@ -144,6 +146,16 @@ it('lists the swarms under this machine\'s own id and is not busy when nothing w
   expect(mockSwarms).toHaveBeenCalledWith({ machineId });
   expect(described).toMatchObject({ busy: false, counts: { runningChats: 0, swarms: 2 } });
   expect(isFleetMachineBusy(described)).toBe(false);
+});
+
+it('tells the others whether its chats go on by themselves after a restart, as its owner chose', async () => {
+  expect((await machine.run(describeThisMachine)).goesOnAfterRestart).toBe(true);
+  const chosen = await machine.run(async () => {
+    await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
+    noteDescriptionChanged();
+    return describeThisMachine();
+  });
+  expect(chosen.goesOnAfterRestart).toBe(false);
 });
 
 it('is busy while one of its Ultrateams works', async () => {

@@ -171,7 +171,8 @@ import { getFlowRunEventBus, type FlowEvent } from '@/backend/services/scheduler
 import { recordStatisticsEvent } from '@/backend/services/statistics';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readConversationLog, projectMessages } from '@/backend/execution/flow/conversationLog';
-import { acquireWorkspaceRunBarrier, registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
 import { withConversationExecutionLock, isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { acquireFlowRunAdmission, getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
@@ -905,7 +906,7 @@ describe('saved execution definitions', () => {
     }
   });
 
-  it.each(['memory', 'storage'])('does not backfill an unpinned legacy %s conversation on read or resume', async (origin) => {
+  it.each(['memory', 'storage'])('takes the newest agent for the next work of a legacy %s conversation, and none on read', async (origin) => {
     const conversationId = 'research-legacy';
     const legacy = {
       trackingInfo: { executionId: 'legacy-execution', startTime: 1, nodeExecutionTracker: [] },
@@ -925,9 +926,7 @@ describe('saved execution definitions', () => {
       prompt: 'Continue', userTurn: true, mode: 'conversation',
     });
     expect(result.status).toBe('completed');
-    expect(result.sharedState).not.toHaveProperty('flowSnapshot');
-    expect(persistedStates.every(state => !state.flowSnapshot)).toBe(true);
-    expect(validateFlowForRun).toHaveBeenCalledWith(FLOW_ID);
+    expect(result.sharedState).toMatchObject({ flowSnapshot: { id: FLOW_ID }, chosen: { newest: 'always' } });
   });
 });
 
@@ -2360,6 +2359,7 @@ describe('resume after error — turn replay (issue #151)', () => {
       id: FLOW_ID,
       name: 'TestFlow',
       nodes: [{ id: START, type: 'start' }, { id: PROCESS, type: 'process' }],
+      edges: [],
     }));
     const { seen, restore } = captureStepNodes();
     try {

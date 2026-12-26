@@ -1,6 +1,8 @@
 import { SharedState } from './types';
 import { isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { workspaceCacheKey } from '@/utils/workspace';
+import type { AloneAutomation } from '@/shared/types/execution/events';
+import { CallStopped } from '@/shared/utils/stoppedCall';
 
 /** Abort reason used when a background child stops making progress (a failure, not a user stop). */
 export const BACKGROUND_CHILD_STALLED_REASON = 'background-child-stalled';
@@ -11,6 +13,27 @@ export class RunParkedError extends Error {
     super('This chat waits for a person. It goes on as soon as the answer is there.');
     this.name = 'RunParkedError';
   }
+}
+
+/** Abort reason of the work an EMERGENCY automation ends. */
+export class EndedByAutomationError extends CallStopped {
+  constructor(readonly automation: AloneAutomation) {
+    super('emergency');
+  }
+}
+
+function automationThatEnded(signal: AbortSignal | undefined): AloneAutomation | undefined {
+  return signal?.reason instanceof EndedByAutomationError ? signal.reason.automation : undefined;
+}
+
+export function whyCancelled(signal: AbortSignal | undefined, byAncestor: boolean) {
+  const automation = automationThatEnded(signal);
+  return {
+    ...(automation ? { automation } : {}),
+    category: byAncestor ? 'ancestor_cancelled' as const : 'user_cancelled' as const,
+    message: byAncestor ? 'Execution was cancelled because an ancestor run was cancelled.' : 'Execution was cancelled by the user.',
+    retryable: false,
+  };
 }
 
 export function isParkAbortSignal(signal: AbortSignal | undefined): boolean {

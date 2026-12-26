@@ -1,5 +1,5 @@
 'use client';
-import { GrowingList } from '@/frontend/components/ui';
+import { LongList } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
@@ -55,12 +55,12 @@ export default function PlaceSheet({ place, isBusy, onClose, onNavigate, onResou
       </div>
       {kind && !things && <p role="status">{t(isUnavailable ? 'world.unavailable' : 'common.loading')}</p>}
       {things?.length === 0 && <p>{t('world.empty')}</p>}
-      <GrowingList items={things ?? []}>
+      <LongList main items={things ?? []} itemKey={({ id }) => id}>
         {object => {
-          const { id, name, state, resource, href, canTalk } = object;
+          const { name, state, resource, href, canTalk } = object;
           const says = stateNames[state];
           return (
-            <li key={id}>
+            <>
               <button className={styles.object} onClick={() => resource ? onResource(object) : onNavigate(href)}>
                 <span>◈</span>
                 <div><strong>{name}</strong>{says && <small>{t(says)}</small>}</div>
@@ -71,10 +71,10 @@ export default function PlaceSheet({ place, isBusy, onClose, onNavigate, onResou
                   {t('world.talkTo')} · {name} ↗
                 </button>
               )}
-            </li>
+            </>
           );
         }}
-      </GrowingList>
+      </LongList>
       <button className={styles.primary} onClick={() => onNavigate(PLACE_ROUTES[place])}>{t('world.viewAll')} ↗</button>
       {place === 'apps' && <QuickActionsMenu onNavigate={onNavigate} onAction={onAction} />}
     </aside>

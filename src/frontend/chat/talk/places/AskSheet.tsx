@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import uniqBy from 'lodash/uniqBy';
-import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatActions } from '../../store/react';
 import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
@@ -50,10 +50,10 @@ export function AskSheet({ chatId, messageId, onClose }: { chatId: string; messa
           onChange={event => setQuestion(event.target.value)}
         />
         <Trouble problem={problem} />
-        <div className={styles.buttons}>
+        <ButtonRow>
           <MainButton type="submit" autoFocus disabled={isBusy}>{t('chat.ask.ask')}</MainButton>
           <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
-        </div>
+        </ButtonRow>
       </form>
     </Sheet>
   );

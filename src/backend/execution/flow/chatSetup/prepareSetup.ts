@@ -16,7 +16,7 @@ import { savedLevel } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withAdditions, withoutAdditions } from './agentCopy';
 import { orNone, overridesOf } from './options';
-import { MAIN_ROLE, memoryAgentOf, setupOfChat } from './setupOfChat';
+import { followsSavedAgent, MAIN_ROLE, memoryAgentOf, setupOfChat } from './setupOfChat';
 import { answererIsMissing, ChatSetupError, memoryAgentIsDeleted, type ChosenForChat, type SetupFields } from './types';
 
 type Apps = ChatSetup['apps'];
@@ -127,8 +127,8 @@ async function withAgent(chat: Chat, wanted: ChatSetup, { followsAgent = false }
     ...(apps.length > 0 ? { apps } : {}),
     ...(startAt && agent?.nodes.some(node => node.id === startAt) ? { startAt } : {}),
   };
-  const followsSaved = (followsAgent || (isSame && !chat.flowSnapshot)) && !chosen.instructions && !chosen.apps;
-  if (!agent || followsSaved) return { flowId: id, chosen: orNone(chosen) };
+  const followsSaved = (followsAgent || (isSame && followsSavedAgent(chat))) && !chosen.instructions && !chosen.apps;
+  if (!agent || (saved && followsSaved)) return { flowId: id, chosen: orNone(chosen) };
   return {
     flowId: id,
     flowSnapshot: withAdditions(agent, chosen, tools),

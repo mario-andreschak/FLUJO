@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Typography } from '@mui/material';
-import { GrowingList, ListTools, type MoreMenuItem } from '@/frontend/components/ui';
+import { ListTools, LongList, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import EntryRow, { type EntryRowProps } from './EntryRow';
 import { SHOWN_PARTS, keyOf, openedOf, type Entry, type EntrySection, type ShownPart } from './machineOrder';
@@ -41,23 +41,17 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, s
       />
       {lines.length === 0 && <Typography color="textSecondary" sx={{ px: 1, py: 2 }}>{t(search ? 'ui.list.nothingFound' : show === 'outside' ? 'machines.none.outside' : 'machines.none.teams')}</Typography>}
       <Box sx={{ containerType: 'inline-size' }}>
-        <GrowingList items={lines} atLeast={lines.findIndex((line) => isOpen(openedIn(line)))}>
+        <LongList main items={lines} itemKey={(line) => ('heading' in line ? line.heading : keyOf(openedOf(line.entry, thisMachine.machineId)))} atLeast={lines.findIndex((line) => isOpen(openedIn(line)))}>
           {(line) => {
             if ('heading' in line) {
-              return (
-                <li key={line.heading}>
-                  <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 1, pt: 2, pb: 0.5 }}>{t(`machines.section.${line.heading}`)}</Typography>
-                </li>
-              );
+              return <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 1, pt: 2, pb: 0.5 }}>{t(`machines.section.${line.heading}`)}</Typography>;
             }
             const opened = openedOf(line.entry, thisMachine.machineId);
             return (
-              <li key={keyOf(opened)}>
-                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} stateOf={stateOf} mattersOf={mattersOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
-              </li>
+              <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} stateOf={stateOf} mattersOf={mattersOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
             );
           }}
-        </GrowingList>
+        </LongList>
       </Box>
     </>
   );

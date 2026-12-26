@@ -26,6 +26,12 @@ const deleteOne = async (id: string) => {
   const { success, undoId, error = '' } = await plannedExecutionsService.delete(id);
   return success ? { deleted: undoId ? { trashId: undoId } : undefined } : { error };
 };
+const clearStartsOf = async (id: string) => {
+  const answer = await plannedExecutionsService.clearStarts(id);
+  if ('error' in answer) return answer;
+  return answer.undoId ? { deleted: { trashId: answer.undoId, waitingStarts: answer.cleared } } : {};
+};
+const KINDS_IN_TRASH = ['automation', 'automation-starts'];
 const idOf = ({ execution }: PlannedExecutionListEntry) => execution.id;
 const nameOf = ({ execution }: PlannedExecutionListEntry) => execution.name;
 
@@ -43,6 +49,9 @@ export default function AutomationsPage() {
   const [resumed, setResumed] = useState<AutomationWork>();
   const deletion = useDeletion({
     idOf, nameOf, deleteOne, severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
+  });
+  const clearing = useDeletion({
+    idOf, nameOf, deleteOne: clearStartsOf, severalText: () => '', failedText: t('automations.page.startsNotCleared'), reload: load,
   });
 
   const ownZone = ownZoneIfNot(timezone);
@@ -119,6 +128,7 @@ export default function AutomationsPage() {
         address={address}
         onChange={(ids, changes) => void change(ids, changes)}
         onDelete={remove}
+        onClearStarts={entry => void clearing.remove([entry])}
         onRecentlyDeleted={() => setIsTrashOpen(true)}
         onRan={() => void load()}
       />
@@ -161,6 +171,7 @@ export default function AutomationsPage() {
             )}
             {isGone && <Alert severity="info" onClose={editId || sourceId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
             <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
+            <Failed reason={clearing.failed?.reason} onClose={clearing.forgetFailure}>{clearing.failed?.text}</Failed>
             {refused !== undefined && (
               <Alert severity="error" onClose={forgetRefusal}>
                 {t('automations.page.notChanged')}
@@ -183,10 +194,10 @@ export default function AutomationsPage() {
         onSaved={saved}
         onCancel={address.closeForm}
       />
-      <RecentlyDeletedDialog kind="automation" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
+      <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
       <UndoToast
-        items={[...deletion.toasts, ...toasts]}
-        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); }}
+        items={[...deletion.toasts, ...clearing.toasts, ...toasts]}
+        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); }}
       />
     </>
   );

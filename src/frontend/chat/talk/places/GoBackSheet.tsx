@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -138,11 +138,11 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
         {known && <Preview preview={known} mode={mode} isMine={isMine} onMode={setChosen} />}
         {!isWorking && <Trouble problem={notRead} onAgain={() => void read()} />}
         <Trouble problem={problem} />
-        <div className={styles.buttons}>
+        <ButtonRow>
           {isWorking && <MainButton disabled={wasStopped} onClick={stop}>{t('chat.goBack.stopFirst')}</MainButton>}
           {known && <MainButton disabled={isBusy} onClick={start}>{t('chat.goBack.start')}</MainButton>}
           <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>
-        </div>
+        </ButtonRow>
       </div>
     </Sheet>
   );

@@ -932,6 +932,60 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  # Apps the way they are used, each check with a FLUJO of its own on the build of this run and stand-ins on this machine:
+  # an AI that answers at once and small apps. The nightly report names the check that failed. Some ask the public app
+  # directory and GitHub, so the gate below does not need them.
+  apps-end-to-end:
+    name: "Apps end to end: ${{ matrix.check }}"
+    needs: production-build
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: finding an app
+            run: node scripts/smoke-mcp-discovery.mjs
+          - check: an AI judges an app
+            run: node scripts/smoke-mcp-model-risk.mjs
+          - check: the source of an app is checked
+            run: |
+              docker build --quiet --file docker/skillspector.Dockerfile --tag flujo-skillspector:2.12.0 .
+              node scripts/smoke-mcp-security-review.mjs "$(docker image inspect --format '{{.Id}}' flujo-skillspector:2.12.0)"
+          - check: an app says that something changed
+            run: node scripts/smoke-mcp-subscriptions.mjs --production
+          - check: long work of an app
+            run: node scripts/smoke-mcp-tasks.mjs --production
+          - check: an app shows its own page
+            run: node scripts/smoke-mcp-apps-browser.mjs --production "$RUNNER_TEMP/apps-end-to-end"
+          - check: signing in to an app
+            run: node scripts/mcp-cimd-acceptance.mjs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Unpack the production build of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-ubuntu-latest-${{ github.sha }}-${{ github.run_id }}
+      - name: Check
+        shell: bash
+        env:
+          CIMD_ACCEPTANCE_RUN_DIR: ${{ runner.temp }}/apps-end-to-end
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps-end-to-end"
+          ${{ matrix.run }}
+
   # The child-process suites, split over three machines; "test-isolated" below joins the results.
   test-isolated-part:
     name: test-isolated part ${{ matrix.part }} of 3

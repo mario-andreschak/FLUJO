@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type { FleetErrorCode } from '@/shared/types/fleet';
@@ -32,7 +33,7 @@ import { askUntilEnded, newAskNumber } from '@/backend/services/fleet/askUntilEn
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
-import { HANDING_OFF, assertEveryToolCanRun, isHandoffName, runCallerTool } from './fleetCallerTools';
+import { HANDING_OFF, assertEveryToolCanRun, runCallerTool } from './fleetCallerTools';
 import { FleetModelError, unfinishedRun } from './fleetModelError';
 import { readFleetResponse, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome } from './fleetResponsesClient';
 import { modelCallerOf } from './modelCaller';
@@ -443,7 +444,7 @@ class FleetTalk {
   private async runCallerCalls(calls: readonly FleetFunctionCall[]): Promise<Json[]> {
     const { input, turn, handoffs } = this;
     const runSignal = input.signal ?? new AbortController().signal;
-    const steps = calls.filter(call => !isHandoffName(call.name));
+    const steps = calls.filter(call => !isHandoffToolName(call.name));
     if (steps.length) {
       turn.step(steps.map(call => {
         const decoded = input.toolNameMap?.[call.name];

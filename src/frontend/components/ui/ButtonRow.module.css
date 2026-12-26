@@ -1,0 +1,11 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row[data-below-each-other] {
+  flex-direction: column;
+  align-items: stretch;
+}

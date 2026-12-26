@@ -24,6 +24,7 @@ import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { executionExtensionAdapter, hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import { flowToolsListTools, flowToolsCallTool, ownerScopeOf, runFlowTool } from './flowTools';
+import { runWithPassOf } from './runPass';
 import { authoringCallTool, authoringToolDefinitions, isAuthoringTool } from './flowAuthoringTools';
 import { serverTaskStore, ServerTaskError, ServerTaskHandoff, setServerTaskContinuations } from './serverTasks';
 import { flowToolContinuations } from './flowToolContinuations';
@@ -158,7 +159,7 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
                 await assertTasks(ctx);
               };
               await assertTaskAuthorized();
-              const { result, waitingIn } = await runFlowTool(name, args, {
+              const { result, waitingIn } = await runWithPassOf(parsed.value._meta, () => runFlowTool(name, args, {
                 abortSignal: execution.signal,
                 assertAuthorized: assertTaskAuthorized,
                 requestInput: async (requests) => {
@@ -171,7 +172,7 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
                   await assertTaskAuthorized();
                   return responses;
                 },
-              });
+              }));
               await assertTaskAuthorized();
               // The run is saved and waits for a person: the task follows it from now on.
               if (waitingIn) return new ServerTaskHandoff(waitingIn);
@@ -182,7 +183,8 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
           return CreateTaskResultV2Schema.parse(task);
         } catch (error) { return taskFailure(error); }
       }
-      const result = await flowToolsCallTool(name, args, { abortSignal: request.signal, assertAuthorized, ownerScope: ownerScopeOf(parsed.value._meta) });
+      const result = await runWithPassOf(parsed.value._meta, () =>
+        flowToolsCallTool(name, args, { abortSignal: request.signal, assertAuthorized, ownerScope: ownerScopeOf(parsed.value._meta) }));
       await assertAuthorized();
       return CallToolResultV2Schema.parse({ ...result, resultType: 'complete' });
     };

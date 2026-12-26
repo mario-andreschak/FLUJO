@@ -1,6 +1,7 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
+import type { PeopleOfAutomation } from '@/shared/types/plannedExecution';
 import { currentAccountPrincipal, currentAutomationStarter } from './context';
-import { decideWorkspaceAccess } from './access';
+import { decideBackgroundAccess, decideWorkspaceAccess } from './access';
 import { loadEnabledAccounts } from './store';
 
 /**
@@ -26,15 +27,34 @@ export function withAutomationStarter<T>(body: T): T {
 }
 
 /**
- * Whether this person should be asked to take over automations without a
- * recorded person: in a team workspace they were set up before FLUJO remembered who did
- * it, so they still act for the team's owners. Somebody who may only look is
- * not asked.
+ * For whom an automation of this workspace runs, and why it may not run now, by
+ * the person recorded for it. One without a recorded person runs for the owner,
+ * in a team for all of its owners, until somebody takes it over. Somebody who
+ * may only look is not asked to. A FLUJO with one person has nothing to say.
  */
-export async function unattributedAutomationsNeedSomeone(now = Date.now()): Promise<boolean> {
+export async function peopleOfAutomations(now = Date.now()): Promise<(startedBy?: string) => PeopleOfAutomation> {
   const accounts = await loadEnabledAccounts();
+  if (!accounts) return () => ({});
   const workspace = getCurrentWorkspace();
-  return accounts !== null && Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace)
-    && accounts.workspaces[workspace].ownerType === 'team'
-    && decideWorkspaceAccess(accounts, currentAccountPrincipal(), workspace, 'edit', now).allowed;
+  const owner = Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace) ? accounts.workspaces[workspace] : undefined;
+  const ownerId = owner?.ownerType === 'user' ? owner.ownerId : undefined;
+  const nameOf = (id?: string) => accounts.users.find(user => user.id === id)?.displayName;
+  const mayTakeOver = decideWorkspaceAccess(accounts, currentAccountPrincipal(), workspace, 'edit', now).allowed;
+  return startedBy => {
+    const decision = decideBackgroundAccess(accounts, workspace, { kind: 'background', ...(startedBy ? { startedBy } : {}) }, now);
+    const runsFor = accounts.users.length > 1 ? nameOf(startedBy ?? ownerId) : undefined;
+    const isStarterOut = !decision.allowed && decision.denial === 'starter-lost-access';
+    const nameOfMissing = nameOf(isStarterOut ? startedBy : ownerId);
+    return {
+      ...(runsFor ? { runsFor } : {}),
+      ...(!startedBy && owner?.ownerType === 'team' && mayTakeOver ? { needsStarter: true as const } : {}),
+      ...(decision.allowed ? {} : {
+        mayNotRun: {
+          who: isStarterOut ? 'starter' as const : 'owner' as const,
+          ...(nameOfMissing ? { name: nameOfMissing } : {}),
+          ...(isStarterOut && mayTakeOver ? { canTakeOver: true as const } : {}),
+        },
+      }),
+    };
+  };
 }

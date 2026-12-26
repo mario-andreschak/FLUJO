@@ -4,7 +4,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
   clearChatGoal,
   getChatGoal,
-  pauseChatGoal,
+  holdChatGoal,
   readChatGoalTarget,
   resumeChatGoal,
   setChatGoal,
@@ -18,7 +18,7 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 type Params = { params: Promise<{ conversationId: string }> };
 
 const REFUSAL_STATUS: Record<ChatGoalRefusal, number> = {
-  persona_owned: 409, read_only: 409, protected: 409, not_found: 404, invalid_text: 400, no_goal: 404,
+  protected: 409, not_found: 404, invalid_text: 400, no_goal: 404,
 };
 
 function refuse(reason: ChatGoalRefusal, error: string) {
@@ -53,7 +53,7 @@ async function GET_handler(request: NextRequest, context: Params) {
 /**
  * "/goal <text>" in a chat with an agent (#1225): FLUJO keeps the agent working
  * on it, one turn after another, until the agent says it is met. A new goal
- * replaces the old one. Persona chats keep their Persona goals.
+ * replaces the old one.
  */
 async function POST_handler(request: NextRequest, context: Params) {
   const admitted = await admit(request, context);
@@ -83,7 +83,7 @@ async function PATCH_handler(request: NextRequest, context: Params) {
   }
   const target = await readChatGoalTarget(admitted.conversationId);
   if ('refusal' in target) return refuse(target.refusal, target.message);
-  const goal = await pauseChatGoal(admitted.conversationId, 'person');
+  const goal = await holdChatGoal(admitted.conversationId);
   if (!goal) return refuse('no_goal', 'This chat has no goal.');
   return NextResponse.json({ goal } satisfies ChatGoalResponse);
 }

@@ -11,7 +11,7 @@ import { openConversationIndex } from '@/backend/execution/flow/conversationInde
 import { wholeConversation } from '@/backend/execution/flow/conversationLog';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
-import { clockLine } from '@/backend/execution/flow/messageClock';
+import { clockLine } from '@/utils/shared/ownLines';
 import { tidySavedChats } from '@/backend/execution/flow/savedChatUpkeep';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getWorkspaceDataDir } from '@/utils/workspace';

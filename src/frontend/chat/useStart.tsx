@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Typography } from '@mui/material';
+import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -170,6 +171,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
+        {!isInside && !question && <BringInLine />}
         {!isInside && <StartNews isAsking={question !== undefined} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={inHand}

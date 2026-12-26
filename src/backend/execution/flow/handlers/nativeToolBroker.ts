@@ -1,10 +1,11 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import { nativeDigest } from './nativeDigest';
 export { nativeDigest } from './nativeDigest';
 import type OpenAI from 'openai';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { DecodedTool, ToolIdentityService } from './toolNamespace';
-import { assertToolIdentityFresh } from './toolNamespace';
+import { toolOfNow } from './toolNamespace';
 import type { CompletionInput, LocalToolExecutors, NativeToolPort, NativeToolPortResult } from '@/backend/services/model/adapters/types';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { beginNativeTool, finishNativeTool, markNativeToolEffectMayHaveStarted, nativeToolFingerprint } from './nativeToolJournal';
@@ -59,7 +60,6 @@ export async function assertNativeToolPortModelTools(port: NativeToolPort, conte
   await gate(context);
 }
 
-const isHandoff = (name: string) => name === 'handoff' || name.startsWith('handoff_to_');
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) deepFreeze(child);
@@ -87,7 +87,7 @@ export function nativeToolInventoryDigest(
       throw new Error(`Native MCP tool ${name} lacks frozen client and schema identity.`);
     }
     const synthetic = Boolean(localToolExecutors?.[name]);
-    const handoff = isHandoff(name);
+    const handoff = isHandoffToolName(name);
     if (handoff && !isNativeHandoffProtocol(terminationProtocol)) {
       throw new Error('Native handoff requires a confirmed SDK termination protocol and is not admitted.');
     }
@@ -149,13 +149,13 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
   for (const tool of advertised) {
     if (!tool.name || names.has(tool.name)) throw new Error('Native tool inventory has duplicate or empty names.');
     names.add(tool.name);
-    const kindsForName = [Boolean(bound[tool.name]), Boolean(executors[tool.name]), isHandoff(tool.name)]
+    const kindsForName = [Boolean(bound[tool.name]), Boolean(executors[tool.name]), isHandoffToolName(tool.name)]
       .filter(Boolean).length;
     if (kindsForName !== 1) throw new Error(`Native tool ${tool.name} has no unique Worker-owned executor.`);
     if (bound[tool.name] && (bound[tool.name].clientGeneration === undefined || !bound[tool.name].schemaHash)) {
       throw new Error(`Native MCP tool ${tool.name} lacks frozen client and schema identity.`);
     }
-    kinds.set(tool.name, bound[tool.name] ? 'mcp' : isHandoff(tool.name) ? 'handoff' : 'synthetic');
+    kinds.set(tool.name, bound[tool.name] ? 'mcp' : isHandoffToolName(tool.name) ? 'handoff' : 'synthetic');
   }
   const inventoryDigest = nativeToolInventoryDigest(input.tools, bound, executors, input.terminationProtocol);
   if (inventoryDigest !== input.receipt.owner.inventoryDigest
@@ -252,11 +252,14 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
         await input.authority.assertCurrent();
         await input.afterToolDispatch?.();
       } else {
-        const decoded = bound[name];
-        const effectiveArgs = await applyPresetArguments(callArgs, decoded.presetArgs, decoded.context);
+        const offered = bound[name];
+        const effectiveArgs = await applyPresetArguments(callArgs, offered.presetArgs, offered.context);
         await assertCurrent();
-        await input.authorizePersonaCoreMcp?.(decoded.server, decoded.nodeId);
-        const freshness = assertToolIdentityFresh(name, decoded, input.service);
+        await input.authorizePersonaCoreMcp?.(offered.server, offered.nodeId);
+        const { appsOfNow } = await import('./liveToolIdentities');
+        const freshness = await toolOfNow(name, offered, input.service, executionContext ? undefined
+          : appsOfNow({ conversationId: input.receipt.owner.conversationId, signal: combined }));
+        const decoded = freshness.ok ? freshness.tool : offered;
         const exactIdentity = Boolean(input.service.getClient(decoded.server))
           && input.service.getClientGeneration(decoded.server) === decoded.clientGeneration
           && input.service.getToolSchemaHash(decoded.server, decoded.tool) === decoded.schemaHash;

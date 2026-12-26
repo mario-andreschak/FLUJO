@@ -35,8 +35,8 @@ const sameTurn = (state: SharedState) => ({
   source: isWorkerMode() ? 'internal' as const : 'chat' as const,
 });
 
-async function workAgain(chat: string, stop: AbortSignal, onWait: () => void): Promise<void> {
-  const permit = await freePlace(chat, [], stop, onWait);
+async function workAgain(chat: string, stop: AbortSignal): Promise<void> {
+  const permit = await freePlace(chat, [], stop);
   await withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
     const state = await loadConversationState(chat, { throwOnReadError: true });
     if (state?.status !== 'error' || stop.aborted) return;
@@ -56,7 +56,6 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
   if (goesOnByItself(chat)) return { outcome: 'answered', conversationId: chat };
   state.answerToEnd = answerId;
   const tell = executionEventBus.emitterFor(chat);
-  const onWait = () => tell({ type: 'run:begins', id: answerId, waitsFor: 'place' });
   const overIfNothingBegan = () => {
     if (isBeginningAgain(chatRunOf(chat))) tell({ type: 'run:done', status: 'error' });
   };
@@ -66,7 +65,7 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
     if (personaId) await giveToPersona(personaId, chat, messageId, state.personaBehaviorSlotKey, sameTurn(state));
     void outsideConversationExecutionLock(bindToCurrentWorkspace(() => beginAgain(chat, stop => personaId
       ? untilPersonaTookIt(personaId, chat, messageId, stop)
-      : workAgain(chat, stop, onWait))))
+      : workAgain(chat, stop))))
       .catch((error) => log.warn('A chat could not go on after its end', { conversationId: chat, error }))
       .finally(overIfNothingBegan);
   } catch (error) {

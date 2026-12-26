@@ -48,7 +48,7 @@ export default function CutText({ children, lines = 1, keepEnd, component = 'spa
   }, [children, lines, keepEnd]);
 
   const standsAlone = cut && !insideControl;
-  const letters = [...children];
+  const letters = keepEnd ? [...children] : [];
   return (
     <Tooltip
       title={cut ? children : ''}

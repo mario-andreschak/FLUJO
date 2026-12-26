@@ -1,18 +1,12 @@
 "use client";
 
 import { distinctModelNames } from '@/utils/shared/distinctNames';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Typography,
   Button,
   IconButton,
-  Tooltip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
   MenuItem,
   Alert,
   CircularProgress,
@@ -20,7 +14,6 @@ import {
   Stack,
   InputAdornment,
 } from '@mui/material';
-import BugReportIcon from '@mui/icons-material/BugReport';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import ClearIcon from '@mui/icons-material/Clear';
 import { createLogger } from '@/utils/logger';
@@ -34,30 +27,21 @@ import {
 import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
 import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
 import { bugReportService } from '@/frontend/services/bugReport';
-import { QuietButton } from '@/frontend/components/ui';
+import { ButtonRow, Field, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
 const log = createLogger('frontend/components/BugReport/BugReportButton');
 
-export interface BugReportButtonProps {
-  /**
-   * How to render the trigger:
-   *  - 'icon'   → a compact `IconButton` (used at the head of a dialog).
-   *  - 'button' → a labelled `Button` (used on the Help page).
-   */
-  variant?: 'icon' | 'button';
-}
-
 /**
- * Self-contained "Report a Bug" trigger + dialog.
+ * Self-contained "Report a Bug" trigger + sheet.
  *
  * Owns all report logic: dialog open state, title/description fields, model-based
  * "Enhance with AI", read-only safe-context preview, and submit → openGitHubNewIssue.
  * The safe context (see collectBugReportContext / SafeBugContext) is collected fresh
  * every time the dialog opens, so it reflects the page the user was on.
  */
-export default function BugReportButton({ variant = 'icon' }: BugReportButtonProps) {
+export default function BugReportButton() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -157,153 +141,123 @@ export default function BugReportButton({ variant = 'icon' }: BugReportButtonPro
 
   return (
     <>
-      {variant === 'icon' ? (
-        <Tooltip title={t('bugReport.action')}>
-          <IconButton onClick={handleOpen} color="inherit" aria-label={t('bugReport.action')}>
-            <BugReportIcon />
-          </IconButton>
-        </Tooltip>
-      ) : (
-        <QuietButton onClick={handleOpen}>{t('bugReport.action')}</QuietButton>
-      )}
+      <QuietButton onClick={handleOpen}>{t('bugReport.action')}</QuietButton>
 
-      {/*
-       * This Dialog is sometimes mounted inside another modal (e.g. a
-       * DialogHeaderActions header nested in a config modal). MUI stacks
-       * same-level Modals by DOM order, which is normally enough, but Ask
-       * FLUJO's dock explicitly bumps its z-index above `theme.zIndex.modal`
-       * for the same nested-dialog scenario (see AskFlujoDock.tsx). Mirror
-       * that here so the bug-report dialog reliably layers above a parent
-       * modal regardless of mount order; this is a no-op for the standalone
-       * navigation-bar usage since there is no other modal to layer above.
-       */}
-      <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth sx={{ zIndex: (theme) => theme.zIndex.modal + 10 }}>
-        <DialogTitle>{t('bugReport.title')}</DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2}>
-            <Typography variant="body2" color="text.secondary">
-              {t('bugReport.intro')}
-            </Typography>
+      <Sheet open={open} title={t('bugReport.title')} onClose={handleClose}>
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">
+            {t('bugReport.intro')}
+          </Typography>
 
-            {notice && <Alert severity={notice.severity}>{t(notice.message)}</Alert>}
+          {notice && <Alert severity={notice.severity}>{t(notice.message)}</Alert>}
 
-            <TextField
-              autoFocus
-              label={t('common.title')}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              onKeyDown={handleFieldKeyDown}
-              fullWidth
-              placeholder={t('bugReport.titlePlaceholder')}
-              inputRef={titleInputRef}
-              slotProps={{ input: {
-                endAdornment: title ? (
-                  <InputAdornment position="end">
-                    <IconButton
-                      size="small"
-                      aria-label={t('bugReport.clearTitle')}
-                      onClick={() => {
-                        setTitle('');
-                        titleInputRef.current?.focus();
-                      }}
-                      edge="end"
-                    >
-                      <ClearIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ) : undefined,
-              } }}
-            />
-
-            <TextField
-              label={t('common.description')}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              onKeyDown={handleFieldKeyDown}
-              fullWidth
-              multiline
-              minRows={6}
-              placeholder={t('bugReport.descriptionPlaceholder')}
-              inputRef={descriptionInputRef}
-              slotProps={{ input: {
-                endAdornment: description ? (
-                  <InputAdornment position="end" sx={{ alignSelf: 'flex-start', mt: 1 }}>
-                    <IconButton
-                      size="small"
-                      aria-label={t('bugReport.clearDescription')}
-                      onClick={() => {
-                        setDescription('');
-                        descriptionInputRef.current?.focus();
-                      }}
-                    >
-                      <ClearIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ) : undefined,
-              } }}
-            />
-
-            <Typography variant="caption" color="text.secondary">
-              {t('bugReport.submitHint')}
-            </Typography>
-
-            <Divider />
-
-            <Box>
-              <Typography variant="subtitle2" gutterBottom>
-                {t('bugReport.enhanceTitle')}
-              </Typography>
-              {models.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">
-                  {t('bugReport.noModels')}
-                </Typography>
-              ) : (
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: "center" }}>
-                  <TextField
-                    select
-                    label={t('common.model')}
-                    value={selectedModelId}
-                    onChange={(e) => setSelectedModelId(e.target.value)}
-                    sx={{ minWidth: 220 }}
+          <Field
+            autoFocus
+            label={t('common.title')}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={handleFieldKeyDown}
+            placeholder={t('bugReport.titlePlaceholder')}
+            inputRef={titleInputRef}
+            slotProps={{ input: {
+              endAdornment: title ? (
+                <InputAdornment position="end">
+                  <IconButton
                     size="small"
+                    aria-label={t('bugReport.clearTitle')}
+                    onClick={() => {
+                      setTitle('');
+                      titleInputRef.current?.focus();
+                    }}
+                    edge="end"
                   >
-                    {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
-                  </TextField>
-                  <Button
-                    variant="outlined"
-                    startIcon={enhancing ? <CircularProgress size={16} /> : <AutoFixHighIcon />}
-                    onClick={handleEnhance}
-                    disabled={enhancing || !selectedModelId || !description.trim() || !context}
+                    <ClearIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            } }}
+          />
+
+          <Field
+            label={t('common.description')}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={handleFieldKeyDown}
+            multiline
+            minRows={6}
+            placeholder={t('bugReport.descriptionPlaceholder')}
+            inputRef={descriptionInputRef}
+            slotProps={{ input: {
+              endAdornment: description ? (
+                <InputAdornment position="end" sx={{ alignSelf: 'flex-start', mt: 1 }}>
+                  <IconButton
+                    size="small"
+                    aria-label={t('bugReport.clearDescription')}
+                    onClick={() => {
+                      setDescription('');
+                      descriptionInputRef.current?.focus();
+                    }}
                   >
-                    {enhancing ? t('bugReport.enhancing') : t('bugReport.enhance')}
-                  </Button>
-                </Stack>
-              )}
-            </Box>
+                    <ClearIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            } }}
+          />
 
-            <Divider />
+          <Typography variant="caption" color="text.secondary">
+            {t('bugReport.submitHint')}
+          </Typography>
 
-            <Box>
-              <Typography variant="subtitle2" gutterBottom>
-                {t('bugReport.contextTitle')}
+          <Divider />
+
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              {t('bugReport.enhanceTitle')}
+            </Typography>
+            {models.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                {t('bugReport.noModels')}
               </Typography>
-              <TextField
-                value={contextPreview}
-                fullWidth
-                multiline
-                minRows={4}
-                slotProps={{ input: { readOnly: true, sx: { fontFamily: 'var(--font-geist-mono)', fontSize: 12 } } }}
-              />
-            </Box>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleClose}>{t('common.cancel')}</Button>
-          <Button variant="contained" onClick={handleSubmit} disabled={!canSubmit}>
-            {t('feedback.openGitHub')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+            ) : (
+              <Stack spacing={1} sx={{ alignItems: 'stretch' }}>
+                <Field
+                  select
+                  label={t('common.model')}
+                  value={selectedModelId}
+                  onChange={(e) => setSelectedModelId(e.target.value)}
+                  size="small"
+                >
+                  {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
+                </Field>
+                <Button
+                  variant="outlined"
+                  startIcon={enhancing ? <CircularProgress size={16} /> : <AutoFixHighIcon />}
+                  sx={{ alignSelf: 'flex-start' }}
+                  onClick={handleEnhance}
+                  disabled={enhancing || !selectedModelId || !description.trim() || !context}
+                >
+                  {enhancing ? t('bugReport.enhancing') : t('bugReport.enhance')}
+                </Button>
+              </Stack>
+            )}
+          </Box>
+
+          <Divider />
+
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              {t('bugReport.contextTitle')}
+            </Typography>
+            <Raw text={contextPreview} label={t('bugReport.contextTitle')} />
+          </Box>
+
+          <ButtonRow>
+            <MainButton onClick={handleSubmit} disabled={!canSubmit}>{t('feedback.openGitHub')}</MainButton>
+            <QuietButton onClick={handleClose}>{t('common.cancel')}</QuietButton>
+          </ButtonRow>
+        </Stack>
+      </Sheet>
     </>
   );
 }

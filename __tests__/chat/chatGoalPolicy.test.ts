@@ -32,6 +32,20 @@ const review = (overrides: Partial<ChatTurnReview> = {}): ChatTurnReview => ({
 const message = (id: string, role: FlujoChatMessage['role'], content: string, extra: Partial<FlujoChatMessage> = {}) =>
   ({ id, role, content, timestamp: 1, ...extra } as FlujoChatMessage);
 
+describe('what counts as work', () => {
+  const call = (id: string, name: string) => message(`says-${id}`, 'assistant', '', { tool_calls: [{ id, type: 'function', function: { name, arguments: '{}' } }] } as Partial<FlujoChatMessage>);
+  const result = (id: string) => message(`result-${id}`, 'tool', 'done', { tool_call_id: id } as Partial<FlujoChatMessage>);
+  const usedTools = (...messages: FlujoChatMessage[]) => reviewChatTurn(messages, goal()).usedTools;
+
+  it.each(['handoff', 'handoff_to_writer'])('does not count that a step passed the work on with %s', (name) => {
+    expect(usedTools(call('a', name), result('a'), message('m', 'assistant', 'Still thinking.'))).toBe(false);
+  });
+
+  it('counts a tool a step used before it passed the work on', () => {
+    expect(usedTools(call('a', 'read_file'), result('a'), call('b', 'handoff_to_writer'), result('b'))).toBe(true);
+  });
+});
+
 describe('the goal turn the agent receives', () => {
   it('names the round and the goal, and says how to report the verdict', () => {
     const first = chatGoalTurnText(goal(), 1);

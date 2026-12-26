@@ -20,7 +20,7 @@ const hasEnded = (task: PersonaTaskSummary) => task.state === 'completed' || tas
 
 export default function Tasks({ section }: { section?: string }) {
   const { t } = useI18n();
-  const { id: agentId, detail, reload, hrefTo } = useAgentPage();
+  const { id: agentId, detail, reload, showEndedTasks, hrefTo } = useAgentPage();
   const { openHref } = useTaskActions();
   const [adding, setAdding] = useState<'task' | 'goal' | null>(null);
   const items = new Map(detail.workItems.map((item) => [item.id, item]));
@@ -61,7 +61,7 @@ export default function Tasks({ section }: { section?: string }) {
       )}
       {ended.length > 0 ? (
         <Fold title={t('agentPage.task.ended', { count: ended.length })}>
-          <LongList items={ended} itemKey={(task) => task.id} label={t('agentPage.state.done')}>{row}</LongList>
+          <LongList items={ended} itemKey={(task) => task.id} label={t('agentPage.state.done')} onMore={showEndedTasks}>{row}</LongList>
         </Fold>
       ) : null}
       <NewTaskSheet

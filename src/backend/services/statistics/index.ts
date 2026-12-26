@@ -211,10 +211,10 @@ export function packStatistics(): Promise<{ packed: number }> {
   let running = packing.get(directory);
   if (!running) {
     running = packFinishedDays(directory)
-      .then(async (result) => {
+      .then(async ({ packed, areNew }) => {
         // An open page asks again and answers faster now.
-        if (await addUpFinishedMonths(directory)) tellChange('usage', workspace);
-        return result;
+        if (await addUpFinishedMonths(directory) || areNew) tellChange('usage', workspace);
+        return { packed };
       })
       .finally(() => packing.delete(directory));
     packing.set(directory, running);

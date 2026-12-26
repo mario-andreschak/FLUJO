@@ -5,7 +5,6 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { enrichAndRank } from '@/backend/services/mcp/quality/orchestrator';
-import { defaultQualitySettings } from '@/backend/services/mcp/quality/settings';
 import { __resetGithubProviderState } from '@/backend/services/mcp/quality/providers/githubStars';
 import { __resetNpmProviderState } from '@/backend/services/mcp/quality/providers/npmDownloads';
 import { ServerCandidate } from '@/backend/services/mcp/quality/types';
@@ -49,7 +48,6 @@ function candidate(name: string, repo: string, pkg: string): ServerCandidate {
 }
 
 const NOW = Date.parse('2026-07-15T00:00:00Z');
-const settings = defaultQualitySettings();
 
 describe('enrichAndRank', () => {
   beforeEach(() => {
@@ -77,7 +75,7 @@ describe('enrichAndRank', () => {
 
     const low = candidate('io.x/low', 'b/low', 'low-pkg');
     const high = candidate('io.x/high', 'a/high', 'high-pkg');
-    const ranked = await enrichAndRank('term', [low, high], { now: NOW, settings });
+    const ranked = await enrichAndRank('term', [low, high], { now: NOW });
 
     expect(ranked[0].candidate.registryName).toBe('io.x/high');
     expect(ranked[1].candidate.registryName).toBe('io.x/low');
@@ -96,7 +94,7 @@ describe('enrichAndRank', () => {
 
     const low = candidate('io.x/low', 'b/low', 'low-pkg');
     const high = candidate('io.x/high', 'a/high', 'high-pkg');
-    const ranked = await enrichAndRank('term', [low, high], { now: NOW, settings });
+    const ranked = await enrichAndRank('term', [low, high], { now: NOW });
 
     expect(ranked[0].candidate.registryName).toBe('io.x/high');
   });
@@ -105,17 +103,9 @@ describe('enrichAndRank', () => {
     jest.spyOn(global, 'fetch').mockRejectedValue(new Error('network dead'));
     const a = candidate('io.x/a', 'x/a', 'a-pkg');
     const b = candidate('io.x/b', 'x/b', 'b-pkg');
-    const ranked = await enrichAndRank('term', [a, b], { now: NOW, settings });
+    const ranked = await enrichAndRank('term', [a, b], { now: NOW });
     // status provider still contributes equally (both active) → tie → stable order.
     expect(ranked.map((r) => r.candidate.registryName)).toEqual(['io.x/a', 'io.x/b']);
-  });
-
-  it('returns candidates unscored when no providers are enabled', async () => {
-    const disabled = { ...settings, providers: settings.providers.map((p) => ({ ...p, enabled: false })) };
-    const a = candidate('io.x/a', 'x/a', 'a-pkg');
-    const ranked = await enrichAndRank('term', [a], { now: NOW, settings: disabled });
-    expect(ranked[0].score).toBe(0);
-    expect(ranked[0].signals).toEqual([]);
   });
 
   it('cancels active provider IO and never starts the next provider or candidate lookup', async () => {
@@ -130,7 +120,7 @@ describe('enrichAndRank', () => {
     });
     const first = candidate('io.x/cancel-first', 'x/cancel-first', '@x/cancel-first');
     const second = candidate('io.x/cancel-second', 'x/cancel-second', '@x/cancel-second');
-    await expect(enrichAndRank('cancel', [first, second], { now: NOW, settings, signal: controller.signal })).rejects.toThrow('Research cancelled');
+    await expect(enrichAndRank('cancel', [first, second], { now: NOW, signal: controller.signal })).rejects.toThrow('Research cancelled');
     expect(requests).toHaveLength(1);
     expect(requests[0]).toContain('/search/repositories');
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -147,7 +137,7 @@ describe('enrichAndRank', () => {
         controller.abort(new DOMException('Body cancelled', 'AbortError'));
       }),
     } as unknown as Response));
-    await expect(enrichAndRank('body-cancel', [candidate('io.x/body-cancel', 'x/body-cancel', '@x/body-cancel')], { now: NOW, settings, signal: controller.signal })).rejects.toThrow('Body cancelled');
+    await expect(enrichAndRank('body-cancel', [candidate('io.x/body-cancel', 'x/body-cancel', '@x/body-cancel')], { now: NOW, signal: controller.signal })).rejects.toThrow('Body cancelled');
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

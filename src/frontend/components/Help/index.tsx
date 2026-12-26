@@ -48,7 +48,7 @@ export default function Help() {
       </Section>
       <Section title={t('help.tour')} anchor="tour"><TourRows /></Section>
       <Section title={t('help.problem')} description={t('help.problemText')} anchor="problem">
-        <Box sx={{ ml: -1.5 }}><BugReportButton variant="button" /></Box>
+        <Box sx={{ ml: -1.5 }}><BugReportButton /></Box>
         <Fold title={t('settings.diagnostics.title')}><DiagnosticReport /></Fold>
       </Section>
       <Section title={t('feedback.title')} description={t('feedback.description')} anchor="feedback"><Feedback /></Section>

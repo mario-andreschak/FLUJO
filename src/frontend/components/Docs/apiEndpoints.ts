@@ -651,6 +651,12 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'The execution’s run history: the newest runs, oldest first. "older" in the answer is the "before" of the request for the runs before them.',
       },
       {
+        method: 'DELETE',
+        path: '/api/planned-executions/{id}/starts',
+        summary: 'Take the starts that wait in line out of it. POST /api/trash/{undoId}/restore puts them back in their places.',
+        response: '{ cleared: number, undoId?: string } · 404',
+      },
+      {
         method: 'POST',
         path: '/api/planned-executions/preview-schedule',
         summary: 'Validate a cron pattern and preview its next fire times (editor helper).',
@@ -928,6 +934,45 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'GET',
+        path: '/api/chat-imports',
+        summary: 'List what this person brings in from other apps and how far each of it is.',
+      },
+      {
+        method: 'POST',
+        path: '/api/chat-imports',
+        summary: 'Bring in the chats of a file: the export of ChatGPT, of Claude, or a backup of FLUJO.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'uploadId', type: 'string', required: true, description: 'A file sent in parts to /api/uploads.' },
+          { name: 'fileName', type: 'string', required: true, description: 'The name the person knows the file by.' },
+        ],
+        notes: ['Answers at once. The work goes on by itself after a restart, and when a full disk has room again.'],
+      },
+      {
+        method: 'DELETE',
+        path: '/api/chat-imports/{importId}',
+        summary: 'Stop bringing in chats, or forget what was brought in. The chats that came stay.',
+      },
+      {
+        method: 'GET',
+        path: '/api/chat-imports/here',
+        summary: 'List the chats of Claude Code and Codex on the computer FLUJO runs on.',
+        paramsLabel: 'Query',
+        params: [
+          { name: 'apps', type: "'1'", description: 'Only which of the apps have chats, without opening any file.' },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/api/chat-imports/here',
+        summary: 'Bring in chats of that list.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'chats', type: '{ id, title }[]', required: true, description: 'Ids of the list. Nothing else can be read this way.' },
+        ],
+      },
+      {
+        method: 'GET',
         path: '/api/backups',
         summary: 'List the backups and restores of this workspace and how far each of them is.',
       },
@@ -1023,7 +1068,7 @@ const p = (name: string, type: string, description: string, required = false): A
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Technical workspace name (workspace.name).', true), p('title', 'string', 'New name for people; any text. Leave it out to change only roots.'), p('newName', 'string', 'Older field for title; with the same value as name and roots, only roots change.'), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 empty name or invalid roots · 404 · 503 layout unavailable' },
   'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 409 · 503' },
-  'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation', 'ticket', 'persona' or 'persona-task'."), p('ownerId', 'string', 'Only what belonged to this one thing, like the tasks of one agent with memory.')], response: 'TrashEntry[]' },
+  'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation', 'automation-starts', 'ticket', 'persona' or 'persona-task'."), p('ownerId', 'string', 'Only what belonged to this one thing, like the tasks of one agent with memory.')], response: 'TrashEntry[]' },
   'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },
   'POST /api/trash/{id}/restore': { requestBody: 'none', response: '{ restored: true, item: TrashEntry } · 404' },
   'GET /api/tickets': { paramsLabel: 'Query', params: [p('status', "'open' | 'done'", 'Filter by status.'), p('label', 'string', 'Filter by label.'), p('search', 'string', 'Text search.'), p('locale', 'string', 'Search FLUJO’s own tickets as they read in this language, for example de.'), p('limit', 'integer', 'Page size (default 20).'), p('offset', 'integer', 'Page offset (default 0).'), p('presence', 'string', '1 returns only a count.')], response: '{ items: Ticket[], total, hasMore } · with presence=1: { count }' },
@@ -1069,6 +1114,11 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata } } } or { value, metadata } for one key; secrets masked by default' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
   'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
+  'GET /api/chat-imports': { response: "{ imports: [{ id, createdAt, state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed', problem, progress, title, came: [{ chat, title, isNew }], alreadyHere, damaged, notRead }], mayBringBackBackups }" },
+  'POST /api/chat-imports': { paramsLabel: 'Body', params: [p('uploadId', 'string', 'A file sent in parts to /api/uploads.', true), p('fileName', 'string', 'The name of the file.', true)], response: '202 { import } · 400 · 404 · 507 disk full' },
+  'DELETE /api/chat-imports/{importId}': { response: '204' },
+  'GET /api/chat-imports/here': { paramsLabel: 'Query', params: [p('apps', "'1'", 'Only which of the apps have chats.')], response: '{ chats: [{ id, app, title, folder, at, bytes, here }], unreadable, isReading } or { apps } · 403' },
+  'POST /api/chat-imports/here': { paramsLabel: 'Body', params: [p('chats', 'object[]', '{ id, title } of the list.', true)], response: '202 { import } · 400 · 403' },
   'GET /api/backups': { response: "{ backups: [{ id, kind: 'backup' | 'restore', state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed', bytesDone, bytesTotal, size, leftOut, path }] } · 403 · 423" },
   'POST /api/backups': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true), p('from', 'object', '{ uploadId, fileName } or { backupId } restores that file.')], response: '202 { backup } · 400 · 403 · 404 · 507 disk full' },
   'GET /api/backups/{backupId}/file': { response: 'application/zip; 206 for a Range · 403 · 404' },

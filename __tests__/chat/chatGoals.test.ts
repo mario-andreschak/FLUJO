@@ -463,14 +463,7 @@ describe('goals in a chat with an agent', () => {
     expect((await patchGoal(id, 'resume')).status).toBe(404);
   });
 
-  it('refuses goals for Persona chats, unknown chats and empty text', async () => {
-    await saveCollectionItem('conversations', 'goal-persona', {
-      conversationId: 'goal-persona', title: 'Persona chat', flowId: '', personaTargetId: 'persona_1', messages: [],
-      createdAt: 1, updatedAt: 1, trackingInfo: { executionId: 'exec-goal-persona', startTime: 1, nodeExecutionTracker: [] },
-    });
-    const persona = await setGoal('goal-persona', 'Keep notes');
-    expect(persona.status).toBe(409);
-    expect(await persona.json()).toMatchObject({ reason: 'persona_owned' });
+  it('refuses goals for unknown chats and empty text', async () => {
     expect((await setGoal('goal-missing', 'Anything')).status).toBe(404);
 
     agentFlow('goal-text');

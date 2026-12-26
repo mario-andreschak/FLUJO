@@ -8,6 +8,7 @@ import { getDataDir } from '@/utils/paths';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { credentialMigrationPath, isCredentialMigrationPending } from '@/utils/encryption/credentialMigrationState';
 import { DEFAULT_PASSWORD, KDF_ITERATIONS, decryptLegacy, newKeyring, open, seal, unwrapKeyring, unwrapLegacyKey, wrapKeyring, type EncryptionMetadata, type Keyring } from '@/utils/encryption/format';
+import { keepKeyFileCopy } from '@/utils/encryption/keyFileCopies';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 import { encodeOAuthValue, OAUTH_CREDENTIAL_FORMAT, readSourceOAuthValue } from '@/utils/encryption/oauthCredentialEnvelope';
 import { readOperatorSecret } from '@/utils/encryption/operatorSecret';
@@ -33,7 +34,7 @@ const JOURNAL_STORES: readonly string[] = [...CREDENTIAL_STORES, StorageKey.ENCR
 const KEPT_COPY_FOLDERS = [StorageKey.TRASH, 'machine-changes'];
 const isKeptCopy = (store: string) => KEPT_COPY_FOLDERS.some(folder => store.startsWith(`${folder}/`) && /^[A-Za-z0-9-]+$/.test(store.slice(folder.length + 1)));
 const KEPT_COPY_KINDS: Record<string, typeof CREDENTIAL_STORES[number]> = {
-  model: StorageKey.MODELS, 'mcp-server': StorageKey.MCP_SERVERS, app: StorageKey.MCP_SERVERS,
+  model: StorageKey.MODELS, 'mcp-server': StorageKey.MCP_SERVERS, app: StorageKey.MCP_SERVERS, 'outside-agent': StorageKey.A2A_AGENTS,
 };
 // Version 1's producer attempted every one of these stores and skipped only
 // ENOENT. Its omissions witness absence only for this original inventory.
@@ -309,12 +310,14 @@ async function applyJournal(journal: Journal, rollback: boolean, options: Creden
   await operation.assertOwned();
   await validateCurrent(journal);
   await operation.assertOwned(); // Check the entire inventory before replacing any file.
+  let committed: { metadata: EncryptionMetadata; ring: Keyring } | undefined;
   if (!rollback) {
     const target = Buffer.from(journal.entries[StorageKey.ENCRYPTION_KEY].after, 'base64');
     try {
       const password = journal.protection === 'operator-file' ? await readOperatorSecret() : options.recoveryPassphrase;
       if (!password) throw new Error();
-      await unwrapKeyring(JSON.parse(target.toString('utf8')), password);
+      const metadata = JSON.parse(target.toString('utf8')) as EncryptionMetadata;
+      committed = { metadata, ring: await unwrapKeyring(metadata, password) };
     } catch { throw new CredentialMigrationError('PROFILE_UNAVAILABLE'); }
     finally { target.fill(0); }
   }
@@ -351,6 +354,7 @@ async function applyJournal(journal: Journal, rollback: boolean, options: Creden
   await operation.assertOwned();
   await syncParent();
   await operation.assertOwned();
+  if (committed) await keepKeyFileCopy(committed.metadata, committed.ring);
   lockServer();
   const prior = JSON.parse(Buffer.from(journal.entries[StorageKey.ENCRYPTION_KEY].before, 'base64').toString('utf8')) as EncryptionMetadata;
   return { status: rollback ? 'rolled-back' : 'committed', protection: rollback

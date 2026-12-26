@@ -69,6 +69,8 @@ export interface MeetingPersonaHeartbeat {
   authorityFor(participantId: string): FlowExecutionAuthority | undefined;
   /** This one is not reserved for the meeting any more: it was deleted, or its work was stopped. */
   lost(participantId: string): boolean;
+  /** This one takes no turn any more; the others are still held. */
+  letGo(participantId: string): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -143,7 +145,7 @@ function reservationIdempotencyKey(
   participant: MeetingParticipant,
   attemptId: string,
 ): string {
-  return `meeting:${meeting.id}:${attemptId}:${participant.id}`;
+  return `meeting:${meeting.id}:${attemptId}:${participant.id}${participant.cameBackSeq === undefined ? '' : `:${participant.cameBackSeq}`}`;
 }
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
@@ -490,14 +492,14 @@ export function startMeetingPersonaHeartbeat(
 ): MeetingPersonaHeartbeat {
   const gone = new Map(reservations.map((reservation) => [reservation.participantId, new AbortController()]));
   const lose = ({ participantId }: MeetingPersonaReservation, error: unknown) => gone.get(participantId)!.abort(error);
-  const heartbeats = reservations.map((reservation) => startReservationHeartbeat({
+  const heartbeats = new Map(reservations.map((reservation) => [reservation.participantId, startReservationHeartbeat({
     holds: `the reservation of Persona ${reservation.personaId}`,
     intervalMs: Math.min(5_000, Math.floor(MEETING_PERSONA_LEASE_TTL_MS / 3)),
     ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
     renew: () => renewPersonaActivityLease({ ...reservation.fence, ttlMs: MEETING_PERSONA_LEASE_TTL_MS }),
     isLost: (error) => isPersonaActivityLost(error, reservation.fence),
     onLost: (error) => lose(reservation, error),
-  }));
+  })]));
   const whileReserved = async <T>(reservation: MeetingPersonaReservation, work: () => Promise<T>): Promise<T> => {
     if (gone.get(reservation.participantId)!.signal.aborted || meeting.aborted) {
       throw new Error('Meeting Persona execution authority was lost.');
@@ -527,13 +529,14 @@ export function startMeetingPersonaHeartbeat(
       };
     },
     lost: (participantId) => gone.get(participantId)?.signal.aborted ?? false,
+    letGo: async (participantId) => heartbeats.get(participantId)?.stop(),
     stop: async () => {
-      await Promise.all(heartbeats.map((heartbeat) => heartbeat.stop()));
+      await Promise.all([...heartbeats.values()].map((heartbeat) => heartbeat.stop()));
     },
   };
 }
 
-/** Close meeting Activities and wake each Persona's remaining mailbox. */
+/** Close meeting Activities and wake each Persona's remaining mailbox, without waiting for the work that is in it. */
 export async function completeMeetingPersonaReservations(
   reservations: MeetingPersonaReservation[],
   status: 'completed' | 'cancelled' | 'error',
@@ -557,14 +560,8 @@ export async function completeMeetingPersonaReservations(
       });
     }
   }));
-  await Promise.all([...personas].map(async (personaId) => {
-    try {
-      const { pumpPersonaFlowDispatches } = await import(
-        '@/backend/services/enduringAgents/personaDispatcher'
-      );
-      await pumpPersonaFlowDispatches(personaId);
-    } catch (error) {
-      log.warn('Could not wake Persona dispatcher after meeting', { personaId, error });
-    }
-  }));
+  const { pumpPersonaFlowDispatches } = await import('@/backend/services/enduringAgents/personaDispatcher');
+  for (const personaId of personas) {
+    void pumpPersonaFlowDispatches(personaId).catch((error) => log.warn('Could not wake Persona dispatcher after meeting', { personaId, error }));
+  }
 }

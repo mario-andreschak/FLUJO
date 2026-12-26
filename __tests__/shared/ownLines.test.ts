@@ -1,8 +1,8 @@
-import { AFTER_CUT_OFF_LINE, clockLine, withFlujoLines, withLinesApart } from '@/backend/execution/flow/messageClock';
+import { withLinesApart } from '@/backend/execution/flow/messageClock';
+import { AFTER_CUT_OFF_LINE, clockLine, withFlujoLines, withoutOwnLines } from '@/utils/shared/ownLines';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { extractLatestDisplayableMessage, extractMessageText } from '@/utils/shared/conversationPreview';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
-import { withoutOwnLines } from '@/utils/shared/ownLines';
 
 const clock = clockLine(new Date('2026-12-25T18:55:00Z'));
 const picture = { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } } as const;

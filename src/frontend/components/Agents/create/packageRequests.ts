@@ -6,6 +6,10 @@ export interface InstalledPackage {
   version: string;
   newVersion?: string;
   installedAt: string;
+  /** The apps it brought, by their names. */
+  apps?: string[];
+  /** The apps of it nothing is known about yet, for example because the public list of apps did not answer. */
+  notHere?: { name: string; reason: string }[];
   entityCounts: { flows: number; models: number; servers: number; plannedExecutions: number };
 }
 

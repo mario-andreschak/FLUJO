@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { personasService, type PersonaAppChange, type PersonaAppChoice } from '@/frontend/services/personas';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
-import { wordSearch } from '@/frontend/utils/wordSearch';
+import { wordSearch } from '@/utils/shared/wordSearch';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';

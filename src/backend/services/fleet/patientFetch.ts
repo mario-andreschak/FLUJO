@@ -1,5 +1,6 @@
+import net from 'node:net';
 import tls from 'node:tls';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Agent, buildConnector, errors, fetch as undiciFetch } from 'undici';
 import { machineIssuer } from './machineCertificate';
 
 /**
@@ -16,6 +17,9 @@ export const LONGEST_CALL_MS = 2_147_000_000;
 
 /** An older FLUJO says nothing until its answer is ready; it never took longer than this. */
 export const FIRST_SIGN_MS = 61 * 60_000;
+
+/** A machine that is there takes a connection at once, however busy its FLUJO is: the computer answers, not FLUJO. */
+export const CONNECT_MS = 4_000;
 
 export const PATIENT_TIMEOUTS = { headersTimeout: 0, bodyTimeout: 0 } as const;
 
@@ -34,7 +38,29 @@ export type FleetFetch = (input: string | URL | Request, init?: FleetRequestInit
 
 interface PatientGlobals { __flujoFleetPatientAgent?: Agent; __flujoFleetPeerAgents?: Map<string, Agent> }
 const root = globalThis as typeof globalThis & PatientGlobals;
-const agent = (): Agent => (root.__flujoFleetPatientAgent ??= new Agent(PATIENT_TIMEOUTS));
+
+/** Connects within `CONNECT_MS`. What comes after that, such as agreeing on the encryption, has the time it needs. */
+function soonConnected(security: buildConnector.BuildOptions = {}): buildConnector.connector {
+  const encrypt = buildConnector(security);
+  return (options, callback) => {
+    const encrypted = options.protocol === 'https:';
+    const socket = net.connect({ host: options.hostname, port: Number(options.port) || (encrypted ? 443 : 80), noDelay: true, keepAlive: true, keepAliveInitialDelay: 60_000 });
+    const failed = (error: Error) => callback(error, null);
+    const tooLate = setTimeout(() => {
+      socket.destroy(new errors.ConnectTimeoutError(`No connection to ${options.hostname} within ${CONNECT_MS / 1000} seconds`));
+    }, CONNECT_MS);
+    socket.once('close', () => clearTimeout(tooLate));
+    socket.once('error', failed);
+    socket.once('connect', () => {
+      clearTimeout(tooLate);
+      socket.off('error', failed);
+      if (encrypted) encrypt({ ...options, httpSocket: socket }, callback);
+      else callback(null, socket);
+    });
+  };
+}
+
+const agent = (): Agent => (root.__flujoFleetPatientAgent ??= new Agent({ ...PATIENT_TIMEOUTS, connect: soonConnected() }));
 
 /**
  * The connections to one machine by its key. Each machine has its own, so a connection proved for one machine never
@@ -47,7 +73,7 @@ function peerAgent(peerKey: string): Agent {
   const secureContext = tls.createSecureContext({ ca: machineIssuer(peerKey), minVersion: 'TLSv1.3' });
   const made = new Agent({
     ...PATIENT_TIMEOUTS,
-    connect: { secureContext, rejectUnauthorized: true, checkServerIdentity: () => undefined, maxCachedSessions: 0 },
+    connect: soonConnected({ secureContext, rejectUnauthorized: true, checkServerIdentity: () => undefined, maxCachedSessions: 0 }),
   });
   agents.set(peerKey, made);
   return made;

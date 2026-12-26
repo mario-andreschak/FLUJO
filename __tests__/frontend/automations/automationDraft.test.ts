@@ -50,6 +50,15 @@ it('gives a copy the agent that was chosen for it', () => {
   expect(inputOf({ ...copyOf(source, 'b'), personaId: undefined, flowId: 'write' }, 'b', source)).not.toHaveProperty('personaId');
 });
 
+it('keeps when it asks, also for one that ends instead of asking', () => {
+  expect(draftOf().approvalPolicy).toBe('auto');
+  for (const approvalPolicy of ['matters', 'pause', 'fail'] as const) {
+    const before = automation('a', { approvalPolicy });
+    expect(changesOf(draftOf(before), 'a', before)).toEqual({});
+    expect(changesOf({ ...draftOf(before), approvalPolicy: 'auto' }, 'a', before)).toEqual({ approvalPolicy: 'auto' });
+  }
+});
+
 it('sends only what was changed', () => {
   const before = automation('a', { prompt: 'Old', overlapStrategy: 'skip' });
   expect(changesOf(draftOf(before), 'a', before)).toEqual({});

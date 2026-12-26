@@ -72,13 +72,14 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
   const save = async (text: string) => {
     if (await act(() => chatService.setChatGoal(chatId, text))) writeGoal(undefined);
   };
-  if (answerer?.kind === 'memory' && answerer.id) {
-    return (
-      <Section title={t('chat.details.goal.title')} section="goal">
-        <Quiet>{t('chat.details.goal.ofAgent')}</Quiet>
-        <QuietButton size="small" href={agentHref(answerer.id, { tab: 'tasks' })}>{t('chat.details.goal.openAgent')}</QuietButton>
-      </Section>
-    );
+  const goalsOfAgent = answerer?.kind === 'memory' && answerer.id && (
+    <>
+      <Quiet>{t('chat.details.goal.ofAgent')}</Quiet>
+      <QuietButton size="small" href={agentHref(answerer.id, { tab: 'tasks' })}>{t('chat.details.goal.openAgent')}</QuietButton>
+    </>
+  );
+  if (goalsOfAgent && !goal) {
+    return <Section title={t('chat.details.goal.title')} section="goal">{goalsOfAgent}</Section>;
   }
   if (!goal && isNotForThisChat(copy)) {
     return (
@@ -132,6 +133,7 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
         </Buttons>
       )}
       {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
+      {goalsOfAgent}
     </Section>
   );
 }

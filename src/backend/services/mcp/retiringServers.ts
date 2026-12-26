@@ -13,11 +13,14 @@ export function retiringServerConfig(serverName: string): MCPServerConfig | unde
   return retiring().get(runtimeKey(serverName));
 }
 
-/** Folders in `mcp-servers` that a deleted app still needs: to come back from the trash, or for work begun before. */
-export async function rootsOfDeletedServers(exceptTrashId?: string): Promise<string[]> {
+/** Deleted apps that still need their files: to come back from the trash, or for work begun before. */
+export async function deletedServersWithFiles(exceptTrashId?: string): Promise<MCPServerConfig[]> {
   const deleted = (await readTrashItems<MCPServerConfig>({ kind: 'mcp-server' })).filter(({ id }) => id !== exceptTrashId);
-  return [...deleted.map(({ payload }) => payload), ...retiring().values()].flatMap(({ rootPath }) => rootPath ?? []);
+  return [...deleted.map(({ payload }) => payload), ...retiring().values()];
 }
+
+export const rootsOfDeletedServers = async (): Promise<string[]> =>
+  (await deletedServersWithFiles()).flatMap(({ rootPath }) => rootPath ?? []);
 
 export function keepRetiringServer(config: MCPServerConfig): void {
   retiring().set(runtimeKey(config.name), config);

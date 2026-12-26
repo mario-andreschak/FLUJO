@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { useMachineChanges } from '@/frontend/components/MachineChanges/machineChanges';
 import { EmptyState, ListAndDetails, MainButton, MoreMenu, PageHead, Sheet, TabbedContent, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
+import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -24,7 +26,7 @@ import MachineList from './MachineList';
 import { keyOf, openedOf, sectionsOf, type Entry, type ShownPart } from './machineOrder';
 import { didNotWork, machineState, type Shown } from './machineWords';
 import Notices from './Notices';
-import OpenedDetails, { removedAgent } from './OpenedDetails';
+import OpenedDetails from './OpenedDetails';
 import type { PageParts } from './pageParts';
 import SeveralBar, { SeveralFailed } from './SeveralBar';
 import { doingOf, failedOf } from './useMachineActions';
@@ -46,7 +48,6 @@ export default function MachinesPage() {
   const address = useMachinesAddress();
   const { fleet, building, creations, machines: allMachines, nameOf } = useMachines();
   const { overview, events, refresh, subscribe } = fleet;
-  const outside = useOutsideAgents();
   const factoryTree = useFactoryTree();
   const changesHere = useMachineChanges().length;
   const actions = useFleetAction();
@@ -55,6 +56,8 @@ export default function MachinesPage() {
   const [search, setSearch] = useState('');
   const [show, setShow] = useWorkspaceUiPreference<ShownPart>('flujo-ui:machines:show', 'all');
   const [isFactoryOpen, setIsFactoryOpen] = useState(false);
+  const outside = useOutsideAgents(setSaid);
+  const [isTrashOpen, setIsTrashOpen] = useState(false);
   useTimeout(() => setSaid(''), said ? SAID_MS : null, said);
 
   const thisMachine = overview?.thisMachine;
@@ -101,7 +104,7 @@ export default function MachinesPage() {
     thisMachine,
     machines: allMachines.filter(({ machineId }) => !unlessUndone.isDone(machineId)),
     teams: [...known, ...older.teams].map((team) => (unlessUndone.isDone(stoppedTeam(team.swarmId)) ? { ...team, status: 'stopped' } : team)),
-    outside: outside.agents.filter(({ id }) => !unlessUndone.isDone(removedAgent(id))),
+    outside: outside.agents,
   };
   const page: PageParts = {
     thisMachine,
@@ -141,6 +144,7 @@ export default function MachinesPage() {
     { key: 'accounts', label: t('fleet.accounts.title'), onSelect: address.openAccounts },
     { key: 'agent', label: t('fleet.outside.connect'), onSelect: () => address.add('agent') },
     { key: 'factory', label: t('ultrateam.fleet.connection'), onSelect: () => setIsFactoryOpen(true) },
+    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
   ];
   const sections = sectionsOf(everything, several.chosen ? 'machines' : show, search, words, openKey);
   const choosable = sections.flatMap((section) => section.entries)
@@ -190,6 +194,7 @@ export default function MachinesPage() {
           <Box sx={{ pt: 2 }}>
             <Notices fleet={fleet} building={building} outsideProblem={outside.problem} />
             {unlessUndone.problem && <Box sx={{ mb: 2 }}><FleetProblemAlert dense problem={unlessUndone.problem} onClose={unlessUndone.forgetProblem} /></Box>}
+            {outside.deletion.failed && <Box sx={{ mb: 2 }}><Failed reason={outside.deletion.failed.reason} onClose={outside.deletion.forgetFailure}>{outside.deletion.failed.text}</Failed></Box>}
             {several.failed && <Box sx={{ mb: 2 }}><SeveralFailed failed={several.failed} onClose={several.forgetFailed} /></Box>}
             {isGone && <Alert severity="info" sx={{ mb: 2 }} onClose={address.close}>{t('magicLink.notFound')}</Alert>}
             <ListAndDetails
@@ -203,7 +208,7 @@ export default function MachinesPage() {
                   creations={creations}
                   factoryTree={factoryTree}
                   onAgentChanged={outside.put}
-                  onAgentRemoved={outside.load}
+                  onDeleteAgent={(agent) => { address.leave(agent.id); void outside.deletion.remove([agent]); }}
                 />
               )}
               detailsOpen={openedEntry !== undefined && !isBeside}
@@ -218,7 +223,8 @@ export default function MachinesPage() {
       <Sheet open={isFactoryOpen} title={t('ultrateam.fleet.connection')} onClose={() => setIsFactoryOpen(false)}>
         <FactoryConnection fleetIds={known.filter((team) => team.kind === 'factory-fleet' && team.machineId === thisId).map(({ swarmId }) => swarmId)} onSaved={() => { void refresh({ fresh: true }); }} />
       </Sheet>
-      <UndoToast items={unlessUndone.toasts} onDismiss={unlessUndone.dismiss} />
+      <RecentlyDeletedDialog kind="outside-agent" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={outside.load} />
+      <UndoToast items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
     </>
   );
 }

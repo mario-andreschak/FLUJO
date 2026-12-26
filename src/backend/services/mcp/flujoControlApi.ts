@@ -60,6 +60,7 @@ export const FLUJO_AUTOMATION_TOOLS = [
   'update_planned_execution',
   'create_planned_execution',
   'delete_planned_execution',
+  'clear_waiting_starts',
   'create_ticket_for_human',
 ] as const;
 

@@ -1,35 +1,41 @@
 // Keeps an agent chat working toward its goal: after each reply it starts the next turn.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal, ChatGoalRefusal } from '@/shared/types/chatGoal';
 import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
-import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { conversationFileStats } from '@/backend/execution/flow/conversationFiles';
-import { bindToCurrentWorkspace, getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { freePlace } from '@/backend/execution/flow/chatDelivery';
+import { chatForNextMessage } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { asNextAnswerFinds, memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
+import { giveToPersona, liesWithPersona, takeFromPersona, untilPersonaTookIt } from '@/backend/execution/flow/personaChatDelivery';
+import { withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow, type FlowRunMessageInput } from '@/backend/execution/flow/runFlow';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { chatGoalRetryTimes, listDueChatGoals, loadChatGoal, mutateChatGoal } from './chatGoalStore';
+import { chatGoalRetryTimes, listDueChatGoals, loadChatGoal, mutateChatGoal, pauseChatGoal } from './chatGoalStore';
 import { savedGuidanceIsLight } from '@/backend/execution/flow/systemPromptFreeze';
 
-export { clearChatGoal, loadChatGoal as getChatGoal, pauseChatGoal } from './chatGoalStore';
+export { clearChatGoal, loadChatGoal as getChatGoal } from './chatGoalStore';
 import {
-  GOAL_BUSY_RETRY_MS,
   beginChatGoalTurn,
   canStartChatGoalTurn,
   chatGoalTurnText,
   chatTurnOutcome,
   reviewChatTurn,
   settleChatGoal,
+  withoutChatGoalTurn,
 } from './chatGoalPolicy';
 
 const log = createLogger('backend/services/chatGoals/chatGoalRuntime');
@@ -47,11 +53,14 @@ const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 const runtime = globalThis as typeof globalThis & {
   __flujoChatGoalChecks?: Map<string, CheckEntry>;
   __flujoChatGoalListeners?: Set<string>;
+  /** A goal goes on by itself: it is no part of the run or request that made FLUJO look at it. */
+  __flujoChatGoalOnItsOwn?: ReturnType<typeof AsyncLocalStorage.snapshot>;
 };
 const checks = () => (runtime.__flujoChatGoalChecks ??= new Map());
 const listeners = () => (runtime.__flujoChatGoalListeners ??= new Set());
+const onItsOwn = runtime.__flujoChatGoalOnItsOwn ??= AsyncLocalStorage.snapshot();
 
-export type ChatGoalCheck = 'none' | 'waiting' | 'paused' | 'achieved' | 'later' | 'busy' | 'started';
+export type ChatGoalCheck = 'none' | 'waiting' | 'paused' | 'achieved' | 'later' | 'started';
 
 type GoalTurnMessage = FlowRunMessageInput & Pick<FlujoChatMessage, 'id' | 'timestamp' | 'goalTurn'>;
 
@@ -65,10 +74,6 @@ export async function readChatGoalTarget(conversationId: string): Promise<
 > {
   const state = await loadConversationStateReadOnly(conversationId);
   if (!state) return { refusal: 'not_found', message: 'Conversation not found.' };
-  if (state.personaArchived) return { refusal: 'read_only', message: 'This conversation is read-only.' };
-  if (isAnsweredByPersona(state)) {
-    return { refusal: 'persona_owned', message: 'Persona chats use Persona goals.' };
-  }
   if (isExecutionProtectedState(state)) return { refusal: 'protected', message: 'This conversation is managed by its owner.' };
   return { state };
 }
@@ -93,7 +98,8 @@ export function scheduleChatGoalCheck(conversationId: string, delayMs = CHAT_GOA
   }
   const entry: CheckEntry = { running: false, again: false, dueAt };
   checks().set(key, entry);
-  const fire = bindToCurrentWorkspace(async () => {
+  const workspace = getCurrentWorkspace();
+  const fire = () => onItsOwn(() => runWithWorkspace(workspace, async () => {
     entry.running = true;
     entry.timer = undefined;
     let nextDelayMs = CHAT_GOAL_CHECK_DELAY_MS;
@@ -114,7 +120,7 @@ export function scheduleChatGoalCheck(conversationId: string, delayMs = CHAT_GOA
       checks().delete(key);
       if (entry.again) scheduleChatGoalCheck(conversationId, nextDelayMs);
     }
-  });
+  }));
   entry.timer = setTimeout(() => { void fire(); }, Math.min(waitMs, MAX_TIMER_DELAY_MS));
   entry.timer.unref?.();
 }
@@ -138,32 +144,110 @@ async function conversationIsGone(conversationId: string): Promise<boolean> {
   }
 }
 
-async function startGoalTurn(conversationId: string, state: SharedState, message: GoalTurnMessage): Promise<ChatGoalCheck> {
-  let permit;
-  try {
-    permit = await acquireFlowRunAdmissionWhenAvailable(
-      { conversationId, messages: state.messages },
-      { deadline: Date.now() + chatAdmissionWaitMs() },
-    );
-  } catch (error) {
-    if (!isFlowRunPressureError(error)) throw error;
-    log.info('FLUJO is busy; the goal goes on shortly', { conversationId });
-    await mutateChatGoal(conversationId, (goal) => (goal?.turn?.messageId === message.id
-      ? { goal: { ...goal, turn: undefined, rounds: goal.rounds - 1, retryAt: Date.now() + GOAL_BUSY_RETRY_MS }, result: undefined }
-      : { result: undefined }));
-    return 'busy';
+/** Who gets the next turn: an agent with memory by its id, everybody else without one. */
+interface Answerer { personaId?: string }
+
+const goalTurnOf = (state: SharedState, message: GoalTurnMessage) => ({
+  mode: 'conversation' as const,
+  flujo: true,
+  messages: [message],
+  resumeAsNewTurn: true,
+  requireApproval: approvalLevelOf(state),
+  userTurn: false,
+  source: isWorkerMode() ? 'internal' as const : 'chat' as const,
+});
+
+/** Its turns are done for whoever set the goal, and with no more rights than that one had. */
+const asSetBy = <Value>(goal: ChatGoal, state: SharedState, work: () => Value): Value =>
+  runForAutomationStarter(goal.startedBy ?? state.startedBy, () => runForLinkedMachine(goal.linkedMachine ?? state.linkedMachine, work));
+
+/** An agent with memory takes the turn when its other work lets it. */
+async function askPersona(personaId: string, state: SharedState, message: GoalTurnMessage): Promise<void> {
+  const { conversationId } = state;
+  await giveToPersona(personaId, conversationId!, message.id, state.personaBehaviorSlotKey, goalTurnOf(state, message));
+  void untilPersonaTookIt(personaId, conversationId!, message.id, new AbortController().signal)
+    .catch((error) => log.warn('Could not wait for the agent with memory', { conversationId, error }))
+    .finally(() => scheduleChatGoalCheck(conversationId!));
+}
+
+/**
+ * A turn that an agent with memory has not begun yet. It is taken back when the goal rests or somebody else was
+ * chosen; then somebody else can have it at once.
+ */
+async function waitsWithPersona(conversationId: string): Promise<boolean> {
+  const goal = await loadChatGoal(conversationId);
+  const { messageId, inboxOf } = goal?.turn ?? {};
+  if (!goal || !messageId || !inboxOf || !await liesWithPersona(inboxOf, conversationId, messageId)) return false;
+  const state = await loadConversationState(conversationId);
+  if (!state || state.messages.some(({ id }) => id === messageId)) return false;
+  if (goal.state === 'active' && memoryAgentOf(asNextAnswerFinds(state)) === inboxOf) return true;
+  if (!await takeFromPersona(inboxOf, conversationId, messageId)) return true;
+  await mutateChatGoal(conversationId, (latest) => (latest?.turn?.messageId === messageId
+    ? { goal: withoutChatGoalTurn(latest), result: undefined } : { result: undefined }));
+  return false;
+}
+
+/**
+ * Brings the goal up to date with the chat. When its next turn is due, this says who gets it, and `begins` starts it
+ * if that is still so.
+ */
+async function lookAtGoal(conversationId: string, begins?: Answerer): Promise<ChatGoalCheck | Answerer> {
+  const saved = await loadChatGoal(conversationId);
+  if (!saved) return 'none';
+  if (saved.state === 'achieved') return 'achieved';
+  const loaded = await loadConversationState(conversationId);
+  if (!loaded) {
+    if (await conversationIsGone(conversationId)) {
+      await mutateChatGoal(conversationId, () => ({ goal: null, result: undefined }));
+    }
+    return 'none';
   }
+  if (isExecutionProtectedState(loaded)) return 'none';
+  const outcome = chatTurnOutcome(loaded);
+  if (outcome.kind === 'waiting') return 'waiting';
+  const state = (await chatForNextMessage(conversationId, loaded)) ?? loaded;
+  const personaId = memoryAgentOf(state);
+  if (state.personaArchived || (isAnsweredByPersona(state) && !personaId)) {
+    await pauseChatGoal(conversationId, 'nobody');
+    return 'paused';
+  }
+
+  const now = Date.now();
+  const messageId = randomUUID();
+  const decision = await mutateChatGoal<ChatGoalCheck | Answerer | { goal: ChatGoal; message: GoalTurnMessage }>(conversationId, (goal) => {
+    if (!goal) return { result: 'none' };
+    if (goal.state === 'achieved') return { result: 'achieved' };
+    const lastId = state.messages.at(-1)?.id;
+    const settled = goal.turn || lastId !== goal.reviewedMessageId
+      ? settleChatGoal(goal, reviewChatTurn(state.messages, goal), outcome, now)
+      : goal;
+    const changed = settled === goal ? undefined : settled;
+    if (!canStartChatGoalTurn(settled, now)) {
+      return { goal: changed, result: settled.state === 'active' ? 'later' : settled.state };
+    }
+    if (!begins || begins.personaId !== personaId) return { goal: changed, result: { personaId } };
+    const next = beginChatGoalTurn(settled, messageId, now, personaId);
+    return {
+      goal: next,
+      result: {
+        goal: next,
+        message: {
+          id: messageId,
+          role: 'user',
+          content: chatGoalTurnText(settled, next.rounds, savedGuidanceIsLight(state)),
+          timestamp: now,
+          goalTurn: { goalId: next.id, round: next.rounds },
+        },
+      },
+    };
+  });
+  if (typeof decision === 'string' || !('goal' in decision)) return decision;
+  const { goal, message } = decision;
   try {
-    await withFlowRunAdmission(permit, () => runFlow({
-      conversationId,
-      mode: 'conversation',
-      flujo: true,
-      messages: [message],
-      resumeAsNewTurn: true,
-      requireApproval: approvalLevelOf(state),
-      userTurn: false,
-      source: isWorkerMode() ? 'internal' : 'chat',
-    }));
+    await asSetBy(goal, state, async () => {
+      if (personaId) await askPersona(personaId, state, message);
+      else await runFlow({ conversationId, ...goalTurnOf(state, message) });
+    });
   } catch (error) {
     // The next check sees that the turn did not land and counts a failed round.
     log.warn('A goal turn could not run', { conversationId, error });
@@ -173,63 +257,32 @@ async function startGoalTurn(conversationId: string, state: SharedState, message
 
 /**
  * Bring a chat's goal up to date and, when it may go on, start the next turn.
- * Runs under the chat's lock, so it never overlaps a reply. Safe to call any
- * number of times: every turn is looked at once, and a turn starts only when
- * the chat is idle and the last one has been looked at.
+ * Looks at the chat under its lock, so it never overlaps a reply, but waits for
+ * room without it: whoever writes or chooses another agent meanwhile goes
+ * first. Safe to call any number of times: every turn is looked at once, and a
+ * turn starts only when the chat is idle and the last one has been looked at.
  */
 export async function checkChatGoal(conversationId: string): Promise<ChatGoalCheck> {
   // Most chats have no goal: answer those without waiting for the chat's lock.
   const peek = await loadChatGoal(conversationId);
   if (!peek) return 'none';
   if (peek.state === 'achieved') return 'achieved';
-  return withConversationExecutionLock(conversationId, async () => {
-    const saved = await loadChatGoal(conversationId);
-    if (!saved) return 'none';
-    if (saved.state === 'achieved') return 'achieved';
-    const state = await loadConversationState(conversationId);
-    if (!state) {
-      if (await conversationIsGone(conversationId)) {
-        await mutateChatGoal(conversationId, () => ({ goal: null, result: undefined }));
-      }
-      return 'none';
-    }
-    if (isAnsweredByPersona(state) || state.personaArchived || isExecutionProtectedState(state)) return 'none';
-    const outcome = chatTurnOutcome(state);
-    if (outcome.kind === 'waiting') return 'waiting';
+  if (await waitsWithPersona(conversationId)) return 'waiting';
+  const look = (begins?: Answerer) => withConversationExecutionLock(conversationId, () => lookAtGoal(conversationId, begins));
+  let found = await look();
+  while (typeof found !== 'string') {
+    const answerer = found;
+    const permit = answerer.personaId ? undefined : await freePlace(conversationId, [], new AbortController().signal);
+    found = await withFlowRunAdmission(permit, () => look(answerer));
+  }
+  return found;
+}
 
-    const now = Date.now();
-    const messageId = randomUUID();
-    const decision = await mutateChatGoal<{ status: ChatGoalCheck; message?: GoalTurnMessage }>(conversationId, (goal) => {
-      if (!goal) return { result: { status: 'none' } };
-      if (goal.state === 'achieved') return { result: { status: 'achieved' } };
-      const lastId = state.messages.at(-1)?.id;
-      const settled = goal.turn || lastId !== goal.reviewedMessageId
-        ? settleChatGoal(goal, reviewChatTurn(state.messages, goal), outcome, now)
-        : goal;
-      if (!canStartChatGoalTurn(settled, now)) {
-        return {
-          goal: settled === goal ? undefined : settled,
-          result: { status: settled.state === 'active' ? 'later' : settled.state },
-        };
-      }
-      const next = beginChatGoalTurn(settled, messageId, now);
-      return {
-        goal: next,
-        result: {
-          status: 'started',
-          message: {
-            id: messageId,
-            role: 'user',
-            content: chatGoalTurnText(settled, next.rounds, savedGuidanceIsLight(state)),
-            timestamp: now,
-            goalTurn: { goalId: next.id, round: next.rounds },
-          },
-        },
-      };
-    });
-    if (!decision.message) return decision.status;
-    return startGoalTurn(conversationId, state, decision.message);
-  });
+/** Holds the goal until the person lets it go on. */
+export async function holdChatGoal(conversationId: string): Promise<ChatGoal | null> {
+  const goal = await pauseChatGoal(conversationId, 'person');
+  if (goal?.turn) scheduleChatGoalCheck(conversationId, 0);
+  return goal;
 }
 
 function newGoal(conversationId: string, text: string, state: Readonly<SharedState>, now: number): ChatGoal {
@@ -243,6 +296,8 @@ function newGoal(conversationId: string, text: string, state: Readonly<SharedSta
     rounds: 0,
     quietRounds: 0,
     failedRounds: 0,
+    startedBy: currentStarter(),
+    linkedMachine: linkedMachineMark(),
     ...(state.messages.at(-1)?.id ? { reviewedMessageId: state.messages.at(-1)!.id } : {}),
   };
 }

@@ -2,6 +2,7 @@ import type OpenAI from 'openai';
 import path from 'node:path';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { modelService } from '@/backend/services/model';
+import { askGitHub } from '@/backend/services/mcp/askGitHub';
 import {
   installRegistryServer,
   resolveRegistryEntry,
@@ -255,12 +256,10 @@ async function fetchJson(url: string, headers?: Record<string, string>, signal?:
 }
 
 async function discoverGitHub(query: string, signal: AbortSignal): Promise<WebDiscovery['github']> {
-  const url = new URL('https://api.github.com/search/repositories');
-  url.searchParams.set('q', `${query} mcp server in:name,description,readme`);
-  url.searchParams.set('sort', 'stars');
-  url.searchParams.set('order', 'desc');
-  url.searchParams.set('per_page', '8');
-  const data = await fetchJson(url.toString(), { 'user-agent': 'FLUJO-MCP-Research' }, signal) as { items?: unknown[] };
+  const search = new URLSearchParams({ q: `${query} mcp server in:name,description,readme`, sort: 'stars', order: 'desc', per_page: '8' });
+  const response = await askGitHub(`/search/repositories?${search}`, signal);
+  if (!response?.ok) throw new Error('GitHub gives no answer now');
+  const data = await response.json() as { items?: unknown[] };
   return (data.items ?? []).flatMap((item) => {
     const value = item as Record<string, unknown>;
     if (typeof value.full_name !== 'string' || typeof value.html_url !== 'string') return [];

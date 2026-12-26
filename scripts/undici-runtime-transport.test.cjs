@@ -7,26 +7,25 @@ const { describe, it, before, after, beforeEach, afterEach } = require('node:tes
 const OpenAI = require('openai');
 const ts = require('typescript');
 
-// Compile the production factory and its two actual configuration imports.
+// Compile the production factory and what it imports from this repository.
 // Native Node processes preserve the SDK's native abort/error identities.
 const root = path.resolve(__dirname, '..');
-const aliases = {
-  '@/shared/config/timeouts': 'src/shared/config/timeouts.ts',
-  '@/shared/types/model/provider': 'src/shared/types/model/provider.ts',
-};
-function loadSource(relative) {
-  const filename = path.join(root, relative);
+const loadedSources = new Map();
+function loadSource(filename) {
+  const before = loadedSources.get(filename);
+  if (before) return before.exports;
   const loaded = new Module(filename, module);
+  loadedSources.set(filename, loaded);
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const nativeRequire = loaded.require.bind(loaded);
-  const localSource = name => {
-    if (!name.startsWith('.')) return undefined;
-    const candidate = path.join(path.dirname(filename), `${name}.ts`);
-    return existsSync(candidate) ? path.relative(root, candidate) : undefined;
+  const sourceOf = name => {
+    const wanted = name.startsWith('@/') ? path.join(root, 'src', name.slice(2))
+      : name.startsWith('.') ? path.join(path.dirname(filename), name) : undefined;
+    return wanted && [`${wanted}.ts`, path.join(wanted, 'index.ts')].find(existsSync);
   };
   loaded.require = name => {
-    const source = aliases[name] ?? localSource(name);
+    const source = sourceOf(name);
     return source ? loadSource(source) : nativeRequire(name);
   };
   const compiled = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -37,7 +36,7 @@ function loadSource(relative) {
   loaded._compile(compiled.outputText, filename);
   return loaded.exports;
 }
-const { createOpenAIClient } = loadSource('src/backend/services/model/openaiClient.ts');
+const { createOpenAIClient } = loadSource(path.join(root, 'src/backend/services/model/openaiClient.ts'));
 
 describe(`production OpenAI transport on actual Node ${process.version}`, () => {
   const requests = [];

@@ -23,6 +23,7 @@ const IMPORTS = [
   /['"](node:)?child_process['"]/,
   /['"]@\/utils\/process\//,
   /['"]@\/utils\/(copyChangingFile|durableSave|privateFileMode|readPlainFile|readStableFile|realpath|transientFileRetry)['"]/,
+  /['"]@\/utils\/encryption\/keyFileCopies['"]/,
   /['"]@\/backend\/services\/workspace\/unfinishedFolders['"]/,
   /['"]@\/backend\/(init|launcher)['"]/,
 ];

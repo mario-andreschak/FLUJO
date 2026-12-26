@@ -1,6 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
-import { HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
+import { isHandoffToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { resolveOpenRouterMediaRoute } from '@/backend/services/model/adapters/openrouterMediaRouting';
 import { isCallerToolOffered } from './callerToolOffers';
@@ -30,7 +30,7 @@ export function takesNoTools(model: Model | null | undefined, flowId: string | u
 /** Whether a person or an app chose any of these tools, as opposed to FLUJO's own helpers. */
 export function hasChosenTools(tools: readonly ToolDefinition[], conversationId: string | undefined): boolean {
   return tools.some(tool => Boolean(tool.server)
-    || tool.name === 'handoff' || tool.name.startsWith(HANDOFF_TOOL_PREFIX) || tool.name.startsWith(SUBFLOW_TOOL_PREFIX)
+    || isHandoffToolName(tool.name) || tool.name.startsWith(SUBFLOW_TOOL_PREFIX)
     || isCallerToolOffered(tool.name, conversationId));
 }
 

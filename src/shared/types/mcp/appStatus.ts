@@ -7,6 +7,8 @@ export interface AppStatus {
   message?: string;
   errorCode?: string;
   requiresApproval?: boolean;
+  /** The values it cannot start without and that nobody entered yet: its own, or ones apps share. */
+  waitsFor?: string[];
   stderrOutput?: string;
   stdioOAuth?: MCPStdioOAuthStatus;
   /** The tools counted when the app last ran. */

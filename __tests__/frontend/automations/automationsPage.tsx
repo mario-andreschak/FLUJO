@@ -82,5 +82,5 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   return { flujo, list, update, create, remove, setPaused, runNow, loadRuns, ...render(page) };
 }
 
-export const rowOf = (name: string) => screen.getAllByRole('listitem', { hidden: true }).find(item => item.dataset.automationId && item.textContent?.startsWith(name));
+export const rowOf = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-automation-id]')].find(item => item.textContent?.startsWith(name));
 export const rowNames = () => [...document.querySelectorAll('[data-automation-id]')].map(row => (row as HTMLElement).dataset.automationId);

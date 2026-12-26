@@ -63,6 +63,10 @@ async function nameInTrash(kind: 'model' | 'flow', id: string): Promise<string> 
   return latest?.label ?? '';
 }
 
+/** The chat has no version of its agent for itself: every answer takes the newest one. */
+export const followsSavedAgent = (chat: Readonly<SharedState>): boolean => Boolean(chat.flowId) && !isQuickChatFlowId(chat.flowId)
+  && memoryAgentOf(chat) === undefined && (!chat.flowSnapshot || chat.chosen?.newest === 'always');
+
 /** The chat as the next answer will find it. */
 export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
   if (!chat.nextSetup) return chat;
@@ -71,7 +75,8 @@ export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
   return next;
 }
 
-async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise<Answerer | undefined> {
+/** Who answers where nobody was chosen, or whoever was is gone. */
+export async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise<Answerer | undefined> {
   const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
   const canWork = agent?.nodes.some(({ data }) => models.some(({ id }) => id === data.properties?.boundModel));
   const ai = standInModel(models);

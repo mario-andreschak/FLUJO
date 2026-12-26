@@ -23,15 +23,14 @@ export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoic
   const { t } = words;
   return (
     <RadioGroup aria-label={name} value={sizes.findIndex((preset) => value && sameSize(preset.size, value))} onChange={(event) => onChange(sizes[Number(event.target.value)].size)}>
-      {sizes.map(({ id, size, providerType, cost }, index) => {
+      {sizes.map(({ id, size, cost }, index) => {
         const label = SIZE_LABELS[id] ? t(SIZE_LABELS[id]) : id;
-        const about = formatSize(size, words);
         return (
           <Choice
             key={id}
             value={index}
             label={id === 'medium' ? `${label} · ${t('fleet.size.recommended')}` : label}
-            lines={[about, ...(providerType && !about.includes(providerType) ? [providerType] : []), ...formatCost(cost, t, (amount) => dollars(amount, words))]}
+            lines={[formatSize(size, words), ...formatCost(cost, t, (amount) => dollars(amount, words))]}
           />
         );
       })}

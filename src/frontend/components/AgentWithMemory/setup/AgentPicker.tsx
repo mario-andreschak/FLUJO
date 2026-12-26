@@ -6,7 +6,7 @@ import { CutText, Field, ItemRow, LongList, QuietButton, Sheet } from '@/fronten
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
-import { wordSearch } from '@/frontend/utils/wordSearch';
+import { wordSearch } from '@/utils/shared/wordSearch';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { useAgentPage } from '../AgentContext';
 import type { Target } from './useComposition';

@@ -1,7 +1,6 @@
 import {
   githubProvider,
   parseGithubRepo,
-  setGithubToken,
   __resetGithubProviderState,
 } from '@/backend/services/mcp/quality/providers/githubStars';
 import {
@@ -39,6 +38,7 @@ const signal = () => new AbortController().signal;
 
 describe('githubStars provider', () => {
   beforeEach(() => {
+    delete process.env.GITHUB_TOKEN;
     __resetGithubProviderState();
     jest.restoreAllMocks();
   });
@@ -59,7 +59,6 @@ describe('githubStars provider', () => {
   });
 
   it('TOKENLESS: does exactly ONE request (the search) — never per-repo lookups', async () => {
-    setGithubToken(undefined);
     const fetchMock = jest
       .spyOn(global, 'fetch')
       .mockResolvedValue(mockRes({ items: [{ full_name: 'a/found', stargazers_count: 1200, pushed_at: '2026-07-01T00:00:00Z' }] }));
@@ -74,7 +73,6 @@ describe('githubStars provider', () => {
   });
 
   it('joins search results to candidates by repo url; misses return null', async () => {
-    setGithubToken(undefined);
     jest
       .spyOn(global, 'fetch')
       .mockResolvedValue(mockRes({ items: [{ full_name: 'a/found', stargazers_count: 1200, pushed_at: '2026-07-01T00:00:00Z' }] }));
@@ -92,7 +90,7 @@ describe('githubStars provider', () => {
   });
 
   it('WITH token: falls back to bounded per-repo lookups for search misses', async () => {
-    setGithubToken('ghp_test');
+    process.env.GITHUB_TOKEN = 'ghp_test';
     const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/search/repositories')) return mockRes({ items: [] });
@@ -107,6 +105,23 @@ describe('githubStars provider', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const hit = await githubProvider.fetch(c, signal());
     expect(hit!.evidence.stars).toBe(42);
+  });
+
+  it('asks GitHub no more once its answers are used up, until GitHub answers again, and the search goes on without it', async () => {
+    const answersAgain = Date.now() + 40 * 60_000;
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(mockRes({}, {
+      ok: false, status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.ceil(answersAgain / 1000)) },
+    }));
+    const c = candidate({ repository: { url: 'https://github.com/c/limited', source: 'github' } });
+    await githubProvider.prefetch!('limited', [c], signal());
+    await githubProvider.prefetch!('limited', [c], signal());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await githubProvider.fetch(c, signal())).toBeNull();
+
+    jest.spyOn(Date, 'now').mockReturnValue(answersAgain + 1000);
+    fetchMock.mockResolvedValue(mockRes({ items: [{ full_name: 'c/limited', stargazers_count: 7 }] }));
+    await githubProvider.prefetch!('limited', [c], signal());
+    expect((await githubProvider.fetch(c, signal()))!.evidence.stars).toBe(7);
   });
 
   it('is not applicable to non-GitHub repos', () => {

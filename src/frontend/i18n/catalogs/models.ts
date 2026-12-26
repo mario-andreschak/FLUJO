@@ -68,6 +68,10 @@ export const modelsMessageRows = {
   'models.test.codexSdk': ['Codex SDK (used by agents)', 'SDK de Codex (usado por los agentes)', 'Codex SDK (von Agenten verwendet)', 'SDK Codex (utilisé par les agents)', 'SDK Codex (usato dagli agenti)', 'SDK Codex (usado pelos agentes)', 'Codex SDK（供智能体使用）'],
   'models.test.openaiSdk': ['OpenAI SDK (used by agents)', 'SDK de OpenAI (usado por los agentes)', 'OpenAI SDK (von Agenten verwendet)', 'SDK OpenAI (utilisé par les agents)', 'SDK OpenAI (usato dagli agenti)', 'SDK OpenAI (usado pelos agentes)', 'OpenAI SDK（供智能体使用）'],
   'models.test.axios': ['Second check (direct HTTP request)', 'Segunda comprobación (solicitud HTTP directa)', 'Zweite Prüfung (direkte HTTP-Anfrage)', 'Seconde vérification (requête HTTP directe)', 'Seconda verifica (richiesta HTTP diretta)', 'Segunda verificação (solicitação HTTP direta)', '第二次检查（直接 HTTP 请求）'],
+  'models.test.retryAfter': [
+    'The provider asks to wait: {time}', 'El proveedor pide esperar: {time}', 'Der Anbieter bittet zu warten: {time}',
+    'Le fournisseur demande d’attendre : {time}', 'Il fornitore chiede di attendere: {time}', 'O provedor pede para esperar: {time}', '服务商要求等待：{time}',
+  ],
   'models.test.runAgain': ['Run again', 'Ejecutar de nuevo', 'Erneut ausführen', 'Relancer', 'Esegui di nuovo', 'Executar novamente', '再次运行'],
   'models.test.answered': ['The AI answered.', 'La IA respondió.', 'Die KI hat geantwortet.', 'L’IA a répondu.', 'L’IA ha risposto.', 'A IA respondeu.', 'AI 已回答。'],
   'models.test.notAnswered': ['The AI did not answer.', 'La IA no respondió.', 'Die KI hat nicht geantwortet.', 'L’IA n’a pas répondu.', 'L’IA non ha risposto.', 'A IA não respondeu.', 'AI 没有回答。'],

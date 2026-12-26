@@ -37,6 +37,20 @@ test('optional custom password setup remains available in Settings for a fresh u
   expect(screen.queryByText('settings.migration.title')).not.toBeInTheDocument();
 });
 
+test('says which saved keys are lost, also before a new one is saved', async () => {
+  const answer = { initialized: false, locked: false, protection: 'uninitialized', lostKeys: true };
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => answer });
+  const { unmount } = render(<EncryptionSettings open />);
+  expect(await screen.findByText('settings.encryption.lostKeys')).toBeInTheDocument();
+  expect(screen.queryByText('settings.encryption.statusNone')).not.toBeInTheDocument();
+  unmount();
+
+  Object.assign(answer, { initialized: true, protection: 'legacy-default', lostKeys: undefined });
+  render(<EncryptionSettings open />);
+  expect(await screen.findByText('settings.encryption.statusDefault')).toBeInTheDocument();
+  expect(screen.queryByText('settings.encryption.lostKeys')).not.toBeInTheDocument();
+});
+
 test('private password changes remain available alongside optional retirement migration', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true,
     json: async () => ({ initialized: true, locked: true, protection: 'passphrase' }) });

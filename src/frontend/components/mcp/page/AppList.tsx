@@ -2,7 +2,7 @@
 
 import { useMemo, useRef } from 'react';
 import { Box, Typography } from '@mui/material';
-import { GrowingList } from '@/frontend/components/ui';
+import { LongList } from '@/frontend/components/ui';
 import { useFocusRow } from '@/frontend/hooks/useFocusRow';
 import type { AppConfig, AppState } from './appFacts';
 import type { AppSection } from './appOrder';
@@ -32,16 +32,13 @@ export default function AppList({ sections, openName, focusName, onFocused, chos
   ]), [sections]);
   return (
     <Box ref={list}>
-      <GrowingList items={entries} atLeast={entries.findIndex(entry => 'app' in entry && entry.app.name === openName)}>
+      <LongList main items={entries} itemKey={entry => ('heading' in entry ? `heading:${entry.heading}` : entry.app.name)} atLeast={entries.findIndex(entry => 'app' in entry && entry.app.name === openName)}>
         {entry => 'heading' in entry ? (
-          <li key={`heading:${entry.heading}`}>
-            <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
-              {entry.heading}
-            </Typography>
-          </li>
+          <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
+            {entry.heading}
+          </Typography>
         ) : (
           <AppRow
-            key={entry.app.name}
             app={entry.app}
             line={lineOf(entry.app)}
             state={stateOf(entry.app)}
@@ -52,7 +49,7 @@ export default function AppList({ sections, openName, focusName, onFocused, chos
             onInstall={() => onInstall(entry.app)}
           />
         )}
-      </GrowingList>
+      </LongList>
     </Box>
   );
 }

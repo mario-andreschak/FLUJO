@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { FLEET_MACHINES_ACTIONS, type FleetMachineView, type FleetMachinesAction } from '@/shared/types/fleet';
 import { problemWords } from '../problemWords';
 import CopySheet from '../sheets/CopySheet';
-import { chatsGoOnAfterUpdate, MACHINE_CAN } from './machineCan';
+import { chatsAfterUpdate, MACHINE_CAN } from './machineCan';
 import type { PageParts } from './pageParts';
 import { SEVERAL_LABELS, type FailedOnSome, type SeveralMachines } from './useSeveralMachines';
 
@@ -25,10 +25,11 @@ export default function SeveralBar({ several, listed, page, isBusy, thisVersion 
   const thatCan = (action: FleetMachinesAction) => chosen.filter((machine) => MACHINE_CAN[action](machine, thisVersion) && (action === 'disconnect' || !isBusy(machine)));
   const chatsOn = (machines: FleetMachineView[]) => machines.reduce((sum, { resources }) => sum + (resources?.runningChats ?? 0), 0);
   const updatable = thatCan('update');
-  const goOn = chatsOn(updatable.filter(chatsGoOnAfterUpdate));
+  const chatsThat = (what: ReturnType<typeof chatsAfterUpdate>) => chatsOn(updatable.filter((machine) => chatsAfterUpdate(machine) === what));
   const chatsAtWork = [
-    { words: 'machines.several.updateStops', count: chatsOn(updatable) - goOn },
-    { words: 'machines.several.updateGoesOn', count: goOn },
+    { words: 'machines.several.updateStops', count: chatsThat('stop') },
+    { words: 'machines.several.updateGoesOn', count: chatsThat('goOn') },
+    { words: 'machines.several.atWork', count: chatsThat('unknown') },
   ] as const;
   const withCount = (kind: string, { length }: readonly FleetMachineView[]) => t('machines.has.count', { kind, count: formatNumber(length) });
   const canTakeCopies = chosen.filter(({ controls }) => controls.copy.available);

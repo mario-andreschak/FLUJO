@@ -66,7 +66,6 @@ try {
   const headers = { authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' };
   const get = params => fetch(`${base}/api/mcp-registry?${new URLSearchParams(params)}`, { headers, signal: AbortSignal.timeout(45_000) });
   assert.equal((await fetch(`${base}/api/mcp-registry?search=web+search`)).status, 401);
-  assert.equal((await get({ search: 'web search' })).status, 423);
   for (const action of ['initialize', 'authenticate']) {
     const response = await fetch(`${base}/api/encryption/secure`, { method: 'POST', headers, body: JSON.stringify({ action, password }), signal: AbortSignal.timeout(20_000) });
     assert.equal(response.status, 200); assert.equal((await response.json()).success, true);

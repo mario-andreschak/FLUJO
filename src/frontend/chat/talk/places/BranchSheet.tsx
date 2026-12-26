@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatActions, useChatStore } from '../../store/react';
 import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
@@ -40,7 +40,7 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
           onChoose={setAnswerer}
         />
         <Trouble problem={problem} />
-        <div className={styles.buttons}>
+        <ButtonRow>
           <MainButton
             disabled={isBusy}
             onClick={() => void run(waiting => branchChat(chatId, messageId, title, { ...waiting, answerer }), onDone)}
@@ -48,7 +48,7 @@ export function BranchSheet({ chatId, messageId, onDone, onClose }: {
             {t('chat.branch.start')}
           </MainButton>
           <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>
-        </div>
+        </ButtonRow>
       </div>
     </Sheet>
   );

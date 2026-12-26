@@ -1933,6 +1933,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
         overflow: 'hidden',
         ...(displayMode === 'fullscreen'
           ? {
+              // eslint-disable-next-line flujo/no-floating-over-content -- an app asked for the whole window; moved into a Sheet it would start anew
               position: 'fixed',
               left: (floatingRect?.x ?? 16) - fixedOffset.x,
               top: (floatingRect?.y ?? 16) - fixedOffset.y,

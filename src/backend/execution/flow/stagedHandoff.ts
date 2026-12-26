@@ -1,11 +1,12 @@
 // Finds the assistant message that staged a handoff and the calls it left unanswered.
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import type OpenAI from 'openai';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 
 export const isHandoffToolCall = (call: OpenAI.ChatCompletionMessageFunctionToolCall): boolean =>
-  call.function.name === 'handoff' || call.function.name.startsWith('handoff_to_');
+  isHandoffToolName(call.function.name);
 
 /** Find the assistant batch which owns a staged handoff. Tool/approval results
  * may already follow it, so callers must not assume it is the last message. */

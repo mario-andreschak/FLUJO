@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { revisionWithAppNames } from '@/backend/execution/flow/appNamesInChat';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
-import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -114,6 +116,7 @@ import {
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { waitWhileProgressing, type ProgressWaitOutcome } from '@/utils/progressWait';
+import { shortTurn } from '@/utils/shortTurn';
 import {
   getCurrentWorkspace,
   runWithWorkspace,
@@ -786,9 +789,12 @@ async function listDispatchRecords(
       ENDURING_AGENT_COLLECTIONS.flowDispatches,
       await concerns(),
     );
-    return entries
-      .map(({ id, item }) => parseDispatchRecord(id, item, workspaceId))
-      .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
+    const records: PersonaFlowDispatchRecord[] = [];
+    for (const { id, item } of entries) {
+      await shortTurn();
+      records.push(parseDispatchRecord(id, item, workspaceId));
+    }
+    return records.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
   });
 }
 
@@ -1110,10 +1116,14 @@ export class PersonaFlowDispatcher {
   }
 
   /** `isWanted` leaves out dispatches unopened, so what comes back may still hold others than the wanted ones. */
-  async list(personaId?: string, isWanted: Parameters<typeof dispatchesWhere>[0] = () => true): Promise<PersonaFlowDispatchRecord[]> {
+  async list(
+    personaId?: string,
+    isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
+    options?: Parameters<typeof dispatchesWhere>[1],
+  ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
-      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts),
+      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts), options,
     ));
     return personaId === undefined
       ? records
@@ -1609,7 +1619,7 @@ export class PersonaFlowDispatcher {
       throw new PersonaFlowDispatcherQuiescedError(input.personaId);
     }
     const linkedMachine = linkedMachineMark();
-    const startedBy = currentAutomationStarter();
+    const startedBy = currentStarter();
     const rawKey = input.idempotencyKey.trim();
     if (!rawKey || rawKey.length > 512) {
       throw new TypeError('idempotencyKey must contain 1-512 characters.');
@@ -2760,7 +2770,7 @@ export class PersonaFlowDispatcher {
     const [asked] = (flowInput.messages ?? []) as FlujoChatMessage[];
     if (!startedBefore && asked && claim.activity.kind === 'interactive_chat') {
       const { isStillAsked } = await import('@/backend/execution/flow/chatDelivery');
-      if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked.id))) {
+      if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked))) {
         await this.requestCancellation(record, 'Somebody else answers in this chat now.');
         control.rerunRequested = true;
       }
@@ -2849,7 +2859,7 @@ export class PersonaFlowDispatcher {
         await this.inWorkspace(async () => {
           await this.dependencies.assertPersonaActivityLease(fence);
           await this.assertGoalDispatchCurrent(record, false);
-          await authorizePersonaCoreAppAccess(record.personaId, coreAppRefs, serverName);
+          await authorizePersonaCoreAppAccess(record.personaId, coreAppRefs, serverName, record.startedAt);
         });
       },
       commitWhileCurrent: <T>(task: () => Promise<T>) => this.inWorkspace(() => (
@@ -3174,12 +3184,13 @@ export class PersonaFlowDispatcher {
         behaviors: behaviorPersona.composition?.behaviors ?? [],
         excludeBehaviorId: revision.behaviorId,
       });
+      coreAppRefs = await this.inWorkspace(() => appNamesAsNow(coreAppRefs, record.startedAt!));
       const coreFlowDefinition = claim.activity.kind === 'maintenance'
         ? restrictedMaintenanceFlow(revision.flowSnapshot)
-        : await this.inWorkspace(() => this.dependencies.projectPersonaCoreAppsIntoFlow(
+        : await this.inWorkspace(async () => this.dependencies.projectPersonaCoreAppsIntoFlow(
             record.personaId,
             coreAppRefs,
-            structuredClone(revision.flowSnapshot),
+            await revisionWithAppNames(revision),
             record.startedAt,
           ));
       const originalInput = {

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Avatar, alpha, useTheme } from '@mui/material';
+import { useTheme } from '@mui/material';
+import { Face } from '@/frontend/components/ui';
 import type { MCPServerConfig, MCPServerIcon } from '@/shared/types/mcp';
 
 const BUNDLED_ICON_BY_PACKAGE: Record<string, string> = {
@@ -74,20 +75,6 @@ async function discoverRegistryIcons(registryName: string): Promise<MCPServerIco
   return request;
 }
 
-function serverMonogram(name: string): string {
-  const parts = name.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return (parts[0] || 'MCP').slice(0, 2).toUpperCase();
-}
-
-function serverHue(name: string): number {
-  let hash = 0;
-  for (let index = 0; index < name.length; index += 1) {
-    hash = ((hash << 5) - hash + name.charCodeAt(index)) | 0;
-  }
-  return Math.abs(hash) % 360;
-}
-
 function isSafeIconSource(src: string): boolean {
   if (src.startsWith('/')) return !src.startsWith('//');
   try {
@@ -140,7 +127,6 @@ const ServerLogo: React.FC<ServerLogoProps> = ({ name, config, size = 48 }) => {
       ? { ...config, icons: discoveredIcons } as MCPServerConfig
       : config;
   const logo = resolveServerLogo(logoConfig, theme.palette.mode);
-  const hue = serverHue(name);
 
   useEffect(() => {
     if (!registryName || configuredIcons.length) return;
@@ -151,29 +137,7 @@ const ServerLogo: React.FC<ServerLogoProps> = ({ name, config, size = 48 }) => {
     return () => { active = false; };
   }, [configuredIcons.length, registryName]);
 
-  return (
-    <Avatar
-      src={logo ?? undefined}
-      alt=""
-      aria-hidden="true"
-      variant="rounded"
-      sx={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        borderRadius: `${Math.round(size * 0.29)}px`,
-        color: logo ? 'primary.main' : '#fff',
-        bgcolor: logo
-          ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.1)
-          : `hsl(${hue} 40% 38%)`,
-        fontWeight: 600,
-        letterSpacing: '-0.04em',
-        '& img': { objectFit: 'cover' },
-      }}
-    >
-      {serverMonogram(name)}
-    </Avatar>
-  );
+  return <Face name={name} picture={logo ?? undefined} size={size} isThing />;
 };
 
 export default ServerLogo;

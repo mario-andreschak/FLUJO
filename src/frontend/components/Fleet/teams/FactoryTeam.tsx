@@ -3,7 +3,7 @@
 import { useId } from 'react';
 import { Alert, Box, Button, Link, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { DetailsHead, Fold, GrowingList, ItemRow, QuietButton, Section, StatusLabel, type StatusState } from '@/frontend/components/ui';
+import { DetailsHead, Fold, ItemRow, LongList, QuietButton, Section, StatusLabel, type StatusState } from '@/frontend/components/ui';
 import BoardColumns from '@/frontend/components/Ultrateam/BoardColumns';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FactoryFleet, FactoryFleetMemberState, FactoryFleetState, FactoryFleetTask } from '@/shared/types/factoryFleets';
@@ -123,20 +123,20 @@ function Details({ team, isReadOnly, changes, ask }: { team: FactoryFleet; isRea
         {controls && <Fold title={t('ultrateam.fleet.queue')}><FactoryQueue team={team} changes={changes} ask={ask} /></Fold>}
         {controls && <Fold title={t('machines.factory.settings')}><FactorySettings team={team} ask={ask} /></Fold>}
         <Fold title={count(t('ultrateam.messages'), messages.length)}>
-          <GrowingList items={messages.toReversed()}>
+          <LongList items={messages.toReversed()} itemKey={({ messageId }) => messageId}>
             {(message) => (
-              <Box component="li" key={message.messageId} sx={{ py: 0.5 }}>
+              <Box sx={{ py: 0.5 }}>
                 <Typography variant="body2" color="textSecondary">{[t('ultrateam.messages.to', { from: message.from, to: message.to }), at(message.at)].filter(Boolean).join(' · ')}</Typography>
                 <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.text}</Typography>
               </Box>
             )}
-          </GrowingList>
+          </LongList>
         </Fold>
         {feed.length > 0 && (
           <Fold title={t('machines.happened.title')}>
-            <GrowingList items={feed.toReversed()}>
-              {(line) => <Typography component="li" variant="body2" key={`${line.at}-${line.text}`} sx={{ py: 0.25, overflowWrap: 'anywhere' }}>{[at(line.at), line.text, line.by].filter(Boolean).join(' · ')}</Typography>}
-            </GrowingList>
+            <LongList items={feed.toReversed()} itemKey={(line) => `${line.at}-${line.text}`}>
+              {(line) => <Typography variant="body2" sx={{ py: 0.25, overflowWrap: 'anywhere' }}>{[at(line.at), line.text, line.by].filter(Boolean).join(' · ')}</Typography>}
+            </LongList>
           </Fold>
         )}
       </div>

@@ -5,7 +5,7 @@ import { Box, IconButton, Popover, Stack, Typography } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import { GrowingList, ItemRow, QuietButton, Section } from '@/frontend/components/ui';
+import { ItemRow, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { clockText } from '@/frontend/utils/automationText';
@@ -65,15 +65,13 @@ function PlannedRow({ automation, time, isPast, isPaused, onOpen, when }: {
   const { id, name, agent, after, onlyLooks, isOff } = automation;
   const state = isOff ? t('automations.state.off') : isPaused ? t('automations.state.paused') : onlyLooks ? t('automations.plan.onlyLooks') : undefined;
   return (
-    <li>
-      <ItemRow
-        onSelect={() => onOpen(id)}
-        leading={time && <Typography component="span" color={isPast ? 'textSecondary' : 'textPrimary'} sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{time}</Typography>}
-        primary={<Typography component="span" color={isOff || isPast ? 'textSecondary' : 'textPrimary'} sx={{ fontWeight: 600 }}>{name}</Typography>}
-        secondary={[when, agent, after.length ? t('automations.plan.then', { names: formatList(after) }) : undefined].filter(Boolean).join(' · ')}
-        state={state && <Typography component="span" variant="body2" color="textSecondary">{state}</Typography>}
-      />
-    </li>
+    <ItemRow
+      onSelect={() => onOpen(id)}
+      leading={time && <Typography component="span" color={isPast ? 'textSecondary' : 'textPrimary'} sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{time}</Typography>}
+      primary={<Typography component="span" color={isOff || isPast ? 'textSecondary' : 'textPrimary'} sx={{ fontWeight: 600 }}>{name}</Typography>}
+      secondary={[when, agent, after.length ? t('automations.plan.then', { names: formatList(after) }) : undefined].filter(Boolean).join(' · ')}
+      state={state && <Typography component="span" variant="body2" color="textSecondary">{state}</Typography>}
+    />
   );
 }
 
@@ -102,22 +100,22 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
       </Stack>
       <Section title={t('automations.plan.starts')}>
         {plan.starts.length === 0 && <Typography color="textSecondary">{t('automations.plan.noStarts')}</Typography>}
-        <GrowingList key={dayAt} items={lines} atLeast={isToday ? passed : 0}>
+        <LongList main key={dayAt} items={lines} itemKey={line => (line === NOW ? NOW : line.key)} atLeast={isToday ? passed : 0}>
           {line => line === NOW ? (
-            <Stack key={NOW} component="li" direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
+            <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clockText(now, i18n) })}</Typography>
             </Stack>
-          ) : <PlannedRow key={line.key} automation={line} time={clockText(line.at, i18n)} isPast={line.at < now} {...row} />}
-        </GrowingList>
+          ) : <PlannedRow automation={line} time={clockText(line.at, i18n)} isPast={line.at < now} {...row} />}
+        </LongList>
       </Section>
       {plan.often.length > 0 && (
         <Section title={t('automations.plan.often')}>
-          <GrowingList items={plan.often}>{automation => <PlannedRow key={automation.id} automation={automation} when={whenOf(automation.id)} {...row} />}</GrowingList>
+          <LongList main items={plan.often} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
       {plan.waiting.length > 0 && (
         <Section title={t('automations.plan.waiting')}>
-          <GrowingList items={plan.waiting}>{automation => <PlannedRow key={automation.id} automation={automation} when={whenOf(automation.id)} {...row} />}</GrowingList>
+          <LongList main items={plan.waiting} itemKey={({ id }) => id}>{automation => <PlannedRow automation={automation} when={whenOf(automation.id)} {...row} />}</LongList>
         </Section>
       )}
     </Stack>

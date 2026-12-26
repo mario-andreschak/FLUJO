@@ -1,5 +1,5 @@
 // Which of FLUJO's own tools may simply run again when a run was cut off while one of them worked.
-import { isSubflowToolName } from '@/shared/utils/handoffNaming';
+import { isHandoffToolName, isSubflowToolName } from '@/shared/utils/handoffNaming';
 import { isHandBackToolName } from './handlers/handedBackToolCalls';
 import { isMCPResourceToolName } from './handlers/mcpResourceTools';
 import { isMcpSkillToolName } from './handlers/mcpSkillTools';
@@ -16,7 +16,7 @@ const READS_HELPERS = new Set(['subflow_list', 'subflow_wait', 'subflow_task_get
  * other tool of FLUJO starts work, sends something or runs a tool of an app.
  */
 export function mayRunOwnToolAgain(name: string): boolean {
-  return name === 'handoff' || name.startsWith('handoff_to_') || isSubflowToolName(name) || READS_HELPERS.has(name)
+  return isHandoffToolName(name) || isSubflowToolName(name) || READS_HELPERS.has(name)
     || isQuestionToolName(name) || isTodoToolName(name) || isHandBackToolName(name) || isMCPResourceToolName(name)
     || isRunResourceToolName(name) || isMcpSkillToolName(name) || isReportProblemToolName(name) || isSearchToolsName(name);
 }

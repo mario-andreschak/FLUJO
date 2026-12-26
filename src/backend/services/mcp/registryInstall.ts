@@ -34,14 +34,13 @@ import {
   verificationStatusOf,
   QualitySummary,
 } from '@/utils/mcp/registry';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { valuesAppWaitsFor } from './valuesAppWaitsFor';
 import { mcpService } from '@/backend/services/mcp';
 import { enrichAndRank } from '@/backend/services/mcp/quality/orchestrator';
 import { ServerCandidate, ScoredCandidate } from '@/backend/services/mcp/quality/types';
 import { GITHUB_PROVIDER_ID } from '@/backend/services/mcp/quality/providers/githubStars';
 import { NPM_PROVIDER_ID } from '@/backend/services/mcp/quality/providers/npmDownloads';
 import { REGISTRY_STATUS_PROVIDER_ID } from '@/backend/services/mcp/quality/providers/registryStatus';
-import { loadQualitySettings } from '@/backend/services/mcp/quality/settings';
 import type { EnvVarValue, MCPHeaderValue, MCPServerConfig } from '@/shared/types/mcp';
 import { discoverRegistryServers } from './registryDiscovery';
 import { discoverySearchTerms } from '@/shared/mcpDiscoverySearch';
@@ -239,7 +238,7 @@ export interface InstallOptions {
   resolveOnly?: boolean;
   /**
    * Works-gate: after connecting, reject (and roll back) a server that exposes
-   * zero tools / failed to start. Defaults to the mcpQuality `worksGate` setting;
+   * zero tools / failed to start. On by default;
    * pass false to force it off for a specific install.
    */
   worksGate?: boolean;
@@ -576,7 +575,7 @@ export async function installRegistryServer(
     return { installed: false, error: `Saving the server failed: ${saved.error ?? 'unknown error'}` };
   }
 
-  const open = missingRequiredValues(config as MCPServerConfig);
+  const open = await valuesAppWaitsFor(config as MCPServerConfig);
   if (open.length > 0) return { installed: true, serverName, plan, needsEnv: open };
 
   // updateServerConfig connects synchronously; listServerTools self-heals with a
@@ -590,7 +589,7 @@ export async function installRegistryServer(
   // just added and tell the caller to try another — never leave a dead server
   // configured. Only applies to servers this call created (the already-existed
   // path above is left untouched).
-  const gate = options?.worksGate ?? (await loadQualitySettings()).worksGate;
+  const gate = options?.worksGate ?? true;
   if (gate && toolList.length === 0) {
     log.warn(`installRegistryServer: "${serverName}" exposed no tools${error ? ` (${error})` : ''}; rolling back (works-gate)`);
     try {
@@ -636,8 +635,6 @@ export interface BestInstallResult extends InstallResult {
 export interface BestInstallOptions {
   /** How many installable candidates to actually attempt. Default 3. */
   maxAttempts?: number;
-  /** Minimum composite score to attempt. Defaults to the mcpQuality `minScore`. */
-  minScore?: number;
   /**
    * Called with the exact resolve-only plan before any package can be spawned.
    * Return false to stop the ranked walk without executing that candidate.
@@ -690,19 +687,12 @@ export async function installBestForCapability(
   }
 
   const ranked = await enrichAndRank(query, results.map(toCandidate));
-  const settings = await loadQualitySettings();
-  const threshold = options?.minScore ?? settings.minScore;
   const maxAttempts = options?.maxAttempts ?? 3;
 
   const attempts: BestInstallAttempt[] = [];
   let tried = 0;
   for (const sc of ranked) {
     const name = sc.candidate.registryName;
-    // ranked is score-desc: once below threshold, everything after is too.
-    if (sc.score < threshold) {
-      attempts.push({ name, score: sc.score, reason: `below minScore ${threshold}` });
-      break;
-    }
     // Don't spend an attempt on entries FLUJO can't run at all.
     if (getInstallOptions(sc.candidate.server).length === 0) {
       attempts.push({ name, score: sc.score, reason: 'no supported install method' });

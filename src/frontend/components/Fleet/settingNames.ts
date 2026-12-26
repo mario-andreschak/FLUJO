@@ -8,7 +8,6 @@ export const SETTING_LABELS: Record<string, TranslationKey> = {
   living_world_enabled: 'fleet.copy.setting.living_world_enabled',
   speech_settings: 'fleet.copy.setting.speech_settings',
   mcp_auto_install_settings: 'fleet.copy.setting.mcp_auto_install_settings',
-  mcp_quality_settings: 'fleet.copy.setting.mcp_quality_settings',
   run_resource_settings: 'fleet.copy.setting.run_resource_settings',
   memory_settings: 'fleet.copy.setting.memory_settings',
   subflow_task_settings: 'fleet.copy.setting.subflow_task_settings',

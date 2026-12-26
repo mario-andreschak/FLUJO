@@ -107,7 +107,7 @@ describe('an automation', () => {
     await getSchedulerService().delete(made.id);
   });
 
-  it('shows in the list which app is missing and where to choose another, and its run goes on without it', async () => {
+  it('shows in the list which app is missing, and works without it', async () => {
     const agentId = await agentWithoutItsApp();
     const made = await automate(agentId, { enabled: false });
     const { GET } = await import('@/app/api/planned-executions/route');
@@ -132,17 +132,17 @@ it('a chat names the app it was preparing when the computer itself is the proble
 
 it('a problem that belongs to no app names none', () => {
   const error = { type: 'mcp', code: 'mcp_processing_failed', message: 'No space left', serverName: '', operation: 'processMCPNodes' } as const;
-  expect(appUnavailable(error, { name: 'Write', agentId: 'a' })).toEqual(new Error('No space left'));
+  expect(appUnavailable(error, 'a')).toEqual(new Error('No space left'));
 });
 
-it('a chat says which app is missing, and goes on without it', async () => {
+it('a chat says which app is missing and goes on without it', async () => {
   const { flowId } = await makeAgent(['bash/write_file']);
   apps = [];
   const chat = randomUUID();
   await chats.newChat(chat, { flowId });
   await chats.send(chat, 'Write it');
   await chats.settle();
-  const state = getConversationStates().get(chat);
-  expect(state?.lastError).toBeUndefined();
-  expect(state?.messages.flatMap(({ missingApps }) => missingApps ?? [])).toEqual(['bash']);
+  const state = getConversationStates().get(chat)!;
+  expect(state.lastError).toBeUndefined();
+  expect(state.messages.flatMap(({ missingApps }) => missingApps ?? [])).toEqual([{ name: 'bash', why: 'not_here' }]);
 });

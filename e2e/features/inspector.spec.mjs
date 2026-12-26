@@ -68,7 +68,7 @@ test('128 tools and real draft/result/App retention with explicit execution', as
     await step('explicit first-page Test and real sandboxed App initialization', async () => {
       const { form, run } = await openTool(app, 'fixture_tool_001');
       await form.getByRole('textbox', { name: 'url *', exact: true }).fill('https://example.invalid/feature-browser');
-      await form.getByRole('textbox', { name: 'options (JSON object)', exact: true }).fill('{"marker":"early-receipt","nested":{"depth":2}}');
+      await form.getByRole('textbox', { name: 'options (several values, as JSON)', exact: true }).fill('{"marker":"early-receipt","nested":{"depth":2}}');
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
       await run.click();
       await expect.poll(() => environment.fixture.state.snapshot().acceptedCalls).toBe(1);
@@ -86,7 +86,7 @@ test('128 tools and real draft/result/App retention with explicit execution', as
     });
     await step('an unfinished draft blocks Try and outlives the next look at the app, also one that fails', async () => {
       const form = app.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Close: fixture_tool_001', exact: true }) });
-      const options = form.getByRole('textbox', { name: 'options (JSON object)', exact: true });
+      const options = form.getByRole('textbox', { name: 'options (several values, as JSON)', exact: true });
       await options.fill('{"marker":');
       const node = await options.elementHandle();
       await expect(form.getByRole('button', { name: 'Try', exact: true })).toBeDisabled();
@@ -104,12 +104,12 @@ test('128 tools and real draft/result/App retention with explicit execution', as
     await step('another tool starts empty; last-page arguments are dispatched exactly once', async () => {
       const { form, run } = await openTool(app, 'fixture_tool_128');
       const field = name => form.getByRole('textbox', { name, exact: true });
-      await expect(field('options (JSON object)')).toHaveValue('');
+      await expect(field('options (several values, as JSON)')).toHaveValue('');
       await expect(run).toBeEnabled();
       await field('element *').fill('late fixture receipt');
       await field('ref *').fill('late-marker');
-      await field('modifiers (JSON array)').fill('["Shift"]');
-      await field('options (JSON object)').fill('{"marker":"late-receipt"}');
+      await field('modifiers (a list, as JSON)').fill('["Shift"]');
+      await field('options (several values, as JSON)').fill('{"marker":"late-receipt"}');
       await form.getByRole('combobox', { name: /^button(?: |$)/ }).click();
       await page.getByRole('option', { name: 'right', exact: true }).click();
       const enabled = form.getByRole('switch', { name: 'enabled', exact: true });

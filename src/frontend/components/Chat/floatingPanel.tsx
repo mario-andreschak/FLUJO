@@ -247,6 +247,7 @@ export const PointerDragShield: React.FC<{
     aria-hidden
     data-testid="pointer-drag-shield"
     sx={{
+      // eslint-disable-next-line flujo/no-floating-over-content -- nothing to see: it catches the pointer over the pages of apps while somebody drags
       position: 'fixed',
       inset: 0,
       zIndex: 2147483646,

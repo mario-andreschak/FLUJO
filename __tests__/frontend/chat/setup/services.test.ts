@@ -90,9 +90,10 @@ test('what the program of an AI lists is asked for apart from what is saved', as
 test('apps have the names people see', async () => {
   answerWith({
     '/api/mcp/servers': () => [{ name: 'desk__files', shownName: 'Files · Desk' }, { name: 'mail' }, { name: 'off', disabled: true }],
-    '/api/mcp/servers/desk__files/status': () => ({ status: 'connected' }),
-    '/api/mcp/servers/mail/status': () => ({ status: 'connected' }),
+    '/api/mcp/status': () => ({ desk__files: { status: 'connected' }, mail: { status: 'requires_authentication' }, off: { status: 'disconnected' } }),
   });
-  expect((await createSetupServices().apps()).map(({ server, name }) => [server, name]))
-    .toEqual([['desk__files', 'Files · Desk'], ['mail', 'mail']]);
+  expect(await createSetupServices().apps()).toEqual([
+    { server: 'desk__files', name: 'Files · Desk', needsAttention: false },
+    { server: 'mail', name: 'mail', needsAttention: true },
+  ]);
 });

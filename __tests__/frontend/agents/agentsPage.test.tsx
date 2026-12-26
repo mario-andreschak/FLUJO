@@ -167,6 +167,14 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.agents.map(({ favorite }) => favorite)).toEqual([true, false]));
   });
 
+  it('names the AI team that works with an agent and leads to its chat', async () => {
+    renderAgents({ agents: [report('a', 'Writer')] });
+    jest.spyOn(flowService, 'agentUse').mockResolvedValue({ uses: [], teams: [{ teamId: 't', name: 'New website', conversationId: 'c1' }], hasOutsidePrograms: false, chats: [] });
+    fireEvent.click(await screen.findByRole('button', { name: /Writer/ }));
+    expect(await screen.findByRole('link', { name: /New website/ })).toHaveAttribute('href', '/chat?conversation=c1');
+    expect(screen.queryByText('Nothing else uses it.')).not.toBeInTheDocument();
+  });
+
   it('has a way to all tests', async () => {
     renderAgents({ agents: [report()] });
     click(await screen.findByRole('button', { name: 'More for this list' }));
@@ -224,6 +232,28 @@ describe('the page of an agent', () => {
     click(button('More for Monthly report'));
     click(screen.getByRole('menuitem', { name: 'Undo' }));
     await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
+  });
+
+  it('changes name and description on a phone in a sheet with room for both', async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = query => ({ ...wide?.(query), media: query, matches: /max-width/.test(query), addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+    try {
+      const { flujo } = renderAgents({ agents: [report()], address: page });
+      click(await screen.findByRole('button', { name: 'Weekly report' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Name and description' }));
+      const name = sheet.getByRole('textbox', { name: 'Name of the agent' });
+      type(name, 'Monthly report');
+      type(sheet.getByRole('textbox', { name: 'What this agent does' }), 'Writes the report');
+      expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(false);
+      await waitFor(() => expect(flujo.agents[0]).toMatchObject({ name: 'Monthly report', description: 'Writes the report' }), { timeout: 3_000 });
+      click(await screen.findByRole('button', { name: 'Monthly report' }));
+      const again = within(await screen.findByRole('dialog', { name: 'Name and description' }));
+      type(again.getByRole('textbox', { name: 'Name of the agent' }), ' ');
+      click(again.getByRole('button', { name: 'Close' }));
+      expect(button('Monthly report')).toBeInTheDocument();
+    } finally {
+      window.matchMedia = wide;
+    }
   });
 
   it('keeps what somebody else saved in the meantime', async () => {
@@ -562,6 +592,36 @@ describe('a new agent', () => {
     expect(await screen.findByText('Nothing from the directory is installed yet.')).toBeInTheDocument();
     click(await screen.findByRole('button', { name: 'Undo' }));
     expect(await screen.findByRole('button', { name: 'More for Helpers' })).toBeInTheDocument();
+  });
+
+  it('names the apps of a package that do not work yet, and the way to get each going', async () => {
+    const tools = {
+      packageName: 'Tools', packageId: 'acme/tools', version: '1.0.0', installedAt: '2026-12-21T08:00:00.000Z', apps: ['github', 'browser', 'notes', 'calm'],
+      notHere: [{ name: 'weather', reason: 'fetch failed' }], entityCounts: { flows: 1, models: 0, servers: 4, plannedExecutions: 0 },
+    };
+    jest.spyOn(mcpService, 'loadStatuses').mockResolvedValue({
+      github: { status: 'requires_authentication', waitsFor: ['github_key'] },
+      browser: { status: 'disconnected', installation: { id: '1', kind: 'install', isNew: true, state: 'failed', needsInstall: true, isGone: true, error: 'fatal: repository not found' } },
+      notes: { status: 'error', message: 'it broke' },
+      calm: { status: 'connected' },
+    } as never);
+    const install = jest.spyOn(mcpService, 'startInstallation').mockResolvedValue(undefined);
+    const restart = jest.spyOn(mcpService, 'restartServer').mockResolvedValue({ success: true });
+    renderAgents({ address: '/flows?new=package', apps: ['github', 'browser', 'notes', 'calm'].map(app), answer: async asked => (
+      asked.startsWith('/api/packages/installed') ? answered({ packages: [tools] }) : notFound) });
+
+    const list = within(await screen.findByRole('list', { name: 'Apps that do not work yet' }));
+    expect(list.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+      expect.stringMatching(/github.*Needs github_key.*Show the app/),
+      expect.stringMatching(/browser.*This address does not exist any more, or it is private.*Try again/),
+      expect.stringMatching(/notes.*Does not start.*Try again/),
+      expect.stringMatching(/weather.*Could not be added.*fetch failed.*Try again/),
+    ]);
+    expect(list.queryByText(/fatal/)).not.toBeInTheDocument();
+    click(list.getByRole('button', { name: 'Try again: browser' }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith('browser', 'install'));
+    click(list.getByRole('button', { name: 'Try again: notes' }));
+    await waitFor(() => expect(restart).toHaveBeenCalledWith('notes'));
   });
 
   it('says of an agent with memory that it is not finished', async () => {

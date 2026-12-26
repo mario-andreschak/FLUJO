@@ -7,6 +7,7 @@ import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
+import type { BroughtIn } from './broughtChats';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
@@ -48,6 +49,8 @@ export interface ConversationListItem {
   /** FLUJO itself asks for this, so the page has its own words for it. */
   waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'> & Pick<AskedCall, 'helper'>;
   activity?: ChatActivity;
+  /** Its work goes on when this automation, which works alone, is done. */
+  waitsForAutomation?: string;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
   lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass' | 'app'>;
@@ -68,6 +71,8 @@ export interface ConversationListItem {
   from?: string;
   /** The chat is on a linked machine. Only what waits there is known here. `isAnswered`: all of it, but the machine does not have the answers yet. */
   elsewhere?: MatterMachine & { isAnswered?: true };
+  /** It is a copy of a chat of another app. */
+  broughtIn?: BroughtIn;
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;
@@ -364,9 +369,11 @@ export interface ChatRun {
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'app' | 'place' | 'automation' | 'test';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'app' | 'place' | 'memory' | 'automation' | 'test';
   /** The app that is updated before the work can go on, or the machine that is away. */
   app?: string;
+  /** The automation that works alone, so that everything else waits. */
+  automation?: string;
 }
 
 /**

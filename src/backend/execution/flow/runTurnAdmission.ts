@@ -1,5 +1,6 @@
 // Admits a turn's messages into the conversation and pins the flow of a new one.
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { getConversationStates, workStartedAt } from './conversationStateRegistry';
 import { traceMark, traceSpan } from './turnTrace';
@@ -123,8 +124,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // Pin the actual saved definition before the first persistence or engine
     // step. Named root runs and by-id subflow children use the same seam, so
     // later edits to the catalog cannot change an in-flight or resumed run.
-    // Loaded conversations deliberately keep their original snapshot (or its
-    // absence for legacy runs); current catalog data is not historical proof.
+    // A loaded conversation has its copy already (takeNextSetup).
     if (!input.flowDefinition) {
       resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
         ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
@@ -236,6 +236,8 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     sharedState.isCancelled = false;
   }
 
+  await shortTurn();
   giveToolCallsOwnIds(sharedState);
+  await shortTurn();
   return undefined;
 }

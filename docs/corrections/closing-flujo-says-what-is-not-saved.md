@@ -4,7 +4,8 @@ With a full disk an answer, a chat or an automation can wait to be saved. Closin
 and nobody was told. `allWaitingSaves()` in `src/utils/durableSave.ts` now knows everything that waits, and the server tells
 its launcher (`src/backend/launcher.ts`), in all seven languages:
 
-- The desktop app asks: wait, try again, or close anyway.
+- The desktop app asks: wait, try again, or close anyway. A Windows setup started by hand asks the running app to quit and
+  waits for as long as it says that something is not saved, never for a fixed time (`waitUntilGone` in `desktop/src/closing.mjs`).
 - `npm start` and `flujo` say it in one line after Ctrl+C and close once it is saved. Ctrl+C again closes at once.
 - An update starts the new version only once everything is saved.
 - A signal from the system (shutdown, `docker stop`) is never held up. FLUJO tries each save once more, then ends.

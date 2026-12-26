@@ -19,7 +19,7 @@ import {
 import { StdioClientTransport as V2StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 import { createLogger } from "@/utils/logger";
-import { InPlaceProbeStdioClientTransport, stdioVersionNegotiation } from "./stdioNegotiation";
+import { InPlaceProbeStdioClientTransport, versionNegotiation } from "./versionNegotiation";
 import { assertMcpTransport } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig } from "@/shared/types/mcp";
 import { MCPSSEConfig, MCPHeaderValue } from "@/shared/types/mcp/mcp";
@@ -69,8 +69,8 @@ import {
 // stable v2 SDK, pinned in package.json) instead of `@modelcontextprotocol/sdk`
 // v1. The v2 client asks each server `server/discover` and speaks the stateless
 // 2026-07-28 protocol when the server supports it, falling back to the classic
-// `initialize` handshake for every older server. Remote servers use the SDK's
-// `auto` mode; stdio servers are asked on their own process (stdioNegotiation.ts).
+// `initialize` handshake for older servers. What the SDK does not fall back for
+// is caught in versionNegotiation.ts.
 //
 // The v2 Client answers every call FLUJO makes on a v1 Client (see
 // STORED_CLIENT_CALLS), so once servesStoredClientCalls() has checked that,
@@ -164,7 +164,7 @@ export function createNegotiatingClient(
         resources: { autoRefresh: false, onChanged: () => onResourcesChanged?.() },
       },
       // Never 'pin': FLUJO must keep working against every existing server.
-      versionNegotiation: config.transport === "stdio" ? stdioVersionNegotiation(config) : { mode: "auto" },
+      versionNegotiation: versionNegotiation(config),
     },
   ));
   const stored: object = client;
@@ -225,7 +225,7 @@ export function createNegotiatingClient(
   markClient(client, { __flujoNegotiating: true, __flujoCapKey: capabilityKey(config) });
   rememberConnectedTransport(client);
   log.info(
-    `Created split-SDK MCP client for ${config.name} (version negotiation: ${config.transport === "stdio" ? stdioVersionNegotiation(config).mode : "auto"})`,
+    `Created split-SDK MCP client for ${config.name} (version negotiation: ${versionNegotiation(config).mode})`,
   );
   return stored;
 }

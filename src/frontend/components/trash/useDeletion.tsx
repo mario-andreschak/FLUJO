@@ -22,7 +22,8 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failed
   nameOf: (item: Item) => string;
   /** `error` says why it is still there. */
   deleteOne: (id: string) => Promise<{ deleted?: DeletedAnswer; error?: string }>;
-  severalText: (summaries: readonly DeletedAnswer[]) => string;
+  /** For a list in which several can be chosen. */
+  severalText?: (summaries: readonly DeletedAnswer[]) => string;
   failedText: string;
   /** Undo brings back what is saved, so a change made a moment ago is saved first. */
   save?: () => Promise<unknown>;
@@ -54,7 +55,7 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, failed
     if (!summaries.length) return;
     setDeleted(all => [...all, {
       id: summaries[0].trashId,
-      message: items.length === 1 ? <DeletedMessage name={nameOf(items[0])} message={messageOf(summaries[0])} /> : severalText(summaries),
+      message: items.length === 1 ? <DeletedMessage name={nameOf(items[0])} message={messageOf(summaries[0])} /> : severalText?.(summaries),
       trashIds: summaries.map(({ trashId }) => trashId),
       itemIds,
     }]);
