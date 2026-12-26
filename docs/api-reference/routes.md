@@ -36,6 +36,9 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/backups/{backupId}/file` | GET | [source](../../src/app/api/backups/[backupId]/file/route.ts) | |
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) | |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) | |
+| `/api/chat-imports` | GET, POST | [source](../../src/app/api/chat-imports/route.ts) | |
+| `/api/chat-imports/here` | GET, POST | [source](../../src/app/api/chat-imports/here/route.ts) | |
+| `/api/chat-imports/{importId}` | DELETE | [source](../../src/app/api/chat-imports/[importId]/route.ts) | |
 | `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) | |
 | `/api/chat/attachments/{id}` | GET, PUT | [source](../../src/app/api/chat/attachments/[id]/route.ts) | |
 | `/api/cloud/instance` | GET | [source](../../src/app/api/cloud/instance/route.ts) | |
@@ -351,7 +354,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/readiness` | POST | [source](../../src/app/v1/personas/readiness/route.ts) | |
 | `/v1/personas/settings-options` | GET | [source](../../src/app/v1/personas/settings-options/route.ts) | |
 | `/v1/personas/summary` | GET | [source](../../src/app/v1/personas/summary/route.ts) | |
-| `/v1/personas/{personaId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/route.ts) | |
+| `/v1/personas/{personaId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/route.ts) | `GET /v1/personas/{personaId}/page` gives its state and tasks, `GET /v1/personas/{personaId}/notes` its notes, and `GET /v1/personas/{personaId}/history` its chats and what it did. |
 | `/v1/personas/{personaId}/app-grants` | GET, POST | [source](../../src/app/v1/personas/[personaId]/app-grants/route.ts) | |
 | `/v1/personas/{personaId}/app-grants/{grantId}` | DELETE, PATCH | [source](../../src/app/v1/personas/[personaId]/app-grants/[grantId]/route.ts) | |
 | `/v1/personas/{personaId}/app-grants/{grantId}/launch` | POST | [source](../../src/app/v1/personas/[personaId]/app-grants/[grantId]/launch/route.ts) | |
@@ -365,6 +368,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/{personaId}/export` | POST | [source](../../src/app/v1/personas/[personaId]/export/route.ts) | |
 | `/v1/personas/{personaId}/export-preview` | POST | [source](../../src/app/v1/personas/[personaId]/export-preview/route.ts) | |
 | `/v1/personas/{personaId}/goal-admissions/{admissionKey}` | GET, PUT | [source](../../src/app/v1/personas/[personaId]/goal-admissions/[admissionKey]/route.ts) | |
+| `/v1/personas/{personaId}/history` | GET | [source](../../src/app/v1/personas/[personaId]/history/route.ts) | |
 | `/v1/personas/{personaId}/history/{key}` | GET | [source](../../src/app/v1/personas/[personaId]/history/[key]/route.ts) | |
 | `/v1/personas/{personaId}/improvements` | GET | [source](../../src/app/v1/personas/[personaId]/improvements/route.ts) | |
 | `/v1/personas/{personaId}/improvements/{proposalId}/apply` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/apply/route.ts) | |
@@ -379,6 +383,8 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/{personaId}/memories/{memoryId}/pin` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/pin/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}/resolve-conflict` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route.ts) | |
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) | |
+| `/v1/personas/{personaId}/notes` | GET | [source](../../src/app/v1/personas/[personaId]/notes/route.ts) | |
+| `/v1/personas/{personaId}/page` | GET | [source](../../src/app/v1/personas/[personaId]/page/route.ts) | |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) | |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) | |
 | `/v1/personas/{personaId}/versions` | GET, POST | [source](../../src/app/v1/personas/[personaId]/versions/route.ts) | |

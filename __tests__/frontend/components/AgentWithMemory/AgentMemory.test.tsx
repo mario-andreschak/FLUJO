@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { note, openAgent, serve, setNote, type FakeServer } from './agentPageHarness';
@@ -12,18 +12,18 @@ jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true
 beforeEach(() => { jest.restoreAllMocks(); });
 
 function serveNotes(memoryItems: MemoryItem[], coreMemoryItemIds: string[] = []): FakeServer {
-  const server = serve({ persona: { coreMemoryItemIds }, detail: { memoryItems } });
+  const server = serve({ persona: { coreMemoryItemIds }, memoryItems });
   jest.spyOn(personasService, 'forgetMemory').mockImplementation(async (_agent, id) => {
     setNote(server, id, { status: 'forgotten' });
-    return server.detail.memoryItems.find((item) => item.id === id)!;
+    return server.memoryItems.find((item) => item.id === id)!;
   });
   jest.spyOn(personasService, 'restoreMemory').mockImplementation(async (_agent, id, toReview) => {
     setNote(server, id, { status: toReview ? 'candidate' : 'active' });
-    return server.detail.memoryItems.find((item) => item.id === id)!;
+    return server.memoryItems.find((item) => item.id === id)!;
   });
   jest.spyOn(personasService, 'activateMemory').mockImplementation(async (_agent, id) => {
     setNote(server, id, { status: 'active' });
-    return server.detail.memoryItems.find((item) => item.id === id)!;
+    return server.memoryItems.find((item) => item.id === id)!;
   });
   return server;
 }
@@ -120,7 +120,7 @@ it('shows an earlier text that was brought back as the text of the note, and und
   const restore = jest.mocked(personasService.restoreMemory).mockImplementationOnce(async () => {
     const back = note({ id: 'third', content: 'Due after 10 days', supersedes: ['second'] });
     setNote(server, 'second', { status: 'superseded' });
-    server.detail = { ...server.detail, memoryItems: [...server.detail.memoryItems, back] };
+    server.memoryItems = [...server.memoryItems, back];
     return back;
   });
   await openAgent('?area=memory&section=second');
@@ -166,12 +166,15 @@ it('says when the setting could not be read and reads it again', async () => {
 });
 
 it('makes notes that say the same one note, which stays important, and undoes it', async () => {
-  serveNotes([
+  const server = serveNotes([
     note({ id: 'full', content: 'Hollmann Mill delivers flour on Tuesdays', status: 'candidate' }),
     note({ id: 'short', content: 'Hollmann Mill delivers flour' }),
     note({ id: 'other', content: 'Open on Monday' }),
   ], ['short']);
-  jest.spyOn(personasService, 'noteCopies').mockResolvedValue([['full', 'short'], ['gone', 'other']]);
+  jest.spyOn(personasService, 'noteCopies').mockImplementation(async () => {
+    const [full, short] = server.memoryItems;
+    return short.status === 'forgotten' ? [] : [[full, short]];
+  });
   const pin = jest.spyOn(personasService, 'pinMemory').mockResolvedValue([]);
   await openAgent('?area=memory');
   fireEvent.click(await screen.findByRole('button', { name: 'These say the same (1)' }));
@@ -181,7 +184,7 @@ it('makes notes that say the same one note, which stays important, and undoes it
   expect(pin).toHaveBeenCalledWith('ada', 'full', true);
   expect(personasService.forgetMemory).toHaveBeenCalledTimes(1);
   expect(personasService.forgetMemory).toHaveBeenCalledWith('ada', 'short');
-  expect(screen.queryByRole('button', { name: /^These say the same/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^These say the same/ })).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(personasService.restoreMemory).toHaveBeenCalledWith('ada', 'short', false));
   expect(await screen.findByRole('button', { name: 'These say the same (1)' })).toBeInTheDocument();
@@ -210,7 +213,43 @@ it('stays quick with 2,000 notes: shows a part, and searches all of them', async
   const remembered = await section(/^Remembered \(2,000\)/);
   expect(within(remembered).getAllByRole('listitem')).toHaveLength(50);
   fireEvent.click(within(remembered).getByRole('button', { name: 'Show more (1950)' }));
-  expect(within(remembered).getAllByRole('listitem')).toHaveLength(100);
+  await waitFor(() => expect(within(remembered).getAllByRole('listitem')).toHaveLength(100));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search the memory' }), { target: { value: '1999' } });
   expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Number 1999');
+  expect(jest.mocked(personasService.notes).mock.lastCall).toEqual(['ada', 'q=1999&remembered=100']);
+});
+
+it('chooses every note of a long list, also the ones that are not shown yet', async () => {
+  serveNotes(Array.from({ length: 120 }, (_, index) => note({ id: `n${index}`, status: 'candidate' })));
+  await openAgent('?area=memory');
+  const look = await section(/^Have a look \(120\)/);
+  fireEvent.click(within(look).getByRole('button', { name: 'Choose all' }));
+  expect(await within(look).findByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
+  expect(within(look).getAllByRole('listitem')).toHaveLength(50);
+  fireEvent.click(within(look).getByRole('button', { name: 'Show more (70)' }));
+  await waitFor(() => expect(within(look).getAllByRole('listitem')).toHaveLength(100));
+  await act(async () => { await Promise.resolve(); });
+  expect(within(look).getByRole('button', { name: 'Keep (120)' })).toBeInTheDocument();
+  fireEvent.click(within(look).getByRole('button', { name: 'Choose none' }));
+  expect(within(look).queryByRole('button', { name: /^Keep \(/ })).not.toBeInTheDocument();
+});
+
+it('chooses every note also when the agent writes down another one meanwhile', async () => {
+  const candidate = (index: number) => note({ id: `n${index}`, status: 'candidate' });
+  const server = serveNotes(Array.from({ length: 60 }, (_, index) => candidate(index)));
+  await openAgent('?area=memory');
+  const look = await section(/^Have a look \(60\)/);
+  server.memoryItems = [...server.memoryItems, candidate(60)];
+  fireEvent.click(within(look).getByRole('button', { name: 'Choose all' }));
+  expect(await within(look).findByRole('button', { name: 'Keep (61)' })).toBeInTheDocument();
+});
+
+it('says that the notes could not be read, and shows them on the next try', async () => {
+  const server = serveNotes([note({ id: 'fact' })]);
+  jest.mocked(personasService.notes).mockRejectedValueOnce(new TypeError('offline'));
+  await openAgent('?area=memory');
+  expect(await screen.findByText('Nothing is lost. FLUJO keeps trying by itself.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Text of fact');
+  expect(server.memoryItems).toHaveLength(1);
 });

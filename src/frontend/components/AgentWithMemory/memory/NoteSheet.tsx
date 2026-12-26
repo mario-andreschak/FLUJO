@@ -8,10 +8,10 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import { chatsOfNote } from '@/shared/utils/chatsOfNote';
-import type { MemoryItem } from '@/shared/types/enduringAgent';
+import type { MemoryItem, PersonaNotes } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import RecordLinks from '../RecordLinks';
-import { dayTime, earlierTexts, noteSource } from './notes';
+import { dayTime, noteSource } from './notes';
 
 function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
   const { t } = useI18n();
@@ -85,9 +85,9 @@ function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void })
   );
 }
 
-function WhereFrom({ note }: { note: MemoryItem }) {
+function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
   const { t, formatDate } = useI18n();
-  const { id, detail, act, offerUndo } = useAgentPage();
+  const { id, act, offerUndo } = useAgentPage();
   const bringBack = (version: MemoryItem) => act(async () => {
     const back = await personasService.restoreMemory(id, version.id);
     if (back.id !== version.id) {
@@ -95,7 +95,6 @@ function WhereFrom({ note }: { note: MemoryItem }) {
     }
   });
   const [chat] = chatsOfNote(note);
-  const earlier = earlierTexts(note, new Map(detail.memoryItems.map((item) => [item.id, item])));
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <Stack useFlexGap spacing={1}>
@@ -125,13 +124,14 @@ function WhereFrom({ note }: { note: MemoryItem }) {
 }
 
 /** Writes a new note, or shows one: correct it, see where it comes from, and what it said before. */
-export default function NoteSheet({ open, note, onClose }: { open: boolean; note?: MemoryItem; onClose: () => void }) {
+export default function NoteSheet({ open, opened, onClose }: { open: boolean; opened?: PersonaNotes['opened']; onClose: () => void }) {
   const { t } = useI18n();
+  const note = opened?.note;
   return (
     <Sheet open={open} title={t(note ? 'agentPage.memory.note' : 'agentPage.memory.add')} onClose={onClose}>
       <Stack useFlexGap spacing={3} key={note?.id ?? 'new'}>
         <NoteForm note={note} onClose={onClose} />
-        {note ? <WhereFrom note={note} /> : null}
+        {opened ? <WhereFrom {...opened} /> : null}
       </Stack>
     </Sheet>
   );

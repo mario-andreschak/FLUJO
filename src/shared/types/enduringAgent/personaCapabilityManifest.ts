@@ -94,6 +94,8 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'GET /v1/personas/settings-options',
       'GET /v1/personas/[personaId]',
       'PATCH /v1/personas/[personaId]',
+      'GET /v1/personas/[personaId]/page',
+      'GET /v1/personas/[personaId]/history',
       'GET /v1/personas/[personaId]/history/[key]',
       'GET /v1/personas/[personaId]/versions',
       'POST /v1/personas/[personaId]/versions',
@@ -174,6 +176,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     ],
     backendEndpoints: [
       'GET /v1/personas/[personaId]/memories',
+      'GET /v1/personas/[personaId]/notes',
       'POST /v1/personas/[personaId]/memories',
       'GET /v1/personas/[personaId]/memories/copies',
       'GET /v1/personas/[personaId]/memories/[memoryId]',

@@ -1,28 +1,19 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { CutText, Fold, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
-import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
+import { usePart } from '../usePart';
 import type { NoteActions } from './useNoteActions';
 
 /** Notes that say one thing in several ways, to be made one of them. */
-export default function Copies({ notes, merge }: { notes: ReadonlyMap<string, MemoryItem>; merge: NoteActions['merge'] }) {
+export default function Copies({ merge }: { merge: NoteActions['merge'] }) {
   const { t, formatNumber } = useI18n();
   const { id } = useAgentPage();
-  const [found, setFound] = useState<string[][]>([]);
-  useEffect(() => {
-    let isCurrent = true;
-    personasService.noteCopies(id).then((groups) => { if (isCurrent) setFound(groups); }, () => undefined);
-    return () => { isCurrent = false; };
-  }, [id, notes]);
-
-  const groups = found
-    .map((ids) => ids.flatMap((note) => notes.get(note) ?? []).filter(({ status }) => status === 'active' || status === 'candidate'))
-    .filter((group, place) => group.length > 1 && group[0].id === found[place][0]);
+  const { value: groups = [] } = usePart({ part: 'copies' }, useCallback(() => personasService.noteCopies(id), [id]));
   if (groups.length === 0) return null;
   return (
     <Fold title={t('agentPage.counted', { title: t('agentPage.memory.copies'), count: formatNumber(groups.length) })}>

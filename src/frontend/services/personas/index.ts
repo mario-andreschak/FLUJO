@@ -21,11 +21,12 @@ import type {
   PersonaAppGrant,
   PersonaAppLaunchDescriptor,
   PersonaComposition,
-  PersonaMailboxItem,
   PersonaNativeAbilityId,
   PersonaPresentationSummary,
   PersonaCreationDraft,
+  PersonaHistory,
   PersonaHistoryDetails,
+  PersonaNotes,
   PersonaVersionPage,
   PersonaWorkItem,
   RoleVersion,
@@ -83,10 +84,9 @@ export interface PersonaDetail {
   behaviorBindings: BehaviorBinding[];
   behaviorRevisions: BehaviorRevision[];
   appGrants: PersonaAppGrant[];
-  memoryItems: MemoryItem[];
+  /** How many notes wait for a look, and the ones learned last. */
+  memory: { toLookAt: number; latest: MemoryItem[] };
   workItems: PersonaWorkItem[];
-  activities: PersonaActivity[];
-  mailboxItems: PersonaMailboxItem[];
   lease: {
     workspaceId: string;
     personaId: string;
@@ -102,9 +102,8 @@ export interface PersonaDetail {
     projection: PersonaRuntimeProjection;
     detectedStuckIndicators: string[];
     reconciliation: { attempted: boolean; changed: boolean; remainingStuck: boolean };
-    recentEvents: Array<Record<string, unknown>>;
   };
-  presentation: PersonaPresentationSummary;
+  presentation: Pick<PersonaPresentationSummary, 'tasks' | 'current' | 'queuedInputCount'>;
 }
 
 export interface PersonaExecutionPreview {
@@ -145,7 +144,7 @@ export interface PromotePersonaImprovementResult {
   roleVersion: RoleVersion;
 }
 
-export type PersonaBundle = Omit<PersonaDetail, 'runtime' | 'presentation'>;
+export type PersonaBundle = Omit<PersonaDetail, 'memory' | 'runtime' | 'presentation'>;
 
 export interface ResolvePersonaMemoryConflictInput {
   counterpartId: string;
@@ -218,8 +217,19 @@ class PersonasService {
     return parse(fetch(withWorkspaceUrl(BASE)));
   }
 
-  get(personaId: string): Promise<PersonaDetail> {
-    return parse(fetch(withWorkspaceUrl(personaPath(personaId))));
+  /** What the page of the agent shows, with the results of as many ended tasks as the query asks for. */
+  page(personaId: string, query: string): Promise<PersonaDetail> {
+    return parse(fetch(withWorkspaceUrl(`${personaPath(personaId, '/page')}?${query}`)));
+  }
+
+  /** What it did, as much as the query asks for. */
+  history(personaId: string, query: string): Promise<PersonaHistory> {
+    return parse(fetch(withWorkspaceUrl(`${personaPath(personaId, '/history')}?${query}`)));
+  }
+
+  /** Its notes in their groups, as many of each as the query asks for. */
+  notes(personaId: string, query: string): Promise<PersonaNotes> {
+    return parse(fetch(withWorkspaceUrl(`${personaPath(personaId, '/notes')}?${query}`)));
   }
 
   executionPreview(personaId: string): Promise<PersonaExecutionPreview> {
@@ -366,8 +376,8 @@ class PersonasService {
   }
 
   /** Groups of notes that say the same in other words. The first of each says all that the others say. */
-  async noteCopies(personaId: string): Promise<string[][]> {
-    const { groups } = await parse<{ groups: string[][] }>(fetch(withWorkspaceUrl(personaPath(personaId, '/memories/copies'))));
+  async noteCopies(personaId: string): Promise<MemoryItem[][]> {
+    const { groups } = await parse<{ groups: MemoryItem[][] }>(fetch(withWorkspaceUrl(personaPath(personaId, '/memories/copies'))));
     return groups;
   }
 

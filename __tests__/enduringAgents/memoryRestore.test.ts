@@ -197,7 +197,7 @@ it('names the notes that say the same, the one that says the most first, and lea
     const response = await copiesRoute(request(`${id}/memories/copies`, 'GET'), { params: Promise.resolve({ personaId: id }) });
     return { status: response.status, body: await response.json() };
   };
-  expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [[full.id, short.id]] } });
+  expect(await copies(personaId)).toMatchObject({ status: 200, body: { groups: [[{ id: full.id, content: full.content }, { id: short.id }]] } });
   await forgetMemory(personaId, short.id);
   expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [] } });
   expect((await copies('no agent')).status).toBe(404);

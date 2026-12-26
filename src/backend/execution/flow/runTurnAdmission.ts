@@ -1,5 +1,6 @@
 // Admits a turn's messages into the conversation and pins the flow of a new one.
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { getConversationStates, workStartedAt } from './conversationStateRegistry';
 import { traceMark, traceSpan } from './turnTrace';
@@ -262,6 +263,8 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     sharedState.isCancelled = false;
   }
 
+  await shortTurn();
   giveToolCallsOwnIds(sharedState);
+  await shortTurn();
   return undefined;
 }

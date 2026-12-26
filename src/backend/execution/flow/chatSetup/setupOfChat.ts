@@ -72,7 +72,8 @@ export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
   return next;
 }
 
-async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise<Answerer | undefined> {
+/** Who answers where nobody was chosen, or whoever was is gone. */
+export async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise<Answerer | undefined> {
   const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID).catch(withoutUnreadable);
   const canWork = agent?.nodes.some(({ data }) => models.some(({ id }) => id === data.properties?.boundModel));
   const ai = standInModel(models);

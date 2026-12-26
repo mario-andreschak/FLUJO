@@ -21,8 +21,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
   }
   try {
-    const groups = await findCopies(await listNotesInUse(personaId));
-    return NextResponse.json({ groups: groups.map((notes) => notes.map(({ id }) => id)) });
+    return NextResponse.json({ groups: await findCopies(await listNotesInUse(personaId)) });
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to look for notes that say the same', error);
