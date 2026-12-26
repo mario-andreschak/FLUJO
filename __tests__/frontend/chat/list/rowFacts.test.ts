@@ -1,7 +1,8 @@
 import { hasTwoLines, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
 import { startOfDay } from '@/frontend/chat/store/timeWords';
 import { groupNameOf } from '@/frontend/chat/list/groupName';
-import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n';
+import { formatDate, formatNumber } from '@/frontend/i18n';
+import { translate, translatePlural } from '@/frontend/i18n/messages';
 import type { ConversationListItem } from '@/shared/types/chatPage';
 
 const today = new Date(2026, 11, 23).getTime();

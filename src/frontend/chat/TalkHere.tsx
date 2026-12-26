@@ -6,7 +6,8 @@ import { chatService } from '@/frontend/services/chat';
 import { useDetails, type DetailsItem, type DetailsPart } from './details/place';
 import { messageOf } from './store';
 import { useChatActions } from './store/react';
-import { ChatTalk, type ChatTalkHandle } from './talk/ChatTalk';
+import type { ChatTalkHandle } from './talk/ChatTalk';
+import { ChatTalk } from './talk/lazily';
 import type { TalkTarget } from './talk/types';
 
 const nameOfFile = (path: string) => path.slice(path.lastIndexOf('/') + 1);

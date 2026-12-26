@@ -10,7 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import type { ChatPageState } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';

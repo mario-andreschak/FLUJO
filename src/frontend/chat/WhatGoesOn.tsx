@@ -2,53 +2,29 @@
 
 import { useMemo, type ReactNode } from 'react';
 import isEqual from 'lodash/isEqual';
-import orderBy from 'lodash/orderBy';
-import sortBy from 'lodash/sortBy';
 import uniqBy from 'lodash/uniqBy';
 import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
-import {
-  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, isOwnChat, matterOfEnd, placeOfMatter, troubleOf,
-  type ConversationListItem, type Matter,
-} from '@/shared/types/chatPage';
+import { chatNameOf, matterOfEnd, troubleOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { FailedChats } from './FailedChats';
+import { chatsThatAsk, chatsThatFailed, chatsThatWork } from './goesOn';
 import { secondLineOf } from './list/rowFacts';
 import { useFocusIsHere, useHeld, usePointerIsHere } from './list/useHeld';
-import { putAway, type ChatPageState } from './store';
+import { putAway } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import { useStartOfToday } from './store/timeWords';
 import { DecisionCard } from './talk/cards/DecisionCard';
 import { MatterCard } from './talk/cards/MatterCard';
-import { matterOfRow } from './talk/cards/useEndedCard';
+import { matterOfRow } from './talk/cards/matterOfRow';
 import styles from './Start.module.css';
 
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
 
 const nothingToSay = { folder: false, archived: false };
-
-/** The first question of each chat, in the order of the list. As there, an archived chat waits quietly. */
-const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
-  const isListed = (row: ConversationListItem | undefined) => row === undefined || isInChatList(row, {});
-  const open = [...matters.values()].filter(({ id, chat, answeredAt }) =>
-    answeredAt === undefined && chatOfEnd(id) === undefined && isListed(rows.get(chat)));
-  const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
-  const isOthers = ({ chat, source, kind }: Matter) => rows.has(chat) ? !isOwnChat(rows.get(chat)!) : source === 'automation' || kind === 'missing';
-  const isNote = ({ kind }: Matter) => kind === 'note';
-  return orderBy(uniqBy(sortBy(open, [placeOfMatter, 'askedAt']), 'chat'), [isNote, isOthers, timeOf], ['asc', 'asc', 'desc']);
-};
-
-/** The chats of the whole list that are so, whatever it shows now. */
-const chatsThat = (are: (row: ConversationListItem) => boolean) => ({ rows }: ChatPageState): ConversationListItem[] =>
-  [...rows.values()].filter(row => isInChatList(row, {}) && are(row)).sort(compareChats);
-const chatsThatFailed = chatsThat(isNewFailure);
-const chatsThatWork = chatsThat(row => chatStateOf(row) === 'working');
-
-/** Something waits for the person, so Start gives it all the room it has. */
-export const hasSomethingToAnswer = (state: ChatPageState): boolean => chatsThatAsk(state).length > 0 || chatsThatFailed(state).length > 0;
 
 interface Shown {
   asks: readonly Matter[];
