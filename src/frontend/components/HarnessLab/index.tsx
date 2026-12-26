@@ -70,7 +70,7 @@ function AllTests({ tests, ownerId }: { tests: Tests; ownerId?: string }) {
   return (
     <Section title={t('harness.history')} action={<QuietButton size="small" onClick={() => setShowsDeleted(true)}>{t('trash.recentlyDeleted')}</QuietButton>}>
       {runs.length === 0 && <Typography color="textSecondary">{t('harness.history.none')}</Typography>}
-      <LongList items={runs} itemKey={({ id }) => id} step={Infinity}>
+      <LongList items={runs} itemKey={({ id }) => id} first={Infinity}>
         {row => {
           const { state, label } = runState(row);
           return (

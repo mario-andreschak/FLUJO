@@ -234,7 +234,7 @@ const SchemaParamsForm = ({ schema, values, onChange, onValidityChange, size = '
               ariaLabel={label}
             />
             {description && (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, mx: 1.75 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                 {description}
               </Typography>
             )}

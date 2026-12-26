@@ -6,7 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import QuietButton from './QuietButton';
 
-const STEP = 50;
+const FIRST = 50;
 const GROWS_BY = 100;
 
 export interface LongListProps<Item> {
@@ -15,9 +15,9 @@ export interface LongListProps<Item> {
   children: (item: Item, index: number) => React.ReactNode;
   /** Names the list for a screen reader when no heading does. */
   label?: string;
-  /** How many are there before "Show more". */
-  step?: number;
-  /** What the page is about: its rows stand apart without lines, and more come by themselves as the person goes down. */
+  /** How many are there before "Show more". After that more come by themselves as the person goes down. */
+  first?: number;
+  /** What the page is about: its rows stand apart without lines, and more come by themselves from the start. */
   main?: boolean;
   /** This one is there from the start, for example the open one. */
   atLeast?: number;
@@ -31,17 +31,22 @@ export interface LongListProps<Item> {
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
 export default function LongList<Item>({
-  items, itemKey, children, label, main = false, step = main ? GROWS_BY : STEP, atLeast = -1, total = items.length, onMore,
+  items, itemKey, children, label, main = false, first = main ? GROWS_BY : FIRST, atLeast = -1, total = items.length, onMore,
 }: LongListProps<Item>) {
   const { t } = useI18n();
-  const [shown, setShown] = useState(step);
+  const [shown, setShown] = useState(first);
   const list = useRef<HTMLUListElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
-  if (atLeast >= shown) setShown(atLeast + step);
+  if (atLeast >= shown) setShown(atLeast + first);
   const rest = total - shown;
-  const growsItself = main && rest > 0;
+  const growsItself = main || shown > first;
+  const goesOn = growsItself && rest > 0 && items.length >= shown;
+  const showMore = () => {
+    setShown(shown + GROWS_BY);
+    onMore?.(shown + GROWS_BY);
+  };
 
-  const end = useMoreOnScroll(growsItself ? () => setShown(shown + GROWS_BY) : null, 800);
+  const end = useMoreOnScroll(goesOn ? showMore : null, 800);
 
   useLayoutEffect(() => {
     const row = inUse.current;
@@ -69,15 +74,10 @@ export default function LongList<Item>({
             </li>
           );
         })}
-        {growsItself ? <li key={shown} ref={end} aria-hidden="true" /> : null}
+        {goesOn ? <li key={shown} ref={end} aria-hidden="true" /> : null}
       </Box>
-      {!main && rest > 0 ? (
-        <QuietButton
-          onClick={() => {
-            setShown(shown + step);
-            onMore?.(shown + step);
-          }}
-        >
+      {rest > 0 && !growsItself ? (
+        <QuietButton onClick={showMore}>
           {t('ui.showMore', { count: rest })}
         </QuietButton>
       ) : null}

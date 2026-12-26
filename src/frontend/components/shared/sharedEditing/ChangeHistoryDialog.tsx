@@ -174,7 +174,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
             <Typography variant="subtitle2" component="h3">
               {t('changeHistory.viewing', { name: viewing.actor.name, when: when(viewing.at) })}
             </Typography>
-            <Raw text={JSON.stringify(viewing.snapshot)} />
+            <Raw scrolls text={JSON.stringify(viewing.snapshot)} />
           </Box>
         )}
       </Stack>

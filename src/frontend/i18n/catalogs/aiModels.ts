@@ -91,6 +91,7 @@ export const aiModelsMessageRows = {
   'aiModels.state.signedOut': ['Signed out', 'Sesión cerrada', 'Abgemeldet', 'Déconnecté', 'Disconnesso', 'Desconectado', '已退出登录'],
   'aiModels.state.noKey': ['The key is missing', 'Falta la clave', 'Der Schlüssel fehlt', 'La clé manque', 'Manca la chiave', 'Falta a chave', '缺少密钥'],
   'aiModels.state.works': ['Works', 'Funciona', 'Funktioniert', 'Fonctionne', 'Funziona', 'Funciona', '可用'],
+  'aiModels.state.noTools': ['Answers, but cannot use tools', 'Responde, pero no puede usar herramientas', 'Antwortet, kann aber keine Werkzeuge nutzen', 'Répond, mais ne peut pas utiliser d’outils', 'Risponde, ma non può usare strumenti', 'Responde, mas não consegue usar ferramentas', '能回答，但无法使用工具'],
   'aiModels.state.fails': ['Does not answer', 'No responde', 'Antwortet nicht', 'Ne répond pas', 'Non risponde', 'Não responde', '没有回应'],
   'aiModels.repair.signedOut': ['Sign in again', 'Iniciar sesión de nuevo', 'Wieder anmelden', 'Se reconnecter', 'Accedi di nuovo', 'Entrar novamente', '重新登录'],
   'aiModels.repair.noKey': ['Enter the key', 'Escribir la clave', 'Schlüssel eingeben', 'Saisir la clé', 'Inserisci la chiave', 'Digitar a chave', '输入密钥'],

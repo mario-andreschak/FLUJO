@@ -733,7 +733,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     <Typography variant="caption" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
                       {call.function.name}
                     </Typography>
-                    <Raw text={formatToolArguments(call.function.arguments)} />
+                    <Raw scrolls text={formatToolArguments(call.function.arguments)} />
                   </Box>
                 ))}
               </AccordionDetails>
@@ -746,7 +746,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 <Typography variant="caption">{t('chat.debug.boundary.modelInput')}</Typography>
               </AccordionSummary>
               <AccordionDetails sx={{ p: 0 }}>
-                <Raw text={JSON.stringify(debugBoundary.modelInput, null, 2) ?? ''} />
+                <Raw scrolls text={JSON.stringify(debugBoundary.modelInput, null, 2) ?? ''} />
               </AccordionDetails>
             </Accordion>
           )}
@@ -756,7 +756,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.boundary.state')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <Raw text={JSON.stringify(debugBoundary.stateSnapshot, null, 2) ?? ''} />
+              <Raw scrolls text={JSON.stringify(debugBoundary.stateSnapshot, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
         </Box>
@@ -777,7 +777,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.prepResult')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <Raw text={JSON.stringify(currentStepData.prepResultSnapshot, null, 2) ?? ''} />
+              <Raw scrolls text={JSON.stringify(currentStepData.prepResultSnapshot, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
 
@@ -796,11 +796,11 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     {typeof execResultSnapshot.error === 'string' ? execResultSnapshot.error : t('chat.debug.unknownError')}
                   </Typography>
                   {execResultSnapshot.errorDetails !== undefined && (
-                     <Raw text={JSON.stringify(execResultSnapshot.errorDetails, null, 2) ?? ''} />
+                     <Raw scrolls text={JSON.stringify(execResultSnapshot.errorDetails, null, 2) ?? ''} />
                   )}
                 </Box>
               ) : (
-                <Raw text={JSON.stringify(currentStepData.execResultSnapshot, null, 2) ?? ''} />
+                <Raw scrolls text={JSON.stringify(currentStepData.execResultSnapshot, null, 2) ?? ''} />
               )}
             </AccordionDetails>
           </Accordion>
@@ -811,7 +811,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.stateBefore')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <Raw text={JSON.stringify(currentStepData.stateBefore, null, 2) ?? ''} />
+              <Raw scrolls text={JSON.stringify(currentStepData.stateBefore, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
 
@@ -821,7 +821,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.stateAfter')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <Raw text={JSON.stringify(currentStepData.stateAfter, null, 2) ?? ''} />
+              <Raw scrolls text={JSON.stringify(currentStepData.stateAfter, null, 2) ?? ''} />
             </AccordionDetails>
           </Accordion>
         </Box>
