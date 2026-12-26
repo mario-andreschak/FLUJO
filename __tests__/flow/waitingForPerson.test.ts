@@ -185,6 +185,8 @@ function loadFlujo() {
     ...require('@/backend/services/agentPermissions') as typeof import('@/backend/services/agentPermissions'),
     ...require('@/backend/services/fleet/fleetCaller') as typeof import('@/backend/services/fleet/fleetCaller'),
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
+    ...require('@/backend/services/meetings/eventLog') as typeof import('@/backend/services/meetings/eventLog'),
+    ...require('@/backend/services/meetings/store') as typeof import('@/backend/services/meetings/store'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
     ...require('@/backend/services/pendingInputs/answerPendingInput') as typeof import('@/backend/services/pendingInputs/answerPendingInput'),
     ...require('@/backend/services/pendingInputs/goOnAfterRestart') as typeof import('@/backend/services/pendingInputs/goOnAfterRestart'),
@@ -1029,6 +1031,115 @@ describe('an agent asked for a second opinion', () => {
     await answer(open.id, { action: 'approve' });
     await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
     expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  /** A killed FLUJO would hear that its meeting is no longer its own, and end the turn it is in. */
+  const holdMeetingsWithoutLooking = () => Object.assign(flujo.meetingEngine, { startIntentHeartbeatMs: 3_600_000 });
+  beforeEach(holdMeetingsWithoutLooking);
+
+  const GUEST = 'You are the guest.';
+  async function askGuest(chat: string) {
+    script = { 'Ask main.': ['Which way?'], [GUEST]: [[{ name: flujo.encodeToolName('srv', 'send_it') }], 'Take the short way.'] };
+    await start(chat, chatFlow(chat, 'Ask main.'));
+    chatFlow(`${chat}-guest`, GUEST, { step: { requireApprovalForWrites: true } });
+    const { id, participants } = await flujo.meetingEngine.createConsult({ conversationId: chat, participants: [{ name: 'Guest', flowId: `${chat}-guest` }] });
+    chats.add(participants[0].conversationId);
+    return { id, own: participants[0].conversationId, open: (await matters())[0] };
+  }
+  /** FLUJO is gone for so long that nobody takes its meetings for running any more. */
+  async function restartWithMeeting(id: string): Promise<void> {
+    await restart();
+    holdMeetingsWithoutLooking();
+    const meeting = (await flujo.getMeeting(id))!;
+    Object.assign(meeting.personaReservationIntent!, { createdAt: 1, updatedAt: 1, expiresAt: 2 });
+    await flujo.saveMeeting(meeting);
+  }
+  const answers = async (chat: string) => (await savedChat(chat))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
+  const askedGuest = () => requests.filter(({ step }) => step === GUEST);
+
+  it.each([
+    ['yes', 'after', { action: 'approve' }, 1, 'sent'], ['yes', 'before', { action: 'approve' }, 1, 'sent'], ['no', 'after', { action: 'reject' }, 0, 'tool denied'],
+  ] as const)('goes on by itself with a %s after a restart, given %s FLUJO took the meeting up again', async (word, when, given, times, told) => {
+    const chat = `opinion-${word}-${when}`;
+    const { id, open } = await askGuest(chat);
+    await restartWithMeeting(id);
+    if (when === 'before') expect(await answer(open.id, given)).toMatchObject({ input: {} });
+    await flujo.meetingEngine.healMeetings();
+    if (when === 'after') {
+      expect(await matters()).toEqual([expect.objectContaining({ id: open.id, chat })]);
+      expect(await flujo.getMeeting(id)).toMatchObject({ status: 'running' });
+      expect(await answer(open.id, given)).toMatchObject({ input: {} });
+    }
+    await reaches('the second opinion', async () => (await answers(chat)).length > 0);
+    expect(await answers(chat)).toEqual([expect.stringContaining('Take the short way.')]);
+    expect(toolCalls('send_it')).toHaveLength(times);
+    expect(askedGuest()).toHaveLength(2);
+    expect(JSON.stringify(askedGuest()[1].messages)).toContain(told);
+    await reaches('the end of the second opinion', async () => (await flujo.getMeeting(id))?.status === 'completed');
+    expect(await openMatters()).toEqual([]);
+  });
+
+  async function closedWhileItsToolRan({ id, open }: Awaited<ReturnType<typeof askGuest>>): Promise<void> {
+    slowTool();
+    void answer(open.id, { action: 'approve' });
+    await reaches('the tool to run', async () => toolCalls('send_it').length === 1);
+    await restartWithMeeting(id);
+    await flujo.meetingEngine.healMeetings();
+  }
+
+  it('waits for "Ask again" when its allowed tool ran as FLUJO ended', async () => {
+    const guest = await askGuest('opinion-started');
+    await closedWhileItsToolRan(guest);
+    await reaches('the end of the second opinion', async () => (await flujo.getMeeting(guest.id))?.status === 'error');
+    expect((await flujo.getMeeting(guest.id))!.participants[0]).toMatchObject({ errorCode: 'answer-cut-off' });
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(askedGuest()).toHaveLength(1);
+  });
+
+  it('asks whether it happened when the tool ran that was allowed after a restart, and goes on with that', async () => {
+    const chat = 'opinion-started-later';
+    const guest = await askGuest(chat);
+    await restartWithMeeting(guest.id);
+    await flujo.meetingEngine.healMeetings();
+    await closedWhileItsToolRan(guest);
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'decision', chat, actions: ['happened', 'again', 'stop'] });
+    expect(await answer(open.id, { action: 'happened' })).toMatchObject({ input: {} });
+    await reaches('the second opinion', async () => (await answers(chat)).length > 0);
+    expect(await answers(chat)).toEqual([expect.stringContaining('Take the short way.')]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it('asks nothing any more when it is stopped after a restart', async () => {
+    const { id, own } = await askGuest('opinion-stopped');
+    await restartWithMeeting(id);
+    await flujo.meetingEngine.healMeetings();
+    await matters();
+    await flujo.meetingEngine.cancel(id);
+    await reaches('nothing to be open', async () => (await openMatters()).length === 0);
+    expect(await savedChat(own)).toMatchObject({ status: 'error' });
+    expect(toolCalls('send_it')).toHaveLength(0);
+  });
+
+  it('in a meeting goes on by itself too, and what the others said is not lost', async () => {
+    script = { 'You are Ann.': [[{ name: flujo.encodeToolName('srv', 'send_it') }], 'Ann says yes.'], 'You are Ben.': ['Ben says no.'] };
+    chatFlow('ann', 'You are Ann.', { step: { requireApprovalForWrites: true } });
+    chatFlow('ben', 'You are Ben.');
+    const { id, participants } = await flujo.meetingEngine.create({
+      title: 'Way', openingPrompt: 'Which way?', participants: [{ name: 'Ann', flowId: 'ann' }, { name: 'Ben', flowId: 'ben' }], policy: { moderatorMode: 'none', maxRounds: 1 },
+    });
+    for (const chat of [id, ...participants.map(({ conversationId }) => conversationId)]) chats.add(chat);
+    void flujo.meetingEngine.start(id);
+    const [open] = await matters();
+    await finished(participants[1].conversationId);
+    await restartWithMeeting(id);
+    await flujo.meetingEngine.healMeetings();
+    await answer(open.id, { action: 'approve' });
+    const said = async () => (await flujo.readMeetingEvents(id)).flatMap((event) => (event.type === 'participant:spoke' ? [event.content] : []));
+    await reaches('both to be heard', async () => (await said()).length === 2);
+    expect((await said()).sort()).toEqual(['Ann says yes.', 'Ben says no.']);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(requests.filter(({ step }) => step === 'You are Ben.')).toHaveLength(1);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { serverNow } from '@/frontend/services/serverClock';
 import { endedWords, missingWords, waitingWords } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
@@ -81,7 +82,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'asks': return sayAsked(fact.row, i18n);
     case 'failed': return sayWhyFailed(fact.row, i18n, whole);
     case 'paused':
-      if (fact.until === undefined || fact.until <= Date.now()) return t('chat.list.state.paused');
+      if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t, true);
     case 'archived': return t('chat.list.archivedMark');

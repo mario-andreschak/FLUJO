@@ -11,6 +11,7 @@ import {
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
 import { userContentWithMedia } from '@/backend/execution/flow/buildNodeContext';
 import { talkMessageOf } from '@/backend/execution/flow/chatFiles';
@@ -72,6 +73,7 @@ import { MeetingActionError, MeetingInputError, meetingWorkCaller } from './meet
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { freeName } from '@/shared/utils/freeName';
 import { JoinedPersonas } from './joinedPersonas';
+import { dropQuestionsOfGuests, hasAnswered, hasAskedThePerson, untilThePersonAnswered, waitsForThePerson } from './questionOfGuest';
 import { bringToRoomSoon, lookAfterOldMeetings, showTurnInRoom, workInRoom } from './room/meetingRoom';
 import { chatAbove, resolveParticipantModel, type ParticipantModel } from './participantTargets';
 import {
@@ -79,7 +81,9 @@ import {
   participantTurnOutcome,
   runModelParticipantTurn,
   turnBeforeRestart,
+  turnToRun,
   type ParticipantTurnOutcome,
+  type TurnBeforeRestart,
 } from './remoteAndModelParticipants';
 import { takeTurns, withoutItsAi } from './roundTurns';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
@@ -781,8 +785,9 @@ async function buildTurnMessages(
   events: MeetingEvent[],
   startNodeId: string,
   executionAuthority: FlowExecutionAuthority,
-  { messages: saved, isAsked }: { messages: readonly FlujoChatMessage[]; isAsked: boolean },
+  { messages: saved, isAsked, goesOnWith }: TurnBeforeRestart,
 ): Promise<FlujoChatMessage[]> {
+  if (goesOnWith) return [];
   const news = await chatNews(meeting, participant, saved, startNodeId);
   if (isAsked) return news;
   const existingMessageIds = new Set(saved.map(({ id }) => id));
@@ -894,7 +899,23 @@ function withFreeNames(seats: CreateMeetingInput['participants']): CreateMeeting
   return Array.isArray(seats) ? named : seats;
 }
 
-async function runParticipantTurn(
+/** One turn of a participant. What it asks the person is waited for as long as it takes, also after a restart. */
+async function runParticipantTurn(...turn: Parameters<typeof runTurn>): Promise<ParticipantTurnOutcome> {
+  const [, participant, round, , handle, goOnWithout] = turn;
+  const turnId = round.participantTurnIds[participant.id];
+  const signal = AbortSignal.any([handle.abortController.signal, goOnWithout]);
+  for (;;) {
+    try {
+      await untilThePersonAnswered(participant, turnId, signal);
+    } catch (error) {
+      return { participantId: participant.id, turnId, content: '', actions: [], error: errorMessage(error) };
+    }
+    const outcome = await runTurn(...turn);
+    if (signal.aborted || !await waitsForThePerson(participant, turnId)) return outcome;
+  }
+}
+
+async function runTurn(
   meeting: MeetingRecord,
   participant: MeetingParticipant,
   round: MeetingRound,
@@ -996,13 +1017,11 @@ async function runParticipantTurn(
         conversationId: participant.conversationId,
         title: `${meeting.title} · ${participant.name}`,
         mode: 'conversation',
-        messages: [...previousMessages, ...turnMessages],
-        processNodeId: startNodeId,
+        ...turnToRun(before, turnMessages, startNodeId),
         flujo: true,
         requireApproval: false,
         approvalConversationId: participant.conversationId,
         debug: false,
-        userTurn: true,
         source: 'meeting',
         abortSignal: AbortSignal.any([executionAuthority.signal, goOnWithout]),
         executionAuthority,
@@ -1029,7 +1048,7 @@ async function runParticipantTurn(
           ...(meeting.policy.ultracode ? { ultracode: meeting.policy.ultracode } : {}),
           belongsTo: chatAbove(meeting),
         },
-        meetingTurn: { turnId, roundId: round.id, actions: [] },
+        meetingTurn: { turnId, roundId: round.id, actions: before.goesOnWith ?? [] },
       });
       throwIfNotPartOfIt();
       const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
@@ -1292,20 +1311,27 @@ async function stillWorksElsewhere(seat: MeetingParticipant): Promise<boolean> {
 /**
  * Whether a guest can go on with a question FLUJO was restarted in without doing anything twice. It sees what its tools
  * already answered. A call that was cut off may have had its effect, unless the tool only reads or may be repeated. The
- * steps of an agent begin again, so none of them may have changed anything. What a Persona did, FLUJO reads only with
- * its next turn.
+ * steps of an agent begin again, so none of them may have changed anything, unless it goes on with an answer of the
+ * person. What a Persona did, FLUJO reads only with its next turn.
  */
 async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
   if (seat.personaId) return false;
   const saved = await loadConversationState(seat.conversationId);
-  if (!saved) return true;
+  const hasAsked = await hasAskedThePerson(seat, round.participantTurnIds[seat.id]);
+  if (!saved || (hasAsked && isWaitingForPerson(saved))) return true;
   const messages = saved.messages.slice(saved.messages.findIndex(({ id }) => id === contextMessageId(round, seat)) + 1);
   const answered = new Set(messages.flatMap((message) => (
     message.role === 'tool' && message.content !== INTERRUPTED_TOOL_RESULT_CONTENT ? [message.tool_call_id] : []
   )));
   const calls = messages.flatMap((message) => (message.role === 'assistant' ? requireFunctionToolCalls(message.tool_calls) : []))
-    .filter((call) => !isHandoffToolCall(call) && (seat.flowId || !answered.has(call.id)));
+    .filter((call) => !isHandoffToolCall(call) && (hasAsked ? !saved.helperCalls?.[call.id] && !answered.has(call.id) : seat.flowId || !answered.has(call.id)));
   return describeToolEffects(saved, calls).every(({ idempotent }) => idempotent);
+}
+
+/** Whether a seat goes on by itself after a restart: every guest of a second opinion, and in a meeting whoever waits for something. */
+async function goesOnByItself(meeting: MeetingRecord, seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
+  if (meeting.mode !== 'consult' && !await hasAskedThePerson(seat, round.participantTurnIds[seat.id])) return stillWorksElsewhere(seat);
+  return canGoOnByItself(seat, round);
 }
 
 /**
@@ -1341,7 +1367,8 @@ function isLetGoOn(events: readonly MeetingEvent[], { roundId }: RoundStartedMee
 
 /**
  * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, and a meeting when an
- * outside agent still works on an answer. Nobody else in a meeting is asked twice without being told to.
+ * outside agent still works on an answer or a participant asked the person something. Nobody else in a meeting is asked
+ * twice without being told to.
  */
 async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEvent[]): Promise<boolean> {
   const round = meeting.activeRound;
@@ -1349,7 +1376,7 @@ async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEv
   if (meeting.mode === 'consult') return true;
   const answered = answersOf(round, events);
   const waiting = meeting.participants.filter((seat) => round.eligibleParticipantIds.includes(seat.id) && !answered.has(seat.id));
-  return (await Promise.all(waiting.map(stillWorksElsewhere))).some(Boolean);
+  return (await Promise.all(waiting.map((seat) => goesOnByItself(meeting, seat, round)))).some(Boolean);
 }
 
 type TerminalMeetingEvent = Extract<
@@ -2438,6 +2465,8 @@ export class MeetingEngine {
       return saveMeeting(meeting);
     });
     if (stoppedNow) {
+      await dropQuestionsOfGuests(cancelled.participants).catch((error) =>
+        log.warn('What the guests of a stopped meeting asked could not be taken back', { meetingId, error }));
       await holdMeetingTeams(meetingId).catch((error) =>
         log.warn('A team of a stopped meeting could not be paused; it can be stopped on its card', { meetingId, error }));
     }
@@ -3087,11 +3116,11 @@ export class MeetingEngine {
     const outcomes = await takeTurns(meeting, round, seats, async (seat, goOnWithout): Promise<ParticipantTurnOutcome> => {
       const answer = answerOf(seat.id);
       if (answer) return wholeAnswer(meeting, answer);
-      const goesOn = handle.asksAgain || (meeting.mode === 'consult' ? await canGoOnByItself(seat, round) : await stillWorksElsewhere(seat));
-      if (goesOn) return this.takeTurn(meeting, seat, round, events, handle, goOnWithout);
+      const turnId = round.participantTurnIds[seat.id];
+      if (handle.asksAgain || await hasAnswered(seat, turnId) || await goesOnByItself(meeting, seat, round)) return this.takeTurn(meeting, seat, round, events, handle, goOnWithout);
       return {
         participantId: seat.id,
-        turnId: round.participantTurnIds[seat.id],
+        turnId,
         content: '',
         actions: [],
         error: ANSWER_CUT_OFF,
