@@ -14,7 +14,7 @@ describe('what the list says about an automation', () => {
   });
 
   it('says how long it works and how many starts wait behind it', () => {
-    expect(stateOf('a', {}, { status: { running: true, runningSince: minutesAgo(5), waitingStarts: 2 } })).toEqual({ state: 'working', text: 'Working', detail: '5 minutes ago · 2 starts are waiting' });
+    expect(stateOf('a', {}, { status: { running: true, runningSince: minutesAgo(5), waitingStarts: 2 } })).toEqual({ state: 'working', text: 'Working', detail: 'Began 5 minutes ago · 2 starts are waiting' });
   });
 
   it('shows a failed run with its reason and the way to the solution, and what a program said apart from it', () => {

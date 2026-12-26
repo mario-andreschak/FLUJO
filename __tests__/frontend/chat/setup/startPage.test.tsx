@@ -752,7 +752,17 @@ test('a meeting that could not finish offers no "Try again", which is for chats'
   const card = within((await region()).getByRole('group', { name: 'Talk' }));
   expect(card.getByRole('heading', { name: /^Nobody could answer\./ })).toBeTruthy();
   expect(card.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(card.getByRole('link', { name: 'Open the meeting' }).getAttribute('href')).toBe('/chat?conversation=Talk');
   expect(card.getByRole('button', { name: 'Put away' })).toBeTruthy();
+});
+
+test('a meeting that could not finish for a reason nobody knows says what the person can do there', async () => {
+  const server = failedChats();
+  server.addChat({ id: 'Talk', title: 'Talk', source: 'meeting', status: 'error', finishedAt: 5, lastError: { message: 'x' } });
+  await start({ server });
+  const card = within((await region()).getByRole('group', { name: 'Talk' }));
+  expect(card.getByText('There you see what happened and can let it go on.')).toBeTruthy();
+  expect(card.queryByText(/Try again/)).toBeNull();
 });
 
 test('a question of a chat that could not finish stands there as a question', async () => {

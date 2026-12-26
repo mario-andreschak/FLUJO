@@ -4,6 +4,8 @@ import { findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { goneIfNotHere } from '@/backend/services/missing/goneThings';
 import { modelService } from '@/backend/services/model';
 import { readTrashItems } from '@/backend/services/trash';
+import { getSchedulerService } from '@/backend/services/scheduler';
+import { loadLastRunRecord } from '@/backend/services/scheduler/runHistory';
 import { hasUltrateamEnded, listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import { chatStateOf, type ConversationListItem } from '@/shared/types/chatPage';
@@ -17,10 +19,14 @@ const LAST_CHATS = 5;
 
 type Activity = Pick<AgentRow, 'usedAt' | 'state'>;
 
-/** When each agent was last used, and which ones work or wait right now. */
+/** When each agent was last used, also by an automation that leaves no chat, and which ones work or wait right now. */
 async function activityOfAgents(personas: boolean): Promise<Map<string, Activity>> {
-  const chats = await openChats(personas);
+  const [chats, automations] = await Promise.all([openChats(personas), getSchedulerService().listConfigs()]);
   const found = new Map<string, Activity>();
+  await Promise.all(automations.filter(({ flowId }) => flowId).map(async ({ id, flowId }) => {
+    const last = await loadLastRunRecord(id);
+    if (last && last.status !== 'skipped') found.set(flowId, { usedAt: Math.max(found.get(flowId)?.usedAt ?? 0, Date.parse(last.firedAt)) });
+  }));
   for (const id of chats.ids()) {
     const saved = chats.get(id);
     const chat = saved && conversationNow(saved);

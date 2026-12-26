@@ -9,6 +9,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
+import { failedAutomations } from './failedAutomations';
 import { missingMatters } from './missingThings';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -248,11 +249,12 @@ export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnsw
   };
 }
 
-/** The same of every workspace, for a linked machine. A workspace that cannot be read does not hide the others. */
+/** The same of every workspace for a linked machine, with the automations that could not finish. A workspace that cannot be read does not hide the others. */
 export async function listMattersOfEveryWorkspace(viewer: MatterViewer): Promise<MattersAnswer> {
   const lists = await Promise.all((await listKnownWorkspaceNames()).map(workspace => runWithWorkspace(workspace, async () => {
     try {
-      const { matters } = await listOpenMatters(viewer);
+      const [open, failed] = await Promise.all([listOpenMatters(viewer), failedAutomations(viewer.personas)]);
+      const matters = [...open.matters, ...failed];
       return workspace === DEFAULT_WORKSPACE ? matters : matters.map(matter => ({ ...matter, workspace }));
     } catch (error) {
       log.warn('Could not list what waits for a person in a workspace', { workspace, error });

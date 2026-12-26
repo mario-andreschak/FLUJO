@@ -81,6 +81,10 @@ export default function AutomationsPage() {
     const execution = entries?.find(entry => entry.execution.id === id)?.execution;
     return execution && whenText(execution.trigger, i18n, names);
   }, [entries, i18n, names]);
+  const whoOf = (id: string) => {
+    const execution = entries?.find(entry => entry.execution.id === id)?.execution;
+    return execution && names.runs(execution);
+  };
 
   const forgetLeft = useCallback((id: string) => setLeft(works => works.filter(unsaved => unsaved.id !== id)), []);
   const leave = useCallback((unsaved: AutomationWork) => {
@@ -183,7 +187,7 @@ export default function AutomationsPage() {
             )}
             {view === 'list' && list()}
             {(view === 'day' || view === 'map') && (
-              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} whenOf={whenOf} />
+              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} whenOf={whenOf} whoOf={whoOf} />
             )}
           </Box>
         </TabbedContent>

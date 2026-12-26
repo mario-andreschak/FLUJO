@@ -195,6 +195,7 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
     case 'app-refused': return { text: t('automations.reason.app-refused', { app: names.app(reason.app) }), fix: change };
     case 'host-only': return { text: t('people.app.host') };
     case 'folder-gone': return { text: t('automations.reason.folder-gone', { folder: lastPart(reason.folder) ?? reason.folder }), fix: { label: t('automations.fix.folder') } };
+    case 'stopped': return { text: t('automations.run.stopped.why') };
     case 'agent-gone': return { text: t('automations.reason.agent-gone'), fix: { label: t('automations.fix.agent') } };
     case 'condition-not-met': {
       const text = t('automations.reason.condition-not-met');

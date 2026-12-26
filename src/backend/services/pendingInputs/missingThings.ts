@@ -15,6 +15,7 @@ import {
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import type { AnswerOutcome } from './answerPendingInput';
 
 type Kind = MissingThing['kind'];
@@ -79,7 +80,7 @@ async function othersFor(kind: Kind): Promise<MissingThing['others']> {
     return (await Promise.all(on.map(async ({ name }) => ({ id: name, name: await shownNameOf(name) })))).sort(byName);
   }
   if (kind === 'agent-with-memory') return (await listPersonas()).map(({ id, name }) => ({ id, name })).sort(byName);
-  return (await flowService.loadFlows()).filter(({ personaOwnership }) => !personaOwnership).map(({ id, name }) => ({ id, name })).sort(byName);
+  return agentsToChoose(await flowService.loadFlows()).map(({ id, name }) => ({ id, name })).sort(byName);
 }
 
 const readAtRest = () => loadItem<AtRest>(StorageKey.MISSING_THINGS_AT_REST, {});

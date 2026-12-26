@@ -3,7 +3,7 @@
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import { canTryAgain, chatStateOf, matterOfEnd, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { canTryAgain, chatStateOf, matterOfEnd, sourceOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { AskCard } from './Card';
@@ -11,7 +11,7 @@ import { DecisionCard } from './DecisionCard';
 
 /** Asks about the end of a chat that asks nothing itself, for example a run of an automation. */
 export const matterOfRow = (row: ConversationListItem, t: Translator): Matter => ({
-  id: matterOfEnd(row.id), kind: 'decision', source: 'chat', chat: row.id, title: row.title, text: t('chat.list.stoppedEarly'), askedAt: row.updatedAt,
+  id: matterOfEnd(row.id), kind: 'decision', source: sourceOf(row) === 'meeting' ? 'meeting' : 'chat', chat: row.id, title: row.title, text: t('chat.list.stoppedEarly'), askedAt: row.updatedAt,
   options: { error: row.lastError, recovery: row.recovery }, actions: canTryAgain(row) ? ['retry'] : [],
 });
 

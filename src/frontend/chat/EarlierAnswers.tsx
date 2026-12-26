@@ -17,10 +17,11 @@ const readAutomations = () => plannedExecutionsService.list({ throwOnError: true
 function EarlierRuns({ automation, lastRun, onAsked }: { automation: string; lastRun: string; onAsked: () => void }) {
   const { value } = useReading('automations', readAutomations);
   const { names } = useAutomationNames(value?.executions, value?.timezone);
-  const execution = value?.executions.find(entry => entry.execution.id === automation)?.execution;
-  return execution && (
+  const entry = value?.executions.find(({ execution }) => execution.id === automation);
+  return entry && (
     <LastRuns
-      execution={execution}
+      execution={entry.execution}
+      now={entry.now ?? []}
       lastRunId={lastRun}
       at={serverNow()}
       names={names}

@@ -5,6 +5,7 @@ import { FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, Typograph
 import { Field, Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 import { AUTOMATION_TELLS, type AutomationTell, type OverlapStrategy } from '@/shared/types/plannedExecution';
 import Condition from '../start/Condition';
 import type { AutomationDraft } from './automationDraft';
@@ -15,7 +16,7 @@ const FOR_OTHERS = ['queue', 'skip', 'error'] as const;
 interface RulesPartProps {
   draft: AutomationDraft;
   onChange: (changes: Partial<AutomationDraft>) => void;
-  flows: readonly Flow[];
+  flows: readonly AgentToChoose<Flow>[];
 }
 
 function Choice({ label, help, checked, onChange }: { label: string; help: string; checked: boolean; onChange: (checked: boolean) => void }) {

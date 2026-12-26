@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 import { catchesUp, type TriggerConfig, type TriggerType } from '@/shared/types/plannedExecution';
 import AddressStart from '../start/AddressStart';
 import AgentStart from '../start/AgentStart';
@@ -18,7 +19,7 @@ interface WhenPartProps {
   trigger: TriggerConfig;
   onChange: (trigger: TriggerConfig) => void;
   /** Missing until they are read. */
-  flows?: readonly Flow[];
+  flows?: readonly AgentToChoose<Flow>[];
   automationId: string;
   isSaved: boolean;
   /** That of FLUJO's computer. A start that names no time zone follows it. */

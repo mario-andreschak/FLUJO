@@ -1061,6 +1061,10 @@ repeated in one direction, not a merge:
 - What was replaced is listed there under "Changed by other machines", where
   "Undo" brings the old one back, settings included.
 - Deleting something here deletes nothing there.
+- An app that gets another name here gets it there too, together with the
+  agents that use it there. The item goes over with the name it had when it
+  last went over (`formerly`). An app that was changed there keeps its name
+  until "Replace there"; "Undo" there brings the old name back.
 - Two machines may keep each other in step. The receiver writes down the
   sender's fingerprint, so nothing goes back and forth.
 - Keys and passwords go along only after the person said yes for this machine;
@@ -1128,8 +1132,16 @@ is no second one.
 - **In the chats.** A chat of another machine is in the list only while something
   waits there. Its page shows the open cards and "Open it there"; it is not
   renamed, moved or written to from here. One that could not finish leaves the
-  list when it was opened or put away here. That is remembered here, for this
-  person, and changes nothing on the machine.
+  list when it was opened or put away here.
+- **Automations that fail there** (`failedAutomations.ts`). The machine adds the
+  newest failed run of each automation, as long as nobody has seen it or it is
+  still the last run. "Try again" and "Put away" act there.
+- **Seen here is seen there.** What was opened or put away here is told to the
+  machine with `PATCH /v1/chat/conversations/marks` when it is asked for its list
+  the next time, also after it was away or this FLUJO was restarted. For an
+  automation this counts for its older failed runs too (`olderFailures`). A
+  machine that sleeps is not woken for it. An older FLUJO there takes it for the
+  one run.
 - **Asked once.** When an agent of another machine works in a chat here, its
   approval is asked in that chat. The same approval in the list of that machine is
   left out, because the one here `standsFor` it.

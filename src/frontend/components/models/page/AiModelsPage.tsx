@@ -18,6 +18,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { flowService } from '@/frontend/services/flow';
+import { personasService } from '@/frontend/services/personas';
 import { modelService } from '@/frontend/services/model';
 import { rowAfter } from '@/frontend/utils/rowAfter';
 import type { Flow } from '@/shared/types/flow';
@@ -49,6 +50,7 @@ const NO_SIGN_INS: DetectedSubscription[] = [];
 const NO_AGENTS: Flow[] = [];
 const SETUP_OF_PLAN = { claude: 'claude-subscription', chatgpt: 'codex-subscription', google: 'antigravity-cli' } as const;
 
+const loadWithMemory = () => personasService.list();
 const loadFlows = () => flowService.loadFlows({ refresh: true });
 
 /** The AIs chats and agents use: the list on the left, the open one on the right. */
@@ -62,6 +64,7 @@ export default function AiModelsPage() {
   const { subscriptions } = useSetupServices();
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
+  const withMemory = useReading('withMemory', loadWithMemory);
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
   const stateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
@@ -98,7 +101,7 @@ export default function AiModelsPage() {
       sizeOf: ({ contextWindow }) => contextWindow ? t('aiModels.size', { count: formatNumber(contextWindow, { notation: 'compact' }) }) : t('aiModels.sizeUnknown'),
     });
   }, [models, search, view, t, formatNumber]);
-  const usage = useMemo(() => flows.value && modelUsage(flows.value, [...models]), [flows.value, models]);
+  const usage = useMemo(() => flows.value && modelUsage(flows.value, models, withMemory.value), [flows.value, models, withMemory.value]);
   const folders = useMemo(() => collectFolders([...models], folderOf), [models]);
 
   const wanted = models.find(({ id }) => id === address.openId);

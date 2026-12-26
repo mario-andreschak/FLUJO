@@ -8,6 +8,7 @@ import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
 import uniq from 'lodash/uniq';
+import zip from 'lodash/zip';
 import { v4 as uuidv4 } from 'uuid';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { createHash } from 'crypto';
@@ -33,6 +34,7 @@ import {
   PlannedExecution,
   PlannedExecutionsFile,
   PlannedExecutionStatus,
+  RunNow,
   RunRecord,
   TriggerFirePayload,
   type WorkerRecoveryStatus,
@@ -90,6 +92,9 @@ import {
   type StableTerminalPublicationReceipt,
 } from './runHistory';
 import { runInfoOf } from './runInfo';
+import { runsNow } from './runsNow';
+import { forTheWholeAgent } from './wholeAgent';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { inFolderOf, nameOfWorker, whoRuns } from './choicesOfAutomation';
 import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import {
@@ -175,18 +180,21 @@ const appOf = ({ trigger }: PlannedExecution): string | undefined =>
 const appsOf = (execution: PlannedExecution): string[] =>
   uniq([appOf(execution), ...(execution.given?.apps ?? []).map(({ server }) => server)].filter(app => app !== undefined));
 
-const withApp = (execution: PlannedExecution, from: string, to: string): PlannedExecution => ({
-  ...execution,
-  ...(appOf(execution) === from ? { trigger: { ...execution.trigger, serverName: to } as PlannedExecution['trigger'] } : {}),
-  ...(execution.given?.apps ? { given: { ...execution.given, apps: execution.given.apps.map(app => app.server === from ? { ...app, server: to } : app) } } : {}),
-  updatedAt: new Date().toISOString(),
-});
+const withApps = (execution: PlannedExecution, names: ReadonlyMap<string, string>): PlannedExecution => {
+  const app = appOf(execution);
+  return {
+    ...execution,
+    ...(app !== undefined ? { trigger: { ...execution.trigger, serverName: names.get(app) ?? app } as PlannedExecution['trigger'] } : {}),
+    ...(execution.given?.apps ? { given: { ...execution.given, apps: execution.given.apps.map(given => ({ ...given, server: names.get(given.server) ?? given.server })) } } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+};
 
 /** An automation from that time, with the names its apps have now. */
 async function withAppsAsNow(execution: PlannedExecution, at: number): Promise<PlannedExecution> {
   const apps = appsOf(execution);
   const now = await appNamesAsNow(apps, at);
-  return apps.reduce((current, app, index) => now[index] === app ? current : withApp(current, app, now[index]), execution);
+  return isEqual(now, apps) ? execution : withApps(execution, new Map(zip(apps, now) as [string, string][]));
 }
 
 function runtimeConfiguration(execution: PlannedExecution): string {
@@ -252,6 +260,8 @@ export interface PlannedExecutionListEntry {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
+  /** The runs that go on, the newest first. */
+  now: RunNow[];
 }
 
 export interface SchedulerPersonaRetirementResult {
@@ -298,6 +308,7 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
 
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
+  if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
   const modelId = modelsUsed?.at(-1);
   const { code, errorClass } = normalizeChatError(error);
   if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
@@ -489,6 +500,7 @@ export class SchedulerService {
     let armed!: () => void;
     this.ready = new Promise(resolve => { armed = resolve; });
     try {
+      await this.leadPartsToTheirAgents().catch((error: unknown) => log.error('Automations of inner parts keep their agent until the next start', error));
       await this.resumeStartLine();
       await this.reconcile();
     } finally {
@@ -499,6 +511,20 @@ export class SchedulerService {
     await this.drainTerminalPublications();
     await this.reconcileDurableFileWatchIntents(false);
     await this.reconcilePersonaSchedulerProjections(false);
+  }
+
+  /** Automations from before inner parts could no longer be chosen go on with the whole agent. */
+  private async leadPartsToTheirAgents(): Promise<void> {
+    await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const executions = await Promise.all(file.executions.map(async (execution) => {
+        const whole = await forTheWholeAgent(execution);
+        return whole === execution || await this.validatePersonaTarget(whole) ? execution : whole;
+      }));
+      if (executions.every((execution, index) => execution === file.executions[index])) return;
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions });
+    });
   }
 
   /**
@@ -1200,7 +1226,10 @@ export class SchedulerService {
       file.executions.map(async execution => {
         const recovery = await this.refreshWorkerRecoveryStatus(execution, file.paused);
         if (recovery) this.workerRecoveryStatuses.set(execution.id, recovery);
-        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id) };
+        const now = await runsNow([...this.running.get(execution.id) ?? []].map(([runId, since]) => (
+          { runId, since, conversationId: this.live.get(runId)?.start.conversationId }
+        )));
+        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id), now };
       })
     );
   }
@@ -1448,7 +1477,7 @@ export class SchedulerService {
       | 'personaRetired'
     > & { id?: string }
   ): Promise<{ execution?: PlannedExecution; error?: string; conflict?: boolean }> {
-    input = withAutomationStarter(input);
+    input = await forTheWholeAgent(withAutomationStarter(input));
     const restrictionError = this.validateRestrictionFields(input);
     if (restrictionError) return { error: restrictionError };
     const normalizedInput = { ...withStartRestrictions(input), trigger: this.normalizeTrigger(input.trigger) };
@@ -1545,7 +1574,7 @@ export class SchedulerService {
       if (current.personaRetired || current.personaArchived) {
         return { error: 'A retired Persona planned execution is read-only' };
       }
-      const merged = omitUndefinedPersonaTargetFields(withStartRestrictions({
+      const merged = omitUndefinedPersonaTargetFields(await forTheWholeAgent(withStartRestrictions({
         ...current,
         ...patch,
         // An explicit blank folder clears the assignment. When folder is absent
@@ -1558,7 +1587,7 @@ export class SchedulerService {
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,
         updatedAt: new Date().toISOString(),
-      }));
+      })));
       const error = this.validateInput(merged);
       if (error) return { error };
       const personaTargetError = await this.validatePersonaTarget(merged);
@@ -1582,7 +1611,7 @@ export class SchedulerService {
   async renameApp(from: string, to: string): Promise<void> {
     const renamed = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
-      const changed = new Map(file.executions.filter(execution => appsOf(execution).includes(from)).map(execution => [execution, withApp(execution, from, to)]));
+      const changed = new Map(file.executions.filter(execution => appsOf(execution).includes(from)).map(execution => [execution, withApps(execution, new Map([[from, to]]))]));
       if (changed.size > 0) {
         await lock.assertOwned();
         await this.saveFile({ ...file, executions: file.executions.map(execution => changed.get(execution) ?? execution) });
@@ -1626,7 +1655,7 @@ export class SchedulerService {
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
   async restore(deleted: PlannedExecution, at: number): Promise<void> {
-    const back = await withAppsAsNow(deleted, at);
+    const back = await forTheWholeAgent(await withAppsAsNow(deleted, at));
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const taken = file.executions.some((execution) => execution.id === back.id);
@@ -1651,7 +1680,7 @@ export class SchedulerService {
       const executions = new Map(file.executions.map(execution => [execution.id, execution]));
       const added: string[] = [];
       for (const entry of archived) {
-        const saved = withAutomationStarter(entry) as PlannedExecution;
+        const saved = await forTheWholeAgent(withAutomationStarter(entry) as PlannedExecution);
         const id = newRecordId(saved?.id);
         const current = id.ok ? executions.get(id.id) : undefined;
         const known = current ?? deleted.find(({ itemId }) => itemId === saved?.id)?.payload;

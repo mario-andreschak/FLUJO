@@ -1,4 +1,6 @@
-import type { Matter, MatterAnswer, MatterMachine } from '@/shared/types/chatPage';
+import pick from 'lodash/pick';
+import pickBy from 'lodash/pickBy';
+import { chatOfEnd, type Matter, type MatterAnswer, type MatterMachine } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { linkName } from './links';
@@ -20,10 +22,14 @@ interface SaidMatters {
   matters: Matter[];
   /** By the id of their matter. */
   answers?: Record<string, KeptAnswer>;
+  /** Up to when a person has seen here that a chat there could not finish, by the chat. The machine does not know it yet. */
+  seen?: Seen;
   /** The machine does not answer right now, or has not answered since this FLUJO started. */
   isOld?: true;
   isAsleep?: true;
 }
+
+export type Seen = Record<string, number | null>;
 
 interface KeptAnswer {
   at: number;
@@ -36,7 +42,7 @@ export const ASK_EVERY_MS = 30_000;
 /** The time of an unchanged list is saved this often, for the words "as of" after a restart. */
 const SAVE_TIME_EVERY_MS = 5 * 60_000;
 
-type SavedByMachine = Record<string, Pick<SaidMatters, 'at' | 'matters' | 'answers'>>;
+type SavedByMachine = Record<string, Pick<SaidMatters, 'at' | 'matters' | 'answers' | 'seen'>>;
 
 interface Known {
   said?: Promise<Map<string, SaidMatters>>;
@@ -96,7 +102,7 @@ async function save(machineId: string, entry: SaidMatters | undefined): Promise<
   if (entry) known().savedAt.set(machineId, entry.at);
   else known().savedAt.delete(machineId);
   await updateFleetState<SavedByMachine, void>(STATE, {}, ({ [machineId]: _before, ...others }) => ({
-    value: entry ? { ...others, [machineId]: { at: entry.at, matters: entry.matters, ...(entry.answers ? { answers: entry.answers } : {}) } } : others, result: undefined,
+    value: entry ? { ...others, [machineId]: pick(entry, 'at', 'matters', 'answers', 'seen') } : others, result: undefined,
   }));
 }
 
@@ -108,8 +114,8 @@ async function change(machineId: string, make: (before: SaidMatters | undefined)
   const next = make(before);
   if (next) all.set(machineId, next);
   else all.delete(machineId);
-  const isSame = JSON.stringify([before?.matters, before?.answers, before?.isAsleep, wasFromBefore])
-    === JSON.stringify([next?.matters, next?.answers, next?.isAsleep, next && isFromBefore(next)]);
+  const isSame = JSON.stringify([before?.matters, before?.answers, before?.seen, before?.isAsleep, wasFromBefore])
+    === JSON.stringify([next?.matters, next?.answers, next?.seen, next?.isAsleep, next && isFromBefore(next)]);
   const isTimeOld = next?.matters.length && !next.isOld && next.at - (known().savedAt.get(machineId) ?? 0) > SAVE_TIME_EVERY_MS;
   for (const follower of known().followers) follower(machineId);
   if (!isSame) tellChangeEverywhere('fleet');
@@ -125,10 +131,32 @@ function withoutAnswers(entry: SaidMatters, isLeftOut: (matterId: string) => boo
   return left.length ? { ...others, answers: Object.fromEntries(left) } : others;
 }
 
+const asSeenHere = (matters: Matter[], seen: Seen = {}): Matter[] => matters.map((matter) => {
+  const chat = chatOfEnd(matter.id);
+  return chat !== undefined && Object.hasOwn(seen, chat) ? { ...matter, seenAt: seen[chat] ?? 0 } : matter;
+});
+
+/** Keeps what a person has seen here until the machine knows it, also over a restart. */
+export const keepSeen = (machineId: string, seen: Seen): Promise<void> =>
+  changeAndGoOn(machineId, (before) => before && { ...before, matters: asSeenHere(before.matters, seen), seen: { ...before.seen, ...seen } });
+
+export const keptSeen = async (machineId: string): Promise<Seen> => (await said()).get(machineId)?.seen ?? {};
+
+/** The machine knows it now. What was seen since stays kept. */
+export const seenIsKnownThere = (machineId: string, told: Seen): Promise<void> =>
+  changeAndGoOn(machineId, (before) => {
+    if (!before) return undefined;
+    const { seen, ...others } = before;
+    const left = pickBy(seen, (at, chat) => told[chat] !== at);
+    return Object.keys(left).length ? { ...others, seen: left } : others;
+  });
+
 /** `at`: when it was asked. */
 export const machineSaid = (machineId: string, matters: Matter[], at: number): Promise<void> => {
   const open = new Set(matters.map(({ id }) => id));
-  return changeAndGoOn(machineId, (before) => withoutAnswers({ at, matters, answers: before?.answers }, (id) => !open.has(id)));
+  return changeAndGoOn(machineId, (before) => withoutAnswers({
+    at, matters: asSeenHere(matters, before?.seen), answers: before?.answers, ...(before?.seen ? { seen: before.seen } : {}),
+  }, (id) => !open.has(id)));
 };
 
 /** Its last list stays, with the time of it. */
