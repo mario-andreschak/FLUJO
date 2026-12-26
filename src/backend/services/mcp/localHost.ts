@@ -2,6 +2,7 @@ import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { getExposureMode } from '@/utils/http/exposureMode';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
+import { isSameApp } from './connectionNames';
 import { launchForm } from './launchForm';
 
 /** Preserve native localhost installations that have not selected a private policy. */
@@ -50,7 +51,7 @@ export function attachLocalHostLaunch(transport: LocalHostTransport, config: MCP
   const workspace = getCurrentWorkspace();
   const assertAdmitted = (current: MCPServerConfig): MCPStdioConfig => {
     if (current.transport !== 'stdio' || !localHostMcpAllowed(current) || getCurrentWorkspace() !== workspace
-      || current.name !== captured.name) {
+      || !isSameApp(current.name, captured.name)) {
       throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
     }
     return current;

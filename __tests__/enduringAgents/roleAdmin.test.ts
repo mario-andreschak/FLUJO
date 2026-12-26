@@ -63,6 +63,7 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
 const putInTrashMock = jest.fn(async (entry: object) => ({ id: 'trash_role', ...entry }));
 jest.mock('@/backend/services/trash', () => ({
   putInTrash: (entry: object) => putInTrashMock(entry),
+  readTrashItems: async () => [],
   listTrash: async () => Promise.all(putInTrashMock.mock.results.map(({ value }) => value)),
 }));
 

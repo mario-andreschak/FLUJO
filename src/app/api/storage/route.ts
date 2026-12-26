@@ -1,11 +1,12 @@
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
-import { saveItem, loadItem, clearItem } from '@/utils/storage/backend';
+import { clearItem, inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { mcpFolderAccessOf } from '@/shared/config/mcpFolderAccess';
+import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { settingsChangeRefused } from '@/backend/services/accounts/settingsReach';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -59,8 +60,30 @@ async function savedSettings(): Promise<{ value: unknown } | undefined> {
   return loadItem<unknown>(StorageKey.SPEECH_SETTINGS, null).then(value => ({ value }), () => undefined);
 }
 
-class SettingsRefused extends Error {
-  constructor(readonly response: Response) { super('Only the owner or an admin may change these settings'); }
+/**
+ * Saves the settings of a page. With `base`, the settings the page started from, only what it changed is saved and
+ * what others saved meanwhile stays. The answer is what is saved now, or why this person may not change it.
+ */
+async function saveSettings(value: unknown, base: unknown): Promise<{ saved: unknown } | { refused: Response }> {
+  const outcome = await inItemTurn(StorageKey.SPEECH_SETTINGS, async (save) => {
+    const before = await savedSettings();
+    const next = base && before ? mergeChanges(base, value, before.value ?? base) : value;
+    const refused = await settingsChangeRefused(before, next);
+    if (refused) return { refused };
+    await save(next);
+    return { saved: next, folderAccessChanged: !before || mcpFolderAccessOf(before.value) !== mcpFolderAccessOf(next) };
+  });
+  if ('refused' in outcome) return outcome;
+  if (outcome.folderAccessChanged) {
+    // Connected servers ask for their folders again (Settings → Folders apps may use).
+    try {
+      const { mcpService } = await import('@/backend/services/mcp');
+      mcpService.notifyAllRootsChanged();
+    } catch (error) {
+      log.warn('Saved, but could not tell tool servers that folder access changed', error);
+    }
+  }
+  return outcome;
 }
 
 async function GET_handler(request: NextRequest) {
@@ -109,7 +132,7 @@ async function POST_handler(request: NextRequest) {
   try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
-    const { key, value } = jsonBody.value;
+    const { key, value, base } = jsonBody.value;
     log.debug(`Request body [${requestId}]`, { key });
 
     if (!isGenericStorageKey(key)) {
@@ -117,30 +140,15 @@ async function POST_handler(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
 
-    const settingsSave = key === StorageKey.SPEECH_SETTINGS;
-    let settingsBefore: Awaited<ReturnType<typeof savedSettings>>;
-    const compareSettings = async () => {
-      settingsBefore = await savedSettings();
-      const refused = await settingsChangeRefused(settingsBefore, value);
-      if (refused) throw new SettingsRefused(refused);
-    };
-    // Compared in this save's turn, so an earlier save cannot change the access in between.
-    let compared: Promise<void> | undefined;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
-    await saveItem(key as StorageKey, value, settingsSave ? () => compared ??= compareSettings() : undefined);
-    log.info(`Successfully saved item with key: ${key} [${requestId}]`);
-    if (settingsSave && (!settingsBefore || mcpFolderAccessOf(settingsBefore.value) !== mcpFolderAccessOf(value))) {
-      // Connected servers ask for their folders again (Settings → Folders apps may use).
-      try {
-        const { mcpService } = await import('@/backend/services/mcp');
-        mcpService.notifyAllRootsChanged();
-      } catch (error) {
-        log.warn(`Saved, but could not tell tool servers that folder access changed [${requestId}]`, error);
-      }
+    if (key === StorageKey.SPEECH_SETTINGS) {
+      const outcome = await saveSettings(value, base);
+      return 'refused' in outcome ? outcome.refused : NextResponse.json({ success: true, value: outcome.saved });
     }
+    await saveItem(key, value);
+    log.info(`Successfully saved item with key: ${key} [${requestId}]`);
     return NextResponse.json({ success: true });
   } catch (error) {
-    if (error instanceof SettingsRefused) return error.response;
     log.error(`Failed to save data [${requestId}]`, error);
     return NextResponse.json({ error: 'Failed to save data' }, { status: 500 });
   }

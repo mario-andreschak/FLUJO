@@ -23,6 +23,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { deriveVerifiedMcpAppOriginKey } from '@/backend/mcpApps/appOrigin';
+import { connectionName } from '@/backend/services/mcp/connectionNames';
 import { holdRuntime } from '@/backend/services/mcp/lifecycleCoordinator';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -141,7 +142,7 @@ function tokenHash(token: string): string {
 }
 
 function serverKey(workspace: string, serverName: string): string {
-  return `${workspace}\u0000${serverName}`;
+  return `${workspace}\u0000${connectionName(serverName, workspace)}`;
 }
 
 function registrationUrl(): string {

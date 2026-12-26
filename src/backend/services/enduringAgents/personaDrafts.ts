@@ -1,3 +1,4 @@
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { putInTrash, type TrashEntry } from '@/backend/services/trash';
 import {
   CreatePersonaCreationDraftInputSchema,
@@ -68,7 +69,11 @@ async function readDraftRecord(draftId: string): Promise<PersonaCreationDraft | 
       + `${JSON.stringify(draft.id)}.`,
     );
   }
-  return draft;
+  return withAppsAsNow(draft);
+}
+
+async function withAppsAsNow(draft: PersonaCreationDraft): Promise<PersonaCreationDraft> {
+  return { ...draft, payload: { ...draft.payload, appRefs: await appNamesAsNow(draft.payload.appRefs, draft.updatedAt) } };
 }
 
 export function getPersonaCreationDraft(
@@ -81,7 +86,7 @@ export async function listPersonaCreationDrafts(): Promise<PersonaCreationDraft[
   const entries = await listCollectionItemEntriesStrict<unknown>(
     ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
   );
-  return entries.map(({ id, item }) => {
+  const drafts = await Promise.all(entries.map(({ id, item }) => {
     const draft = assertCurrentWorkspace(parseDraft(item));
     if (draft.id !== id) {
       throw new Error(
@@ -89,8 +94,9 @@ export async function listPersonaCreationDrafts(): Promise<PersonaCreationDraft[
         + `${JSON.stringify(draft.id)}.`,
       );
     }
-    return draft;
-  }).sort((left, right) => (
+    return withAppsAsNow(draft);
+  }));
+  return drafts.sort((left, right) => (
     right.updatedAt - left.updatedAt || left.id.localeCompare(right.id)
   ));
 }

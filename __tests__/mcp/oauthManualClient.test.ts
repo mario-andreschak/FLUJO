@@ -21,7 +21,7 @@ it('uses manual credentials added after the original save when the server cannot
   await service.updateServerConfig('manual-client', {
     name: 'manual-client', transport: 'streamable', serverUrl, disabled: true,
     rootPath: '', env: {},
-  });
+  }, { add: true });
   await service.updateServerConfig('manual-client', {
     oauthClientId: 'client-entered-later', oauthClientSecret: 'synthetic-client-secret',
     oauthIssuer: 'https://mcp.oauth-test.example',
