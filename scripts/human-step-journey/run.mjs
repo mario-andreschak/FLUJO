@@ -129,6 +129,7 @@ export const STAGES = [
       for (const option of ['Approve', 'Fill in', 'Review and edit']) await doSteps(page, [{ do: 'select', label: 'What should the person do?', option }], baseUrl, log);
       const question = visible(page.getByLabel('Question for the person'));
       await question.fill('');
+      await question.blur();
       await seeText(page, 'Write the question for the person.');
       await question.fill('Check the email before it goes out.');
       await doSteps(page, [SAVED], baseUrl, log);

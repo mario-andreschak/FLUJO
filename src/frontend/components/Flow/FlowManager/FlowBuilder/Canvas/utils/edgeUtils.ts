@@ -174,7 +174,9 @@ export function createEdgeFromConnection(
  * direction must be a legal connection in its own right — e.g. an edge into
  * a Finish node or out of a Start node must stay one-way. And since the
  * upgrade gives the TARGET an outgoing back-path, a subflow target must not
- * end up with a second outgoing edge (see connectionErrorReason).
+ * end up with a second outgoing edge (see connectionErrorReason). A person
+ * answers yes or no, so a way back from there is a connection of its own that
+ * says which answer it is for.
  */
 export function canConvertToBidirectional(
   edge: Edge,
@@ -183,7 +185,7 @@ export function canConvertToBidirectional(
 ): boolean {
   const sourceNode = nodes.find(node => node.id === edge.source);
   const targetNode = nodes.find(node => node.id === edge.target);
-  if (!sourceNode || !targetNode) return false;
+  if (!sourceNode || !targetNode || targetNode.type === 'human') return false;
   if (targetNode.type === 'subflow' &&
       subflowOutgoingEdges(targetNode.id, edges, edge.source).length > 0) {
     return false;
@@ -202,7 +204,8 @@ export function canConvertToBidirectional(
  *   both consume (resource → process) and produce (process → resource) the
  *   same artifact, so a read edge and a write edge coexist — but two edges
  *   in the same direction collapse to one.
- * - A flow-control edge is unique per direction (source -> target).
+ * - A flow-control edge is unique per direction (source -> target), and per
+ *   answer when it leaves a person's step.
  *
  * @param newEdge The edge about to be added
  * @param edges The current edges
@@ -223,7 +226,8 @@ export function getReplacedEdgeIds(newEdge: Edge, edges: Edge[]): string[] {
       if (isResource(newEdge)) {
         return isResource(e) && e.source === newEdge.source && e.target === newEdge.target;
       }
-      return !isMcp(e) && !isResource(e) && e.source === newEdge.source && e.target === newEdge.target;
+      return !isMcp(e) && !isResource(e) && e.source === newEdge.source && e.target === newEdge.target
+        && (humanRouteOfEdge(e) ?? 'accepted') === (humanRouteOfEdge(newEdge) ?? 'accepted');
     })
     .map(e => e.id);
 }

@@ -113,7 +113,8 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
   }
 
   const startAt = sharedState.chosen?.startAt;
-  if (userTurn && stateSource !== 'new' && !processNodeId && startAt && !sharedState.messages.at(-1)?.processNodeId) {
+  if (userTurn && stateSource !== 'new' && !processNodeId && startAt && !sharedState.messages.at(-1)?.processNodeId
+    && (await agentOfChat(sharedState))?.nodes.some(({ id }) => id === startAt)) {
     sharedState.currentNodeId = startAt;
   }
 

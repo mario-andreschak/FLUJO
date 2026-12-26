@@ -357,6 +357,16 @@ export function humanRouteOf(outcome: HumanOutcome): HumanRoute {
   return isAcceptingOutcome(outcome) ? 'accepted' : outcome === 'timed_out' ? 'timed_out' : 'rejected';
 }
 
+/** The ways a run may take after an answer: the ones drawn for it, else the plain ones. `undefined`: the run stops there. */
+export function waysAfterAnswer<Way>(
+  ways: readonly Way[], routeOf: (way: Way) => HumanRoute | undefined, answer: HumanRoute, { onReject, onTimeout }: Pick<HumanStepProperties, 'onReject' | 'onTimeout'>,
+): Way[] | undefined {
+  const drawn = ways.filter((way) => routeOf(way) === answer);
+  if (drawn.length > 0) return drawn;
+  if (answer !== 'accepted' && (answer === 'rejected' ? onReject : onTimeout) !== 'continue') return undefined;
+  return ways.filter((way) => routeOf(way) === undefined);
+}
+
 /** The form an MCP client shows for a waiting step (flat fields only, as MCP form elicitation allows). */
 export interface HumanElicitationForm {
   message: string;

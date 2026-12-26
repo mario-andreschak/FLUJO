@@ -8,6 +8,10 @@ export type FlowPlace = readonly string[];
 export const isWritten = ([first, , part]: FlowPlace): boolean =>
   first === 'name' || first === 'description' || (first === 'nodes' && (part === undefined || part === 'data'));
 
+/** What FLUJO notes itself beside what a person chose: the chosen AI's name for programs, and whether a name was typed. */
+const NOTES: ReadonlySet<string> = new Set(['modelName', 'nameIsCustom']);
+export const isNote = (key: string): boolean => NOTES.has(key);
+
 type Values = Record<string, unknown>;
 const isValues = (value: unknown): value is Values => typeof value === 'object' && value !== null;
 const isItem = (value: unknown) => isValues(value) && typeof value.id === 'string';

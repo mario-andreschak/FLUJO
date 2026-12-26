@@ -4,14 +4,16 @@ import {
   canConvertToBidirectional, createEdgeFromConnection, getReplacedEdgeIds, isConnectionAllowed,
 } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/edgeUtils';
 import { defaultTargetHandleFor, isAttachmentEdge } from '@/utils/shared/connectionRules';
-import { makeStep, withChoicesInInstructions } from '../steps/stepEdits';
+import { HUMAN_ROUTES, HUMAN_ROUTE_HANDLES, type HumanRoute } from '@/utils/shared/humanStep';
+import { goesBothWays } from '@/utils/shared/stepWays';
+import { addStep, makeStep, withChoicesInInstructions } from '../steps/stepEdits';
+import { waysFrom } from '../steps/stepTree';
+import { setAfterAnswer } from '../steps/wayEdits';
 
 const ARROW_BACK = { type: MarkerType.ArrowClosed, width: 20, height: 20 };
 const STEP_WIDTH = 210;
 const STEP_HEIGHT = 90;
 const GAP = 120;
-
-const goesBothWays = (edge: Edge) => (edge.data as { bidirectional?: boolean } | undefined)?.bidirectional === true;
 
 export const canGoBothWays = ({ nodes, edges }: Flow, edge: Edge) =>
   !isAttachmentEdge(edge) && (goesBothWays(edge) || canConvertToBidirectional(edge, nodes, edges));
@@ -28,9 +30,37 @@ export function setBothWays(agent: Flow, edgeId: string, isOn: boolean): Flow {
   });
 }
 
+const answerOfHandle = (handle: string | null | undefined) => HUMAN_ROUTES.find(answer => HUMAN_ROUTE_HANDLES[answer] === handle);
+
+/** A line drawn between the step of a person and another step. */
+export interface LineOfPerson {
+  person: string;
+  to: string;
+  /** Missing while the line does not say which answer it is for. */
+  answer?: HumanRoute;
+}
+
+/**
+ * Whether a drawn line leads away from the step of a person. It does when it touches one of its answers, and when it is
+ * the second line between the two steps.
+ */
+export function lineOfPerson({ nodes, edges }: Flow, { source, sourceHandle, target, targetHandle }: Connection, startsAtTop: boolean): LineOfPerson | undefined {
+  const isPerson = (id: string) => nodes.some(node => node.id === id && node.data.type === 'human');
+  const isThere = edges.some(edge => !isAttachmentEdge(edge) && edge.source === source && edge.target === target);
+  if (isPerson(source)) return { person: source, to: target, answer: answerOfHandle(sourceHandle) };
+  if (isPerson(target) && isThere) {
+    const answer = answerOfHandle(targetHandle);
+    if (answer || startsAtTop) return { person: target, to: source, answer };
+  }
+  return undefined;
+}
+
 /** A connection drawn on the map. Drawn back over one that is there, it goes both ways. */
-export function connectSteps(agent: Flow, connection: Connection, startsAtTop: boolean): Flow {
-  if (!connection.sourceHandle || !connection.targetHandle || !isConnectionAllowed(connection, agent.nodes, agent.edges)) return agent;
+export function connectSteps(agent: Flow, drawn: Connection, startsAtTop: boolean): Flow {
+  if (!drawn.sourceHandle || !drawn.targetHandle || !isConnectionAllowed(drawn, agent.nodes, agent.edges)) return agent;
+  const ofPerson = lineOfPerson(agent, drawn, startsAtTop);
+  if (ofPerson) return ofPerson.answer ? setAfterAnswer(agent, ofPerson.person, ofPerson.answer, { step: ofPerson.to }) : agent;
+  const connection = answerOfHandle(drawn.targetHandle) ? { ...drawn, targetHandle: 'human-top' } : drawn;
   const edge = createEdgeFromConnection(connection, agent.nodes);
   if (!isAttachmentEdge(edge)) {
     const between = (source: string, target: string) => agent.edges.find(other => !isAttachmentEdge(other) && other.source === source && other.target === target);
@@ -49,16 +79,18 @@ export interface Origin {
   handleId: string;
 }
 
-/** A new step that a connection dropped on an empty place leads to. */
+/** A new step that a connection dropped on an empty place leads to. Only an AI goes several ways without a rule, so after any other step it comes in between. */
 export function addConnected(agent: Flow, type: NodeType, origin: Origin, position: { x: number; y: number }): { agent: Flow; step: FlowNode } {
   const step = makeStep(type, {}, position);
-  const nodes = [...agent.nodes, step];
-  return {
-    step,
-    agent: connectSteps({ ...agent, nodes }, {
-      source: origin.nodeId, sourceHandle: origin.handleId, target: step.id, targetHandle: defaultTargetHandleFor(type, origin.handleId),
-    }, false),
-  };
+  const added = { ...agent, nodes: [...agent.nodes, step] };
+  const from = agent.nodes.find(({ id }) => id === origin.nodeId);
+  const connection = { source: origin.nodeId, sourceHandle: origin.handleId, target: step.id, targetHandle: defaultTargetHandleFor(type, origin.handleId) };
+  const edge = createEdgeFromConnection(connection, added.nodes);
+  if (from?.data.type !== 'process' && !isAttachmentEdge(edge)) {
+    const [way] = waysFrom(agent, origin.nodeId).filter(({ edge: other, isBack }) => !isBack && other.sourceHandle === origin.handleId);
+    if (way) return { step, agent: addStep(agent, step, { after: origin.nodeId, way: way.edge.id }) };
+  }
+  return { step, agent: connectSteps(added, connection, false) };
 }
 
 export function placeBeside(node: FlowNode, side: 'top' | 'right' | 'bottom' | 'left'): { x: number; y: number } {

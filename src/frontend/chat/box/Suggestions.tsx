@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { OptionList } from './OptionList';
-import type { Option } from './options';
+import { OptionList } from '@/frontend/components/ui/OptionList';
+import type { Option } from '@/frontend/components/ui/options';
 import styles from './MessageBox.module.css';
 
 interface SuggestionsProps {
