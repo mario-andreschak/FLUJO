@@ -79,7 +79,7 @@ class AskThere {
         await this.keep({ machineId: machine.id, callAs, id: this.number });
         await this.agent(question);
       } else if (!(await this.once()).ended) {
-        throw unfinishedRun('cut-off', machine.name);
+        throw unfinishedRun('cut-off', machine);
       }
       return { asked: callAs, answer: this.answer, ...(this.conversationId ? { conversationId: this.conversationId } : {}) };
     } catch (error) {
@@ -121,8 +121,8 @@ class AskThere {
     });
     const { failure, status, mark } = outcome;
     if (failure || status === 'failed') throw this.refused(failure?.message);
-    if (mark?.status === 'stopped') throw unfinishedRun('stopped-there', machine.name);
-    if (mark?.status === 'paused' || mark?.status === 'awaiting_tool_approval') throw unfinishedRun('waits-there', machine.name);
+    if (mark?.status === 'stopped') throw unfinishedRun('stopped-there', machine);
+    if (mark?.status === 'paused' || mark?.status === 'awaiting_tool_approval') throw unfinishedRun('waits-there', machine);
   }
 
   /** Whether that FLUJO keeps what is asked under a number. An older one does not know the question. */

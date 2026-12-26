@@ -1,4 +1,4 @@
-import type { FleetMachineView, FleetOpenResult, FleetOverview } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetMachineView, FleetOpenResult, FleetOverview, FleetProblem } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamView, UltrateamViewTask } from '@/shared/types/ultrateam';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 
@@ -19,7 +19,7 @@ export interface TeamPlace {
 
 /** A request the server answered with a problem; the message is the server's own words. */
 export class UltrateamRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: FleetErrorCode) {
     super(message);
     this.name = 'UltrateamRequestError';
   }
@@ -32,12 +32,12 @@ function withWorkspace(url: string, workspace?: string): string {
 
 async function answer<T>(response: Response): Promise<T> {
   if (response.ok) return await response.json() as T;
-  const body = await response.json().catch(() => null) as { error?: string; problem?: { message?: string; detail?: string; action?: string } } | null;
+  const body = await response.json().catch(() => null) as { error?: string; problem?: Partial<FleetProblem> } | null;
   const problem = body?.problem;
   const message = problem?.message
     ? [problem.message, problem.detail ? `(${problem.detail})` : '', problem.action ?? ''].filter(Boolean).join(' ')
     : body?.error ?? `HTTP ${response.status}`;
-  throw new UltrateamRequestError(message, response.status);
+  throw new UltrateamRequestError(message, response.status, problem?.code);
 }
 
 /** The team's own address: on this machine, or this FLUJO's Fleet route for a team on a linked machine. */

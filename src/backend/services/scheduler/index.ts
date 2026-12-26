@@ -94,7 +94,7 @@ import { runInfoOf } from './runInfo';
 import { runsNow } from './runsNow';
 import { forTheWholeAgent } from './wholeAgent';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
-import { inFolderOf, nameOfWorker, takeToFolderOf, whoRuns } from './choicesOfAutomation';
+import { folderOfAutomation, inFolderOf, nameOfWorker, takeToFolderOf, whoRuns } from './choicesOfAutomation';
 import { isGiven } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import {
   listPersonaSchedulerProjections,
@@ -501,7 +501,7 @@ export class SchedulerService {
     let armed!: () => void;
     this.ready = new Promise(resolve => { armed = resolve; });
     try {
-      await this.leadPartsToTheirAgents().catch((error: unknown) => log.error('Automations of inner parts keep their agent until the next start', error));
+      await this.bringUpToDate().catch((error: unknown) => log.error('Automations from before are brought up to date with the next start', error));
       await this.resumeStartLine();
       await this.reconcile();
     } finally {
@@ -514,11 +514,12 @@ export class SchedulerService {
     await this.reconcilePersonaSchedulerProjections(false);
   }
 
-  /** Automations from before inner parts could no longer be chosen go on with the whole agent. */
-  private async leadPartsToTheirAgents(): Promise<void> {
+  /** Automations from before go on with the whole agent instead of an inner part of it, and say in which folder they work. */
+  private async bringUpToDate(): Promise<void> {
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
-      const executions = await Promise.all(file.executions.map(async (execution) => {
+      const executions = await Promise.all(file.executions.map(async (saved) => {
+        const execution = saved.workFolder === undefined ? { ...saved, workFolder: await folderOfAutomation(saved) } : saved;
         const whole = await forTheWholeAgent(execution);
         return whole === execution || await this.validatePersonaTarget(whole) ? execution : whole;
       }));
@@ -1504,6 +1505,7 @@ export class SchedulerService {
       // Treat a blank folder as "unfiled" and keep folder names tidy at the
       // persistence boundary, regardless of whether the caller is the UI/API.
       folder: input.folder?.trim() || undefined,
+      workFolder: input.workFolder ?? null,
       id: newId.id,
       generationId: uuidv4(),
       createdAt: now,

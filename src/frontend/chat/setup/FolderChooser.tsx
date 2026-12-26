@@ -1,19 +1,21 @@
 'use client';
 
 import { useState } from 'react';
-import { Typography } from '@mui/material';
+import { Alert, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { useMay } from '@/frontend/access/rights';
 import { copyText } from '@/frontend/utils/copyText';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import { folderName, type ProjectInfo } from './projects';
 import { BranchChooser } from './BranchChooser';
 import { Failed } from './Failed';
 import { FolderBrowser } from './FolderBrowser';
 import { folderOf, folderTrouble, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
+import { useFolderThere } from './useFolderThere';
 import { useDoing } from './useDoing';
 import { isForbidden, Loaded, NotLoaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -47,13 +49,16 @@ function AddFolder({ from, onAdded, onChosen, onCancel }: {
   );
 }
 
-export function FolderChooser({ folder, onChange }: {
+export function FolderChooser({ folder, works, onChange }: {
   folder: Folder | undefined;
+  /** Who works in it, with which apps, and what lets one choose others. Missing where several do. */
+  works?: Pick<ChatSetup, 'answerer' | 'apps'> & { onApps?: () => void };
   onChange: (folder: Folder | undefined) => void;
 }) {
   const { t } = useI18n();
   const mayUseComputer = useMay('host');
   const services = useSetupServices();
+  const there = useFolderThere(works && { ...works, folder });
   const loaded = useReading('folders', services.projects);
   const [isBrowsing, setIsBrowsing] = useState(false);
   const [copied, setCopied] = useState<string>();
@@ -80,6 +85,11 @@ export function FolderChooser({ folder, onChange }: {
 
   return (
     <div className={styles.chooser}>
+      {works && there === 'not-reached' && (
+        <Alert severity="warning" action={works.onApps && <QuietButton size="small" onClick={works.onApps}>{t('chat.setup.chooseApps')}</QuietButton>}>
+          {t('chat.setup.folderNotReached', { ai: works.answerer.name })}
+        </Alert>
+      )}
       <Loaded
         from={loaded}
         failed={t(isForbidden(loaded) ? 'chat.setup.foldersNotAllowed' : 'chat.setup.foldersNotLoaded')}
@@ -142,7 +152,11 @@ export function FolderChooser({ folder, onChange }: {
           );
         }}
       </Loaded>
-      {folder && <Typography variant="body2" color="textSecondary">{t('chat.setup.folderHelp')}</Typography>}
+      {folder && there !== 'not-reached' && (
+        <Typography variant="body2" color="textSecondary">
+          {there ? t('chat.setup.folderThere', { ai: works!.answerer.name }) : t('chat.setup.folderHelp')}
+        </Typography>
+      )}
     </div>
   );
 }

@@ -18,7 +18,6 @@ interface Loaded {
   entries: PlannedExecutionListEntry[];
   paused: boolean;
   timezone?: string;
-  folder?: string;
   /** "3 hours ago" counts from here. */
   at: number;
 }
@@ -44,9 +43,9 @@ export function useAutomations() {
     const read = ++lastRead.current;
     const isCurrent = () => read === lastRead.current;
     isReading.current = true;
-    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone, folder }) => {
+    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone }) => {
       if (!isCurrent()) return true;
-      setLoaded({ entries: executions, paused, timezone, folder, at: serverNow() });
+      setLoaded({ entries: executions, paused, timezone, at: serverNow() });
       setIsStale(false);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
       return true;
@@ -113,7 +112,6 @@ export function useAutomations() {
     paused: loaded?.paused ?? false,
     at: loaded?.at ?? 0,
     timezone: loaded?.timezone,
-    folder: loaded?.folder,
     isStale,
     load,
     save,

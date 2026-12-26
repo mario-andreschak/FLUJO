@@ -2,7 +2,7 @@ import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { classifyStandingInstruction, userText } from './standingInstructions';
 import { executionReceiptBlock } from '../handlers/summarizingCompaction';
-import { isFolderLine } from '../messageClock';
+import { isFolderLine, isFolderThereLine } from '../messageClock';
 import { withFlujoLines } from '@/utils/shared/ownLines';
 
 /** Room the carry may take, so it never crowds out the compacted history. */
@@ -18,7 +18,7 @@ export interface NativeCompactionCarry {
 }
 
 /** A message of the request, or one recorded since, which still has FLUJO's lines in fields of its own. */
-type HeardMessage = OpenAI.ChatCompletionMessageParam & Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder'>;
+type HeardMessage = OpenAI.ChatCompletionMessageParam & Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder' | 'folderThere'>;
 
 /** The parts of a wire message the instruction and receipt rules read. */
 function asChatMessage(message: HeardMessage, index: number): FlujoChatMessage {
@@ -57,10 +57,10 @@ export function nativeCompactionCarry(wire: readonly HeardMessage[]): NativeComp
     complete = false;
   }
   const turns = messages.filter(message => message.role === 'user').map(message => ({ message, lines: userText(message).split('\n') }));
-  const folder = turns.flatMap(({ lines }) => lines).findLast(isFolderLine);
-  const instructions = turns.map(({ message, lines }) => ({ ...message, content: lines.filter(line => !isFolderLine(line)).join('\n').trim() }))
+  const folders = [isFolderThereLine, isFolderLine].flatMap(isIt => turns.flatMap(({ lines }) => lines).findLast(isIt) ?? []);
+  const instructions = turns.map(({ message, lines }) => ({ ...message, content: lines.filter(line => !isFolderLine(line) && !isFolderThereLine(line)).join('\n').trim() }))
     .filter(message => classifyStandingInstruction(message)).map(({ content }) => content).filter(Boolean);
-  if (!instructions.length && !receipts && !folder) return undefined;
+  if (!instructions.length && !receipts && !folders.length) return undefined;
   // Newest instructions win the room; an older one left out makes the carry incomplete.
   let budget = MAX_CARRY_CHARS - receipts.length, first = instructions.length;
   while (first > 0 && instructions[first - 1].length + 8 <= budget) budget -= instructions[--first].length + 8;
@@ -69,7 +69,7 @@ export function nativeCompactionCarry(wire: readonly HeardMessage[]): NativeComp
   const text = [
     NATIVE_COMPACTION_CARRY_HEADING,
     'Earlier turns were replaced by a summary. These are FLUJO\'s exact records and they win over that summary. This is not a new request: carry on with the current task.',
-    ...(folder ? [folder] : []),
+    ...folders,
     ...(kept.length ? ['', '## Standing user instructions (word for word, oldest first)', ...kept] : []),
   ].join('\n') + receipts;
   return { text, complete };

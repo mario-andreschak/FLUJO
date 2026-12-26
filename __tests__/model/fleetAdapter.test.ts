@@ -12,12 +12,14 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({ patientFetch: jest.f
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4321' }));
 jest.mock('@/backend/services/fleet/links', () => ({
   getLink: jest.fn(),
+  listLinks: jest.fn(async () => []),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
 jest.mock('@/backend/services/fleet/client', () => ({ fleetFetch: jest.fn(), fleetReachability: jest.fn() }));
 jest.mock('@/backend/services/a2a/client', () => ({ tryAgainMs: () => 1 }));
-jest.mock('@/backend/services/fleet/identity', () => ({ getThisMachine: async () => ({ card: { name: 'Laptop' } }) }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn() } }));
+jest.mock('@/backend/services/fleet/use', () => ({ renewKeyOfModel: jest.fn(async () => 'a-new-key') }));
+jest.mock('@/backend/services/fleet/identity', () => ({ nameOfThisMachine: async () => 'Laptop' }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn(), loadServerConfigs: jest.fn(async () => []) } }));
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -27,6 +29,7 @@ import type { Model } from '@/shared/types/model';
 import type { FleetAgentMark } from '@/shared/fleetModels';
 import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN, FLEET_CALLER_TOOLS_SINCE, FLEET_STEP_RESULT_CHARS } from '@/shared/fleetModels';
 import { fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
+import { withLinesApart } from '@/backend/execution/flow/messageClock';
 import { prepareProviderWire } from '@/backend/execution/flow/handlers/providerWire';
 import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
@@ -35,9 +38,11 @@ import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { fleetFetch, fleetReachability } from '@/backend/services/fleet/client';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
-import { getLink } from '@/backend/services/fleet/links';
+import { getLink, listLinks } from '@/backend/services/fleet/links';
+import { renewKeyOfModel } from '@/backend/services/fleet/use';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetAdapter, fleetHistory } from '@/backend/services/model/adapters/fleetAdapter';
+import { encodeToolName } from '@/shared/utils/toolNameForAi';
 import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
@@ -69,6 +74,11 @@ function fleetModel(overrides: Partial<Model> = {}): Model {
 
 /** The other machine's answer to one request: its run's chat chunks, as it sends them on /v1/responses. */
 interface There { chunks: RunChunk[]; mark?: FleetAgentMark | 'older'; continues?: boolean }
+
+const FLY = {
+  machineId: ONE, localName: 'Fly.io 1', scopesGranted: [], scopesHeld: ['models'], pairedAt: '',
+  card: { protocol: 1, machineId: ONE, publicKey: 'k', name: 'flujo-fly-1', kind: 'fly', flujoVersion: '3.51.1', platform: 'linux', addresses: [], issuedAt: '' },
+};
 
 let answered: string[] = [];
 let stillOpen: OpenFleetStep[] = [];
@@ -111,10 +121,7 @@ beforeEach(() => {
   jest.mocked(patientFetch).mockReset();
   jest.mocked(fleetFetch).mockReset().mockImplementation(async () => new Response('{}'));
   jest.mocked(fleetReachability).mockReturnValue({} as never);
-  jest.mocked(getLink).mockResolvedValue({
-    machineId: ONE, localName: 'Fly.io 1', scopesGranted: [], scopesHeld: ['models'], pairedAt: '',
-    card: { protocol: 1, machineId: ONE, publicKey: 'k', name: 'flujo-fly-1', kind: 'fly', flujoVersion: '3.51.1', platform: 'linux', addresses: [], issuedAt: '' },
-  } as never);
+  jest.mocked(getLink).mockResolvedValue(FLY as never);
 });
 
 function machineAnswers(...answers: Array<There | Response>): void {
@@ -153,7 +160,7 @@ describe('what is sent', () => {
       model: 'model-Claude Haiku',
       stream: true,
       metadata: { fleetAgent: 'true', requireApproval: 'false', fleetAskId: expect.stringMatching(/^resp_[0-9a-f]{32}$/) },
-      tools: [{ type: 'function', name: 'local_tool', description: 'Reads the marker here. Runs on Laptop, the machine the person chats from.', parameters: { type: 'object', properties: {} } }],
+      tools: [{ type: 'function', name: 'local_tool', description: 'Reads the marker here.', parameters: { type: 'object', properties: {} } }],
       parallel_tool_calls: true,
       input: [
         { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'What is in marker.txt?' }] },
@@ -163,7 +170,48 @@ describe('what is sent', () => {
     });
   });
 
-  it('names the folder of the chat only with the tools that run here, never as a folder of the other machine', async () => {
+  it('says which app of which machine each tool is, also when three machines have the same app', async () => {
+    const THREE = 'm_threeethreeethreeethreeeth';
+    const app = (name: string, url: string) => ({ name, transport: 'streamable', serverUrl: url });
+    const relay = (machine: string) => `http://127.0.0.1:4321/api/fleet/machines/${machine}/mcp/notes`;
+    jest.mocked(mcpService.loadServerConfigs).mockResolvedValue([
+      app('notes', 'http://127.0.0.1:9000/mcp'), app('notes-studio', relay(TWO)), app('notes-old', relay(THREE)),
+    ] as never);
+    jest.mocked(listLinks).mockResolvedValue([{ machineId: TWO, card: { name: 'Studio PC' } }, { machineId: THREE, card: { name: 'Old PC' } }] as never);
+    jest.mocked(mcpService.callTool).mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'written' }] } } as never);
+    const servers = ['notes', 'notes-studio', 'notes-old'];
+    const toolNameMap = Object.fromEntries(servers.map(server => [encodeToolName(server, 'note'), { server, tool: 'note' }]));
+    const offered = Object.keys(toolNameMap).map((name): OpenAI.ChatCompletionFunctionTool => (
+      { type: 'function', function: { name, description: 'Writes a line.', parameters: { type: 'object', properties: {} } } }));
+
+    const wire = await prepareProviderWire('fleet', fleetModel(), [{ id: 'u1', timestamp: 1, role: 'user', content: 'Write it on Old PC.' }], offered, { toolNameMap } as never);
+    if (!('apiMessages' in wire)) throw new Error('No wire');
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_9', name: 'notes-old_note', arguments: '{"text":"eggs"}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const asked: string[] = [];
+    const { result } = await run(fleetModel(), { messages: wire.apiMessages, tools: wire.sanitizedTools, toolNameMap,
+      requestToolApproval: async call => { asked.push(call.name); return { approved: true }; } });
+
+    expect((sent(0).tools as Array<{ name: string; description: string }>).map(({ name, description }) => [name, description])).toEqual([
+      ['notes_note', 'Writes a line. Runs on Laptop, the machine the person chats from.'],
+      ['notes-studio_note', 'Writes a line. Runs on Studio PC, in its app "notes".'],
+      ['notes-old_note', 'Writes a line. Runs on Old PC, in its app "notes".'],
+    ]);
+    expect(asked).toEqual([encodeToolName('notes-old', 'note')]);
+    expect(jest.mocked(mcpService.callTool).mock.calls[0].slice(0, 2)).toEqual(['notes-old', 'note']);
+    expect(result.transcript![0].mcpToolCalls).toEqual({ call_flujo_9: { serverName: 'notes-old', toolName: 'note' } });
+
+    const forOwnAi = await prepareProviderWire('own', { id: 'own', name: 'own', provider: 'openai', adapter: 'openai' } as Model,
+      [{ id: 'u1', timestamp: 1, role: 'user', content: 'Hi' }], offered, { toolNameMap } as never);
+    if (!('apiMessages' in forOwnAi)) throw new Error('No wire');
+    expect(forOwnAi.sanitizedTools?.map(tool => tool.function.description)).toEqual([
+      'Writes a line.', 'Writes a line. Runs on Studio PC, in its app "notes".', 'Writes a line. Runs on Old PC, in its app "notes".',
+    ]);
+  });
+
+  it('says in which folder of this machine the chat works, and the other machine keeps that apart from what the person wrote', async () => {
     const folder = await addProject(await fs.mkdtemp(path.join(process.env.FLUJO_DATA_DIR!, 'folder-')));
     await bindChatProject('fleet-in-folder', folder);
     const [question] = await tellWorkingFolder([{ id: 'u1', timestamp: 1, role: 'user', content: 'Tidy up.' }], 'fleet-in-folder');
@@ -171,15 +219,12 @@ describe('what is sent', () => {
     const wire = await prepareProviderWire('fleet', fleetModel(), [question], undefined, undefined);
     if (!('apiMessages' in wire)) throw new Error('No wire');
 
-    const done: There = { chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: {} };
-    machineAnswers(done, done);
+    machineAnswers({ chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: {} });
     await run(fleetModel(), { messages: wire.apiMessages, conversationId: 'fleet-in-folder' });
-    expect(sent(0).input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Tidy up.' }] }]);
-    await run(fleetModel(), { messages: wire.apiMessages, conversationId: 'fleet-in-folder',
-      tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
-    expect(sent(1).input).toEqual(sent(0).input);
-    expect(sent(1).tools).toEqual([expect.objectContaining({
-      description: `Reads the marker here. Runs on Laptop, the machine the person chats from. The chat's folder there is ${folder}.` })]);
+    const folderThere = `[FLUJO] The person chats from Laptop. This chat works there in the folder ${folder}. Only tools that run on Laptop reach it.`;
+    const text = `Tidy up.\n\n${folderThere}`;
+    expect(sent(0).input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }]);
+    expect(withLinesApart({ role: 'user', content: text })).toEqual({ role: 'user', content: 'Tidy up.', folderThere });
   });
 
   it('never speaks Chat Completions', async () => {
@@ -379,7 +424,7 @@ describe('approvals and Stop', () => {
     const gate = createLiveToolApproval({ conversationId: 'headless', level: 'ask', onApprovalRequired: 'fail' });
     const live: FlujoChatMessage[] = [];
     const failure = await failureOf(run(fleetModel(), { requestToolApproval: gate, onTranscriptMessage: message => live.push(message) }));
-    expect(failure!.text).toEqual({ code: 'waits-there', machineName: 'Fly.io 1' });
+    expect(failure!.text).toEqual({ code: 'waits-there', machineId: ONE, machineName: 'Fly.io 1' });
     expect(patientFetch).toHaveBeenCalledTimes(1);
     expect(fleetFetch).not.toHaveBeenCalled();
     expect(live.at(-1)!.fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
@@ -598,7 +643,7 @@ describe('a run that did not simply finish there', () => {
     machineAnswers(refusal(404, FLEET_ASK_NOT_KNOWN));
     const live: FlujoChatMessage[] = [];
     const failure = await failureOf(run(fleetModel(), { onTranscriptMessage: message => live.push(message) }));
-    expect(failure!.text).toEqual({ code: 'run-gone', machineName: 'Fly.io 1' });
+    expect(failure!.text).toEqual({ code: 'run-gone', machineId: ONE, machineName: 'Fly.io 1' });
     expect(live).toEqual([expect.objectContaining({ content: 'First we', fleetRun: expect.objectContaining({ notice: 'cut-off', conversationId: 'b-7' }) })]);
     expect(patientFetch).toHaveBeenCalledTimes(2);
   });
@@ -606,7 +651,7 @@ describe('a run that did not simply finish there', () => {
   it('never takes half an answer of an older machine for a whole one, nor asks it again when it may have used tools', async () => {
     breaksAfter('First we', { conversationId: 'b-7' });
     machineAnswers(refusal(400, 'invalid_value', 'input is required'));
-    expect((await failureOf(run(fleetModel())))!.text).toEqual({ code: 'cut-off', machineName: 'Fly.io 1' });
+    expect((await failureOf(run(fleetModel())))!.text).toEqual({ code: 'cut-off', machineId: ONE, machineName: 'Fly.io 1' });
     expect(patientFetch).toHaveBeenCalledTimes(2);
   });
 
@@ -654,7 +699,7 @@ describe('a run that did not simply finish there', () => {
   ] as const)('does not end as answered when the run %s', async (_what, chunks, code, notice, content) => {
     machineAnswers({ chunks: [...looked('c1', 'ONE'), ...chunks] as ChatStreamChunk[], mark: { conversationId: 'b-4' } });
     const live: FlujoChatMessage[] = [];
-    expect((await failureOf(run(fleetModel(), { onTranscriptMessage: message => live.push(message) })))!.text).toEqual({ code, machineName: 'Fly.io 1' });
+    expect((await failureOf(run(fleetModel(), { onTranscriptMessage: message => live.push(message) })))!.text).toEqual({ code, machineId: ONE, machineName: 'Fly.io 1' });
     expect(live.at(-1)).toMatchObject({ content, fleetRun: { notice, conversationId: 'b-4' } });
   });
 });
@@ -735,6 +780,13 @@ describe('older machines', () => {
     expect(result.transcript!.at(-1)!.fleetRun?.conversationId).toBeUndefined();
   });
 
+  it('does not say of an AI there that had the tools of this chat that it answered without tools', async () => {
+    machineAnswers({ chunks: [delta('Plain answer'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
+    const { result } = await run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'Plain answer', fleetRun: { machineName: 'Fly.io 1' } });
+    expect(result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();
+  });
+
   it(`says a machine refusing this chat's tools needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer, never answering without them`, async () => {
     machineAnswers(refusal(400, 'tools_not_supported_for_this_model', 'Tool definitions are not supported for this model via the direct completion endpoint.'));
     await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } })).rejects.toMatchObject({
@@ -795,7 +847,7 @@ describe('failures', () => {
     machineAnswers(answer());
     const failure = await failureOf(run(fleetModel(), { keepTrying: false }));
     expect(failure).toBeInstanceOf(FleetModelError);
-    expect(failure!.text).toEqual(text);
+    expect(failure!.text).toEqual(Object.assign({ machineId: ONE }, text));
     expect(failure!.message).toMatch(/\w/);
   });
 
@@ -829,12 +881,21 @@ describe('failures', () => {
     machineAnswers(refusal(403, 'SCOPE_DENIED', 'This relay only answers AI models and apps that were set up on the page Machines.', 'fleet_error'));
     const link = await getLink('any');
     jest.mocked(getLink).mockResolvedValueOnce(link).mockResolvedValue(null);
-    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', text: { code: 'not-linked' } });
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', text: { code: 'fleet-problem', problem: 'NOT_LINKED', machineId: ONE } });
   });
 
   it('says plainly when the machine is no longer linked, without calling it', async () => {
     jest.mocked(getLink).mockResolvedValue(null);
-    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', message: expect.stringContaining('no longer linked'), text: { code: 'not-linked' } });
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', message: expect.stringContaining('no longer linked'), text: { code: 'fleet-problem', problem: 'NOT_LINKED', machineId: ONE } });
+    jest.mocked(getLink).mockResolvedValue({ ...FLY, revokedAt: '2026-12-26T08:00:00.000Z' } as never);
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', text: { problem: 'NOT_LINKED', machineName: 'Fly.io 1' } });
     expect(patientFetch).not.toHaveBeenCalled();
+  });
+
+  it('gets a new key when the old one was retired, and goes on with it', async () => {
+    machineAnswers(refusal(403, 'NOT_USED_HERE', 'Use it again.', 'fleet_error'), { chunks: [delta('Hello.'), ended('completed')], mark: {} });
+    await run(fleetModel());
+    expect(renewKeyOfModel).toHaveBeenCalledWith(ONE, fleetModel().id);
+    expect(jest.mocked(patientFetch).mock.calls.at(-1)![1]!.headers).toMatchObject({ authorization: 'Bearer a-new-key' });
   });
 });
