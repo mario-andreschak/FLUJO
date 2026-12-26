@@ -101,7 +101,7 @@ type CurrentActivity = Pick<PersonaActivity, 'id' | 'kind' | 'status' | 'updated
 
 const CURRENT_STATUSES: readonly PersonaActivity['status'][] = ['running', 'waiting', 'error', 'queued'];
 
-function latestActivity(entries: BasePersonaIndexEntry[]): CurrentActivity | undefined {
+function latestActivity(entries: readonly BasePersonaIndexEntry[]): CurrentActivity | undefined {
   const rank = (activity: BasePersonaIndexEntry) => CURRENT_STATUSES.indexOf(activity.status as PersonaActivity['status']);
   return entries
     .filter((activity) => rank(activity) >= 0)
@@ -113,7 +113,7 @@ function latestActivity(entries: BasePersonaIndexEntry[]): CurrentActivity | und
 }
 
 /** What the current Activity is about, as its mailbox item says. The two were last saved close together. */
-async function summaryOf(activity: CurrentActivity, personaId: string, mail: BasePersonaIndexEntry[]): Promise<string | undefined> {
+async function summaryOf(activity: CurrentActivity, personaId: string, mail: readonly BasePersonaIndexEntry[]): Promise<string | undefined> {
   const distance = (entry: BasePersonaIndexEntry) => Math.abs(entry.updatedAt - activity.updatedAt);
   const source = mail
     .filter((entry) => entry.status !== 'queued')

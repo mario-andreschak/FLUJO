@@ -42,9 +42,9 @@ it('answers while agents change without a pause, and looks once more for all cha
 
 it('does not look for what is missing at each step an agent saves', () => runWithWorkspace(`open-matters-agent-steps-${process.pid}`, async () => {
   const find = jest.mocked(missingMatters).mockReset().mockResolvedValue({ matters: [], onlyHere: new Set() });
-  const looksAfter = async (collection: string) => {
+  const looksAfter = async (collection: string, saved?: unknown) => {
     find.mockClear();
-    tellStoredChange(collection, 'one');
+    tellStoredChange(collection, 'one', saved);
     await listOpenMatters(viewer);
     return find.mock.calls.length;
   };
@@ -52,4 +52,13 @@ it('does not look for what is missing at each step an agent saves', () => runWit
   expect(await looksAfter('persona-activities')).toBe(1);
   expect(await looksAfter('persona-memories')).toBe(1);
   expect(await looksAfter(StorageKey.PLANNED_EXECUTIONS)).toBe(2);
+
+  const jim = { name: 'Jim', composition: { appRefs: ['mail'] }, lifecycleState: 'idle', updatedAt: 1 };
+  expect(await looksAfter('personas', jim)).toBe(2);
+  expect(await looksAfter('personas', { ...jim, lifecycleState: 'busy', updatedAt: 2 })).toBe(1);
+  expect(await looksAfter('personas', { ...jim, lifecycleState: 'disabled' })).toBe(2);
+  expect(await looksAfter('personas', { ...jim, roleVersionId: 'another role' })).toBe(2);
+  expect(await looksAfter('personas', { ...jim, composition: { appRefs: ['calendar'] } })).toBe(2);
+  expect(await looksAfter('personas')).toBe(2);
+  expect(await looksAfter('personas', jim)).toBe(2);
 }));

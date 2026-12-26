@@ -310,8 +310,10 @@ async function askPersona(
     return state !== undefined && inOutboxLane(chat, async () => {
       const outbox = outboxOf(chat);
       if (!outbox?.messages.includes(waiting)) return false;
-      waiting.inboxOf = personaId;
-      await changeOutbox(chat, outbox, {});
+      if (waiting.inboxOf !== personaId) {
+        waiting.inboxOf = personaId;
+        await changeOutbox(chat, outbox, {});
+      }
       await asSentBy(waiting, () => giveToPersona(personaId, chat, clientId, state.personaBehaviorSlotKey, turnOf(state, waiting, message)));
       return true;
     });

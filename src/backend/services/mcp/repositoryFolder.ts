@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { simpleGit } from 'simple-git';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { abortable } from '@/utils/abortable';
+import { LONG_PATHS } from '@/utils/git/longPaths';
 import { normalizedRemoteUrl } from '@/utils/git/validation';
 import { getAppDir } from '@/utils/paths';
 import { untilProgramEnds, type ProgramWait } from '@/utils/process/untilProgramEnds';
@@ -19,7 +20,7 @@ const LEFT_LOCK_MS = 2000;
 /** The state FLUJO brought a repository to, in the settings of that repository. */
 const AS_BROUGHT = 'flujo.as-brought';
 
-const gitIn = (baseDir: string) => simpleGit({ baseDir, timeout: { block: NOTHING_ARRIVES_MINUTES * 60_000 }, allowConfig: [AS_BROUGHT] });
+const gitIn = (baseDir: string) => simpleGit({ baseDir, config: [LONG_PATHS], timeout: { block: NOTHING_ARRIVES_MINUTES * 60_000 }, allowConfig: [AS_BROUGHT] });
 
 type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
 
@@ -27,7 +28,7 @@ type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
 async function downloadWithGit(folder: string, args: string[], wait: GitWait): Promise<void> {
   await assertHostAccess('github-install');
   wait.signal?.throwIfAborted();
-  const git = spawn('git', args, { cwd: folder, env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+  const git = spawn('git', ['-c', LONG_PATHS, ...args], { cwd: folder, env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
   let said = '';
   const code = await untilProgramEnds(git, 'git', { ...wait, quietMinutes: NOTHING_ARRIVES_MINUTES, onOutput: text => { said += text; } });
   if (code === 0) return;
@@ -73,7 +74,7 @@ export const placeOfFolder = async (rootPath: string): Promise<string> =>
 export async function resolveRepoRoot(savePath: string): Promise<string | null> {
   try {
     await fs.access(savePath);
-    return (await simpleGit({ baseDir: savePath, timeout: { block: 15000 } }).revparse(['--show-toplevel'])).trim() || null;
+    return (await simpleGit({ baseDir: savePath, config: [LONG_PATHS], timeout: { block: 15000 } }).revparse(['--show-toplevel'])).trim() || null;
   } catch {
     return null;
   }
