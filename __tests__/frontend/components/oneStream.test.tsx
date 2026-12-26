@@ -126,6 +126,19 @@ describe.each([['with locks of the browser', true], ['at an address without them
     holder.close();
   });
 
+  it('hear what changed also while the chats are closed, and whoever wants those asks again', async () => {
+    const [chats, changes] = [openWindow({ page: { chat: 'a' } }), openWindow({ changes: true })];
+    await passTime(2_000);
+    only().say('hello', { life: 'one', pingEvery: 2_000, now: Date.now(), from: { chats: {} }, leftOut: ['page'] });
+    only().changed('keys');
+    await passTime(1_000);
+    expect([chats.lost, changes.lost]).toEqual([1, 0]);
+    expect(changes.words()).toEqual(['hello', 'changed']);
+    expect(only().closed).toBe(false);
+    chats.close();
+    changes.close();
+  });
+
   it('mend a connection that breaks, and hear that it is lost when FLUJO is gone', async () => {
     const windows = [openWindow(showing('a', 1)), openWindow({ changes: true }), openWindow({ fleet: { after: 'e1' } })];
     await passTime(2_000);

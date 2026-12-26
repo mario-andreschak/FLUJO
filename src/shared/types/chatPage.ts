@@ -755,7 +755,7 @@ export type ChatPageWord =
    * `build` is another one after FLUJO was renewed: then the page belongs to a version that is gone.
    * `now` is the time of the server, here and in every ping: the clock of the device can be wrong.
    */
-  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions } }
+  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions; leftOut?: LeftOut[] } }
   /**
    * Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. The first
    * one comes right behind the words that `hello` goes on from, so that the page knows when it has caught up.
@@ -798,6 +798,9 @@ export interface SharedPositions extends Omit<Positions, 'chat'> {
 }
 type OnSharedStream<Word> = Word extends { type: infer Type; data: { from: Positions } }
   ? { type: Type; data: Omit<Word['data'], 'from'> & { from: SharedPositions } } : Word;
+
+/** What a stream does not say while the keys are locked. Whoever wants to hear it asks again. */
+export type LeftOut = 'page' | 'fleet';
 
 /** Something happened on the linked machines. Only a page that shows them asks for it. */
 export interface FleetWord { type: 'fleet'; data: FleetEvent }

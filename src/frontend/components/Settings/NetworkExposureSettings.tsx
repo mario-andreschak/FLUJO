@@ -12,6 +12,7 @@ import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
 import type { ExposureMode, NetworkExposure } from '@/shared/types/storage';
 import { TurnOnForm } from './accounts/SignIn';
+import CloseForOthers from './CloseForOthers';
 import { ChoiceRow, SwitchRow } from './SavedRow';
 import ServerAddressField from './ServerAddressField';
 
@@ -87,6 +88,7 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
         </Box>
       )}
       {!needsSignIn && running.active !== chosen && <Box sx={{ mt: 1 }}><StartAgain why={t('settings.network.restartRequired')} /></Box>}
+      {!waiting && isOpen && <CloseForOthers exposure={running} readAgain={reading.readAgain} />}
       {running.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
       {needsAppViewAddress && (
         <ServerAddressField

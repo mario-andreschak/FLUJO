@@ -14,7 +14,7 @@ export default function RenewedNotice() {
     <Alert
       severity="info"
       sx={{ borderRadius: 0 }}
-      action={<QuietButton size="small" onClick={() => window.location.reload()}>{t('newVersion.loadPage')}</QuietButton>}
+      action={<QuietButton size="small" onClick={outdatedPage.load}>{t('newVersion.loadPage')}</QuietButton>}
     >
       {t('newVersion.pageIsOlder')}
     </Alert>

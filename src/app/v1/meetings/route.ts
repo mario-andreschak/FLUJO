@@ -20,7 +20,7 @@ const log = createLogger('app/v1/meetings/route');
 export const dynamic = 'force-dynamic';
 
 async function GET_handler(request: NextRequest) {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   try {
     const originConversationId = new URL(request.url).searchParams.get('originConversationId');

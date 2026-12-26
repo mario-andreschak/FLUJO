@@ -69,7 +69,7 @@ describe('DiagnosticReport', () => {
     render(<DiagnosticReport />);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
 
-    expect(await screen.findByText(/If FLUJO asks for your encryption password/)).toBeInTheDocument();
+    expect(await screen.findByText(/If FLUJO asks for the password of this workspace/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create report' })).toBeEnabled();
   });
 

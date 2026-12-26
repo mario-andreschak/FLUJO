@@ -27,38 +27,41 @@ const isNumber = (value: string) => /^(?:-1|\d{1,16})$/.test(value);
  * once for each chat they show, each followed by its `from`, which is empty while its copy is not read yet; a chat this
  * person may not see is left out. With `changes=too` it also says which other parts of the workspace changed
  * (`src/shared/types/changes.ts`), and with `changes=only` it leaves out the chats. `fleet` adds what happens on the
- * linked machines, after the event it names.
+ * linked machines, after the event it names. While the keys are locked it still says what changed, because that is how
+ * a window hears that they are open, and `hello` names what it leaves out until then.
  */
 async function GET_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
-  const locked = await assertUnlocked({ openai: true });
-  if (locked) return locked;
-  const viewer = await matterViewer(request);
   const { searchParams } = request.nextUrl;
+  const changes = searchParams.get('changes');
+  const locked = changes === 'only' ? null : await assertUnlocked({ openai: true, toRead: true });
+  if (locked && changes === null) return locked;
+  const viewer = await matterViewer(request);
   const ids = searchParams.getAll('chat');
   const froms = searchParams.getAll('from');
   const asked = { list: searchParams.get('list') ?? '', matters: searchParams.get('matters') ?? '' };
   if ([...Object.values(asked), ...froms].some(value => value !== '' && !isNumber(value)) || (ids.length > 0 && !areConversationIds(ids))) {
     return NextResponse.json({ error: 'The stream does not know this list or chat.' }, { status: 400 });
   }
-  const changes = searchParams.get('changes');
   if (changes !== null && changes !== 'only' && changes !== 'too') {
     return NextResponse.json({ error: 'The stream says changes only, or changes too.' }, { status: 400 });
   }
   const numberOf = (value: string | undefined) => value ? Number(value) : undefined;
-  const open = ids.length > 0 ? await openChats(viewer.personas) : undefined;
-  const page = changes === 'only' ? undefined : {
+  const open = ids.length > 0 && !locked ? await openChats(viewer.personas) : undefined;
+  const page = changes === 'only' || locked ? undefined : {
     viewer, list: numberOf(asked.list), matters: numberOf(asked.matters),
     chats: ids.map((id, at) => ({ id, from: numberOf(froms[at]) })).filter(({ id }) => !open!.isHidden(id)),
   };
-  const fleet = searchParams.has('fleet') && !await fleetReadDenied(request) ? searchParams.getAll('fleet').filter(Boolean) : undefined;
+  const isFleetLocked = searchParams.has('fleet') && await assertUnlocked() !== null;
+  const leftOut = [...(locked ? ['page' as const] : []), ...(isFleetLocked ? ['fleet' as const] : [])];
+  const fleet = searchParams.has('fleet') && !isFleetLocked && !await fleetReadDenied(request) ? searchParams.getAll('fleet').filter(Boolean) : undefined;
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();
   const stream = createExecutionStream(request.signal, release,
     () => ({ nextSeq: touchConversationsInIndex([]) }),
     async session => {
-      await followPages(page, changes ? PING_EVERY_MS.withChanges : PING_EVERY_MS.without, session);
+      await followPages(page, { leftOut, pingEvery: changes ? PING_EVERY_MS.withChanges : PING_EVERY_MS.without }, session);
       if (changes) followChanges(session);
       if (fleet) await followFleet(fleet, session);
     });

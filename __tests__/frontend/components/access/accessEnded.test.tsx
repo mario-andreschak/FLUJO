@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AccessEnded from '@/frontend/access/AccessEnded';
 import { accessWatch, startAccessWatch } from '@/frontend/access/accessWatch';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { getSelectedWorkspace, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { WorkspaceRight } from '@/shared/types/accounts';
+import { installChangeStream } from '../../../helpers/changeStream';
 
 const ANNA = 'u_anna';
 const EVERYTHING: WorkspaceRight[] = ['read', 'edit', 'run'];
@@ -74,6 +76,29 @@ it('keeps a save that came after the sign-in ended and sends it again once the p
   expect((await saving).status).toBe(200);
   expect(sent).toEqual(['/api/flow', '/api/accounts/session', '/api/flow']);
   expect(screen.getByLabelText('Task')).toHaveValue('Write the weekly notes');
+});
+
+it('listens again at once after signing in, however long the last pause was', async () => {
+  const stream = installChangeStream();
+  function Page() {
+    useUpToDate(['chats'], () => undefined);
+    return null;
+  }
+  jest.useFakeTimers();
+  render(<Page />);
+  await act(async () => { stream.open()[0].hello(); });
+  lists = SIGN_IN;
+  await act(() => accessWatch.check());
+  for (let tries = 0; tries < 8; tries += 1) {
+    await act(async () => { stream.open()[0]?.onerror?.(); });
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+  }
+  await act(async () => { stream.open()[0]?.onerror?.(); });
+  expect(stream.open()).toHaveLength(0);
+  lists = answer(200, { workspaces: [workspace('sales')], person: ANNA });
+  await act(() => accessWatch.check());
+  expect(stream.open()).toHaveLength(1);
+  jest.useRealTimers();
 });
 
 it('looks once more after the sign-in when a look from before it is under way', async () => {

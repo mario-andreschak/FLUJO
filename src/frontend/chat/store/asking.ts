@@ -38,9 +38,10 @@ export function problemOf(error: unknown): ChatProblem {
   const status = statusOf(error);
   const isUnanswered = error instanceof TypeError || (status !== undefined && !isRefusal(error));
   return {
-    key: isUnanswered ? 'chat.page.notReached'
-      : isGone(error) ? 'chat.page.notThereAnyMore'
-        : status === 409 ? 'chat.page.changedMeanwhile' : 'chat.page.didNotWork',
+    key: status === 423 ? 'keys.locked.goesOn'
+      : isUnanswered ? 'chat.page.notReached'
+        : isGone(error) ? 'chat.page.notThereAnyMore'
+          : status === 409 ? 'chat.page.changedMeanwhile' : 'chat.page.didNotWork',
     detail: detailOf(error),
   };
 }

@@ -83,6 +83,7 @@ function hear(word: HeardWord): void {
   switch (word.type) {
     case 'hello': {
       const cameBack = failures > 0;
+      reach.close(false);
       serverSaysItIs(word.data.now);
       answeredBy(word.data.build);
       signOfLifeEvery = word.data.pingEvery;
@@ -100,6 +101,8 @@ function hear(word: HeardWord): void {
     }
     case 'changed':
       heard();
+      if (word.data.topics.includes('closed')) reach.close(true);
+      if (word.data.moves) reach.moves(word.data.moves);
       tell(word.data.topics);
       return;
     case 'ping':
@@ -138,7 +141,7 @@ function look(): void {
 }
 
 /** What kept FLUJO from answering is over, so no pause is waited out. */
-function tryAtOnce(): void {
+export function tryAtOnce(): void {
   close();
   failures = 0;
   look();

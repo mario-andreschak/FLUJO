@@ -6,10 +6,13 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SAVED_BEGIN, SAVED_END } from '../bin/start-values.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
+import { TRY_AGAIN } from '../bin/versions.mjs';
 import { unusedPort } from './packaged-acceptance/targets.mjs';
 
 // FLUJO names the real place of its data, and the temporary folder of macOS is a link.
@@ -25,7 +28,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -50,7 +53,7 @@ function fixture(t) {
       hostValue: process.env.FLUJO_HOST_CANARY || null,
       cwdValue: process.env.FLUJO_CWD_CANARY || null,
       controlTokenPresent: Boolean(process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN),
-      args: process.argv.slice(2), cwd: process.cwd()
+      args: process.argv.slice(2), cwd: process.cwd(), start: JSON.parse(process.env.FLUJO_START)
     }));
     setTimeout(() => {}, 1000);
   `);
@@ -72,7 +75,10 @@ function fixture(t) {
     return spawnSync(process.execPath, args, { cwd: app, env, encoding: 'utf8', windowsHide: true,
       timeout: 30_000, maxBuffer: 1024 * 1024 });
   }
-  return { root, app, home, selected, env, run };
+  const save = (values) => writeFileSync(path.join(selected, '.env.local'), [
+    SAVED_BEGIN, ...Object.entries(values).map(([name, value]) => `${name}=${JSON.stringify(value)}`), SAVED_END, '',
+  ].join('\n'));
+  return { root, app, home, selected, env, run, save };
 }
 function witness(result) {
   assert.ifError(result.error);
@@ -123,6 +129,60 @@ for (const cliArgs of [['-p', PORT], [`--port=${PORT}`]]) {
     const f = fixture(t);
     const child = witness(f.run('npm', [...cliArgs, '--no-open']));
     assert.ok(child.args.includes(PORT));
+  });
+}
+
+const LAUNCHERS = {
+  npm: { args: ['bin/flujo.mjs', '--no-open'], env: {} },
+  source: { args: ['scripts/launch-next.mjs', 'start'], env: {} },
+  desktop: { args: ['bin/flujo.mjs', '--no-open'], env: { FLUJO_DESKTOP: '1' } },
+  ...(process.execve ? { container: { args: ['scripts/launch-next.mjs', 'start'], env: { FLUJO_CONTAINER: '1' } } } : {}),
+};
+for (const [name, launcher] of Object.entries(LAUNCHERS)) {
+  /** What the server was started with, once it could start. The desktop app starts a FLUJO that ended by itself again. */
+  const startsWith = async ({ app, env }) => {
+    for (let tries = 0; tries < 3; tries += 1) {
+      const child = spawn(process.execPath, launcher.args, {
+        cwd: app, env: { ...env, ...launcher.env }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', ...(name === 'desktop' ? ['ipc'] : [])],
+      });
+      const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]);
+      const said = stdout.split(/\r?\n/).find((line) => line.startsWith('BOOTSTRAP_CHILD '));
+      if (said) return { ...JSON.parse(said.slice('BOOTSTRAP_CHILD '.length)), stderr };
+      if (name !== 'desktop') assert.fail(stderr);
+    }
+    return assert.fail('FLUJO did not start');
+  };
+
+  for (const port of ['80a', '99999']) {
+    test(`${name} starts FLUJO although the port saved in Settings is ${port}`, async (t) => {
+      const fixed = fixture(t);
+      fixed.save({ FLUJO_PORT: port });
+      const { start, args, stderr } = await startsWith(fixed);
+      assert.deepEqual(start.leftOut, [{ name: 'FLUJO_PORT', value: port, why: 'invalid' }]);
+      assert.match(start.port, /^\d+$/);
+      assert.ok(args.includes(start.port), args.join(' '));
+      assert.ok(stderr.includes(terminalText('leftOut', { name: 'FLUJO_PORT', value: port })), stderr);
+    });
+  }
+
+  test(`${name} starts FLUJO again without a saved value it did not start with`, async (t) => {
+    const fixed = fixture(t);
+    fixed.save({ NODE_OPTIONS: '--not-an-option' });
+    assert.deepEqual((await startsWith(fixed)).start.leftOut, [{ name: 'NODE_OPTIONS', value: '--not-an-option', why: 'notStarted' }]);
+  });
+}
+
+for (const name of ['npm', 'source']) {
+  test(`${name} never tells its keeper that a FLUJO has started which ended because of a chosen value`, async (t) => {
+    const { app, env, save } = fixture(t);
+    save({ NODE_OPTIONS: '--not-an-option' });
+    const ends = async () => {
+      const child = spawn(process.execPath, LAUNCHERS[name].args, {
+        cwd: app, env: { ...env, FLUJO_KEPT: '1' }, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      });
+      return (await once(child, 'exit'))[0];
+    };
+    assert.deepEqual([await ends(), await ends()], [TRY_AGAIN, 0]);
   });
 }
 
