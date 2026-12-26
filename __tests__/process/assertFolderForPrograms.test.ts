@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertFolderForPrograms } from '@/utils/process/assertFolderForPrograms';
+import { assertFolderForPrograms, nearestFolderForPrograms } from '@/utils/process/assertFolderForPrograms';
 
 it('refuses exactly the folders in which the system starts no program', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-long-folder-'));
@@ -15,6 +15,7 @@ it('refuses exactly the folders in which the system starts no program', async ()
       const { error } = spawnSync(process.execPath, ['--version'], { cwd: folder, windowsHide: true });
       if (error) expect(() => assertFolderForPrograms(folder)).toThrow(`This one has 259: ${folder}`);
       else expect(() => assertFolderForPrograms(folder)).not.toThrow();
+      expect(nearestFolderForPrograms(folder)).toBe(error ? parent : folder);
     }
   } finally {
     await fs.rm(root, { recursive: true, force: true });
