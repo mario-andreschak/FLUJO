@@ -1,19 +1,20 @@
 import { useState } from 'react';
+import cloneDeep from 'lodash/cloneDeep';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { UndoToast } from '@/frontend/components/ui';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { DELETABLE_KINDS, type DeletableKind } from '@/shared/types/deletion';
+import { DELETABLE_KINDS, type DeletableKind, type Deletion, type ThingToDelete } from '@/shared/types/deletion';
 import { standInDeletions } from '../../helpers/standInDeletions';
 
 const names = Array.from({ length: 12 }, (_, index) => `Thing ${index + 1}`);
 
 /** A list like the ones of agents, automations, apps and AI models. */
-function List({ kind }: { kind: DeletableKind }) {
-  const [things] = useState(names);
+function List({ kind, read = () => names }: { kind: DeletableKind; read?: () => string[] }) {
+  const [things, setThings] = useState(read);
   const { remove, leaving, question, toasts, dismiss } = useDeletion<string>({
     kinds: [kind], kindOf: () => kind, idOf: name => name, nameOf: name => name,
-    countText: count => `${count} things`, severalText: count => `${count} things deleted`, failedText: 'Not deleted', reload: () => undefined,
+    countText: count => `${count} things`, severalText: count => `${count} things deleted`, failedText: 'Not deleted', reload: () => setThings(read()),
   });
   return (
     <>
@@ -24,7 +25,7 @@ function List({ kind }: { kind: DeletableKind }) {
     </>
   );
 }
-const show = (kind: DeletableKind) => render(<I18nProvider><List kind={kind} /></I18nProvider>);
+const show = (kind: DeletableKind, read?: () => string[]) => render(<I18nProvider><List kind={kind} read={read} /></I18nProvider>);
 const left = () => screen.queryAllByRole('listitem').map(({ textContent }) => textContent).filter(text => names.includes(text!));
 
 afterEach(() => jest.restoreAllMocks());
@@ -35,12 +36,120 @@ it.each(DELETABLE_KINDS)('asks before it deletes eleven of the kind "%s", and no
   fireEvent.click(screen.getByRole('button', { name: 'Delete 11' }));
   expect(await screen.findByRole('dialog')).toHaveTextContent('Delete 11 things?');
   expect(document.querySelectorAll('li')).toHaveLength(12);
-  expect(server.follow).not.toHaveBeenCalled();
+  expect(server.remove).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Keep them' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
   await waitFor(() => expect(left()).toEqual(['Thing 11', 'Thing 12']));
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(server.follow.mock.calls.map(([, things]) => things.map(thing => thing.kind))).toEqual([Array(10).fill(kind)]);
+  expect(server.remove.mock.calls.map(([, things]) => things.map(thing => thing.kind))).toEqual([Array(10).fill(kind)]);
+});
+
+/** FLUJO behind a connection that can be gone. Each answer brings back `pace` things. */
+function connection({ pace = Infinity, running = [] as Deletion[] } = {}) {
+  const works = new Map<string, Deletion>(running.map(work => [work.id, work]));
+  const server = {
+    here: names.filter(name => !running.some(({ things }) => things.some(({ id }) => id === name))),
+    isReached: true, refuses: false, pace, deletes: 0,
+    read: () => names.filter(name => server.here.includes(name)),
+  };
+  const known = (id: string, things: readonly ThingToDelete[]): Deletion => {
+    const work = works.get(id) ?? { id, things, done: 0, isDone: false, deleted: [], kept: [] };
+    works.set(id, work);
+    return work;
+  };
+  const undo = (id: string) => {
+    const work = known(id, []);
+    work.isDone = true;
+    work.undo ??= { done: 0, isDone: false, failed: [] };
+    const next = work.deleted.slice(work.undo.done, work.undo.done + server.pace);
+    server.here.push(...next.map(({ trashId }) => trashId));
+    work.undo.done += next.length;
+    work.undo.isDone = work.undo.done === work.deleted.length;
+    return work;
+  };
+  const remove = ({ id, things }: Pick<Deletion, 'id' | 'things'>) => {
+    server.deletes += 1;
+    const work = known(id, things);
+    if (work.undo) return work;
+    server.here = server.here.filter(name => !things.some(thing => thing.id === name));
+    return Object.assign(work, { done: things.length, isDone: true, deleted: things.map(thing => ({ trashId: thing.id })) });
+  };
+  const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+  globalThis.fetch = jest.fn(async (address, init) => {
+    await new Promise(resolve => { setTimeout(resolve, 20); });
+    if (!server.isReached) throw new TypeError('Failed to fetch');
+    if (server.refuses) return answer(423, { error: 'FLUJO is locked.' });
+    const [, id] = /deletions\/([^/]+)\/undo/.exec(String(address)) ?? [];
+    return answer(200, cloneDeep(id ? undo(id) : init?.method === 'POST' ? remove(JSON.parse(String(init.body))) : running));
+  }) as unknown as typeof fetch;
+  return server;
+}
+const inAMoment = { timeout: 4_000 };
+const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
+
+it('keeps everything when Undo is pressed while the connection is gone, and says so until FLUJO has answered', async () => {
+  const server = connection();
+  show('agent', server.read);
+  server.isReached = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
+  await waitFor(() => expect(left()).toHaveLength(2));
+  fireEvent.click(undoButton());
+  await waitFor(() => expect(left()).toHaveLength(12));
+  expect(screen.getByText('0 of 10 are back')).toBeInTheDocument();
+  expect(undoButton()).toBeDisabled();
+  server.isReached = true;
+  await waitFor(() => expect(screen.queryByText('10 things deleted')).toBeNull(), inAMoment);
+  await new Promise(resolve => { setTimeout(resolve, 1_100); });
+  expect([server.here.length, left().length, server.deletes]).toEqual([12, 12, 0]);
+});
+
+it('brings back what went when the connection is lost only for Undo', async () => {
+  const server = connection();
+  show('agent', server.read);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
+  await waitFor(() => expect(server.here).toHaveLength(2));
+  server.isReached = false;
+  fireEvent.click(undoButton());
+  await new Promise(resolve => { setTimeout(resolve, 100); });
+  expect(screen.getByText('0 of 10 are back')).toBeInTheDocument();
+  server.isReached = true;
+  await waitFor(() => expect(left()).toHaveLength(12), inAMoment);
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull());
+});
+
+it('says how far Undo is, and that it is done only when it is', async () => {
+  const server = connection({ pace: 4 });
+  show('agent', server.read);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
+  await waitFor(() => expect(server.here).toHaveLength(2));
+  fireEvent.click(undoButton());
+  expect(await screen.findByText('4 of 10 are back')).toBeInTheDocument();
+  expect(screen.queryByText('Brought back')).toBeNull();
+  expect(await screen.findByText('Brought back')).toBeInTheDocument();
+  expect(left()).toHaveLength(12);
+  expect(screen.queryByText('10 things deleted')).toBeNull();
+});
+
+it('shows a page that is opened anew that things are coming back', async () => {
+  const things = names.slice(0, 10).map(name => ({ kind: 'agent' as const, id: name, name }));
+  const deleted = things.map(({ id }) => ({ trashId: id }));
+  const server = connection({ pace: 4, running: [{ id: 'before', things, done: 10, isDone: true, deleted, kept: [], undo: { done: 0, isDone: false, failed: [] } }] });
+  show('agent', server.read);
+  expect(await screen.findByText('4 of 10 are back')).toBeInTheDocument();
+  await waitFor(() => expect(left()).toHaveLength(12));
+});
+
+it('leaves Undo there when FLUJO says no', async () => {
+  const server = connection();
+  show('agent', server.read);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 1' }));
+  await waitFor(() => expect(server.here).toHaveLength(11));
+  server.refuses = true;
+  fireEvent.click(undoButton());
+  await waitFor(() => expect(undoButton()).toBeEnabled());
+  server.refuses = false;
+  fireEvent.click(undoButton());
+  await waitFor(() => expect(left()).toHaveLength(12));
 });

@@ -12,7 +12,7 @@ import { useDeletedNotices } from './useDeletedNotices';
 
 type Named = Pick<ThingToDelete, 'id' | 'name'>;
 
-interface Shown extends Pick<Deletion, 'id' | 'deleted' | 'done' | 'isDone'> {
+interface Shown extends Pick<Deletion, 'id' | 'deleted' | 'done' | 'isDone' | 'undo'> {
   things: readonly Named[];
   isOnServer: boolean;
   still?: ReactNode;
@@ -67,6 +67,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
   const stay = (ids: readonly string[]) => setLeaving(others => new Set([...others].filter(id => !ids.includes(id))));
   const leave = (ids: readonly string[]) => setLeaving(others => new Set([...others, ...ids]));
   const dismiss = (id: string) => setShown(items => items.filter(item => item.id !== id));
+  const change = (id: string, next: Partial<Shown>) => setShown(items => items.map(item => item.id === id ? { ...item, ...next } : item));
 
   const end = async (itemIds: readonly string[], reasons: readonly string[]) => {
     await reload();
@@ -77,26 +78,29 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
   /** Deletes on the server, or goes on watching what a page before this one began. */
   const follow = async (id: string, itemIds: readonly string[], things: readonly ThingToDelete[]) => {
     const reasons: string[] = [];
-    let last: Partial<Deletion> = {};
+    let last: Deletion | undefined;
     try {
-      for await (last of deletionsService.follow(id, things)) {
-        const { deleted = [], done = 0 } = last;
-        if (!last.isDone) setShown(items => items.map(item => item.id === id ? { ...item, deleted, done } : item));
+      for await (const now of deletionsService.delete(id, things)) {
+        if (undone.current.has(id)) return;
+        last = now ?? last;
+        if (now && !now.isDone) change(id, { deleted: now.deleted, done: now.done });
       }
-      reasons.push(...last.kept?.map(({ reason }) => reason) ?? []);
+      reasons.push(...last?.kept.map(({ reason }) => reason) ?? []);
     } catch (error) {
       reasons.push(reasonOf(error));
     }
     if (undone.current.has(id)) return;
     await end(itemIds, reasons);
-    const { deleted = [] } = last;
-    setShown(items => items.flatMap(item => item.id !== id ? [item] : deleted.length ? [{ ...item, deleted, isDone: true }] : []));
+    if (last?.deleted.length && !last.undo) change(id, { deleted: last.deleted, isDone: true });
+    else dismiss(id);
   };
 
-  const start = (now: Omit<Shown, 'deleted' | 'done' | 'isDone' | 'isOnServer'>) => {
+  const start = (now: Omit<Shown, 'deleted' | 'done' | 'isDone' | 'isOnServer'>): Shown => {
+    const started: Shown = { ...now, deleted: [], done: 0, isDone: false, isOnServer: true };
     known.current.add(now.id);
     leave(now.things.map(({ id }) => id));
-    setShown(all => [...all, { ...now, deleted: [], done: 0, isDone: false, isOnServer: true }]);
+    setShown(all => [...all, started]);
+    return started;
   };
 
   const removeNow = async (items: readonly Item[]) => {
@@ -124,28 +128,39 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
     else await removeNow(items);
   };
 
-  const undo = async ({ id, deleted, things, isOnServer }: Shown) => {
+  /** Its notice stays until all of them are back. When FLUJO says no, Undo can be chosen again. Answers whether all came back. */
+  const undo = async ({ id, deleted, things, isOnServer }: Shown): Promise<boolean> => {
     const itemIds = things.map(thing => thing.id);
     undone.current.add(id);
-    dismiss(id);
+    change(id, { undo: { done: 0, isDone: false, failed: [] } });
     stay(itemIds);
-    const trashIds = deleted.map(({ trashId }) => trashId);
+    const reasons: string[] = [];
+    let isRefused = false;
     try {
-      const refused = isOnServer ? await deletionsService.undo(id, trashIds) : [];
-      if (!isOnServer) for (const trashId of trashIds.toReversed()) await trashService.restore(trashId);
-      if (refused.length) throw new Error([...new Set(refused)].join('\n'));
+      if (!isOnServer) for (const { trashId } of deleted.toReversed()) await trashService.restore(trashId);
+      else for await (const now of deletionsService.undo(id)) {
+        if (!now) continue;
+        change(id, { deleted: now.deleted, undo: now.undo });
+        if (now.undo?.isDone) reasons.push(...now.undo.failed);
+      }
     } catch (error) {
-      setFailed({ text: t('trash.restoreFailed'), reason: reasonOf(error) });
+      isRefused = true;
+      reasons.push(reasonOf(error));
     }
     await reload();
     onBack?.(itemIds);
+    if (isRefused) change(id, { undo: undefined, isDone: true });
+    else dismiss(id);
+    if (reasons.length) setFailed({ text: t('trash.restoreFailed'), reason: [...new Set(reasons)].join('\n') });
+    return reasons.length === 0;
   };
 
   const goOn = useEffectEvent((running: readonly Deletion[]) => {
-    for (const { id, things } of running) {
+    for (const { id, things, undo: isUndone } of running) {
       if (known.current.has(id) || !things.some(({ kind }) => many?.kinds.includes(kind))) continue;
-      start({ id, things });
-      void follow(id, things.map(thing => thing.id), things);
+      const started = start({ id, things });
+      if (isUndone) void undo(started);
+      else void follow(id, things.map(thing => thing.id), things);
     }
   });
   const goesOnAlone = many !== undefined;
@@ -154,21 +169,22 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
   }, [goesOnAlone]);
 
   const toasts = shown.map((item): UndoToastItem => {
-    const { id, things, deleted, done, isDone, still } = item;
-    const count = isDone ? deleted.length : things.length;
+    const { id, things, deleted, done, isDone, undo: back, still } = item;
+    const count = isDone || (back && deleted.length) ? deleted.length : things.length;
+    const howFar = back ? count > 1 && t('trash.back', { done: formatNumber(back.done), count: formatNumber(count) })
+      : !isDone && done > 0 && t('trash.underWay', { done: formatNumber(done), count: formatNumber(things.length) });
     return {
       id,
-      isUnderWay: !isDone,
+      isUnderWay: !isDone || back !== undefined,
+      isComingBack: back !== undefined,
       message: (
         <>
           {things.length === 1 ? saysDeleted(things[0].name, deleted[0]) : many && saysSeveralDeleted(many.severalText(count), deleted)}
-          {!isDone && done > 0 && (
-            <Typography aria-live="off" color="textSecondary">{t('trash.underWay', { done: formatNumber(done), count: formatNumber(things.length) })}</Typography>
-          )}
+          {howFar && <Typography aria-live="off" color="textSecondary">{howFar}</Typography>}
           {still}
         </>
       ),
-      onUndo: () => void undo(item),
+      onUndo: () => undo(item),
     };
   });
   const question = asked && many && (

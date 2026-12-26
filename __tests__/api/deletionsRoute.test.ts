@@ -43,10 +43,11 @@ it('deletes things of several kinds in one request, leaves out what it does not 
   expect([await ais(), await automations()]).toEqual([['two'], []]);
   expect(await (await GET()).json()).toEqual([]);
 
-  expect(await undo('several')).toEqual({ failed: [] });
+  expect((await undo('several')).undo).toEqual({ done: 2, isDone: true, failed: [] });
   expect([await ais(), await automations()]).toEqual([['one', 'two'], ['Morning']]);
 });
 
 it('says so when it is not told what to delete', async () => {
   for (const body of [{}, { id: 'a' }, { things: [] }, { id: '../x', things: [] }]) expect((await remove(body)).status).toBe(400);
+  expect((await UNDO(request('POST', {}), { params: Promise.resolve({ id: '../x' }) })).status).toBe(400);
 });

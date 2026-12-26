@@ -1,4 +1,5 @@
 import sortedIndexBy from 'lodash/sortedIndexBy';
+import { linkTargetsIn, targetsNamedIn } from './linkTargets';
 
 /** A part of a text that is read and drawn by itself. */
 export interface TextSection {
@@ -9,6 +10,8 @@ export interface TextSection {
   isInCode: boolean;
   /** It ends in the middle of this code. */
   wholeCode?: string;
+  /** Where its links lead, a line each. Missing when the text is this one section. */
+  targets?: string;
 }
 
 /** Reading and drawing this much is not felt. */
@@ -16,8 +19,6 @@ const LETTERS = 4_000;
 const LETTERS_IN_A_LINE = 90;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,}).*$/gm;
-/** What a link of the text can name anywhere in it. */
-const LINK_TARGET = /^ {0,3}\[[^\]^][^\]\n]*\]:[ \t]*\S.*$/gm;
 /** A block begins behind the empty line, whatever stands before it. */
 const NEW_BLOCK = /\n[ \t]*\r?\n(?=[^\s\d*+-])/g;
 const NEXT_ITEM = /\n(?=(?:[-+*]|\d{1,9}[.)]) )/g;
@@ -69,7 +70,6 @@ function tableHead(section: string, next: string): string {
 export function sectionsOf(text: string): TextSection[] {
   const isLong = text.length > 2 * LETTERS;
   const codes = isLong ? codesIn(text) : [];
-  const targets = isLong && text.includes(']:') ? text.match(LINK_TARGET)?.join('\n') : undefined;
   const sections: TextSection[] = [];
   let from = 0;
   let begins = '';
@@ -78,13 +78,15 @@ export function sectionsOf(text: string): TextSection[] {
     const code = codes[sortedIndexBy<Pick<Code, 'from'>>(codes, { from: at }, 'from') - 1];
     return code && at < code.to ? code : undefined;
   };
+  const targets = isLong ? linkTargetsIn(text, at => codeAt(at) !== undefined) : undefined;
   const add = (to: number, ends = '', wholeCode?: string) => {
     const section = begins + text.slice(from, to) + ends;
     sections.push({
-      text: targets && section.includes('[') ? `${section}\n\n${targets}` : section,
+      text: section,
       lines: Math.max(section.split('\n').length, Math.ceil(section.length / LETTERS_IN_A_LINE)),
       isInCode,
       wholeCode,
+      targets: targets && targetsNamedIn(section, targets),
     });
     return section;
   };
@@ -92,10 +94,11 @@ export function sectionsOf(text: string): TextSection[] {
   while (text.length - from > 2 * LETTERS) {
     const latest = from + 2 * LETTERS;
     let cut: number | undefined;
-    NEW_BLOCK.lastIndex = from + LETTERS;
-    for (let found = NEW_BLOCK.exec(text); cut === undefined && found && found.index < latest; found = NEW_BLOCK.exec(text)) {
-      const block = found.index + found[0].length;
-      if (!codeAt(block)) cut = block;
+    for (const { 0: between, index } of text.slice(from + LETTERS, latest).matchAll(NEW_BLOCK)) {
+      const block = from + LETTERS + index + between.length;
+      if (codeAt(block)) continue;
+      cut = block;
+      break;
     }
     const isBetween = cut !== undefined;
     cut ??= cutInBlock(text, from + LETTERS, latest);

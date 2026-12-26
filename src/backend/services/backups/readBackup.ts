@@ -6,7 +6,6 @@ import { zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/
 import { deletedChatMoved, makeRoomFor, setConversationAside } from '@/backend/execution/flow/conversationTrash';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
-import { setConversationAside } from '@/backend/execution/flow/conversationTrash';
 import { restoreConversation } from '@/backend/execution/flow/copyConversation';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';

@@ -70,7 +70,7 @@ function Block({ block }: { block: Exclude<TextBlock, { kind: 'code' }> }) {
 }
 
 /** One of many stands there as plain text until somebody comes near it. */
-const Section = memo(function Section({ text, lines, isInCode, wholeCode, isOneOfMany, isLast }: TextSection & {
+const Section = memo(function Section({ text, lines, isInCode, wholeCode, targets, isOneOfMany, isLast }: TextSection & {
   isOneOfMany: boolean;
   isLast: boolean;
 }) {
@@ -79,7 +79,7 @@ const Section = memo(function Section({ text, lines, isInCode, wholeCode, isOneO
   useEffect(() => isDrawn ? undefined : whenNear(box.current!, isNear => {
     if (isNear) startTransition(() => setDrawn(true));
   }), [isDrawn]);
-  const blocks = useMemo(() => isDrawn ? blocksOf(text) : [], [isDrawn, text]);
+  const blocks = useMemo(() => isDrawn ? blocksOf(text, targets) : [], [isDrawn, text, targets]);
   return (
     <div
       ref={box}

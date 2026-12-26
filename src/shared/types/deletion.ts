@@ -21,4 +21,12 @@ export interface Deletion {
   deleted: DeletedAnswer[];
   /** What is still there, and why. */
   kept: { id: string; reason: string }[];
+  /** Somebody chose Undo: everything in `deleted` comes back. */
+  undo?: {
+    /** How many of them are through. */
+    done: number;
+    isDone: boolean;
+    /** Why something could not come back. */
+    failed: string[];
+  };
 }

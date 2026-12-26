@@ -6,18 +6,21 @@ import type { ChatsOfOthers } from '@/shared/types/chatPage';
 import { useChatActions } from '../store/react';
 import type { ListActions, ListQuestion } from './useListActions';
 
-/** Whose chats are among them. It comes a moment after the question. */
-function useSaidOfOthers(question: ListQuestion | undefined): string {
+const isRead = (question: ListQuestion) => question.about !== 'delete' || question.count === undefined;
+
+/** Whose chats are among them. Missing until it is known, a moment after the question. */
+function useSaidOfOthers(question: ListQuestion | undefined): string | undefined {
   const { t, tp, formatList } = useI18n();
   const { chatsOfOthers } = useChatActions();
   const [known, setKnown] = useState<{ question: ListQuestion; others?: ChatsOfOthers }>();
   useEffect(() => {
-    if (!question) return;
+    if (!question || !isRead(question)) return;
     void chatsOfOthers(question.about === 'empty-trash' ? { filter: { ...question.query, view: 'deleted' } } : { ids: question.ids })
       .then(others => setKnown({ question, others }));
   }, [question, chatsOfOthers]);
-  const others = known?.question === question ? known?.others : undefined;
-  if (!question || !others) return '';
+  if (!question || known?.question !== question) return undefined;
+  const { others } = known;
+  if (!others) return '';
   return [
     others.count > 0 && tp('chat.list.ofOthers', others.count, { people: formatList(others.people.length ? others.people : [t('chat.list.otherPeople')]) }),
     question.about !== 'delete' && others.onlyForOwners > 0 && t('chat.list.onlyOwners'),
@@ -29,11 +32,13 @@ export function ListQuestions({ question, actions }: { question?: ListQuestion; 
   const { t, tp } = useI18n();
   const ofOthers = useSaidOfOthers(question);
   if (!question) return null;
+  const isReading = ofOthers === undefined;
   if (question.about === 'delete') {
     return (
       <DeleteQuestion
-        things={tp('chat.list.thisMany', question.ids.length)}
-        description={`${ofOthers} ${t('chat.list.deleteManyBody')}`.trim()}
+        things={tp('chat.list.thisMany', question.count ?? question.ids.length)}
+        description={`${ofOthers ?? ''} ${t('chat.list.deleteManyBody')}`.trim()}
+        isReading={isReading}
         onDelete={() => actions.agree(question)}
         onKeep={actions.doNothing}
       />
@@ -43,7 +48,8 @@ export function ListQuestions({ question, actions }: { question?: ListQuestion; 
     <Question
       open
       title={tp('chat.list.emptyTrashTitle', question.about === 'empty-trash' ? question.count : question.ids.length)}
-      description={`${ofOthers} ${t('chat.list.emptyTrashBody')}`.trim()}
+      description={`${ofOthers ?? ''} ${t('chat.list.emptyTrashBody')}`.trim()}
+      isUnderWay={isReading}
       actionLabel={t('trash.deleteForGood')}
       safeLabel={t('trash.keepThem')}
       onAction={() => actions.agree(question)}

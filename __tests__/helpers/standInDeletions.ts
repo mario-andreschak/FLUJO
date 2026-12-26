@@ -16,7 +16,7 @@ export function standInDeletions({ take, putBack, running = [] }: {
   const server = {
     /** How many things it still deletes before it waits. */
     pace: Infinity,
-    follow: jest.spyOn(deletionsService, 'follow').mockImplementation(async function* (id, things) {
+    remove: jest.spyOn(deletionsService, 'delete').mockImplementation(async function* (id, things) {
       const work = works.get(id) ?? { id, things, done: 0, isDone: false, deleted: [], kept: [] };
       works.set(id, work);
       while (!work.isDone) {
@@ -30,10 +30,11 @@ export function standInDeletions({ take, putBack, running = [] }: {
         if (work.isDone || work.done > 0) yield cloneDeep(work);
       }
     }),
-    undo: jest.spyOn(deletionsService, 'undo').mockImplementation(async (id) => {
+    undo: jest.spyOn(deletionsService, 'undo').mockImplementation(async function* (id) {
       undone.add(id);
-      for (const { trashId } of works.get(id)?.deleted.toReversed() ?? []) putBack(trashId);
-      return [];
+      const { things = [], deleted = [], done = 0 } = works.get(id) ?? {};
+      for (const { trashId } of deleted.toReversed()) putBack(trashId);
+      yield { id, things, done, isDone: true, deleted, kept: [], undo: { done: deleted.length, isDone: true, failed: [] } };
     }),
   };
   jest.spyOn(deletionsService, 'running').mockImplementation(async () => cloneDeep(running));

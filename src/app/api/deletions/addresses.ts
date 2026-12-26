@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import type { ThingOutcome } from '@/backend/services/trash/deletions';
+import type { Hands, ThingOutcome } from '@/backend/services/trash/deletions';
 import { DELETABLE_KINDS, type DeletableKind, type ThingToDelete } from '@/shared/types/deletion';
 import { readDeletedHeader, type DeletedAnswer, type TrashEntry } from '@/shared/types/trash';
 
@@ -93,14 +93,14 @@ const refusalOf = async (response: Response): Promise<string> => {
   return typeof error === 'string' ? error : `HTTP ${response.status}`;
 };
 
-export const deleteThingFor = (request: NextRequest) => async ({ kind, id }: ThingToDelete): Promise<ThingOutcome> => {
+const deleteThingFor = (request: NextRequest) => async ({ kind, id }: ThingToDelete): Promise<ThingOutcome> => {
   const { path, at, answer } = ADDRESSES[kind];
   const response = await (await at(id))(requestTo(request, 'DELETE', path + encodeURIComponent(id)));
   if (response.status === 404) return {};
   return response.ok ? { deleted: await answer(response) } : { reason: await refusalOf(response) };
 };
 
-export const restoreFor = (request: NextRequest) => async (trashId: string): Promise<void> => {
+const restoreFor = (request: NextRequest) => async (trashId: string): Promise<void> => {
   const { POST } = await import('../trash/[id]/restore/route');
   const response = await POST(
     requestTo(request, 'POST', `/api/trash/${encodeURIComponent(trashId)}/restore`),
@@ -108,3 +108,5 @@ export const restoreFor = (request: NextRequest) => async (trashId: string): Pro
   );
   if (!response.ok) throw new Error(await refusalOf(response));
 };
+
+export const handsOf = (request: NextRequest): Hands => ({ remove: deleteThingFor(request), restore: restoreFor(request) });

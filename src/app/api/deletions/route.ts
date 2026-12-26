@@ -5,12 +5,12 @@ import { deletionSoon, runningDeletions, startDeletion } from '@/backend/service
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { deleteThingFor, isThingToDelete } from './addresses';
+import { handsOf, isThingToDelete } from './addresses';
 
-/** GET /api/deletions: what is being deleted right now, for a page that was opened anew meanwhile. */
+/** GET /api/deletions: what this person deletes or brings back right now, for a page that was opened anew meanwhile. */
 async function GET_handler() {
   const locked = await assertUnlocked();
-  return locked ?? Response.json(runningDeletions());
+  return locked ?? Response.json(await runningDeletions());
 }
 
 /**
@@ -28,7 +28,7 @@ async function POST_handler(request: NextRequest) {
     return Response.json({ error: 'Say what to delete, and give this deletion an id.' }, { status: 400 });
   }
   const [known, unknown] = partition(things, isThingToDelete);
-  startDeletion(id, known, deleteThingFor(request));
+  await startDeletion(id, known, handsOf(request));
   const deletion = await deletionSoon(id);
   return Response.json({
     ...deletion,

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton, Tooltip } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import CheckRounded from '@mui/icons-material/CheckRounded';
@@ -38,22 +38,13 @@ interface CodeBlockProps {
   isInCode?: boolean;
 }
 
-/** Its colours lie over the text only while somebody can see them. */
+/** Its colours lie over the text only while somebody can see them. New ones are there before the browser paints a changed text. */
 export function CodeBlock({ pieces, language, whole, isInCode = false }: CodeBlockProps) {
   const shown = useRef<HTMLElement>(null);
   const code = pieces.join('');
-  useEffect(() => {
-    const element = shown.current!;
-    let takeAway: (() => void) | undefined;
-    const stop = whenNear(element, (isNear) => {
-      takeAway?.();
-      takeAway = isNear ? colourCode(element, language) : undefined;
-    });
-    return () => {
-      stop();
-      takeAway?.();
-    };
-  }, [code, language]);
+  const [isNear, setNear] = useState(false);
+  useEffect(() => whenNear(shown.current!, setNear), []);
+  useLayoutEffect(() => isNear ? colourCode(shown.current!, language) : undefined, [isNear, code, language]);
 
   return (
     <div className={`${styles.block} ${styles.code}`} data-goes-on={isInCode || undefined} dir="ltr">

@@ -463,6 +463,25 @@ describe('several chats at once', () => {
     expect(server.row('Plan 2').archivedAt).toBeUndefined();
   });
 
+  it('asks about all chats at once, and lets nobody agree before it knows which and whose they are', async () => {
+    const { server, network } = await openPage(ten());
+    server.ofOthers = { count: 7, people: ['Ravi', 'Sara'], onlyForOwners: 7 };
+    network.held = [];
+    fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
+    await choose('Delete all…');
+    const question = screen.getByRole('dialog', { name: 'Delete 12 chats?' });
+    const agree = () => within(question).getByRole('button', { name: /Delete 12 chats/ });
+    expect(agree()).toBeDisabled();
+    act(() => network.release());
+    network.held = [];
+    await pass();
+    expect(agree()).toBeDisabled();
+    act(() => network.release());
+    await pass();
+    expect(question).toHaveTextContent('7 of them are from Ravi and Sara.');
+    expect(agree()).toBeEnabled();
+  });
+
   it('more than ten are asked about first', async () => {
     const { server } = await openPage(ten());
     server.ofOthers = { count: 7, people: ['Ravi', 'Sara'], onlyForOwners: 7 };

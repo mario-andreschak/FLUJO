@@ -51,7 +51,9 @@ it('never cuts a letter in two', () => {
 
 it('keeps what a link names, wherever that stands', () => {
   const sections = sectionsOf(`See [the page][ref].\n\n${many(paragraph, 120)}\n\n[ref]: https://example.com\n`);
-  expect(sections[0].text).toContain('[ref]: https://example.com');
+  const [{ text, targets }] = sections;
+  expect(text).not.toContain('[ref]: https://example.com');
+  expect(blocksOf(text, targets)[0]).toMatchObject({ text: expect.stringContaining('[ref]: https://example.com') });
 });
 
 it('leaves the finished sections as they are while the text grows', () => {
@@ -67,6 +69,40 @@ it('leaves the finished sections as they are while the text grows', () => {
 it('cuts five million letters in a moment', () => {
   const text = many(paragraph, 7_000);
   expect(text.length).toBeGreaterThan(4_500_000);
+  const begun = performance.now();
+  sectionsOf(text);
+  expect(performance.now() - begun).toBeLessThan(1_000);
+});
+
+const block = (code: string) => `Look:\n\n\`\`\`ts\n${code}\n\`\`\`\n\nThat is all.`;
+
+it('takes nothing in code for the target of a link', () => {
+  const lines = many(at => `  [Status.Number${at}]: 'the text of ${at}', // note ${at}\n  [Other${at}]: 'x',`, 400);
+  const drawn = (code: string) => JSON.stringify(sectionsOf(block(code)).map(({ text, targets, wholeCode }) => [blocksOf(text, targets), wholeCode]));
+  expect(drawn(lines)).toBe(drawn(lines.replaceAll(']:', ']=')).replaceAll(']=', ']:'));
+  expect(sectionsOf(block(lines))[0].wholeCode).toBe(`${lines}\n`);
+});
+
+it.each(['in code', 'as text'])('does not grow with a log %s', kind => {
+  const log = many(at => `[2026-12-26 10:00:${at % 60}]: something happened in part ${at} of it`, 15_000);
+  const sections = sectionsOf(kind === 'in code' ? block(log) : log);
+  const letters = sections.reduce((sum, { text, targets = '' }) => sum + text.length + targets.length, 0);
+  expect(letters).toBeLessThan(log.length * 1.1);
+});
+
+it('keeps the pieces of code beside a real target, and gives each part only the targets it names', () => {
+  const code = `\`\`\`ts\n${many(at => `const number${at} = ${at};`, 2_000)}\n\`\`\``;
+  const sections = sectionsOf(`See [the page][Ref].\n\n[ref]: https://example.com "A page"\n[other]: <https://example.com/b c>\n\n${code}\n\nAnd [other].`);
+  expect(sections.map(({ targets }) => targets)).toEqual([
+    '[ref]: https://example.com "A page"\n[other]: <https://example.com/b c>', ...sections.slice(1, -1).map(() => ''), '[other]: <https://example.com/b c>',
+  ]);
+  expect(blocksOf(sections[0].text, sections[0].targets).map(({ kind }) => kind)).toEqual(['markdown', 'markdown', 'code']);
+  expect(blocksOf(sections.at(-1)!.text, sections.at(-1)!.targets).at(-1)).toEqual({ kind: 'markdown', text: 'And [other].\n\n[other]: <https://example.com/b c>' });
+});
+
+it('cuts five million letters without an empty line in a moment', () => {
+  const text = many(at => `{"line": ${at}, "text": "${words}"}`, 70_000);
+  expect(text.length).toBeGreaterThan(5_000_000);
   const begun = performance.now();
   sectionsOf(text);
   expect(performance.now() - begun).toBeLessThan(1_000);

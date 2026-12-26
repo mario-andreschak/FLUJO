@@ -1,3 +1,5 @@
+import { linkTargetsIn, targetsNamedIn, type LinkTargets } from './linkTargets';
+
 /** Long blocks come in pieces that do not change any more, except the last one. */
 export type TextBlock =
   | { kind: 'markdown'; text: string }
@@ -67,11 +69,21 @@ function blockOf(lines: string[]): TextBlock {
   return long ?? { kind: 'markdown', text: lines.join('\n') };
 }
 
+function withTargets(block: TextBlock, targets: LinkTargets): TextBlock {
+  const complete = (text: string) => {
+    const named = targetsNamedIn(text, targets);
+    return named ? `${text}\n\n${named}` : text;
+  };
+  if (block.kind === 'code') return block;
+  return block.kind === 'markdown' ? { ...block, text: complete(block.text) } : { ...block, pieces: block.pieces.map(complete) };
+}
+
 /**
  * Cuts Markdown where one block ends and the next one begins. Every block read alone gives the same as all of the
  * text read at once. While a text is being written only its last block changes, so only that one is read again.
+ * `targets`: where links of a part lead, when the rest of its text says that.
  */
-export function blocksOf(text: string): TextBlock[] {
+export function blocksOf(text: string, targets?: string): TextBlock[] {
   const blocks: TextBlock[] = [];
   let lines: string[] = [];
   let hasList = false;
@@ -111,7 +123,7 @@ export function blocksOf(text: string): TextBlock[] {
     if (afterEmptyLine && !goesOn) closeMarkdown();
     afterEmptyLine = false;
     const fence = FENCE.exec(line);
-    if (FOR_ALL.test(line) || (fence && lines.some(before => HTML.test(before)))) return [{ kind: 'markdown', text }];
+    if ((FOR_ALL.test(line) && !(targets && linkTargetsIn(line).size)) || (fence && lines.some(before => HTML.test(before)))) return [{ kind: 'markdown', text }];
     if (fence && !(hasList && fence[1])) {
       closeMarkdown();
       code = { indent: fence[1], end: endOf(fence[2], ' {0,3}'), language: fence[3], lines: [] };
@@ -125,5 +137,7 @@ export function blocksOf(text: string): TextBlock[] {
   if (code?.lines.at(-1) === '') code.lines.pop();
   closeCode();
   closeMarkdown();
-  return blocks;
+  if (!targets) return blocks;
+  const known = linkTargetsIn(targets);
+  return blocks.map(block => withTargets(block, known));
 }

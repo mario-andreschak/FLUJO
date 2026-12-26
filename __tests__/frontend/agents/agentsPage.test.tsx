@@ -163,7 +163,7 @@ describe('the list', () => {
     click(button(/^Undo/));
     await waitFor(() => expect(flujo.agents).toHaveLength(12));
     expect(await screen.findByText('Agent 7')).toBeInTheDocument();
-    expect([deletions.follow.mock.calls.length, deletions.undo.mock.calls.length]).toEqual([1, 1]);
+    expect([deletions.remove.mock.calls.length, deletions.undo.mock.calls.length]).toEqual([1, 1]);
   });
 
   it('goes on with what a page before this one began to delete', async () => {
@@ -188,7 +188,7 @@ describe('the list', () => {
     click(screen.getByRole('checkbox', { name: /^Mina/ }));
     click(button('Delete'));
     expect(await screen.findByText(/2 automations are paused until it is back\./)).toBeInTheDocument();
-    expect(deletions.follow).toHaveBeenCalledWith(expect.any(String), [{ kind: 'agent-with-memory', id: 'mina', name: 'Mina' }]);
+    expect(deletions.remove).toHaveBeenCalledWith(expect.any(String), [{ kind: 'agent-with-memory', id: 'mina', name: 'Mina' }]);
   });
 
   it('changes the AI of the agents among all that were chosen', async () => {

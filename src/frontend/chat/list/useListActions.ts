@@ -13,7 +13,8 @@ import { useChatActions } from '../store/react';
 import type { ChangeOffer } from '../store/undo';
 
 export type ListQuestion =
-  | { about: 'delete'; ids: readonly string[] }
+  /** `count`: the list has this many, and which ones is still read. */
+  | { about: 'delete'; ids: readonly string[]; count?: number }
   | { about: 'delete-for-good'; ids: readonly string[] }
   | { about: 'empty-trash'; query: ChatListQuery; count: number };
 
@@ -108,6 +109,14 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (ids.some(id => rows.get(id)?.deletedAt !== undefined)) setQuestion({ about: 'delete-for-good', ids });
         else if (needsQuestion(ids.length)) setQuestion({ about: 'delete', ids });
         else void deleteNow(ids);
+      },
+      async deleteAll() {
+        const { total } = store.getState().list;
+        const asked: ListQuestion = { about: 'delete', ids: [], count: total };
+        if (needsQuestion(total)) setQuestion(asked);
+        const ids = await store.everyChat();
+        if (!needsQuestion(total)) this.delete(ids);
+        else setQuestion(now => now !== asked ? now : ids.length ? { about: 'delete', ids } : undefined);
       },
       restore(ids: readonly string[]) {
         void store.restoreChats(ids);

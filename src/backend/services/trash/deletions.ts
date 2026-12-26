@@ -1,6 +1,9 @@
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
+import { StorageKey } from '@/shared/types/storage';
 import type { DeletedAnswer } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
+import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { TRASH_RETENTION_MS } from './index';
 
@@ -8,11 +11,15 @@ const log = createLogger('backend/services/trash/deletions');
 
 const ANSWER_AFTER_MS = 1000;
 
-interface Work extends Deletion {
+/** Written down after each thing, so a FLUJO that starts anew goes on with it and Undo still knows all that went. */
+interface Saved extends Deletion {
   startedAt: number;
+  /** Who deletes, in a FLUJO with several people. */
+  by?: string;
+}
+
+interface Work extends Saved {
   ended: Promise<void>;
-  /** Undo ended it. */
-  undone?: Promise<string[]>;
 }
 
 /** What became of one thing. Neither: it was gone already. */
@@ -21,79 +28,116 @@ export interface ThingOutcome {
   reason?: string;
 }
 
-declare global {
-  var __flujoDeletions: Map<string, Map<string, Work>> | undefined;
+/** How this caller deletes a thing, and brings one back. */
+export interface Hands {
+  remove: (thing: ThingToDelete) => Promise<ThingOutcome>;
+  restore: (trashId: string) => Promise<void>;
 }
 
-function worksHere(): Map<string, Work> {
+declare global {
+  var __flujoDeletions: Map<string, Map<string, Promise<Work>>> | undefined;
+}
+
+function worksHere(): Map<string, Promise<Work>> {
   const all = globalThis.__flujoDeletions ??= new Map();
   const workspace = getCurrentWorkspace();
-  const works = all.get(workspace) ?? new Map<string, Work>();
+  const works = all.get(workspace) ?? new Map<string, Promise<Work>>();
   all.set(workspace, works);
   return works;
 }
 
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+const isOver = ({ isDone, undo }: Deletion) => isDone && undo?.isDone !== false;
+const shown = ({ id, things, done, isDone, deleted, kept, undo }: Deletion): Deletion => ({ id, things, done, isDone, deleted, kept, undo });
 
-const shown = ({ id, things, done, isDone, deleted, kept, undone }: Work): Deletion =>
-  undone ? { id, things, done, isDone: true, deleted: [], kept: [] } : { id, things, done, isDone, deleted, kept };
+/** A disk that takes no file never stops the work. */
+async function save({ startedAt, by, ...on }: Work): Promise<void> {
+  const saved: Saved = { ...shown(on), startedAt, by };
+  await (on.undo?.isDone ? deleteCollectionItem(StorageKey.DELETIONS, on.id) : saveCollectionItem(StorageKey.DELETIONS, on.id, saved))
+    .catch((error: unknown) => log.warn('Could not write down how far a deletion is.', error));
+}
 
-async function work(on: Work, deleteThing: (thing: ThingToDelete) => Promise<ThingOutcome>): Promise<void> {
-  for (const thing of on.things) {
-    if (on.undone) break;
-    const { deleted, reason } = await deleteThing(thing).catch((error: unknown): ThingOutcome => ({ reason: reasonOf(error) }));
+async function deleteThem(on: Work, remove: Hands['remove']): Promise<void> {
+  for (const thing of on.things.slice(on.done)) {
+    if (on.undo) break;
+    const { deleted, reason } = await remove(thing).catch((error: unknown): ThingOutcome => ({ reason: reasonOf(error) }));
     if (deleted) on.deleted.push(deleted);
     if (reason !== undefined) on.kept.push({ id: thing.id, reason });
     on.done += 1;
+    on.isDone = on.done === on.things.length;
+    await save(on);
   }
   on.isDone = true;
 }
 
-/** Deletes these things one after the other, to the end. The same id again changes nothing. */
-export function startDeletion(id: string, things: readonly ThingToDelete[], deleteThing: (thing: ThingToDelete) => Promise<ThingOutcome>): void {
-  const works = worksHere();
-  if (works.has(id)) return;
-  const now = Date.now();
-  for (const [known, { startedAt, isDone }] of works) if (isDone && now - startedAt > TRASH_RETENTION_MS) works.delete(known);
-  const started: Work = { id, things, done: 0, isDone: false, deleted: [], kept: [], startedAt: now, ended: Promise.resolve() };
-  works.set(id, started);
-  started.ended = work(started, deleteThing);
+/** The last one first, so each finds its place. */
+async function bringThemBack(on: Work, undo: NonNullable<Deletion['undo']>, restore: Hands['restore']): Promise<void> {
+  on.isDone = true;
+  for (const { trashId } of on.deleted.toReversed().slice(undo.done)) {
+    await restore(trashId).catch((error: unknown) => {
+      log.warn(`Could not bring back ${trashId}`, error);
+      undo.failed.push(reasonOf(error));
+    });
+    undo.done += 1;
+    await save(on);
+  }
+  undo.isDone = true;
+  await save(on);
 }
 
-export const runningDeletions = (): Deletion[] =>
-  [...worksHere().values()].filter(({ isDone, undone }) => !isDone && !undone).map(shown);
+function goOn(on: Work, { remove, restore }: Hands): void {
+  on.ended = on.ended.then(() => on.undo ? bringThemBack(on, on.undo, restore) : deleteThem(on, remove));
+}
+
+const notBackYet = (): Deletion['undo'] => ({ done: 0, isDone: false, failed: [] });
+
+async function forgetOldOnes(): Promise<void> {
+  const works = worksHere();
+  const isOld = (on: Saved) => Date.now() - on.startedAt > TRASH_RETENTION_MS;
+  for (const on of await Promise.all(works.values())) if (isOld(on)) works.delete(on.id);
+  for (const saved of await listCollectionItems<Saved>(StorageKey.DELETIONS)) {
+    if (isOld(saved)) await deleteCollectionItem(StorageKey.DELETIONS, saved.id);
+  }
+}
+
+async function open(id: string, things: readonly ThingToDelete[], hands: Hands, isUndone: boolean): Promise<Work> {
+  const works = worksHere();
+  const known = works.get(id);
+  const opened = known ?? loadCollectionItem<Saved | undefined>(StorageKey.DELETIONS, id, undefined)
+    .catch((error: unknown) => void log.warn('Could not read how far a deletion was.', error))
+    .then((saved): Work => ({
+      id, things, done: 0, isDone: false, deleted: [], kept: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId, ...saved, ended: Promise.resolve(),
+    }));
+  works.set(id, opened);
+  const on = await opened;
+  const isUndoneNow = isUndone && !on.undo;
+  if (isUndoneNow) on.undo = notBackYet();
+  if (!known || isUndoneNow) goOn(on, hands);
+  return on;
+}
+
+/** Deletes these things one after the other, to the end. The same id again changes nothing, or goes on after a restart. */
+export async function startDeletion(id: string, things: readonly ThingToDelete[], hands: Hands): Promise<void> {
+  if (!worksHere().has(id)) void forgetOldOnes().catch((error: unknown) => log.warn('Could not clear old deletions yet.', error));
+  await open(id, things, hands, false);
+}
+
+/** Ends the deletion where it is and brings back all that went. The same id again changes nothing, or goes on after a restart. */
+export async function undoDeletion(id: string, hands: Hands): Promise<void> {
+  await open(id, [], hands, true);
+}
+
+/** What this person deletes or brings back right now. */
+export async function runningDeletions(): Promise<Deletion[]> {
+  const by = currentAccountPrincipal()?.userId;
+  return (await Promise.all(worksHere().values())).filter(on => on.by === by && !isOver(on)).map(shown);
+}
 
 /** How far it is: at its end, or after a moment. */
 export async function deletionSoon(id: string): Promise<Deletion> {
-  const asked = worksHere().get(id)!;
+  const asked = (await worksHere().get(id))!;
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([asked.ended, new Promise((resolve) => { timer = setTimeout(resolve, ANSWER_AFTER_MS); })]);
   clearTimeout(timer);
   return shown(asked);
-}
-
-type Restore = (trashId: string) => Promise<void>;
-
-async function bringBack(trashIds: readonly string[], restore: Restore): Promise<string[]> {
-  const failed: string[] = [];
-  for (const trashId of trashIds.toReversed()) {
-    await restore(trashId).catch((error: unknown) => {
-      log.warn(`Could not bring back ${trashId}`, error);
-      failed.push(reasonOf(error));
-    });
-  }
-  return failed;
-}
-
-/**
- * Ends the deletion where it is and brings back what went, the last one first, so each finds its place. `known`: what the
- * page knows of it, for when FLUJO has started anew since. Answers why something could not come back.
- */
-export function undoDeletion(id: string, known: readonly string[], restore: Restore): Promise<string[]> {
-  const works = worksHere();
-  const deletion: Work = works.get(id)
-    ?? { id, things: [], done: 0, isDone: true, deleted: known.map((trashId) => ({ trashId })), kept: [], startedAt: Date.now(), ended: Promise.resolve() };
-  works.set(id, deletion);
-  deletion.undone ??= deletion.ended.then(() => bringBack(deletion.deleted.map(({ trashId }) => trashId), restore));
-  return deletion.undone;
 }
