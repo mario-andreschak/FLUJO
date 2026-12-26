@@ -198,17 +198,18 @@ describe('pre-Persona persistence compatibility', () => {
     const storageKey = 'conversations/legacy-conversation' as StorageKey;
     mockPersistenceStore.set(storageKey, jsonRoundTrip(fixture));
 
+    const withCheckedAppNames = { ...fixture, appNamesAt: expect.any(Number) };
+
     const loaded = await loadConversationState('legacy-conversation');
-    const sameChat = { ...fixture, appNamesAt: expect.any(Number) };
-    expect(loaded).toEqual(sameChat);
+    expect(loaded).toEqual(withCheckedAppNames);
     expectPersonaLess(loaded);
 
     await persistConversationState(storageKey, loaded!);
-    expect(mockPersistenceStore.get(storageKey)).toEqual(sameChat);
+    expect(mockPersistenceStore.get(storageKey)).toEqual(withCheckedAppNames);
 
     getConversationStates().clear();
     const reloaded = await loadConversationState('legacy-conversation');
-    expect(reloaded).toEqual(sameChat);
+    expect(reloaded).toEqual(withCheckedAppNames);
     expectPersonaLess(reloaded);
   });
 
