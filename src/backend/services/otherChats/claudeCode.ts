@@ -19,6 +19,8 @@ const KNOWN = new Set(['user', 'assistant', 'system', 'summary', 'attachment', '
 /** What the program itself wrote into the words of a person. */
 const OF_THE_PROGRAM = /<(system-reminder|local-command-caveat|command-message|ide_opened_file|ide_selection|ide_diagnostics)>[\s\S]*?<\/\1>/g;
 const OUTPUT_OF_COMMAND = /^\s*<local-command-std(?:out|err)>/;
+/** What the program puts around a message of another agent. Any other tag in it is a word of that agent, such as `Promise<string>`. */
+const AROUND_WORDS_OF_AGENT = /<\/?(?:cross-session-message|agent-message|task-notification)(?: [^<>]*)?>/g;
 const INTERRUPTED = /^\[Request interrupted by user/;
 const between = (text: string, tag: string) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text)?.[1].trim();
 
@@ -69,11 +71,12 @@ function wordOfHelper(line: Fields, text: string): Pick<TalkPart & { by: 'helper
   const { kind } = line.origin as Fields ?? {};
   const isFromProgram = typeof kind === 'string' && kind !== 'human';
   if (!isFromProgram && !/^\s*<task-notification>/.test(text)) return undefined;
-  const summary = between(text, 'summary');
+  const notice = text.includes('<task-notification>') ? text : '';
+  const summary = between(notice, 'summary');
   return {
-    helper: between(text, 'task-id') ?? '',
+    helper: between(notice, 'task-id') ?? '',
     name: /"(.+)"/.exec(summary ?? '')?.[1] ?? summary,
-    text: between(text, 'result') ?? summary ?? text.replace(/<[^>]+>/g, '').trim(),
+    text: between(notice, 'result') ?? summary ?? text.replace(AROUND_WORDS_OF_AGENT, '').trim(),
   };
 }
 

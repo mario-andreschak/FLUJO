@@ -7,6 +7,7 @@ import { modelService } from '@/backend/services/model';
 import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
 import { restoreInstalledPackage, type DeletedPackage } from '@/backend/services/packages/installPackage';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import type { ClearedStarts } from '@/backend/services/scheduler/startLine';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import type { SharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
@@ -54,6 +55,7 @@ export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
   };
   return restoreTrashItem<unknown>(id, async (payload, { kind, deletedAt }) => {
     if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt);
+    if (kind === 'automation-starts') return getSchedulerService().restoreStarts(payload as ClearedStarts);
     if (kind === 'ticket') return ticketService.restoreTickets(payload as Ticket[]);
     if (kind === 'persona') return restorePersona(payload as Persona, deletedAt);
     if (kind === 'persona-draft') return restorePersonaCreationDraft(payload as PersonaCreationDraft);

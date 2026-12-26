@@ -651,6 +651,12 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'The execution’s run history: the newest runs, oldest first. "older" in the answer is the "before" of the request for the runs before them.',
       },
       {
+        method: 'DELETE',
+        path: '/api/planned-executions/{id}/starts',
+        summary: 'Take the starts that wait in line out of it. POST /api/trash/{undoId}/restore puts them back in their places.',
+        response: '{ cleared: number, undoId?: string } · 404',
+      },
+      {
         method: 'POST',
         path: '/api/planned-executions/preview-schedule',
         summary: 'Validate a cron pattern and preview its next fire times (editor helper).',
@@ -1071,7 +1077,7 @@ const p = (name: string, type: string, description: string, required = false): A
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Technical workspace name (workspace.name).', true), p('title', 'string', 'New name for people; any text. Leave it out to change only roots.'), p('newName', 'string', 'Older field for title; with the same value as name and roots, only roots change.'), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 empty name or invalid roots · 404 · 503 layout unavailable' },
   'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 409 · 503' },
-  'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation', 'ticket', 'persona' or 'persona-task'."), p('ownerId', 'string', 'Only what belonged to this one thing, like the tasks of one agent with memory.')], response: 'TrashEntry[]' },
+  'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation', 'automation-starts', 'ticket', 'persona' or 'persona-task'."), p('ownerId', 'string', 'Only what belonged to this one thing, like the tasks of one agent with memory.')], response: 'TrashEntry[]' },
   'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },
   'POST /api/trash/{id}/restore': { requestBody: 'none', response: '{ restored: true, item: TrashEntry } · 404' },
   'GET /api/tickets': { paramsLabel: 'Query', params: [p('status', "'open' | 'done'", 'Filter by status.'), p('label', 'string', 'Filter by label.'), p('search', 'string', 'Text search.'), p('locale', 'string', 'Search FLUJO’s own tickets as they read in this language, for example de.'), p('limit', 'integer', 'Page size (default 20).'), p('offset', 'integer', 'Page offset (default 0).'), p('presence', 'string', '1 returns only a count.')], response: '{ items: Ticket[], total, hasMore } · with presence=1: { count }' },

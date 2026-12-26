@@ -34,6 +34,15 @@ async function leadsTo(file: string): Promise<string | undefined> {
   }
 }
 
+async function foldersIn(folder: string): Promise<string[] | undefined> {
+  try {
+    return (await fs.readdir(folder, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map(({ name }) => name);
+  } catch (error) {
+    return ['ENOENT', 'ENOTDIR'].includes(fileErrorCode(error) ?? '') ? [] : undefined;
+  }
+}
+
 function ownPort(): string | undefined {
   try {
     return new URL(localOrigin()).port;
@@ -52,6 +61,7 @@ export async function realFolderOf(conversationId: string, rootConversationId?: 
 export async function chatPlaceOf(conversationId: string | undefined, rootConversationId?: string): Promise<ChatPlace> {
   const real = conversationId ? await realFolderOf(conversationId, rootConversationId) : undefined;
   const share = real && shareOf(real);
+  const isOtherComputer = (file: string) => shareOf(file) !== undefined && shareOf(file) !== share;
   const kept = [...new Set([getDataDir(), getWorkspaceDataDir()])].flatMap((data) => ['db', 'keys', 'mcp-servers'].map((part) => path.join(data, part)));
   return {
     folder: real,
@@ -59,7 +69,8 @@ export async function chatPlaceOf(conversationId: string | undefined, rootConver
     start: real ?? getWorkspaceDataDir(),
     home: os.homedir(),
     isWindows,
-    leadsTo: async (file) => (shareOf(file) && shareOf(file) !== share ? path.normalize(file) : leadsTo(file)),
+    leadsTo: async (file) => (isOtherComputer(file) ? path.normalize(file) : leadsTo(file)),
+    foldersIn: async (folder) => (isOtherComputer(folder) ? undefined : foldersIn(folder)),
     exists: (file) => fs.access(file).then(() => true, () => false),
     ownPort: ownPort(),
   };

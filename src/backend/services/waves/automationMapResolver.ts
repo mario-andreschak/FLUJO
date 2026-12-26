@@ -37,7 +37,6 @@ export interface ResolveAutomationMapInput {
   paused?: boolean;
   /** Injectable clock for deterministic tests and matching Wave snapshots. */
   now?: number;
-  maxSubflowDepth?: number;
   maxChainDepth?: number;
 }
 
@@ -54,8 +53,6 @@ interface ExactSignalEmitter {
   topic: string;
   path: AutomationMapSubflowHop[];
 }
-
-const DEFAULT_MAX_SUBFLOW_DEPTH = 10;
 
 function nodeType(node: FlowNode): string | undefined {
   return typeof node.type === 'string'
@@ -119,58 +116,26 @@ function findTriggerNodeId(flow: Flow | undefined, executionId: string): string 
   return match?.id;
 }
 
-function exactSignalEmitters(
-  rootFlowId: string,
-  flowsById: Map<string, Flow>,
-  maxDepth: number,
-): ExactSignalEmitter[] {
-  const emitters: ExactSignalEmitter[] = [];
-
-  const walk = (
-    flowId: string,
-    path: AutomationMapSubflowHop[],
-    ancestors: Set<string>,
-    depth: number,
-  ): void => {
-    const flow = flowsById.get(flowId);
-    if (!flow) return;
-
-    for (const node of flow.nodes ?? []) {
-      if (nodeType(node) !== 'signal') continue;
-      const topic = stringProperty(node.data?.properties?.topic);
-      if (topic) emitters.push({ flowId, nodeId: node.id, topic, path });
-    }
-
-    if (depth >= maxDepth) return;
-    for (const target of staticSubflowTargets(flow)) {
-      if (!flowsById.has(target.childFlowId) || ancestors.has(target.childFlowId)) continue;
-      const nextAncestors = new Set(ancestors);
-      nextAncestors.add(target.childFlowId);
-      walk(
-        target.childFlowId,
-        [
-          ...path,
-          {
-            flowId,
-            nodeId: target.nodeId,
-            targetFlowId: target.childFlowId,
-            mode: target.mode,
-          },
-        ],
-        nextAncestors,
-        depth + 1,
-      );
-    }
-  };
-
-  walk(rootFlowId, [], new Set([rootFlowId]), 0);
-  return emitters.sort((a, b) => {
-    const pathOf = (entry: ExactSignalEmitter) => entry.path
-      .map((hop) => `${hop.flowId}:${hop.nodeId}:${hop.targetFlowId}:${hop.mode}`)
-      .join('>');
-    return `${a.topic}\0${a.flowId}\0${a.nodeId}\0${pathOf(a)}`
-      .localeCompare(`${b.topic}\0${b.flowId}\0${b.nodeId}\0${pathOf(b)}`);
+function ownSignals(flow: Flow | undefined): Array<{ nodeId: string; topic: string }> {
+  return (flow?.nodes ?? []).flatMap((node) => {
+    const topic = nodeType(node) === 'signal' ? stringProperty(node.data?.properties?.topic) : undefined;
+    return topic ? [{ nodeId: node.id, topic }] : [];
   });
+}
+
+/** The signals a flow and its helpers send, each with the shortest way to it. */
+function signalEmitters(rootFlowId: string, flowsById: Map<string, Flow>): ExactSignalEmitter[] {
+  const pathTo = new Map<string, AutomationMapSubflowHop[]>([[rootFlowId, []]]);
+  const emitters: ExactSignalEmitter[] = [];
+  for (const [flowId, path] of pathTo) {
+    const flow = flowsById.get(flowId);
+    if (!flow) continue;
+    for (const signal of ownSignals(flow)) emitters.push({ flowId, ...signal, path });
+    for (const { nodeId, childFlowId, mode } of staticSubflowTargets(flow)) {
+      if (!pathTo.has(childFlowId)) pathTo.set(childFlowId, [...path, { flowId, nodeId, targetFlowId: childFlowId, mode }]);
+    }
+  }
+  return emitters;
 }
 
 function idPart(value: string): string {
@@ -181,22 +146,10 @@ function edgeKey(edge: WaveChainEdge): string {
   return `${edge.fromExecutionId}\0${edge.toExecutionId}\0${edge.via}\0${edge.topic ?? ''}`;
 }
 
-function relationMatchesEdge(relation: AutomationMapRelation, edge: WaveChainEdge): boolean {
-  if (relation.kind === 'subflow' || relation.kind !== edge.via) return false;
-  return relation.producerExecutionId === edge.fromExecutionId
-    && relation.consumerExecutionId === edge.toExecutionId
-    && (relation.kind !== 'signal' || relation.topic === edge.topic);
-}
-
-function membershipsForRelation(
-  relation: AutomationMapRelation,
-  waves: Wave[],
-): string[] {
-  if (relation.kind === 'subflow') return [];
-  return waves
-    .filter((wave) => wave.edges.some((edge) => relationMatchesEdge(relation, edge)))
-    .map((wave) => wave.id)
-    .sort();
+/** The groups that hold both ends of a link hold the link too. */
+function groupsOfEdge(edge: WaveChainEdge, groupsByExecution: Map<string, Set<string>>): string[] {
+  const groups = groupsByExecution.get(edge.toExecutionId);
+  return [...(groupsByExecution.get(edge.fromExecutionId) ?? [])].filter((id) => groups?.has(id)).sort();
 }
 
 function idsByGroup<Member>(members: Member[], idOf: (member: Member) => string, groupsOf: (member: Member) => string[]): Map<string, string[]> {
@@ -328,7 +281,6 @@ function addAll(target: Set<string>, values: Iterable<string>): boolean {
 export function resolveAutomationMap(input: ResolveAutomationMapInput): AutomationMapResponse {
   const now = input.now ?? Date.now();
   const generatedAt = new Date(now).toISOString();
-  const maxSubflowDepth = input.maxSubflowDepth ?? DEFAULT_MAX_SUBFLOW_DEPTH;
   const entries = [...input.executions].sort((a, b) => a.execution.id.localeCompare(b.execution.id));
   const definitions = [...input.flows].sort((a, b) => a.id.localeCompare(b.id));
   const flowsById = new Map(definitions.map((flow) => [flow.id, flow]));
@@ -339,7 +291,6 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
     flows: definitions,
     paused: input.paused,
     now,
-    maxSubflowDepth,
     maxChainDepth: input.maxChainDepth,
   };
   const perRoot = resolveWaves({ ...waveInput, grouping: 'per-root' });
@@ -404,22 +355,23 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
   }
 
   const relations: AutomationMapRelation[] = [];
-  const emittersByExecution = new Map<string, ExactSignalEmitter[]>();
-  for (const execution of executions) {
-    emittersByExecution.set(
-      execution.executionId,
-      exactSignalEmitters(execution.flowId, flowsById, maxSubflowDepth),
-    );
-  }
+  const emittersByFlow = new Map<string, ExactSignalEmitter[]>();
+  const emittersOf = (flowId: string): ExactSignalEmitter[] => {
+    const emitters = emittersByFlow.get(flowId) ?? signalEmitters(flowId, flowsById);
+    emittersByFlow.set(flowId, emitters);
+    return emitters;
+  };
 
   for (const edge of [...uniqueChainEdges.values()].sort((a, b) => edgeKey(a).localeCompare(edgeKey(b)))) {
     const producer = executionById.get(edge.fromExecutionId);
     const consumer = executionById.get(edge.toExecutionId);
     if (!producer || !consumer) continue;
     const target = triggerEndpoint(consumer.executionId, consumer.flowId, consumer.triggerNodeId);
+    const waveIds = groupsOfEdge(edge, waveIdsByExecution);
+    const componentIds = groupsOfEdge(edge, componentIdsByExecution);
 
     if (edge.via === 'signal' && edge.topic) {
-      const matchingEmitters = (emittersByExecution.get(producer.executionId) ?? [])
+      const matchingEmitters = emittersOf(producer.flowId)
         .filter((emitter) => emitter.topic === edge.topic);
       for (const emitter of matchingEmitters) {
         const pathKey = emitter.path
@@ -437,11 +389,9 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
           consumerFlowId: consumer.flowId,
           direct: emitter.path.length === 0,
           subflowPath: emitter.path,
-          waveIds: [],
-          componentIds: [],
+          waveIds,
+          componentIds,
         };
-        relation.waveIds = membershipsForRelation(relation, perRoot.waves);
-        relation.componentIds = membershipsForRelation(relation, connected.waves);
         relations.push(relation);
       }
       continue;
@@ -458,11 +408,9 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
         producerFlowId: producer.flowId,
         consumerFlowId: consumer.flowId,
         on: edge.on?.length ? [...edge.on] : ['completed'],
-        waveIds: [],
-        componentIds: [],
+        waveIds,
+        componentIds,
       };
-      relation.waveIds = membershipsForRelation(relation, perRoot.waves);
-      relation.componentIds = membershipsForRelation(relation, connected.waves);
       relations.push(relation);
     }
   }
@@ -472,39 +420,44 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
   // root-driven Wave edges with structural Flow -> listener relations. This is
   // what lets the Playground show a signal/completion link even when the
   // producer only exists as a Flow definition.
+  const linkKey = (consumerExecutionId: string, flowId: string, nodeId = '') => `${consumerExecutionId}\0${flowId}\0${nodeId}`;
+  const linked = new Set(relations.flatMap((relation) => {
+    if (relation.kind === 'subflow') return [];
+    return relation.source.kind === 'flow-node'
+      ? [linkKey(relation.consumerExecutionId, relation.source.flowId, relation.source.nodeId)]
+      : [linkKey(relation.consumerExecutionId, relation.producerFlowId)];
+  }));
+  const signalsByTopic = new Map<string, Array<{ flowId: string; nodeId: string }>>();
+  for (const flow of definitions) {
+    for (const { nodeId, topic } of ownSignals(flow)) {
+      const signals = signalsByTopic.get(topic);
+      if (signals) signals.push({ flowId: flow.id, nodeId });
+      else signalsByTopic.set(topic, [{ flowId: flow.id, nodeId }]);
+    }
+  }
   for (const consumer of executions) {
     if (consumer.trigger.type !== 'flow-event') continue;
     const target = triggerEndpoint(consumer.executionId, consumer.flowId, consumer.triggerNodeId);
     const { source } = consumer.trigger;
+    const topic = stringProperty(source.topic);
 
-    if (source.topic) {
-      for (const flow of definitions) {
-        for (const emitter of exactSignalEmitters(flow.id, flowsById, 0)) {
-          if (emitter.topic !== source.topic) continue;
-          const alreadyPresent = relations.some((relation) => (
-            relation.kind === 'signal'
-            && relation.consumerExecutionId === consumer.executionId
-            && relation.topic === source.topic
-            && relation.source.kind === 'flow-node'
-            && relation.source.flowId === emitter.flowId
-            && relation.source.nodeId === emitter.nodeId
-          ));
-          if (alreadyPresent) continue;
-          relations.push({
-            id: `signal:flow:${idPart(flow.id)}:${idPart(consumer.executionId)}:${idPart(emitter.nodeId)}`,
-            kind: 'signal',
-            source: { kind: 'flow-node', flowId: emitter.flowId, nodeId: emitter.nodeId },
-            target,
-            topic: source.topic,
-            consumerExecutionId: consumer.executionId,
-            producerFlowId: flow.id,
-            consumerFlowId: consumer.flowId,
-            direct: true,
-            subflowPath: [],
-            waveIds: [],
-            componentIds: [],
-          });
-        }
+    if (topic) {
+      for (const { flowId, nodeId } of signalsByTopic.get(topic) ?? []) {
+        if (linked.has(linkKey(consumer.executionId, flowId, nodeId))) continue;
+        relations.push({
+          id: `signal:flow:${idPart(flowId)}:${idPart(consumer.executionId)}:${idPart(nodeId)}`,
+          kind: 'signal',
+          source: { kind: 'flow-node', flowId, nodeId },
+          target,
+          topic,
+          consumerExecutionId: consumer.executionId,
+          producerFlowId: flowId,
+          consumerFlowId: consumer.flowId,
+          direct: true,
+          subflowPath: [],
+          waveIds: [],
+          componentIds: [],
+        });
       }
       continue;
     }
@@ -518,12 +471,7 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
           : [];
 
     for (const producerFlowId of producerFlows) {
-      const alreadyPresent = relations.some((relation) => (
-        relation.kind === 'completion'
-        && relation.consumerExecutionId === consumer.executionId
-        && relation.producerFlowId === producerFlowId
-      ));
-      if (alreadyPresent) continue;
+      if (linked.has(linkKey(consumer.executionId, producerFlowId))) continue;
       relations.push({
         id: `completion:flow:${idPart(producerFlowId)}:${idPart(consumer.executionId)}:${idPart(source.executionId ?? 'any')}`,
         kind: 'completion',

@@ -7,9 +7,9 @@ import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
+import { startRefusal } from './startRefusal';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { valuesAppWaitsFor } from './valuesAppWaitsFor';
-import { startRefusal } from './startRefusal';
 
 const log = createLogger('backend/services/mcp/serverStatus');
 

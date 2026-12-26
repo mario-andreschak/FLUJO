@@ -130,7 +130,7 @@ describe('why an app does not start', () => {
 
   it('says who can start an app, and offers nothing to a person who may not', () => {
     render(<AppTrouble app={app} state={{ kind: 'broken', reason: 'raw', errorCode: 'HOST_ACCESS_REQUIRED' }} onRestart={jest.fn()} onSave={jest.fn()} />);
-    expect(screen.getByText('Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.')).toBeInTheDocument();
+    expect(screen.getByText('Only people who may use the computer FLUJO runs on can start this. An admin can allow it.')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 

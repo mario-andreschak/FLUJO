@@ -11,12 +11,12 @@ export function useDeletedNotices() {
   const [notices, setNotices] = useState<DeletedNotice[]>([]);
 
   const messageOf = useCallback(({
-    runningChats = 0, needsReplacement = 0, needsReplacementNames = [], restingAutomations = 0, standIn,
+    runningChats = 0, needsReplacement = 0, needsReplacementNames = [], restingAutomations = 0, standIn, waitingStarts,
   }: Partial<DeletedSummary>) => {
     const others = needsReplacement - needsReplacementNames.length;
     const names = () => formatList([...needsReplacementNames, ...(others > 0 ? [t('trash.others', { count: others })] : [])]);
     return [
-      t('trash.deleted'),
+      waitingStarts ? tp('trash.startsCleared', waitingStarts) : t('trash.deleted'),
       ...(runningChats > 0 ? [tp('trash.runningCopies', runningChats, { count: runningChats })] : []),
       ...(standIn ? [tp('trash.standIn', standIn.agents, { name: standIn.name, count: standIn.agents })] : []),
       ...(restingAutomations > 0 ? [tp('trash.restingAutomations', restingAutomations, { count: restingAutomations })] : []),

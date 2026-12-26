@@ -970,6 +970,19 @@ tester.run('process-alive-through-helper', rules['process-alive-through-helper']
   invalid: [{ code: 'try { process.kill(pid, 0); } catch { release(); }', errors: [{ messageId: 'ownCheck' }] }],
 });
 
+tester.run('handoff-name-through-helper', rules['handoff-name-through-helper'], {
+  valid: [
+    'isHandoffToolName(name) || isSubflowToolName(name);',
+    "if (!name.startsWith('handoff_to_')) skip();",
+    "const handoff = kind === 'tool' && server === 'handoff';",
+  ],
+  invalid: [
+    { code: "const passes = name === 'handoff' || name.startsWith('handoff_to_');", errors: [{ messageId: 'ownCheck' }] },
+    { code: "const passes = tool.name.startsWith(PREFIX) || tool.name === 'handoff' || other;", errors: [{ messageId: 'ownCheck' }] },
+    { code: "calls.filter(call => call.name !== 'handoff' && !call.name.startsWith('handoff_to_'));", errors: [{ messageId: 'ownCheck' }] },
+  ],
+});
+
 tester.run('queue-through-helper', rules['queue-through-helper'], {
   valid: [
     'oneAfterTheOther(lanes, key, work);',

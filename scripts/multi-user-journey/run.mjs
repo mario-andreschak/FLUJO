@@ -94,7 +94,8 @@ export function teamStages(people) {
   const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: `${ben.name} ${ben.display} Member` } });
   const signInAgain = { exact: false, within: { role: 'dialog', name: 'Your sign-in has ended.' } };
   const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
-  const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.';
+  const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this. An admin can allow it.';
+  const WORKS_WITHOUT = 'only people who may use the computer FLUJO runs on can start it.';
   const askFlujo = (place) => [
     goto(place('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),
     fill('Message', 'Please use list_flows'), click('button', 'Send', { exact: true }),
@@ -178,7 +179,7 @@ export function teamStages(people) {
     // Nobody with host access was ever in Ben's own workspace, so none of its apps run. In the team's they do since Anna made it.
     { id: 'ben-reads-who-can-start-flujo', title: 'In his own workspace Ben may not start the app FLUJO: the chat and the page of the apps say who can', turns: [
       ['ben', makeAsker(inOwn)],
-      ['ben', [...askFlujo(inOwn), waitFor('region', WHO_CAN_START), goto(inOwn('/mcp')), see(WHO_CAN_START, { within: { role: 'region', name: 'Does not start' } })]],
+      ['ben', [...askFlujo(inOwn), see(WORKS_WITHOUT, { timeout: WAIT }), goto(inOwn('/mcp')), see(WHO_CAN_START, { within: { role: 'region', name: 'Does not start' } })]],
     ] },
     { id: 'ben-asks-flujo', title: 'In the team workspace, where the app runs, FLUJO tells Ben what is in it', turns: [
       ['anna', makeAsker(inTeam)],

@@ -37,6 +37,7 @@ import ownerOnlyModeThroughHelper from './rules/owner-only-mode-through-helper.m
 import pageTestsShareEnvironment from './rules/page-tests-share-environment.mjs';
 import personReturnsThroughHelper from './rules/person-returns-through-helper.mjs';
 import processAliveThroughHelper from './rules/process-alive-through-helper.mjs';
+import handoffNameThroughHelper from './rules/handoff-name-through-helper.mjs';
 import queueThroughHelper from './rules/queue-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
@@ -87,6 +88,7 @@ const flujoPlugin = {
     'page-tests-share-environment': pageTestsShareEnvironment,
     'person-returns-through-helper': personReturnsThroughHelper,
     'process-alive-through-helper': processAliveThroughHelper,
+    'handoff-name-through-helper': handoffNameThroughHelper,
     'queue-through-helper': queueThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
     'realpath-through-helper': realpathThroughHelper,

@@ -124,17 +124,22 @@ to another folder does not count. Deleting an agent or app and choosing a
 replacement for it counts as a change to every schedule and trigger that used
 it, so they act for the person who deleted it from then on. They start programs on the server computer
 only when that person has host access, whoever owns the workspace. "Run now"
-acts for the person who presses it. A Persona that is still busy does that work
-afterwards, with the rights of the workspace owner.
+acts for the person who presses it, also when it has to wait: behind another
+run, until an agent with memory is no longer busy, or until FLUJO has started
+again. Whose sign-in at an AI is used does not change with that. The page of an
+automation says for whom it runs.
 
 Their automatic runs pause while that person may not run things in the
-workspace any more (removed from the team, made a viewer, turned off) and run
-again by themselves once they may, or after someone who may changes them.
+workspace any more (removed from the team, made a viewer, turned off). The list
+of automations says so and names the person. They run again by themselves once
+the person may, or after someone who may changes them; "Use my rights" on the
+page of the automation does that without changing anything else. A webhook call,
+an event or a changed file from that time is not lost: it waits and runs once.
 
 A team's schedules and triggers from before FLUJO remembered who set them up go
 on as they were, with the rights of the team's owners. The Automations page
-asks for somebody to take them over: "Take over" on the card makes them act for
-the person who presses it.
+asks for somebody to take them over: "Use my rights" makes them act for the
+person who presses it.
 
 Personas act for the workspace owner. When an admin turns an owner off, the
 automatic runs in their workspace pause. They run again by themselves once the
