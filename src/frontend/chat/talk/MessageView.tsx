@@ -1,18 +1,20 @@
 'use client';
 
-import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useMemo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import { Face, QuietButton } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { causeText, dayAndTime, type Words } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
+import type { AutomationMessage } from '@/shared/utils/automationMessage';
 import type { OwnMessage } from '../store';
 import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
-import { mediaOf, noteOf, remarkOf, textOf } from './messageContent';
+import { byAutomation, mediaOf, noteOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
 import styles from './ReadingColumn.module.css';
@@ -21,9 +23,10 @@ function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
   const note = noteOf(message);
   const remark = remarkOf(message, t);
+  const text = note ? t(note) : textOf(message);
   return (
     <>
-      <RichText text={note ? t(note) : textOf(message)} />
+      {text && <RichText text={text} />}
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{remark}</p>}
     </>
@@ -106,11 +109,22 @@ interface MessageViewProps {
   name?: string;
 }
 
+/** "Started by hand · Next: tomorrow 08:00" */
+function startOf({ cause, nextRun }: AutomationMessage, at: number, i18n: Words): string {
+  const unnamed = { agent: () => undefined, automation: () => undefined, app: () => '' };
+  return [
+    causeText({ cause, triggerSummary: '' }, i18n, unnamed),
+    ...(nextRun ? [i18n.t('automations.state.next', { when: dayAndTime(nextRun, at, i18n) })] : []),
+  ].join(' · ');
+}
+
 export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name }: MessageViewProps) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
-  const speaker = speakerOf(message, t) ?? name;
+  const automation = useMemo(() => byAutomation(message), [message]);
+  const speaker = speakerOf(message, t) ?? (automation ? startOf(automation, message.timestamp, i18n) : name);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
@@ -157,6 +171,12 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       <div className={styles.body}>
         <Body message={message} />
       </div>
+      {automation && (
+        <details className={styles.runInfo}>
+          <summary>{t('chat.page.errorDetails')}</summary>
+          <RichText text={`\`\`\`json\n${automation.info}\n\`\`\``} />
+        </details>
+      )}
       {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} isHeld={isHeld} />}

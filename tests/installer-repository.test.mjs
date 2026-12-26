@@ -4,8 +4,9 @@
 // the ready-made package and never clones (#1777). No package manager,
 // registration, app build, server stop/start or network runs.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -292,6 +293,43 @@ function runPowerShellBehavior(t, source, overrides = {}) {
   assert.equal(result.error, undefined);
   return { ...result, commands: readFileSync(commands, 'utf8').trim().split(/\r?\n/).filter(Boolean) };
 }
+
+test('the Windows setup asks a running FLUJO to end, and waits while something is not saved', { skip: process.platform !== 'win32' }, async (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'flujo-setup-waits-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const server = path.join(directory, 'server.mjs');
+  const launcher = path.join(directory, 'launcher.mjs');
+  writeFileSync(server, `
+    process.on('message', ({ type }) => { if (type === 'flujo:stop') process.exit(0); });
+    process.send({ type: 'flujo:notSaved', texts: Array(7).fill('Not saved yet: the storage is full.') }, () => console.log('READY'));
+    process.stdin.once('data', () => process.send({ type: 'flujo:notSaved' }));
+  `);
+  writeFileSync(launcher, `
+    import { spawn } from 'node:child_process';
+    import { stopServerWithLauncher } from ${JSON.stringify(new URL('../bin/server-stop.mjs', import.meta.url).href)};
+    const child = spawn(process.execPath, [${JSON.stringify(server)}], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true });
+    const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), hearsMessages: false, onStop: () => {} });
+    child.once('exit', async (code) => { await stopping.ended(); process.exit(code); });
+  `);
+  const flujo = spawn(process.execPath, [launcher], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  t.after(() => { flujo.kill(); });
+  const ended = once(flujo, 'exit');
+  await once(flujo.stdout, 'data');
+  const setup = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    `. '${path.join(root, 'scripts/installer-functions.ps1')}'; Stop-FlujoOnceSaved -ProcessId ${flujo.pid}; Write-Host "GOES ON"`],
+  { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  let said = '';
+  setup.stdout.on('data', (data) => { said += data; });
+  const wentOn = once(setup, 'close');
+  while (!said.includes('Setup goes on')) await once(setup.stdout, 'data');
+  assert.match(said, /Not saved yet: the storage is full\./);
+  assert.equal(flujo.exitCode, null);
+  assert.doesNotMatch(said, /GOES ON/);
+  flujo.stdin.write('saved');
+  assert.deepEqual(await ended, [0, null]);
+  await wentOn;
+  assert.match(said, /GOES ON/);
+});
 
 const flagCases = [
   { label: 'wizard choices', shortcut: '1', start: '0', expectedShortcut: true, expectedStart: false },

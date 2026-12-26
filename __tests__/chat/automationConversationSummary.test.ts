@@ -19,40 +19,18 @@ const state = (overrides: Partial<SharedState> = {}): SharedState => ({
 } as SharedState);
 
 describe('automation conversation sidebar titles', () => {
-  it('uses outputText for a completed automation instead of trigger data', () => {
-    const summary = summarizeConversation(state({
-      status: 'completed',
-      lastResponse: 'Selected agent update completed successfully.',
-    }), 'fallback');
-
-    expect(summary.title).toBe('Selected agent update completed successfully.');
-    expect(summary.title).not.toContain('Run info');
-  });
-
-  it('falls back to the latest assistant output when lastResponse is unavailable', () => {
-    expect(conversationSidebarTitle(state({
-      status: 'completed',
-      messages: [{
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'Repository inspection finished with no pending changes.',
-        timestamp: 2,
-      }],
-    }))).toBe('Repository inspection finished with no pending changes.');
-  });
-
-  it.each(['running', 'awaiting_tool_approval', 'error'] as const)(
-    'uses the automation name while outputText is unavailable (%s)',
+  it.each(['running', 'completed', 'capped', 'awaiting_tool_approval', 'error'] as const)(
+    'are the name of the automation, also in a chat from before FLUJO named it so (%s)',
     (status) => {
-      expect(conversationSidebarTitle(state({ status }))).toBe('Daily repository review');
+      expect(summarizeConversation(state({ status, lastResponse: 'All is well.' }), 'fallback').title).toBe('Daily repository review');
+      expect(conversationSidebarTitle(state({
+        status, title: 'Daily repository review', firstWordsTitle: 'Daily repository review', statisticsPlannedExecutionName: undefined,
+      }))).toBe('Daily repository review');
     },
   );
 
-  it('uses a neutral fallback instead of trigger data for legacy unnamed automations', () => {
-    expect(conversationSidebarTitle(state({
-      source: undefined,
-      statisticsPlannedExecutionName: undefined,
-    }))).toBe('Automation run');
+  it('are what a person called the chat', () => {
+    expect(conversationSidebarTitle(state({ title: 'My review', firstWordsTitle: '' }))).toBe('My review');
   });
 
   it('does not relabel automation descendants as automation runs', () => {
