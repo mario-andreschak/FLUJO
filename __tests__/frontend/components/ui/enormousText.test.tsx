@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { sectionsOf } from '@/frontend/components/ui/textSections';
 
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => <p>{children}</p> }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+
 const text = Array.from({ length: 4_000 }, (_, at) => `This is sentence number${at} of a very long answer.`).join('\n\n');
 
 it('shows the end of an enormous text first and keeps the room of what follows', () => {
