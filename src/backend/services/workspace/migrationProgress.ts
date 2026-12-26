@@ -104,7 +104,16 @@ function formatPlainLine(message: string, details: MigrationProgressDetails): st
   return `[FLUJO] Workspace migration: ${message}${fields ? ` | ${fields}` : ''}`;
 }
 
+/** What every start does. It is only worth telling when something is moved, or goes wrong. */
+const STEPS_OF_EVERY_START = new Set([
+  'started', 'exclusive lock acquired', 'existing layout marker found', 'layout already current; no data move required',
+  'preflight started', 'preflight candidate', 'preflight candidate ready', 'completion marker published', 'exclusive lock released',
+  'finished successfully',
+]);
+
 class PlainMigrationProgressReporter implements MigrationProgressReporter {
+  private untold: string[] | undefined = [];
+
   constructor(
     private readonly info: (line: string) => void,
     private readonly error: (line: string) => void,
@@ -116,6 +125,12 @@ class PlainMigrationProgressReporter implements MigrationProgressReporter {
     level: MigrationProgressLevel = 'info',
   ): void {
     const line = formatPlainLine(message, details);
+    if (this.untold && STEPS_OF_EVERY_START.has(message)) {
+      this.untold.push(line);
+      return;
+    }
+    for (const step of this.untold ?? []) this.info(step);
+    this.untold = undefined;
     if (level === 'error') this.error(line);
     else this.info(line);
   }

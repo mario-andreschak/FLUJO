@@ -5,17 +5,17 @@ import {
 } from '../../../../bin/versions.mjs';
 import { otherInstances } from '../../../../scripts/local-instance.mjs';
 import { runningChatsWith, workspacesWithConversations } from '@/backend/execution/flow/conversationStateRegistry';
+import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import type { NewestVersion, VersionNews } from '@/shared/types/newVersions';
 import { allWaitingSaves, everythingSaved } from '@/utils/durableSave';
 import { isUserEncryptionEnabled } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
-import { processAlive } from '@/utils/process/processAlive';
 import { runWithWorkspace } from '@/utils/workspace';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { fetchBeside, folderFor, removeVersions, removeVersionsExcept } from './fetchBeside';
 import {
-  canStartAgain, installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, RENEW_BY_HAND, runningBuild, runningVersion,
+  canStartAgain, installationKind, installedBuild, isKeptByLauncher, mayLook, placeOf, renewByHand, runningBuild, runningVersion,
 } from './installation';
 import { findNewest } from './newest';
 import { allowPrograms, endPrograms, RenewalFailure, untilEnded } from './programs';
@@ -39,8 +39,8 @@ interface Saved {
   hasOwnChanges?: boolean;
   /** Without `until`, quiet until the next version. */
   later?: { version: string; until?: string };
-  /** `process` is the FLUJO that fetches it. */
-  renewal?: { version: string; folder: string; process: number; isBack: boolean };
+  /** `process` is the FLUJO that fetches it. Earlier versions saved only its number. */
+  renewal?: { version: string; folder: string; process: RuntimeProcessIdentity | number; isBack: boolean };
   problem?: VersionNews['problem'];
 }
 
@@ -105,7 +105,7 @@ export async function versionNews(): Promise<VersionNews> {
     isLater: Boolean(newest) && isLater(saved, newest!.version),
     canRenew: Boolean(newest) && canRenewItself(saved),
     canStartAgain: canStartAgain(),
-    command: RENEW_BY_HAND[kind],
+    command: renewByHand(kind),
     renewal: runtime.renewal,
     ...await chatsAtWork(),
     asksPassword: await isUserEncryptionEnabled(),
@@ -125,7 +125,7 @@ function tellTerminal(saved: Saved): void {
   const { newest, saysNew } = saved;
   if (!newest || saysNew === false || isLater(saved, newest.version)) return;
   const what = newest.changes ? terminalText('newerChanges', { count: newest.changes }) : terminalText('newerVersion', { version: newest.version });
-  const command = RENEW_BY_HAND[installationKind()];
+  const command = renewByHand();
   console.info(command ? `${what} ${terminalText(canRenewItself(saved) ? 'renewOnPage' : 'renewWith', { command })}` : what);
 }
 
@@ -184,8 +184,9 @@ function fetchAndStart(wanted: NewestVersion, isBack: boolean, later?: Saved['la
   const since = Date.now();
   show({ version, step: 'fetching', isBack });
   void (async () => {
+    const self = await getRuntimeProcessIdentity();
     await change(saved => ({
-      ...saved, saysNew: saved.saysNew ?? true, later, problem: undefined, renewal: { version, folder, process: process.pid, isBack },
+      ...saved, saysNew: saved.saysNew ?? true, later, problem: undefined, renewal: { version, folder, process: self, isBack },
     }));
     const place = await fetchBeside(wanted, folder);
     await startVersion({ version, place }, { patienceMs: Math.max(LEAST_PATIENCE_MS, Date.now() - since), isBack });
@@ -261,7 +262,8 @@ async function settle(): Promise<void> {
   const choice = await readChoice(dataRoot);
   const { renewal } = await load();
   const failed = failedIn(choice, isRunning);
-  const isFetchedElsewhere = renewal && renewal.process !== process.pid && processAlive(renewal.process);
+  const fetching = typeof renewal?.process === 'number' ? { pid: renewal.process } : renewal?.process;
+  const isFetchedElsewhere = renewal && fetching && fetching.pid !== process.pid && await isRuntimeProcessIdentityAlive(fetching);
   if (failed) {
     const { version, detail, isBack = false } = failed;
     await change(saved => ({ ...saved, renewal: undefined, problem: { version, detail, isBack, reason: 'notStarted' } }));
