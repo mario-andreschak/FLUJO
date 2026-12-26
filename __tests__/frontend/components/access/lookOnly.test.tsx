@@ -34,6 +34,9 @@ const page = (
   </LookOnly>
 );
 
+beforeEach(() => {
+  window.matchMedia = (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+});
 afterEach(() => act(() => allow()));
 
 it('shows a person who may only look everything, with fields and switches off and one line why', () => {

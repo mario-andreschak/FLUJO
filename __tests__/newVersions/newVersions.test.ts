@@ -449,6 +449,29 @@ describe('going back', () => {
     expect(news.later).toEqual({ version: RUNNING });
   });
 
+  it('starts the same version again when the page has its answer, and only where something starts it', async () => {
+    await startAnew();
+    const newer = await chosen(RUNNING);
+    await writeChoice(root, { installed: 'one', use: newer });
+    expect(await flujo.versionNews()).toMatchObject({ canStartAgain: true });
+    let start = () => {};
+    await flujo.startAnew(startAgain => { start = startAgain; });
+    expect((await flujo.versionNews()).renewal).toEqual({ version: RUNNING, isBack: false, step: 'restarting' });
+    expect(mockStartAgain).not.toHaveBeenCalled();
+    start();
+    expect(mockStartAgain).toHaveBeenCalledTimes(1);
+    expect((await readChoice(root))!.use).toEqual(newer);
+
+    delete process.env.FLUJO_KEPT;
+    await load();
+    expect(await flujo.versionNews()).toMatchObject({ canStartAgain: false });
+    await flujo.startAnew(startAgain => startAgain());
+    expect(mockStartAgain).toHaveBeenCalledTimes(1);
+    process.env.FLUJO_DESKTOP = '1';
+    await load();
+    expect(await flujo.versionNews()).toMatchObject({ canStartAgain: true });
+  });
+
   it('fetches the version before again when npx or the person replaced its files', async () => {
     const newer = await chosen(RUNNING);
     await writeChoice(root, { installed: 'one', use: { version: RUNNING }, other: { version: '1.0.0' } });

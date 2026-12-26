@@ -6,7 +6,7 @@ import { installChangeStream } from '../../helpers/changeStream';
 
 const originalFetch = global.fetch;
 const nothingNew: VersionNews = {
-  currentVersion: '3.51.4', kind: 'npx', looks: true, saysNew: true, isFirst: false, isLater: false, canRenew: false,
+  currentVersion: '3.51.4', kind: 'npx', looks: true, saysNew: true, isFirst: false, isLater: false, canRenew: false, canStartAgain: true,
   command: 'npx flujo-ai@latest', working: 0, stopping: 0, asksPassword: false, build: '3.51.4 one', lookedAt: '2026-12-24T10:00:00.000Z',
 };
 const somethingNew: VersionNews = {

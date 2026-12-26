@@ -60,6 +60,7 @@ const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhere
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
 const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
 const ChatNotifier = lazyOptional(() => import('@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
+const PhoneUpkeep = lazyOptional(() => import('@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
 const GlobalMcpAppsHost = lazyOptional(() => import('./mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
 
 interface ErrorBoundaryState {
@@ -205,6 +206,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
           <EncryptionAuthDialog />
           <UsageSignal />
           <ChatNotifier />
+          <PhoneUpkeep />
           {!isWorld && <TourOverlay />}
           {!isWorld && <BigTutorialOverlay />}
         </ChatFrame>

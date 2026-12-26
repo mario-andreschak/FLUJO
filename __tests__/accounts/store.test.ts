@@ -21,7 +21,8 @@ describe('accounts store', () => {
     try {
       expect(await loadAccountsState()).toEqual({ mode: 'off', accounts: null });
       expect(await loadEnabledAccounts()).toBeNull();
-      expect(readFile).not.toHaveBeenCalled();
+      // Work that an earlier test file of this process left behind may read its own folder meanwhile.
+      expect(readFile.mock.calls.filter(([file]) => String(file).startsWith(dir))).toEqual([]);
     } finally {
       readFile.mockRestore();
     }
