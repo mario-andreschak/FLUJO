@@ -85,6 +85,7 @@ import {
   runModelParticipantTurn,
   turnBeforeRestart,
   turnToRun,
+  withAwayNotices,
   type ParticipantTurnOutcome,
   type TurnBeforeRestart,
 } from './remoteAndModelParticipants';
@@ -1007,7 +1008,7 @@ async function runTurn(
         before,
       );
 
-      const result = await runFlow({
+      const result = await withAwayNotices(participant.conversationId, onReachable, () => runFlow({
         ...(reservation
           ? { flowDefinition: flow }
           : { flowId: participant.flowId! }),
@@ -1046,7 +1047,7 @@ async function runTurn(
           belongsTo: chatAbove(meeting),
         },
         meetingTurn: { turnId, roundId: round.id, actions: before.goesOnWith ?? [] },
-      });
+      }));
       throwIfNotPartOfIt();
       const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
       if (!existing) await copiedChatIsUsed(participant);
