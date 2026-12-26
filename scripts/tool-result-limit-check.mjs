@@ -27,7 +27,7 @@ export const END_MARKER = 'END OF THE BIG LOG 1226';
 export const NAMES = Object.freeze({
   ai: 'Limit check AI',
   agent: 'Big log reader',
-  app: 'filesystem',
+  app: 'Files',
   goal: `Use the connected app to read ${BIG_FILE} and say how it ends.`,
   question: `Read ${BIG_FILE} with read_file and tell me how it ends.`,
 });

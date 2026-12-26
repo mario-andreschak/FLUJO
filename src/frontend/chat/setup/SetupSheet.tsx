@@ -9,7 +9,8 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { AnswererChooser } from './AnswererChooser';
 import { AppsChooser, ToolsChooser, useAppsText } from './AppsChooser';
-import { ConnectMenu, ConnectPage, useConnectionTitle, type Connection } from './ConnectPages';
+import { useConnectionTitle, type Connection } from './connections';
+import { ConnectMenu, ConnectPage } from './ConnectPages';
 import { FolderChooser } from './FolderChooser';
 import { OptionsOfAi, StartOf } from './HowItAnswers';
 import { InOrder } from './InOrder';
@@ -49,10 +50,11 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
   const appsText = useAppsText(apps);
   const options = setup.options ?? {};
   const isAgent = !isAi(answerer);
-  const answers = (next: Answerer, steps: number) => {
+  const answers = (next: Answerer) => {
     void change({ answerer: next });
-    pages.back(steps);
+    pages.back(pages.pages.length - 1);
   };
+  const openConnection = (connection: Connection) => pages.open({ name: 'connection', connection });
   const optionsChange = (next: NonNullable<ChatSetup['options']>) => change({ options: next });
 
   const title = (page: Page) => {
@@ -74,14 +76,14 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
       case 'who': return (
         <AnswererChooser
           chosen={new Set([answerer.id])}
-          onChoose={next => answers(next, 1)}
+          onChoose={answers}
           onConnect={() => pages.open({ name: 'connect' })}
           onInOrder={() => pages.open({ name: 'order' })}
         />
       );
-      case 'order': return <InOrder onMade={next => answers(next, 2)} />;
-      case 'connect': return <ConnectMenu onOpen={connection => pages.open({ name: 'connection', connection })} />;
-      case 'connection': return <ConnectPage connection={page.connection} onConnected={next => answers(next, 3)} />;
+      case 'order': return <InOrder onMade={answers} />;
+      case 'connect': return <ConnectMenu onOpen={openConnection} />;
+      case 'connection': return <ConnectPage connection={page.connection} onOpen={openConnection} onConnected={answers} />;
       case 'apps': return (
         <AppsChooser
           apps={apps}

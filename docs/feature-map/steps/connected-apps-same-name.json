@@ -11,5 +11,5 @@
   { "do": "aria", "out": "connected-apps/same-name.yml" },
   { "do": "click", "role": "button", "name": "More for bash (bash-2)", "exact": true },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
-  { "do": "wait-for", "role": "link", "name": "bash" }
+  { "do": "wait-for", "role": "link", "name": "Commands" }
 ]

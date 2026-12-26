@@ -7,6 +7,8 @@ import { Fold, LongList } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
+import { namedInWords } from '@/frontend/utils/shippedApps';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { EarlierAppValues } from './EarlierValues';
 import { SwitchRow } from './SavedRow';
 import type { SectionProps } from './sections';
@@ -21,9 +23,10 @@ export interface App {
   shownName?: string;
   alwaysOn?: boolean;
   disabled?: boolean;
+  source?: MCPServerConfig['source'];
 }
 
-export const appNameOf = ({ shownName, name }: App) => shownName || name;
+export const appNameOf = (app: App) => namedInWords(app).shownName || app.name;
 
 /** Apps close when nobody uses them and start again when they are needed, except the ones kept ready here. */
 export default function AppsKeptReadySettings(props: Omit<SectionProps, 'open'>) {

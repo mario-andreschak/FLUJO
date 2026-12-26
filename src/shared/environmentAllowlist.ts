@@ -151,6 +151,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     WINDIR: 'Windows folder.',
     ComSpec: 'Windows command shell.',
     SESSIONNAME: 'Windows session kind, to tell remote desktops apart.',
+    OLLAMA_MODELS: 'Folder where Ollama keeps its AIs, to see how much room is free there.',
     XDG_CACHE_HOME: 'Linux cache folder.',
     DISPLAY: 'Linux X11 display, for desktop screenshots.',
     WAYLAND_DISPLAY: 'Linux Wayland display, for desktop screenshots.',

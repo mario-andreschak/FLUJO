@@ -388,6 +388,7 @@ test('the tour can be followed with the keyboard, also where the column is behin
 });
 
 const openApp = async within => {
+  await within.getByRole('button', { name: 'What it can do, one by one', exact: true }).click();
   await within.getByRole('button', { name: 'Look: Synthetic receipt App', exact: true }).click();
   await within.getByRole('button', { name: 'Open it', exact: true }).click();
   const app = within.getByTestId('global-mcp-app-host');

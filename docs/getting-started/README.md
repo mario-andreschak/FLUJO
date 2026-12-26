@@ -28,7 +28,7 @@ Use **Workspaces → Create workspace** for separate projects. Workspace separat
 ## Connect and test one AI
 
 1. Write your first message and send it. **Who should answer?** opens below it with the ways to connect an AI, and the message goes out by itself as soon as one is connected. The same ways are under **AI models → Add an AI**; **Another provider or address** takes any other service.
-2. Choose **ChatGPT** and sign in on OpenAI's page, **Claude** with the sign-in of Claude Code, **With a key**, or **An AI that runs here**. For Ollama, start the local server and download a model first.
+2. Choose **ChatGPT** and sign in on OpenAI's page, **I don’t pay for an AI**, **Claude** with the sign-in of Claude Code, **With a key**, or **An AI that runs here**. The last one leads you to Ollama and offers to load an AI that fits your computer.
 3. A saved connection is not proof that its credentials or quota work.
 4. Open the AI's **⋯** menu and choose **Test it**. Read the error if it fails. A cloud-model test may use quota or incur the provider's normal charge.
 5. If a key is incorrect, open **Sign-in and technical details**, replace the key, choose **Save the connection**, and test again. Check endpoint/model access and available allowance before proceeding.
@@ -53,7 +53,7 @@ Success means an actual assistant reply appears and the run completes. A saved a
 | No model / missing model binding | Open the agent, choose its AI step and choose an existing one under **AI model** |
 | Authentication or permission error | Edit and test the connection; verify key/login and model access |
 | Quota or rate limit error | Check provider allowance; retry when available |
-| Ollama unreachable | Start Ollama on the server running FLUJO; a container's localhost is not the host computer |
+| Ollama unreachable | Start Ollama on the computer FLUJO runs on. For FLUJO in Docker see [Docker](../start-here/docker.md#an-ai-that-runs-on-this-computer) |
 | CLI/runtime missing | Follow the server OS installation guidance; restart the runtime if PATH changed |
 | App/tool failure | Return to an AI-only agent, then try the tool on the page **Apps** |
 | Workspace initializing | Allow migration to finish; retain data and inspect errors rather than deleting it |
