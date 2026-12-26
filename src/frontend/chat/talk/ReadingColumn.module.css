@@ -82,7 +82,9 @@
 }
 
 .mine > .body {
+  box-sizing: border-box;
   width: fit-content;
+  max-width: 100%;
   margin-left: auto;
 }
 
@@ -167,6 +169,21 @@
 
 .onItsWay[data-failed] {
   color: var(--bad);
+}
+
+.runInfo {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
+.runInfo summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.runInfo[open] summary {
+  margin-bottom: 4px;
 }
 
 .reason {
@@ -456,6 +473,10 @@ button.step {
 }
 
 @media (pointer: coarse) {
+  .runInfo summary {
+    padding: 12px 0;
+  }
+
   .below {
     height: 44px;
     margin: 0 0 4px;

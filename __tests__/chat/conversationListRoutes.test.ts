@@ -641,7 +641,7 @@ describe('the stream of a window', () => {
     const looked = jest.spyOn(server.states.getConversationStates(), 'get');
     const read = jest.spyOn(fs, 'open');
     for (let at = 0; at < 200; at += 1) {
-      server.bus.emit('chat-77', { type: 'tool:progress', toolCallId: 't', name: 'dig', message: `${at} of 200` } as never);
+      server.bus.emit('chat-77', { type: 'tool:call', toolCallId: `t${at}`, name: 'dig', args: '{}' } as never);
     }
     await said(window, 2);
     await waitUntil(() => lists(window).at(-1)!.version === server.index.touchConversationsInIndex([]));
