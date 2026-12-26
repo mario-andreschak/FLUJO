@@ -34,6 +34,20 @@ beforeEach(() => {
 
 const show = (node: React.ReactNode) => render(<I18nProvider>{node}</I18nProvider>);
 
+it('says that the work of the other machine still goes on, until it has ended', async () => {
+  const files = { id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: 'C:/garden', name: 'garden' } as const;
+  changes = [change({ ...files, goesOn: true })];
+  shown = detail({ ...files, goesOn: true, values: [], patch: '' });
+  const view = show(<MachineChangesList onNotice={jest.fn()} />);
+  fireEvent.click(await screen.findByText(/^Changed by Studio PC, .* · still at work$/));
+  expect(await screen.findByText(/^The work of Studio PC, or a program it started here, still goes on\./)).toBeInTheDocument();
+  view.unmount();
+  shown = detail({ ...files, values: [], patch: '' });
+  show(<MachineChangesList onNotice={jest.fn()} />);
+  fireEvent.click(await screen.findByText(/still at work$/));
+  await waitFor(() => expect(screen.queryByText(/still goes on/)).toBeNull());
+});
+
 describe('the mark on a card', () => {
   it('names the machine, shows the difference and takes it back with one click, then lets the page load again', async () => {
     const reload = jest.fn();

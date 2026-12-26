@@ -575,6 +575,8 @@ export interface MachineChangeView {
   what: 'added' | 'changed' | 'deleted';
   /** Every machine whose work changed it, the latest last. */
   by: Array<{ machineId: string; name: string; at: number }>;
+  /** `files`: that work, or a program it started, goes on in the folder. */
+  goesOn?: true;
 }
 
 /** One value that differs. Keys and passwords are masked on both sides. */

@@ -96,7 +96,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
     <Sheet open onClose={onClose} title={changedItem(change, t)}>
       <Stack spacing={2}>
         <Box>
-          <Typography>{changeLine(change, t, formatDate)}</Typography>
+          <Typography>{changeLine(detail ?? change, t, formatDate)}</Typography>
           {change.by.length > 1 && (
             <Typography variant="body2" color="textSecondary">
               {t('machineChange.alsoBy', { names: change.by.slice(0, -1).map(entry => `${entry.name} (${changeTime(entry.at, formatDate)})`).join(', ') })}
@@ -105,6 +105,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
           {change.kind === 'files' && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
           <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
         </Box>
+        {(detail ?? change).goesOn && <Alert severity="info">{t('machineChange.goesOn', { name: change.by.at(-1)?.name ?? '' })}</Alert>}
         {problem && (
           <FleetProblemAlert
             problem={problem.problem}

@@ -13,6 +13,7 @@ import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
+import { goesOnIn, lookAnew, noteUntilNow } from '@/backend/services/snapshot/toolCallFiles';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { discardTrashItem, readTrashItems } from '@/backend/services/trash';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -164,9 +165,17 @@ async function partValues(personaId: string, { apps, memories }: PersonaParts): 
   ].filter(({ before, after }) => before !== after);
 }
 
+/** The change with everything that the work of the other machine has done until now. */
+async function changeUntilNow(id: string): Promise<MachineChange | null> {
+  const change = await getMachineChange(id);
+  if (change?.kind !== 'files' || !goesOnIn(change.itemId)) return change;
+  await noteUntilNow(change.itemId);
+  return getMachineChange(id);
+}
+
 /** One change with what differs between now and before it. */
 export async function describeMachineChange(id: string): Promise<MachineChangeDetail> {
-  const change = await getMachineChange(id);
+  const change = await changeUntilNow(id);
   if (!change) throw gone();
   const view = await machineChangeView(change);
   if (change.kind !== 'files') return { ...view, values: await itemValues(change), canUndo: true };
@@ -241,6 +250,7 @@ async function undoSetting(change: MachineChange): Promise<void> {
 
 async function undoFiles(change: MachineChange): Promise<string[]> {
   const putBack = await shadowRepoService.revert(change.itemId, String(change.before), change.files?.map(file => file.path));
+  await lookAnew(change.itemId);
   if (!putBack) {
     throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored, or the folder cannot be reached.');
   }
@@ -260,7 +270,7 @@ async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
  * not be put back: the change goes on with only these, so another try leaves the others alone.
  */
 export async function undoMachineChange(id: string): Promise<string[]> {
-  const change = await getMachineChange(id);
+  const change = await changeUntilNow(id);
   if (!change) throw gone();
   let filesLeft: string[] = [];
   switch (change.kind) {
@@ -279,6 +289,6 @@ export async function undoMachineChange(id: string): Promise<string[]> {
 
 /** The person looked at the change and leaves it as it is. */
 export async function keepMachineChange(id: string): Promise<void> {
-  const change = await getMachineChange(id);
+  const change = await changeUntilNow(id);
   if (change) await forgetMachineChanges(change.kind, [change.itemId]);
 }

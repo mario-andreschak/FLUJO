@@ -232,7 +232,9 @@ export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: rea
 }
 
 export async function machineChangeView(change: MachineChange): Promise<MachineChangeView> {
+  const { goesOnIn } = await import('@/backend/services/snapshot/toolCallFiles');
   return {
+    ...(change.kind === 'files' && goesOnIn(change.itemId) ? { goesOn: true } : {}),
     id: change.id, kind: change.kind, itemId: change.itemId, name: change.name, what: whatChanged(change),
     by: await Promise.all(change.by.map(async entry => ({ ...entry, name: await machineName(entry.machineId) ?? entry.name }))),
   };

@@ -315,7 +315,7 @@ export async function callTool(
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
     watched = await watchToolCallFiles({
-      serverName, callerNodeId, chatFolder: folders.cwd, args: normalizedArgs,
+      serverName, callerNodeId, ownerScope, chatFolder: folders.cwd, args: normalizedArgs,
       changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
         .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
     });
