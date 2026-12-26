@@ -218,7 +218,7 @@ function flowExecutions(data: AutomationMapResponse, entry: AutomationMapFlow): 
     .sort((a, b) => Number(b.isRoot) - Number(a.isRoot) || a.name.localeCompare(b.name));
 }
 
-function simpleRelationEndpoints(relation: AutomationMapRelation): [string, string] | null {
+function simpleRelationEndpoints(relation: AutomationMapRelation): [string, string] {
   if (relation.kind === 'subflow') return [relation.parentFlowId, relation.childFlowId];
   const sourceFlowId = relation.source.kind === 'execution'
     ? relation.producerFlowId
@@ -227,6 +227,20 @@ function simpleRelationEndpoints(relation: AutomationMapRelation): [string, stri
     ? relation.consumerFlowId
     : relation.target.flowId;
   return [sourceFlowId, targetFlowId];
+}
+
+type Side = 'left' | 'right' | 'top' | 'bottom';
+
+/** Where a line leaves and arrives. The way back takes its own sides, so two agents that start each other show as a circle. */
+function sidesOf(from: Node, to: Node, goesBothWays: boolean): [Side, Side] {
+  if (from === to) return ['right', 'bottom'];
+  const dx = to.position.x - from.position.x;
+  const dy = to.position.y - from.position.y;
+  const isUpright = Math.abs(dy) > Math.abs(dx);
+  const isBack = isUpright ? dy < 0 : dx < 0;
+  if (isBack && goesBothWays) return isUpright ? ['right', 'right'] : ['bottom', 'bottom'];
+  if (isUpright) return isBack ? ['top', 'bottom'] : ['bottom', 'top'];
+  return isBack ? ['left', 'right'] : ['right', 'left'];
 }
 
 export function buildSimpleMap(
@@ -298,10 +312,11 @@ export function buildSimpleMap(
   });
 
   const deduped = new Map<string, AutomationMapRelation[]>();
+  const directions = new Set<string>();
   for (const relation of data.relations) {
     const endpoints = simpleRelationEndpoints(relation);
-    if (!endpoints || endpoints[0] === endpoints[1]) continue;
     if (!flowNodeIds.has(endpoints[0]) || !flowNodeIds.has(endpoints[1])) continue;
+    directions.add(endpoints.join('\0'));
     const key = `${relation.kind}:${endpoints[0]}:${endpoints[1]}:${relation.kind === 'signal' ? relation.topic : ''}`;
     const bucket = deduped.get(key);
     if (bucket) bucket.push(relation);
@@ -311,21 +326,11 @@ export function buildSimpleMap(
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   for (const [relationKey, groupedRelations] of deduped) {
     const relation = groupedRelations[0];
-    const endpoints = simpleRelationEndpoints(relation)!;
+    const endpoints = simpleRelationEndpoints(relation);
     const sourceNode = nodeById.get(flowNodeIds.get(endpoints[0])!);
     const targetNode = nodeById.get(flowNodeIds.get(endpoints[1])!);
     if (!sourceNode || !targetNode) continue;
-    const dx = targetNode.position.x - sourceNode.position.x;
-    const dy = targetNode.position.y - sourceNode.position.y;
-    let sourceHandle = 'relation-out-right';
-    let targetHandle = 'relation-in-left';
-    if (Math.abs(dy) > Math.abs(dx)) {
-      sourceHandle = dy >= 0 ? 'relation-out-bottom' : 'relation-out-top';
-      targetHandle = dy >= 0 ? 'relation-in-top' : 'relation-in-bottom';
-    } else if (dx < 0) {
-      sourceHandle = 'relation-out-left';
-      targetHandle = 'relation-in-right';
-    }
+    const [out, into] = sidesOf(sourceNode, targetNode, directions.has(`${endpoints[1]}\0${endpoints[0]}`));
     const dimmed = groupedRelations.every((item) => relationIsDimmed(item, followed));
     let label = relationLabel(relation, copy);
     if (relation.kind === 'completion') {
@@ -346,8 +351,8 @@ export function buildSimpleMap(
       id: `simple-relation:${encodeURIComponent(relationKey)}`,
       source: flowNodeIds.get(endpoints[0])!,
       target: flowNodeIds.get(endpoints[1])!,
-      sourceHandle,
-      targetHandle,
+      sourceHandle: `relation-out-${out}`,
+      targetHandle: `relation-in-${into}`,
       type: 'smoothstep',
       animated: false,
       label,
@@ -413,11 +418,6 @@ function layoutExpertFlow(entry: AutomationMapFlow, executions: AutomationMapExe
   };
 }
 
-function endpointFlowId(endpoint: AutomationMapEndpoint, executionById: ReadonlyMap<string, AutomationMapExecution>): string | null {
-  if (endpoint.kind === 'flow-node' || endpoint.kind === 'flow-boundary') return endpoint.flowId;
-  return executionById.get(endpoint.executionId)?.flowId ?? null;
-}
-
 function nodeForBoundary(entry: AutomationMapFlow, boundary: 'start' | 'completion'): FlowNode | undefined {
   const preferred = boundary === 'start' ? 'start' : 'finish';
   return entry.flow.nodes.find((node) => node.type === preferred) as FlowNode | undefined;
@@ -441,9 +441,7 @@ function endpointNodeId(
     : syntheticTriggerId(execution.flowId, execution.executionId);
 }
 
-function positionOfNode(nodes: readonly Node[], id: string): { x: number; y: number; width: number; height: number } | null {
-  const node = nodes.find((candidate) => candidate.id === id);
-  if (!node) return null;
+function rectOfNode(node: Node): Rect {
   const width = Number(node.style?.width ?? node.width ?? 210);
   const height = Number(node.style?.height ?? node.style?.minHeight ?? node.height ?? 104);
   return { x: node.position.x, y: node.position.y, width, height };
@@ -632,18 +630,23 @@ export function buildStepsMap(
     }
   }
 
-  data.relations.forEach((relation, index) => {
-    const sourceFlowId = endpointFlowId(relation.source, executionById);
-    const targetFlowId = endpointFlowId(relation.target, executionById);
-    if (!sourceFlowId || !targetFlowId || !placements.has(sourceFlowId) || !placements.has(targetFlowId)) return;
-    if (sourceFlowId === targetFlowId && relation.kind !== 'subflow') return;
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const lines = new Map<string, { source: Node; target: Node; relations: AutomationMapRelation[] }>();
+  for (const relation of data.relations) {
     const sourceId = endpointNodeId(relation.source, flowById, executionById);
     const targetId = endpointNodeId(relation.target, flowById, executionById);
-    if (!sourceId || !targetId) return;
-    const sourceRect = positionOfNode(nodes, sourceId);
-    const targetRect = positionOfNode(nodes, targetId);
-    if (!sourceRect || !targetRect) return;
-    const positions = relationAnchorPositions(sourceRect, targetRect);
+    const source = sourceId && nodeById.get(sourceId);
+    const target = targetId && nodeById.get(targetId);
+    if (!source || !target) continue;
+    const key = [relation.kind, sourceId, targetId, relationLabel(relation, copy)].join('\0');
+    const line = lines.get(key);
+    if (line) line.relations.push(relation);
+    else lines.set(key, { source, target, relations: [relation] });
+  }
+
+  [...lines.values()].forEach(({ source, target, relations }, index) => {
+    const [relation] = relations;
+    const positions = relationAnchorPositions(rectOfNode(source), rectOfNode(target));
     const offset = (index % 5) * 3;
     const sourceAnchorId = `relation-anchor:${relation.id}:source`;
     const targetAnchorId = `relation-anchor:${relation.id}:target`;
@@ -671,7 +674,7 @@ export function buildStepsMap(
       draggable: false,
       selectable: false,
     });
-    const dimmed = relationIsDimmed(relation, followed);
+    const dimmed = relations.every((item) => relationIsDimmed(item, followed));
     edges.push({
       id: `expert-relation:${relation.id}`,
       source: sourceAnchorId,
@@ -684,7 +687,7 @@ export function buildStepsMap(
       ...LABEL,
       style: { stroke: LINE, strokeWidth: followed && !dimmed ? 3.2 : 2.2, opacity: dimmed ? 0.1 : 0.9 },
       markerEnd: { type: 'arrowclosed' as never, color: LINE },
-      data: { relationId: relation.id },
+      data: { relationIds: relations.map((item) => item.id) },
     });
   });
 
