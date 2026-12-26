@@ -34,7 +34,9 @@ const mockSkill = {
   resources: [{ uri: 'skill://refunds/SKILL.md', digest: `sha256:${'a'.repeat(64)}`, size: 10 }],
 };
 const mockUpdateServerConfig = jest.fn();
-let mockServerConfigs: unknown[] = [];
+const mockDisconnectServer = jest.fn(async (..._args: unknown[]) => ({ success: true }));
+const mockSavedApp = { name: 'srv', transport: 'stdio', command: 'node', args: ['srv.mjs'], env: {}, disabled: false };
+let mockServerConfigs: unknown[] = [mockSavedApp];
 /** The app `srv`: one tool that only reads, one that says nothing about itself. */
 const mockListedTools = () => ['read_it', 'send_it'].map((name) => ({
   name, description: name, inputSchema: { type: 'object' as const, properties: {} }, annotations: { readOnlyHint: name === 'read_it' },
@@ -44,6 +46,7 @@ jest.mock('@/backend/services/mcp', () => {
     callTool: (...args: unknown[]) => mockCallTool(...args),
     loadServerConfigs: async () => mockServerConfigs,
     updateServerConfig: (...args: unknown[]) => mockUpdateServerConfig(...args),
+    disconnectServer: (...args: unknown[]) => mockDisconnectServer(...args),
     getServerSkill: async () => ({ success: true, data: { skill: mockSkill } }),
     loadVerifiedSkill: async () => ({ success: true, data: {
       identity: { serverName: 'srv', skillUri: mockSkill.uri }, entry: mockSkill, verification: 'sha256', trust: 'untrusted-external-content',
@@ -171,6 +174,8 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/resumeAfterApproval') as typeof import('@/backend/execution/flow/resumeAfterApproval'),
     ...require('@/backend/execution/flow/handlers/subflowDetachedInvocation') as typeof import('@/backend/execution/flow/handlers/subflowDetachedInvocation'),
     ...require('@/backend/services/accounts/context') as typeof import('@/backend/services/accounts/context'),
+    ...require('@/backend/services/mcp/retiringServers') as typeof import('@/backend/services/mcp/retiringServers'),
+    ...require('@/backend/services/trash') as typeof import('@/backend/services/trash'),
     ...require('@/backend/services/mcp/flowTools') as typeof import('@/backend/services/mcp/flowTools'),
     ...require('@/backend/services/mcp/internalTools') as typeof import('@/backend/services/mcp/internalTools'),
     ...require('@/backend/services/subflowTasks') as typeof import('@/backend/services/subflowTasks'),
@@ -221,7 +226,11 @@ afterAll(() => { AsyncLocalStorage.prototype.run = run; });
 
 const globals = globalThis as unknown as Record<PropertyKey, unknown>;
 const beforeFlujo = new Set(Reflect.ownKeys(globals));
+const timers = jest.spyOn(globalThis, 'setTimeout');
+/** With a killed FLUJO its timers are gone too: a call it waited for is not handed back to its AI later. */
 function startFlujo(): void {
+  for (const { value } of timers.mock.results) clearTimeout(value);
+  timers.mockClear();
   for (const key of Reflect.ownKeys(globals)) if (!beforeFlujo.has(key) && /flujo/i.test(String(key))) delete globals[key];
   jest.resetModules();
   for (const context of entered) context.disable();
@@ -352,6 +361,7 @@ beforeEach(() => {
   requests = [];
   refusals = {};
   thinksAbout = undefined;
+  mockDisconnectServer.mockClear();
   mockCallTool.mockReset().mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } });
 });
 afterEach(() => allSaved());
@@ -546,7 +556,7 @@ describe('a question of a chat', () => {
     } finally {
       letGo();
       told.mockRestore();
-      mockServerConfigs = [];
+      mockServerConfigs = [mockSavedApp];
       jest.spyOn(ToolHandler, 'processMCPNodes').mockImplementation(standIn);
     }
   });
@@ -819,7 +829,7 @@ describe('an approval', () => {
   it('of a chat waits for good, and the approved tool runs exactly once after a restart', async () => {
     void start('approval', chatFlow('approval', 'Ask main.'), { requireApproval: true });
     const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'approval', chat: 'approval', actions: ['approve', 'reject'] });
+    expect(open).toMatchObject({ kind: 'approval', chat: 'approval', actions: ['approve', 'always', 'reject'] });
     await restart();
     const given = await Promise.all([answer(open.id, { action: 'approve' }), answer(open.id, { action: 'approve' })]) as Array<{ input: { repeat?: true } }>;
     const [first, second] = given.sort((one, other) => Number(one.input.repeat ?? false) - Number(other.input.repeat ?? false));
@@ -889,9 +899,9 @@ describe.each(['waiting-model', 'Codex', 'Claude', 'Antigravity'])('the level of
   const heard = () => told + JSON.stringify(requests.at(-1)?.messages ?? '');
   const begin = (what: string, level: unknown, input: Record<string, unknown> = {}) =>
     ({ id: `${what}-${ai}`, run: start(`${what}-${ai}`, chatFlow(`${what}-${ai}`, 'Ask main.', { step: { boundModel: ai } }), { requireApproval: level, ...input }) });
-  beforeEach(() => { mockServerConfigs = [{ name: 'srv', transport: 'stdio', command: 'node', args: ['srv.mjs'], env: {}, disabled: false }]; });
+  beforeEach(() => { mockServerConfigs = [mockSavedApp]; });
   afterEach(async () => {
-    mockServerConfigs = [];
+    mockServerConfigs = [mockSavedApp];
     await flujo.setAtLeast('never');
   });
 
@@ -1233,7 +1243,7 @@ describe.each(['running', 'restarted', 'automation'])('a permission in a chat th
 it('turns on the browser app an agent asked for, also when FLUJO was restarted before the answer', async () => {
   const { createShippedServerConfig, SHIPPED_MCP_SERVERS } = require('@/backend/services/mcp/shippedServers') as typeof import('@/backend/services/mcp/shippedServers');
   const browser = { ...createShippedServerConfig(SHIPPED_MCP_SERVERS.find((server) => server.defaultName === 'browser')!, { FLUJO_APP_ROOT: process.cwd() }), disabled: true };
-  mockServerConfigs = [browser];
+  mockServerConfigs = [mockSavedApp, browser];
   try {
     const id = 'browser-turned-off';
     script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'read_it') }]] };
@@ -1245,7 +1255,42 @@ it('turns on the browser app an agent asked for, also when FLUJO was restarted b
     await answer(open.id, pick('Always allow'));
     await finished(id);
     expect(mockUpdateServerConfig).toHaveBeenCalledWith('browser', { disabled: false });
-  } finally { mockServerConfigs = []; }
+  } finally { mockServerConfigs = [mockSavedApp]; }
+});
+
+describe('an app that was deleted after its chat began, once FLUJO was restarted', () => {
+  afterEach(() => { mockServerConfigs = [mockSavedApp]; });
+  const beginAndDelete = async (id: string, deleteApp: () => Promise<unknown>) => {
+    script = { 'Ask main.': [[question('Which colour?')], [{ name: flujo.encodeToolName('srv', 'send_it') }], 'All done.'] };
+    void start(id, chatFlow(id, 'Ask main.')).catch(() => undefined);
+    const [open] = await matters();
+    await deleteApp();
+    mockServerConfigs = [];
+    await restart();
+    await answer(open.id, pick('Red'));
+  };
+
+  it('is there from the trash until the chat is done', async () => {
+    let settings: unknown;
+    mockCallTool.mockImplementation(async (server: string) => {
+      if (server === 'srv') settings = flujo.retiringServerConfig(server);
+      return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
+    });
+    await beginAndDelete('deleted-meanwhile', () => flujo.putInTrash({ kind: 'mcp-server', itemId: 'srv', label: 'srv', payload: mockSavedApp }));
+    const chat = await finished('deleted-meanwhile');
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(settings).toMatchObject(mockSavedApp);
+    expect(chat.messages.some(({ missingApps }) => missingApps)).toBe(false);
+    await waitUntil(() => mockDisconnectServer.mock.calls.length > 0, { waitingFor: 'the app to be closed' });
+    expect(mockDisconnectServer).toHaveBeenCalledWith('srv', expect.anything());
+  });
+
+  it('is named to the person and the AI when it is gone from the trash too', async () => {
+    await beginAndDelete('gone-for-good', async () => undefined);
+    const chat = await finished('gone-for-good');
+    expect(chat.messages.filter(({ missingApps }) => missingApps)).toEqual([expect.objectContaining({ flujoNotice: 'missing_app', missingApps: ['srv'] })]);
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps are not here, so you do not have their tools: \\"srv\\"');
+  });
 });
 
 describe('a form of an app', () => {
@@ -1376,7 +1421,7 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     void start(id, flowOf(id), { requireApproval: true });
     const [open] = await matters();
     expect(flujo.getConversationStates().get(id)?.pendingInputs?.[0].text).toBe('send_it');
-    expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'reject'] });
+    expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'always', 'reject'] });
     await restart();
     expect(toolCalls('send_it')).toHaveLength(0);
 
@@ -1729,9 +1774,7 @@ describe('an AI that takes no more work', () => {
     let letGo = () => {};
     const held = flujo.withConversationExecutionLock('held-up', () => new Promise<void>((resolve) => { letGo = resolve; }));
     later(3 * HOUR + 60_000);
-    void goOn();
-    await nextTurn();
-    await goOn();
+    await Promise.race([goOn(), goOn()]);
     expect(said(await finished('free'))).toEqual(['Ask main. is done']);
     letGo();
     await held;
