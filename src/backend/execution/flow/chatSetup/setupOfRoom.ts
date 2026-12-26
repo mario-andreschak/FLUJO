@@ -33,6 +33,8 @@ export function planOf({ participants, moderatorParticipantId, policy, parentMee
   };
 }
 
+export const levelOfRoom = async (conversationId: string): Promise<ApprovalLevel> => levelOfMeeting(await getMeeting(conversationId) ?? { id: conversationId });
+
 /** Everybody in a meeting works with what they have themselves; the chat says who they are, in which folder they work and when they ask. */
 export async function setupOfRoom(conversationId: string, chat: SavedChat): Promise<ChatSetup> {
   const [meeting, folder] = await Promise.all([getMeeting(conversationId), folderOfChat(conversationId)]);

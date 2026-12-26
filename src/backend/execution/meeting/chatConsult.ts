@@ -237,10 +237,12 @@ async function appendPassiveMessagesToChat(
   });
 }
 
+const isStart = ({ type }: MeetingEvent): boolean => type === 'meeting:started';
+
 /** What the person wanted to know from the others. */
 function questionOf({ id, mode, origin, participants }: MeetingRecord, event: MeetingEvent): PassiveChatAgentEntry | undefined {
   const asksAgain = event.type === 'meeting:resumed' && event.direction;
-  if (mode !== 'consult' || !(event.type === 'meeting:started' || asksAgain)) return undefined;
+  if (mode !== 'consult' || !(isStart(event) || asksAgain)) return undefined;
   const asked = participants.filter(({ status }) => status !== 'left').map(({ name }) => name);
   return {
     id: `${answerIdsOf(id)}${asksAgain ? event.eventId : 'question'}`,
@@ -287,7 +289,10 @@ export async function mirrorAnswersToOriginChat(
   const meeting = await getMeeting(meetingId);
   if (!meeting?.origin?.conversationId || (meeting.mirroredSeq ?? -1) >= meeting.lastEventSeq) return;
   const events = await readMeetingEvents(meetingId, { fromSeq: (meeting.mirroredSeq ?? -1) + 1 });
+  // It starts anew after every restart, and the person asked only once.
+  const firstStart = events.some(isStart) ? (await readMeetingEvents(meetingId)).find(isStart) : undefined;
   const entries = events
+    .filter((event) => !isStart(event) || event.seq === firstStart?.seq)
     .map((event) => chatEntryOf(meeting, event))
     .filter((entry): entry is PassiveChatAgentEntry => entry !== undefined);
   if (events.length === 0) return;

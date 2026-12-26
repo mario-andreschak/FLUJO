@@ -8,6 +8,7 @@ import { noteWhoWasHere, rememberChoices } from '@/backend/execution/flow/chatSe
 import { setupOfNewChat } from '@/backend/execution/flow/chatSetup/newChat';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -16,14 +17,37 @@ import { setAtLeast } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
 import { addProject } from '@/backend/services/projects/projectStore';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
+import { StorageKey } from '@/shared/types/storage';
+import { getWorkspaceDbDir } from '@/utils/workspace';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 jest.setTimeout(120_000);
 
+let isDiskFull = false;
+let canGitTell = true;
+jest.mock('@/backend/services/projects/chatFolder', () => {
+  const real = jest.requireActual('@/backend/services/projects/chatFolder');
+  return { ...real, folderToShow: async (...folder: unknown[]) => {
+    if (!canGitTell) throw new Error('Git cannot tell');
+    return real.folderToShow(...folder);
+  } };
+});
+jest.mock('@/utils/storage/backend', () => {
+  const real = jest.requireActual('@/utils/storage/backend');
+  return { ...real, saveItem: async (key: string, value: unknown) => {
+    if (isDiskFull && key === 'last_choices') throw Object.assign(new Error('No room'), { code: 'ENOSPC' });
+    return real.saveItem(key, value);
+  } };
+});
+
 let chats: ChatsWithAis;
-afterEach(() => chats.stop());
+afterEach(() => {
+  isDiskFull = false;
+  canGitTell = true;
+  return chats.stop();
+});
 
 const claude = { kind: 'ai', id: 'one', name: 'AI one' } as const;
 const newChat = () => setupOfNewChat({}, { mayUseMemory: true });
@@ -107,6 +131,33 @@ describe('in a new FLUJO', () => {
     expect((await newChat()).folder).toBeUndefined();
   });
 
+  it('keeps when it asks and who answers, also while Git cannot tell about the folder', async () => {
+    await chats.connectAi('one');
+    await begin({ level: 'never' });
+    canGitTell = false;
+    await begin({ level: 'ask' });
+    expect(await newChat()).toMatchObject({ level: 'ask', answerer: claude });
+  });
+
+  it('can begin while the file with these choices cannot be read, and changes nothing in it', async () => {
+    await chats.connectAi('one');
+    const file = path.join(getWorkspaceDbDir(), `${StorageKey.LAST_CHOICES}.json`);
+    await fs.mkdir(file);
+    expect(await newChat()).toEqual({ answerer: claude, level: 'matters' });
+    expect(await loadConversationState(await begin({ level: 'never' }))).toMatchObject({ status: 'completed' });
+    expect((await setupNow(await broughtIn())).answerer).toEqual(claude);
+    expect((await fs.stat(file)).isDirectory()).toBe(true);
+  });
+
+  it('can begin while the disk is full, and a chat begun then is none from before', async () => {
+    await chats.connectAi('one');
+    isDiskFull = true;
+    expect((await newChat()).level).toBe('matters');
+    expect(await loadConversationState(await begin({ level: 'matters' }))).toMatchObject({ status: 'completed' });
+    isDiskFull = false;
+    expect((await newChat()).level).toBe('matters');
+  });
+
   it('says how often this computer asks at least', async () => {
     await chats.connectAi('one');
     const chat = await begin({ level: 'never' });
@@ -122,6 +173,12 @@ describe('a chat that was brought in before an AI was connected', () => {
   it('asks when it matters, also when an earlier FLUJO brought it in', async () => {
     expect((await setupNow(await broughtIn())).level).toBe('matters');
     expect((await setupNow(await broughtIn({ requireApproval: false }))).level).toBe('never');
+  });
+
+  it('asks when it matters in a copy too', async () => {
+    const chat = await broughtIn();
+    const copy = await copyConversation((await loadConversationState(chat))!, []);
+    expect((await setupNow(copy)).level).toBe('matters');
   });
 
   it('has the usual one of new chats as soon as there is one, and goes on with it', async () => {

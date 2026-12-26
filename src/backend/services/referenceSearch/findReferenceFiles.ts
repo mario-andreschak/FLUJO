@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { fitOf } from '@/shared/utils/searchWords';
+import { fitTo } from '@/shared/utils/searchWords';
 import type { ReferenceFile, ReferenceFileMatches } from '@/shared/types/referenceSearch';
 
 const PAGE_SIZE = 50;
@@ -44,6 +44,7 @@ export async function findReferenceFiles(
 ): Promise<void> {
   const typed = query.replaceAll('\\', '/');
   const isPath = typed.includes('/');
+  const fitOf = fitTo(typed);
   const best = new BestMatches();
   const seen = new Set<string>();
   let reportedAt = Date.now();
@@ -59,7 +60,7 @@ export async function findReferenceFiles(
         const entryPath = path.join(directory, entry.name);
         const isDirectory = entry.isDirectory();
         const shownPath = `${inside}${entry.name}`;
-        const score = onlyFolders && !isDirectory ? undefined : fitOf(typed, isPath ? shownPath : entry.name, shownPath);
+        const score = onlyFolders && !isDirectory ? undefined : fitOf(isPath ? shownPath : entry.name, shownPath);
         if (score !== undefined) best.add({ path: entryPath, name: entry.name, isDirectory }, score);
         if (isDirectory && !SKIPPED_FOLDERS.has(entry.name)) deeper.push({ directory: entryPath, inside: `${shownPath}/` });
       }

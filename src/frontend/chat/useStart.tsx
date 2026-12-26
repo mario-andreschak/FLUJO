@@ -153,6 +153,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
           beginning={{
             about: <AboutMeeting />,
             isWritten: !isBoxEmpty,
+            isReady: !isLooking,
             onStart() {
               box.current?.send();
               closeSetup();

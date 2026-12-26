@@ -11,7 +11,7 @@ import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
 import { magicLinkPath, type MagicLinkKind } from '@/frontend/utils/magicLink';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { fitOf } from '@/shared/utils/searchWords';
+import { fitTo } from '@/shared/utils/searchWords';
 import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { wordsForAddress } from '../store';
@@ -136,9 +136,10 @@ function useFound(query: string | undefined, look: Look): Found | undefined {
 /** What the name fits best, whatever it is. Of the same fit files come first, the shortest name before the others. */
 function closest(typed: string, items: readonly Mentionable[]): Mentionable[] {
   const isPath = typed.includes('/');
+  const fitOf = fitTo(typed);
   const fits = items.flatMap(item => {
     const isFile = item.kind === 'file';
-    const fit = fitOf(typed, isPath && isFile ? item.note! : item.name, item.note);
+    const fit = fitOf(isPath && isFile ? item.note! : item.name, item.note);
     return fit === undefined ? [] : [{ item, fit, isFile, length: isFile ? item.name.length : 0 }];
   });
   return orderBy(fits, ['fit', 'isFile', 'length'], ['asc', 'desc', 'asc']).map(({ item }) => item);

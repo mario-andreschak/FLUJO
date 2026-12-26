@@ -1,11 +1,21 @@
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { stricterLevel, type ApprovalLevel } from '@/shared/types/approval';
 import type { MeetingRecord } from '@/shared/types/meeting';
+import { createLogger } from '@/utils/logger';
 
+const log = createLogger('backend/execution/meeting/levelOfMeeting');
+
+/** Nothing when there is no such chat or it says nothing. One that cannot be read may have said "Ask first". */
 async function chosenIn(conversationId: string | undefined): Promise<ApprovalLevel | undefined> {
-  const chat = conversationId ? await loadConversationState(conversationId) : undefined;
-  return chat && (chat.requireApproval !== undefined || chat.broughtIn) ? approvalLevelOf(chat) : undefined;
+  if (!conversationId) return undefined;
+  try {
+    const chat = await loadConversationMetadataReadOnly(conversationId, { throwOnReadError: true });
+    return chat && (chat.requireApproval !== undefined || chat.broughtIn) ? approvalLevelOf(chat) : undefined;
+  } catch (error) {
+    log.warn('A chat cannot be read, so its meeting asks before every tool', { conversationId, error });
+    return 'ask';
+  }
 }
 
 /**

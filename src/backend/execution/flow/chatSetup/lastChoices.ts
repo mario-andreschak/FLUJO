@@ -12,8 +12,8 @@ import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import type { MeetingPlan } from '@/shared/types/meeting';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
-import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
-import { fileErrorCode } from '@/utils/transientFileRetry';
+import { DamagedFileError, loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
+import { workspaceCacheKey } from '@/utils/workspace';
 import { listConversationSummaries } from '../conversationIndex';
 import type { SharedState } from '../types';
 
@@ -39,23 +39,41 @@ type Chat = Pick<SharedState, 'source' | 'parentConversationId' | 'broughtIn' | 
 
 const isAPersonsChat = ({ source, parentConversationId, broughtIn, plannedExecutionId }: Chat | ConversationSummary): boolean => (!source || source === 'chat') && !parentConversationId && !plannedExecutionId && !broughtIn;
 
-const begin = async (): Promise<Stored> => ({
-  since: Date.now(), hadChats: (await listConversationSummaries()).some(isAPersonsChat), people: {},
-});
+const nothingKnown = (): Stored => ({ since: Date.now(), hadChats: false, people: {} });
+
+const host = globalThis as typeof globalThis & { __flujoFirstLookAtChoices?: Map<string, Stored> };
+/** What was found before the first new chat, as long as it is not saved: later the new chats would count as earlier ones. */
+const firstLooks = host.__flujoFirstLookAtChoices ??= new Map();
+const thisWorkspace = () => workspaceCacheKey('last-choices');
+
+async function begin(): Promise<Stored> {
+  const found = firstLooks.get(thisWorkspace()) ?? { ...nothingKnown(), hadChats: (await listConversationSummaries()).some(isAPersonsChat) };
+  firstLooks.set(thisWorkspace(), found);
+  return found;
+}
 
 const load = () => loadItem<Stored | null>(StorageKey.LAST_CHOICES, null).catch((error: unknown) => {
-  if (fileErrorCode(error)) throw error;
-  log.error('What people chose last cannot be read; their next chats begin as for somebody new', error);
-  return { since: Date.now(), hadChats: false, people: {} };
+  if (!(error instanceof DamagedFileError)) throw error;
+  log.error('What people chose last is damaged; their next chats begin as for somebody new', error);
+  return nothingKnown();
 });
 
 const change = (next: (now: Stored) => Stored) => runInWriteChain('last-choices', async () => {
   const changed = next(await load() ?? await begin());
   await saveItem(StorageKey.LAST_CHOICES, changed);
+  firstLooks.delete(thisWorkspace());
   return changed;
 });
 
-const read = async (): Promise<Stored> => await load() ?? change((now) => now);
+/** Always has an answer: no chat may wait for this file. */
+async function read(): Promise<Stored> {
+  try {
+    return await load() ?? await change((now) => now);
+  } catch (error) {
+    log.error('What people chose last cannot be read or saved right now', error);
+    return firstLooks.get(thisWorkspace()) ?? nothingKnown();
+  }
+}
 
 /** Notes whether there were chats before FLUJO kept these choices, while no new one is there yet. */
 export async function noteWhoWasHere(): Promise<void> { await read(); }
@@ -81,11 +99,21 @@ export async function rememberChoices(news: LastChoices): Promise<void> {
   await change((now) => ({ ...now, people: { ...now.people, [person]: { ...now.people[person], ...news } } }));
 }
 
-/** With the newest version of an agent, and in the folder itself where a chat works in a separate copy of it. */
+/** The folder itself where a chat works in a separate copy of it. While Git cannot tell that, the one from before stays. */
+async function folderToRemember(folder: ChatSetup['folder']): Promise<Pick<LastChoices, 'folder'>> {
+  try {
+    return { folder: (await folderToShow(folder?.path, 'main'))?.path ?? null };
+  } catch (error) {
+    log.warn('The next new chat begins without this folder', error);
+    return {};
+  }
+}
+
+/** With the newest version of an agent. */
 async function choicesOf({ answerer, folder, level, meeting }: Partial<ChatSetup>): Promise<LastChoices> {
   return {
     ...(answerer && answerer.kind !== 'meeting' ? { answerer: { kind: answerer.kind, id: answerer.id, name: answerer.name } } : {}),
-    folder: (await folderToShow(folder?.path, 'main'))?.path ?? null,
+    ...await folderToRemember(folder),
     ...(level ? { level } : {}),
     ...(meeting ? { meeting: omit(meeting, 'parentMeetingId') } : {}),
   };

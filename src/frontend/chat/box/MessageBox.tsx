@@ -70,7 +70,7 @@ export interface MessageBoxProps {
   onChange: (change: Partial<ChatSetup>) => void;
   /** The choices themselves. `onDone` puts the cursor back into the text. */
   renderChoices: (choice: BoxChoice, onDone: () => void) => ReactNode;
-  /** Whether there is somebody who can answer is not known yet. */
+  /** What this new chat begins with is not known yet, so its message waits. */
   isLooking?: boolean;
   /** The first message made this chat. */
   onStarted?: (chatId: string) => void;
@@ -143,7 +143,7 @@ export function MessageBox({
       setToWhom(undefined);
       return chatId;
     }
-    if (!setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {
+    if (isLooking || !setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {
       onNoAnswerer?.('before sending');
       return undefined;
     }

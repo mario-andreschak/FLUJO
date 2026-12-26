@@ -20,18 +20,21 @@ export function holdsWords(text: string, words: readonly string[]): boolean {
 }
 
 /**
- * How well a name fits to what somebody has typed so far, 0 for the best: it is that, begins with it, has a word that
+ * Says how well a name fits to what somebody has typed so far, 0 for the best: it is that, begins with it, has a word that
  * begins with it, or has it somewhere. Last comes what only `about` says. Undefined: it does not fit.
  */
-export function fitOf(typed: string, name: string, about = ''): number | undefined {
+export function fitTo(typed: string): (name: string, about?: string) => number | undefined {
   const search = plainText(typed.normalize('NFC')).trim();
-  const own = plainText(name.normalize('NFC'));
-  const at = own.indexOf(search);
-  if (at === 0) return own === search ? 0 : 1;
-  if (at > 0 && !/[\p{L}\p{N}]/u.test(own[at - 1])) return 2;
   const words = search.split(/\s+/);
-  if (at > 0 || holdsWords(name, words)) return 3;
-  return holdsWords(`${name}\n${about}`, words) ? 4 : undefined;
+  return (name, about = '') => {
+    const own = plainText(name.normalize('NFC'));
+    const at = own.indexOf(search);
+    if (at === 0) return own === search ? 0 : 1;
+    if (at > 0 && !/[\p{L}\p{N}]/u.test(own[at - 1])) return 2;
+    const others = words.filter(word => !own.includes(word));
+    if (at > 0 || !others.length) return 3;
+    return about && holdsWords(about, others) ? 4 : undefined;
+  };
 }
 
 const SIGNS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;

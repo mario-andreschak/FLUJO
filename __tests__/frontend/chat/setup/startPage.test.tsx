@@ -373,6 +373,20 @@ test('a message sent before it is known who answers goes out as soon as it is', 
   await waitFor(() => expect(server.gotText('Quick')).toBe(true));
 });
 
+test('a message sent before it is known where a new chat works waits too, when only who answers was chosen', async () => {
+  const known = heldAnswer<NewChat>();
+  const claude = { kind: 'ai', id: 'claude', name: 'Claude Sonnet' } as const;
+  const { server, store, setupOf } = await start({ services: { newChat: () => known.answer } });
+  act(() => store.changeDraft(NEW_CHAT, { setup: { answerer: claude } }));
+  write('Quick');
+  send();
+  expect(opened()).toBeNull();
+  expect(screen.getByText(/Your message goes out by itself/)).toBeTruthy();
+  await known.give({ answerer: claude, level: 'matters', folder: { path: '/shop', name: 'Shop' } });
+  await waitFor(() => expect(server.gotText('Quick')).toBe(true));
+  expect(setupOf()).toMatchObject({ answerer: claude, level: 'matters', folder: { path: '/shop' } });
+});
+
 test('words written after such a message are not sent with it, and wait in the new chat', async () => {
   const looking = heldAnswer<Model[]>();
   const { server, store } = await start({ services: { ais: () => looking.answer } });
@@ -749,6 +763,17 @@ describe('with several people', () => {
     expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
     fireEvent.click(latest.getByRole('button', { name: /^Invoices of May/ }));
     expect(opened()).toBe('newer');
+    act(() => knownWorkspaces.set([here]));
+  });
+
+  test('of many chats only the latest stand there', async () => {
+    const server = new StandInServer();
+    for (const at of [3, 9, 1, 10, 5, 2, 8, 4, 7, 6]) server.addChat({ id: `chat-${at}`, title: `Chat ${at}`, updatedAt: at * 1_000 });
+    knownWorkspaces.set([{ ...here, may: ['read'] }]);
+    await start({ server });
+    const latest = within(await screen.findByRole('group', { name: 'Latest chats of the team' }));
+    await waitFor(() => expect(latest.getAllByRole('button').map(({ textContent }) => /^Chat \d+/.exec(textContent!)?.[0]))
+      .toEqual([10, 9, 8, 7, 6, 5, 4, 3].map(at => `Chat ${at}`)));
     act(() => knownWorkspaces.set([here]));
   });
 

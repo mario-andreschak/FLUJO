@@ -34,6 +34,8 @@ export interface Beginning {
   about: ReactNode;
   /** Whether the person said what it is about. */
   isWritten: boolean;
+  /** Whether what a new chat begins with is known. */
+  isReady: boolean;
   onStart: () => void;
 }
 
@@ -186,7 +188,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
           {beginning && (
             <>
               {!beginning.isWritten && <Typography role="status" color="textSecondary">{t('chat.meeting.needsAbout')}</Typography>}
-              <MainButton size="large" disabled={!isEnough(plan) || !beginning.isWritten} onClick={beginning.onStart}>
+              <MainButton size="large" disabled={!isEnough(plan) || !beginning.isWritten || !beginning.isReady} onClick={beginning.onStart}>
                 {t('chat.meeting.start')}
               </MainButton>
             </>

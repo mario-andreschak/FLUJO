@@ -12,14 +12,14 @@ import type { MissingInChat } from '@/shared/types/gone';
 import type { Model } from '@/shared/types/model';
 import { canAnswer } from '@/utils/shared/flowModelReplacement';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
-import { approvalLevelOf } from '../approvalSetting';
+import { approvalLevelOf, savedLevel } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { NOBODY, nameOfAi, usualAnswerer, type Answerer } from './newChat';
 import { optionsOf } from './options';
 import { partToTry } from './partToTry';
-import { setupOfRoom } from './setupOfRoom';
+import { levelOfRoom, setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
 /** Who answers in a chat can be read without its messages. */
@@ -211,10 +211,12 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
   };
 }
 
-/** The same for a copy of the chat. */
-export function setupForCopy(chat: SavedChat, conversationId: string): SetupFields & Pick<SharedState, 'memoryAgents'> {
-  const fields = structuredClone(setupFieldsOf(asNextAnswerFinds(chat)));
-  const copy = { ...fields, ...(chat.memoryAgents ? { memoryAgents: [...chat.memoryAgents] } : {}) };
+/** The same for a copy of the chat. It says itself when it asks: what else said that about the chat is not copied. */
+export async function setupForCopy(chat: SavedChat, conversationId: string): Promise<SetupFields & Pick<SharedState, 'memoryAgents'>> {
+  const next = asNextAnswerFinds(chat);
+  const fields = structuredClone(setupFieldsOf(next));
+  const level = chat.meetingRoom ? await levelOfRoom(chat.conversationId!) : approvalLevelOf(next);
+  const copy = { ...fields, ...savedLevel(level, fields), ...(chat.memoryAgents ? { memoryAgents: [...chat.memoryAgents] } : {}) };
   if (!isQuickChatFlowId(fields.flowId)) return copy;
   const flowId = quickChatFlowId(conversationId);
   return { ...copy, flowId, ...(fields.flowSnapshot ? { flowSnapshot: { ...fields.flowSnapshot, id: flowId } } : {}) };

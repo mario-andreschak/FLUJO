@@ -52,6 +52,7 @@ import { modelService } from '@/backend/services/model';
 import { savedLevel } from '@/backend/execution/flow/approvalSetting';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
+import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -211,6 +212,22 @@ describe('what the chat says about it afterwards', () => {
     await meetingEngine.resume(id, 'And for coffee?');
     await waitUntil(async () => (await said()).length === 6);
     expect((await said()).slice(3)).toEqual([['asked', ['One', 'Two'], '[The person asked One, Two for a second opinion]\nAnd for coffee?'], ...answers]);
+  });
+
+  it('is not the question again after a restart, when the person took it out of the chat', async () => {
+    await saveChat([{ id: 'first' }]);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, ask: 'Is 7 % right for tea?', autoStart: false, participants: guests });
+    await meetingEngine.runToCompletion(id);
+    const answers = (await said()).slice(1);
+    const chat = (await loadConversationState(CHAT))!;
+    await persistConversationState(KEY, { ...chat, messages: chat.messages.filter(({ agentMessage }) => agentMessage?.kind !== 'asked') });
+    forget();
+
+    const { seq } = await meetingEventBus.emit(id, { type: 'meeting:started', audience: 'public', openingPrompt: 'The same', eventId: `${id}:started:again` });
+    await saveMeeting({ ...(await getMeeting(id))!, lastEventSeq: seq });
+    await mirrorAnswersToOriginChat(id);
+    expect((await getMeeting(id))!.mirroredSeq).toBe(seq);
+    expect(await said()).toEqual(answers);
   });
 
   it('is only whom they asked when they wrote no question', async () => {
