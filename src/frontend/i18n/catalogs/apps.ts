@@ -60,6 +60,7 @@ export const appsMessageRows = {
   'apps.state.signIn': ['Sign in', 'Inicia sesión', 'Anmelden', 'Connectez-vous', 'Accedi', 'Entre na conta', '需要登录'],
   'apps.state.signInAgain': ['Sign in again', 'Inicia sesión de nuevo', 'Neu anmelden', 'Reconnectez-vous', 'Accedi di nuovo', 'Entre de novo', '需要重新登录'],
   'apps.state.needsValues': ['Needs {names}', 'Necesita {names}', 'Braucht {names}', 'A besoin de {names}', 'Ha bisogno di {names}', 'Precisa de {names}', '需要 {names}'],
+  'apps.state.away': ['Not available right now', 'No disponible ahora', 'Gerade nicht verfügbar', 'Indisponible pour le moment', 'Non disponibile ora', 'Indisponível agora', '暂时不可用'],
   'apps.state.broken': ['Does not start', 'No se inicia', 'Startet nicht', 'Ne démarre pas', 'Non si avvia', 'Não inicia', '无法启动'],
   'apps.state.waits': ['Waits for its turn', 'Espera su turno', 'Wartet, bis sie dran ist', 'Attend son tour', 'Aspetta il suo turno', 'Espera a vez', '等待中'],
   'apps.state.notInstalled': ['Not installed yet', 'Aún no instalada', 'Noch nicht installiert', 'Pas encore installée', 'Non ancora installata', 'Ainda não instalado', '尚未安装'],

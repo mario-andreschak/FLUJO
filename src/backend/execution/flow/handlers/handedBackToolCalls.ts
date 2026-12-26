@@ -1,5 +1,5 @@
 import type OpenAI from 'openai';
-import type { ToolDefinition } from '../types';
+import type { SharedState, ToolDefinition } from '../types';
 import type { EmitFn, RawExecutionEvent } from '@/shared/types/execution/events';
 import { withOutput } from '@/shared/utils/stoppedCall';
 import { cancelToolCall } from '../toolCancelRegistry';
@@ -84,6 +84,11 @@ export function callFromBeforeRestart(conversationId: string, toolCallId: unknow
   if (typeof toolCallId !== 'string' || calls.get(conversationId)?.has(toolCallId) || !state?.linkedCalls?.[toolCallId]) return undefined;
   const call = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []).find(({ id }) => id === toolCallId);
   return call?.type === 'function' ? call : undefined;
+}
+
+/** A call that waited for one to a linked machine when FLUJO was closed. Made once more, it waits for it again. */
+export function waitsForLinkedCall({ linkedCalls = {} }: Pick<SharedState, 'linkedCalls'>, { name, arguments: args }: { name: string; arguments: string }): boolean {
+  return isHandBackToolName(name) && Object.keys(linkedCalls).some((id) => args.includes(id));
 }
 
 /** Records the newest progress of a running call, for the note and for `wait_tool_call`. */

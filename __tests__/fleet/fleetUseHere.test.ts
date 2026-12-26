@@ -370,7 +370,7 @@ describe('relays', () => {
     const key = await token();
     const missing = await modelsRelay(new Request('http://x/v1/models'), params({ machineId: MACHINE }));
     expect(missing.status).toBe(403);
-    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'SCOPE_DENIED' }) });
+    expect(await missing.json()).toEqual({ error: expect.objectContaining({ type: 'fleet_error', code: 'SCOPE_DENIED' }), problem: expect.objectContaining({ code: 'SCOPE_DENIED' }) });
     const otherMachine = await modelsRelay(new Request('http://x/v1/models', { headers: { authorization: `Bearer ${key}` } }), params({ machineId: OTHER }));
     expect(otherMachine.status).toBe(403);
     expect(fleetFetch).not.toHaveBeenCalled();

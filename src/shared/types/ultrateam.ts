@@ -1,3 +1,5 @@
+import type { FleetErrorCode } from '@/shared/types/fleet';
+
 /** An Ultrateam as the chat's team card, the status tool and the page Machines show it (#1706 step 5). */
 
 export type UltrateamViewRole = 'lead' | 'builder' | 'reviewer';
@@ -39,6 +41,8 @@ export interface UltrateamViewMember {
   turns: number;
   usage?: { inputTokens: number; outputTokens: number };
   lastError?: string;
+  /** The code of the last error, where the person gets words of their own for it. */
+  lastProblem?: FleetErrorCode;
   unread: number;
 }
 

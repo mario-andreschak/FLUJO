@@ -250,17 +250,19 @@ export interface Refusal {
   /** The code is one of FLUJO's fleet problems. */
   fleetProblem?: boolean;
   isUndelivered?: boolean;
+  clockAheadMs?: number;
 }
 
 export async function refusalOf(response: Response): Promise<Refusal> {
   const text = await response.text().catch(() => '');
   try {
     const body = JSON.parse(text) as { error?: unknown; problem?: unknown };
-    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown; undelivered?: unknown } | string | undefined;
+    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown; detail?: unknown; clockAheadMs?: unknown; undelivered?: unknown } | string | undefined;
     if (typeof error === 'string') return { said: error };
     if (error && typeof error.message === 'string') {
       return {
-        said: typeof error.action === 'string' && error.action ? `${error.message} ${error.action}` : error.message,
+        said: [error.message, error.detail, error.action].filter(part => typeof part === 'string' && part).join(' '),
+        ...(typeof error.clockAheadMs === 'number' ? { clockAheadMs: error.clockAheadMs } : {}),
         ...(typeof error.code === 'string' ? { code: error.code, fleetProblem: Boolean(body.problem) || error.type === 'fleet_error' } : {}),
         ...(error.undelivered === true ? { isUndelivered: true } : {}),
       };

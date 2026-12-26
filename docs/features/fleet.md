@@ -620,12 +620,17 @@ reply.
   on (FLUJO may have restarted there), so the machine that keeps the line
   posts every 15 seconds which calls it is working on (`working` in the same
   POST, announced by `working=1` in the signed inbox path). A call it no
-  longer names fails after two minutes; one nobody waits for any more is
+  longer names fails after two minutes. A line can break without a word, and
+  what was written into it is lost: when the same FLUJO opens its next line, a
+  call it never named or answered is written into that one again, unchanged, so
+  its signature lets it run only once. When FLUJO was started again there, its
+  first line says so (`run=` in the same path) and the calls it does not know
+  fail at once; one nobody waits for any more is
   stopped there. An older FLUJO names none and gets 61 minutes to start its
   answer, as on a direct call.
 - **Encrypted open lines**: the keeper says in the signed inbox path whether
   it reached the other machine over an encrypted route
-  (`/api/fleet/protocol/inbox?encrypted=1&working=1` for https and this computer
+  (`/api/fleet/protocol/inbox?encrypted=1&working=1&run=…` for https and this computer
   itself; nobody can add it without the keeper's key). Calls that can carry
   keys or logins (`carriesSecrets`) only go down such a line; a line kept
   over plain http on the home network (one of the two FLUJOs is older, see
@@ -2118,6 +2123,8 @@ default one.
     (`waitsFor: 'machine'`). After a restart here the chat goes on with the
     number it saved. After one there the run goes on by itself, with the calls
     it had begun ([Work goes on by itself](../architecture/goes-on-by-itself.md)).
+    A line on which nothing arrives for a minute, not even the sign of life that
+    comes every 15 seconds, counts as broken too.
     A model that has no tools there is asked anew instead, because that changes
     nothing. `fleet_ask` does the same: its number stands with the tool call in
     the chat that asked (`linkedCalls`, `askThere.ts`). A FLUJO without these
@@ -2176,6 +2183,14 @@ default one.
     machine rename follows everywhere. When two shown names would be alike, each
     app of another machine also shows the short machine id, as models do:
     `<app> · <machine> (abcdef)`. A name the person gave the app wins.
+  - When the other machine is why such an app cannot be used (away, wrong
+    clock, locked, too old, not allowed), the answer of the relay says so in
+    `problem`, and the chat and the Apps page show that reason with a way to
+    the machine. A chat waits up to 30 seconds after the break was noticed,
+    then goes on without the app. When the machine answers again, its apps start
+    by themselves (`startAppsOf`), so the next step has them. A new chat may be
+    started with it meanwhile. A locked machine answers `/mcp-proxy/[server]`
+    with 423 to linked machines.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
     to the one model or tool server it was made for, in its workspace: a
