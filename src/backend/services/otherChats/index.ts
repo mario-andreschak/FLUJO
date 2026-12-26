@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { isDiskFull } from '@/backend/execution/flow/chatRequestError';
 import { conversationFileStats } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
@@ -17,7 +16,7 @@ import { isAtWork, type BringingIn, type NotRead, type NotReadReason } from '@/s
 import type { ZipInput } from '@/backend/utils/zip/zipReader';
 import { createLogger } from '@/utils/logger';
 import { v5 as uuidv5 } from 'uuid';
-import { removeWithRetry } from '@/utils/transientFileRetry';
+import { isDiskFull, removeWithRetry } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
 import { bringIn, foldersOfChats } from './bringIn';
 import { openExport } from './exportFile';

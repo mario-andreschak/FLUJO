@@ -9,13 +9,13 @@ interface Wait { chat: string }
 const host = globalThis as typeof globalThis & { __flujoWaitsForApps?: Set<Wait> };
 const waits = host.__flujoWaitsForApps ??= new Set();
 
-/** Whether something in this chat waits until an app is updated. Stop then ends its run at once. */
+/** Whether something in this chat waits until an app is updated, or its computer is back. Stop then ends its run at once. */
 export const isWaitingForApp = (conversationId: string): boolean =>
   [...waits].some(({ chat }) => chat === workspaceCacheKey(conversationId));
 
-function tellWait(conversationId: string, app: string): () => void {
+export function tellWait(conversationId: string, app: string, kind = APP_UPDATE_WAIT_STATUS): () => void {
   const wait = { chat: workspaceCacheKey(conversationId) };
-  const tell = (state: 'waiting' | 'over') => executionEventBus.emit(conversationId, { type: 'model:status', kind: APP_UPDATE_WAIT_STATUS, state, app });
+  const tell = (state: 'waiting' | 'over') => executionEventBus.emit(conversationId, { type: 'model:status', kind, state, app });
   waits.add(wait);
   tell('waiting');
   return () => { waits.delete(wait); tell('over'); };

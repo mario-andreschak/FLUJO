@@ -1,3 +1,4 @@
+import { awayWords } from '@/frontend/components/Fleet/problemWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { mcpRefusalText } from '@/frontend/utils/mcpRefusalText';
@@ -17,8 +18,9 @@ const CLOSED_AT_ONCE = /Connection closed|-32000/;
 
 /** Why an app does not start, in one sentence, and what the program or FLUJO wrote about it. */
 export function useWhyBroken() {
-  const { t } = useI18n();
-  const sentence = (app: AppConfig, { reason, output, errorCode }: Extract<AppState, { kind: 'broken' }>): string => {
+  const { t, locale } = useI18n();
+  const sentence = (app: AppConfig, { reason, output, errorCode, away }: Extract<AppState, { kind: 'broken' }>): string => {
+    if (away) return awayWords(away, t, locale);
     const refusal = mcpRefusalText({ errorCode }, t);
     if (refusal) return refusal;
     if (errorCode === 'stopped') return t('apps.broken.stopped');
@@ -34,6 +36,6 @@ export function useWhyBroken() {
   };
   return (app: AppConfig, state: Extract<AppState, { kind: 'broken' }>): { text: string; wrote: string } => ({
     text: sentence(app, state),
-    wrote: [...new Set([state.output, state.errorCode === 'stopped' || isForOthersToStart(state) ? undefined : state.reason])].filter(Boolean).join('\n'),
+    wrote: [...new Set([state.output, state.errorCode === 'stopped' || state.away || isForOthersToStart(state) ? undefined : state.reason])].filter(Boolean).join('\n'),
   });
 }

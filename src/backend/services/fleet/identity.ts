@@ -14,7 +14,8 @@ import { FleetError, isFleetError } from './errors';
 import { base32, canonicalJson, fromBase64Url, sha256 } from './encoding';
 import { machineCertificate, type MachineCertificate } from './machineCertificate';
 import { FleetKeysWaitingError, openFleetSecret, sealFleetSecret } from './sealing';
-import { fleetFile, inFleetQueue, readFleetFile, writeFleetFile, writePrivateFile } from './store';
+import { fleetFile, inFleetQueue, readFleetFile, writeFleetFile } from './store';
+import { writePrivateFile } from '@/utils/privateFile';
 import { FINGERPRINT_WORDS } from './words';
 
 const log = createLogger('backend/services/fleet/identity');

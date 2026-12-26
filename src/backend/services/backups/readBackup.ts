@@ -26,10 +26,10 @@ import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runRe
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
-import { fileErrorCode } from '@/utils/transientFileRetry';
+import { fileErrorCode, isDiskFull } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
-import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
+import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
 
 const log = createLogger('backend/services/backups');
