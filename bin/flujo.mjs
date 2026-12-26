@@ -179,7 +179,7 @@ const tellDesktop = (message) => new Promise((resolve) => {
   else process.send(message, () => resolve());
 });
 if (desktop || !await isPortFree(port)) {
-  const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR, port });
+  const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR });
   if (running) {
     const url = `http://localhost:${running.port}`;
     console.log(terminalText('alreadyRuns', { url }));

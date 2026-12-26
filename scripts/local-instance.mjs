@@ -371,21 +371,13 @@ async function provesInstance(record, request) {
   return (await ask(`${record.origin}/api/cloud/instance?nonce=${nonce}`, request))?.proof === expected.proof;
 }
 
-/** A FLUJO from before the notes, opened to the network, still says on its port where its tool servers live. */
-async function servesDataRoot(port, dataRoot, request) {
-  const folder = (await ask(`http://127.0.0.1:${port}/api/cwd`, request))?.mcpServersDir;
-  if (typeof folder !== 'string') return false;
-  const relative = path.relative(dataRoot, path.resolve(folder));
-  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-}
-
 /**
  * The FLUJO that already serves this data folder, or null. Its record alone proves nothing, because a killed process
  * leaves one behind: it must answer a fresh challenge. One that still runs but does not answer yet may be starting, so
  * it gets `waitMs`. One opened to the network has no record, only its note in the data folder.
- * @param {{ dataRoot: string, port?: string, env?: Record<string, string | undefined>, request?: typeof fetch, waitMs?: number, runs?: (pid: number) => boolean }} options
+ * @param {{ dataRoot: string, env?: Record<string, string | undefined>, request?: typeof fetch, waitMs?: number, runs?: (pid: number) => boolean }} options
  */
-export async function findLocalInstance({ dataRoot, port, env = process.env, request = fetch, waitMs = 15_000, runs = processRuns }) {
+export async function findLocalInstance({ dataRoot, env = process.env, request = fetch, waitMs = 15_000, runs = processRuns }) {
   const wanted = path.resolve(dataRoot);
   const records = await recordsFor(wanted, env);
   for (const until = Date.now() + waitMs; ;) {
@@ -394,9 +386,8 @@ export async function findLocalInstance({ dataRoot, port, env = process.env, req
     const found = running[proven.indexOf(true)];
     if (found) return { port: new URL(found.origin).port };
     if (!running.length || Date.now() >= until) {
-      const noted = await notedPort(wanted, runs);
-      if (noted) return { port: noted };
-      return port && await servesDataRoot(port, wanted, request) ? { port } : null;
+      const port = await notedPort(wanted, runs);
+      return port ? { port } : null;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }

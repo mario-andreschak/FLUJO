@@ -164,20 +164,9 @@ test('recognises a FLUJO opened to the network by the note in its data folder, o
   await mkdir(path.join(dataRoot, 'running'), { recursive: true });
   await writeFile(path.join(dataRoot, 'running', 'damaged.json'), '{');
   await writeFile(path.join(dataRoot, 'running', 'run.json'), JSON.stringify({ owner: { pid: process.pid }, port }));
-  assert.deepEqual(await findLocalInstance({ dataRoot, port: '4200', env }), { port });
-  assert.equal(await findLocalInstance({ dataRoot, port, env, runs: () => false }), null);
+  assert.deepEqual(await findLocalInstance({ dataRoot, env }), { port });
+  assert.equal(await findLocalInstance({ dataRoot, env, runs: () => false }), null);
   await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
-  assert.equal(await findLocalInstance({ dataRoot, port, env }), null);
+  assert.equal(await findLocalInstance({ dataRoot, env }), null);
 });
 
-test('recognises an older FLUJO opened to the network by the folder of its tool servers', async (t) => {
-  const root = await fixture(t);
-  const env = { FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'instances') };
-  const dataRoot = path.join(root, 'data');
-  const server = http.createServer((_request, response) => response.end(JSON.stringify({ mcpServersDir: path.join(dataRoot, 'workspaces', 'default-workspace', 'mcp-servers') })));
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  const port = String(server.address().port);
-  assert.deepEqual(await findLocalInstance({ dataRoot, port, env }), { port });
-  assert.equal(await findLocalInstance({ dataRoot: path.join(root, 'other'), port, env }), null);
-});
