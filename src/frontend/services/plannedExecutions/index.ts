@@ -5,9 +5,11 @@ import {
   PlannedExecutionStatus,
   RunNow,
   RunRecord,
+  RunsOfAutomation,
   ShownRun,
 } from '@/shared/types/plannedExecution';
 import type { AppProblem } from '@/shared/types/execution/errors';
+import type { Timetable } from '@/utils/shared/timetable';
 import { createLogger } from '@/utils/logger';
 import { answerOf, reasonOf, refusalIn, RequestError } from '@/frontend/utils/request';
 
@@ -50,6 +52,8 @@ export interface PlannedExecutionListResponse {
   /** The time zone of the computer where FLUJO runs. */
   timezone?: string;
   paused: boolean;
+  /** All go on by themselves then: the amount for the month was spent. */
+  goesOnAt?: string;
   executions: PlannedExecutionListEntry[];
 }
 
@@ -85,12 +89,13 @@ export type PlannedExecutionInput = Omit<
  */
 export type PlannedExecutionPatch = Omit<
   Partial<PlannedExecutionInput>,
-  'personaId' | 'behaviorSlotKey' | 'modelId' | 'given'
+  'personaId' | 'behaviorSlotKey' | 'modelId' | 'given' | 'pausedUntil'
 > & {
   modelId?: string | null;
   given?: PlannedExecution['given'] | null;
   personaId?: string | null;
   behaviorSlotKey?: string | null;
+  pausedUntil?: string | null;
 };
 
 /**
@@ -236,16 +241,26 @@ class PlannedExecutionsService {
     }
   }
 
+  /** What every automation did between two times, with at most `each` runs of one. Missing when it could not be read. */
+  async loadRunsBetween(from: number, to: number, each: number): Promise<RunsOfAutomation[] | null> {
+    try {
+      const query = new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), each: String(each) });
+      return (await answerOf<{ automations: RunsOfAutomation[] }>(await fetch(`/api/planned-executions/runs?${query}`))).automations;
+    } catch (error) {
+      log.warn('Failed to load the runs of a day', error);
+      return null;
+    }
+  }
+
   async previewSchedule(
-    cron: string,
-    timezone?: string
+    { cron, timezone, everyWeeks }: Timetable
   ): Promise<SchedulePreviewResult> {
     try {
       return await withRequestDeadline(async (signal) => {
         const response = await fetch('/api/planned-executions/preview-schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cron, timezone }),
+          body: JSON.stringify({ cron, timezone, everyWeeks }),
           signal,
         });
         const body = await answerOf<SchedulePreviewResult>(response);

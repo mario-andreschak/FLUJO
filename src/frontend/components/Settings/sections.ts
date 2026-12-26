@@ -16,6 +16,7 @@ import FileStatesSettings from './FileStatesSettings';
 import GlobalEnvSettings from './GlobalEnvSettings';
 import KeepAwakeSettings from './KeepAwakeSettings';
 import LimitSettings from './LimitSettings';
+import MonthAmountSettings from './MonthAmountSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import NotificationSettings from './NotificationSettings';
 import RestoreBackupSettings from './RestoreBackupSettings';
@@ -240,6 +241,14 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.limits',
     words: ['settings.limits.toolResultLimit', 'settings.words.limits'],
     Component: LimitSettings,
+  },
+  {
+    id: 'monthAmount',
+    group: 'running',
+    title: 'settings.section.month',
+    words: ['settings.month.amount', 'settings.month.pauses', 'settings.words.month'],
+    Component: MonthAmountSettings,
+    needs: 'admin',
   },
   {
     id: 'ultrateam',

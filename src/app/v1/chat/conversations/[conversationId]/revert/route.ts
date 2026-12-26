@@ -18,12 +18,13 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { messageText } from '@/utils/shared/edgeConditions';
+import { noteCorrection } from '@/backend/execution/flow/chatVersions';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
+import { seenPartOf, type SeenPart } from '@/shared/utils/talkTurns';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { refusal } from '@/shared/refusal';
 
@@ -58,8 +59,7 @@ interface RestorePlan {
     files: FileChange[];
     /** A command or an app can have changed files FLUJO does not see. */
     isElsewhere: boolean;
-    /** The messages a person sees, without the steps of the work between them. */
-    chatMessageCount: number;
+    seen: SeenPart;
   };
   chatHeadMessageIds: string[];
   chatTailMessageIds: string[];
@@ -110,8 +110,7 @@ async function buildPlan(conversationId: string, context: RestoreContext): Promi
       previewId,
       files,
       isElsewhere,
-      chatMessageCount: context.messages.slice(context.selectedIndex)
-        .filter(({ role, content }) => role === 'user' || (role === 'assistant' && messageText(content).trim())).length,
+      seen: seenPartOf(context.messages.slice(context.selectedIndex)),
     },
     chatHeadMessageIds,
     chatTailMessageIds,
@@ -255,6 +254,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
         ?.message.processNodeId ?? state.currentNodeId;
       const lastUser = [...state.messages].reverse().find(message => message.role === 'user');
       state.lastUserMessageAt = lastUser?.timestamp;
+      noteCorrection(state, restoredMessages.filter(({ depth }) => !depth).map(({ message }) => message));
     }
 
     operation.undoneAt = Date.now();

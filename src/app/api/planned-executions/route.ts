@@ -37,7 +37,7 @@ async function GET_handler(request: Request) {
 
   try {
     const scheduler = getSchedulerService();
-    const [paused, all, peopleOf] = await Promise.all([scheduler.isPaused(), scheduler.list(), peopleOfAutomations()]);
+    const [paused, goesOnAt, all, peopleOf] = await Promise.all([scheduler.isPaused(), scheduler.goesOnAt(), scheduler.list(), peopleOfAutomations()]);
     // Public callers never see Persona-targeted work, nor arm it by starting the backend.
     const ownWork = all.filter(entry => !isPersonaControlledPlannedExecution(entry.execution));
     const entries = ownWork.length < all.length && assertLocalRequest(request, { strictLoopback: true }) ? ownWork : all;
@@ -49,6 +49,7 @@ async function GET_handler(request: Request) {
       isPersonaControlledPlannedExecution(execution) || !execution.flowId || !Array.isArray(apps) ? undefined : appProblemOf(execution.flowId, flows, apps);
     return json({
       paused,
+      goesOnAt,
       timezone: OWN_ZONE,
       executions: entries.map(entry => ({
         ...entry,

@@ -10,7 +10,7 @@ import type { StorageStatus } from '@/shared/types/waitingSave';
 const DOCKER_GUIDE = 'https://github.com/mario-andreschak/FLUJO/blob/main/docs/start-here/docker.md#keep-what-is-in-an-older-container';
 const SEEN = 'flujo-lost-with-container-seen';
 
-const NOTICE = { borderRadius: 0, '& .MuiAlert-message': { overflow: 'visible' } };
+const NOTICE = { borderRadius: 0 };
 
 const portLines = (port: string) => `    ports:
       - "127.0.0.1:${port}:4200"

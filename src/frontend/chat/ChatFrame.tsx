@@ -11,11 +11,12 @@ import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { usePagesAhead } from '@/frontend/hooks/usePagesAhead';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { CHAT_PAGES, chatAddress, chatOfAddress, isChatPage, listOfLink } from '@/frontend/utils/chatAddresses';
+import { CHAT_PAGES, chatAddress, chatOfAddress, isChatPage, listOfLink, newsOfLink } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
-import { ChatStoreProvider } from './store/react';
+import { ChatStoreProvider, useChatStore } from './store/react';
 import { Undos } from './Undos';
 import { useWindowTitle } from './useWindowTitle';
+import { useAway } from './visits';
 
 export interface ChatFrameProps {
   /** Lines at the top that concern every page. */
@@ -27,18 +28,23 @@ export interface ChatFrameProps {
 
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
-/** A link to all meetings, or to all that needs the person, shows them in the list, and the list, wherever it is. */
+/** A link to a part of the chats shows them in the list, and the list, wherever it is. */
 function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
   const frame = useFrame();
-  const wanted = listOfLink(useSearchOf(...CHAT_PAGES));
-  const show = useEffectEvent((part: NonNullable<typeof wanted>) => {
-    if (part === 'meetings') setFilter({ source: 'meeting' });
-    else showNeedsYou(part);
+  const search = useSearchOf(...CHAT_PAGES);
+  const show = useEffectEvent(() => {
+    const part = listOfLink(search);
+    const news = newsOfLink(search);
+    if (!part && !news) return;
+    if (news) setFilter(news);
+    else if (part === 'meetings') setFilter({ source: 'meeting' });
+    else if (part === 'connected') setFilter({ only: 'with-helpers' });
+    else if (part) showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
     writeAddress('replaceState', addressOf());
   });
-  useEffect(() => { if (wanted) show(wanted); }, [wanted]);
+  useEffect(() => show(), [search]);
   return null;
 }
 
@@ -74,9 +80,11 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const pathname = usePathname();
   const openedChat = useOpenedChatId();
   const chatToMark = useOnTheWay(openedChat, chatOfAddress);
+  const entryToMark = useChatStore(({ rows }) => chatToMark && (rows.get(chatToMark)?.shownAs ?? chatToMark));
   const view = useListView();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
+  useAway();
   useEffect(() => rememberPage(pathname), [pathname]);
 
   const open = useCallback((chatId?: string, message?: string) => {
@@ -93,7 +101,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
       notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
       above={above}
       below={below}
-      column={<ChatColumn view={view} openedChat={chatToMark} addressOf={addressOf} onOpen={open} />}
+      column={<ChatColumn view={view} openedChat={entryToMark} addressOf={addressOf} onOpen={open} />}
     >
       <ColumnForGuide text={view.text} setText={view.setText} />
       {children}

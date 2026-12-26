@@ -9,7 +9,7 @@ export interface WorkStep {
   arguments?: string;
   startedAt: number;
   endedAt?: number;
-  state: 'working' | 'done' | 'failed' | 'stopped';
+  state: 'working' | 'paused' | 'done' | 'failed' | 'stopped';
   helpers: readonly { chat: string; name?: string }[];
   /** What the tool answered, as it is written in the chat. */
   result?: string;

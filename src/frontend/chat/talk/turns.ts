@@ -11,7 +11,7 @@ import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
 import { nameOfWriter } from './speaker';
 import { groupSteps, idToOpen } from './stepGroups';
-import { answeredIn, checklistIn, helpersIn, stepIn, toolOf } from './toolMessages';
+import { answeredIn, checklistIn, helpersIn, keptNoteIn, stepIn, toolOf } from './toolMessages';
 import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
 } from './types';
@@ -99,7 +99,8 @@ type WorkPart = Exclude<TalkPart, { kind: 'steps' }> | StepBlock;
 const workflowOf = ({ id }: TalkStep) => `workflow:${id}`;
 
 /** Collects what happened in one turn, in the order it happened. `done` steps stand before the first message. */
-function createWork(isLive: boolean, done: number) {
+function createWork(run: ChatRun | undefined, done: number) {
+  const isLive = run !== undefined;
   const parts: WorkPart[] = [];
   const steps = new Map<string, TalkStep>();
   const withoutResult = new Map<string, TalkStep[]>();
@@ -107,7 +108,7 @@ function createWork(isLive: boolean, done: number) {
   const saved = new Map<string, SavedFile>();
   let checklist: ChecklistItem[] = [];
   let decided = 0;
-  const unfinished: TalkStep['state'] = isLive ? 'working' : 'stopped';
+  const unfinished: TalkStep['state'] = !isLive ? 'stopped' : run.waitsFor === 'test' ? 'paused' : 'working';
   let count = done;
 
   const blockAtEnd = (id: string): StepBlock => {
@@ -223,13 +224,16 @@ function createWork(isLive: boolean, done: number) {
     if (file) saved.set(file.name, file);
     const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
     if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
+    const note = step.toolName.endsWith('remember') && keptNoteIn(message);
+    if (note) addSlot({ kind: 'kept-note', id: `kept-note:${note.id}`, note });
     if (message.ui && message.ui.uri !== OLD_WINDOW_OF_CHANGES) {
       addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });
     }
   };
 
   /** What the server said while it happened. That something failed is said here first and may be lost in the result. */
-  const addFact = ({ helperChat, helperName, ...fact }: StepLine, isMessageLoaded: () => boolean) => {
+  const addFact = ({ helperChat, helperName, ...said }: StepLine, isMessageLoaded: () => boolean) => {
+    const fact = said.state === 'working' ? { ...said, state: unfinished } : said;
     const known = helperChat
       ? withHelpers.find(step => step.helpers.some(({ chat }) => chat === helperChat))
       : steps.get(fact.id);
@@ -301,7 +305,7 @@ function keepKnown(parts: WorkPart[], before: TalkTurn | undefined): TalkPart[] 
 function workOf(
   key: string, { messages, begin, gaps, hasEnd, asked = [] }: Stretch, run: ChatRun | undefined, isOfEarlierTurn: (step: string) => boolean,
 ) {
-  const work = createWork(run !== undefined, begin?.steps ?? 0);
+  const work = createWork(run, begin?.steps ?? 0);
   const addGapsAt = (index: number) =>
     gaps.filter(({ at }) => at === index).forEach(work.addGap);
   let by: AnsweredBy | undefined;

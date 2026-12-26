@@ -444,7 +444,8 @@ const CURATED_GROUPS: ApiGroup[] = [
         params: [
           { name: 'messageId', type: 'string', required: true, description: 'The last message of the head, or the first of the tail.' },
           { name: 'half', type: "'head' | 'tail'", description: "Which side to copy ('head' when omitted)." },
-          { name: 'title', type: 'string', description: 'Title of the copy (the same title when omitted).' },
+          { name: 'title', type: 'string', description: 'Title of the copy (when omitted, the title with the next free number, like "Trip 2").' },
+          { name: 'corrects', type: 'boolean', description: 'Make another version of the same chat instead: everything before the message, for a corrected message in its place. For a run of an automation or a helper it is a chat of its own.' },
         ],
         response: '201 { conversationId } · 400 · 404 · 409 Persona conversation',
       },

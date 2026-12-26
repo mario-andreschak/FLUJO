@@ -13,7 +13,7 @@ export default function OtherFolderNotice() {
   const { reading: { value: news }, act } = useDataFolder(useMay('installation'));
   if (!news?.before || news.before.isSaid) return null;
   return (
-    <Alert role="note" severity="info" sx={{ borderRadius: 0, overflowWrap: 'anywhere', '& .MuiAlert-message': { overflow: 'visible' } }}>
+    <Alert role="note" severity="info" sx={{ borderRadius: 0 }}>
       {t(`dataFolder.now.${news.before.how}`, { folder: news.folder, before: news.before.folder })}
       <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1.5 }}>
         <GoBackToFolder news={news} act={act} />

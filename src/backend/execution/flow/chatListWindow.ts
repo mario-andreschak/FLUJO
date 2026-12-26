@@ -3,7 +3,7 @@ import { isInChatList, type ChatPageWord, type ConversationListItem } from '@/sh
 import type { WindowPart } from './chatPageWindow';
 import { conversationsChangedSince, watchConversationIndex } from './conversationIndex';
 import { deletedRowMaker, openChats, rootOf, rowMaker } from './conversationList';
-import { loadConversationMarks } from './conversationMarks';
+import { loadConversationMarks, markOf } from './conversationMarks';
 import { EXECUTION_STREAM_LIMITS, type ExecutionStreamSession } from './engine/executionStream';
 
 type ListWord = Extract<ChatPageWord, { type: 'list' }>;
@@ -25,7 +25,7 @@ export async function followChatList(
   for (const id of chats.ids()) {
     const { isMemoryUpkeep, isTry } = chats.get(id)!;
     if (rootOf(chats, id) === id && !isMemoryUpkeep && !isTry
-      && marksAtStart.marks[id]?.archivedAt === undefined) listed.add(id);
+      && markOf(marksAtStart, id)?.archivedAt === undefined) listed.add(id);
   }
   let version = chats.version;
   let timer: ReturnType<typeof setTimeout> | undefined;

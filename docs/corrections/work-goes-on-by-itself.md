@@ -1,4 +1,4 @@
-# Work that was cut off goes on by itself, and what may have happened already is never done again without the person
+# Work that was cut off goes on by itself, and what may have happened already is never done again unseen
 
 A closed FLUJO, a used-up plan or an AI that did not answer ended a run, and the person
 had to write "go on". What a tool had done was gone with it, so the AI did it again.
@@ -6,7 +6,11 @@ had to write "go on". What a tool had done was gone with it, so the AI did it ag
 - A call is written down before it runs, and its result as soon as it is there. Every AI
   program goes through `runToolRound` or `liveModelProjection` for that.
 - A tool of FLUJO that changes nothing, or gives the same result when it runs twice, is
-  listed in `ownToolEffects.ts`. What is not listed asks the person after a crash.
+  listed in `ownToolEffects.ts`.
+- Of any other call that was cut off nobody knows whether it finished. The AI is told so and looks
+  before it does it again (`cutOffCalls.ts`). FLUJO itself never makes such a call a second time. The
+  person is asked only in a chat that asks, and only when a second time would reach somebody outside:
+  after a restart eleven working chats stood still until each was answered by hand.
 - Never end a run because an AI takes no work for now, and never count the tries.
   `nextTryOf` says when it is asked again.
 - What comes back while FLUJO closes is no result (`isClosing`).
@@ -36,6 +40,8 @@ Enforced by:
 - `__tests__/chat/twoFlujoOneChat.test.ts`
 - `__tests__/chat/undoOfAChatAtWork.test.ts`
 - `__tests__/flow/whatACutOffCallDid.test.ts`
+- `__tests__/approvals/needsApproval.test.ts`
+- `settleCutOffCalls` in `src/backend/execution/flow/cutOffCalls.ts`
 - `takeOverInterruptedRun` in `src/backend/execution/flow/interruptedRun.ts`
 - `nextTryOf` in `src/backend/execution/flow/whenToAskAgain.ts`
 

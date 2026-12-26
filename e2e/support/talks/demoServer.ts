@@ -1,12 +1,11 @@
 import type { ChatCompletionContentPart } from 'openai/resources/chat/completions';
-import type { ChatPageApi } from '@/frontend/chat/api';
+import type { ChatPageApi, ChatPageStreamHandlers } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter, MatterAnswer, MessagePageAnswer, StepLine } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
-import { createListeners } from '../listeners';
 import { createDemoTalk } from './demoTalk';
 
 /** How long the server takes for a page of messages. */
@@ -66,7 +65,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
   const leftOut = new Set<string>();
   let matters = chat.matters ?? [];
   let mattersVersion = 0;
-  const listeners = createListeners();
+  let stream: ChatPageStreamHandlers | undefined;
 
   const total = () => chat.total + added.length - hidden;
   const idOf = (index: number) => `${chatId}-${index}`;
@@ -101,7 +100,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
     event(facts) {
       seq += 1;
       const event = { conversationId: chatId, timestamp: Date.now(), ...facts, seq } as ExecutionEvent;
-      listeners.say({ type: 'chat', data: { from: seq - 1, event } });
+      stream?.onWord({ type: 'chat', data: { from: seq - 1, event } });
     },
     message(message) {
       added.push({ ...message, timestamp: Date.now() } as DemoMessage);
@@ -125,7 +124,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
       setHidden(count) {
         hidden = count;
         seq += 1;
-        listeners.say({ type: 'chat-reset', data: { chat: chatId, from: seq - 1, seq } });
+        stream?.onWord({ type: 'chat-reset', data: { chat: chatId, from: seq - 1, seq } });
       },
     }),
     needsYou: async () => ({ version: mattersVersion, matters }),
@@ -133,7 +132,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
       await pause(ANSWER_AFTER);
       matters = matters.filter(matter => matter.id !== id);
       mattersVersion += 1;
-      listeners.say({
+      stream?.onWord({
         type: 'matters', data: { from: mattersVersion - 1, version: mattersVersion, opened: [], closed: [id] },
       });
       return { at: at(), answer };
@@ -165,7 +164,14 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
       if (after !== undefined) return page(indexOf(after) + 1, indexOf(after) + 1 + limit);
       return around(middle, limit);
     },
-    stream: (_, handlers) => listeners.listen(handlers, at),
+    stream(_, handlers) {
+      stream = handlers;
+      void Promise.resolve().then(() => {
+        handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at() } });
+        handlers.onWord({ type: 'ping', data: { now: Date.now(), from: at() } });
+      });
+      return () => { if (stream === handlers) stream = undefined; };
+    },
   };
   return { api: api as ChatPageApi, goOn: () => chat.goOn?.(tell) };
 }

@@ -147,6 +147,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
           <AgentHead
             work={work}
             isNew={isNew}
+            ownerName={owner?.name}
             back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
             onTry={() => startTry({})}
             onChangeWithAi={() => setSheet('change')}

@@ -250,7 +250,11 @@ export const STAGES = [
     id: 'connected-chats',
     title: 'The helpers show in the map of connected chats, and a stopped helper is not called failed',
     async run({ page, baseUrl, log }) {
+      const map = new URL(page.url());
+      map.searchParams.set('details', 'map');
       await gotoWithRetry(page, routeUrl(baseUrl, 'chain-chat'), log);
+      await seeText(page, 'Connected chats');
+      await gotoWithRetry(page, map.href, log);
       await settle(page, log);
       const panel = detailsPanel(page);
       for (const helper of HELPERS) await panel.getByRole('button', { name: new RegExp(`\\b${helper}\\b`) }).first().waitFor({ timeout: WAIT });

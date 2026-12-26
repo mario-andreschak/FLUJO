@@ -27,6 +27,7 @@ type RowFact =
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'answer'; text: string }
   | { kind: 'held'; name: string }
+  | { kind: 'unanswered'; retryAt: number }
   | { kind: 'archived' }
   | { kind: 'from'; name: string }
   | { kind: 'folder'; name: string };
@@ -42,7 +43,10 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
     case 'needs-you': return { kind: 'asks', row };
     case 'failed': return { kind: 'failed', row };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
-    case 'working': return row.waitsForAutomation ? { kind: 'held', name: row.waitsForAutomation } : row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
+    case 'working':
+      if (row.waitsForAutomation) return { kind: 'held', name: row.waitsForAutomation };
+      if (row.retryAt) return { kind: 'unanswered', retryAt: row.retryAt };
+      return row.activity ? { kind: 'step', step: row.activity } : undefined;
     case 'done': return row.waitingFor === 'note' ? { kind: 'asks', row }
       : row.automation?.answer ? { kind: 'answer', text: row.automation.answer } : undefined;
   }
@@ -96,6 +100,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'step': return sayStep(fact.step, t, true);
     case 'answer': return fact.text;
     case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });
+    case 'unanswered': return t('chat.list.noAnswer', { time: timeWords(fact.retryAt, today, i18n) });
     case 'archived': return t('chat.list.archivedMark');
     case 'from': return t('chat.meeting.from', { name: fact.name });
     case 'folder': return fact.name;

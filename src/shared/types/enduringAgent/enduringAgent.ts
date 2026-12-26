@@ -371,6 +371,8 @@ export type PersonaCreationReadinessInput = Pick<CreatePersonaInput,
 export interface PersonaCreationReadiness extends PersonaFlowReadiness {
   /** Display names only; no model credentials or provider configuration. */
   models: string[];
+  /** The AI that does most: of the steps without one of their own. */
+  mainModelId?: string;
 }
 
 export interface PersonaFlowCard {
@@ -957,6 +959,8 @@ export interface PersonaPresentationRecordLink {
 
 export interface PersonaConversationSummary {
   conversationId: string;
+  /** Missing when the chat is gone or has no name yet. */
+  title?: string;
   origin: PersonaPresentationOrigin;
   outcome: PersonaPresentationOutcome;
   occurredAt: number;

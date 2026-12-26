@@ -9,8 +9,10 @@ import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
+import { personasService } from '@/frontend/services/personas';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
+import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { SEND_KEYS } from '@/shared/types/fleet';
 import { HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import type { UltrateamView } from '@/shared/types/ultrateam';
@@ -46,6 +48,26 @@ describe('what waits for the person', () => {
     expect(within(card).getByRole('button', { name: 'Don\'t keep' })).toBeTruthy();
     await click('Keep');
     expect(given()).toEqual({ action: 'keep' });
+  });
+
+  it('says what the agent remembers because the person asked for it, and takes it back', async () => {
+    const note = { id: 'note-1', personaId: 'anna', content: 'Invoices go to Peter.', status: 'active' } as MemoryItem;
+    let now = note;
+    jest.spyOn(personasService, 'memory').mockImplementation(async () => now);
+    jest.spyOn(personasService, 'forgetMemory').mockImplementation(async () => (now = { ...note, status: 'forgotten' }));
+    jest.spyOn(personasService, 'restoreMemory').mockImplementation(async () => (now = note));
+    await openTalk([
+      asks('1', 'Remember: Invoices go to Peter.'), calls('2', 'kept', 'remember'),
+      results('3', 'kept', JSON.stringify({ outcome: 'kept', memory: note })), calls('4', 'waits', 'remember'),
+      results('5', 'waits', JSON.stringify({ outcome: 'waits_for_review', memory: { ...note, id: 'note-2' } })), answers('6'),
+    ]);
+    await wait();
+    expect(screen.getAllByText(/^Remembered, from you/).map(({ textContent }) => textContent)).toEqual(['Remembered, from you: Invoices go to Peter.']);
+    await click('Undo');
+    expect(screen.getByText('No longer remembered: Invoices go to Peter.')).toBeTruthy();
+    await click('Bring back');
+    expect(screen.getByText('Remembered, from you: Invoices go to Peter.')).toBeTruthy();
+    expect(personasService.restoreMemory).toHaveBeenCalledWith('anna', 'note-1');
   });
 
   it('takes several choices of several questions, and says each of them once', async () => {
@@ -373,6 +395,22 @@ describe('what waits for the person', () => {
     expect(within(card).getByText(/^\/shop\/a\.txt\s…$/)).toBeTruthy();
     await click('It happened, go on');
     expect(given()).toEqual({ action: 'happened' });
+  });
+
+  it('lets one answer count for every step that was cut off, and for nothing else that asks', async () => {
+    const cutOff = { kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'], options: { tool: 'run', startedAt: 1000 } } satisfies Partial<Matter>;
+    const { server } = await withMatter(cutOff);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    for (const id of ['other', 'third']) {
+      server.addChat({ id });
+      server.ask(id, `${id} matter`, cutOff);
+    }
+    server.ask('other', 'question');
+    await wait();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'The same answer for all 3 steps that were cut off' }));
+    await click('It happened, go on');
+    expect(server.openMatters()).toEqual(['question']);
+    expect([...server.given.values()].map(({ action }) => action)).toEqual(['happened', 'happened', 'happened']);
   });
 
   it('takes the second click of a double click for the same answer, not for the card that moves up', async () => {
@@ -973,6 +1011,27 @@ it('says that the machine of the AI is away, and that FLUJO goes on when it is b
   expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
   expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
   expect(screen.queryByText('English')).toBeNull();
+});
+
+describe('work that the person holds before a step', () => {
+  it('waits without a clock, and goes on from the talk', async () => {
+    const { server, onShow } = await openTalk(undefined, on => on.callTool('chat', 'one', 'read_file'));
+    server.event('chat', { type: 'run:paused', reason: 'debug' });
+    await wait(5_000);
+    const card = within(screen.getByRole('region', { name: 'Paused before the next step' }));
+    expect(screen.getByText('waits').closest('li')!.textContent).not.toMatch(/\ds/);
+    expect(screen.queryByText('still working')).toBeNull();
+    await click('Look at it', card);
+    expect(onShow).toHaveBeenCalledWith({ kind: 'test' });
+    const goesOn = jest.spyOn(chatService, 'debugContinue').mockImplementationOnce(async () => {
+      server.endRun('chat');
+      server.startRun('chat');
+      return undefined as never;
+    });
+    await click('Go on', card);
+    expect(goesOn).toHaveBeenCalledWith('chat');
+    expect(screen.queryByRole('region', { name: 'Paused before the next step' })).toBeNull();
+  });
 });
 
 describe('a plan that is used up', () => {

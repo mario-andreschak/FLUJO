@@ -41,6 +41,10 @@ export const chatDetailsMessageRows = {
   'chat.details.openMap': ['Show all of them', 'Mostrarlos todos', 'Alle zeigen', 'Toutes les afficher', 'Mostrale tutte', 'Mostrar todos', '全部显示'],
   'chat.details.mainChat': ['Main chat', 'Chat principal', 'Haupt-Chat', 'Chat principal', 'Chat principale', 'Chat principal', '主聊天'],
   'chat.details.thisChat': ['This chat', 'Este chat', 'Dieser Chat', 'Ce chat', 'Questa chat', 'Este chat', '此聊天'],
+  'chat.details.branchOf': ['This chat began with what was said in “{name}”. That chat stays as it is.', 'Este chat empezó con lo que se dijo en «{name}». Ese chat se queda como está.', 'Dieser Chat begann mit dem, was in „{name}“ gesagt wurde. Jener Chat bleibt, wie er ist.', 'Ce chat a commencé avec ce qui a été dit dans « {name} ». L’autre chat reste tel quel.', 'Questa chat è iniziata con ciò che è stato detto in «{name}». Quella chat resta com’è.', 'Este chat começou com o que foi dito em “{name}”. Aquele chat fica como está.', '此聊天从“{name}”中的内容开始。原来的聊天保持不变。'],
+  'chat.details.openBranched': ['Look at that chat', 'Ver ese chat', 'Jenen Chat ansehen', 'Voir cet autre chat', 'Vedi quella chat', 'Ver aquele chat', '查看原聊天'],
+  'chat.details.versions': ['Versions of this chat', 'Versiones de este chat', 'Fassungen dieses Chats', 'Versions de ce chat', 'Versioni di questa chat', 'Versões deste chat', '此聊天的版本'],
+  'chat.details.version': ['Version {number}', 'Versión {number}', 'Fassung {number}', 'Version {number}', 'Versione {number}', 'Versão {number}', '版本 {number}'],
   'chat.details.openStarter': ['Open the chat that started this one', 'Abrir el chat que inició este', 'Den Chat öffnen, der diesen gestartet hat', 'Ouvrir le chat à l’origine de celui-ci', 'Apri la chat che ha avviato questa', 'Abrir o chat que iniciou este', '打开启动此聊天的聊天'],
   'chat.details.startedBy': ['Started this chat', 'Inició este chat', 'Hat diesen Chat gestartet', 'À l’origine de ce chat', 'Ha avviato questa chat', 'Iniciou este chat', '启动了此聊天'],
 

@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
   areConversationIds,
+  type Chats,
   ChatListQueryError,
   chatListQueryOf,
   chatsInList,
   deletedRowMaker,
   helpersBelow,
   openChats,
-  type Chats,
+  withVersions,
 } from '@/backend/execution/flow/conversationList';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -20,7 +21,8 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { refusalOf } from '@/shared/refusal';
 
 /** Deletes chats that are in the trash already, with their helpers. */
-async function deleteForGood(chats: Parameters<typeof helpersBelow>[0], ids: readonly string[]) {
+async function deleteForGood(chats: Chats, asked: readonly string[]) {
+  const ids = withVersions(chats, asked);
   const gone = new Set([...ids, ...helpersBelow(chats, ids)]);
   await emptyConversationTrash(summary => gone.has(summary.id));
   return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
@@ -80,8 +82,8 @@ async function POST_handler(request: NextRequest) {
   const chats = await openChats(personas);
   const hidden = chosen.filter(id => chats.isHidden(id));
   const automations = rowsOfAutomations(chats, chosen);
-  const result = await deleteConversations(
-    chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never', 'helpers-too');
+  const visible = withVersions(chats, chosen.filter(id => !chats.isHidden(id)));
+  const result = await deleteConversations(visible, personas ? 'with-owner-rules' : 'never', 'helpers-too');
   await putAwayEarlierRuns(chats, automations);
   const kept = [
     ...hidden.map(id => ({ id, reason: 'This chat cannot be deleted from here.' })),

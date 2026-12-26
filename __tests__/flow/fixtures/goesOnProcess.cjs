@@ -101,7 +101,7 @@ async function firstStart() {
   process.on('message', async ({ id, action }) => {
     try {
       const { input } = await answerMatter(id, { action }, true);
-      process.send({ answered: id, outcome: input.outcome });
+      if (input.outcome === 'refused') process.send({ refused: id });
     } catch (error) {
       process.send({ failed: String(error?.stack ?? error) });
     }
@@ -110,7 +110,7 @@ async function firstStart() {
   await goOnAfterRestart({ full: true });
   for (const chat of chats) {
     const answerer = chat === chatWithMemory ? withMemory : { kind: 'agent', id: `worker-${chat}`, name: chat };
-    const setup = { answerer, apps: [], level: 'never' };
+    const setup = { answerer, apps: [], level: chat === chats[0] ? 'matters' : 'never' };
     const send = () => sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
     await until(() => send().then(() => true, (error) => {
       if (error.name !== 'ChatWorksElsewhereError') throw error;

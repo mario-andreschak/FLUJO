@@ -150,7 +150,7 @@ describe('a place in the talk', () => {
       'maybe-mine.tsstays as it is, because you may have changed it yourself', 'lost.tsstays as it is, because FLUJO does not keep how it was',
     ]);
     expect(sheet.getByText(/^Commands may have changed other files too\./)).toBeTruthy();
-    expect(sheet.getByText(/^2 messages go out of the chat\. Your message goes back into the message box\./)).toBeTruthy();
+    expect(sheet.getByText(/^This goes out of the chat: your message and the answer\. Your message goes back into the message box\./)).toBeTruthy();
     await click('Go back', sheet);
     expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
     expect(store.getState().drafts.get('chat')?.text).toBe('Second');
@@ -177,19 +177,50 @@ describe('a place in the talk', () => {
     const [branch] = onOpenChat.mock.calls.at(-1)!;
     expect(server.openChat(branch, {}).messages.map(({ id }) => id)).toEqual(['1', '2']);
     expect(server.openChat(branch, {}).setup.answerer.name).toBe('Gemini');
-    expect(server.row(branch).title).toBe('Branch of Shop');
+    expect(server.row(branch).title).toBe('Shop 2');
     expect(server.talk('chat').messages).toHaveLength(4);
   });
 
-  it('is changed in a chat of its own', async () => {
-    const { server, onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
-    await click('Edit', await actionsOf('3'));
+  it('is changed as often as the person wants, and arrows at it lead to every version', async () => {
+    const { server, onOpenChat, showChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    let message = '3';
+    for (const text of ['Better', 'Best']) {
+      await click('Edit', await actionsOf(message));
+      write('Change your message', text);
+      await click('Send');
+      const [version] = onOpenChat.mock.calls.at(-1)!;
+      await showChat(version);
+      message = server.talk(version).messages.at(-1)!.id;
+    }
+    const saidIn = (chat: string) => server.talk(chat).messages.map(({ content }) => content);
+    const [last] = onOpenChat.mock.calls.at(-1)!;
+    expect(saidIn(last)).toEqual(['First', 'Done', 'Best']);
+    expect(saidIn('chat')).toEqual(['First', 'Done', 'Second', 'Done']);
+    const versions = () => within(screen.getByRole('group', { name: 'Versions of this message' }));
+    expect(versions().getByText('3 of 3')).toBeTruthy();
+    expect(versions().getByRole<HTMLButtonElement>('button', { name: 'Next version' }).disabled).toBe(true);
+    for (const [place, said] of [['2 of 3', 'Better'], ['1 of 3', 'Second']]) {
+      await click('Version before', versions());
+      const [chat, at] = onOpenChat.mock.calls.at(-1)!;
+      expect(server.talk(chat).messages.find(({ id }) => id === at)!.content).toBe(said);
+      await showChat(chat);
+      expect(versions().getByText(place)).toBeTruthy();
+    }
+    expect(server.wholeList().filter(id => id === last || saidIn(id)[0] === 'First')).toEqual([last]);
+  });
+
+  it.each([
+    ['stays in the chat', {}, /^The chat goes on from the changed message/, 'Shop'],
+    ['in the run of an automation begins a new chat, and says so', { source: 'schedule', automation: { tell: 'always', newest: 'chat' } } as const,
+      /^The changed message is answered in a new chat/, 'Shop 2'],
+  ])('that is changed %s', async (_what, row, says, title) => {
+    const { server, onOpenChat } = await openTalk([asks('1', 'First'), answers('2')], on => on.changeRow('chat', row));
+    await click('Edit', await actionsOf('1'));
+    expect(screen.getByText(says)).toBeTruthy();
     write('Change your message', 'Better');
-    expect(screen.getByText(/answered in a new chat/)).toBeTruthy();
     await click('Send');
-    const [branch] = onOpenChat.mock.calls.at(-1)!;
-    expect(server.talk(branch).messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Better']);
-    expect(server.talk('chat').messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
+    expect(server.row(onOpenChat.mock.calls.at(-1)![0]).title).toBe(title);
+    expect(server.wholeList().includes('chat')).toBe(title !== 'Shop');
   });
 
   it.each([
@@ -503,14 +534,14 @@ describe('a place in the talk', () => {
     const { server, network, onOpenChat, showChat, device } = await page.reload();
     await click('Edit', await actionsOf('3'));
     expect(fieldOf('Change your message').value).toBe('Better');
-    const before = server.wholeList().length;
     network.held = [];
     await click('Send');
     await showChat('other');
     act(() => network.release());
     await wait(3000);
     expect(onOpenChat).not.toHaveBeenCalled();
-    expect(server.wholeList()).toHaveLength(before + 1);
+    const versions = server.wholeList().filter(id => id !== 'other');
+    expect(versions.map(id => server.talk(id).messages.at(-1)!.content)).toEqual(['Better']);
     expect([...device.drafts]).toEqual([]);
   });
 

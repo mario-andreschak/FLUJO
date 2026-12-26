@@ -2,6 +2,8 @@
 // needs-you list or the approval inbox (docs/architecture/human-input-waiting.md).
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type OpenAI from 'openai';
+import { ChatWorksElsewhereError } from '@/backend/execution/flow/chatRequestError';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -17,6 +19,7 @@ import {
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
+import { isAtWorkElsewhere } from '@/backend/execution/flow/runOwner';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
@@ -57,7 +60,7 @@ export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
   | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean; changed?: ChangedPlaces }
   | { outcome: 'not_waiting' }
-  | { outcome: 'refused'; status: 400 | 403 | 409 | 503; error: string };
+  | { outcome: 'refused'; status: 400 | 403 | 409 | 503 } & Refusal;
 
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
 
@@ -174,17 +177,25 @@ async function answerParkedChat(
   return receipt;
 }
 
+/** A run of one of these chats has not come to its rest in another FLUJO, which would save over what is done here. */
+async function worksElsewhere(chats: SharedState[]): Promise<boolean> {
+  const atWork = await Promise.all(chats.map(({ recovery }) => recovery?.classification === 'running' && isAtWorkElsewhere(recovery)));
+  return atWork.some(Boolean);
+}
+
 /**
- * Another FLUJO can have the work of an agent with memory at this moment, or have left it on its way. A person's answer
- * waits until it is free again. One that is turned off takes none.
+ * Another FLUJO can work on the chat at this moment, or have the work of an agent with memory or have left it on its way.
+ * A person's answer waits until it is free again. An agent that is turned off takes none.
  */
 async function whenWorkIsFree<Taken>(root: SharedState, waitMs: number, take: () => Promise<Taken | 'busy'>): Promise<Taken> {
   for (const waitsUntil = Date.now() + waitMs; ;) {
     const taken = await take();
     if (taken !== 'busy') return taken;
-    const { personaId } = workOfPersona(root);
-    if (Date.now() >= waitsUntil || await isPersonaTurnedOff(personaId)) throw new Error('This agent with memory cannot go on with its work now.');
-    void pumpPersonaFlowDispatches(personaId).catch((error) => log.warn('The work of an agent with memory could not be looked at', { personaId, error }));
+    const personaId = isAnsweredByPersona(root) ? workOfPersona(root).personaId : undefined;
+    if (Date.now() >= waitsUntil || (personaId && await isPersonaTurnedOff(personaId))) {
+      throw personaId ? new Error('This agent with memory cannot go on with its work now.') : new ChatWorksElsewhereError();
+    }
+    if (personaId) void pumpPersonaFlowDispatches(personaId).catch((error) => log.warn('The work of an agent with memory could not be looked at', { personaId, error }));
     await new Promise((lookAgain) => setTimeout(lookAgain, LOOK_AGAIN_MS));
   }
 }
@@ -218,7 +229,8 @@ async function findMatter(conversationId: string, inputId: string) {
  * Answers one matter. The first answer counts and later ones get it back. A run that still waits
  * gets the answer at once; a chat whose program is gone gets it as the result of the open call and
  * goes on in the background, and so does an approved tool. A repeated answer also lets a chat go on
- * that could not before. While another FLUJO has the work of an agent with memory or takes it over, the answer waits.
+ * that could not before. While another FLUJO works on the chat, or has the work of an agent with memory or takes it
+ * over, the answer waits; when that takes long, the person answers there.
  */
 export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer): Promise<AnswerOutcome> {
   const { state, parents, root, input, earlier } = await findMatter(conversationId, inputId);
@@ -254,10 +266,11 @@ export async function answerPendingInput(conversationId: string, inputId: string
     const receipt = await new Promise<{ answer?: PendingInputAnswer; repeat?: boolean } | undefined>((resolve, reject) => {
       const inTurn = answer.kind === 'approval' ? withDecidedRun : withConversationExecutionLock;
       const take = () => inTurn(throughPersona ? root.conversationId! : chat, async () => {
-        const { state, root, input, earlier, isTakenOver } = await findMatter(conversationId, inputId);
+        const { state, parents, root, input, earlier, isTakenOver } = await findMatter(conversationId, inputId);
         if (earlier) return { answer: earlier, repeat: true };
         if (!state || !root || !input) return undefined;
         if (isTakenOver) return 'busy' as const;
+        if (!throughPersona && await worksElsewhere([state, ...parents.slice(0, parents.indexOf(root) + 1)])) return 'busy' as const;
         const give = (asking: SharedState, asked: PendingInput) => answerParkedChat(asking, asked, answer, (saved) => resolve({ answer: saved }));
         if (!throughPersona) {
           const taken = { answer: await give(state, input) };
@@ -288,6 +301,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     return receipt ? { outcome: 'answered', conversationId: chat, ...receipt } : { outcome: 'not_waiting' };
   } catch (error) {
     if (error instanceof InvalidQuestionAnswerError || error instanceof InvalidElicitationResponseError) return refused(400, error.message);
+    if (error instanceof ChatWorksElsewhereError) return { outcome: 'refused', status: 409, ...refusalOf(error) };
     if (persona) {
       return refused(409, 'This agent cannot take the answer right now. Try again in a moment.');
     }

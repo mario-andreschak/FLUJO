@@ -251,6 +251,13 @@
   color: var(--text-2);
 }
 
+.versions {
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
 .actions svg {
   width: 16px;
   height: 16px;
@@ -475,6 +482,17 @@ button.step {
   .content {
     padding: 4px 16px 16px;
   }
+
+  .below:has(> .versions) > .time {
+    display: none;
+  }
+}
+
+@media (max-width: 359.95px) {
+  .below:has(> .versions) {
+    height: auto;
+    flex-wrap: wrap;
+  }
 }
 
 @media (pointer: coarse) {
@@ -499,6 +517,10 @@ button.step {
   .actions button {
     width: 44px;
     height: 44px;
+  }
+
+  .versions button {
+    width: 32px;
   }
 
   .foldLine,
