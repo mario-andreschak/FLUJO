@@ -673,13 +673,16 @@ export class FlowService { // Add export keyword here
     }));
   }
 
-  /** Brings a deleted flow back with its versions. A new one under the same id keeps it; the old one then gets its own. */
+  /**
+   * Brings a deleted flow back with its versions. A new one under the same id keeps it; the old one then gets that of its
+   * trash item. The flow comes last, so trying again after a failure goes on with the same one.
+   */
   async restoreFlow(deleted: Flow, trash: TrashEntry): Promise<string> {
     const taken = await this.getFlow(deleted.id);
-    const flow = taken ? { ...deleted, id: uuidv4() } : deleted;
+    const flow = taken ? { ...deleted, id: trash.id } : deleted;
+    await bringVersionsBack(trash, flow.id);
     const restored = await this.saveFlow(flow);
     if (!restored.success) throw new Error(restored.error);
-    await bringVersionsBack(trash, flow.id);
     return flow.id;
   }
 

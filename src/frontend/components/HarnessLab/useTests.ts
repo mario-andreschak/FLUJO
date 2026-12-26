@@ -27,8 +27,8 @@ function startOption(targets: TargetOption[], { flowId, nodeId }: Partial<Improv
 function draftFor(option: TargetOption | undefined, models: ModelOption[], kept: KeptTests): HarnessInput {
   const fresh = newDraft(option, models), saved = kept.read(option?.id);
   if (!saved) return fresh;
-  const { modelId, basePrompt } = saved;
-  return { ...saved, target: fresh.target, basePrompt: option ? fresh.basePrompt : basePrompt,
+  const { modelId, basePrompt, ...rest } = { ...fresh, ...saved };
+  return { ...rest, target: fresh.target, basePrompt: option ? fresh.basePrompt : basePrompt,
     modelId: models.some(({ id }) => id === modelId) ? modelId : fresh.modelId };
 }
 
@@ -130,7 +130,7 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     const { targets: found } = await loadProfiles();
     const same = found.find(item => JSON.stringify(item.target) === JSON.stringify(full.input.target));
     setSelected(same?.id ?? '');
-    setReplaced(kept.current!.read(same?.id));
+    setReplaced(kept.current!.read(same?.id) && draftFor(same, models, kept.current!));
     write({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt }, same);
     setRun(undefined);
   });

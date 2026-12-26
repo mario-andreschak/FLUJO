@@ -1381,8 +1381,9 @@ async function keepOrReleaseLock(key: string, acquired: AcquiredLock): Promise<v
   const askedFor = askedForPath(path.join(acquired.lockRoot, `${path.basename(key)}.lock`));
   const isWanted = await isAskedFor(acquired, askedFor);
   if (!isWanted && !KEPT_LOCKS.has(key) && !localCaptureWaiting(workspaceKey) && writerLeaseIdleMs() > 0) {
-    await acquired.lock.assertOwned();
-    if (!KEPT_LOCKS.has(key) && !localCaptureWaiting(workspaceKey)) {
+    // A lock that is gone or cannot be read is not kept: `release` lets go of it and says what is wrong.
+    const isOwned = await acquired.lock.assertOwned().then(() => true, () => false);
+    if (isOwned && !KEPT_LOCKS.has(key) && !localCaptureWaiting(workspaceKey)) {
       const idleTimer = systemClock.setTimer(() => void retireKeptLock(key), writerLeaseIdleMs());
       idleTimer.unref();
       KEPT_LOCKS.set(key, { acquired, workspaceKey, inContext: AsyncLocalStorage.snapshot(), idleTimer });

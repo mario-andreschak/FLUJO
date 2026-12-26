@@ -282,13 +282,13 @@ export async function answerMatter(
   const [conversationId, inputId] = [id.slice(0, id.indexOf('~')), id.slice(id.indexOf('~') + 1)];
   if (!conversationId || !inputId) return { input: { outcome: 'not_waiting' } };
   const state = await loadConversationState(conversationId, { throwOnReadError: true });
-  if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : liveInputs(conversationId).length > 0)) {
+  const noteId = noteOfMatter(id);
+  if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : noteId !== undefined || liveInputs(conversationId).length > 0)) {
     return { input: { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' } };
   }
-  const noteId = noteOfMatter(id);
   if (noteId) {
     if (answer.action !== 'keep' && answer.action !== 'drop') return undefined;
-    return { input: await decideNote(noteId, answer) ? { outcome: 'answered', conversationId } : { outcome: 'not_waiting' } };
+    return { input: await decideNote(noteId, conversationId, answer) ? { outcome: 'answered', conversationId } : { outcome: 'not_waiting' } };
   }
   if (id === matterOfEnd(conversationId)) {
     const input = await answerEndedChat(conversationId, answer);

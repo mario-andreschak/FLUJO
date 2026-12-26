@@ -118,6 +118,16 @@ describe('Improve agents', () => {
       expect(asked()).toEqual(['When do you open?']);
     });
 
+    it.each(['{"cases":', '"text"', '{"name":"Hours"}'])('does not keep the page from opening when what is saved is damaged: %s', async (damaged) => {
+      await open();
+      await write('When do you open?');
+      window.localStorage.setItem(Object.keys(window.localStorage)[0], damaged);
+      await openAgain();
+      expect(asked()).toEqual([]);
+      await write('Are you open on Sunday?');
+      expect(asked()).toEqual(['Are you open on Sunday?']);
+    });
+
     it('follows what another window writes', async () => {
       await open();
       await write('When do you open?');

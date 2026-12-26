@@ -31,9 +31,12 @@ import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
+import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
 import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
+
+const log = createLogger('backend/execution/flow/conversationList');
 
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
@@ -114,7 +117,10 @@ function chatsOf(
 
 /** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
 export async function openChats(personas: boolean): Promise<Chats> {
-  const [index] = await Promise.all([openConversationIndex(), openWaitingNotes()]);
+  const [index] = await Promise.all([
+    openConversationIndex(),
+    openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error)),
+  ]);
   const chats = chatsOf(index, personas);
   await chats.learn(index.ids());
   return chats;

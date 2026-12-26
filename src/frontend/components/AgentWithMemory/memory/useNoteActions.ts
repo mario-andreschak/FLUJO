@@ -60,10 +60,11 @@ export function useNoteActions() {
       merge: async (groups: readonly (readonly MemoryItem[])[]) => {
         const kept = groups.map(([note]) => note);
         const extra = groups.flatMap(([, ...others]) => others);
-        const pinned = groups.filter(([note, ...others]) => !important.has(note.id) && others.some(({ id }) => important.has(id)));
+        const toPin = groups.filter(([note, ...others]) => !important.has(note.id) && others.some(({ id }) => important.has(id)))
+          .map(([note]) => note);
         const suggested = kept.filter(({ status }) => status === 'candidate');
         if ((await forEach(suggested, ({ id }) => personasService.activateMemory(agentId, id))).length < suggested.length) return;
-        await forEach(pinned.map(([note]) => note), ({ id }) => personasService.pinMemory(agentId, id, true));
+        if ((await forEach(toPin, ({ id }) => personasService.pinMemory(agentId, id, true))).length < toPin.length) return;
         await forEach(
           extra,
           ({ id }) => personasService.forgetMemory(agentId, id),

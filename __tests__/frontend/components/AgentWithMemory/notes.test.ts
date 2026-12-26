@@ -17,9 +17,10 @@ it('counts whole days until an unconfirmed note is forgotten', () => {
   expect(daysLeft(note({ id: 'y', expiresAt: DAY }), 0)).toBeUndefined();
 });
 
-it('offers "always in mind" only for facts a person or an app stands for', () => {
+it('offers "always in mind" for every note that counts, but not for text from outside', () => {
   expect(mayBeImportant(note({ id: 'a' }))).toBe(true);
-  expect(mayBeImportant(note({ id: 'b', trust: 'model_inference' }))).toBe(false);
+  expect(mayBeImportant(note({ id: 'b', trust: 'model_inference' }))).toBe(true);
+  expect(mayBeImportant(note({ id: 'd', trust: 'external_untrusted' }))).toBe(false);
   expect(mayBeImportant(note({ id: 'c', status: 'candidate' }))).toBe(false);
 });
 

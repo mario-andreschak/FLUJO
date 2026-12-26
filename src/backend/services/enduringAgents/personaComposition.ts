@@ -4,6 +4,7 @@ import { flowService } from '@/backend/services/flow';
 import { agentIsGone } from '@/backend/services/flow/agentIsGone';
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import type { Flow } from '@/shared/types/flow';
+import { isConfirmedNote } from '@/shared/utils/confirmedNote';
 import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
@@ -184,7 +185,7 @@ async function requireMemories(persona: Persona, memoryRefs: readonly string[]):
         `MemoryItem ${JSON.stringify(memoryRef)} is not active.`,
       );
     }
-    if (memory.trust !== 'explicit_user' && memory.trust !== 'verified_tool') {
+    if (!isConfirmedNote(memory)) {
       throw new PersonaDomainConflictError(
         `MemoryItem ${JSON.stringify(memoryRef)} is not eligible for core memory.`,
       );

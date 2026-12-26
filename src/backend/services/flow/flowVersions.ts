@@ -29,6 +29,7 @@ import {
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
+import { replaceFileWithRetry } from '@/utils/transientFileRetry';
 import { lastChangeTo, listHistory } from '@/backend/services/sharedItems/history';
 import { itemRevision } from '@/backend/services/sharedItems/kinds';
 import { flowDifference, type FlowDifference } from '@/shared/utils/flowDifference';
@@ -171,19 +172,23 @@ async function versionsOfDeleted({ id, itemId, deletedAt }: DeletedFlow): Promis
   return { folder: itemId, records: underId.filter(({ savedAt }) => savedAt <= deletedAt) };
 }
 
-async function moveVersions(deleted: DeletedFlow, to: string, flowId: string): Promise<void> {
+/** The versions of a deleted flow follow it to the id it comes back under. */
+export async function bringVersionsBack(deleted: DeletedFlow, flowId: string): Promise<void> {
   const { folder, records } = await versionsOfDeleted(deleted);
-  if (folder === to) return;
+  if (folder === flowId) return;
   for (const record of records) {
-    await saveCollectionItem(versionsCollection(to), record.versionId, { ...record, flowId, flow: { ...record.flow, id: flowId } });
+    await saveCollectionItem(versionsCollection(flowId), record.versionId, { ...record, flowId, flow: { ...record.flow, id: flowId } });
     await deleteCollectionItem(versionsCollection(folder), record.versionId);
   }
 }
 
-export const setVersionsAside = (deleted: DeletedFlow): Promise<void> => moveVersions(deleted, asideFolder(deleted.id), deleted.itemId);
-
-/** The versions of a deleted flow follow it to the id it comes back under. */
-export const bringVersionsBack = (deleted: DeletedFlow, flowId: string): Promise<void> => moveVersions(deleted, flowId, flowId);
+/** The whole folder moves in one step, so a stop in between leaves nothing under the id. */
+export async function setVersionsAside({ id, itemId }: DeletedFlow): Promise<void> {
+  const [from, to] = [itemId, asideFolder(id)].map(folder => path.join(getWorkspaceDataDir(), 'db', versionsCollection(folder)));
+  await replaceFileWithRetry(from, to, { label: 'flow-versions-aside' }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+}
 
 export async function forgetVersionsOfDeleted(deleted: DeletedFlow): Promise<void> {
   const { folder, records } = await versionsOfDeleted(deleted);

@@ -190,6 +190,17 @@ it('makes notes that say the same one note, which stays important, and undoes it
   expect(await screen.findByRole('button', { name: 'These say the same (1)' })).toBeInTheDocument();
 });
 
+it('forgets no copy when the note that stays could not be marked as important', async () => {
+  serveNotes([note({ id: 'full', content: 'Hollmann Mill delivers flour on Tuesdays' }), note({ id: 'short', content: 'Hollmann Mill delivers flour' })], ['short']);
+  jest.spyOn(personasService, 'noteCopies').mockResolvedValue([[note({ id: 'full' }), note({ id: 'short' })]]);
+  jest.spyOn(personasService, 'pinMemory').mockRejectedValue(new PersonasApiError(500, 'disk'));
+  await openAgent('?area=memory');
+  fireEvent.click(await screen.findByRole('button', { name: 'These say the same (1)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make it one note' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('That did not work.');
+  expect(personasService.forgetMemory).not.toHaveBeenCalled();
+});
+
 it('lets the person decide between two notes that contradict each other, and undo it', async () => {
   serveNotes([
     note({ id: 'a', content: 'Open on Monday', conflictsWith: ['b'] }),

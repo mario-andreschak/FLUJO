@@ -7,7 +7,9 @@ import { readChatList } from '@/backend/execution/flow/conversationList';
 import { chatSearchOfUrl, searchChats } from '@/backend/execution/flow/conversationSearch';
 import { flowService } from '@/backend/services/flow';
 import { createPersonaFromRole, listPersonaFlowDispatches, listPersonas, pumpPersonaFlowDispatches } from '@/backend/services/enduringAgents';
-import { listMemoryItems } from '@/backend/services/enduringAgents/store';
+import { pinMemoryToCore } from '@/backend/services/enduringAgents/memoryKernel';
+import { getPersona, listMemoryItems } from '@/backend/services/enduringAgents/store';
+import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import type { ConversationListItem, Matter, MattersAnswer } from '@/shared/types/chatPage';
 import { NextRequest } from 'next/server';
 import { ensureTestRole, TEST_ROLE_VERSION_ID } from '../enduringAgents/fixtures/personaFactory';
@@ -91,6 +93,33 @@ it('stand under the answer until the person keeps them, and the agent does not p
 
   await talk('next', mira, 'Who brings the flour?', { name: 'recall', args: { query: 'flour' } });
   expect(chats.asked.some(({ said }) => said.includes('Who brings the flour?') && said.includes('Hollmann Mill'))).toBe(true);
+});
+
+it('stay important when the person keeps the correction of an important one, which the agent then has always in mind', async () => {
+  const lena = await newPersona('Lena');
+  await talk('important', lena, 'Hollmann Mill brings our flour every Tuesday.', note(FACT));
+  await answer((await cardsOf('important'))[0].id, 'keep');
+  const [{ id }] = await listMemoryItems(lena);
+  await pinMemoryToCore(lena, id);
+  const newer = 'Hollmann Mill delivers flour on Wednesdays.';
+  await talk('corrected', lena, 'They come on Wednesdays now.', note(newer, { note_id: id }));
+  expect((await answer((await cardsOf('corrected'))[0].id, 'keep')).status).toBe(200);
+  const kept = (await listMemoryItems(lena)).find(({ content }) => content === newer)!;
+  expect((await getPersona(lena))!.coreMemoryItemIds).toEqual([kept.id]);
+  await talk('in-mind', lena, 'When does the flour come?');
+  expect(chats.asked.some(({ said }) => said.includes('When does the flour come?') && said.includes(newer))).toBe(true);
+});
+
+it('are decided on only by the person at this computer, and only in a chat they come from', async () => {
+  const otto = await newPersona('Otto');
+  await talk('own', otto, 'We sell bread.', note('The shop sells bread.'));
+  const [{ id }] = await cardsOf('own');
+  const elsewhere = id.replace(/^own~/, 'no-such-chat~');
+  for (const asked of [id, elsewhere]) {
+    expect(await answerMatter(asked, { action: 'keep' }, false)).toMatchObject({ input: { outcome: 'refused', status: 403 } });
+  }
+  expect(await answerMatter(elsewhere, { action: 'keep' }, true)).toEqual({ input: { outcome: 'not_waiting' } });
+  expect(await notesOf(otto)).toEqual([['The shop sells bread.', 'candidate']]);
 });
 
 it('are forgotten when the person does not want them', async () => {

@@ -4,8 +4,8 @@ import path from 'node:path';
 
 const host = globalThis as typeof globalThis & { __flujoFilesOfAnswer?: AsyncLocalStorage<Set<string>>; __flujoAnswersOfFile?: Map<string, Set<Seen>> };
 const filesOfAnswer = host.__flujoFilesOfAnswer ??= new AsyncLocalStorage<Set<string>>();
-/** What an answer was last seen to stand under. */
-interface Seen { seenUnder?: unknown }
+/** The last look at the files of an answer, and the lock it was made under. */
+interface Seen { seen?: { under: unknown; isSame: Promise<boolean> } }
 const answersOfFile = host.__flujoAnswersOfFile ??= new Map<string, Set<Seen>>();
 /** A file that changed this recently may change again without its times telling: they move in steps of up to 16 ms. */
 const TOO_YOUNG_MS = 50;
@@ -19,7 +19,7 @@ export function noteFileOfAnswer(file: string): void {
 export function noteFileChanged(changed: string): void {
   const target = path.resolve(changed);
   for (const [file, answers] of answersOfFile) {
-    if (file === target || file.startsWith(target + path.sep)) answers.forEach(answer => { answer.seenUnder = undefined; });
+    if (file === target || file.startsWith(target + path.sep)) answers.forEach(answer => { answer.seen = undefined; });
   }
 }
 
@@ -30,22 +30,25 @@ const look = (file: string): Promise<BigIntStats | undefined> => fs.lstat(file, 
 const nameOf = ({ dev, ino, mode, uid, gid }: BigIntStats) => [dev, ino, mode, uid, gid].join(':');
 const markOfFile = (file?: BigIntStats) => file ? `${nameOf(file)}:${file.nlink}:${file.size}:${file.mtimeNs}:${file.ctimeNs}` : '-';
 
-/** What tells whether any of these files is another one by now, and when the youngest of them changed. */
-async function marksOfFiles(files: readonly string[]): Promise<{ marks: string; changedAt: number }> {
-  const seen = await Promise.all(files.map(look));
-  return {
-    marks: seen.map(markOfFile).join('|'),
-    changedAt: Math.max(0, ...seen.map(file => file ? Number(file.ctimeNs / BigInt(1_000_000)) : 0)),
-  };
+/**
+ * What tells whether any of these files, or a folder they lie in, is another one by now, and whether one of them is too
+ * young to tell. `undefined` when they cannot be looked at just now.
+ */
+async function marksOf(files: readonly string[]): Promise<{ marks: string; isYoung: boolean } | undefined> {
+  const now = Date.now();
+  const lookAtAll = (paths: readonly string[]) => Promise.all(paths.map(look));
+  try {
+    const [seen, folders] = await Promise.all([lookAtAll(files), lookAtAll([...new Set(files.map(file => path.dirname(file)))])]);
+    return {
+      marks: [...seen.map(markOfFile), ...folders.map(folder => folder ? nameOf(folder) : '-')].join('|'),
+      isYoung: seen.some(file => file && Math.abs(now - Number(file.ctimeNs / BigInt(1_000_000))) <= TOO_YOUNG_MS),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
-/** The same for the folders they lie in. */
-async function marksOfFolders(files: readonly string[]): Promise<string> {
-  const folders = await Promise.all([...new Set(files.map(file => path.dirname(file)))].map(look));
-  return folders.map(folder => folder ? nameOf(folder) : '-').join('|');
-}
-
-interface Known<Answer> extends Seen { answer: Answer; files: string[]; marks?: { files: string; folders: string } }
+interface Known<Answer> extends Seen { answer: Answer; files: string[]; marks?: string }
 
 /**
  * Answers that are read from several stored files and asked for again and again. An answer stands for as long as each file
@@ -62,11 +65,10 @@ export class UnchangedAnswers<Answer> {
   async standing(key: string, lock?: unknown): Promise<{ answer: Answer } | undefined> {
     const known = this.known.get(key);
     if (!known?.marks) return undefined;
-    if (lock === undefined || known.seenUnder !== lock) {
-      known.seenUnder = lock;
-      const [files, folders] = await Promise.all([marksOfFiles(known.files), marksOfFolders(known.files)]);
-      if (files.marks !== known.marks.files || folders !== known.marks.folders) return undefined;
+    if (lock === undefined || known.seen?.under !== lock) {
+      known.seen = { under: lock, isSame: marksOf(known.files).then(now => now?.marks === known.marks) };
     }
+    if (!await known.seen!.isSame) return undefined;
     known.files.forEach(noteFileOfAnswer);
     return known;
   }
@@ -75,18 +77,13 @@ export class UnchangedAnswers<Answer> {
   async read(key: string, read: () => Promise<Answer>): Promise<{ answer: Answer; isWhole: boolean }> {
     const last = this.known.get(key);
     this.forget(key);
-    const startedAt = Date.now();
-    const before = last && await Promise.all([marksOfFiles(last.files), marksOfFolders(last.files)]);
+    const before = last && await marksOf(last.files);
     const files = new Set<string>();
     const answer = await filesOfAnswer.run(files, read);
     files.forEach(noteFileOfAnswer);
     const known: Known<Answer> = { answer, files: [...files] };
-    if (last && before && files.size && before[0].changedAt < startedAt - TOO_YOUNG_MS && known.files.every(file => last.files.includes(file))) {
-      const after = await Promise.all([marksOfFiles(last.files), marksOfFolders(last.files)]);
-      if (after[0].marks === before[0].marks && after[1] === before[1]) {
-        Object.assign(known, { files: last.files, marks: { files: after[0].marks, folders: after[1] } });
-      }
-    }
+    if (last && before && files.size && !before.isYoung && known.files.every(file => last.files.includes(file))
+      && (await marksOf(last.files))?.marks === before.marks) Object.assign(known, { files: last.files, marks: before.marks });
     this.keep(key, known);
     return { answer, isWhole: known.marks !== undefined };
   }

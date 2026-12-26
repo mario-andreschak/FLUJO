@@ -45,6 +45,6 @@ export async function deleteOwnerRunsWithoutChat(isInTrash: (conversationId: str
     if (isInTrash(conversationId) || await isChat(conversationId)) continue;
     await retryTransientFileOperation(async () => {
       if ((await fs.stat(filename)).mtimeMs < now - SETTLED_AFTER_MS) await fs.rm(filename);
-    }, { label: 'chat-records-delete' });
+    }, { label: 'chat-records-delete' }).catch(error => log.warn('Could not remove a record of a deleted chat; the next start tries again', { conversationId, error }));
   }
 }

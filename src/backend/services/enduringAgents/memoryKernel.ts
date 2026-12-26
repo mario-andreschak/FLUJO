@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { isConfirmedNote } from '@/shared/utils/confirmedNote';
 import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { createLogger } from '@/utils/logger';
 import {
@@ -209,6 +210,11 @@ export function assertActivationPolicy(
     throw new PersonaDomainConflictError('Verified-tool memory requires tool-result provenance.');
   }
 }
+
+/** The person decided for a note that counts already, so they stand for it from now on. */
+const confirmedByPerson = (note: MemoryItem, now: number): MemoryItem => (
+  note.status === 'active' && note.trust === 'model_inference' && note.reviewedAt === undefined ? { ...note, reviewedAt: now } : note
+);
 
 /** So long a suggestion stays once the person had it before them. Until then it waits without an end. */
 const REVIEW_WITHIN_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -620,13 +626,13 @@ export async function resolveMemoryConflict(
     };
     if (parsed.action === 'keep_left') {
       nextLeft = {
-        ...nextLeft,
+        ...confirmedByPerson(nextLeft, nextLeft.updatedAt),
         supersedes: [...new Set([...(nextLeft.supersedes ?? []), right.id])].sort(),
       };
       nextRight = { ...nextRight, status: 'superseded' };
     } else if (parsed.action === 'keep_right') {
       nextRight = {
-        ...nextRight,
+        ...confirmedByPerson(nextRight, nextRight.updatedAt),
         supersedes: [...new Set([...(nextRight.supersedes ?? []), left.id])].sort(),
       };
       nextLeft = { ...nextLeft, status: 'superseded' };
@@ -903,11 +909,11 @@ export async function activateMemory(
     });
     const supersededIds = new Set(item.supersedes ?? []);
     if (supersededIds.size > 0) {
-      const nextCore = (persona.coreMemoryItemIds ?? []).filter((id) => !supersededIds.has(id));
-      if (nextCore.length !== (persona.coreMemoryItemIds ?? []).length) {
+      const core = persona.coreMemoryItemIds ?? [];
+      if (core.some((id) => supersededIds.has(id))) {
         await updatePersona({
           ...persona,
-          coreMemoryItemIds: nextCore,
+          coreMemoryItemIds: [...new Set(core.map((id) => (supersededIds.has(id) ? item.id : id)))],
           updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
         });
       }
@@ -1006,10 +1012,13 @@ export async function pinMemoryToCore(
 ): Promise<MemoryItem[]> {
   return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
     assertPersonaMayChangeMemory(persona, options);
-    const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
-    if (item.status !== 'active' || (item.trust !== 'explicit_user' && item.trust !== 'verified_tool')) {
-      throw new PersonaDomainConflictError('Core memory requires active explicit-user or verified-tool trust.');
+    const stored = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+    const now = Math.max(Date.now(), stored.updatedAt + 1);
+    const item = options.executionAuthority ? stored : confirmedByPerson(stored, now);
+    if (item.status !== 'active' || !isConfirmedNote(item)) {
+      throw new PersonaDomainConflictError('Only a note that counts, and that is from the user or an app or was kept by the user, can always be in mind.');
     }
+    if (item !== stored) await saveMemoryItem({ ...item, updatedAt: now });
     const ids = [...new Set([...(persona.coreMemoryItemIds ?? []), item.id])];
     if (ids.length !== (persona.coreMemoryItemIds ?? []).length) {
       await updatePersona({

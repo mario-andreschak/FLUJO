@@ -105,11 +105,11 @@ export async function noteMatters(conversationId: string, place: Pick<Matter, 's
   }));
 }
 
-/** The person decides about a note. `false`: nothing waits any more. */
-export async function decideNote(noteId: string, { action }: MatterAnswer): Promise<boolean> {
+/** The person decides about a note from this chat. `false`: nothing waits there any more. */
+export async function decideNote(noteId: string, conversationId: string, { action }: MatterAnswer): Promise<boolean> {
   await openWaitingNotes();
   const note = everyWorkspace.get(getCurrentWorkspace())?.notes.get(noteId);
-  if (!note) return false;
+  if (!note || !chatsOfNote(note).includes(conversationId)) return false;
   await (action === 'keep' ? activateMemory : forgetMemory)(note.personaId, note.id);
   return true;
 }

@@ -65,3 +65,22 @@ it('is looked at once under one lock, unless this FLUJO changed one of its files
   noteFileChanged(folder);
   expect(await answers.standing('said', lock)).toBeUndefined();
 });
+
+it('does not stand when its files cannot be looked at just now, also for the next one under the same lock', async () => {
+  const lock = {};
+  await know();
+  const looks = jest.spyOn(fs, 'lstat').mockRejectedValue(Object.assign(new Error('denied'), { code: 'EPERM' }));
+  expect(await answers.standing('said', lock)).toBeUndefined();
+  expect(await answers.standing('said', lock)).toBeUndefined();
+  expect(await answers.read('said', read)).toEqual({ answer: 'one', isWhole: false });
+  looks.mockRestore();
+  await know();
+  expect(await answers.standing('said', lock)).toMatchObject({ answer: 'one' });
+});
+
+it('counts on files from a time to come, after the clock was set back', async () => {
+  await ask();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000);
+  expect((await answers.read('said', read)).isWhole).toBe(true);
+  clock.mockRestore();
+});

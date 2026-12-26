@@ -68,3 +68,18 @@ it('tells the one who works with it when it was taken away', async () => {
   await fs.unlink(lockFile());
   expect(await work()).toBe('worked');
 });
+
+it('does not stay with nobody when its file cannot be read for a while', async () => {
+  const read = fs.readFile;
+  const reads = jest.spyOn(fs, 'readFile');
+  let isBusy = true;
+  await expect(withPersonaRuntimeLock('persona_jim', async () => {
+    reads.mockImplementation((async (...asked: Parameters<typeof read>) => {
+      if (isBusy && asked[0] === lockFile()) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return read(...asked);
+    }) as typeof read);
+  })).rejects.toMatchObject({ code: 'EBUSY' });
+  isBusy = false;
+  expect(await work()).toBe('worked');
+  reads.mockRestore();
+});
