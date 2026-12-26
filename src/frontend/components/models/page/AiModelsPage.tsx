@@ -144,7 +144,8 @@ export default function AiModelsPage() {
     change(model.id, changes);
     setUndos(items => [...items, {
       id,
-      message: t('aiModels.askFlujoChanged', { name: nameOfModel(model) }),
+      name: nameOfModel(model),
+      message: t('aiModels.askFlujoChanged'),
       onUndo: () => {
         change(model.id, before);
         setUndos(rest => rest.filter(item => item.id !== id));

@@ -91,7 +91,8 @@ export function useComposition() {
         const index = before.behaviors.findIndex((ability) => ability.ref === ref);
         const ability = before.behaviors[index];
         return act(() => setAbilities((abilities) => abilities.filter((other) => other.ref !== ref)), ability ? {
-          message: t('agentPage.removedNote', { name }),
+          name,
+          message: t('agentEdit.removed'),
           run: () => setAbilities((abilities) => putAbilityBack(abilities, ability, index)),
         } : undefined);
       },

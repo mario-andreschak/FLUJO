@@ -7,6 +7,7 @@ export interface Step {
   id: string;
   /** What the page shows as done meanwhile, when it is more than `id`. */
   covers?: readonly string[];
+  name?: string;
   /** Says it as done, beside Undo. */
   message: string;
   /** Really does it, once Undo is gone. Answers why it failed. */
@@ -69,7 +70,7 @@ export function useUnlessUndone(refresh: () => Promise<unknown>) {
     isDone: (id: string) => shown.some(({ step }) => (step.covers ?? [step.id]).includes(id)),
     /** It can still be undone. */
     isWaiting: (id: string) => stepsThatWait.some((step) => step.id === id),
-    toasts: stepsThatWait.map(({ id, message }): UndoToastItem => ({ id, message, onUndo: undo })),
+    toasts: stepsThatWait.map(({ id, name, message }): UndoToastItem => ({ id, name, message, onUndo: undo })),
     dismiss: (id: string) => { void finish(id); },
     problem,
     forgetProblem: () => setProblem(null),

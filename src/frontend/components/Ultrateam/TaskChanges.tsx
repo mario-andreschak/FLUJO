@@ -19,7 +19,7 @@ import type { Act, TeamMachines } from './useTeam';
 
 type NewState = Omit<Extract<UltrateamAction, { action: 'change-task' }>, 'action' | 'taskId'>;
 /** What was just changed, and what Undo makes of it. */
-interface JustChanged { id: string; message: string; taskId: string; back: NewState }
+interface JustChanged { id: string; name: string; message: string; taskId: string; back: NewState }
 
 interface Texts { problem: string; acceptance: string }
 /** A text being changed: as the task had it when the person began, and as they wrote it so far. `isPutAway`: its form is closed. */
@@ -197,7 +197,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     const made = done.task && done.task !== taskId ? done.task : undefined;
     setJustChanged((now) => [...now, {
       id: `${taskId}-${Date.now()}`,
-      ...(made ? { taskId: made, message: t('ultrateam.task.madeNew', { task: (to.text ?? title).split('\n')[0] }), back: { takenBack: true } } : { taskId, message, back }),
+      ...(made ? { taskId: made, name: (to.text ?? title).split('\n')[0], message: t('ultrateam.task.madeNew'), back: { takenBack: true } } : { taskId, name: title, message, back }),
     }]);
     return true;
   };
@@ -214,7 +214,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
       { key: 'text', label: t('ultrateam.task.changeText'), onSelect: () => { if (!drafts[taskId] || drafts[taskId].isPutAway) startWriting(task); } },
       ...(isWholeJob || column === 'done' ? [] : [
         { key: 'owner', label: t('ultrateam.task.give'), onSelect: () => setGiving(taskId) },
-        { key: 'take-back', label: t('ultrateam.task.takeBack'), onSelect: () => { void change(task, { takenBack: true }, t('ultrateam.task.wasTakenBack', { task: title }), { takenBack: false }); } },
+        { key: 'take-back', label: t('ultrateam.task.takeBack'), onSelect: () => { void change(task, { takenBack: true }, t('ultrateam.task.wasTakenBack'), { takenBack: false }); } },
       ]),
     ];
   };
@@ -229,10 +229,10 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     const saveText = async (to: NewState) => {
       const { problem, acceptance } = textsOf(task);
       const back = to.text === undefined ? { acceptance } : { text: problem, acceptance };
-      if (await change(task, to, t('ultrateam.task.textChanged', { task: title }), back)) write(taskId, undefined);
+      if (await change(task, to, t('ultrateam.task.textChanged'), back)) write(taskId, undefined);
     };
     const giveTo = async (name: string | null) => {
-      const message = name ? t('ultrateam.task.given', { name, task: title }) : t('ultrateam.task.givenNobody', { task: title });
+      const message = name ? t('ultrateam.task.given', { name }) : t('ultrateam.task.givenNobody');
       if (await change(task, { name }, message, { name: assignee ?? null })) setGiving(null);
     };
     return (
@@ -283,7 +283,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
           ))}
         </Fold>
       )}
-      <UndoToast items={justChanged.map((one) => ({ id: one.id, message: one.message, onUndo: () => { void undo(one); } }))} onDismiss={forget} />
+      <UndoToast items={justChanged.map((one) => ({ id: one.id, name: one.name, message: one.message, onUndo: () => { void undo(one); } }))} onDismiss={forget} />
     </>
   );
 

@@ -49,7 +49,8 @@ export default function AccountRow({ account, page, onChanged }: { account: Flee
   };
   const remove = () => unlessUndone.add({
     id: `account:${accountId}`,
-    message: madeWithIt.length > 0 ? t('machines.accounts.removed', { machines: formatList(madeWithIt) }) : t('fleet.account.removed', { label }),
+    name: label,
+    message: madeWithIt.length > 0 ? t('machines.accounts.removed', { machines: formatList(madeWithIt) }) : t('agentEdit.removed'),
     run: async () => {
       const result = await actions.run(`remove:${accountId}`, FLEET_API.account(accountId), { method: 'DELETE', body: {}, keepalive: true });
       await onChanged();

@@ -163,6 +163,8 @@ export interface NewWords {
 
 /** Something this person did a moment ago and can still take back. */
 export interface UndoOffer {
+  /** The one thing it is about. */
+  name?: string;
   says: (words: Pick<I18nContextValue, 't' | 'tp' | 'formatList'>) => string;
   undo: () => void | Promise<void>;
   /** The person did not undo it. */

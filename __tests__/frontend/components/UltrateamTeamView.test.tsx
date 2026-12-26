@@ -271,7 +271,7 @@ describe('the team view', () => {
       fireEvent.change(text, { target: { value: 'Explain the setup on Windows. ' } });
       fireEvent.submit(form);
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', text: 'Explain the setup on Windows.' }]));
-      expect(await screen.findByText('Text changed: Write part one')).toBeTruthy();
+      expect(await screen.findByText('Text changed.')).toBeTruthy();
       expect(screen.queryByRole('form', { name: 'Change the text' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', text: 'Explain the setup.', acceptance: 'Readers can follow it.' }));
@@ -351,7 +351,7 @@ describe('the team view', () => {
       answerWith(without);
       await choose('Write part one', 'Take back');
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', takenBack: true }]));
-      expect(await screen.findByText('Taken back: Write part one')).toBeTruthy();
+      expect(await screen.findByText('Taken back.')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Taken back: 1' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', takenBack: false }));
@@ -367,7 +367,7 @@ describe('the team view', () => {
       fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: 'Write part two again' } });
       answerWith(withJob(), 'part-2-2');
       fireEvent.submit(form);
-      expect(await screen.findByText('New task made: Write part two again')).toBeTruthy();
+      expect(await screen.findByText('New task made.')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-2-2', takenBack: true }));
     });
@@ -380,7 +380,7 @@ describe('the team view', () => {
         fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: `Again ${made}` } });
         answerWith(withJob(), made);
         fireEvent.submit(form);
-        await screen.findByText(`New task made: Again ${made}`);
+        await waitFor(() => expect(screen.getAllByText('New task made.').at(-1)!.parentElement).toHaveTextContent(`Again ${made}`));
       }
       fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]);
       await waitFor(() => expect(sent()[2]).toEqual({ action: 'change-task', taskId: 'part-2-2', takenBack: true }));

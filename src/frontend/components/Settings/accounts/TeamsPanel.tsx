@@ -50,7 +50,7 @@ export default function TeamsPanel({ teams, me, isAdmin, reload }: { teams: Team
         }} />
       )}
       <UndoToast
-        items={deleted ? [{ id: deleted.id, message: t('settings.users.team.deleted', { team: deleted.name }), onUndo: () => void bringBack(deleted) }] : []}
+        items={deleted ? [{ id: deleted.id, name: deleted.name, message: t('trash.deleted'), onUndo: () => void bringBack(deleted) }] : []}
         onDismiss={() => setDeleted(undefined)}
       />
     </Stack>

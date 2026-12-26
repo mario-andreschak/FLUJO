@@ -97,7 +97,8 @@ export function useMachineActions(machine: FleetMachineView, page: PageParts) {
     leave(machineId);
     unlessUndone.add({
       id: machineId,
-      message: t('machines.unlinked', { name }),
+      name,
+      message: t('machines.unlinkedNote'),
       run: async () => {
         const result = await fleetRequest(FLEET_API.link(machineId), { method: 'DELETE', keepalive: true }, t);
         return result.ok ? undefined : result.problem;

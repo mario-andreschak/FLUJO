@@ -75,7 +75,8 @@ export default function Apps({ opened }: { opened?: string }) {
       : act(() => personasService.grantApp(id, { mcpServerName: server.name })));
   };
   const remove = (grant: PersonaAppGrant, name: string) => act(() => personasService.revokeApp(id, grant.id), {
-    message: t('agentPage.removedNote', { name }),
+    name,
+    message: t('agentEdit.removed'),
     run: () => personasService.grantApp(id, appChoice(grant)),
   });
   const open = (grant: PersonaAppGrant, { name, uri }: McpDiscoveredApp) => act(async () => {

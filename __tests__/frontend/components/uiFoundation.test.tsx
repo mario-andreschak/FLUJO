@@ -401,6 +401,14 @@ describe('UndoToast', () => {
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
 
+  it('says what was done below the name of the one thing it was done to, wherever it comes from', () => {
+    const show = (name?: string) => <UndoToast items={[{ id: 'one', name, message: 'Deleted.', onUndo: jest.fn() }]} onDismiss={jest.fn()} />;
+    const { rerender } = render(show('Weekly report'));
+    expect(screen.getByText('Deleted.').previousElementSibling).toHaveTextContent(/^Weekly report$/);
+    rerender(show());
+    expect(screen.getByText('Deleted.').previousElementSibling).toBeNull();
+  });
+
   it('is undone with the key it names, except where a field has its own Undo', () => {
     const { onUndo } = renderToasts();
     expect(screen.getAllByText('Ctrl+Z')).toHaveLength(2);

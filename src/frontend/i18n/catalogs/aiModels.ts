@@ -317,5 +317,5 @@ export const aiModelsMessageRows = {
   'aiModels.agentName': ['{name} agent', 'Agente {name}', '{name}-Agent', 'Agent {name}', 'Agente {name}', 'Agente {name}', '{name} 智能体'],
 
   'aiModels.notSaved': ['This could not be saved.', 'No se pudo guardar.', 'Das konnte nicht gespeichert werden.', 'Cela n’a pas pu être enregistré.', 'Non è stato possibile salvare.', 'Não foi possível salvar.', '无法保存。'],
-  'aiModels.askFlujoChanged': ['{name} was changed.', '{name} se modificó.', '{name} wurde geändert.', '{name} a été modifié.', '{name} è stato modificato.', '{name} foi alterado.', '{name} 已更改。'],
+  'aiModels.askFlujoChanged': ['Changed.', 'Modificado.', 'Geändert.', 'Modifié.', 'Modificato.', 'Alterado.', '已更改。'],
 } as const satisfies Record<string, MessageRow>;

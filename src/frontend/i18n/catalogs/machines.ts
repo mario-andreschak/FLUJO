@@ -194,6 +194,7 @@ export const machinesMessageRows = {
     '那里是 FLUJO {version}。更新需要一两分钟。正在那里工作的对话之后会继续，所有内容都会保留。',
   ],
   'machines.team.started': ['The team works on {name} now.', 'El equipo de IA ya trabaja en {name}.', 'Das Team arbeitet jetzt auf {name}.', 'L’équipe travaille maintenant sur {name}.', 'Il team ora lavora su {name}.', 'A equipe já trabalha em {name}.', '团队现在在 {name} 上工作。'],
+  'machines.unlinkedNote': ['No longer connected.', 'Ya no está conectada.', 'Nicht mehr verbunden.', 'N’est plus connectée.', 'Non è più collegata.', 'Não está mais conectada.', '已断开连接。'],
   'machines.unlinked': ['{name} is no longer connected.', '{name} ya no está conectada.', '{name} ist nicht mehr verbunden.', '{name} n’est plus connectée.', '{name} non è più collegata.', '{name} não está mais conectada.', '{name} 已断开连接。'],
   'machines.linked': ['{name} is connected.', '{name} está conectada.', '{name} ist verbunden.', '{name} est connectée.', '{name} è collegata.', '{name} está conectada.', '{name} 已连接。'],
   'machines.delete.title': ['Delete {name}?', '¿Eliminar {name}?', '{name} löschen?', 'Supprimer {name} ?', 'Eliminare {name}?', 'Excluir {name}?', '删除 {name}？'],

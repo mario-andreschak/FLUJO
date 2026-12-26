@@ -19,7 +19,8 @@ export function useStopWithUndo(team: UltrateamView | null, act: Act) {
   const dismiss = () => setStopped(undefined);
   const offers = stopped && team && team.status !== 'working' ? [{
     id: stopped.id,
-    message: t('fleet.swarm.stoppedNotice', { name: stopped.name }),
+    name: stopped.name,
+    message: t('fleet.swarm.stoppedNotice'),
     onUndo: () => { dismiss(); void undoStop(act, stopped.before); },
   }] : [];
   return { stop, offers, dismiss };

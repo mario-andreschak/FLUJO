@@ -100,9 +100,9 @@ export const chatListMessageRows = {
   'chat.list.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'chat.list.restore': ['Restore', 'Restaurar', 'Wiederherstellen', 'Restaurer', 'Ripristina', 'Restaurar', '恢复'],
 
-  'chat.list.deleted.one': ['{name} is deleted', '{name} se ha eliminado', '{name} ist gelöscht', '{name} est supprimé', '{name} è stata eliminata', '{name} foi excluído', '{name} 已删除'],
+  'chat.list.deleted.one': ['Deleted.', 'Eliminado.', 'Gelöscht.', 'Supprimé.', 'Eliminata.', 'Excluído.', '已删除。'],
   'chat.list.deleted.other': ['{count} chats deleted', '{count} chats eliminados', '{count} Chats gelöscht', '{count} chats supprimés', '{count} chat eliminate', '{count} chats excluídos', '已删除 {count} 个聊天'],
-  'chat.list.archived.one': ['{name} is archived', '{name} se ha archivado', '{name} ist archiviert', '{name} est archivé', '{name} è stata archiviata', '{name} foi arquivado', '{name} 已归档'],
+  'chat.list.archived.one': ['Archived.', 'Archivado.', 'Archiviert.', 'Archivé.', 'Archiviata.', 'Arquivado.', '已归档。'],
   'chat.list.archived.other': ['{count} chats archived', '{count} chats archivados', '{count} Chats archiviert', '{count} chats archivés', '{count} chat archiviate', '{count} chats arquivados', '已归档 {count} 个聊天'],
   'chat.list.deleteMany': ['Delete {count} chats?', '¿Eliminar {count} chats?', '{count} Chats löschen?', 'Supprimer {count} chats ?', 'Eliminare {count} chat?', 'Excluir {count} chats?', '删除 {count} 个聊天？'],
   'chat.list.deleteManyBody': ['Chats that are working are stopped. For 30 days you can get them back under “Deleted chats”.', 'Los chats que estén trabajando se detienen. Durante 30 días puedes recuperarlos en «Chats eliminados».', 'Chats, die gerade arbeiten, werden gestoppt. 30 Tage lang kannst du sie unter „Gelöschte Chats“ zurückholen.', 'Les chats en cours sont arrêtés. Pendant 30 jours, vous pouvez les récupérer dans « Chats supprimés ».', 'Le chat al lavoro vengono fermate. Per 30 giorni puoi recuperarle in “Chat eliminate”.', 'Os chats que estão trabalhando são parados. Por 30 dias você pode recuperá-los em “Chats excluídos”.', '正在工作的聊天会被停止。30 天内你可以在“已删除的聊天”中找回它们。'],

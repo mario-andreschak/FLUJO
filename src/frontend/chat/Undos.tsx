@@ -11,7 +11,7 @@ export function Undos() {
   const undos = useChatStore(state => state.undos);
   return (
     <UndoToast
-      items={[...undos].map(([id, { says }]) => ({ id, message: says(words), onUndo: () => void undo(id) }))}
+      items={[...undos].map(([id, { name, says }]) => ({ id, name, message: says(words), onUndo: () => void undo(id) }))}
       onDismiss={letUndoGo}
     />
   );

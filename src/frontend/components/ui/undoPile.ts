@@ -2,6 +2,9 @@ import { useId, useLayoutEffect, useSyncExternalStore, type ReactNode } from 're
 
 export interface UndoToastItem {
   id: string;
+  /** The one thing it is about. */
+  name?: string;
+  /** What was done, without the name: it stands above in every such message. */
   message: ReactNode;
   onUndo: (id: string) => void;
 }

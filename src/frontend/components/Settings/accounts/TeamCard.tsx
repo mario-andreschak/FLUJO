@@ -130,7 +130,8 @@ export default function TeamCard({ team, me, people, isAdmin, reload, onDeleted 
       <UndoToast
         items={removed ? [{
           id: removed.userId,
-          message: t('settings.users.team.removed', { name: removed.displayName, team: team.name }),
+          name: removed.displayName,
+          message: t('settings.users.team.removed', { team: team.name }),
           onUndo: () => void bringBack(removed),
         }] : []}
         onDismiss={() => setRemoved(undefined)}
