@@ -33,10 +33,10 @@ async function saveNewChat(conversationId: string, chat: SharedState): Promise<v
 }
 
 /** Makes the chat its first message belongs to. Without a folder in its setup it works in none. */
-export async function createChat(conversationId: string, setup: ChatSetup, firstText: string): Promise<void> {
+export async function createChat(conversationId: string, setup: ChatSetup, firstText: string, begunBy?: string): Promise<void> {
   const firstWordsTitle = buildConversationTitle(firstText);
   const empty = emptyChat(conversationId, firstWordsTitle);
-  const chat: SharedState = { ...empty, firstWordsTitle, ...setup.meeting
+  const chat: SharedState = { ...empty, firstWordsTitle, ...(begunBy ? { begunBy } : {}), ...setup.meeting
     ? { source: 'meeting', meetingRoom: newRoom(setup.meeting) }
     : { source: 'chat', ...await prepareSetup(conversationId, empty, setup) } };
   const folder = setup.folder ? await placeInFolder(setup.folder.path) : null;

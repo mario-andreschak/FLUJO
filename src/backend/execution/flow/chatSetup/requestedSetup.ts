@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ChatSetup, OneAnswerer } from '@/shared/types/chatPage';
 
 export const RequestedOptions = z.object({
   effort: z.string(),
@@ -80,4 +80,12 @@ export function requestedSetupChange(body: unknown): ((now: ChatSetup) => ChatSe
   if (!read.success || Object.keys(read.data).length === 0) return undefined;
   const whole = WholeSetup.safeParse(read.data);
   return now => setupWith(whole.data ?? { ...now, ...read.data });
+}
+
+/** Who should answer in a new chat and where it should work, as far as somebody chose it. `undefined` when it cannot be read. */
+export function requestedChoices(body: unknown): { answerer?: OneAnswerer; folder?: string | null } | undefined {
+  const { data } = RequestedSetup.pick({ answerer: true, folder: true }).safeParse(body);
+  if (!data) return undefined;
+  const { answerer, folder } = data;
+  return { ...(answerer?.id && answerer.kind !== 'meeting' ? { answerer: { ...answerer, kind: answerer.kind } } : {}), ...(folder === undefined ? {} : { folder: folder?.path ?? null }) };
 }

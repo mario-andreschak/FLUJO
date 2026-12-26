@@ -68,6 +68,12 @@ export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
   return peopleBehind(state.accounts, workspace, { kind: 'background', startedBy }).some(hasHostAccess);
 }
 
+/** The names of those who can let others use this computer. Nobody while everybody may. */
+export async function namesOfAdmins(): Promise<string[]> {
+  const { mode, accounts } = await loadAccountsState();
+  return mode === 'on' ? accounts.users.filter(({ role, disabled }) => role === 'admin' && !disabled).map(({ displayName }) => displayName) : [];
+}
+
 /** Throw {@link HostAccessRequiredError} unless {@link mayStartHostProgram}. Call right before the program starts. */
 export async function assertHostAccess(activity: HostActivity): Promise<void> {
   if (!(await mayStartHostProgram())) throw new HostAccessRequiredError(activity);

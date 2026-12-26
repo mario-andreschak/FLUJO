@@ -2,6 +2,7 @@ import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { AgentNotReadableError, withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
 import { getPersona } from '@/backend/services/enduringAgents/store';
+import { demandOfComputer } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { readTrashItems } from '@/backend/services/trash';
@@ -14,22 +15,22 @@ import { approvalLevelOf } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
+import { NOBODY, nameOfAi, usualAnswerer, type Answerer } from './newChat';
 import { optionsOf } from './options';
 import { setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
-type Answerer = ChatSetup['answerer'];
 type Missing = NonNullable<ChatSetup['missing']>;
 /** Who answers in a chat can be read without its messages. */
 export type SavedChat = Readonly<Omit<SharedState, 'messages'>>;
 
-/** A chat whose agent nobody chose yet. */
-const NOBODY: Answerer = { kind: 'ai', id: '', name: '' };
 export const MAIN_ROLE = 'primary';
-export const nameOfAi = (model: Model): string => model.displayName || model.name;
 
 export const memoryAgentOf = (chat: SavedChat): string | undefined =>
   chat.personaAttribution?.personaId ?? chat.personaTargetId;
+
+/** Nobody was chosen for this chat, for example because no AI was connected when it was brought in. */
+export const hasNobody = (chat: SavedChat): boolean => !chat.flowId && !chat.flowSnapshot && memoryAgentOf(chat) === undefined && !chat.personaArchived && !chat.meetingRoom;
 
 /** Puts these fields in place of the ones that said who answers. */
 export function writeSetupFields(chat: Omit<SharedState, 'messages'>, fields: SetupFields): void {
@@ -122,7 +123,7 @@ function setupWithAi(chat: SavedChat, models: Model[]) {
 
 async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const { flowId, flowSnapshot, chosen, answer } = chat;
-  if (!flowId && !flowSnapshot) return { answerer: NOBODY, gone: undefined, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
+  if (hasNobody(chat)) return { answerer: await usualAnswerer() ?? NOBODY, gone: undefined, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
   const instead = await savedAgentInstead(chat);
   let isUnread = false;
   const agent = instead ?? await agentOfChat(chat).catch((error) => {
@@ -177,13 +178,14 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
   ]);
   const name = nameOf(answerer, chat)
     || (gone && gone.kind !== 'memory' ? await nameInTrash(gone.kind === 'ai' ? 'model' : 'flow', answerer.id) : '');
-  const [instead, newerVersion] = await Promise.all([gone && standardAnswerer(gone.kind, models), wasChangedSince(answerer)]);
+  const [instead, newerVersion, atLeast] = await Promise.all([gone && standardAnswerer(gone.kind, models), wasChangedSince(answerer), demandOfComputer()]);
   return {
     answerer: { ...answerer, name },
     ...(instructions ? { instructions } : {}),
     apps,
     ...(folder ? { folder } : {}),
     level: approvalLevelOf(next),
+    ...(atLeast ? { atLeast } : {}),
     ...(options ? { options } : {}),
     ...(newerVersion ? { newerVersion } : {}),
     ...(gone ? { missing: { name, ...gone, ...(instead ? { instead } : {}) } } : {}),

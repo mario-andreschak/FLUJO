@@ -5,7 +5,7 @@ import { WorkspaceMutationError, sameFilesystemPath } from '@/utils/workspace';
 import { writeChatProjectRecord, type ChatProjectBinding } from './chatProjectBindings';
 import { assertAgentsCanWorkIn } from './projectAccess';
 import { knownBranch } from './projectBranches';
-import { isProjectCheckout } from './projectGit';
+import { canTellCopies, isProjectCheckout } from './projectGit';
 import { bindChatProject, loadProjectState, readChatBinding, readEffectiveChatBinding, usableBinding } from './projectStore';
 
 export type ChatFolder = NonNullable<ChatSetup['folder']>;
@@ -34,6 +34,20 @@ export async function placeInFolder(folder: string): Promise<ChatProjectBinding>
 function shownFolder({ project, path: folder }: ChatProjectBinding): ChatFolder {
   const branch = knownBranch(folder);
   return { path: folder, name: path.basename(project) || project, ...(branch ? { branch } : {}) };
+}
+
+/** A folder somebody chose, or nothing when it is no project here any more. Throws while Git cannot tell that. `main`: of a separate copy the folder it is a copy of. */
+export async function folderToShow(folder: string | null | undefined, which: 'itself' | 'main' = 'itself'): Promise<ChatFolder | undefined> {
+  if (!folder) return undefined;
+  try {
+    const project = await projectOwning(folder);
+    return shownFolder({ project, path: which === 'main' ? project : path.resolve(folder) });
+  } catch (error) {
+    if (!(error instanceof WorkspaceMutationError)) throw error;
+    const { projects } = await loadProjectState();
+    if ((await Promise.all(projects.map(canTellCopies))).every(Boolean)) return undefined;
+    throw new Error('Git cannot tell right now whether this folder is a separate copy of a project.', { cause: error });
+  }
 }
 
 /** The folder the next answer of a chat works in. `next` is one that was picked and counts from that answer on. */

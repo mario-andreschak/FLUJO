@@ -356,7 +356,7 @@ async function goOnWithMeeting(chat: string, waiting: WaitingMessage, stop: Abor
 async function startWith(chat: string, state: SharedState, waiting: WaitingMessage, stop: AbortSignal): Promise<boolean> {
   if (state.meetingRoom) return goOnWithMeeting(chat, waiting, stop);
   const message = await abortable(talkMessageOf(chat, waiting), stop);
-  const next = await chatForNextMessage(chat, state);
+  const next = await asSentBy(waiting, () => chatForNextMessage(chat, state));
   const personaId = next && memoryAgentOf(next);
   const { inboxOf } = waiting;
   if (inboxOf && inboxOf !== personaId) {

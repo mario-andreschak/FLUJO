@@ -35,7 +35,7 @@ async function PATCH_handler(request: NextRequest, { params }: { params: Promise
     const { meeting } = body.value as { meeting?: { participants?: unknown } };
     const denied = meeting && await participantsDenied(request, meeting.participants);
     if (denied) return denied;
-    const changed = await changeSetupOfChat(conversationId, change);
+    const changed = await changeSetupOfChat(conversationId, change, { byPerson: true });
     const answer: SetupAnswer = {
       at: { chat: currentSequence(conversationId) },
       setup: await setupOfChat(conversationId, changed),

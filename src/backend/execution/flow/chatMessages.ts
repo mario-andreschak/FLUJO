@@ -4,6 +4,8 @@ import type {
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
+import { personAtWork } from '@/backend/services/approvals/permissions';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
@@ -12,6 +14,7 @@ import { changeOutbox, entryOf, holdMessages, openOutbox, outboxOf, type Outbox 
 import { inOutboxLane, type WaitingMessage } from './chatOutboxStore';
 import { ChatRequestError } from './chatRequestError';
 import { createChat } from './chatSetup/createChat';
+import { noteWhoWasHere, rememberNewChat } from './chatSetup/lastChoices';
 import { requestedSetup } from './chatSetup/requestedSetup';
 import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf, isWorkingOn, isWorkOf } from './chatWork';
@@ -23,6 +26,9 @@ import { loadConversationState } from './loadConversationState';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
 import type { SharedState } from './types';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/execution/flow/chatMessages');
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isWhen = (value: unknown): value is SendMessage['when'] => value === 'now' || value === 'after';
@@ -45,7 +51,7 @@ export function isMessageId(value: unknown): value is string {
 /** Reads a message a person sent. What does not fit is refused before anything is saved. */
 export function sentMessageOf(value: unknown): SendMessage {
   const message = (value ?? {}) as SendMessage;
-  const { clientId, text, files, when, setup, skills, appContexts, to } = message;
+  const { clientId, text, files, when, setup, skills, appContexts, to, isTrial } = message;
   const chosen = setup && requestedSetup(setup);
   if (!isMessageId(clientId) || !isText(text) || !isWhen(when)
     || (files !== undefined && !(Array.isArray(files) && files.every(isFile)))
@@ -64,6 +70,7 @@ export function sentMessageOf(value: unknown): SendMessage {
     ...(skills?.length ? { skills } : {}),
     ...(contexts.contexts ? { appContexts: contexts.contexts } : {}),
     ...(to ? { to: { id: to.id, name: to.name } } : {}),
+    ...(isTrial === true ? { isTrial } : {}),
   };
 }
 
@@ -115,8 +122,11 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   } else {
     message.when = 'now';
     await changeOutbox(chat, outbox, { messages: now => [...withoutIt(now), message] });
+    const isTheirs = !from && !linkedMachine && !sent.isTrial && !calledFromOutside();
     try {
-      await createChat(chat, sent.setup!, text);
+      await noteWhoWasHere();
+      await createChat(chat, sent.setup!, text, isTheirs ? personAtWork() : undefined);
+      if (isTheirs) await rememberNewChat(sent.setup!).catch(error => log.warn('The next new chat begins without the choices of this one', error));
     } catch (error) {
       await changeOutbox(chat, outbox, { messages: withoutIt });
       throw error;

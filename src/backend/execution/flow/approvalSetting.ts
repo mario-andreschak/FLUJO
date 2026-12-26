@@ -20,11 +20,14 @@ const globalForSaves = globalThis as typeof globalThis & { __flujoApprovalSettin
 const savesInFlight: Map<string, number> = globalForSaves.__flujoApprovalSettingSaves
   ?? (globalForSaves.__flujoApprovalSettingSaves = new Map());
 
-type SavedLevel = Pick<SharedState, 'requireApproval' | 'chosen'>;
+type SavedLevel = Pick<SharedState, 'requireApproval' | 'chosen' | 'broughtIn'>;
 
-/** The level of a chat. `requireApproval` alone means "asks before everything"; a chat without it never asks. */
-export const approvalLevelOf = ({ requireApproval, chosen }: SavedLevel): ApprovalLevel =>
-  requireApproval === true ? chosen?.level ?? 'ask' : 'never';
+/**
+ * The level of a chat. `requireApproval` alone means "asks before everything". A chat of an older FLUJO that says nothing
+ * never asks; one that was brought in from another app says nothing about it either, and asks when it matters.
+ */
+export const approvalLevelOf = ({ requireApproval, chosen, broughtIn }: SavedLevel): ApprovalLevel =>
+  requireApproval === undefined && broughtIn ? 'matters' : requireApproval === true ? chosen?.level ?? 'ask' : 'never';
 
 /** How a chat keeps its level: outside programs go on reading and writing `requireApproval`. */
 export function savedLevel(level: ApprovalLevel, { chosen }: Pick<SharedState, 'chosen'>): Required<Pick<SharedState, 'requireApproval'>> & Pick<SharedState, 'chosen'> {

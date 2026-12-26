@@ -2,7 +2,7 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
-import type { AskedCall } from '@/shared/types/approval';
+import type { ApprovalLevel, AskedCall } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
@@ -330,7 +330,14 @@ export interface ChatSetup {
     name: string;
     branch?: string;
   };
-  level: 'ask' | 'matters' | 'never';
+  level: ApprovalLevel;
+  /** How often this computer asks at least, whatever `level` says. Missing: it leaves that to every chat. */
+  atLeast?: {
+    level: ApprovalLevel;
+    /** Whether this person may change it, and else who can. */
+    mayChange: boolean;
+    admins?: string[];
+  };
   options?: {
     effort?: string;
     speed?: string;
@@ -350,6 +357,9 @@ export interface ChatSetup {
     instead?: ChatSetup['answerer'];
   };
 }
+
+/** What a new chat begins with. */
+export type NewChat = Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'atLeast' | 'meeting'>;
 
 /** Who and what gave an answer. It is written once, when the answer starts, and never changes. */
 export interface AnsweredBy {
@@ -442,6 +452,8 @@ export interface SendMessage {
   appContexts?: McpAppModelContextMap;
   /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
   to?: { id: string; name: string };
+  /** The chat only tries an agent, so the next new chat does not begin like it. */
+  isTrial?: true;
 }
 
 export interface OutboxEntry extends Pick<SendMessage, 'to'> {
