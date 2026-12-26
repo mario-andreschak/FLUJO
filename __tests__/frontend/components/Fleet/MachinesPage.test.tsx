@@ -4,7 +4,7 @@ import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
 import type { Matter } from '@/shared/types/chatPage';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerAlways, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const names = () => screen.getAllByRole('link', { hidden: true })
   .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
