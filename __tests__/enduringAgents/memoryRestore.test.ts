@@ -200,5 +200,5 @@ it('names the notes that say the same, the one that says the most first, and lea
   expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [[full.id, short.id]] } });
   await forgetMemory(personaId, short.id);
   expect(await copies(personaId)).toEqual({ status: 200, body: { groups: [] } });
-  expect((await copies('persona_nobody')).status).toBe(404);
+  expect((await copies('no agent')).status).toBe(404);
 }));

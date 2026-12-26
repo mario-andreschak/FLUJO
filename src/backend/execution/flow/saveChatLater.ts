@@ -1,6 +1,7 @@
 import type { StorageKey } from '@/shared/types/storage';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { hasRegisteredRun } from './cancellationCoordinator';
 import { changeAtRest } from './conversationChange';
@@ -59,9 +60,9 @@ export function saveChatLater(conversationId: string | undefined, failure: unkno
   if (!conversationId || !isStorageError(failure)) return;
   const key = keyOf(conversationId);
   if (savedLater.has(key)) return;
-  savedLater.set(key, outsideConversationExecutionLock(() => saveUntilStored(() => saveAsItIsNow(conversationId), { kind: 'chat', id: conversationId, afterFailure: failure }))
-    .catch(error => log.error(`Chat ${conversationId} could not be saved`, error))
-    .finally(() => savedLater.delete(key)));
+  void oneAfterTheOther(savedLater, key, () => outsideConversationExecutionLock(() =>
+    saveUntilStored(() => saveAsItIsNow(conversationId), { kind: 'chat', id: conversationId, afterFailure: failure }))
+    .catch(error => log.error(`Chat ${conversationId} could not be saved`, error)));
 }
 
 /** This answer is written now, or its run ends. */
