@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Typography } from '@mui/material';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
+import { GoneHere } from '@/frontend/components/trash/Gone';
 import { ChosenBar, ListAndDetails, ListTools, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -30,6 +31,7 @@ export interface ListTabProps {
   onPause: Pause;
   onRecentlyDeleted: () => void;
   onRan: () => void;
+  onRestored: () => unknown;
 }
 
 /** What can be done with all chosen ones. */
@@ -54,7 +56,7 @@ function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChang
   );
 }
 
-export default function ListTab({ entries, at, names, address, onChange, onDelete, onClearStarts, onPause, onRecentlyDeleted, onRan }: ListTabProps) {
+export default function ListTab({ entries, at, names, address, onChange, onDelete, onClearStarts, onPause, onRecentlyDeleted, onRan, onRestored }: ListTabProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const [search, setSearch] = useState('');
@@ -80,7 +82,8 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
   if (suggested?.execution.id !== suggestedId) setSuggestedId(suggested?.execution.id);
   useResetOnChange(`${view}:${search}`, () => setSuggestedId(undefined));
   const open = wanted ?? suggested;
-  const openId = open?.execution.id;
+  const goneId = wanted ? undefined : address.openId;
+  const openId = goneId ? undefined : open?.execution.id;
   const select = (id: string) => {
     if (!chosen) return address.open(id);
     const next = new Set(chosen);
@@ -90,7 +93,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
 
   return (
     <ListAndDetails
-      detailsOpen={wanted !== undefined}
+      detailsOpen={wanted !== undefined || goneId !== undefined}
       suggested={open !== undefined}
       onBack={address.closeDetails}
       list={(
@@ -133,7 +136,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
           )}
         </>
       )}
-      details={open && openId && (
+      details={goneId ? <GoneHere key={goneId} kind="automation" id={goneId} onBack={onRestored} /> : open && openId && (
         <AutomationDetails
           key={openId}
           entry={open}

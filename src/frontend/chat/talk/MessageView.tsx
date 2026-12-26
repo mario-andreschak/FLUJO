@@ -67,6 +67,7 @@ function WorksWithout({ app: { name, why, values = [], away } }: { app: MissingA
 function Body({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
   if (message.flujoNotice === 'restarted') return <p>{t('chat.messages.restarted')}</p>;
+  if (message.flujoNotice === 'brought_back') return <p>{t('chat.messages.brought_back')}</p>;
   if (message.missingApps) return message.missingApps.map(app => <WorksWithout key={app.name} app={app} />);
   return <Content message={message} />;
 }

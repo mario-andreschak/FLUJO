@@ -3,6 +3,7 @@ import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } f
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { mayStartHostProgram } from '../accounts/hostAccess';
 import { runWithoutAccountPrincipal } from '../accounts/context';
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -15,6 +16,7 @@ import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } fro
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
+import { APP_CHANGED } from './unfinishedStart';
 import { getManagedTrustedHost } from "./trustedHost";
 import {
   hasMaskedStoredHeaders,
@@ -52,7 +54,7 @@ export type ServerConfigUpdateHost = {
  * A change is for a server that is there; only these add one.
  * `add`: add the server when none has this name.
  * `createOnly`: the same, but refuse a name already in use (409) instead of changing that server.
- * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
+ * `addBeside`: always add a server; when its name is in use, it gets a free `name-2`, and what the person called it stays as `givenName`.
  */
 export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
 
@@ -63,11 +65,23 @@ const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
 
 /** They change nothing about what starts an app or how it is reached, so an app that rests goes on resting. */
 const NEEDS_NO_START = new Set([
-  'name', 'folder', 'favorite', 'icons', 'source', 'installedByItself', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
+  'name', 'givenName', 'nameSince', 'formerNames', 'folder', 'favorite', 'icons', 'source', 'installedByItself', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
   'enableMcpApps', 'enableMcpSkills', 'exposeAsMcpServer', 'maxConcurrency', 'toolParameterPresets', 'alwaysOn',
 ]);
 
 const needsStart = (updates: Partial<MCPServerConfig>) => !Object.keys(updates).every((field) => NEEDS_NO_START.has(field));
+
+const startsDifferently = (before: MCPServerConfig, after: MCPServerConfig) =>
+  (Object.keys({ ...before, ...after }) as (keyof MCPServerConfig)[])
+    .some((field) => !NEEDS_NO_START.has(field) && !isDeepStrictEqual(before[field], after[field]));
+
+/** An app that is still trying to start with what it was before gives up at once. */
+async function endOutdatedStart(host: ServerConfigUpdateHost, before: MCPServerConfig, after: MCPServerConfig): Promise<void> {
+  const runtime = peekRuntime(after.name);
+  if (!runtime?.connectPromise || host.getClient(after.name) || !startsDifferently(before, after)) return;
+  runtime.endConnect?.abort(APP_CHANGED);
+  await host.disconnectServer(after.name);
+}
 
 /**
  * Update an MCP server configuration
@@ -100,8 +114,10 @@ export async function updateServerConfig(
   if (isRename && startsAgainWithNewName) {
     // Approvals of protected, isolated and trusted apps are given to a name, so such an app begins again under the new one.
     // FLUJO itself starts it when the person renaming it may not.
-    const wasRunning = host.clients().has(updatedConfig.name) || peekRuntime(updatedConfig.name)?.connectPromise !== undefined;
+    const runtime = peekRuntime(updatedConfig.name);
+    const wasRunning = host.clients().has(updatedConfig.name) || runtime?.connectPromise !== undefined;
     if (wasRunning) {
+      runtime?.endConnect?.abort(APP_CHANGED);
       const disconnected = await host.disconnectServer(updatedConfig.name, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
@@ -111,6 +127,7 @@ export async function updateServerConfig(
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
     if (wasRunning || needsStart(updates)) await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
   } else if (!Object.keys(updates).every((field) => field === 'name') && (host.getClient(updatedConfig.name) || needsStart(updates))) {
+    await endOutdatedStart(host, config, updatedConfig);
     await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 
@@ -200,13 +217,12 @@ async function saveUpdate(
   // re-keys the entry, but the live connection and per-name state are still keyed by
   // the old name and must be migrated explicitly (see the connection handling at the
   // end of this method).
-  if (config?.givenName && updates.name === config.givenName) updates.name = serverName;
-  const isRename =
-    !!config &&
-    typeof updates.name === "string" &&
-    updates.name !== serverName;
-
-  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)), { formerNames: formerNamesOf(config!, { until: Date.now(), stillUsed: true }) });
+  const takesItsAddress = config?.givenName !== undefined && Object.keys(updates).length === 1;
+  if (config?.givenName && updates.name === config.givenName) delete updates.name;
+  const isNamedAnew = !!config && typeof updates.name === "string" && (updates.name !== serverName || takesItsAddress);
+  if (isNamedAnew) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)));
+  const isRename = isNamedAnew && updates.name !== serverName;
+  if (isRename) updates.formerNames = formerNamesOf(config!, { until: Date.now(), stillUsed: true });
 
   if (!config && updates.name && mayAdd) {
     // New HTTP servers must not inherit the stdio launch surface.

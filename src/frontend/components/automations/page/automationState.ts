@@ -127,9 +127,9 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
   if (status.waitsForExclusive) return { text: waitsForOther(status, words), ...below };
   if (missing) return {
     state: 'failed',
-    text: t(missing === 'agent' ? 'automations.reason.agentDeleted' : 'automations.reason.appDeleted'),
-    detail: waiting,
-    fix: { label: t(missing === 'agent' ? 'automations.fix.agent' : 'automations.fix.otherApp') },
+    text: t('automations.state.cannotStart'),
+    detail: joined(t(missing.kind === 'app' ? 'automations.reason.appDeleted' : 'automations.reason.agentDeleted'), waiting),
+    fix: { label: t(missing.kind === 'app' ? 'automations.fix.otherApp' : 'automations.fix.agent') },
   };
   const needs = appProblem && reasonOf(appProblem, words, names);
   if (!execution.enabled) return { text: t('automations.state.off'), detail: joined(needs?.text, waiting), ...(last && !waiting ? { last } : {}), fix: needs?.fix };
@@ -143,7 +143,7 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
     return failed(status.startProblem ? reasonOf(status.startProblem, words, names) : unknownProblemOf(trigger, words, names), status.lastTriggerError);
   }
   if (needs) return failed(needs);
-  if (lastRun && !isStopped(lastRun) && (lastRun.status === 'needs_approval' || lastRun.status === 'error')) {
+  if (lastRun && !isStopped(lastRun) && lastRun.reason?.kind !== 'agent-gone' && (lastRun.status === 'needs_approval' || lastRun.status === 'error')) {
     const run = runState(lastRun, words, names);
     const shown: Shown = { ...run, detail: joined(run.detail, waiting), ...next };
     if (waitsForAnswer(lastRun)) return shown;

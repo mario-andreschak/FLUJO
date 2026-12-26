@@ -17,12 +17,12 @@ export class ChangeStream extends EventTarget {
     this.closed = true;
   }
 
-  private say(name: string, data: unknown): void {
+  say(name: string, data: unknown): void {
     this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) }));
   }
 
   hello(sameFor: Partial<Record<ChangeTopic, number>> = {}, pingEvery = PING_EVERY_MS): void {
-    this.say('hello', { life: 'one', pingEvery, now: Date.now(), from: {} });
+    this.say('hello', { life: 'one', pingEvery, now: Date.now(), from: { chats: {} } });
     this.say('unchanged', { ...Object.fromEntries(CHANGE_TOPICS.map((topic) => [topic, Number.MAX_SAFE_INTEGER])), ...sameFor });
   }
 
@@ -36,7 +36,7 @@ export class ChangeStream extends EventTarget {
   }
 
   ping(): void {
-    this.say('ping', { from: {} });
+    this.say('ping', { now: Date.now(), from: { chats: {} } });
   }
 }
 

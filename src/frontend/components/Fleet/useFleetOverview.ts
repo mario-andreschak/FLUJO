@@ -9,6 +9,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { FLEET_API, fleetRequest, made } from './api';
+import { listen } from '@/frontend/services/oneStream';
 
 export type FleetLiveState = 'connecting' | 'live' | 'reconnecting';
 export type FleetEventListener = (event: FleetEvent) => void;
@@ -46,9 +47,6 @@ const REFRESH_KINDS = new Set<FleetEvent['kind']>([
 /** Events that change what another machine holds, so its counts are asked again instead of read from the cache. */
 const FRESH_KINDS = new Set<FleetEvent['kind']>(['copy', 'in-step', 'swarm']);
 
-/** The server-sent event name `GET /api/fleet/events` uses for every `FleetEvent`. */
-export const FLEET_EVENT_NAME = 'fleet';
-
 /** Waits before the live connection is opened again: 1 s, 2 s, 4 s … at most 30 s, for as long as it keeps failing. */
 export function reconnectDelayMs(attempt: number): number {
   return Math.min(30_000, 1_000 * 2 ** Math.max(0, attempt));
@@ -59,16 +57,6 @@ export function mergeEvents(current: readonly FleetEvent[], incoming: readonly F
   const byId = new Map<string, FleetEvent>();
   for (const event of [...current, ...incoming]) byId.set(event.id, event);
   return [...byId.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-KEEP_EVENTS);
-}
-
-export function parseFleetEvent(data: unknown): FleetEvent | null {
-  if (typeof data !== 'string') return null;
-  let value: unknown;
-  try { value = JSON.parse(data); } catch { return null; }
-  if (!value || typeof value !== 'object') return null;
-  const event = value as Partial<FleetEvent>;
-  if (typeof event.id !== 'string' || typeof event.at !== 'string' || typeof event.kind !== 'string' || typeof event.text !== 'string') return null;
-  return event as FleetEvent;
 }
 
 function isOverview(value: unknown): value is FleetOverview {
@@ -159,31 +147,30 @@ export function useFleetOverview(): FleetOverviewState {
 
   const isVisible = useIsVisible();
   useEffect(() => {
-    if (!isVisible || typeof EventSource !== 'function') return undefined;
-    const after = lastEventId.current;
-    const source = new EventSource(after ? `${FLEET_API.events}?after=${encodeURIComponent(after)}` : FLEET_API.events);
-    source.onopen = () => {
-      setLive('live');
-      attempts.current = 0;
-    };
-    const receive = (message: MessageEvent) => {
-      const event = parseFleetEvent(message.data);
-      if (!event) return;
+    if (!isVisible) return undefined;
+    const receive = (event: FleetEvent) => {
       lastEventId.current = event.id;
       if (event.kind !== 'rpc') setLiveEvents((current) => mergeEvents(current, [event]));
       for (const listener of listeners.current) listener(event);
       if (FRESH_KINDS.has(event.kind)) freshWanted.current = true;
       if (REFRESH_KINDS.has(event.kind)) refreshSoon();
     };
-    source.addEventListener(FLEET_EVENT_NAME, receive);
-    source.onmessage = receive;
-    source.onerror = () => {
-      source.close();
-      setLive('reconnecting');
-      setRetryDelay(reconnectDelayMs(attempts.current));
-      attempts.current += 1;
-    };
-    return () => source.close();
+    const stop = listen({
+      wish: () => ({ fleet: { after: lastEventId.current ?? undefined } }),
+      hear: (word) => {
+        if (word.type === 'fleet') receive(word.data);
+        if (word.type !== 'hello') return;
+        setLive('live');
+        attempts.current = 0;
+      },
+      lost: () => {
+        stop();
+        setLive('reconnecting');
+        setRetryDelay(reconnectDelayMs(attempts.current));
+        attempts.current += 1;
+      },
+    });
+    return stop;
   }, [connection, isVisible, refreshSoon]);
 
   useTimeout(() => {

@@ -357,11 +357,11 @@ describe('an agent that was changed or deleted', () => {
     expect(chats.asked.at(-1)).toMatchObject({ model: 'two', said: expect.stringContaining('I have a new AI.') });
 
     const { setup } = await chats.read('left-behind');
-    expect(setup.missing).toMatchObject({ kind: 'ai', name: 'AI retiring', instead: { kind: 'ai', id: 'one' } });
+    expect(setup.missing).toMatchObject({ kind: 'ai', id: 'retiring', name: 'AI retiring', trashId: expect.any(String), goesOnWith: { kind: 'ai', name: 'AI one' } });
     await chats.ask('left-behind', 'Still there?');
     expect((await answersOf('left-behind')).at(-1)).toMatchObject({ kind: 'agent', id: 'left-behind', ais: [{ id: 'one' }] });
     expect((await chats.read('left-behind')).setup).toEqual(setup);
-    await chats.setup('left-behind', { answerer: setup.missing!.instead });
+    await chats.setup('left-behind', { answerer: ai('one') });
     await chats.ask('left-behind', 'Hello again');
     expect((await answersOf('left-behind')).at(-1)).toMatchObject({ kind: 'ai', id: 'one' });
   });
@@ -390,7 +390,8 @@ describe('an agent that was changed or deleted', () => {
     for (const [chat, kind, name] of [['without-agent', 'agent', 'Agent_gone'], ['without-ai', 'ai', 'AI leaving']]) {
       const { setup, messages } = await chats.read(chat);
       expect(messages).toHaveLength(kind === 'agent' ? 0 : 2);
-      expect(setup.missing).toMatchObject({ kind, name, instead: { kind: 'ai', id: 'one' } });
+      expect(setup.missing).toMatchObject({ kind, name, trashId: expect.any(String) });
+      expect(setup.missing!.goesOnWith).toEqual(kind === 'ai' ? { kind: 'ai', name: 'AI one' } : undefined);
       const answer = await chats.send(chat, 'Hello?');
       if (kind === 'agent') expect(JSON.stringify(await answer.json())).toContain('Choose who answers');
       await chats.settle();
@@ -400,7 +401,7 @@ describe('an agent that was changed or deleted', () => {
         expect(await chats.setup(chat, { options: { effort: 'high' } })).toMatchObject({ options: { effort: 'high' }, missing: { name } });
         expect(await chats.setup(chat, { level: 'never' })).toMatchObject({ level: 'never', options: { effort: 'high' } });
       }
-      expect((await chats.setup(chat, { answerer: setup.missing!.instead }))).not.toHaveProperty('missing');
+      expect((await chats.setup(chat, { answerer: ai('one') }))).not.toHaveProperty('missing');
       await chats.ask(chat, 'Hello again');
       expect(chats.asked.at(-1)!.said).toContain('Answer in rhyme.');
       expect((await answersOf(chat)).map(({ name: who }) => who)).toEqual([...(kind === 'ai' ? [name, 'AI one'] : []), 'AI one']);
@@ -414,7 +415,7 @@ describe('an agent that was changed or deleted', () => {
     await flowService.moveToTrash('deleted');
     await chats.ask('goes-on', 'And now?');
     expect(chats.asked.at(-1)!.said).toContain('I was here before.');
-    expect((await chats.read('goes-on')).setup).not.toHaveProperty('missing');
+    expect((await chats.read('goes-on')).setup.missing).toMatchObject({ kind: 'agent', id: 'deleted', goesOnWith: { kind: 'copy' } });
   });
 
   it('asks for somebody else when no AI is left', async () => {
@@ -536,6 +537,37 @@ describe('apps', () => {
       expect(toolsIn(chat)).toBeUndefined();
       expect((await chats.changeSetup(chat, { apps: [{ server: 'mail' }] })).status).toBe(404);
     });
+
+  it('come with all their tools for one chat while their computer is away, also when the agent has only some of them', async () => {
+    const node = (id: string, type: string, properties: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+    await flowService.saveFlow({
+      id: 'only-reads', name: 'Only_reads',
+      nodes: [node('start', 'start'), node('work', 'process', { boundModel: 'one' }), node('mail', 'mcp', { boundServer: 'mail', enabledTools: ['read'] })],
+      edges: [
+        { id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+        { id: 'work-mail', source: 'work', target: 'mail', data: { edgeType: 'mcp' } },
+      ],
+    } as never);
+    const allowed = () => getConversationStates().get('whole-app')?.flowSnapshot?.nodes
+      .filter(({ data }) => data.properties?.boundServer === 'mail').map(({ data }) => data.properties?.enabledTools ?? 'all');
+    jest.spyOn(mcpService, 'getServerStatus').mockImplementation(async () => ({ away: !answers }) as never);
+    await chats.newChat('whole-app');
+    await chats.setup('whole-app', { answerer: agent('only-reads'), instructions: 'Be brief.' });
+    expect(allowed()).toEqual([['read']]);
+
+    answers = undefined;
+    await chats.setup('whole-app', { apps: [{ server: 'mail' }] });
+    expect(allowed()).toEqual([['read'], 'all']);
+    await chats.setup('whole-app', { instructions: 'Be kind.' });
+    expect(allowed()).toEqual([['read'], 'all']);
+
+    answers = ['read', 'send'];
+    await chats.setup('whole-app', { instructions: 'Be quick.' });
+    expect(allowed()).toEqual([['read'], ['send']]);
+    answers = undefined;
+    await chats.setup('whole-app', { instructions: 'Be calm.' });
+    expect(allowed()).toEqual([['read'], ['send']]);
+  });
 
   it('are found by an agent as by the chat or the AI it was made of, with a checklist and its instructions', async () => {
     connected.push({

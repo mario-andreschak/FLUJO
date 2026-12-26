@@ -14,8 +14,9 @@ import {
 } from '@/backend/services/enduringAgents/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
+import { automationPutBack, type PutBack, type Replaced } from '@/backend/services/missing/replaced';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
-import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { deletedSummary, firstNames } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -157,14 +158,16 @@ export async function findAutomationsOfMissingApps(): Promise<Map<string, McpSer
   return new Map([...uses].map(([name, all]) => [name, all.filter(isAutomation)] as const).filter(([, automations]) => automations.length > 0));
 }
 
-/** Gives every automation that waits for an app which is not here another one. Returns why it could not, or `false` when none waits for it. */
-export async function replaceMissingApp(serverName: string, replaceWith: string): Promise<string | boolean> {
+/** Gives every automation that waits for an app which is not here another one. Returns `undefined` when none waits for it. */
+export async function replaceMissingApp(serverName: string, replaceWith: string): Promise<Replaced | undefined> {
   const uses = (await findAutomationsOfMissingApps()).get(serverName);
-  if (!uses) return false;
+  if (!uses) return undefined;
   const plan: DeletePlan = { choices: Object.fromEntries(uses.map(({ key }) => [key, { replaceWith }])) };
-  return checkReplacements({ serverName, uses }, plan, await readConfigs() ?? [])
-    ?? await moveAutomations(serverName, uses, plan, { flows: [], personas: [], automations: [], turnedOffAutomations: [] })
-    ?? true;
+  const summary: McpServerDeleteSummary = { flows: [], personas: [], automations: [], turnedOffAutomations: [] };
+  const putBack: PutBack[] = [];
+  const error = checkReplacements({ serverName, uses }, plan, await readConfigs() ?? [])
+    ?? await moveAutomations(serverName, uses, plan, summary, putBack);
+  return { automations: summary.automations, agents: [], putBack, ...(error ? { error } : {}) };
 }
 
 /** Whether carrying out this delete changes Personas, which their own pages allow only from this computer. */
@@ -278,8 +281,13 @@ export function needingAnotherApp(usage: McpServerUsage): string[] {
   return usage.uses.flatMap(({ place }) => (place.kind === 'automation' ? [place.automationName] : []));
 }
 
+/** The agents that use the app and work without it once it is gone, by name. One that belongs to an agent with memory goes by that name. */
+function goingOnWithout(usage: McpServerUsage): string[] {
+  return usage.uses.flatMap(({ place }) => (place.kind === 'flow' ? [place.personaName ?? place.flowName] : place.kind === 'persona-app' ? [place.personaName] : []));
+}
+
 /** Stops at the first automation that cannot change now and says why. */
-async function moveAutomations(serverName: string, uses: readonly McpServerUse[], plan: DeletePlan, summary: McpServerDeleteSummary): Promise<string | undefined> {
+async function moveAutomations(serverName: string, uses: readonly McpServerUse[], plan: DeletePlan, summary: McpServerDeleteSummary, putBack?: PutBack[]): Promise<string | undefined> {
   for (const { place, key } of uses) {
     if (place.kind !== 'automation') continue;
     const scheduler = await schedulerService();
@@ -289,6 +297,7 @@ async function moveAutomations(serverName: string, uses: readonly McpServerUse[]
     const result = await scheduler.update(execution.id, patch);
     if (result.error) return `Could not change automation "${execution.name}": ${result.error}.`;
     summary.automations.push(execution.name);
+    putBack?.push({ name: execution.name, run: await automationPutBack(execution) });
     if (patch.enabled === false) summary.turnedOffAutomations.push(execution.name);
   }
   return undefined;
@@ -296,12 +305,13 @@ async function moveAutomations(serverName: string, uses: readonly McpServerUse[]
 
 async function moveServerToTrash(
   config: MCPServerConfig,
-  needsReplacement: readonly string[],
+  usage: McpServerUsage | null | void,
   editor: SharedEditor | null,
   trashParentId?: string,
 ): Promise<McpServerDeleteOutcome> {
   const serverName = config.name;
-  const deleted = deletedSummary((flow) => boundSteps(flow, serverName) > 0, needsReplacement);
+  const deleted = deletedSummary((flow) => boundSteps(flow, serverName) > 0, usage ? needingAnotherApp(usage) : []);
+  const without = usage ? goingOnWithout(usage) : [];
   const trash = await putInTrash({
     kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName), payload: config, parentId: trashParentId,
   });
@@ -312,7 +322,7 @@ async function moveServerToTrash(
     return { status: 'refused', error: result.error || 'Failed to delete the app.' };
   }
   await recordChange(editor, { kind: 'mcp-server', itemId: serverName, action: 'deleted', before, after: null });
-  return { status: 'deleted', deleted: { ...deleted, trashId: trash.id } };
+  return { status: 'deleted', deleted: { ...deleted, trashId: trash.id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
 }
 
 /**
@@ -334,7 +344,7 @@ export async function deleteMcpServerAndMoveUses(
   if (!plan) {
     const usage = await findMcpServerUsage(serverName)
       .catch((error: unknown) => log.warn('Could not find out what uses the deleted app', { serverName, error }));
-    return moveServerToTrash(config, usage ? needingAnotherApp(usage) : [], editor, trashParentId);
+    return moveServerToTrash(config, usage, editor, trashParentId);
   }
   const usage = await findMcpServerUsage(serverName);
   if (!usage) return { status: 'not-found' };
@@ -375,7 +385,7 @@ export async function deleteMcpServerAndMoveUses(
 
   const remaining = await findMcpServerUsage(serverName);
   if (!remaining) return { status: 'not-found' };
-  const outcome = await moveServerToTrash(config, needingAnotherApp(remaining), editor, trashParentId);
+  const outcome = await moveServerToTrash(config, remaining, editor, trashParentId);
   if (outcome.status !== 'deleted') return outcome;
   log.info('Connected App deleted after moving the places that used it', {
     serverName,

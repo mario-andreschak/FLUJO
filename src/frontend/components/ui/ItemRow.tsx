@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Box, ListItemButton, Stack, Typography } from '@mui/material';
+import CutText from './CutText';
 
 const NAME_WIDTH = 180;
 const GAP = 16;
@@ -13,6 +14,7 @@ const STATE_AT_THE_END = `@container (min-width: ${2 * (NAME_WIDTH + GAP)}px)`;
 const TOO_NARROW_FOR_A_REPAIR = '@container (max-width: 480px)';
 
 interface ItemRowContent {
+  /** A text takes two lines at most. */
   primary: React.ReactNode;
   secondary?: React.ReactNode;
   leading?: React.ReactNode;
@@ -44,7 +46,7 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
       <Box sx={{ containerType: 'inline-size', minWidth: 0, flex: 1 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: `${GAP}px`, rowGap: 0.5, [STATE_AT_THE_END]: { '& > * + *': { maxWidth: '50%', textAlign: 'right' } } }}>
           <Box sx={{ minWidth: 0, flex: `1 1 ${NAME_WIDTH}px`, overflowWrap: 'anywhere' }}>
-            <Typography component="div">{primary}</Typography>
+            {typeof primary === 'string' ? <CutText component="div" lines={2}>{primary}</CutText> : <Typography component="div">{primary}</Typography>}
             {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
           </Box>
           {state}

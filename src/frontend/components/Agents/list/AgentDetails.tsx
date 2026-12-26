@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useId, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
+import { GoneLine } from '@/frontend/components/trash/Gone';
 import { Fold, ItemRow, LongList, MainButton, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
@@ -56,9 +57,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
 }) {
   const { t } = useI18n();
   const titleId = useId();
-  const use = useReading(row.id, readUse);
-  const { readAgain } = use;
-  useEffect(() => { void readAgain(); }, [readAgain, row.usedAt, row.state]);
+  const use = useReading(row.id, readUse, undefined, `${row.usedAt} ${row.state}`);
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={3} sx={{ minWidth: 0, pb: 4 }}>
@@ -72,6 +71,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
               <QuietButton changes onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
             </Stack>
           )}
+          {row.missingApps.map(app => <GoneLine key={app.id} gone={app} goesOn={t('gone.goesOn.agentWithout')} onChoose={onEdit} />)}
         </div>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <MainButton onClick={onChat}>{t('agents.chat')}</MainButton>

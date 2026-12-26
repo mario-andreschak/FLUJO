@@ -20,6 +20,7 @@ export enum StorageKey {
   MISSING_THINGS_AT_REST = 'missing_things_at_rest',
   /** After how much money in a month the person wants to be told. */
   MONTH_AMOUNT = 'month_amount',
+  MISSING_THINGS_SINCE = 'missing_things_since',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
   // The Modern theme's animated landscape is an independent, default-on

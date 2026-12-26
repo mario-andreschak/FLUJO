@@ -1411,8 +1411,10 @@ export interface SharedState extends DebuggerStateView {
     resultFor?: import('./bringResult').ResultReceiver[];
     // How often the AI of the current step gave no answer in a row, and since when.
     unanswered?: { tries: number; since: number };
-    // FLUJO was closed in the middle of this run. The AI and the person are told when it goes on.
-    wasClosed?: true;
+    // FLUJO was closed in the middle of this run, or the chat was deleted in it. The AI and the person are told when it goes on.
+    wasClosed?: true | 'deleted';
+    // The words the AI was writing when the chat was deleted. They stand in the chat again when it is back.
+    cutOffMessage?: FlujoChatMessage;
     // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
     allowedCalls?: Array<{ name: string; arguments: string }>;
     // What a person did not allow this chat's agent, with the run they said it in: that run does not ask again.
@@ -1749,6 +1751,8 @@ export interface ErrorDetails {
     code?: string;
     param?: string;
     status?: number;
+    /** Whether it ends without anybody doing something, when the error itself knows. */
+    transient?: boolean;
     stack?: string;
     /** Why a model of another machine could not answer, for the person's language (#1967). */
     fleet?: import('@/shared/fleetModels').FleetErrorText;

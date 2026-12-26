@@ -22,6 +22,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
+import { recentlyDeleted } from '../../helpers/missingThings';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
@@ -82,6 +83,17 @@ describe('what another window does', () => {
     expect(screen.getByRole('link', { name: /^Read my mail/ })).toBeInTheDocument();
     expect(screen.getByText('Half a gardener')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeInTheDocument();
+  });
+
+  it('asks once who uses the open agent, and again as soon as it has worked', async () => {
+    renderAgents({ agents: [report()], address: '/flows?flow=report' });
+    await passTime(1_000);
+    expect(flowService.agentUse).toHaveBeenCalledTimes(1);
+    const [row] = await flowService.listAgents();
+    jest.mocked(flowService.listAgents).mockResolvedValue([{ ...row, usedAt: 5 }]);
+    stream.changed('agents');
+    await passTime(2_000);
+    expect(flowService.agentUse).toHaveBeenCalledTimes(2);
   });
 
   it('shows what somebody else changed in the open agent, and that it was deleted', async () => {
@@ -628,18 +640,17 @@ describe('the page of an agent', () => {
   });
 
   it('brings an agent back that was deleted meanwhile, and offers it only for one that was there', async () => {
+    recentlyDeleted.push({ kind: 'agent', id: 'report', name: 'Weekly report', trashId: 'trash-report' });
     const { flujo } = renderAgents({ agents: [], address: page });
     flujo.trash.set('trash-report', report());
-    const list = jest.spyOn(trashService, 'list').mockResolvedValue([{ id: 'trash-report', kind: 'flow', itemId: 'report', name: 'Weekly report' } as unknown as TrashEntry]);
-    expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
-    click(await screen.findByRole('button', { name: 'Bring back' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '“Weekly report” was deleted.' })).toBeInTheDocument();
+    click(screen.getByRole('button', { name: 'Bring it back' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Weekly report' })).toBeInTheDocument();
     cleanup();
-    list.mockResolvedValue([]);
+    recentlyDeleted.length = 0;
     renderAgents({ agents: [], address: page });
-    expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
-    await act(async () => { await list.mock.results.at(-1)?.value; });
-    expect(screen.queryByRole('button', { name: 'Bring back' })).not.toBeInTheDocument();
+    expect(await screen.findByText('This agent does not exist any more.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bring it back' })).not.toBeInTheDocument();
   });
 });
 

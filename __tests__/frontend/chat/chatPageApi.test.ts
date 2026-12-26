@@ -6,6 +6,10 @@ const withoutWorkspace = (url: string) => url.replace(/[?&]workspace=default-wor
 const calls: Array<[string, string, unknown]> = [];
 let answer: () => Response = () => Response.json({});
 
+const { BroadcastChannel } = globalThis;
+beforeAll(() => { Reflect.deleteProperty(globalThis, 'BroadcastChannel'); });
+afterAll(() => { Object.assign(globalThis, { BroadcastChannel }); });
+
 class FakeEventSource {
   static last: FakeEventSource;
   onerror?: () => void;
@@ -158,45 +162,54 @@ describe('the requests of the chat page', () => {
 });
 
 describe('the stream of the chat page', () => {
-  function listen() {
+  async function listen() {
     const words: ChatPageWord[] = [];
     let lost = 0;
-    const close = createChatPageApi().stream({ list: 3, matters: undefined, chat: 'a', from: 0 }, {
+    const close = createChatPageApi().stream(() => ({ list: 3, matters: undefined, chat: 'a', from: 0 }), {
       onWord: word => words.push(word),
       onLost: () => { lost += 1; },
     });
+    await Promise.resolve();
     return { words, close, lost: () => lost, source: FakeEventSource.last };
   }
 
-  it('asks from where the page is and hands on every kind of word', () => {
-    const { words, source } = listen();
+  it('asks from where the page is and hands on every kind of word about its own chat', async () => {
+    const { words, source, close } = await listen();
     expect(withoutWorkspace(source.url)).toBe('/v1/chat/stream?list=3&chat=a&from=0');
     const types = ['hello', 'ping', 'list', 'matters', 'chat', 'chat-reset', 'outbox', 'setup'];
-    for (const type of types) source.say(type, '{}');
-    expect(words.map(word => word.type)).toEqual(types);
+    for (const chat of ['b', 'a']) {
+      for (const type of types) source.say(type, JSON.stringify({ chat, event: { conversationId: chat }, from: { list: 3, chats: { a: 7, b: 8 } } }));
+    }
+    expect(words.map(word => word.type)).toEqual(['hello', 'ping', 'list', 'matters', ...types]);
+    expect(words[0]).toMatchObject({ data: { from: { list: 3, chat: 7 } } });
+    close();
   });
 
-  it('is lost with every error, also one the browser would mend by itself, and with a word nobody can read', () => {
-    const broken = listen();
+  it('is lost with every error, also one the browser would mend by itself, and with a word nobody can read', async () => {
+    const broken = await listen();
     broken.source.onerror?.();
     expect([broken.lost(), broken.source.closed]).toEqual([1, true]);
-    const garbled = listen();
+    broken.close();
+    const garbled = await listen();
     garbled.source.say('list', '{"version":');
     expect([garbled.lost(), garbled.source.closed, garbled.words]).toEqual([1, true, []]);
+    garbled.close();
   });
 
-  it('does not take a mistake of the page for a broken connection', () => {
+  it('does not take a mistake of the page for a broken connection', async () => {
     let lost = 0;
-    createChatPageApi().stream({}, {
+    const close = createChatPageApi().stream(() => ({}), {
       onWord: () => { throw new Error('A mistake in the page'); },
       onLost: () => { lost += 1; },
     });
-    expect(() => FakeEventSource.last.say('ping', '{}')).toThrow('A mistake in the page');
+    await Promise.resolve();
+    expect(() => FakeEventSource.last.say('ping', JSON.stringify({ from: { chats: {} } }))).toThrow('A mistake in the page');
     expect(lost).toBe(0);
+    close();
   });
 
-  it('ends when it is closed', () => {
-    const { close, source, lost } = listen();
+  it('ends when it is closed', async () => {
+    const { close, source, lost } = await listen();
     close();
     expect([source.closed, lost()]).toEqual([true, 0]);
   });

@@ -12,7 +12,9 @@ import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
+import type { FleetEvent } from './fleet';
 import type { MeetingPlan } from './meeting';
+import type { MissingInChat } from './gone';
 import type { AutomationTell } from './plannedExecution';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
@@ -423,13 +425,8 @@ export interface ChatSetup {
   newerVersion?: boolean;
   /** The agent was changed since it answered last, and the next answer comes from the newest version. */
   newestNext?: true;
-  /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
-  missing?: {
-    kind: 'ai' | 'agent' | 'memory';
-    name: string;
-    /** Whom the page offers in its place. */
-    instead?: ChatSetup['answerer'];
-  };
+  /** Something the next answer needs was deleted. Nobody sends it; the server says it. */
+  missing?: MissingInChat;
 }
 
 /** Who and what gave an answer. It is written once, when the answer starts, and never changes. */
@@ -621,9 +618,12 @@ export function machineInId(id: string): string | undefined {
 export const MISSING = 'missing';
 export const matterOfMissing = ({ kind, id }: Pick<MissingThing, 'kind' | 'id'>): string => `${MISSING}~${kind}:${id}`;
 
-/** Something a person or FLUJO deleted although automations or agents need it. */
+/**
+ * Something a person or FLUJO deleted although automations or agents need it, or somebody who may not run things here
+ * now although automations need their rights: who set them up (`starter`), or the owner of the workspace.
+ */
 export interface MissingThing {
-  kind: 'agent' | 'agent-with-memory' | 'app';
+  kind: 'agent' | 'agent-with-memory' | 'app' | 'starter' | 'owner';
   id: string;
   /** The names of what cannot do its work without it. */
   automations: string[];
@@ -699,6 +699,13 @@ export interface AnsweredMatter extends ChangeAnswer {
   answer: MatterAnswer;
   /** The machine on which somebody gave that answer before, when it is not the one that asks now. */
   by?: string;
+  /** What works with something else since this answer, by name. The action `put-back` on the same matter undoes it. */
+  changed?: ChangedPlaces;
+}
+
+export interface ChangedPlaces {
+  automations: string[];
+  agents: string[];
 }
 
 /** What was changed for the answers from here on. */
@@ -785,7 +792,7 @@ export type ChatPageWord =
    * `build` is another one after FLUJO was renewed: then the page belongs to a version that is gone.
    * `now` is the time of the server, here and in every ping: the clock of the device can be wrong.
    */
-  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions } }
+  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions; leftOut?: LeftOut[] } }
   /**
    * Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. The first
    * one comes right behind the words that `hello` goes on from, so that the page knows when it has caught up.
@@ -821,3 +828,19 @@ export interface ChatPageStreamRequest {
   chat?: string;
   from?: number;
 }
+
+/** The numbers on a stream that several windows share: one for each chat they show. A chat that may not be seen has none. */
+export interface SharedPositions extends Omit<Positions, 'chat'> {
+  chats: Record<string, number>;
+}
+type OnSharedStream<Word> = Word extends { type: infer Type; data: { from: Positions } }
+  ? { type: Type; data: Omit<Word['data'], 'from'> & { from: SharedPositions } } : Word;
+
+/** What a stream does not say while the keys are locked. Whoever wants to hear it asks again. */
+export type LeftOut = 'page' | 'fleet';
+
+/** Something happened on the linked machines. Only a page that shows them asks for it. */
+export interface FleetWord { type: 'fleet'; data: FleetEvent }
+
+/** A word as it comes over the stream that all windows of a browser share. Each window makes its own of it. */
+export type SharedPageWord = OnSharedStream<ChatPageWord>;

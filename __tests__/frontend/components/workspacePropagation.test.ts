@@ -51,7 +51,7 @@ describe('browser workspace propagation', () => {
     });
   });
 
-  it('adds the selected workspace to copied URLs and the SSE stream', () => {
+  it('adds the selected workspace to copied URLs and the SSE stream', async () => {
     window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'team-a');
 
     expect(withWorkspaceUrl('/api/model?x=1')).toBe('/api/model?x=1&workspace=team-a');
@@ -65,7 +65,9 @@ describe('browser workspace propagation', () => {
       0,
       { activityOnly: true },
     );
-    keepUpToDate(() => ['chats'], () => undefined, 1_000)();
+    const stop = keepUpToDate(() => ['chats'], () => undefined, 1_000);
+    await Promise.resolve();
+    stop();
     expect(FakeEventSource.urls).toEqual([
       '/v1/chat/conversations/conversation-1/events?fromSeq=7&workspace=team-a',
       '/v1/chat/conversations/conversation-2/events?fromSeq=0&replay=activity&workspace=team-a',

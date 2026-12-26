@@ -5,7 +5,7 @@ import { Box, IconButton, Popover, Stack, Typography } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import { ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
+import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useServerNow } from '@/frontend/services/serverClock';
 import { clockText } from '@/frontend/utils/automationText';
@@ -84,7 +84,7 @@ function PlannedRow({ automation, time, isLeftOut = false, trailing, isPaused, o
     <ItemRow
       onSelect={() => onOpen(id)}
       leading={time && <Typography component="span" color={isQuiet ? 'textSecondary' : 'textPrimary'} sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{time}</Typography>}
-      primary={<Typography component="span" color={isQuiet ? 'textSecondary' : 'textPrimary'} sx={{ fontWeight: 600 }}>{name}</Typography>}
+      primary={<CutText lines={2} color={isQuiet ? 'textSecondary' : 'textPrimary'} sx={{ fontWeight: 600 }}>{name}</CutText>}
       secondary={[when, who, after.length ? t('automations.plan.then', { names: formatList(after) }) : undefined].filter(Boolean).join(' · ')}
       state={state && <Typography component="span" variant="body2" color="textSecondary">{state}</Typography>}
       trailing={trailing}

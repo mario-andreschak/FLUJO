@@ -4,7 +4,7 @@ import { serverSaysItIs } from './serverClock';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
-import { hearChanges, type HeardWord } from './changeConnection';
+import { listen, type HeardWord } from './oneStream';
 import { answeredBy } from './pageBuild';
 import { reach } from './reach';
 
@@ -112,7 +112,7 @@ function hear(word: HeardWord): void {
 }
 
 function open(): void {
-  stopHearing = hearChanges(hear, broke);
+  stopHearing = listen({ wish: () => ({ changes: true }), hear, lost: broke });
   waitForAWord();
 }
 

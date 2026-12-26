@@ -71,6 +71,32 @@ describe('an agent that others need was deleted', () => {
     expect(server.given.get(REPORT)).toEqual({ action: 'replace', value: 'news' });
     expect(shownNames()).toEqual(['Shop']);
     expect(screen.getByText('Nothing to do here any more.')).toBeInTheDocument();
+    expect(screen.getByText('Changed to “News reader”: Morning, Noon, and Evening')).toBeInTheDocument();
+    await click('Undo');
+    expect(server.given.get(REPORT)).toEqual({ action: 'put-back' });
+    expect(screen.queryByText(/^Changed to/)).not.toBeInTheDocument();
+  });
+
+  it('is a person whose automations wait: what helps stands there, and somebody else can let them go on', async () => {
+    const person = { kind: 'starter' as const, id: 'u_anna', automations: ['Morning', 'Noon'], agents: [], others: [] };
+    const server = await open({ title: 'Anna', options: person, actions: ['take-over', 'let-rest'] });
+    expect(rowOf('Anna')).toHaveTextContent('2 automations wait');
+    fireEvent.click(linkOf('Anna'));
+    await pass();
+    const said = within(screen.getByRole('region', { name: 'Anna can no longer run things here' }));
+    expect(said.getByText(/^The work goes on as soon as this person may run things here again/)).toBeInTheDocument();
+    await click('Use my rights');
+    expect(server.given.get(REPORT)).toEqual({ action: 'take-over' });
+  });
+
+  it('is an owner who is switched off: it says what an administrator can do', async () => {
+    await open({ title: '', options: { kind: 'owner', id: 'shop', automations: ['Morning'], agents: [], others: [] }, actions: ['let-rest'] });
+    const title = 'Nobody who may run things here is switched on';
+    expect(rowOf(title)).toHaveTextContent('1 automation waits');
+    fireEvent.click(linkOf(title));
+    await pass();
+    expect(within(screen.getByRole('region', { name: title })).getByText(/^An administrator can switch a person on again .* “People”\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use my rights' })).not.toBeInTheDocument();
   });
 
   it.each([['Bring it back', 'bring-back'], ['Leave it like this', 'let-rest']])('goes with "%s"', async (button, action) => {

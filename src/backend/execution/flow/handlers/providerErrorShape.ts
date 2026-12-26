@@ -53,6 +53,10 @@ export function extractProviderErrorDetails(
   type?: unknown;
   param?: unknown;
   retryAfter?: string;
+  /** An answer that comes in pieces names its status only here. */
+  status?: number;
+  /** The provider says itself whether asking again helps. */
+  transient?: boolean;
   providerError?: unknown;
 } {
   const errorBody = body && typeof body === 'object'
@@ -69,7 +73,7 @@ export function extractProviderErrorDetails(
     baseMessage &&
     typeof errorBody.message === 'string' &&
     errorBody.message &&
-    errorBody.message !== baseMessage
+    !baseMessage.includes(errorBody.message)
   ) {
     message = `${baseMessage} - ${errorBody.message}`;
   }
@@ -124,6 +128,8 @@ export function extractProviderErrorDetails(
     type: errorBody.type,
     param: errorBody.param,
     retryAfter: meta?.retry_after_seconds != null ? String(meta.retry_after_seconds) : undefined,
+    status: typeof errorBody.status === 'number' ? errorBody.status : undefined,
+    transient: typeof errorBody.transient === 'boolean' ? errorBody.transient : undefined,
     providerError: body,
   };
 }
@@ -241,7 +247,8 @@ export function shapeCompletionError(
         modelId,
         undefined,
         {
-          status: error.status,
+          status: error.status ?? extracted.status,
+          transient: extracted.transient,
           // Prefer the body's values; fall back to the SDK's.
           type: extracted.type ?? error.type,
           code: extracted.code ?? error.code ?? connectionFailureCode(error),

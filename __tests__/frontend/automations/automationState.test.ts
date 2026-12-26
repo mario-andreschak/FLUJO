@@ -101,7 +101,7 @@ describe('what the list says about an automation', () => {
     ['unable to start', {}, { status: { lastTriggerError: 'x' } }],
     ['failed', {}, { lastRun: run('1', { status: 'error' }) }],
     ['asking', {}, { lastRun: run('1', { status: 'needs_approval' }) }],
-    ['without its agent', {}, { missing: 'agent' as const }],
+    ['without its agent', {}, { missing: { kind: 'agent' as const, id: 'x', name: 'Kim' } }],
   ])('says how many starts wait and since when while it is %s', (_name, more, facts: Parameters<typeof entry>[2] = {}) => {
     const { detail } = stateOf('a', more, { ...facts, status: { ...facts.status, waitingStarts: 7, oldestWaitingAt: minutesAgo(24 * 60) } });
     expect(detail).toMatch(/7 starts waiting since yesterday /);
@@ -131,7 +131,9 @@ describe('what the list says about an automation', () => {
   });
 
   it('asks for another agent when its agent was deleted', () => {
-    expect(stateOf('a', {}, { missing: 'agent' })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
+    const lastRun = run('1', { status: 'error', reason: { kind: 'agent-gone' } });
+    expect(stateOf('a', {}, { missing: { kind: 'agent', id: 'x', name: 'Kim' }, lastRun })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
+    expect(stateOf('a', {}, { lastRun })).not.toHaveProperty('state');
   });
 });
 

@@ -19,6 +19,7 @@ import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecutio
 import type { StatisticsSummary } from '@/shared/types/statistics';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { entry, NOW } from './automations';
+import { withMissing } from '../../helpers/missingThings';
 
 /** next/navigation in the shape this page uses: the address of the window, also after pushState. */
 export function navigationOfTheWindow() {
@@ -86,13 +87,13 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   jest.spyOn(personasService, 'list').mockReturnValue(Promise.resolve(withMemory));
   jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
   let starts = startsWithComputer;
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = withMissing(jest.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PUT') ({ starts } = JSON.parse(String(init.body)) as { starts: boolean });
     const answer = url === '/api/start-with-computer' ? { starts }
       : url.startsWith('/api/statistics?') ? { summary: { runs: 0, usage: { totalTokens: 0 }, ...month } }
       : { tickets: [] };
     return { ok: true, status: 200, json: async () => answer } as Response;
-  }) as typeof fetch;
+  }) as typeof fetch);
   window.localStorage.setItem('flujo.locale', locale);
   if (before) {
     window.history.replaceState(null, '', before);

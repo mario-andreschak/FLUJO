@@ -7,6 +7,9 @@ import {
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import isEqual from 'lodash/isEqual';
+import isUndefined from 'lodash/isUndefined';
+import omit from 'lodash/omit';
+import omitBy from 'lodash/omitBy';
 import pick from 'lodash/pick';
 import uniq from 'lodash/uniq';
 import zip from 'lodash/zip';
@@ -491,6 +494,7 @@ export class SchedulerService {
   /** Pause state as of the last reconcile (for synchronous status reads). */
   private pausedCache = false;
   private started = false;
+  private isResting = false;
   /** False until the triggers were armed for the first time. */
   private hasArmed = false;
   /** What was switched on at the last look. One that is not among them starts from now on and has missed nothing. */
@@ -523,6 +527,12 @@ export class SchedulerService {
   }
 
   // --- lifecycle -----------------------------------------------------------
+
+  /** While its workspace is deleted, automations wait as if a person had paused them all. */
+  async rest(isResting: boolean): Promise<void> {
+    this.isResting = isResting;
+    if (this.started) await this.reconcile();
+  }
 
   /** Idempotent process-startup entry point (called from backend/init.ts). */
   async start(): Promise<void> {
@@ -618,7 +628,7 @@ export class SchedulerService {
   private async doReconcile(committed?: Readonly<{ id: string; configuration: string }>): Promise<void> {
     // Keep timers alive while reading storage. Disposing before this await can
     // lose a due occurrence and re-arm directly at the following cron boundary.
-    const file = await this.loadFile();
+    const file = await this.fileForStarting();
     if (committed) {
       const current = file.executions.find(execution => execution.id === committed.id);
       if (!current || runtimeConfiguration(current) !== committed.configuration) {
@@ -1291,6 +1301,11 @@ export class SchedulerService {
     };
   }
 
+  private async fileForStarting(): Promise<PlannedExecutionsFile> {
+    const file = await this.loadFile();
+    return this.isResting ? { ...file, paused: true } : file;
+  }
+
   /**
    * The file as it is after this call, for callers that only look at it. Hundreds of automations
    * ask at the same time when FLUJO starts: those who ask while it is being read share the read after it.
@@ -1733,6 +1748,25 @@ export class SchedulerService {
     }
     await this.reconcileCommitted(merged);
     return { execution: merged };
+  }
+
+  /** What an automation works with is again what it was before a change. `false`: it was changed since, and stays as it is. */
+  async putBack(before: PlannedExecution, changed: PlannedExecution): Promise<boolean> {
+    const works = ({ flowId, personaId, behaviorSlotKey, trigger, aiGate, startedBy }: PlannedExecution) =>
+      omitBy({ flowId, personaId, behaviorSlotKey, trigger, aiGate, startedBy }, isUndefined) as Partial<PlannedExecution>;
+    const now = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const current = file.executions.find(({ id }) => id === before.id);
+      if (!current || !isEqual(works(current), works(changed))) return undefined;
+      const execution = {
+        ...omit(current, Object.keys(works(changed))), ...works(before), updatedAt: new Date().toISOString(),
+      } as PlannedExecution;
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions: file.executions.map(each => each === current ? execution : each) });
+      return execution;
+    });
+    if (now) await this.reconcileCommitted(now);
+    return Boolean(now);
   }
 
   /** The app that automations wait for has another name. What they saw of it already stays seen. */
@@ -2761,7 +2795,7 @@ export class SchedulerService {
         if (!isWorkerMode() && !this.isWrittenDown(start) && !await this.isCurrentSchedule(live.execution)) {
           return this.droppedRecord(live, 'changed');
         }
-        const file = await this.loadFile();
+        const file = await this.fileForStarting();
         const current = file.executions.find(candidate => candidate.id === start.executionId
           && this.executionGenerationId(candidate) === start.generationId);
         if (!current && !await this.isInTrash(start.executionId, start.generationId)) {

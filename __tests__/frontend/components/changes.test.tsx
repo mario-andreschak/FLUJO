@@ -1,4 +1,5 @@
 /** A window hears on one connection what changed, and reads only that again. */
+import type { ReactElement } from 'react';
 import { act, render } from '@testing-library/react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
@@ -19,6 +20,12 @@ function Piece({ topics, read }: { topics: ChangeTopic[]; read: () => unknown })
   return null;
 }
 
+async function openPage(page: ReactElement) {
+  const shown = render(page);
+  await act(async () => undefined);
+  return shown;
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   shown = 'visible';
@@ -33,7 +40,7 @@ afterEach(() => {
 it('opens one connection for the whole window and reads only what changed', async () => {
   const goals = jest.fn();
   const teams = jest.fn();
-  const { unmount } = render(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams', 'workflows']} read={teams} /></>);
+  const { unmount } = await openPage(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams', 'workflows']} read={teams} /></>);
   expect(stream.open()).toHaveLength(1);
   await act(async () => { stream.open()[0].hello(); });
   await passTime(5_000);
@@ -47,7 +54,7 @@ it('opens one connection for the whole window and reads only what changed', asyn
 
 it('stays quiet for ten minutes when nothing changes, and hears the next change', async () => {
   const goals = jest.fn();
-  render(<Piece topics={['goals']} read={goals} />);
+  await openPage(<Piece topics={['goals']} read={goals} />);
   const [connection] = stream.open();
   await act(async () => { connection.hello(); });
   for (let minute = 0; minute < 10 * 4; minute += 1) {
@@ -64,7 +71,7 @@ it('stays quiet for ten minutes when nothing changes, and hears the next change'
 it('never reads twice at once, keeps its distance, and reads once more for what changed meanwhile', async () => {
   let finish = () => {};
   const read = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-  render(<Piece topics={['personas']} read={read} />);
+  await openPage(<Piece topics={['personas']} read={read} />);
   const [connection] = stream.open();
   await act(async () => { connection.hello(); finish(); });
   await passTime(5_000);
@@ -82,7 +89,7 @@ it('never reads twice at once, keeps its distance, and reads once more for what 
 it('holds no connection while nobody sees the window, and reads what changed meanwhile when it is seen again', async () => {
   const goals = jest.fn();
   const teams = jest.fn();
-  render(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams']} read={teams} /></>);
+  await openPage(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams']} read={teams} /></>);
   await act(async () => { stream.open()[0].hello(); });
   await show('hidden');
   expect(stream.open()).toHaveLength(0);
@@ -97,7 +104,7 @@ it('holds no connection while nobody sees the window, and reads what changed mea
 
 it('opens a broken or silent connection again with longer pauses, and reads for itself meanwhile', async () => {
   const read = jest.fn();
-  render(<Piece topics={['chats']} read={read} />);
+  await openPage(<Piece topics={['chats']} read={read} />);
   await act(async () => { stream.open()[0].hello(); });
   await passTime(30_000);
   expect(stream.open()).toHaveLength(0);
@@ -121,14 +128,14 @@ it('opens a broken or silent connection again with longer pauses, and reads for 
 
 it('reads what has no topic until it worked once, also while the connection is silent', async () => {
   const read = jest.fn().mockResolvedValue(true).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
-  render(<Piece topics={[]} read={read} />);
+  await openPage(<Piece topics={[]} read={read} />);
   await passTime(30 * 60_000);
   expect(read).toHaveBeenCalledTimes(3);
 });
 
 it('tries a failed read again with longer pauses, but not while nobody sees the window', async () => {
   const read = jest.fn(async () => { throw new Error('not now'); });
-  render(<Piece topics={['chats']} read={read} />);
+  await openPage(<Piece topics={['chats']} read={read} />);
   await act(async () => { stream.open()[0].hello(); });
   await passTime(2_000 + 4_000 + 8_000);
   expect(read).toHaveBeenCalledTimes(4);
@@ -145,7 +152,7 @@ it.each<[string, () => void]>([
   ['something changed', () => stream.open()[0].changed('chats')],
 ])('does not wait out the long pause after failed reads when %s', async (_what, word) => {
   const read = jest.fn(async () => { throw new Error('not now'); });
-  render(<Piece topics={['chats']} read={read} />);
+  await openPage(<Piece topics={['chats']} read={read} />);
   await act(async () => { stream.open()[0].hello(); });
   await stream.quiet(125_000, passTime);
   const failed = read.mock.calls.length;
@@ -162,7 +169,7 @@ it.each<[string, string]>([
   ['the computer is online again', 'online'],
 ])('reads and listens again at once when %s', async (_what, event) => {
   const read = jest.fn(async () => { throw new Error('locked'); });
-  render(<Piece topics={['chats']} read={read} />);
+  await openPage(<Piece topics={['chats']} read={read} />);
   for (let minute = 0; minute < 10; minute += 1) {
     await act(async () => { stream.open()[0]?.onerror?.(); });
     await passTime(60_000);

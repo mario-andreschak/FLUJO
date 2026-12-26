@@ -17,7 +17,7 @@ import { sweepUnfinished } from '@/backend/services/workspace/unfinishedFolders'
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyring, wrapKeyring } from '@/utils/encryption/format';
 import { unlockServer } from '@/utils/encryption/session';
-import { getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
+import { getWorkspaceDir, listWorkspaces, markWorkspaceDeleted, runWithWorkspace } from '@/utils/workspace';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -132,6 +132,15 @@ test('never overwrites an existing or case-equivalent recipient workspace', asyn
   await fs.writeFile(path.join(getWorkspaceDir('Recipient'), 'retained'), 'existing-data');
   await expect(restoreCredentialTransfer(envelope, recipientPassword, 'recipient', localPassword)).rejects.toThrow();
   expect(await fs.readFile(path.join(getWorkspaceDir('Recipient'), 'retained'), 'utf8')).toBe('existing-data');
+});
+
+test('a deleted workspace of the same name is in nobody\'s way and stays as it is', async () => {
+  await fs.mkdir(getWorkspaceDir('recipient'));
+  await markWorkspaceDeleted('recipient');
+  const name = await restoreCredentialTransfer(await exported(), recipientPassword, 'recipient', localPassword);
+  expect(name).not.toBe('recipient');
+  expect((await listWorkspaces()).find(workspace => workspace.name === name)).toMatchObject({ title: 'recipient' });
+  expect(await fs.readdir(getWorkspaceDir('recipient'))).toEqual(['.deleted']);
 });
 
 test('corrupt source ciphertext refuses export and retains the exact record', async () => {

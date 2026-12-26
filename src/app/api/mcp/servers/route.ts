@@ -9,7 +9,7 @@ import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
-import { json, redactServerConfig, validateServerName, withoutSignIn } from '../_helpers';
+import { json, redactServerConfig, withoutServerName, withoutSignIn } from '../_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -69,10 +69,8 @@ async function POST_handler(request: NextRequest) {
       return json({ error: 'A server config is required' }, 400);
     }
 
-    const nameError = validateServerName(config.name);
-    if (nameError) {
-      return json({ error: nameError }, 400);
-    }
+    const unnamed = withoutServerName(config.name);
+    if (unnamed) return unnamed;
 
     // POST always adds: a server whose name is in use is added beside the other one (use PUT to update).
     const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { addBeside: true });

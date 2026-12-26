@@ -14,6 +14,7 @@ import { thisComputer } from '../chat/setup/standInServices';
 import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
+import { withMissing } from '../../helpers/missingThings';
 
 export const model = (id: string, more: Partial<Model> = {}): Model => ({
   id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ...more,
@@ -28,7 +29,7 @@ export function startAfresh() {
 }
 
 /** A FLUJO that keeps what the page saves. */
-export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {}, readModels }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[] | null> } = {}) {
+export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {}, readModels, answer = async () => ({ ok: false, status: 404, json: async () => ({}) }) }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices>; readModels?: () => Promise<Model[] | null>; answer?: (address: string) => Promise<Pick<Response, 'ok' | 'status' | 'json'>> } = {}) {
   const flujo = { models: saved, agents, trash: new Map<string, { model: Model; at: number }>() };
   const changeModel = jest.spyOn(getModelService(), 'changeModel').mockImplementation(async (id, changes) => {
     flujo.models = flujo.models.map(item => item.id === id ? changedModel(item, changes) : item);
@@ -53,6 +54,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
   });
   jest.spyOn(personasService, 'list').mockResolvedValue([]);
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
+  global.fetch = withMissing(jest.fn(answer) as unknown as typeof fetch);
   window.history.replaceState(null, '', address);
   const services = { ...createSetupServices(), subscriptions: async () => [], computer: async () => thisComputer, ...setup };
   const page = () => (

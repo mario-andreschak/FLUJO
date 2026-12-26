@@ -12,6 +12,7 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | … while a tool ran that may have changed something | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop" |
 | The plan of its AI is used up | Is saved as paused and goes on when the plan is full again, also days later and after a restart | "The chat goes on by itself at 14:05.", with "Use another AI" and "Stop" |
 | Its AI does not answer: overloaded, starting, no network, machine away | Its step asks again, with growing pauses of at most five minutes, for as long as it takes | "The AI does not answer. FLUJO tries again at 14:05.", with "Use another AI" |
+| Its AI says no for good: there is no such AI, the key is wrong, the account may not use it, or the AI asks itself | Ends with the reason (`retryAfter.ts`, `ownRequests.ts`) | "There is no such AI at this address", with what helps |
 | The computer slept | Goes on where it was | Nothing |
 
 "Go on with work after a restart" in the settings (`goOnAfterRestart`) is on. Turned
@@ -114,10 +115,18 @@ A **result for another chat**, of a helper in the background or an agent that wa
 a tool, is promised in the chat that works on it (`resultFor`). It is brought once when that
 chat ends, however much later (`bringResult.ts`).
 
-A chat that comes **from a backup, a copy or the trash** rests (`bringToRest`). It was put aside
+A chat that comes **from a backup or a copy** rests (`bringToRest`). It was put aside
 at some moment, and what it did then can be long over or done by the chat it was copied from.
 It works again when the person says so, and brings no result to anybody by itself. What it asks
 the person stays.
+
+A chat that comes **out of the trash** is as it stood when it was deleted. It is saved with the words
+its AI was just writing before its work is stopped (`keepForUndo`), and marked as nobody's work when it
+is back (`goesOnFromTrash`). So "Undo" brings back those words and what was asked, and the work goes on
+at once, however long the chat lay there and however often it was deleted. The talk says "This chat was
+deleted while it worked. It goes on from here." The work of an agent with memory is put aside with its chat
+(`putPersonaFlowDispatchAside`), and it is cancelled when the chat goes for good. When the agent itself
+is deleted, its work ends first and its chats keep every word (`endWork` in `personaTrash.ts`).
 
 A **paused chat that cannot go on** when its time has come, for example because its agent with
 memory is turned off, keeps the computer awake for two minutes more and then no longer

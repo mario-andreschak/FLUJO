@@ -15,15 +15,15 @@ import { sendAnswersLeft } from './askForMatters';
 import { startIntroductions, stopIntroductions } from './introductions';
 import { startKeepingInStep, stopKeepingInStep } from './keepInStep';
 import { registerJoinInvite } from './invites';
-import { acceptUnlinkNotice } from './links';
-import { readActiveLink, readAllLinks } from './linkStore';
+import { acceptRelink, acceptUnlinkNotice, askMachinesThatAreComingBack } from './links';
+import { machineThatMayReturn, readActiveLink, readAllLinks } from './linkStore';
 import { patientFetch, type FleetFetch } from './patientFetch';
 import { pullingFetch } from './pull';
 import { startReach, stopReach } from './reach';
 import { lookRegularly } from './regularLook';
 import { lookAfterFleetKey } from './sealing';
 import { verifyFleetRequest } from './signing';
-import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
+import { asksToConnectAgain, parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
 
 const log = createLogger('backend/services/fleet/runtime');
 
@@ -87,7 +87,8 @@ export async function answerInboxCall(envelope: FleetRpcEnvelope, holder: ReplyT
 async function answerCall(id: string, envelope: FleetRpcEnvelope, holder: ReplyTarget, abort: AbortController, fetcher: FleetFetch): Promise<void> {
   let response: Response;
   try {
-    const verified = await verifyFleetRequest({ method: 'POST', path: RPC_PATH, headers: envelope.headers, body: envelope.body }, { relay: true });
+    const verified = await verifyFleetRequest({ method: 'POST', path: RPC_PATH, headers: envelope.headers, body: envelope.body },
+      { relay: true, takesUp: asksToConnectAgain(envelope.body) });
     const rpc = parseRpcRequest(envelope.body);
     const me = await thisMachineId();
     if (verified.to !== me) {
@@ -96,7 +97,7 @@ async function answerCall(id: string, envelope: FleetRpcEnvelope, holder: ReplyT
     } else {
       if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
       if (!rpc.background) noteIncomingCall(verified.from);
-      response = await runFleetRpc(rpc, verified.link, abort.signal, { onUnlinkNotice: acceptUnlinkNotice });
+      response = await runFleetRpc(rpc, verified.link, abort.signal, { onUnlinkNotice: acceptUnlinkNotice, onRelink: acceptRelink });
     }
   } catch (error) {
     await postReplyChunks(holder, [{ id, seq: 0, problem: problemFrom(error), ...(wasNeverDelivered(error) ? { undelivered: true } : {}) }], fetcher);
@@ -110,18 +111,22 @@ function keeperDeps(): InboxKeeperDeps {
     fetcher: transport(),
     handleCall: answerInboxCall,
     async stillWanted(machineId) {
-      const link = await readActiveLink(machineId);
+      const link = await machineThatMayReturn(machineId);
       if (!link) return { wanted: false };
       const me = await getThisMachine();
       return { wanted: inboxWanted(link, me.card), link };
     },
     onConnected(machineId) {
-      void readActiveLink(machineId).then(link => { if (link) noteLinkSeen(link, 'direct'); }).catch(() => undefined);
+      void machineThatMayReturn(machineId).then(async link => {
+        if (link?.revokedAt) await acceptRelink(link);
+        if (link) noteLinkSeen(link, 'direct');
+      }).catch(error => log.warn(`Could not note that the open line to ${machineId} is there`, error));
     },
     onProblem(machineId, error) {
-      log.warn(`The open line to ${machineId} is down: ${error.problem.message}`, error.problem.detail ?? '');
       void readActiveLink(machineId).then(link => {
-        if (link) noteLinkProblem(link, error.problem, error.problem.code === 'PEER_UNREACHABLE');
+        if (!link) return;
+        log.warn(`The open line to ${machineId} is down: ${error.problem.message}`, error.problem.detail ?? '');
+        noteLinkProblem(link, error.problem, error.problem.code === 'PEER_UNREACHABLE');
       }).catch(() => undefined);
     },
   };
@@ -129,7 +134,7 @@ function keeperDeps(): InboxKeeperDeps {
 
 /** Opens the inboxes that are wanted now and stops the ones that are not. */
 export async function reconsiderInboxes(now = Date.now()): Promise<string[]> {
-  const links = (await readAllLinks()).filter(link => !link.revokedAt);
+  const links = (await readAllLinks()).filter(link => !link.revokedAt || link.ended?.by === 'there');
   const running = new Set(runningInboxKeepers());
   if (links.length === 0) {
     for (const machineId of running) stopInboxKeeper(machineId);
@@ -181,6 +186,7 @@ export async function startFleetRuntime(): Promise<void> {
       return (await readAllLinks()).some(link => !link.revokedAt) ? 'something' : 'nothing';
     }),
     lookRegularly(RECHECK_MS, protectKey),
+    lookRegularly(RECHECK_MS, async () => await askMachinesThatAreComingBack() > 0 ? 'something' : 'nothing'),
   );
   reconsiderSoon();
   void protectKey().catch(() => undefined);

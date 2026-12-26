@@ -17,6 +17,7 @@ import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
+import { recentlyDeleted } from '../../helpers/missingThings';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -120,8 +121,22 @@ describe('the list', () => {
   });
 
   it('says that an address leads to an automation that is gone', async () => {
-    renderPage([mail()], { address: '/automation/triggers?automation=gone' });
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    recentlyDeleted.push({ kind: 'automation', id: 'gone', name: 'Old news', trashId: 'trash-gone' });
+    const { flujo } = renderPage([mail()], { address: '/automation/triggers?automation=gone' });
+    expect(await screen.findByRole('heading', { name: '“Old news” was deleted.' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Morning mail' })).not.toBeInTheDocument();
+    flujo.trash.set('trash-gone', entry('gone', { name: 'Old news' }));
+    await press('Bring it back');
+    expect(await screen.findByRole('heading', { name: 'Old news' })).toBeInTheDocument();
+  });
+
+  it('opens the automation that Undo brings back', async () => {
+    renderPage([mail(), report()], { address: '/automation/triggers?automation=report' });
+    await press('More for Weekly report');
+    click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(await screen.findByRole('heading', { name: 'Morning mail' })).toBeInTheDocument();
+    await press('Undo');
+    expect(await screen.findByRole('heading', { name: 'Weekly report' })).toBeInTheDocument();
   });
 
   it('chooses everything the list shows at once', async () => {
@@ -446,6 +461,15 @@ describe('one automation', () => {
     expect(update).toHaveBeenCalledWith('mail', { enabled: true });
   });
 
+  it.each([
+    [{ who: 'owner' as const, name: 'Hans' }, /^An administrator can switch a person on again/],
+    [{ who: 'starter' as const, name: 'Hans' }, /^It goes on as soon as this person may run things here again, or when somebody who may change it/],
+  ])('says what helps when the person who looks cannot take it over: %j', async (mayNotRun, help) => {
+    renderPage([mail({}, { runsFor: 'Hans', mayNotRun })]);
+    expect(await screen.findByText(help)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use my rights' })).not.toBeInTheDocument();
+  });
+
   it('clears the starts that wait in one click, says so and gives them back with Undo', async () => {
     const waits = mail({}, { status: { waitingStarts: 3, oldestWaitingAt: minutesAgo(90) } });
     const { flujo } = renderPage([waits]);
@@ -540,10 +564,10 @@ describe('the form', () => {
     list.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
     await press('Save');
     await waitFor(() => expect(window.location.search).toMatch(/^\?automation=/));
-    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/does not exist any more/)).not.toBeInTheDocument();
     expect(rowOf('Writer')).toBeInTheDocument();
     await act(async () => answer({ paused: false, executions: [mail()] }));
-    expect(await screen.findByText(/no longer exists/)).toBeInTheDocument();
+    expect(await screen.findByText(/does not exist any more/)).toBeInTheDocument();
   });
 
   it('says that there is nothing to copy when the automation is gone', async () => {
