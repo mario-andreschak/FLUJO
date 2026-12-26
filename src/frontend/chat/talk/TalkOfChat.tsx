@@ -14,7 +14,7 @@ const nothing: ReadonlySet<string> = new Set();
 type TalkOfChatProps =
   & Pick<
     ReadingColumnProps,
-    | 'ref' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'end' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onAction'
+    | 'ref' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'end' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onOpenVersion' | 'onAction'
   >
   & { chatId: string };
 
@@ -26,6 +26,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
   const matters = useChatStore(state => mattersOf(state, chatId));
   const hasProblem = useChatStore(state => state.problems.has(problemId('chat', chatId)));
   const own = useWithUploads(useChatStore(state => messagesAtTheEnd(state.chats.get(chatId))));
+  const versions = useChatStore(state => state.rows.get(chatId)?.versions);
   const isMeeting = chat?.setup?.answerer.kind === 'meeting';
   const people = useMeeting(chatId)?.participants;
   const meeting = useMemo(
@@ -66,6 +67,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
       shownWork={shownWork}
       folder={chat.setup?.folder?.path}
       onlyForward={isMeeting || chat.setup?.answerer.kind === 'memory'}
+      versions={versions}
       meeting={meeting}
     />
   );

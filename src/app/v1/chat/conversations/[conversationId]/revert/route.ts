@@ -19,6 +19,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { noteCorrection } from '@/backend/execution/flow/chatVersions';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -310,6 +311,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
         ?.message.processNodeId ?? state.currentNodeId;
       const lastUser = [...state.messages].reverse().find(message => message.role === 'user');
       state.lastUserMessageAt = lastUser?.timestamp;
+      noteCorrection(state, restoredMessages.filter(({ depth }) => !depth).map(({ message }) => message));
     }
 
     operation.undoneAt = Date.now();

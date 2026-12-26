@@ -246,7 +246,7 @@ describe('names and commands', () => {
     await user.press('Enter');
     await waitFor(() => expect(onOpenChat).toHaveBeenLastCalledWith(expect.any(String)));
     const [copy] = onOpenChat.mock.lastCall!;
-    expect(server.row(copy).title).toBe(`${server.row('a').title} (copy)`);
+    expect(server.row(copy).title).toBe(`${server.row('a').title} 2`);
     expect(messageField()).toHaveValue('');
 
     unmount();

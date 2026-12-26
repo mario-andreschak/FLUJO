@@ -82,11 +82,41 @@ export interface ConversationListItem {
   missing?: MissingThing;
   /** It is a copy of a chat of another app. */
   broughtIn?: BroughtIn;
+  /** It began with what another chat had said. Without `chat` that one is gone. */
+  branchOf?: { chat?: string; title: string };
+  /** The person corrected messages in it: all versions of these messages. */
+  versions?: MessageVersion[];
+  /** The list has this version of the chat in its place. */
+  shownAs?: string;
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;
   seenAt?: number;
   deletedAt?: number;
+}
+
+/** A message that stands in this chat in place of another one, which stands in the version of the chat it was corrected in. */
+export interface MessageVersion {
+  chat: string;
+  message: string;
+  /** Without `chat` the version it stood in is gone. */
+  replaces: { chat?: string; message: string };
+}
+
+/** The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. */
+export function versionsOfMessage(versions: readonly MessageVersion[], messageId: string): Array<{ chat: string; message: string }> {
+  const found = new Set([messageId]);
+  for (let known = 0; known !== found.size;) {
+    known = found.size;
+    for (const { message, replaces } of versions) {
+      if (found.has(message) || found.has(replaces.message)) found.add(message).add(replaces.message);
+    }
+  }
+  if (found.size === 1) return [];
+  const own = versions.filter(({ message }) => found.has(message));
+  const isCorrection = new Set(own.map(({ message }) => message));
+  const first = own.find(({ replaces }) => replaces.chat !== undefined && !isCorrection.has(replaces.message))?.replaces;
+  return [...(first?.chat ? [{ chat: first.chat, message: first.message }] : []), ...own.map(({ chat, message }) => ({ chat, message }))];
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {
@@ -228,7 +258,7 @@ export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Ar
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
-  if (row.parentConversationId || row.isMemoryUpkeep) return false;
+  if (row.parentConversationId || row.shownAs || row.isMemoryUpkeep) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;

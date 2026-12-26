@@ -240,7 +240,7 @@ async function bringBackToRest(id: string): Promise<void> {
 }
 
 /**
- * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
+ * Brings chats back, with the versions and helpers that were deleted together with them. A chat that is there already counts as
  * restored, so the same request can be made again. Returns the chats that were asked for and are there now.
  */
 export async function restoreConversations(
@@ -251,12 +251,17 @@ export async function restoreConversations(
   const deleted = await deletedConversations();
   const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
   const helpers = new Map<string, string[]>();
+  const versions = new Map<string, string[]>();
+  const firstVersion = (summary: ConversationSummary) => summary.versionOf?.first ?? summary.id;
+  const put = (under: Map<string, string[]>, key: string, id: string) => under.set(key, [...under.get(key) ?? [], id]);
   for (const [id, { summary }] of deleted) {
-    if (summary.parentConversationId) helpers.set(summary.parentConversationId, [...helpers.get(summary.parentConversationId) ?? [], id]);
+    if (summary.parentConversationId) put(helpers, summary.parentConversationId, id);
+    put(versions, firstVersion(summary), id);
   }
   for (const id of back) {
-    for (const helper of helpers.get(id) ?? []) {
-      if (deleted.get(helper)!.deletedAt === deleted.get(id)!.deletedAt) back.add(helper);
+    const { summary, deletedAt } = deleted.get(id)!;
+    for (const other of [...helpers.get(id) ?? [], ...versions.get(firstVersion(summary))!]) {
+      if (deleted.get(other)!.deletedAt === deletedAt) back.add(other);
     }
   }
   for (const id of back) {

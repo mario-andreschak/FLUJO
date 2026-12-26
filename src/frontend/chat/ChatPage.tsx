@@ -50,7 +50,7 @@ function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle
 }
 
 interface Ways {
-  onOpen: (chatId?: string) => void;
+  onOpen: (chatId?: string, messageId?: string) => void;
   onFollowUp: (chatId: string) => Promise<void>;
   onBecome: (chatId?: string) => void;
 }

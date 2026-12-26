@@ -16,7 +16,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
   isInPanel?: boolean;
-  onOpen: (chatId: string) => void;
+  onOpen: (chatId: string, messageId?: string) => void;
   onFollowUp: (chatId: string) => Promise<void>;
   onMoved?: (chatId?: string) => void;
   onWriteOn?: () => void;

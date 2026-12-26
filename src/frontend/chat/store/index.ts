@@ -332,7 +332,7 @@ export function createChatStore(
     previewGoBack: api.previewGoBack,
     goBack: talk.goBack,
     branchChat: talk.branchChat,
-    sendInBranch: talk.sendInBranch,
+    sendCorrected: talk.sendCorrected,
     answerers: api.answerers,
     /** Keeps `work` of this chat up to date until the returned function is called. */
     followWork: work.follow,

@@ -40,6 +40,8 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     },
     putFilesBack: async () => [],
     branchChat: async (_, messageId) => `branch-of-${messageId}`,
+    correctMessage: async (_, messageId) => `version-of-${messageId}`,
+    dropVersion: async () => undefined,
     async leaveOut(_, messageId, disabled) {
       setLeftOut(messageId, disabled);
       return { at: {} };

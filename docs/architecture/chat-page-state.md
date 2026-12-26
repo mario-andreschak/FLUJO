@@ -207,9 +207,19 @@ Whoever cancels going back while it is on its way has it undone with the same
 id, because the server may have done it. 404 means that it never happened. What
 the person sends meanwhile goes out after that.
 
-A changed message never replaces the old one: it is sent in a branch that ends
-before it. A changed first message is sent in a new chat with the same setup.
-Whoever cancels gets no branch: one that was made anyway is deleted.
+A changed message never overwrites the old one: it is sent in another version of
+the chat, a copy that ends before it (`corrects` of the fork route). To the
+person all versions are one chat. The list shows the version that asks, works or
+was written in last; the rows of the others name it in `shownAs`. All of them
+carry the same name and marks, and are searched, deleted and brought back
+together. `versions` of a row says which message stands in place of which one in
+which version, and `versionsOfMessage` makes the arrows "2 of 3" from it. What the
+corrected message had begun is ended. Whoever cancels gets no version: one that
+was made anyway is deleted.
+
+A branch the person asks for is a chat of its own. `branchOf` says where it began,
+also when that chat is gone. It is called "Shop 2" until its AI names it after the
+first answer in it.
 
 ## Work beside a talk
 

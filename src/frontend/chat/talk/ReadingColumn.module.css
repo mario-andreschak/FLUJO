@@ -234,6 +234,13 @@
   color: var(--text-2);
 }
 
+.versions {
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
 .actions svg {
   width: 16px;
   height: 16px;

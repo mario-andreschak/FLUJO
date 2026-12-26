@@ -58,7 +58,7 @@ describe('when the server is slow', () => {
     fireEvent.click(linkOf('Other'));
     act(() => network.release());
     await pass();
-    expect(shownNames()).toContain('Talk (copy)');
+    expect(shownNames()).toContain('Talk 2');
     expect(rowOf('Talk')).not.toHaveTextContent('Duplicating');
     expect(opened()).toBe('Other');
   });

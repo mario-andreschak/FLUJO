@@ -4,8 +4,8 @@ import type { ReadingColumnProps } from './types';
 /** What the parts of the talk need, wherever they stand. */
 export type TalkContextValue = Pick<
   ReadingColumnProps,
-  | 'unfolded' | 'shownWork' | 'folder' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'onlyForward' | 'meeting' | 'renderSlot' | 'renderStep'
-  | 'onReadHelper' | 'onUnfold' | 'onAction'
+  | 'unfolded' | 'shownWork' | 'folder' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'onlyForward' | 'versions' | 'meeting' | 'renderSlot' | 'renderStep'
+  | 'onReadHelper' | 'onOpenVersion' | 'onUnfold' | 'onAction'
 >;
 
 export const TalkContext = createContext<TalkContextValue | undefined>(undefined);

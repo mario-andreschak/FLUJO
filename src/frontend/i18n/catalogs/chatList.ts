@@ -79,7 +79,6 @@ export const chatListMessageRows = {
   'chat.list.unarchive': ['Take out of the archive', 'Sacar del archivo', 'Aus dem Archiv holen', 'Sortir des archives', 'Togli dall’archivio', 'Tirar do arquivo', '移出归档'],
   'chat.list.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Ferma', 'Parar', '停止'],
   'chat.list.duplicate': ['Duplicate', 'Duplicar', 'Duplizieren', 'Dupliquer', 'Duplica', 'Duplicar', '复制聊天'],
-  'chat.list.nameOfCopy': ['{name} (copy)', '{name} (copia)', '{name} (Kopie)', '{name} (copie)', '{name} (copia)', '{name} (cópia)', '{name}（副本）'],
   'chat.list.copyLink': ['Copy link', 'Copiar enlace', 'Link kopieren', 'Copier le lien', 'Copia link', 'Copiar link', '复制链接'],
   'chat.list.linkCopied': ['Link copied', 'Enlace copiado', 'Link kopiert', 'Lien copié', 'Link copiato', 'Link copiado', '链接已复制'],
   'chat.list.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],

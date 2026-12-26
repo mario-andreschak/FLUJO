@@ -2,6 +2,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { requestCodexSessionFork } from '@/backend/services/model/adapters/codexSessionStore';
+import { forgetCorrection } from './chatVersions';
 import { delegatedHumanTasks } from './humanTask';
 import { letGoOfLinkedWork } from './linkedAsk';
 import { dropPendingInputs } from './pendingInputs';
@@ -42,6 +43,7 @@ export function removeFromChat(
   state.isCancelled = false;
   state.recovery = undefined;
   letGoOfLinkedWork(state);
+  forgetCorrection(state, removed);
   state.status = 'completed';
   state.currentNodeId = remaining.findLast(message => message.processNodeId)?.processNodeId;
   state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;

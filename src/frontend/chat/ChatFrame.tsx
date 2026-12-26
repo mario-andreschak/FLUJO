@@ -10,7 +10,7 @@ import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
 import { CHAT_PAGES, chatAddress, isChatPage, listOfLink, newsOfLink } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
-import { ChatStoreProvider } from './store/react';
+import { ChatStoreProvider, useChatStore } from './store/react';
 import { Undos } from './Undos';
 import { useWindowTitle } from './useWindowTitle';
 import { useAway } from './visits';
@@ -70,6 +70,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const router = useRouter();
   const pathname = usePathname();
   const openedChat = useOpenedChatId();
+  const openedEntry = useChatStore(({ rows }) => openedChat && (rows.get(openedChat)?.shownAs ?? openedChat));
   const view = useListView();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
@@ -90,7 +91,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
       notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /></>}
       above={above}
       below={below}
-      column={<ChatColumn view={view} openedChat={openedChat} addressOf={addressOf} onOpen={open} />}
+      column={<ChatColumn view={view} openedChat={openedEntry} addressOf={addressOf} onOpen={open} />}
     >
       <ColumnForGuide text={view.text} setText={view.setText} />
       {children}

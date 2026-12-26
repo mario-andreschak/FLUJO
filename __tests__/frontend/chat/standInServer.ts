@@ -131,6 +131,7 @@ export class StandInServer {
   meetings = new Map<string, MeetingRecord>();
   notes = new Map<string, MeetingNote[]>();
   readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
+  private readonly corrections = new Map<string, { chat: string; message: string }>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
   isFull = false;
@@ -336,11 +337,35 @@ export class StandInServer {
     return [];
   }
 
-  branchChat(chatId: string, messageId: string, title: string, id: string): string {
+  branchChat(chatId: string, messageId: string, id: string): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chatId);
-    this.addChat({ id, title, setup, source: 'chat', messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
+    const { title } = this.row(chatId);
+    this.addChat({
+      id, title: `${title} 2`, setup, source: 'chat', branchOf: { chat: chatId, title },
+      messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)),
+    });
     return id;
+  }
+
+  correctMessage(chat: string, message: string, id: string): string {
+    if (this.chats.has(id)) return id;
+    const { messages, setup } = this.chat(chat);
+    const index = messages.findIndex(known => known.id === message);
+    if (index < 0) throw new StandInApiError('This message is gone.', 404);
+    this.addChat({ id, title: this.row(chat).title, setup, source: 'chat', shownAs: chat, messages: copy(messages.slice(0, index)) });
+    this.corrections.set(id, { chat, message });
+    return id;
+  }
+
+  /** The first message in a new version of a chat stands in place of the corrected one, and the list shows this version. */
+  private noteCorrection(chat: string, message: string): void {
+    const replaces = this.corrections.get(chat);
+    if (!replaces || !this.corrections.delete(chat)) return;
+    const versions = [...this.row(replaces.chat).versions ?? [], { chat, message, replaces }];
+    for (const id of new Set(versions.flatMap(version => [version.replaces.chat!, version.chat]))) {
+      this.changeRow(id, { versions, shownAs: id === chat ? undefined : chat });
+    }
   }
 
   leaveOut(chatId: string, messageId: string, disabled: boolean) {
@@ -939,6 +964,7 @@ export class StandInServer {
     });
     this.sayOutbox(chatId);
     this.changeRow(chatId, { lastUserMessageAt: this.now() });
+    this.noteCorrection(chatId, clientId);
   }
 
   private sayOutbox(chatId: string): void {
@@ -1091,7 +1117,9 @@ export class StandInNetwork {
         server.takeBack(id, messageId, previewId, mode, operationId)),
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
-      branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
+      branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
+      correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
+      dropVersion: id => ask('dropVersion', () => server.purge(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
       stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),

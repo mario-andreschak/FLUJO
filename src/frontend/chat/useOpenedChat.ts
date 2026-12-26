@@ -41,10 +41,10 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     writeAddress('replaceState', chatAddress(undefined, { details: named.details }));
   }, [params, changeDraft, getState, named]);
 
-  /** Shows a chat, or without one the page for a new chat. */
-  const open = useCallback((chatId?: string) => {
-    setPlace({ chatId });
-    writeAddress('pushState', chatAddress(chatId));
+  /** Shows a chat, at a message when there is one, or without one the page for a new chat. */
+  const open = useCallback((chatId?: string, messageId?: string) => {
+    setPlace({ chatId, messageId });
+    writeAddress('pushState', chatAddress(chatId, { message: messageId }));
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
   const { chatId, details } = place;
