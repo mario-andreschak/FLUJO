@@ -1,16 +1,18 @@
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
+import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { chatOfEnd, MISSING, machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
-import type { ChangeTopic } from '@/shared/types/changes';
+import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
 import { missingMatters } from './missingThings';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { onStoredChange } from '@/utils/storage/storedChanges';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
@@ -79,8 +81,10 @@ function currentNews(): MatterNews {
   return news;
 }
 
-/** A change of these may bring back what is missing, or make something missing. */
-const NAMES_OTHERS: ReadonlySet<ChangeTopic> = new Set(['agents', 'automations', 'personas', 'servers']);
+/** Beside the agents, only a change of these can make something missing or bring it back, not the work of an agent. */
+const NAMES_OTHERS: ReadonlySet<string> = new Set([
+  StorageKey.MCP_SERVERS, StorageKey.PLANNED_EXECUTIONS, ENDURING_AGENT_COLLECTIONS.personas,
+]);
 
 function lookWhenItChanges(news: MatterNews): void {
   const lookAtChats = onceForAll(news, 'chats', lookAtChanged);
@@ -91,7 +95,9 @@ function lookWhenItChanges(news: MatterNews): void {
   watchConversationIndex(lookAgain);
   followMachineMatters(lookAgain);
   const lookForMissing = onceForAll(news, MISSING, lookAtMissing);
-  followWorkspaceChanges(topic => { if (NAMES_OTHERS.has(topic)) lookForMissing(); });
+  followWorkspaceChanges(topic => { if (topic === 'agents') lookForMissing(); });
+  const here = getCurrentWorkspace();
+  onStoredChange(({ workspace, collection }) => { if (workspace === here && NAMES_OTHERS.has(collection)) lookForMissing(); });
 }
 
 const inTurn = <Value>(news: MatterNews, turns: Turns, work: (news: MatterNews) => Promise<Value>): Promise<Value> =>

@@ -2,7 +2,8 @@
 import { followMatters, listOpenMatters } from '@/backend/services/pendingInputs/matterNews';
 import { missingMatters } from '@/backend/services/pendingInputs/missingThings';
 import { runWithWorkspace } from '@/utils/workspace';
-import { tellChange } from '@/utils/workspaceChanges';
+import { StorageKey } from '@/shared/types/storage';
+import { tellStoredChange } from '@/utils/storage/storedChanges';
 
 jest.mock('@/backend/services/pendingInputs/missingThings', () => ({ missingMatters: jest.fn() }));
 
@@ -23,7 +24,7 @@ it('answers while agents change without a pause, and looks once more for all cha
   let looks = 0;
   jest.mocked(missingMatters).mockImplementation(async () => {
     looks += 1;
-    if (isAtWork) for (let change = 0; change < 50; change += 1) tellChange('personas');
+    if (isAtWork) for (let change = 0; change < 50; change += 1) tellStoredChange('personas', 'jim');
     await new Promise((resolve) => { setImmediate(resolve); });
     return { matters: [], onlyHere: new Set() };
   });
@@ -34,7 +35,21 @@ it('answers while agents change without a pause, and looks once more for all cha
   isAtWork = false;
   await look();
   const looksBefore = looks;
-  for (let change = 0; change < 50; change += 1) tellChange('agents');
+  for (let change = 0; change < 50; change += 1) tellStoredChange(StorageKey.FLOWS);
   await look();
   expect(looks - looksBefore).toBe(2);
+}));
+
+it('does not look for what is missing at each step an agent saves', () => runWithWorkspace(`open-matters-agent-steps-${process.pid}`, async () => {
+  const find = jest.mocked(missingMatters).mockReset().mockResolvedValue({ matters: [], onlyHere: new Set() });
+  const looksAfter = async (collection: string) => {
+    find.mockClear();
+    tellStoredChange(collection, 'one');
+    await listOpenMatters(viewer);
+    return find.mock.calls.length;
+  };
+  await listOpenMatters(viewer);
+  expect(await looksAfter('persona-activities')).toBe(1);
+  expect(await looksAfter('persona-memories')).toBe(1);
+  expect(await looksAfter(StorageKey.PLANNED_EXECUTIONS)).toBe(2);
 }));
