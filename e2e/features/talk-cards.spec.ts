@@ -108,7 +108,7 @@ test('going back names the files, and one press brings everything back', async (
   await expect(sheet.getByText('will be deleted, it did not exist then')).toBeVisible();
   await sheet.getByRole('button', { name: 'Go back', exact: true }).press('Enter');
   await expect(talk(page).getByText('Show me the old and the new logo.')).toHaveCount(0);
-  const undo = page.getByRole('button', { name: 'Undo' });
+  const undo = page.getByText('You went back.').locator('..').getByRole('button', { name: 'Undo' });
   const [said, box] = [await placeOf(undo), await placeOf(page.getByLabel('Message', { exact: true }))];
   expect(said.y + said.height).toBeLessThanOrEqual(box.y);
   await undo.press('Enter');
@@ -119,10 +119,11 @@ test('a workflow that was not allowed is one line and leaves no gap', async ({ p
   await open(page, 'cards');
   await expect(talk(page).getByRole('button', { name: /^You did not allow:/ })).toHaveCount(2);
   await expect(talk(page).locator('[role=listitem]:empty')).toHaveCount(0);
-  const line = (text: string) => talk(page).getByRole('listitem').filter({ hasText: text });
-  const above = await placeOf(line('Job: Check all prices'));
-  const below = await placeOf(line('You did not allow: rm -rf old-prices'));
-  expect(below.y - above.y - above.height).toBe(0);
+  const gap = await talk(page).getByRole('listitem').evaluateAll(lines => {
+    const placeOfLine = (text: string) => lines.findLast(({ textContent }) => textContent.includes(text))!.getBoundingClientRect();
+    return placeOfLine('You did not allow: rm -rf old-prices').top - placeOfLine('Job: Check all prices').bottom;
+  });
+  expect(Math.round(gap)).toBe(0);
 });
 
 test.describe('in German', () => {

@@ -151,7 +151,7 @@ export const chatMessageRows = {
   'chat.step.askedNamedHelper': ['Asked helper {helper}', 'Preguntó al ayudante {helper}', 'Beauftragt: Helfer {helper}', 'Demande à l’assistant {helper}', 'Ha chiesto all’aiutante {helper}', 'Pediu ao ajudante {helper}', '请助手 {helper} 帮忙'],
   'chat.step.wentOn': ['Went on to {step}', 'Continuó con {step}', 'Weiter mit {step}', 'Passage à {step}', 'È passato a {step}', 'Seguiu para {step}', '继续到 {step}'],
   'chat.step.startedTeam': ['Started an AI team', 'Inició un equipo de IA', 'Ein KI-Team gestartet', 'Démarrage d’une équipe d’IA', 'Ha avviato un team di IA', 'Iniciou uma equipe de IA', '启动了一个 AI 团队'],
-  'chat.step.ranWorkflow': ['Let several helpers work', 'Puso a trabajar a varios ayudantes', 'Mehrere Helfer arbeiten lassen', 'A fait travailler plusieurs assistants', 'Ha fatto lavorare più aiutanti', 'Pôs vários ajudantes para trabalhar', '让多个助手工作'],
+  'chat.step.ranWorkflow': ['Let several helpers work', 'Puso a trabajar a varios ayudantes', 'Mehrere Helfer eingesetzt', 'A fait travailler plusieurs assistants', 'Ha fatto lavorare più aiutanti', 'Pôs vários ajudantes para trabalhar', '让多个助手工作'],
   'chat.step.lookedForTools': ['Looked for tools', 'Buscó herramientas', 'Nach Werkzeugen gesucht', 'Recherche d’outils', 'Ha cercato strumenti', 'Procurou ferramentas', '查找了工具'],
   'chat.step.many.read': ['Read {count} files', 'Leyó {count} archivos', '{count} Dateien gelesen', 'Lecture de {count} fichiers', 'Ha letto {count} file', 'Leu {count} arquivos', '读取了 {count} 个文件'],
   'chat.step.many.changed': ['Changed {count} files', 'Cambió {count} archivos', '{count} Dateien geändert', 'Modification de {count} fichiers', 'Ha modificato {count} file', 'Alterou {count} arquivos', '更改了 {count} 个文件'],
