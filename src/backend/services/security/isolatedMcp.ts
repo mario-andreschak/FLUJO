@@ -8,7 +8,7 @@ import { realpath } from '../../../utils/realpath';
 import { windowsPrivateAuthorityStampAsync } from './windowsPrivateAuthority';
 import { assertIsolatedMcpContainerInspection, assertIsolatedMcpDaemonInfo } from './isolatedMcpInspection';
 import { grantsOthers } from '../../../utils/privateFileMode';
-import { newFolder } from '@/utils/newFolder';
+import { newFolder } from '../../../utils/newFolder';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 /**
