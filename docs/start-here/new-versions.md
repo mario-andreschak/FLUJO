@@ -39,7 +39,7 @@ only you know how to bring the two together. It shows the command.
 What you install yourself counts from then on, also an older version: `npm install -g`, the Windows setup, a new build of
 your Git copy, or `npx` with a version in it, like `npx flujo-ai@3.51.4`. The version that ran until then can be started
 again, as described below. A plain `npx flujo-ai` goes on with the version you chose in FLUJO, until npm has a newer one
-than you ever had. When a version chosen in FLUJO starts, the first line in the terminal says so.
+than you ever had. The first line in the terminal says which version starts.
 
 ## Back to the version before
 

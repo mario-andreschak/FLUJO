@@ -28,7 +28,11 @@ test('the next free port skips the ones other programs hold', async () => {
   await assert.rejects(nextFreePort('65535', { isFree: async () => false }), /No free port/);
 });
 
-for (const host of ['127.0.0.1', '0.0.0.0', '::1']) {
+test('a port only the administrator may open is not held by another program', { skip: process.platform === 'win32' && 'Windows has no such ports.' }, async () => {
+  assert.equal(await isPortFree(1), true);
+});
+
+for (const host of ['127.0.0.1', '0.0.0.0', '::1', '::']) {
   test(`a port held on ${host} is not free`, async (t) => {
     const server = createServer((socket) => socket.destroy());
     const listening = await new Promise((resolve) => {

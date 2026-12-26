@@ -45,7 +45,10 @@ const store: Record<string, unknown> = {};
 const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
-  saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
+  saveItem: jest.fn(async (key: string, val: unknown) => {
+    store[key] = val;
+    jest.requireActual<typeof import('@/utils/storage/storedChanges')>('@/utils/storage/storedChanges').tellStoredChange(key, undefined, val);
+  }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
 

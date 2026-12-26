@@ -155,7 +155,7 @@ export default function AppsPage() {
   };
 
   const usedBy = (app: AppConfig) => usage && (usage[app.name] ?? []);
-  const lineOfApp = (app: AppConfig) => lineOf(statuses[app.name]?.toolCount, usedBy(app));
+  const lineOfApp = (app: AppConfig) => lineOf(statuses[app.name], usedBy(app));
   const missingName = wanted ? undefined : address.openName;
   const isMissing = missingName !== undefined && isLoaded && !gone && !leaving.has(missingName);
   const forgetMissing = () => { store.forgetGone(); if (missingName) address.close(); };

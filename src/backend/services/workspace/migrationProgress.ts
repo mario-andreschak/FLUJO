@@ -1048,8 +1048,8 @@ export function reportWorkspaceMigration(
   details: MigrationProgressDetails = {},
   level: MigrationProgressLevel = 'info',
 ): void {
-  // Runtime migrations stay visible regardless of the configured application
-  // log level. Jest remains quiet unless a migration test opts into the real
+  // Nothing is said until a migration has something to move and reports 'started'. It
+  // is visible then regardless of the configured application log level. Jest remains quiet unless a migration test opts into the real
   // transcript explicitly.
   if (process.env.NODE_ENV === 'test' && testSetting('FLUJO_MIGRATION_VERBOSE') !== '1') return;
 
@@ -1057,8 +1057,7 @@ export function reportWorkspaceMigration(
     activeReporter?.close();
     activeReporter = createDefaultReporter();
   }
-  activeReporter ??= createDefaultReporter();
-  activeReporter.report(message, details, level);
+  activeReporter?.report(message, details, level);
   if (TERMINAL_EVENT_NAMES.has(message)) activeReporter = undefined;
 }
 

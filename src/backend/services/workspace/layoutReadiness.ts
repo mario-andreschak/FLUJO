@@ -15,8 +15,8 @@ import { startupChanged, waitForStartup, type StartupWait } from './startupWait'
 
 /** Pause before the first retry of a failed preparation; doubles per failure. */
 const FIRST_RETRY_DELAY_MS = 1_000;
-/** Longest pause between retries. Each retry still runs; only the gap stops growing. */
-const MAX_RETRY_DELAY_MS = 60_000;
+/** Longest pause between retries. A page that opens meanwhile waits for the next one, and so does whoever just repaired the folder. */
+const MAX_RETRY_DELAY_MS = 5_000;
 
 type RestartPreparation = () => Promise<unknown>;
 
@@ -75,10 +75,10 @@ export function setWorkspaceLayoutPreparation<T>(
 ): void {
   global.__flujo_workspace_migration_promise = promise;
   global.__flujo_workspace_layout_status = promise ? 'preparing' : 'not-started';
-  global.__flujo_workspace_layout_error = undefined;
   const state = retryState();
   cancelRetryTimer(state);
   if (!promise) {
+    global.__flujo_workspace_layout_error = undefined;
     global.__flujo_workspace_layout_retry = { failures: 0, dueAt: 0 };
     return;
   }
@@ -92,6 +92,7 @@ export function setWorkspaceLayoutPreparation<T>(
     () => {
       if (global.__flujo_workspace_migration_promise !== promise) return;
       global.__flujo_workspace_layout_status = 'ready';
+      global.__flujo_workspace_layout_error = undefined;
       const settled = retryState();
       settled.failures = 0;
       settled.dueAt = 0;
@@ -148,15 +149,6 @@ function restartFailedPreparation(): Promise<unknown> | undefined {
   return getWorkspaceLayoutPreparation();
 }
 
-/** Whoever waits may just have repaired what stood in the way, so the next attempt does not sit out its pause. */
-export function retryWorkspaceLayoutNow(): void {
-  retryState().dueAt = 0;
-  restartFailedPreparation();
-}
-
-/** Why the last attempt failed; nothing while the next one runs or once one succeeded. */
-export const getWorkspaceLayoutError = (): unknown => global.__flujo_workspace_layout_error;
-
 /** True from the first failure until a preparation succeeds or the gate is reset. */
 export function isWorkspaceLayoutRetrying(): boolean {
   return retryState().failures > 0;
@@ -186,7 +178,8 @@ export async function waitForWorkspaceLayoutRetry(wait: StartupWait): Promise<vo
   }, wait);
 }
 
-function layoutFailure(): unknown {
+/** Why the last attempt failed. */
+export function workspaceLayoutFailure(): unknown {
   return global.__flujo_workspace_layout_error ?? new Error('Workspace layout preparation failed.');
 }
 
@@ -210,7 +203,7 @@ export async function waitForWorkspaceLayoutReady(wait?: StartupWait): Promise<v
       const nextAttempt = () => getWorkspaceLayoutPreparation() !== undefined
         || getWorkspaceLayoutStatus() !== 'failed'
         || retryIsDue();
-      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw layoutFailure();
+      if (!wait || !retryState().restart || !(await waitForStartup(nextAttempt, wait))) throw workspaceLayoutFailure();
       continue;
     }
     try {

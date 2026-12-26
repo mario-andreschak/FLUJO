@@ -10,6 +10,7 @@ import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRest
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 import { removeWithRetry } from '@/utils/transientFileRetry';
+import { newFolder } from '@/utils/newFolder';
 import { addPersonaRecovery, personasStillThere } from './personaRecoveryMerge';
 import {
   getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity,
@@ -138,7 +139,7 @@ async function publish(
   const destination = getWorkspaceDir(destinationWorkspace);
   // A leading dot fails the workspace-name grammar, so no route, worker or
   // workspace picker can select the staged files while they are incomplete.
-  const staging = await fs.mkdtemp(path.join(root, STAGING_PREFIX));
+  const staging = await newFolder(path.join(root, STAGING_PREFIX));
   const stagingStats = await requireDirectory(staging);
   let published = false;
   try {

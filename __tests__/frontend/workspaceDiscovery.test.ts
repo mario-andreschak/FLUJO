@@ -44,17 +44,6 @@ describe('discoverWorkspaces (#1427)', () => {
     expect(waits).toEqual([]);
   });
 
-  it('says at once that FLUJO may not write in its folder, and opens as soon as it may', async () => {
-    const { now, wait } = clock();
-    const refused = { folder: '/app/data', command: 'chown' };
-    const onRefusedFolder = jest.fn();
-    const request = jest.fn();
-    for (let asked = 0; asked < 100; asked += 1) request.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE', refusedFolder: refused }) });
-    request.mockResolvedValueOnce(ok(['default-workspace']));
-    expect((await discoverWorkspaces({ request, wait, now, onRefusedFolder })).kind).toBe('ready');
-    expect(onRefusedFolder).toHaveBeenNthCalledWith(1, refused);
-  });
-
   it('gives up only after the patience window, with pauses capped at five seconds', async () => {
     const { now, wait, waits } = clock();
     const request = jest.fn().mockResolvedValue(failing(500));

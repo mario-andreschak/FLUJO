@@ -7,6 +7,7 @@ import {
   _workspaceMigrationPathsForTests,
   migrateWorkspaceLayout,
 } from '@/backend/services/workspace/migration';
+import { waitForWorkspaceLayoutRetry } from '@/backend/services/workspace/layoutReadiness';
 
 describe('direct workspace migration startup behavior', () => {
   let root: string;
@@ -75,7 +76,7 @@ describe('direct workspace migration startup behavior', () => {
     });
   });
 
-  it('says in the summary what was moved and why, and nothing about what was never there', async () => {
+  it('says what was moved and why, and nothing about what was never there', async () => {
     await fs.mkdir(path.join(root, 'userdata'), { recursive: true });
     await fs.writeFile(path.join(root, 'userdata', 'one.json'), 'userdata', 'utf8');
     const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -84,15 +85,10 @@ describe('direct workspace migration startup behavior', () => {
       const output = info.mock.calls.flat().join('\n');
       expect(output).toContain('Workspace migration summary');
       expect(output).toContain('MOVED');
-      expect(output.match(/Why:/g)).toHaveLength(1);
       expect(output).not.toContain('SKIPPED');
       expect(output).toContain('renamed the legacy directory directly into the workspace');
       expect(output.indexOf('[FLUJO] MOVED')).toBeLessThan(
         output.indexOf('[FLUJO] Workspace migration summary'),
-      );
-      expect(output).toContain(
-        '[FLUJO] Start FLUJO in the browser: '
-        + '[http://localhost:4310](http://localhost:4310)',
       );
     } finally {
       info.mockRestore();
@@ -135,43 +131,34 @@ describe('direct workspace migration startup behavior', () => {
     await expect(fs.lstat(source)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('writes one line at the first start, where there is nothing to move', async () => {
-    process.env.FLUJO_MIGRATION_VERBOSE = '1';
-    await fs.mkdir(path.join(root, 'db'));
-    await fs.mkdir(path.join(root, 'mcp-servers'));
+  it('says nothing when there is nothing to move, at the first start and later', async () => {
     const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
     try {
       await migrateWorkspaceLayout();
-      const summary = info.mock.calls.flat().map(String).filter(text => /\[FLUJO\] (?:Workspace|SKIPPED|MOVED|MERGED)/.test(text));
-      expect(summary).toHaveLength(1);
-      expect(summary[0].trim().split('\n')).toEqual([
-        expect.stringMatching(/^\[FLUJO\] Workspace migration: nothing to do \(.+\)$/),
-        '[FLUJO] Start FLUJO in the browser: [http://localhost:4310](http://localhost:4310)',
-      ]);
+      _resetWorkspaceMigrationState();
+      await migrateWorkspaceLayout();
+      expect(info).not.toHaveBeenCalled();
     } finally {
-      delete process.env.FLUJO_MIGRATION_VERBOSE;
       info.mockRestore();
     }
   });
 
-  it('collapses an error-free all-skipped run to nothing-to-do and the browser link', async () => {
-    await migrateWorkspaceLayout();
-    _resetWorkspaceMigrationState();
-    const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
-
+  it('says once in the terminal why the folders cannot be opened, and goes on trying', async () => {
+    const said = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const admission = jest.spyOn(snapshotStore, 'withMigrationAccess')
+      .mockRejectedValue(Object.assign(new Error(`EROFS: read-only file system, open '${root}'`), { code: 'EROFS' }));
     try {
-      await migrateWorkspaceLayout();
-      const completion = info.mock.calls
-        .flat()
-        .map(String)
-        .find(line => line.includes('Workspace migration: nothing to do'));
-      expect(completion).toContain('Workspace migration: nothing to do');
-      expect(completion).toContain('[http://localhost:4310](http://localhost:4310)');
-      expect(completion).not.toContain('[FLUJO] SKIPPED');
-      expect(completion).not.toContain('Why:');
-      expect(completion).not.toContain('Workspace migration summary');
+      await expect(migrateWorkspaceLayout()).rejects.toThrow('EROFS');
+      expect(said).not.toHaveBeenCalled();
+      const deadline = { deadline: Date.now() + 60_000 };
+      for (let retries = 0; retries < 2; retries += 1) await waitForWorkspaceLayoutRetry(deadline);
+      expect(said.mock.calls.map(([text]) => text)).toEqual([
+        `\nFLUJO may not write in its data folder ${root}. Give FLUJO access to it.\nEROFS: read-only file system, open '${root}'\n`
+        + 'It keeps trying and goes on by itself as soon as it works.\n',
+      ]);
     } finally {
-      info.mockRestore();
+      admission.mockRestore();
+      said.mockRestore();
     }
   });
 

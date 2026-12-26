@@ -40,6 +40,7 @@ import processAliveThroughHelper from './rules/process-alive-through-helper.mjs'
 import handoffNameThroughHelper from './rules/handoff-name-through-helper.mjs';
 import queueThroughHelper from './rules/queue-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
+import newFolderThroughHelper from './rules/new-folder-through-helper.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
@@ -91,6 +92,7 @@ const flujoPlugin = {
     'handoff-name-through-helper': handoffNameThroughHelper,
     'queue-through-helper': queueThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
+    'new-folder-through-helper': newFolderThroughHelper,
     'realpath-through-helper': realpathThroughHelper,
     'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,

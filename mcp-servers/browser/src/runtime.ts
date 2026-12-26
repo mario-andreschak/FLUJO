@@ -488,15 +488,16 @@ function persistentLaunchOptions(
   };
 }
 
-async function installPatchrightChromium(): Promise<void> {
-  const { installChromium } = await import('./patchrightInstall.js');
-  await installChromium();
-}
+const patchrightInstall = () => import('./patchrightInstall.js');
 
 /** A configured FLUJO_BROWSER_EXECUTABLE_PATH is the person's own browser: downloading Chromium would not fix it. */
 function launchInstallingChromium<T>(launch: () => Promise<T>): Promise<T> {
   if (process.env.FLUJO_BROWSER_EXECUTABLE_PATH) return launchToBeEndedFirst(launch);
-  return launchWithManagedChromium(() => launchToBeEndedFirst(launch), installPatchrightChromium);
+  return launchWithManagedChromium(
+    () => launchToBeEndedFirst(launch),
+    async () => (await patchrightInstall()).installChromium(),
+    async () => (await patchrightInstall()).isChromiumBeingInstalled(),
+  );
 }
 
 async function launchSandboxBrowser(downloadsPath: string): Promise<{ browser: Browser; channel: string }> {

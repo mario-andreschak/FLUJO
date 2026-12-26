@@ -47,6 +47,7 @@ import { isolatedMcpPolicyDigest } from '@/backend/services/security/isolatedMcp
 import { ensureBackendInitialized, shutdownBackendServices } from '@/backend/init';
 import { mcpService } from '@/backend/services/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir, getWorkspacesDir } from '@/utils/workspace';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 // The stand-in Docker program must be an executable named `docker`. Windows
@@ -157,11 +158,6 @@ const hosts: Array<{ pid?: number; controlDir?: string }> = [];
 const daemon = (): { containers: DaemonContainer[] } => {
   try { return JSON.parse(fs.readFileSync(path.join(bin, 'daemon.json'), 'utf8')); } catch { return { containers: [] }; }
 };
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); } catch { return false; }
-  // An exited child of a reaped-late parent is a zombie: it can no longer run.
-  try { return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8')); } catch { return true; }
-}
 const eventually = (check: () => boolean, description: string) =>
   waitUntil(check, { timeoutMs: 10_000, waitingFor: description });
 
@@ -173,7 +169,7 @@ async function connect(register: boolean): Promise<Sandbox> {
   const managed = getManagedMcpIsolation(transport)!;
   const container = daemon().containers.find(candidate => candidate.id === managed.launch.containerId)!;
   expect(container.pids).toHaveLength(2);
-  for (const pid of container.pids) expect(alive(pid)).toBe(true);
+  for (const pid of container.pids) expect(isRunning(pid)).toBe(true);
   expect(fs.existsSync(managed.launch.cwd)).toBe(true);
   if (register) {
     global.__mcp_clients!.set(config.name, client);
@@ -185,7 +181,7 @@ async function connect(register: boolean): Promise<Sandbox> {
 async function expectCleanedUp(sandbox: Sandbox) {
   await new Promise(resolve => { setImmediate(resolve); });
   // FLUJO removes the container before it closes the server's input, and removal stops every process in it.
-  await eventually(() => sandbox.pids.every(pid => !alive(pid)), 'the sandboxed processes to stop');
+  await eventually(() => sandbox.pids.every(pid => !isRunning(pid)), 'the sandboxed processes to stop');
   expect(daemon().containers.map(container => container.id)).not.toContain(sandbox.containerId);
   expect(fs.existsSync(sandbox.controlDir)).toBe(false);
   expect(global.__flujo_mcp_isolated_generations?.size ?? 0).toBe(0);
@@ -286,7 +282,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     stop('SIGINT');
     timers.mockRestore();
     expect(await atExit).toBe(0);
-    await eventually(() => sandbox.pids.every(pid => !alive(pid)), 'the tool server and its worker to end');
+    await eventually(() => sandbox.pids.every(pid => !isRunning(pid)), 'the tool server and its worker to end');
   }, 30_000);
 
   test('the tool servers of all workspaces are closed at the same time', async () => {
@@ -309,7 +305,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
   test('the desktop stop request stops the tool servers while Fleet activity is still being saved, and exits after both', async () => {
     const messages = new Set(process.listeners('message'));
     const disconnects = new Set(process.listeners('disconnect'));
-    process.env.FLUJO_LAUNCHER = '1';
+    process.env.FLUJO_LAUNCHER = String(process.ppid);
     const send = process.send;
     process.send = () => true;
     await expect(ensureBackendInitialized()).rejects.toThrow('Startup stops after arming shutdown hooks.');
@@ -354,7 +350,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     host.kill('SIGKILL');
     await exited;
     // Its pipe to the server closed with it: the sandbox stopped, but nothing removed it.
-    await eventually(() => orphaned.every(pid => !alive(pid)), 'the orphaned sandbox to stop');
+    await eventually(() => orphaned.every(pid => !isRunning(pid)), 'the orphaned sandbox to stop');
     expect(daemon().containers.map(container => container.id)).toEqual([crashed.containerId]);
     expect(fs.existsSync(crashed.controlDir)).toBe(true);
     const restarted = await connect(true);
@@ -370,7 +366,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     global.__flujo_mcp_isolated_generations!.clear();
     await expect(createStdioTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
     expect(daemon().containers.map(container => container.id)).toEqual([live.containerId]);
-    for (const pid of live.pids) expect(alive(pid)).toBe(true);
+    for (const pid of live.pids) expect(isRunning(pid)).toBe(true);
     expect(fs.existsSync(live.controlDir)).toBe(true);
     // The refused start leaves no control folder of its own behind.
     const refused = fs.readFileSync(path.join(bin, 'creates.log'), 'utf8').trim().split('\n').at(-1)!;
@@ -404,7 +400,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     expect(second.containerId).not.toBe(first.containerId);
     expect(daemon().containers.map(container => container.id)).toEqual([second.containerId]);
     expect(fs.existsSync(first.controlDir)).toBe(false);
-    for (const pid of first.pids) expect(alive(pid)).toBe(false);
+    for (const pid of first.pids) expect(isRunning(pid)).toBe(false);
     fs.unlinkSync(path.join(bin, 'slow-removal'));
     await shutdownBackendServices('exit after a restart');
     await expectCleanedUp(second);

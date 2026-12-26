@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createLogger } from '@/utils/logger';
 import { PlainFileReadError, readPlainFile } from '@/utils/readPlainFile';
 import { fileErrorCode, isTransientFileError, replaceFileWithRetry } from '@/utils/transientFileRetry';
+import { newFolder } from '@/utils/newFolder';
 import type { RuntimeProcessIdentity } from '../enduringAgents/runtimeLock';
 
 const log = createLogger('backend/services/snapshot/snapshotLock');
@@ -232,7 +233,7 @@ async function acquireFilesystemLease(
   const ownerDigest = createHash('sha256').update(ownerBytes).digest('hex');
   // Publish a complete private directory atomically. No process observes a
   // directory before its owner record exists, or executes shared temp contents.
-  const candidate = await fs.mkdtemp(`${lock}.candidate-`);
+  const candidate = await newFolder(`${lock}.candidate-`);
   await fs.chmod(candidate, 0o700);
   const candidateDirectory = await fs.lstat(candidate, { bigint: true });
   const candidateOwnerPath = path.join(candidate, 'owner.json');

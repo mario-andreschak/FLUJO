@@ -4,7 +4,6 @@ import {
   getWorkspaceLayoutStatus,
   setWorkspaceLayoutPreparation,
   waitForWorkspaceLayoutReady,
-  retryWorkspaceLayoutNow,
   waitForWorkspaceLayoutRetry,
 } from '@/backend/services/workspace/layoutReadiness';
 import { waitUntil } from '../helpers/waitFor';
@@ -191,16 +190,6 @@ describe('a failed preparation heals without a restart (#1452)', () => {
     await expect(retried).resolves.toBeUndefined();
     expect(restart).toHaveBeenCalledTimes(1);
     expect(getWorkspaceLayoutStatus()).toBe('failed');
-  });
-
-  it('tries at once when somebody asks for it, however long the pause has grown', async () => {
-    const restart = restartThatHeals(0);
-    setWorkspaceLayoutPreparation(failedAttempt(probeTimedOut()), restart);
-    await expect(waitForWorkspaceLayoutReady()).rejects.toThrow();
-    retryWorkspaceLayoutNow();
-    await waitForWorkspaceLayoutRetry({ deadline: Date.now() });
-    expect(restart).toHaveBeenCalledTimes(1);
-    expect(getWorkspaceLayoutStatus()).toBe('ready');
   });
 
   it('forgets a scheduled retry when the gate is reset', async () => {

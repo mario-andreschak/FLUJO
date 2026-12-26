@@ -13,17 +13,16 @@ import {
   type WorkspaceInfo,
 } from '@/utils/workspace';
 import { mcpService } from '@/backend/services/mcp';
-import { refusedFolder } from '@/backend/services/workspace/refusedFolder';
 import {
-  getWorkspaceLayoutError,
   getWorkspaceLayoutStatus,
   hasWorkspaceLayoutFailedRepeatedly,
   isWorkspaceLayoutRetrying,
-  retryWorkspaceLayoutNow,
   waitForWorkspaceLayoutReady,
   waitForWorkspaceLayoutRetry,
+  workspaceLayoutFailure,
   type WorkspaceLayoutStatus,
 } from '@/backend/services/workspace/layoutReadiness';
+import { folderProblem } from '@/backend/services/workspace/folderProblem';
 import { startupWaitFor } from '@/backend/services/workspace/startupWait';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import {
@@ -47,7 +46,7 @@ const log = createLogger('app/api/workspaces');
  * in a row have failed. From then until one succeeds, anything but ready is
  * "unavailable", and a preparation that never heals ends on that screen.
  */
-function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextResponse | null {
+async function layoutUnavailableResponse(request: Request, layoutStatus: WorkspaceLayoutStatus): Promise<NextResponse | null> {
   if (layoutStatus !== 'ready') {
     const preparing = layoutStatus === 'preparing' && !hasWorkspaceLayoutFailedRepeatedly();
     return NextResponse.json(
@@ -56,7 +55,7 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
           ? 'Workspace data is being verified and migrated.'
           : 'Workspace storage is temporarily unavailable.',
         code: preparing ? 'WORKSPACE_LAYOUT_PREPARING' : 'WORKSPACE_LAYOUT_UNAVAILABLE',
-        refusedFolder: refusedFolder(getWorkspaceLayoutError()),
+        ...(!preparing && await mayKnowFolders(request) ? { problem: folderProblem(workspaceLayoutFailure()) } : {}),
       },
       { status: 503, headers: { 'Retry-After': preparing ? '2' : '5' } },
     );
@@ -64,15 +63,17 @@ function layoutUnavailableResponse(layoutStatus: WorkspaceLayoutStatus): NextRes
   return null;
 }
 
+/** Where the data lies on this computer is not for somebody who has not signed in. */
+const mayKnowFolders = (request: Request) => signedInPerson(request).then(person => !(person instanceof Response), () => false);
+
 async function waitForLayout(request: Request): Promise<NextResponse | null> {
   let layoutStatus = getWorkspaceLayoutStatus();
   if (layoutStatus === 'failed' || (layoutStatus === 'preparing' && isWorkspaceLayoutRetrying())) {
     // A failed preparation is tried again (#1452): wait for that attempt.
-    if (refusedFolder(getWorkspaceLayoutError())) retryWorkspaceLayoutNow();
     await waitForWorkspaceLayoutRetry(startupWaitFor(request));
     layoutStatus = getWorkspaceLayoutStatus();
   }
-  const unavailable = layoutUnavailableResponse(layoutStatus);
+  const unavailable = await layoutUnavailableResponse(request, layoutStatus);
   if (unavailable) return unavailable;
   try {
     await waitForWorkspaceLayoutReady();

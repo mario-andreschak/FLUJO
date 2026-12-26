@@ -247,9 +247,6 @@ a {
   font-size: var(--font-small);
   font-weight: 570;
   text-align: center;
-}
-
-.app-loading__content code {
   overflow-wrap: anywhere;
 }
 

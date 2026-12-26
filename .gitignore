@@ -212,6 +212,7 @@ memory-experiment-results.json
 /workspaces
 # Newer versions of FLUJO, fetched beside this copy
 /versions
+/running
 /accounts
 /fleet
 /antigravity

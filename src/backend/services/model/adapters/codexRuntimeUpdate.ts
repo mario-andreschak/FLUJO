@@ -10,6 +10,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { npmCli } from '@/utils/process/npmCli';
 import { readPlainFile } from '@/utils/readPlainFile';
+import { newFolder } from '@/utils/newFolder';
 import { bundledCodexExecutable } from './codexRestrictedProfile';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, CodexAppServerRpcError } from './codexAppServerProcess';
 import { admitCodexDirectory, readCodexRuntimeFile, writeCodexRuntimeFile } from './codexRuntimeFiles';
@@ -205,7 +206,7 @@ async function installedCandidate(root: string): Promise<Candidate | undefined> 
 
 async function installCandidate(root: string, version: string, guard: () => Promise<void>): Promise<Candidate> {
   // Unique immutable candidate directories: another server cannot overwrite an active binary.
-  const directory = await fs.mkdtemp(path.join(root, `release-${version}-`));
+  const directory = await newFolder(path.join(root, `release-${version}-`));
   try {
     const candidateGuard = await admitCodexDirectory(directory, true);
     await writeCodexRuntimeFile(directory, path.join(directory, 'package.json'), '{"private":true}', candidateGuard);

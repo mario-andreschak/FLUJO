@@ -2,7 +2,8 @@ const mockEnsureWorkspaceLayoutReady = jest.fn(async () => undefined);
 const mockWaitForWorkspaceLayoutRetry = jest.fn(async () => undefined);
 const mockRetrying = jest.fn(() => false);
 const mockFailedRepeatedly = jest.fn(() => false);
-const mockLayoutError = jest.fn<unknown, []>(() => undefined);
+const diskFull = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+const mockLayoutError = jest.fn<unknown, []>(() => diskFull);
 const mockListWorkspaces = jest.fn(async () => [
   { name: 'default-workspace', color: '#6656E8', isDefault: true },
 ]);
@@ -17,7 +18,6 @@ const mockRenameWorkspace = jest.fn(async (_name: string, newName: string) => ({
   isDefault: false,
 }));
 const mockDeleteWorkspace = jest.fn(async (_name: string) => undefined);
-const mockRetryNow = jest.fn();
 const mockUpdateWorkspaceRoots = jest.fn(async (name: string, roots: unknown) => ({
   name,
   color: '#2E9E5B',
@@ -31,8 +31,7 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
   waitForWorkspaceLayoutRetry: () => mockWaitForWorkspaceLayoutRetry(),
   isWorkspaceLayoutRetrying: () => mockRetrying(),
   hasWorkspaceLayoutFailedRepeatedly: () => mockFailedRepeatedly(),
-  getWorkspaceLayoutError: () => mockLayoutError(),
-  retryWorkspaceLayoutNow: () => mockRetryNow(),
+  workspaceLayoutFailure: () => mockLayoutError(),
 }));
 
 jest.mock('@/backend/services/mcp', () => ({
@@ -127,24 +126,26 @@ describe('installation-wide workspace discovery route', () => {
 
     expect(mockWaitForWorkspaceLayoutRetry).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE' });
+    await expect(response.json()).resolves.toMatchObject({ code: 'WORKSPACE_LAYOUT_UNAVAILABLE', problem: { kind: 'full', reason: 'ENOSPC: no space left on device' } });
     expect(mockListWorkspaces).not.toHaveBeenCalled();
   });
 
-  it('names the data folder and what helps when FLUJO may not write there', async () => {
+  it('says in a container which command gives the data folder back, and only when that helps', async () => {
     mockGetWorkspaceLayoutStatus.mockReturnValue('failed');
-    mockLayoutError.mockReturnValue(new Error('no lock', { cause: Object.assign(new Error('denied'), { code: 'EACCES' }) }));
     const { FLUJO_CONTAINER: before } = process.env;
     process.env.FLUJO_CONTAINER = '1';
     try {
-      const { refusedFolder } = await (await GET()).json();
-      expect(mockRetryNow).toHaveBeenCalledTimes(1);
-      expect(refusedFolder).toEqual({ folder: getDataDir(), command: `docker compose exec --user root flujo chown -R node:node ${getDataDir()}` });
-      mockLayoutError.mockReturnValue(Object.assign(new Error('full'), { code: 'ENOSPC' }));
-      expect(await (await GET()).json()).not.toHaveProperty('refusedFolder');
-      expect(mockRetryNow).toHaveBeenCalledTimes(1);
+      for (const [code, kind] of [['ENOSPC', 'full'], ['EROFS', 'permission']]) {
+        mockLayoutError.mockReturnValueOnce(Object.assign(new Error(code), { code }));
+        const { problem } = await (await GET()).json();
+        expect(problem).toMatchObject({ kind });
+        expect(problem).not.toHaveProperty('command');
+      }
+      mockLayoutError.mockReturnValueOnce(new Error('no lock', { cause: Object.assign(new Error('denied'), { code: 'EACCES' }) }));
+      expect((await (await GET()).json()).problem).toMatchObject({
+        kind: 'permission', folder: getDataDir(), command: `docker compose exec --user root flujo chown -R node:node ${getDataDir()}`,
+      });
     } finally {
-      mockLayoutError.mockReturnValue(undefined);
       if (before === undefined) delete process.env.FLUJO_CONTAINER; else process.env.FLUJO_CONTAINER = before;
     }
   });

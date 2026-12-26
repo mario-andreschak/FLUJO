@@ -706,7 +706,7 @@ Describe 'Corporate-network installer source contracts' {
         $script:UnixInstallSource | Should -Match "patchright-chromium"
         $script:InstallSource | Should -Not -Match "npm ci --ignore-scripts"
         $script:UnixInstallSource | Should -Not -Match "npm ci --ignore-scripts"
-        $script:BrowserPackage.scripts.install | Should -Be 'node scripts/install-browser.mjs'
+        $script:BrowserPackage.scripts.PSObject.Properties.Name | Should -Not -Contain 'install'
         $script:BrowserPackage.dependencies.patchright | Should -Match '^\d+\.\d+\.\d+$'
         $script:InstallSource | Should -Match "-Stage 'patchright-chromium' -Command 'node' -Arguments @\('mcp-servers/browser/scripts/install-browser\.mjs'\)"
         $script:UnixInstallSource | Should -Match 'run_stage patchright-chromium node mcp-servers/browser/scripts/install-browser\.mjs'
@@ -715,7 +715,7 @@ Describe 'Corporate-network installer source contracts' {
     }
 
     It 'validates and packages the browser lifecycle wrapper' {
-        $script:ReleaseValidatorSource | Should -Match "packageJson\.scripts\?\.install !== 'node scripts/install-browser\.mjs'"
+        $script:ReleaseValidatorSource | Should -Match "packageJson\.scripts\?\.install"
         $script:ReleaseValidatorSource | Should -Match "childFiles\.has\('scripts/install-browser\.mjs'\)"
     }
 

@@ -23,7 +23,7 @@ COPY mcp-servers ./mcp-servers
 # package metadata before the later full source copy.
 COPY tooling/next-lint-glob ./tooling/next-lint-glob
 COPY packages/avatar-sdk ./packages/avatar-sdk
-RUN npm ci --include=dev
+RUN npm ci --include=dev && node mcp-servers/browser/scripts/install-browser.mjs
 
 # Build the Next.js production output.
 COPY . .
@@ -112,13 +112,10 @@ COPY --from=builder /app/mcp-servers ./mcp-servers
 # Keep local lockfile targets available during the production install.
 COPY --from=builder /app/tooling/next-lint-glob ./tooling/next-lint-glob
 COPY --from=builder /app/packages/avatar-sdk ./packages/avatar-sdk
-# Reuse the browser payload downloaded by the workspace install lifecycle in the
-# builder. The following npm ci sees the version marker and does not download it again.
-# It gets its owner here: changing the owner later would keep every file twice.
+# The browser that the builder fetched. It gets its owner here: changing the owner later would keep every file twice.
 COPY --chown=node:node --from=builder /home/node/.cache /home/node/.cache
 RUN npm ci --omit=dev && rm -rf /root/.npm
-# The browser workspace install lifecycle downloads its version-matched Chromium
-# payload above. Add the Debian libraries it requires while this stage is still root.
+# The Debian libraries the browser requires, while this stage is still root.
 RUN npx --no-install patchright install-deps chromium && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
