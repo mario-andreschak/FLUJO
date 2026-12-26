@@ -176,8 +176,9 @@ export function createChatStore(
       keepsWatch = keeps;
       core.setLocal({ keepsWatch });
     };
-    const { load, refresh } = list.copy;
-    void (document.visibilityState === 'visible' ? load() : refresh()).then(() => {
+    const { load, position, refresh, settled } = list.copy;
+    const readOnce = () => (position() === undefined ? load() : settled());
+    void (document.visibilityState === 'visible' ? readOnce() : refresh()).then(() => {
       if (isOver) return;
       setKeepsWatch(true);
       connectWhenNeeded();

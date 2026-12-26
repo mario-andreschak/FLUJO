@@ -328,7 +328,10 @@ it('does not read what is saved again at every lock check while no copy fits, an
   await damage(() => '');
 
   const flujo = await start(null);
-  const read = jest.spyOn(fs, 'readFile');
+  let time = Date.now();
+  jest.spyOn(Date, 'now').mockImplementation(() => time);
+  const { readFile } = fs;
+  const read = jest.spyOn(fs, 'readFile').mockImplementation(((...asked: Parameters<typeof readFile>) => { time += 100; return readFile(...asked); }) as typeof readFile);
   const timesRead = () => read.mock.calls.filter(([file]) => String(file).endsWith('models.json')).length;
   expect(await flujo.isEncryptionLocked()).toBe(false);
   const first = timesRead();
@@ -336,8 +339,7 @@ it('does not read what is saved again at every lock check while no copy fits, an
   await Promise.all([flujo.isEncryptionLocked(), flujo.isEncryptionLocked(), flujo.isEncryptionLocked()]);
   expect(timesRead()).toBe(first);
 
-  const muchLater = Date.now() + 24 * 60 * 60_000;
-  jest.spyOn(Date, 'now').mockReturnValue(muchLater);
+  time += 24 * 60 * 60_000;
   await flujo.isEncryptionLocked();
   expect(timesRead()).toBeGreaterThan(first);
 });

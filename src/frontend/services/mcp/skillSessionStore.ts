@@ -3,7 +3,7 @@
 import {
   mcpSkillCacheKey,
   type McpLoadedSkill,
-} from '@/shared/types/mcp';
+} from '@/shared/types/mcp/skills';
 
 type Listener = () => void;
 
