@@ -1,6 +1,5 @@
 /** The map on the page Machines: every machine and team is a link, and a line lights up when something runs along it. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import '@/frontend/components/Fleet/map/MachinesMap';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, details, openedAt, row, showPage, startsWith, t } from '../../../fixtures/fleet/fleetPage';
 
@@ -13,7 +12,7 @@ async function showMap(options: Parameters<typeof showPage>[0] = {}) {
 it('is one tab beside the list and keeps its address', async () => {
   showPage();
   await row('This computer');
-  fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') }));
+  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') })); });
   expect(await screen.findByRole('region', { name: t('fleet.map.label') })).toBeInTheDocument();
   expect(openedAt()).toBe('?view=map');
   fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.list') }));
