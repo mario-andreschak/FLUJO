@@ -46,6 +46,8 @@ interface MatterNews {
   loaded: boolean;
   /** Chats, linked machines and what is missing, when they changed since they were looked at. */
   changed: Set<string>;
+  /** The next turn looks at what changed, so that nobody has to ask for another one. */
+  looksAgain: boolean;
   /**
    * What an agent on a linked machine asks and a chat here asks for it: the machine and the end of the matter's id. It
    * is not listed a second time. `endedAt`: the chat here does not ask any more; what the machine says later counts.
@@ -66,7 +68,7 @@ function currentNews(): MatterNews {
     const version = Date.now();
     news = {
       version, firstVersion: version, matters: new Map(), onlyHere: new Set(), changedAt: new Map(), listeners: new Set(),
-      turns: new Map(), loaded: false, changed: new Set(), askedHere: new Map(),
+      turns: new Map(), loaded: false, changed: new Set(), looksAgain: false, askedHere: new Map(),
     };
     everyWorkspace.set(workspace, news);
     lookWhenItChanges(news);
@@ -80,7 +82,12 @@ const NAMES_OTHERS: ReadonlySet<ChangeTopic> = new Set(['agents', 'automations',
 function lookWhenItChanges(news: MatterNews): void {
   const lookAgain = bindToCurrentWorkspace((chatOrMachine: string) => {
     news.changed.add(chatOrMachine);
-    void inTurn(news, () => lookAtChanged(news))
+    if (news.looksAgain) return;
+    news.looksAgain = true;
+    void inTurn(news, () => {
+      news.looksAgain = false;
+      return lookAtChanged(news);
+    })
       .catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
   });
   watchConversationIndex(lookAgain);
@@ -155,12 +162,21 @@ async function lookAt(news: MatterNews, chatOrMachine: string, namesOfApps: type
   return { chatOrMachine, open };
 }
 
-/** The machines last: what a chat here asks for an agent on a machine decides what the machine still asks. */
+/**
+ * The machines last: what a chat here asks for an agent on a machine decides what the machine still asks. What changes
+ * again meanwhile is for the next turn, so that nobody waits for agents that never stop working.
+ */
 async function lookAtChanged(news: MatterNews): Promise<void> {
-  while (news.changed.size > 0) {
-    const chats = [...news.changed].filter(chatOrMachine => !isMachineId(chatOrMachine));
-    const looked = new Set(chats.length > 0 ? chats : news.changed);
-    for (const chatOrMachine of looked) news.changed.delete(chatOrMachine);
+  const seen = new Set<string>();
+  for (;;) {
+    const changed = [...news.changed].filter(chatOrMachine => !seen.has(chatOrMachine));
+    if (!changed.length) return;
+    const chats = changed.filter(chatOrMachine => !isMachineId(chatOrMachine));
+    const looked = new Set(chats.length > 0 ? chats : changed);
+    for (const chatOrMachine of looked) {
+      seen.add(chatOrMachine);
+      news.changed.delete(chatOrMachine);
+    }
     let names: ReturnType<typeof shownAppNames> | undefined;
     const namesOfApps = () => names ??= shownAppNames();
     try {
