@@ -30,7 +30,11 @@ jest.mock('next/navigation', () => {
 
 const click = (element: HTMLElement) => { fireEvent.click(element); };
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
-const press = async (name: string | RegExp) => click(await button(name));
+const press = async (name: string | RegExp) => {
+  const pressed = await button(name);
+  await waitFor(() => expect(pressed).toBeEnabled());
+  click(pressed);
+};
 const type = (name: string | RegExp, value: string) => { fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } }); };
 const pick = async (label: RegExp | string, option: string) => {
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
