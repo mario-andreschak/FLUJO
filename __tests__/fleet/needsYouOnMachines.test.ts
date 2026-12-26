@@ -497,7 +497,7 @@ it('says to a linked machine which automations could not finish, once for each, 
     conversationId: id, flowId: 'flow', title: plannedExecutionId, messages: [], source: 'schedule', unattended: true, plannedExecutionId, createdAt: updatedAt, updatedAt,
     status: 'error', lastError: { message: `No answer in ${id}`, occurredAt: updatedAt }, trackingInfo: { executionId: id, startTime: 0, nodeExecutionTracker: [] }, ...more,
   } as unknown as SharedState);
-  await saveItem(StorageKey.PLANNED_EXECUTIONS, [{ id: 'News' }, { id: 'Shop' }]);
+  await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [{ id: 'News' }, { id: 'Shop' }] });
   await loadConversationMarks();
   const at = Date.now() + 1_000;
   await run('news-1', 'News', at);

@@ -250,7 +250,7 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
-  fitsQuery(row, query) && (query.view === 'deleted' || isShownRun(row, query.view === 'archived'));
+  fitsQuery(row, query) && (query.view === 'deleted' || isShownRun(row, (query.view ?? 'active') !== 'active'));
 
 /** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
 export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
