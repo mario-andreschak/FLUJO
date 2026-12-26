@@ -1,4 +1,5 @@
 import {
+  PeopleOfAutomation,
   PlannedExecution,
   PlannedExecutionStatus,
   RunRecord,
@@ -28,12 +29,10 @@ async function withRequestDeadline<T>(request: (signal: AbortSignal) => Promise<
   }
 }
 
-export interface PlannedExecutionListEntry {
+export interface PlannedExecutionListEntry extends PeopleOfAutomation {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
-  /** Nobody is recorded for this automation of a team, so it acts for the team's owners until somebody takes it over. */
-  needsStarter?: boolean;
   /** Its agent or its app was deleted, so it needs another one. */
   missing?: 'agent' | 'app';
 }

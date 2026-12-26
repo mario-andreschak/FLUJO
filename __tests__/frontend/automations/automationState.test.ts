@@ -64,6 +64,20 @@ describe('what the list says about an automation', () => {
     expect(ended.fix).toBeUndefined();
   });
 
+  it('names the automation it waits for', () => {
+    const waits = { waitsForExclusive: true, blockedByExclusive: true, waitingStarts: 1 };
+    expect(stateOf('a', {}, { status: { ...waits, exclusiveHolderName: 'Cleaning' } })).toEqual({ text: 'Waits until “Cleaning” is done', detail: '1 start is waiting' });
+    expect(stateOf('a', { enabled: false }, { status: waits }).text).toBe('Waits until another automation is done');
+  });
+
+  it('says that its person may not run it any more, before how it went last time', () => {
+    const waits = (mayNotRun: object) => stateOf('a', {}, { lastRun: run('1', { status: 'skipped' }), mayNotRun: mayNotRun as never });
+    expect(waits({ who: 'starter', name: 'Hans' })).toEqual({ state: 'paused', text: 'Waits', detail: 'Hans, who set it up, can no longer run things here' });
+    expect(waits({ who: 'starter' }).detail).toBe('Whoever set it up can no longer run things here');
+    expect(waits({ who: 'owner', name: 'Hans' }).detail).toBe('This workspace belongs to Hans, who is switched off');
+    expect(waits({ who: 'owner' }).detail).toBe('Nobody who may run things here is switched on');
+  });
+
   it('asks for another agent when its agent was deleted', () => {
     expect(stateOf('a', {}, { missing: 'agent' })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
   });

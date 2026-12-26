@@ -54,7 +54,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const titleId = useId();
   const rulesOf = useRules();
   const [notStarted, setNotStarted] = useState<{ text: string; technical?: string }>();
-  const { execution, lastRun, needsStarter } = entry;
+  const { execution, lastRun, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
 
@@ -95,9 +95,9 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
           {notStarted.technical && <TechnicalText>{notStarted.technical}</TechnicalText>}
         </Alert>
       )}
-      {needsStarter && (
+      {(needsStarter || mayNotRun?.canTakeOver) && (
         <Alert severity="info" action={<QuietButton size="small" onClick={onTakeOver}>{t('automations.page.takeOver')}</QuietButton>}>
-          {t('automations.page.needsStarter')}
+          {t(needsStarter ? 'automations.page.needsStarter' : 'automations.page.needsOther')}
         </Alert>
       )}
       <Section title={t('automations.page.whatHappens')}>
@@ -113,6 +113,11 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         {execution.prompt.trim() && (
           <Typography component="blockquote" color="textSecondary" sx={{ m: 0, mt: 1, pl: 2, borderLeft: 2, borderColor: 'divider', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {execution.prompt}
+          </Typography>
+        )}
+        {runsFor && (
+          <Typography variant="body2" color="textSecondary" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+            {t('automations.page.runsFor', { name: runsFor })}
           </Typography>
         )}
         {rulesOf(execution).map(rule => <Typography key={rule} variant="body2" color="textSecondary" sx={{ mt: 1, overflowWrap: 'anywhere' }}>{rule}</Typography>)}

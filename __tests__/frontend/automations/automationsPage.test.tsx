@@ -339,6 +339,14 @@ describe('one automation', () => {
     expect(update).toHaveBeenCalledWith('mail', { enabled: true });
   });
 
+  it('lets somebody take over the automation of a person who may not run it any more', async () => {
+    const { update } = renderPage([mail({}, { runsFor: 'Hans', mayNotRun: { who: 'starter', name: 'Hans', canTakeOver: true } })]);
+    expect(await screen.findAllByText(/Hans, who set it up, can no longer run things here/)).not.toHaveLength(0);
+    expect(screen.getByText(/^Runs for Hans\./)).toBeInTheDocument();
+    await press('Use my rights');
+    expect(update).toHaveBeenCalledWith('mail', { enabled: true });
+  });
+
   it('is copied with everything but its secret address, and deleted at once with Undo', async () => {
     const { create, flujo } = renderPage([entry('report', { ...report().execution, approvalPolicy: 'pause', folder: 'Office', enabled: false })]);
     await press('More for Weekly report');
