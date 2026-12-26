@@ -1,5 +1,5 @@
 import { snapshotNativeVoiceTransport, type NativeVoiceTransport, type AvatarVoiceEndpoint } from './nativeVoiceTransport';
-import type { Locale } from './locale';
+import { isLocale, type Locale } from './locale';
 
 /** Host opt-in after qualification. This descriptor is not a server grant.
  * The callback owns the authenticated route and captured session; revision is public. */
@@ -27,8 +27,8 @@ function selection(init: RequestInit): AcceptedTaskNarrationSelection {
   // Caller facts, result references and authority are never forwarded.
   if (Object.keys(body).some(key => !['taskId', 'locale', 'avatar'].includes(key))
     || typeof body.taskId !== 'string' || !UUID_V4.test(body.taskId)
-    || !['en', 'es', 'pt'].includes(body.locale as string)) throw new Error('invalid_narration_selection');
-  return { taskId: body.taskId, locale: body.locale as Locale };
+    || !isLocale(body.locale)) throw new Error('invalid_narration_selection');
+  return { taskId: body.taskId, locale: body.locale };
 }
 
 /** Separate, disabled-by-default adapter. Never installs a route or enables voice.

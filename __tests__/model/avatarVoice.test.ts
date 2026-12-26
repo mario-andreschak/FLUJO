@@ -316,7 +316,11 @@ describe('avatar native voice uses canonical Flujo results', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     } finally { global.fetch = original; }
   });
-  it.each([undefined, 'en', 'es', 'pt'])('boots voice on an empty model list with the chosen/default locale %s', async locale => {
+  it.each([
+    [undefined, 'Find my AI', 'Speak natural, clear English'], ['en', 'Find my AI', 'Speak natural, clear English'],
+    ['es', 'Encontrar mi IA', 'español'], ['de', 'Meine KI finden', 'Deutsch'], ['fr', 'Trouver mon IA', 'français'],
+    ['it', 'Trova la mia IA', 'italiano'], ['pt', 'Encontrar minha IA', 'português do Brasil'], ['zh', '找到我的 AI', '普通话'],
+  ])('boots voice on an empty model list with the chosen/default locale %s', async (locale, label, instruction) => {
     const original = global.fetch;
     const wire = [
       { choices: [{ index: 0, delta: { audio: { id: 'audio', transcript: 'Vamos a conectar tu IA.', data: 'AQACAA==' } } }] },
@@ -326,9 +330,8 @@ describe('avatar native voice uses canonical Flujo results', () => {
     global.fetch = jest.fn(async (_url, init) => {
       const body = JSON.parse(String(init?.body));
       expect(body.messages.some((message: { content: string }) => message.content.includes('login-detected'))).toBe(true);
-      const label = locale === 'es' ? 'Encontrar mi IA' : locale === 'pt' ? 'Encontrar minha IA' : 'Find my AI';
       expect(body.messages.some((message: { content: string }) => message.content.includes(`"findAIButton":"${label}"`))).toBe(true);
-      expect(body.messages[0].content).toContain(locale === 'es' ? 'español' : locale === 'pt' ? 'português do Brasil' : 'Speak natural, clear English');
+      expect(body.messages[0].content).toContain(instruction);
       expect(body.tools).toBeUndefined();
       return new Response(wire.map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
     });

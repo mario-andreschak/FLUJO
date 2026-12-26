@@ -26,7 +26,8 @@ export function pocketPieces(text) {
     if (piece && piece.length + 1 + part.length > PIECE_CHARACTERS) { pieces.push(piece); piece = ''; }
     piece = piece ? `${piece} ${part}` : part;
   };
-  for (const sentence of text.split(/(?<=[。！？])|(?<=[.!?…:;])\s+|\s*\n\s*/)) {
+  const sentences = text.split('\n').map(line => line.trim()).filter(Boolean).flatMap(line => line.split(/(?<=[。！？])|(?<=[.!?…:;])\s+/));
+  for (const sentence of sentences) {
     if (sentence.length <= PIECE_CHARACTERS) add(sentence);
     else for (const word of sentence.split(/\s+/)) for (const part of word.match(new RegExp(`.{1,${PIECE_CHARACTERS}}`, 'gu')) ?? []) add(part);
   }
