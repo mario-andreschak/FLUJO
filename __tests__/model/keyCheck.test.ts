@@ -22,11 +22,20 @@ it.each([
 
 it.each([
   ['openai', 403, { error: { message: 'You have insufficient permissions for this operation.' } }],
+  ['openai', 401, { error: { message: 'You have insufficient permissions for this operation. Missing scopes: api.model.read.' } }],
   ['anthropic', 529, { error: { type: 'overloaded_error' } }],
   ['gemini', 400, { error: { status: 'FAILED_PRECONDITION' } }],
 ] as const)('does not call a key wrong when %s says something else (%s)', async (service, status, body) => {
   answerWith(status, body);
   expect(await checkKey(service, 'right')).toEqual({ isRefused: false, ais: [] });
+});
+
+it.each(KEY_SERVICES)('refuses a key for %s that was copied shortened, without asking', async service => {
+  answerWith(200, {});
+  for (const shortened of ['sk-ant…igAA', 'sk-••••••••']) {
+    expect(await checkKey(service, shortened)).toEqual({ isRefused: true, ais: [] });
+  }
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it.each(KEY_SERVICES)('refuses nothing when %s cannot be reached', async service => {

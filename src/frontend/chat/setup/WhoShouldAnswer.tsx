@@ -9,7 +9,7 @@ import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import type { Answerer } from './answerers';
 import { useConnectionTitle, useSignIns, type Connection } from './ConnectPages';
 import type { ConnectPlace } from './ConnectSheet';
-import { FoundHere } from './FoundHere';
+import { canBeUsed, FoundHere, programs } from './FoundHere';
 import type { Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
@@ -27,11 +27,16 @@ const ways: readonly Way[] = [
 ];
 const signIns: readonly ConnectPlace[] = ['chatgpt', 'claude'];
 
-/** The main ways to a first AI, for a computer that has none. */
-function MainWays({ onConnect }: { onConnect: (at: ConnectPlace) => void }) {
+/** The main ways to a first AI, for a computer where none can be used yet. */
+function MainWays({ mine, signedOut, onConnect }: {
+  mine: readonly ConnectPlace[] | undefined;
+  /** Their program is on this computer, without a sign-in. */
+  signedOut: readonly ConnectPlace[];
+  onConnect: (at: ConnectPlace) => void;
+}) {
   const { t } = useI18n();
   const titleOf = useConnectionTitle();
-  const mine: readonly ConnectPlace[] = useSignIns();
+  if (!mine) return <li role="status"><span className={styles.value}>{t('chat.connect.looking')}</span></li>;
   const open = ways.filter(({ at }) => !signIns.includes(at) || mine.includes(at));
   return (
     <>
@@ -42,7 +47,7 @@ function MainWays({ onConnect }: { onConnect: (at: ConnectPlace) => void }) {
           <li key={at}>
             <span>
               <strong>{name}</strong>
-              <span className={styles.value}>{t(about)}</span>
+              <span className={styles.value}>{t(signedOut.includes(at) ? 'chat.connect.needsSignIn' : about)}</span>
             </span>
             <Button className={styles.wayButton} aria-label={`${name}: ${t(action)}`} onClick={() => onConnect(at)}>{t(action)}</Button>
           </li>
@@ -65,7 +70,10 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
   onConnect: (at: ConnectPlace) => void;
 }) {
   const { t } = useI18n();
-  const isNothingHere = found.value ? found.value.every(({ next }) => next === 'not-allowed') : found.failure !== undefined;
+  const mine = useSignIns();
+  const isNothingReady = found.value ? !found.value.some(canBeUsed) : found.failure !== undefined;
+  const isTheirs = ({ next }: DetectedSubscription) => next === 'not-allowed';
+  const signedOut = (found.value ?? []).filter(one => !isTheirs(one)).map(({ provider }) => programs[provider].connection);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -75,8 +83,8 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
         {t('chat.start.whoShouldAnswer')}
       </Typography>
       {isSending && <Typography className={styles.waits}>{t('chat.start.waitsForAi')}</Typography>}
-      <FoundHere found={found} isSending={isSending} onUse={onUse} onConnect={onConnect}>
-        {isNothingHere ? <MainWays onConnect={onConnect} /> : (
+      <FoundHere found={isNothingReady ? { ...found, value: found.value?.filter(isTheirs) } : found} isSending={isSending} onUse={onUse} onConnect={onConnect}>
+        {isNothingReady ? <MainWays mine={mine} signedOut={signedOut} onConnect={onConnect} /> : (
           <li>
             <span>
               <strong>{t('chat.connect.another')}</strong>

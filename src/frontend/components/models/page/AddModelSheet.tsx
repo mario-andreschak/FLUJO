@@ -89,7 +89,7 @@ function Ways({ at, found, models, onAdded }: {
     <SheetPages of={pages} titleOf={titleOf}>
       {page => {
         if (page === 'other') return <OtherWay onAdded={onAdded} />;
-        if (page !== 'menu') return <ConnectPage connection={page} onConnected={({ id }) => onAdded(id)} />;
+        if (page !== 'menu') return <ConnectPage connection={page} onOpen={pages.open} onConnected={({ id }) => onAdded(id)} />;
         return (
           <Stack data-tour="ai-setup-wizard" spacing={2.5}>
             {newHere?.length || !found.value ? (

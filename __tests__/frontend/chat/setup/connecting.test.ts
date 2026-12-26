@@ -1,10 +1,10 @@
 /** @jest-environment node */
-import { createConnecting } from '@/frontend/chat/setup/connecting';
+import { createConnecting, signingInAgain } from '@/frontend/chat/setup/connecting';
 import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 
 jest.mock('@/frontend/services/model', () => ({
-  modelService: { tryLoadModels: jest.fn(), loadModels: jest.fn(), addModel: jest.fn(), updateModel: jest.fn() },
+  modelService: { tryLoadModels: jest.fn(), loadModels: jest.fn(), addModel: jest.fn(), updateModel: jest.fn(), changeModel: jest.fn() },
 }));
 
 const service = jest.mocked(modelService);
@@ -139,16 +139,42 @@ test('an order whose answer got lost is not made twice', async () => {
   expect(saved).toHaveLength(1);
 });
 
-test('a sign-in replaces an old key of Antigravity', async () => {
-  const { connectSubscription } = createConnecting();
+describe.each(['antigravity-cli', 'claude-subscription', 'codex'] as const)('a sign-in of %s that the person chooses', provider => {
+  const suggested = { id: 'new', name: 'an-ai', displayName: 'An AI', provider, ApiKey: '' };
   const connect = () => {
-    answerWith(200, { model: { id: 'new', name: 'gemini', displayName: 'Gemini', provider: 'antigravity-cli', ApiKey: '' } });
-    return connectSubscription('antigravity-cli');
+    answerWith(200, { model: suggested });
+    return createConnecting().connectSubscription(provider);
   };
-  const first = await connect();
-  saved = saved.map(model => ({ ...model, ApiKey: 'masked', displayName: 'Mine' }));
-  await connect();
-  expect(saved).toEqual([expect.objectContaining({ id: first?.id, displayName: 'Mine', ApiKey: '' })]);
+
+  test('replaces the key or token of the AI that is there', async () => {
+    saved = [{ ...suggested, id: 'known', displayName: 'Mine', ApiKey: 'masked' }];
+    expect(await connect()).toMatchObject({ id: 'known' });
+    expect(saved).toEqual([expect.objectContaining({ id: 'known', displayName: 'Mine', ApiKey: '' })]);
+  });
+
+  test('leaves a token alone where another AI has none', async () => {
+    saved = [{ ...suggested, id: 'other plan', ApiKey: 'masked' }, { ...suggested, id: 'this plan' }];
+    const before = [...saved];
+    expect(await connect()).toMatchObject({ id: 'this plan' });
+    expect(saved).toEqual(before);
+  });
+
+  test('replaces the token that has run out when an AI is signed in again', async () => {
+    const ai = { ...suggested, id: 'known', ApiKey: 'masked' };
+    service.changeModel.mockResolvedValue({ success: true, model: { ...ai, ApiKey: '' } });
+    answerWith(200, { model: suggested });
+    expect(await signingInAgain(ai).connectSubscription(provider)).toMatchObject({ id: 'known' });
+    expect(service.changeModel.mock.calls).toEqual([['known', { ApiKey: '' }]]);
+  });
+});
+
+test('looking whether somebody is signed in saves nothing', async () => {
+  const { isSignedIn } = createConnecting();
+  answerWith(409, { error: 'Sign in first' });
+  await expect(isSignedIn('claude-subscription')).resolves.toBe(false);
+  answerWith(200, { model: { id: 'new', name: 'sonnet', provider: 'claude-subscription', ApiKey: '' } });
+  await expect(isSignedIn('claude-subscription')).resolves.toBe(true);
+  expect(saved).toEqual([]);
 });
 
 test('two that ask to install Claude Code wait for the same installation', async () => {

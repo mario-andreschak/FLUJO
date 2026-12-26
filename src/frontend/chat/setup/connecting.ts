@@ -12,11 +12,12 @@ import { sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { answersNewChats, canAnswerChats, newChatAiOf } from '@/shared/types/model/newChats';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
-import type {
-  DetectedSubscription,
-  SubscriptionDetectionResponse,
-  SubscriptionModelSuggestion,
-  SubscriptionProvider,
+import {
+  isSubscriptionProvider,
+  type DetectedSubscription,
+  type SubscriptionDetectionResponse,
+  type SubscriptionModelSuggestion,
+  type SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
 import { nameOfAi } from './answerers';
 import { signInToChatGpt } from './signInToChatGpt';
@@ -54,6 +55,8 @@ export interface Connecting {
   /** The AIs that can answer in a chat, the one for new chats first. A connection that is being saved counts when it is whole. */
   ais(): Promise<Model[]>;
   subscriptions(): Promise<DetectedSubscription[]>;
+  /** Whether `connectSubscription` would find a sign-in. Saves nothing. */
+  isSignedIn(provider: SubscriptionProvider): Promise<boolean>;
   /** Nothing when the person has to sign in first. */
   connectSubscription(provider: SubscriptionProvider): Promise<Model | undefined>;
   /** Signs in to ChatGPT there. `onNow` hears how far it is, until it is over or `signal` ends it. */
@@ -87,8 +90,10 @@ export async function allModels(): Promise<Model[]> {
   return models;
 }
 
-/** Antigravity would use a saved key instead of the sign-in the person has just chosen. */
-const mustDropKey = (known: Model) => known.provider === 'antigravity-cli' && Boolean(known.ApiKey);
+const hasKey = ({ ApiKey }: Model) => Boolean(ApiKey?.trim());
+
+/** It would use its saved key or token instead of the sign-in the person has just chosen. */
+const mustDropKey = (known: Model) => isSubscriptionProvider(known.provider) && hasKey(known);
 
 /**
  * Saves the AIs of one connection, the one for everyday work first. One that is there already gets the new key and keeps
@@ -98,8 +103,9 @@ async function saveAll(wanted: readonly Model[]): Promise<Model> {
   const saved = await allModels();
   const connected: Model[] = [];
   for (const model of wanted) {
-    const known = saved.find(candidate => isSameConnection(candidate, model));
-    if (known && !model.ApiKey?.trim() && !mustDropKey(known)) {
+    const same = saved.filter(candidate => isSameConnection(candidate, model));
+    const known = same.find(candidate => hasKey(candidate) === hasKey(model)) ?? same.at(0);
+    if (known && !hasKey(model) && !mustDropKey(known)) {
       connected.push(known);
       continue;
     }
@@ -140,7 +146,14 @@ async function checkKey(kind: GuidedConnectionKind, apiKey: string): Promise<Key
 export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription' | 'connectWithKey'> {
   const adapterOf = (model: Model) => resolveModelAdapter(model.provider, model.adapter);
   return {
-    connectSubscription: async provider => await modelOfSignIn(provider) && ai,
+    async connectSubscription(provider) {
+      if (!await modelOfSignIn(provider)) return undefined;
+      if (mustDropKey(ai)) {
+        const answer = await modelService.changeModel(ai.id, { ApiKey: '' });
+        if (!answer.success) throw new Error(answer.error);
+      }
+      return ai;
+    },
     async connectWithKey(_kind, { apiKey }) {
       const signedOut = (await allModels()).filter(model => model.id === ai.id
         || (adapterOf(model) === adapterOf(ai) && !model.ApiKey?.trim() && !isOwnerCredentialBoundModel(model)));
@@ -180,6 +193,8 @@ export function createConnecting(): Connecting {
       );
       return answer.subscriptions.filter(({ found }) => found);
     },
+
+    isSignedIn: async provider => await modelOfSignIn(provider) !== undefined,
 
     async connectSubscription(provider) {
       const model = await modelOfSignIn(provider);

@@ -38,7 +38,7 @@ Then open http://localhost:4200.
 - **ChatGPT** in-container: **Sign in with ChatGPT** shows a code. Open the page it names in your own
   browser, sign in there and enter the code.
 - **Claude plan** in-container: run `claude setup-token` on your own computer and paste the token under
-  **Claude → FLUJO runs on another computer**, or pass it as `CLAUDE_CODE_OAUTH_TOKEN`.
+  **Claude**, or pass it as `CLAUDE_CODE_OAUTH_TOKEN`.
 - **fileWatch triggers**: bind-mount the host folder you want to watch into the
   container (see the commented volume example in `docker-compose.yml`).
 - **MCP Apps**: Compose also publishes the shared sandbox listener on port

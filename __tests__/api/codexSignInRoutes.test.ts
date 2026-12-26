@@ -54,6 +54,16 @@ it('starts, tells how far it is and ends, and nobody on the way keeps the answer
   for (const answer of [started, now, left]) expect(answer.headers.get('cache-control')).toBe('private, no-store');
 });
 
+it('ends what it started for a window that is closed by then', async () => {
+  const gone = new AbortController();
+  jest.mocked(startChatGptSignIn).mockImplementation(async () => {
+    gone.abort();
+    return { id: ID, now: waiting };
+  });
+  await (POST as unknown as Handler)(new Request(URL_OF_ALL, { method: 'POST', body: JSON.stringify({ way: 'code' }), signal: gone.signal }));
+  expect(leaveChatGptSignIn).toHaveBeenCalledWith(ID);
+});
+
 it('knows two ways only', async () => {
   expect((await start({ way: 'token' })).status).toBe(400);
   expect((await start({})).status).toBe(400);

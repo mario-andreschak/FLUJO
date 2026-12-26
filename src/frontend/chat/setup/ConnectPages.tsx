@@ -47,11 +47,12 @@ const signInAbout: Record<SignIn, TranslationKey> = {
   antigravity: 'chat.connect.antigravityAbout',
 };
 
-/** The sign-ins this person can use on the computer FLUJO runs on. */
-export function useSignIns(): readonly SignIn[] {
-  const { value: computer } = useReading('computer', useSetupServices().computer);
+/** The sign-ins this person can use on the computer FLUJO runs on. Nothing until that is known. */
+export function useSignIns(): readonly SignIn[] | undefined {
+  const { value: computer, failure } = useReading('computer', useSetupServices().computer);
   const all = keysOf(signIns);
-  if (!computer || computer.maySignIn) return all;
+  if (!computer) return failure ? all : undefined;
+  if (computer.maySignIn) return all;
   return all.filter(signIn => signIn === 'claude' && computer.mayUsePrograms);
 }
 
@@ -100,7 +101,7 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
   onOtherWay?: () => void;
 }) {
   const { t } = useI18n();
-  const mine = useSignIns();
+  const mine = useSignIns() ?? keysOf(signIns);
   return (
     <div className={styles.chooser}>
       <Group title={t('chat.connect.withSignIn')} connections={mine.map(signIn => [signIn, signInAbout[signIn]] as const)} onOpen={onOpen} />
@@ -164,9 +165,13 @@ function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }
   );
 }
 
-export function ConnectPage({ connection, isAgain, onConnected }: SignInProps & { connection: Connection }) {
+export function ConnectPage({ connection, isAgain, onOpen, onConnected }: SignInProps & {
+  connection: Connection;
+  /** Opens another way over this one, where the sheet has pages. */
+  onOpen?: (connection: Connection) => void;
+}) {
   switch (connection) {
-    case 'claude': return <ClaudeSignIn isAgain={isAgain} onConnected={onConnected} />;
+    case 'claude': return <ClaudeSignIn isAgain={isAgain} onWithKey={onOpen && (() => onOpen('anthropic'))} onConnected={onConnected} />;
     case 'chatgpt': return <ChatGptSignIn isAgain={isAgain} onConnected={onConnected} />;
     case 'antigravity': return <GoogleSignIn onConnected={onConnected} />;
     case 'local': return <LocalAis onConnected={onConnected} />;

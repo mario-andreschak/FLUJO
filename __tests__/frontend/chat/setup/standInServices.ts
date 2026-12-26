@@ -106,6 +106,7 @@ export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
     saveAsAgent: async (_creationId, name) => ({ id: 'agent-new', name }),
     keysHaveNoPassword: async () => false,
     subscriptions: async () => found,
+    isSignedIn: async provider => provider !== 'codex',
     async connectSubscription(provider) {
       return provider === 'codex' ? undefined : connected(bySubscription[provider]);
     },

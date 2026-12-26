@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { startChatGptSignIn } from '@/backend/services/model/adapters/codexSignIn';
+import { leaveChatGptSignIn, startChatGptSignIn } from '@/backend/services/model/adapters/codexSignIn';
 import { propertyOf } from '@/shared/utils/records';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -18,7 +18,9 @@ async function POST_handler(request: NextRequest) {
   if (!body.ok) return body.response;
   const way = propertyOf(body.value, 'way');
   if (way !== 'browser' && way !== 'code') return signInAnswer({ error: 'Send the way to sign in: "browser" or "code".' }, 400);
-  return signInAnswer(await startChatGptSignIn(way));
+  const started = await startChatGptSignIn(way);
+  if (request.signal.aborted) await leaveChatGptSignIn(started.id);
+  return signInAnswer(started);
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

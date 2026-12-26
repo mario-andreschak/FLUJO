@@ -1,11 +1,12 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { ConnectPage } from '@/frontend/chat/setup/ConnectPages';
+import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import type { ChatGptSignInNow } from '@/shared/types/model/chatGptSignIn';
 import type { Model } from '@/shared/types/model';
-import { showPart } from './setupPage';
+import { heldAnswer, showPart } from './setupPage';
 import { thisComputer as here, waitingFor } from './standInServices';
 
 let mockIsOpenedHere = true;
@@ -17,6 +18,7 @@ const claude: Model = { id: 'claude', name: 'sonnet', displayName: 'Claude Sonne
 
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
 const link = (name: string) => screen.findByRole('link', { name });
+const codeIsShown = () => waitFor(() => expect(screen.getByRole('status', { name: 'Code for the sign-in' })).toHaveTextContent('ABCD-12345'));
 
 describe('ChatGPT', () => {
   /** Codex as the test lets it answer. */
@@ -132,7 +134,7 @@ describe('ChatGPT', () => {
     await link('Sign in with ChatGPT');
     fireEvent.click(await button('Another way'));
     fireEvent.click(await button('Sign in with a code'));
-    expect(await screen.findByRole('status', { name: 'Code for the sign-in' })).toHaveTextContent('ABCD-12345');
+    await codeIsShown();
     expect(await link('Open OpenAI’s page')).toHaveAttribute('href', 'https://auth.openai.com/codex/device');
     expect(await button('Copy ABCD-12345')).toHaveTextContent('Copy');
     expect(screen.getByText(/“Enable device code login”/)).toBeInTheDocument();
@@ -145,12 +147,44 @@ describe('ChatGPT', () => {
     mockIsOpenedHere = false;
     const { attempts, services } = codex();
     const { onConnected } = await open(services);
-    expect(await screen.findByRole('status', { name: 'Code for the sign-in' })).toHaveTextContent('ABCD-12345');
+    await codeIsShown();
     fireEvent.click(await button('Another way'));
     expect(await button('I am signed in')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in without a code' })).not.toBeInTheDocument();
     attempts[0].say({ state: 'signedIn' });
     await waitFor(() => expect(onConnected).toHaveBeenCalled());
+  });
+
+  test('a FLUJO in a container shows the code from the start, and offers no way that cannot work', async () => {
+    const { attempts, services } = codex();
+    const computer = heldAnswer<SetupComputer>();
+    await open({ ...services, computer: () => computer.answer });
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    expect(attempts).toEqual([]);
+    await computer.give({ ...here, isContainer: true });
+    await codeIsShown();
+    fireEvent.click(await button('Another way'));
+    expect(screen.queryByRole('button', { name: /^Sign in with(out)? a code$/ })).not.toBeInTheDocument();
+    expect(attempts.map(({ way }) => way)).toEqual(['code']);
+  });
+
+  test('where Codex shows a code instead of the page, no second code is offered', async () => {
+    const { attempts, services } = codex();
+    await open(services);
+    await link('Sign in with ChatGPT');
+    attempts[0].say(waitingFor('code'));
+    fireEvent.click(await button('Another way'));
+    expect(screen.queryByRole('button', { name: 'Sign in with a code' })).not.toBeInTheDocument();
+    expect(await button('Sign in without a code')).toBeInTheDocument();
+  });
+
+  test('the keyboard stays at the button that takes the place of the pressed one', async () => {
+    const { services } = codex();
+    await open(services);
+    fireEvent.click(await link('Sign in with ChatGPT'));
+    expect(await link('Open the page again')).toHaveFocus();
+    fireEvent.click(await button('Cancel'));
+    await waitFor(async () => expect(await link('Sign in with ChatGPT')).toHaveFocus());
   });
 
   test('the terminal is another way, with the command of this computer', async () => {
@@ -159,7 +193,7 @@ describe('ChatGPT', () => {
     fireEvent.click(await button('Another way'));
     expect(await screen.findByText('/opt/codex login')).toBeInTheDocument();
     fireEvent.click(await button('I am signed in'));
-    expect(await screen.findByText(/does not see your sign-in on this computer yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/does not see your sign-in yet/)).toBeInTheDocument();
     signInElsewhere();
     fireEvent.click(await button('I am signed in'));
     await waitFor(() => expect(onConnected).toHaveBeenCalled());
@@ -167,10 +201,18 @@ describe('ChatGPT', () => {
 });
 
 describe('Claude', () => {
-  const open = async (services: Partial<SetupServices>, more: { isAgain?: boolean } = {}) => {
+  /** Claude Code as the test lets it be. */
+  const open = async (services: Partial<SetupServices> = {}, { isSignedIn = false, isAgain }: { isSignedIn?: boolean; isAgain?: boolean } = {}) => {
+    const claudeCode = { isSignedIn };
     const onConnected = jest.fn();
-    await showPart(<ConnectPage connection="claude" onConnected={onConnected} {...more} />, { services: { computer: async () => here, ...services } });
-    return { onConnected };
+    const onOpen = jest.fn();
+    await showPart(<ConnectPage connection="claude" isAgain={isAgain} onOpen={isAgain ? undefined : onOpen} onConnected={onConnected} />, { services: {
+      computer: async () => here,
+      isSignedIn: async () => claudeCode.isSignedIn,
+      connectSubscription: async () => claudeCode.isSignedIn ? claude : undefined,
+      ...services,
+    } });
+    return { onConnected, onOpen, claudeCode };
   };
 
   beforeEach(() => { jest.useFakeTimers({ advanceTimers: true }); });
@@ -178,43 +220,66 @@ describe('Claude', () => {
   const aMoment = () => act(() => jest.advanceTimersByTimeAsync(5000));
 
   test('the sign-in of Claude Code comes first, and FLUJO notices by itself when it is done', async () => {
-    let isSignedIn = false;
-    const { onConnected } = await open({ connectSubscription: async () => isSignedIn ? claude : undefined });
+    const { onConnected, claudeCode } = await open();
     expect(await screen.findByText('claude auth login')).toBeInTheDocument();
     expect(screen.queryByText('claude setup-token')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install Claude Code' })).not.toBeInTheDocument();
     await aMoment();
     expect(onConnected).not.toHaveBeenCalled();
-    isSignedIn = true;
+    claudeCode.isSignedIn = true;
     await aMoment();
     expect(onConnected.mock.calls).toEqual([[{ kind: 'ai', id: 'claude', name: 'Claude Sonnet' }]]);
   });
 
+  test('a sign-in that is there already is offered, and the page stays open for a token or a key', async () => {
+    const connectWithKey = jest.fn(async () => claude);
+    const { onConnected } = await open({ connectWithKey }, { isSignedIn: true });
+    expect(await screen.findByText('Your sign-in was found there.')).toBeInTheDocument();
+    await aMoment();
+    expect(onConnected).not.toHaveBeenCalled();
+    expect(screen.queryByText('claude auth login')).not.toBeInTheDocument();
+    expect(await button('Or use a key from the Claude Console')).toBeInTheDocument();
+    fireEvent.click(await button('Use a token instead'));
+    fireEvent.change(screen.getByLabelText('Token from claude setup-token'), { target: { value: 'another plan' } });
+    fireEvent.click(await button('Connect'));
+    await waitFor(() => expect(connectWithKey).toHaveBeenCalledWith('claude-subscription', { apiKey: 'another plan' }));
+  });
+
+  test('one click uses the sign-in that was found', async () => {
+    const { onConnected } = await open({}, { isSignedIn: true });
+    fireEvent.click(await button('Use'));
+    await waitFor(() => expect(onConnected.mock.calls).toEqual([[{ kind: 'ai', id: 'claude', name: 'Claude Sonnet' }]]));
+  });
+
   test('a sign-in that has run out counts only after it was gone, or when the person says so', async () => {
-    const connectSubscription = jest.fn(async () => claude);
-    const { onConnected } = await open({ connectSubscription }, { isAgain: true });
+    const isSignedIn = jest.fn(async () => true);
+    const { onConnected } = await open({ isSignedIn, connectSubscription: async () => claude }, { isAgain: true });
     await button('I am signed in');
     await aMoment();
-    expect(connectSubscription.mock.calls.length).toBeGreaterThan(1);
+    expect(isSignedIn.mock.calls.length).toBeGreaterThan(1);
     expect(onConnected).not.toHaveBeenCalled();
     fireEvent.click(await button('I am signed in'));
     await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1));
   });
 
-  test('Claude Code can be installed where it is missing', async () => {
-    await open({ connectSubscription: async () => undefined, computer: async () => ({ ...here, hasClaude: false }) });
-    fireEvent.click(await button('Install Claude Code'));
+  test('installing Claude Code is the main step where it is missing, and then signing in', async () => {
+    await open({ computer: async () => ({ ...here, hasClaude: false }) });
+    const install = await button('Install Claude Code');
+    expect(install).toHaveClass('MuiButton-contained');
+    expect(await button('I am signed in')).not.toHaveClass('MuiButton-contained');
+    fireEvent.click(install);
     expect(await screen.findByText(/^Claude Code is installed/)).toBeInTheDocument();
+    expect(await button('I am signed in')).toHaveClass('MuiButton-contained');
   });
 
   test('where FLUJO cannot install it, it leads to how it is done', async () => {
-    await open({ connectSubscription: async () => undefined, computer: async () => ({ ...here, hasClaude: false, canInstall: false }) });
+    await open({ computer: async () => ({ ...here, hasClaude: false, canInstall: false }) });
     expect(await link('Install Claude Code')).toHaveAttribute('href', 'https://code.claude.com/docs/en/setup');
   });
 
   test('a FLUJO on another computer takes a token', async () => {
     const connectWithKey = jest.fn(async () => claude);
-    const { onConnected } = await open({ connectSubscription: async () => undefined, connectWithKey });
+    const { onConnected } = await open({ connectWithKey });
     fireEvent.click(await button('FLUJO runs on another computer'));
     expect(screen.getByText('claude setup-token')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Token from claude setup-token'), { target: { value: ' a token ' } });
@@ -223,18 +288,33 @@ describe('Claude', () => {
     expect(connectWithKey).toHaveBeenCalledWith('claude-subscription', { apiKey: 'a token' });
   });
 
-  test('somebody who may not use the sign-in there gets only the token, and nothing looks for it', async () => {
-    const connectSubscription = jest.fn(async () => undefined);
-    await open({ connectSubscription, computer: async () => ({ ...here, maySignIn: false }) });
+  test.each([
+    ['somebody who may not use the sign-in there', { maySignIn: false }],
+    ['a FLUJO in a container', { isContainer: true, hasClaude: false }],
+  ])('%s gets the token as the main way, and nothing looks for a sign-in', async (_who, more) => {
+    const isSignedIn = jest.fn(async () => false);
+    await open({ isSignedIn, computer: async () => ({ ...here, ...more }) });
     expect(await screen.findByLabelText('Token from claude setup-token')).toBeInTheDocument();
+    expect(await button('Connect')).toHaveClass('MuiButton-contained');
     expect(screen.queryByText('claude auth login')).not.toBeInTheDocument();
-    expect(connectSubscription).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Install Claude Code/)).not.toBeInTheDocument();
+    expect(isSignedIn).not.toHaveBeenCalled();
   });
 
-  test('a key of the Claude Console is one click away, and a wrong one is said at the field', async () => {
-    const connectWithKey = jest.fn<Promise<Model | undefined>, unknown[]>().mockResolvedValueOnce(undefined).mockResolvedValue(claude);
-    const { onConnected } = await open({ connectSubscription: async () => undefined, connectWithKey });
+  test('a key of the Claude Console is one click away, but not where an AI is signed in again', async () => {
+    const { onOpen } = await open();
     fireEvent.click(await button('Or use a key from the Claude Console'));
+    expect(onOpen).toHaveBeenCalledWith('anthropic');
+    cleanup();
+    await open({}, { isAgain: true });
+    await button('I am signed in');
+    expect(screen.queryByRole('button', { name: 'Or use a key from the Claude Console' })).not.toBeInTheDocument();
+  });
+
+  test('a wrong key is said at the field', async () => {
+    const connectWithKey = jest.fn<Promise<Model | undefined>, unknown[]>().mockResolvedValueOnce(undefined).mockResolvedValue(claude);
+    const onConnected = jest.fn();
+    await showPart(<ConnectPage connection="anthropic" onConnected={onConnected} />, { services: { connectWithKey } });
     const field = screen.getByLabelText('Claude Console key');
     fireEvent.change(field, { target: { value: 'wrong' } });
     fireEvent.click(await button('Connect'));

@@ -2,6 +2,7 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { NEW_CHAT } from '@/frontend/chat/store';
@@ -13,6 +14,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
+import { thisComputer } from './standInServices';
 import { StandInServer } from '../standInServer';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
@@ -193,6 +195,37 @@ test('on a computer without an AI the main ways stand right there, and the messa
   expect(sheet.getAllByRole('button', { name: /key/ })[0].textContent).toMatch(/^Claude/);
   fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
   expect(sheet.getByRole('button', { name: /^Google Antigravity/ })).toBeTruthy();
+});
+
+test('a program that is here without a sign-in does not hide the other ways, and stands there once', async () => {
+  await start({ isNew: true, services: {
+    subscriptions: async () => [
+      { provider: 'claude-subscription', found: true, ready: false, next: 'paste-token' },
+      { provider: 'antigravity-cli', found: true, ready: false, next: 'not-allowed' },
+    ],
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  const first = await ways.findByRole('button', { name: 'ChatGPT: Sign in' });
+  expect(first.className).toContain('MuiButton-contained');
+  expect(ways.getAllByRole('listitem').map(item => item.querySelector('strong')?.textContent ?? item.textContent)).toEqual([
+    'Google Antigravity', 'ChatGPT', 'Claude', 'With a key', 'An AI that runs here', 'All ways',
+  ]);
+  expect(ways.getAllByText('Found on this computer. Sign in once to use it.')).toHaveLength(1);
+  expect(ways.queryByText('Another AI')).toBeNull();
+});
+
+test('the ways do not move under the person: they come when it is known who may sign in', async () => {
+  const computer = heldAnswer<SetupComputer>();
+  await start({ isNew: true, services: { subscriptions: async () => [], computer: () => computer.answer } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByRole('status')).toHaveProperty('textContent', 'Looking for sign-ins on this computer…');
+  expect(ways.queryAllByRole('button')).toEqual([]);
+  await computer.give({ ...thisComputer, maySignIn: false });
+  expect(ways.getAllByRole('button')[0].getAttribute('aria-label')).toBe('Claude: Sign in');
 });
 
 test.each([

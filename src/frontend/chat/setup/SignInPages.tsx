@@ -7,6 +7,7 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import { useReading } from '@/frontend/hooks/useReading';
 import { answererOfAi, type Answerer } from './answerers';
@@ -65,9 +66,10 @@ export function ConnectFailed({ reason }: { reason?: string }) {
   return <Failed reason={reason}>{t('chat.connect.failed')}</Failed>;
 }
 
-/** The person says that they have signed in with the command above. */
-export function CheckSignIn({ provider, isMain = false, onConnected }: Pick<SignInProps, 'onConnected'> & {
+/** Uses the sign-in on the computer FLUJO runs on. Usually the person says so after the command above. */
+export function CheckSignIn({ provider, action = 'chat.connect.signedInCheck', isMain = false, onConnected }: Pick<SignInProps, 'onConnected'> & {
   provider: SubscriptionProvider;
+  action?: TranslationKey;
   isMain?: boolean;
 }) {
   const { t } = useI18n();
@@ -78,7 +80,7 @@ export function CheckSignIn({ provider, isMain = false, onConnected }: Pick<Sign
       <ConnectFailed reason={connecting.failed} />
       {isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
       <div className={styles.actions}>
-        <Check className={isMain ? undefined : styles.wayButton} loading={connecting.isBusy} onClick={use}>{t('chat.connect.signedInCheck')}</Check>
+        <Check className={isMain ? undefined : styles.wayButton} loading={connecting.isBusy} onClick={use}>{t(action)}</Check>
       </div>
     </>
   );
