@@ -11,10 +11,9 @@ import { buildConversationTitle, CHAT_NAME_INSTRUCTION, chatNameFrom, isDefaultC
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from './cancellation';
-import { runningConversation, saveBetweenRuns } from './conversationChange';
+import { isRunOfChatWorking, saveBetweenRuns } from './conversationChange';
 import { ModelHandler } from './handlers/ModelHandler';
 import { loadConversationStateReadOnly } from './loadConversationState';
-import { isAnsweredByPersona } from './personaConversationOwnership';
 import type { SharedState } from './types';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
@@ -44,7 +43,7 @@ function waitsForItsName(state: Readonly<SharedState> | undefined): state is Sha
 
 function mayBeNamed(state: SharedState): boolean {
   return state.source === 'chat' && state.modelCaller !== 'outside-app' && !state.ephemeral && !(state.runDepth ?? 0) && waitsForItsName(state)
-    && !isAnsweredByPersona(state) && !isExecutionProtectedState(state);
+    && !isExecutionProtectedState(state);
 }
 
 function thinkingLittle(model: Model): ConversationModelOverrides {
@@ -75,7 +74,7 @@ async function askForName(conversationId: string, modelId: string, runId: string
     answerTokens: 200,
     modelOverrides: thinkingLittle(model),
     runId,
-    shouldAbort: () => isConversationDeleted(conversationId) || !!runningConversation(conversationId),
+    shouldAbort: () => isConversationDeleted(conversationId) || isRunOfChatWorking(conversationId),
   });
   if (!reply.success) throw new Error(reply.error.message);
   return reply.value.content ?? '';
