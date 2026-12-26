@@ -9,9 +9,28 @@ const row = (id: string, finishedAt: number, more: Partial<ConversationListItem>
 it('says nothing about what was so before, and tells once about what is new', () => {
   const news = createChatNews();
   expect(news([row('old', 10)])).toEqual([]);
-  expect(news([row('old', 10), row('new', 11)])).toEqual([{ state: 'done', at: 11, row: row('new', 11) }]);
+  expect(news([row('old', 10), row('new', 11)])).toEqual([{ state: 'done', at: 11, row: row('new', 11), key: 'new' }]);
   expect(news([row('old', 10), row('new', 11)])).toEqual([]);
   expect(news([row('old', 12), row('new', 11)])).toMatchObject([{ row: { id: 'old' } }]);
+});
+
+it('tells of the answers of an automation as the person wants it, and of one that starts often once until they have looked', () => {
+  const news = createChatNews();
+  news([]);
+  const answer = (id: string, finishedAt: number, more: Partial<ConversationListItem> = {}, automation = {}) => row(id, finishedAt, {
+    source: 'schedule', plannedExecutionId: 'invoices', automation: { tell: 'always', newest: id, ...automation }, ...more,
+  });
+  const often = { isFrequent: true } as const;
+  expect(news([answer('daily', 5)])).toMatchObject([{ key: 'automation invoices' }]);
+  expect(news([answer('next day', 6)])).toHaveLength(1);
+  expect(news([answer('quiet', 7, {}, { tell: 'problems' })])).toEqual([]);
+  expect(news([answer('trouble', 8, {}, { tell: 'problems', hasTrouble: true })])).toHaveLength(1);
+  expect(news([answer('silent', 9, { status: 'error' }, { tell: 'never' })])).toEqual([]);
+  expect(news([answer('10:00', 10, {}, often)])).toHaveLength(1);
+  expect(news([answer('10:05', 11, {}, often)])).toEqual([]);
+  expect(news([answer('10:10', 12, { status: 'error' }, often)])).toMatchObject([{ state: 'failed' }]);
+  expect(news([answer('10:15', 13, { seenAt: 14 }, often)])).toEqual([]);
+  expect(news([answer('10:20', 15, {}, often)])).toHaveLength(1);
 });
 
 it('says nothing about a chat the person has seen in the meantime', () => {
@@ -25,7 +44,7 @@ it('leaves out helpers and finished automations, but tells when an automation ne
   news([]);
   expect(news([row('helper', 5, { parentConversationId: 'main' }), row('automation', 5, { source: 'schedule' })])).toEqual([]);
   const waiting = row('automation', 5, { source: 'schedule', waitingFor: 'decision', waitingSince: 6, waitingText: 'May I send it?' });
-  expect(news([waiting])).toEqual([{ state: 'needs-you', at: 6, row: waiting }]);
+  expect(news([waiting])).toEqual([{ state: 'needs-you', at: 6, row: waiting, key: 'automation' }]);
 });
 
 it('tells of the answer, and not once more of what the agent wants to remember of it', () => {

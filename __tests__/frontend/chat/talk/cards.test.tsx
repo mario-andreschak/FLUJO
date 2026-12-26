@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
+import { FLUJO_TOOLS, isAskedFlujoTool } from '@/shared/flujoTools';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SecondOpinion } from '@/frontend/chat/api';
@@ -81,6 +82,47 @@ describe('what waits for the person', () => {
   ])('says which app will do it', async (options, question, by) => {
     await withMatter({ ...mayRun, options });
     expect(within(screen.getByRole('region', { name: question })).getByText(by)).toBeTruthy();
+  });
+
+  const mondays = { name: 'Open invoices', cron: '0 9 * * 1', prompt: 'Which invoices are open?' };
+  it.each([
+    [{ tool: 'create_planned_execution', arguments: JSON.stringify(mondays) }],
+    [{ tool: 'call_mcp_tool', arguments: JSON.stringify({ server: 'flujo', tool: 'create_planned_execution', args: mondays }) }],
+  ])('asks before FLUJO changes itself what a person can answer, with the exact request under the details', async (call) => {
+    const asks = { tool: 'create_planned_execution', app: 'flujo', reason: 'flujo', about: 'Open invoices', own: 'create_planned_execution', who: 'Writer', start: { type: 'schedule', cron: '0 9 * * 1' } } as const;
+    const { given } = await withMatter({ ...mayRun, text: call.tool, options: { ...call, app: 'flujo', asks } });
+    const card = screen.getByRole('region', { name: 'Every Monday at 9:00 AM: should FLUJO take care of “Open invoices” by itself from now on?' });
+    expect(within(card).getByText('Which invoices are open?')).toBeTruthy();
+    expect(within(card).getByText('Who answers: Writer')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/planned_execution|\* \*|\{|flujo ·/);
+    await click('Show details');
+    expect(within(card).getByText(`flujo · ${call.tool}`)).toBeTruthy();
+    expect(card.querySelector('pre')?.textContent).toContain('0 9 * * 1');
+    await click('Yes');
+    expect(given()).toEqual({ action: 'approve' });
+  });
+
+  it.each([
+    ['update_planned_execution', { execution: 'x', enabled: false }, 'Should FLUJO switch off the automation “News”? It does not start by itself then.'],
+    ['update_planned_execution', { execution: 'x', cron: '0 8 * * *', enabled: true }, 'Should FLUJO change the automation “News”?'],
+    ['set_mcp_server_enabled', { server: 'x', enabled: false }, 'Should FLUJO switch off the app “News”? Agents and automations cannot use it then.'],
+    ['fleet_copy', { machine: 'x', items: [{ kind: 'agent', name: 'Writer' }, { kind: 'app', name: 'Mail' }] }, 'Should FLUJO copy Writer and Mail to the machine “News”?'],
+    ['fleet_remove', { machine: 'x', kind: 'agent', name: 'Writer' }, 'Should FLUJO delete Writer on the machine “News”? It can be brought back there.'],
+  ] as const)('says what changes: %s %j', async (own, args, title) => {
+    await withMatter({ ...mayRun, options: { tool: own, app: 'flujo', arguments: JSON.stringify(args), asks: { tool: own, app: 'flujo', reason: 'flujo', about: 'News', own } } });
+    expect(screen.getByRole('region', { name: title })).toBeTruthy();
+  });
+
+  it('has a question for every tool of FLUJO, whatever an AI wrote into the call', async () => {
+    const wrong = { trigger: { type: 'flow-event' }, cron: 5, items: 'all', flowId: '0b0c7a56', spec: [] };
+    for (const own of Object.keys(FLUJO_TOOLS).filter(isAskedFlujoTool)) {
+      for (const args of [{}, wrong]) {
+        await withMatter({ ...mayRun, options: { tool: own, app: 'flujo', arguments: JSON.stringify(args), asks: { tool: own, app: 'flujo', reason: 'flujo', own } } });
+        expect(screen.getByRole('button', { name: 'Yes' })).toBeTruthy();
+        expect(screen.getAllByRole('region').map(({ textContent }) => textContent).join()).not.toContain('0b0c7a56');
+        cleanup();
+      }
+    }
   });
 
   it('asks in the words of the person what an agent may do, and one click answers it', async () => {

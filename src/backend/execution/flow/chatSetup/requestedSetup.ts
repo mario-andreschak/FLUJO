@@ -53,6 +53,10 @@ const RequestedSetup = z.object({
   meeting: RequestedMeeting,
 }).partial();
 
+/** The part of a setup an automation keeps for whoever does its work. */
+export const isGiven = (value: unknown): boolean =>
+  RequestedSetup.pick({ instructions: true, apps: true, options: true }).strict().safeParse(value).success;
+
 const WholeSetup = RequestedSetup.required({ answerer: true, apps: true, level: true });
 
 const setupWith = ({ answerer, apps, level, instructions, folder, options, meeting }: z.infer<typeof WholeSetup>): ChatSetup => ({

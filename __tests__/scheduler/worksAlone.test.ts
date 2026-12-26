@@ -38,8 +38,8 @@ const statusOf = async ({ id }: PlannedExecution): Promise<PlannedExecutionStatu
 };
 const isAskedAbout = (text: string) => jim.isThinkingAbout(text);
 const rowOf = async (chat: string): Promise<ConversationListItem | undefined> => {
-  const { groups: { needsYou, working }, rows } = await jim.flujo.api().list({});
-  return [...needsYou, ...working, ...rows].find(({ id }) => id === chat);
+  const { groups: { needsYou, working, automations }, rows } = await jim.flujo.api().list({});
+  return [...needsYou, ...working, ...automations, ...rows].find(({ id }) => id === chat);
 };
 const ask = (body: object, headers: Record<string, string> = {}) => fetch('/v1/chat/completions', {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ model: 'flow-Helper', ...body }),

@@ -5,6 +5,9 @@ import waves from '@/app/automation/waves/page';
 import automations from '@/app/automation/triggers/page';
 
 const redirect = jest.fn();
+// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('next/navigation', () => ({ redirect: (address: string) => redirect(address) }));
 
 const opened = async (page: (props: OldAddressProps) => Promise<unknown>, query: Record<string, string | string[]> = {}) => {
