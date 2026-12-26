@@ -106,7 +106,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       )}
       {mayNotRun && !mayNotRun.canTakeOver && (
         <Alert severity="info">
-          {mayNotRun.who === 'owner' ? t('automations.page.needsOwner', { place: t('settings.section.users') }) : t('automations.page.needsSomebody')}
+          {mayNotRun.who === 'owner' ? t('automations.page.needsOwner', { place: t('settings.group.people') }) : t('automations.page.needsSomebody')}
         </Alert>
       )}
       <Section title={t('automations.page.whatHappens')}>

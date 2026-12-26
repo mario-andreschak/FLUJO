@@ -41,7 +41,7 @@ export function MissingCard({ matter }: { matter: Matter }) {
     >
       <p className={styles.small}>{formatList([...thing.automations, ...thing.agents])}</p>
       {offers('take-over') && !isLookOnly && <p className={styles.small}>{t('chat.missing.goOnWithMine')}</p>}
-      {thing.kind === 'owner' && <p className={styles.small}>{t('automations.page.needsOwner', { place: t('settings.section.users') })}</p>}
+      {thing.kind === 'owner' && <p className={styles.small}>{t('automations.page.needsOwner', { place: t('settings.group.people') })}</p>}
       {canChoose && isChoosing && (
         <Autocomplete
           openOnFocus
