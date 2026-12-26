@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import defaults from 'lodash/defaults';
+import pick from 'lodash/pick';
 import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
@@ -62,9 +64,8 @@ export class LoggedMessages {
   put(message: FlujoChatMessage): void {
     const index = this.index(), known = index.get(message.id);
     if (known !== undefined) {
-      const { answeredBy, changedFiles } = this.messages[known] ?? {};
-      const keeps = { ...(answeredBy && !message.answeredBy ? { answeredBy } : {}), ...(changedFiles && !message.changedFiles ? { changedFiles } : {}) };
-      this.messages[known] = Object.keys(keeps).length > 0 ? { ...message, ...keeps } : message;
+      const written = pick(this.messages[known], 'answeredBy', 'changedFiles', 'standIn');
+      this.messages[known] = Object.keys(written).length ? defaults({ ...message }, written) : message;
     }
     else { index.set(message.id, this.messages.length); this.messages.push(message); }
     if (this.earlyFiles.size === 0) return;
@@ -216,14 +217,15 @@ function shownForm(message: FlujoChatMessage, logged?: FlujoChatMessage): FlujoC
   if (message === logged) return message;
   const known = shownForms.get(message);
   if (known && known.logged === logged) return known.form;
-  const { executionOrigin: claimedOrigin, outOfContext: claimedPlace, answeredBy: claimedRecord, ...own } = message;
-  if (!logged && message.id && !claimedOrigin && !claimedPlace && !claimedRecord) return message;
+  const { executionOrigin: claimedOrigin, outOfContext: claimedPlace, answeredBy: claimedRecord, standIn: claimedStandIn, ...own } = message;
+  if (!logged && message.id && !claimedOrigin && !claimedPlace && !claimedRecord && !claimedStandIn) return message;
   const form: Record<string, unknown> = {
     ...own,
     id: message.id || crypto.randomUUID(),
     ...(logged?.executionOrigin ? { executionOrigin: logged.executionOrigin } : {}),
     ...(logged?.changedFiles ? { changedFiles: logged.changedFiles } : {}),
     ...(logged?.answeredBy ? { answeredBy: logged.answeredBy } : {}),
+    ...(logged?.standIn ? { standIn: logged.standIn } : {}),
   };
   for (const key of Object.keys(form)) if (form[key] === undefined) delete form[key];
   const same = [logged, known?.form].find(other => other && isDeepStrictEqual(form, { ...other }));

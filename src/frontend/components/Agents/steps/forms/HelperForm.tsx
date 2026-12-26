@@ -1,11 +1,12 @@
 'use client';
 
-import { MenuItem, Stack, Typography } from '@mui/material';
-import { Field, QuietButton } from '@/frontend/components/ui';
+import { Stack, Typography } from '@mui/material';
+import { Field, PickField, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { useAgentEditor, useStep } from '../editor';
 import { withValues } from '../stepEdits';
+import { helpersToPick } from '../helpersToPick';
 import InstructionsField from './InstructionsField';
 import SavedAnswer from './SavedAnswer';
 import { CheckedField, Choice, Group, NumberValue, Toggle } from './parts';
@@ -36,15 +37,14 @@ export default function HelperForm({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={2.5}>
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <Field
-          select
+        <PickField
           label={t('agentEdit.helper.which')}
-          value={chosen?.id ?? ''}
-          error={agents && !chosen ? t(values.subflowId ? 'agentEdit.helper.gone' : 'agentEdit.helper.choose') : undefined}
-          onChange={event => choose(event.target.value)}
-        >
-          {agents?.filter(({ id }) => id !== agent.id).map(({ id, name }) => <MenuItem key={id} value={id} sx={{ whiteSpace: 'normal' }}>{name}</MenuItem>)}
-        </Field>
+          options={helpersToPick(agents, agent.id, t)}
+          value={chosen?.id}
+          placeholder={t('agentEdit.helper.choose')}
+          error={agents && !chosen && values.subflowId ? t('agentEdit.helper.gone') : undefined}
+          onPick={choose}
+        />
         {chosen && <QuietButton onClick={() => openAgent(chosen.id)}>{t('agentEdit.helper.open', { name: chosen.name })}</QuietButton>}
       </Stack>
       {hasOldCopies(values) && <Typography variant="body2" color="textSecondary">{t('agentEdit.helper.oldCopies')}</Typography>}

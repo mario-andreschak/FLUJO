@@ -10,6 +10,7 @@ import { newestOffer } from '@/frontend/components/ui/undoPile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import type { PartToTry } from '@/frontend/utils/chatAddresses';
 import { lazyEssential } from '@/frontend/lazy';
 import { fieldOf, isShortcut } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
@@ -20,13 +21,16 @@ import { ownerOf } from '../steps/stepEdits';
 import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
 import type { useAis, useApps } from '../useAgentsData';
 import type { AgentDocument } from './agentDocument';
+import type { Built } from '../create/useBuildAgent';
 import AgentHead from './AgentHead';
+import BuiltNote from './BuiltNote';
 import BuildTab, { ViewChoice } from './BuildTab';
 import ChangeWithAi from './ChangeWithAi';
 import CheckAgent from './CheckAgent';
 import PutAsideNote from './PutAsideNote';
 import ShareTab from './ShareTab';
 import TryPanel from './TryPanel';
+import { useTry } from './useTry';
 import { useAgentState, useOpenedAgent } from './useAgentDocument';
 import { useAskFlujoAgent } from './useAskFlujoAgent';
 import VersionsTab from './VersionsTab';
@@ -49,6 +53,9 @@ export interface AgentPageProps {
   onDelete: (name: string) => void;
   offerUndo: (message: ReactNode, undo: () => void) => void;
   onFailed: (text: string, reason: string) => void;
+  /** Set right after an AI built this agent. */
+  built: Built | undefined;
+  onBuiltSeen: () => void;
 }
 
 /** One agent on a page of its own: how it works, how it gets better, what it was before and who may have it. */
@@ -108,18 +115,25 @@ function useUndoKeys({ changedAt, undo, redo }: AgentDocument) {
   }, [changedAt, undo, redo]);
 }
 
-function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {
+function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed, built, onBuiltSeen }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
   const wordsOf = useRefusalWords();
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
+  const trying = useTry();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
+  const [justAdded, setJustAdded] = useState<string>();
   const open = (step: string | undefined) => {
+    setJustAdded(agent.nodes.some(node => node.id === step) ? undefined : step);
     const { step: shown } = navigation;
     const isPartOfShown = step !== undefined && (ownerOf(agent, step)?.id === shown || agent.edges.some(({ id: way, source }) => way === step && source === shown));
     navigation.change({ step }, step !== undefined && (!shown || isPartOfShown));
   };
+  const startTry = (part: PartToTry) => void work.flush().then(() => {
+    trying.begin(part);
+    if (!navigation.isTrying) navigation.change({ isTrying: true }, !isWide);
+  });
   useUndoKeys(work);
   useAskFlujoAgent({ agent, step: navigation.step, change: work.replace, openStep: open });
 
@@ -136,9 +150,12 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
     apps: apps.apps,
     agents,
     open,
+    justAdded,
     openAgent: other => navigation.open({ agent: other, isPage: true }, agent.name),
     connectAi: onConnectAi,
     save: work.flush,
+    tryStep: (step, alone) => startTry({ step, alone }),
+    working: trying.working,
   };
   const content: Record<AgentTab, () => ReactNode> = {
     build: () => <BuildTab view={navigation.view} shown={navigation.step} />,
@@ -155,7 +172,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
             work={work}
             isNew={isNew}
             back={owner ? { label: owner.name, href: owner.href } : { label: navigation.cameFrom() ?? t('agents.title'), onClick: () => navigation.close() }}
-            onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }, !isWide))}
+            onTry={() => startTry({})}
             onChangeWithAi={() => setSheet('change')}
             onCheck={() => setSheet('check')}
             onDuplicate={() => void work.flush().then(() => onDuplicate(id))}
@@ -163,6 +180,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
           />
           <div aria-live="polite">
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
+            {built && <BuiltNote built={built} onCheck={() => setSheet('check')} onClose={onBuiltSeen} />}
             <PutAsideNote work={work} apps={apps.apps} />
             {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: wordsOf(refused) })}</Alert>}
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
@@ -179,7 +197,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
             </TabbedContent>
           </Box>
         </Box>
-        {navigation.isTrying && <TryPanel agent={agent} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
+        {navigation.isTrying && <TryPanel agent={agent} trying={trying} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
       </Box>
       <ChangeWithAi isOpen={sheet === 'change'} onClose={() => setSheet(undefined)} />
       {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}

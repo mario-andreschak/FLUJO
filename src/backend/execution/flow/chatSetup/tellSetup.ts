@@ -2,14 +2,15 @@ import { createLogger } from '@/utils/logger';
 import { warmConversationSequence } from '../conversationLog';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { loadConversationStateReadOnly } from '../loadConversationState';
+import type { SharedState } from '../types';
 import { setupOfChat } from './setupOfChat';
 
 const log = createLogger('backend/execution/flow/chatSetup/tellSetup');
 
-/** The setup of a chat changed, and that is saved. Windows that show the chat hear of it, or see it when they open it again. */
-export async function tellSetup(conversationId: string): Promise<void> {
+/** The setup of a chat changed, in what is saved or in the `chat` that is at work. Windows that show the chat hear of it, or see it when they open it again. */
+export async function tellSetup(conversationId: string, atWork?: SharedState): Promise<void> {
   try {
-    const chat = await loadConversationStateReadOnly(conversationId);
+    const chat = atWork ?? await loadConversationStateReadOnly(conversationId);
     await warmConversationSequence(conversationId);
     if (chat) executionEventBus.change(conversationId, { type: 'setup', setup: await setupOfChat(conversationId, chat) });
   } catch (error) {

@@ -1,3 +1,4 @@
+import partition from 'lodash/partition';
 import type { Flow } from '@/shared/types/flow';
 import type { FlowPlace } from './flowPlaces';
 import { mergeTexts } from './mergeTexts';
@@ -63,14 +64,25 @@ class Merge {
       if (known) this.replaced.push([place, item.id]);
       return true;
     });
-    return [...kept, ...added];
+    const [back, isNew] = partition(added, item => before.has(item.id));
+    return inTheirPlaces([...kept, ...back], isNew, mine);
   }
 }
 
-/** An edit without the steps it leaves as they are. `mergeFlows` makes the same agent of it. */
+/** Puts each new item before the one that follows it in `mine`, so what an undo brings back stands where it stood. */
+function inTheirPlaces<T extends Item>(kept: readonly T[], isNew: readonly T[], mine: readonly T[]): T[] {
+  return isNew.reduceRight((list, item) => {
+    const following = new Set(mine.slice(mine.findIndex(({ id }) => id === item.id) + 1).map(({ id }) => id));
+    const place = list.findIndex(({ id }) => following.has(id));
+    return place < 0 ? [...list, item] : list.toSpliced(place, 0, item);
+  }, [...kept]);
+}
+
+/** An edit without the steps it leaves as they are, but with those behind a new one, which say where it stands. `mergeFlows` makes the same agent of it. */
 export function withoutSameSteps(base: Flow, mine: Flow): { base: Flow; mine: Flow } {
   const before = new Map(base.nodes.map(node => [node.id, node]));
-  const same = new Set(mine.nodes.filter(node => isSame(before.get(node.id), node)).map(({ id }) => id));
+  const firstNew = mine.nodes.findIndex(({ id }) => !before.has(id));
+  const same = new Set(mine.nodes.filter((node, index) => isSame(before.get(node.id), node) && (firstNew < 0 || index < firstNew)).map(({ id }) => id));
   const rest = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.filter(({ id }) => !same.has(id)) });
   return { base: rest(base), mine: rest(mine) };
 }

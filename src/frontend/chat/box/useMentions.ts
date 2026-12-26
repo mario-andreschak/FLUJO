@@ -14,6 +14,7 @@ import { fitOf } from '@/shared/utils/searchWords';
 import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { wordsForAddress } from '../store';
 import { useChatActions } from '../store/react';
+import { isFound } from '@/frontend/components/ui/options';
 import type { Search } from './writing';
 
 export interface Mentionable {

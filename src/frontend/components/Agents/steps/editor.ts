@@ -19,8 +19,14 @@ export interface AgentEditor {
   agents?: AgentRow[];
   /** Shows a step, or an app, file or helper of a step. */
   open: (id: string | undefined) => void;
+  /** The step that was just added and is still open. What it lacks is not said before it was left. */
+  justAdded?: string;
   openAgent: (id: string) => void;
   connectAi: () => void;
+  /** Begins a chat with this agent beside its steps: from this step on, or only with this step. */
+  tryStep?: (id: string, alone: boolean) => void;
+  /** The step a try works on right now. */
+  working?: string;
   /** Saves what was changed a moment ago, for what reads the saved agent. */
   save: () => Promise<void>;
 }

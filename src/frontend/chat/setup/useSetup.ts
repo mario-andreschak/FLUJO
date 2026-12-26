@@ -14,6 +14,7 @@ import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
 import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices } from './services';
 import { useReading } from '@/frontend/hooks/useReading';
+import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { useWhenAisChange } from './useWhenAisChange';
 
 /** When one of these is different, somebody else may answer a new chat, somewhere else, or it asks more often. */
@@ -37,7 +38,7 @@ export interface SetupInHand {
 function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
   const { answerer } = change;
   if (!answerer || answerer.id === setup.answerer.id) return { ...setup, ...change };
-  return { ...setup, newerVersion: undefined, options: isAi(answerer) && isAi(setup.answerer) ? setup.options : undefined, ...change };
+  return { ...setup, newerVersion: undefined, newestNext: undefined, options: isAi(answerer) && isAi(setup.answerer) ? setup.options : undefined, ...change };
 }
 
 /** What the person chose in the message box of Start stands before what FLUJO says a new chat begins with. */
@@ -66,7 +67,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const isLooking = usual === undefined;
   const setup = useMemo((): ChatSetup => {
     const { answerer = NOBODY, level = 'ask', ...rest } = {
-      ...usual, ...omit(own, 'answerer'), ...chosen, ...(known && pick({ folder: undefined, ...known }, keys(chosen))),
+      ...usual, ...(triedAgent() === undefined ? {} : { isTry: true }), ...omit(own, 'answerer'), ...chosen, ...(known && pick({ folder: undefined, ...known }, keys(chosen))),
       ...(meeting && { ...meeting, answerer: MEETING }),
     };
     // Git may not tell the branch right now that was seen when the folder was chosen.

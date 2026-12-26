@@ -20,6 +20,7 @@ import { personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import NewAgentSheet from './create/NewAgentSheet';
+import type { Built } from './create/useBuildAgent';
 import type { AgentItem } from './list/agentItems';
 import ChangeAiSheet, { type ChangedAgent } from './list/ChangeAiSheet';
 import ListPage from './list/ListPage';
@@ -68,6 +69,7 @@ export default function AgentsPage() {
   const [undos, setUndos] = useState<Undo[]>([]);
   const [failed, setFailed] = useState<{ text: string; reason: string }>();
   const [ready, setReady] = useState<{ id: string; name: string }>();
+  const [built, setBuilt] = useState<Built>();
   const [deletedHere, setDeletedHere] = useState<ReadonlySet<string>>(new Set());
   const [hasShownList, setHasShownList] = useState(false);
   const [made, setMade] = useState<string>();
@@ -161,6 +163,8 @@ export default function AgentsPage() {
           onDuplicate={id => void duplicate(id)}
           onDelete={name => remove([{ id: opened, name }])}
           offerUndo={offerUndo}
+          built={built?.agent.id === opened ? built : undefined}
+          onBuiltSeen={() => setBuilt(undefined)}
           onFailed={(text, reason) => setFailed({ text, reason })}
         />
       )}
@@ -193,6 +197,10 @@ export default function AgentsPage() {
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
         onMade={setMade}
         onReady={(id, name) => setReady({ id, name })}
+        onBuilt={(made, isClosed) => {
+          setBuilt(made);
+          if (isClosed) setReady(made.agent);
+        }}
         onPackageRemoved={(name, deleted, readPackages) => {
           offerUndo(<DeletedMessage name={name} message={messageOf(deleted)} />, () => trashService.restore(deleted.trashId).then(readPackages));
           void readAgain();

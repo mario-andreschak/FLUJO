@@ -1,7 +1,6 @@
 'use client';
 
 import { useContext, useState } from 'react';
-import omit from 'lodash/omit';
 import { Alert, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -24,6 +23,7 @@ import { canBecomeAgent, isAi, isMeeting, isSomebody, type Answerer } from './an
 import { Situation } from './useDoing';
 import { useSetupOfChat, type SetupInHand } from './useSetup';
 import styles from './Setup.module.css';
+import { newestVersion } from './VersionNote';
 
 type Page =
   | { name: 'setup' | 'who' | 'order' | 'apps' | 'folder' | 'agent' | 'connect' }
@@ -109,7 +109,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
                 <span>{t('chat.setup.newerVersion')}</span>
                 <QuietButton
                   size="small"
-                  onClick={() => void change({ answerer: omit(answerer, 'version'), newerVersion: undefined })}
+                  onClick={() => void change(newestVersion(setup))}
                 >
                   {t('chat.setup.useNewerVersion')}
                 </QuietButton>

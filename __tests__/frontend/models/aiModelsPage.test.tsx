@@ -95,6 +95,15 @@ it('chooses which other AI answers when this one cannot', async () => {
   await waitFor(() => expect(flujo.models[0].standInId).toBe('GPT'));
 });
 
+it('says when AIs replace each other in a circle', async () => {
+  const { flujo } = renderPage([model('Claude', { standInId: undefined }), model('GPT', { standInId: 'Claude' })]);
+  openChoices(await screen.findByRole('combobox', { name: 'When it cannot answer' }));
+  expect(screen.queryByText(/in a circle/)).not.toBeInTheDocument();
+  click(screen.getByRole('option', { name: 'Use GPT instead' }));
+  expect(await screen.findByText('Claude and GPT replace each other in a circle. When none of them can answer, the run waits.')).toBeInTheDocument();
+  await waitFor(() => expect(flujo.models[0].standInId).toBe('GPT'));
+});
+
 it('tells AIs with the same name apart where one is chosen', async () => {
   renderPage([...three(), model('other', { displayName: 'GPT' })]);
   openChoices(await screen.findByRole('combobox', { name: 'When it cannot answer' }));

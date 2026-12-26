@@ -13,7 +13,7 @@ import type { ListItem, Way } from './stepTree';
 import { stepProblem, stepSummary } from './stepSummary';
 import { aboutStep, kindName, stepName } from './stepWords';
 import { useStepActions } from './useStepActions';
-import { ruleInWords } from './wayWords';
+import { answersInWords, leadsToInWords, ruleInWords } from './wayWords';
 
 export default function StepList({ items, selected }: { items: readonly ListItem[]; selected?: string }) {
   return (
@@ -44,11 +44,12 @@ function ForEveryStep({ selected }: { selected?: string }) {
   );
 }
 
-function Items({ items, selected, way, before }: { items: readonly ListItem[]; selected?: string; way?: Way; before?: FlowNode }) {
+function Items({ items, selected, way, before, isApart }: { items: readonly ListItem[]; selected?: string; way?: Way; before?: FlowNode; isApart?: boolean }) {
   const { t } = useI18n();
   const { apps } = useAgentEditor();
-  const last = items.at(-1);
-  const lastStep = last?.kind === 'done' ? items.at(-2) : last;
+  const inRow = items.filter(({ kind }) => kind !== 'apart');
+  const last = inRow.at(-1);
+  const lastStep = last?.kind === 'done' ? inRow.at(-2) : last;
   const end = lastStep?.kind === 'step' ? lastStep.step : undefined;
   return (
     <Stack component="ol" sx={{ m: 0, p: 0, listStyle: 'none' }}>
@@ -63,16 +64,17 @@ function Items({ items, selected, way, before }: { items: readonly ListItem[]; s
           );
         }
         if (item.kind === 'done') return <Typography component="li" key="done" variant="body2" color="textSecondary" sx={{ mt: index ? 1 : 0 }}>{t('agentEdit.kind.finish.about')}</Typography>;
-        if (item.kind === 'back') return <Box component="li" key={`back-${item.to.id}`}><BackTo to={item.to} /></Box>;
+        if (item.kind === 'jump') return <Box component="li" key={`jump-${item.to.id}`} sx={{ mt: index ? 1 : 0 }}><JumpTo to={item.to} isBack={item.isBack} /></Box>;
+        if (item.kind === 'apart') return <Box component="li" key="apart" sx={{ mt: 3 }}><Apart items={item.items} selected={selected} /></Box>;
         return (
           <Box component="li" key={`ways-${item.from.id}`} sx={{ my: 1 }}>
             <Stack spacing={1}>
-              {item.ways.map(one => <WayGroup key={one.edge.id} way={one} from={item.from} selected={selected} />)}
+              {item.ways.map(one => <WayGroup key={`${one.edge.id}:${one.isBack}`} way={one} from={item.from} selected={selected} />)}
             </Stack>
           </Box>
         );
       })}
-      {lastStep?.kind !== 'back' && lastStep?.kind !== 'ways' && (
+      {lastStep?.kind !== 'jump' && lastStep?.kind !== 'ways' && !isApart && (
         <Box component="li" sx={{ mt: items.length ? 1 : 0 }}>
           <AddStep place={end ? { after: end.id } : way && before ? { after: before.id, way: way.edge.id } : undefined} />
         </Box>
@@ -95,7 +97,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         onSelect={() => editor.open(step.id)}
         primary={<Box component="span" sx={{ fontWeight: 570 }}>{name}</Box>}
         secondary={stepSummary(step, editor, { t, formatList }) || undefined}
-        state={problem && <StatusLabel state="needs-you" label={problem} />}
+        state={editor.working === step.id ? <StatusLabel state="working" label={t('agentBuild.works')} /> : problem && <StatusLabel state="needs-you" label={problem} />}
         trailing={<MoreMenu label={t('agentEdit.moreFor', { name })} items={actionsFor(step)} />}
       />
     </Card>
@@ -122,22 +124,32 @@ function Between({ name, after }: { name: string; after: string }) {
   );
 }
 
-function BackTo({ to }: { to: FlowNode }) {
+function JumpTo({ to, isBack }: { to: FlowNode; isBack: boolean }) {
   const { t } = useI18n();
   const { apps, open } = useAgentEditor();
-  return <QuietButton onClick={() => open(to.id)} sx={{ textAlign: 'left' }}>{t('agentEdit.goesBackTo', { name: stepName(to, t, apps) })}</QuietButton>;
+  return <QuietButton onClick={() => open(to.id)} sx={{ textAlign: 'left' }}>{leadsToInWords(to, stepName(to, t, apps), isBack, t)}</QuietButton>;
+}
+
+function Apart({ items, selected }: { items: readonly ListItem[]; selected?: string }) {
+  const { t } = useI18n();
+  return (
+    <Box role="group" aria-label={t('agentBuild.apart')}>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>{t('agentBuild.apart')}</Typography>
+      <Items items={items} selected={selected} isApart />
+    </Box>
+  );
 }
 
 function WayGroup({ way, from, selected }: { way: Way; from: FlowNode; selected?: string }) {
   const { t } = useI18n();
   const { agent, open } = useAgentEditor();
-  const title = way.answer ? t(`agentEdit.answer.${way.answer}`)
+  const title = way.answers ? answersInWords(way.answers, t)
     : ownWaysOf(agent, from).find(({ id }) => id === way.edge.id)?.words
       ?? ruleInWords((way.edge.data as { condition?: unknown } | undefined)?.condition, t)
       ?? t(from.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise');
   return (
     <Box role="group" aria-label={title} sx={{ pl: 2, borderLeft: 2, borderColor: 'divider' }}>
-      {way.answer
+      {way.answers
         ? <Typography variant="body2" color="textSecondary" sx={{ py: 1 }}>{title}</Typography>
         : <QuietButton aria-current={selected === way.edge.id ? 'true' : undefined} onClick={() => open(way.edge.id)} sx={{ mb: 0.5, textAlign: 'left', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{title}</QuietButton>}
       {way.items.length > 0 ? <Items items={way.items} selected={selected} way={way} before={from} /> : <AddStep place={{ after: from.id, way: way.edge.id }} />}

@@ -51,6 +51,8 @@ export interface ConversationListItem {
   sessionKey?: string;
   /** An agent looks through a talk for things to remember. It stands in the agent's history, not among the chats. */
   isMemoryUpkeep?: true;
+  /** Somebody tries an agent while they build it. It is no work: it stands on the page of the agent, not among the chats. */
+  isTry?: true;
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
@@ -189,6 +191,8 @@ export interface ChatListQuery {
   state?: ChatState;
   source?: NonNullable<ConversationListItem['source']>;
   agent?: string;
+  /** The tries of the agent with this id, and nothing else. */
+  triesOf?: string;
   ai?: string;
   folder?: string;
   machine?: string;
@@ -204,6 +208,7 @@ export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Ar
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.isMemoryUpkeep) return false;
+  if (query.triesOf === undefined ? row.isTry : !row.isTry || row.flowId !== query.triesOf) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
@@ -340,10 +345,16 @@ export interface ChatSetup {
     maxTokens?: number;
     /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
+    /** The agent does only the step `startAt`. */
+    alone?: true;
   };
+  /** Somebody tries the agent while they build it: every answer comes from the newest version. */
+  isTry?: true;
   /** Several take part in this chat: who they are, and how they talk. */
   meeting?: MeetingPlan;
   newerVersion?: boolean;
+  /** The agent was changed since it answered last, and the next answer comes from the newest version. */
+  newestNext?: true;
   /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
   missing?: {
     kind: 'ai' | 'agent' | 'memory';
@@ -404,6 +415,8 @@ export interface ChatRun {
   /** Who writes the next message. */
   answeredBy?: AnsweredBy;
   startedAt: number;
+  /** The step of the agent that is at work, by its id, and the name of the AI it asks. */
+  at?: { step: string; ai?: string; insteadOf?: string };
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
@@ -479,6 +492,8 @@ export interface Matter {
   chat: string;
   /** The helper's chat it was asked in. */
   helper?: string;
+  /** It is asked in a try of an agent. */
+  isTry?: true;
   title: string;
   /** The name of the chat, when `title` is the name of something in it, such as a step or a helper. */
   chatTitle?: string;

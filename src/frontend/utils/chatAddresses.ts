@@ -34,6 +34,25 @@ export function answererOfLink(params: URLSearchParams): Answerer | undefined {
   return ai ? { kind: 'ai', id: ai, name: '' } : undefined;
 }
 
+const AT_STEP = 'step';
+const ALONE = 'alone';
+
+/** What somebody tries of an agent: all of it, or from one step on, or only that step. */
+export interface PartToTry {
+  step?: string;
+  alone?: boolean;
+}
+
+export const tryAddress = (agent: string, { step, alone }: PartToTry): string => `${CHATS}?${new URLSearchParams({
+  [WITH_AGENT]: agent, ...(step ? { [AT_STEP]: step } : {}), ...(step && alone ? { [ALONE]: '1' } : {}),
+})}`;
+
+/** Where the agent of a link begins. */
+export function startOfLink(params: URLSearchParams): ChatSetup['options'] {
+  const step = params.get(AT_STEP);
+  return step ? { startAt: step, ...(params.has(ALONE) ? { alone: true } : {}) } : undefined;
+}
+
 /** A part of the chats: the list shows it, beside the page for a new chat. */
 const LIST_OF = 'list';
 const MEETINGS = 'meetings';

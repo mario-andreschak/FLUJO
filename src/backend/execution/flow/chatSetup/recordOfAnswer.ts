@@ -14,6 +14,7 @@ import { agentOfChat } from './agentOfChat';
 import { wordForMemoryAgent } from './memoryAgents';
 import { nameOfAi } from './newChat';
 import { memoryAgentOf, nameOf, setupParts } from './setupOfChat';
+import { tellSetup } from './tellSetup';
 
 const log = createLogger('backend/execution/flow/chatSetup/recordOfAnswer');
 
@@ -65,8 +66,10 @@ async function recordOfAnswer(conversationId: string, chat: SharedState): Promis
 
 /** Without a record the answer comes all the same; the talk then shows the one before. */
 export async function noteWhoAnswers(conversationId: string, chat: SharedState): Promise<void> {
+  const before = chat.answer?.by.version;
   try {
     chat.answer = { by: await recordOfAnswer(conversationId, chat) };
+    if (before && before !== chat.answer.by.version) await tellSetup(conversationId, chat);
   } catch (error) {
     delete chat.answer;
     log.warn('Could not write down who answers', { conversationId, error });

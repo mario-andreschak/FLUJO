@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react';
+import compact from 'lodash/compact';
 import partition from 'lodash/partition';
 import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -53,6 +54,11 @@ function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean;
 
 const isWaiting = ({ retryAt, waitsFor }: ChatRun) => retryAt !== undefined || waitsFor !== undefined;
 
+/** In the work of an agent: its step, when it has several, and the AI that step asks. */
+function whoWorks({ at, answeredBy }: ChatRun): string[] {
+  return at && answeredBy?.kind === 'agent' ? compact([answeredBy.steps?.[at.step], at.ai]) : [];
+}
+
 /** What the AI does when no step and no text says it. */
 function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: boolean; isAfterText: boolean }) {
   const { t, formatDate } = useI18n();
@@ -60,7 +66,7 @@ function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: b
     if (isStopping) return t('chat.talk.stopping');
     if (run.retryAt) return t('chat.talk.retry', { time: changeTime(run.retryAt, formatDate) });
     if (run.automation) return t('chat.talk.state.automationNamed', { name: run.automation });
-    return run.waitsFor ? t(`chat.talk.state.${run.waitsFor}`, { app: run.app ?? '' }) : t('chat.talk.thinking');
+    return run.waitsFor ? t(`chat.talk.state.${run.waitsFor}`, { app: run.app ?? '' }) : [...whoWorks(run), t('chat.talk.thinking')].join(' · ');
   };
   return (
     <div
@@ -92,7 +98,7 @@ interface TurnViewProps {
 }
 
 /** Cards that need nobody are lines of a list. */
-const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary']);
+const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary', 'stand-in']);
 
 function isLine(part: TalkPart): boolean {
   return part.kind === 'slot' && lines.has(part.slot.kind);

@@ -17,6 +17,7 @@ import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { NOBODY, nameOfAi, usualAnswerer, type Answerer } from './newChat';
 import { optionsOf } from './options';
+import { partToTry } from './partToTry';
 import { setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
@@ -140,13 +141,17 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
       : goneAi ? { kind: 'ai' as const, name: answer?.by.ais.find(({ id }) => id === goneAi)?.name ?? await nameInTrash('model', goneAi) } : undefined,
     instructions: chosen?.instructions,
     apps: chosen?.apps ?? [],
-    options: optionsOf(undefined, chosen?.startAt),
+    options: optionsOf(undefined, chosen),
   };
 }
 
-async function wasChangedSince({ kind, id, version }: Answerer): Promise<boolean> {
-  const saved = kind === 'agent' && version ? await flowService.getFlow(id).catch(withoutUnreadable) : null;
-  return saved !== null && agentVersionOf(saved) !== version;
+/** Whether the agent was changed since: the chat goes on with the version it has, or takes the newest one next. */
+async function newsOfAgent({ kind, id, version }: Answerer, { answer, chosen }: SavedChat): Promise<Pick<ChatSetup, 'newerVersion' | 'newestNext'>> {
+  const known = version ?? (answer?.by.id === id ? answer.by.version : undefined);
+  const saved = kind === 'agent' && known ? await flowService.getFlow(id).catch(withoutUnreadable) : null;
+  const part = saved && partToTry(saved, chosen);
+  if (!part || agentVersionOf(part) === known) return {};
+  return version ? { newerVersion: true } : { newestNext: true };
 }
 
 async function setupWithMemory(chat: SavedChat) {
@@ -158,7 +163,7 @@ async function setupWithMemory(chat: SavedChat) {
     gone: persona ? undefined : { kind: 'memory' as const },
     instructions: chat.chosen?.instructions,
     apps: [] as ChatSetup['apps'],
-    options: optionsOf(undefined, startAt),
+    options: optionsOf(undefined, { startAt }),
   };
 }
 
@@ -178,7 +183,7 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
   ]);
   const name = nameOf(answerer, chat)
     || (gone && gone.kind !== 'memory' ? await nameInTrash(gone.kind === 'ai' ? 'model' : 'flow', answerer.id) : '');
-  const [instead, newerVersion, demand] = await Promise.all([gone && standardAnswerer(gone.kind, models), wasChangedSince(answerer), demandOfComputer()]);
+  const [instead, news, demand] = await Promise.all([gone && standardAnswerer(gone.kind, models), newsOfAgent(answerer, next), demandOfComputer()]);
   return {
     answerer: { ...answerer, name },
     ...(instructions ? { instructions } : {}),
@@ -187,7 +192,8 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
     level: approvalLevelOf(next),
     ...demand,
     ...(options ? { options } : {}),
-    ...(newerVersion ? { newerVersion } : {}),
+    ...(chat.isTry ? { isTry: true } : {}),
+    ...news,
     ...(gone ? { missing: { name, ...gone, ...(instead ? { instead } : {}) } } : {}),
   };
 }

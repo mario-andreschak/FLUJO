@@ -11,7 +11,7 @@ import { describeSlashCommand, filterSlashCommands, type SlashCommandSpec } from
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { Search } from './writing';
-import { isFound, type Option } from './options';
+import { isFound, type Option } from '@/frontend/components/ui/options';
 import type { Commands } from './useCommands';
 import { useMentions, type Mentionable } from './useMentions';
 import type { Skill } from './useSkills';

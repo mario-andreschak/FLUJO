@@ -11,6 +11,7 @@ import { MachineNote } from './MachineNote';
 import { MatterCard } from './MatterCard';
 import { MeetingLine } from './MeetingLine';
 import { SetupLine } from './SetupLine';
+import { StandInLine } from './StandInLine';
 import { SummaryCard } from './SummaryCard';
 import { TeamCard } from './TeamCard';
 import { WorkflowCard } from './WorkflowCard';
@@ -35,6 +36,7 @@ export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow 
     case 'machine': return <MachineNote chatId={chatId} run={slot.run} since={slot.since} />;
     case 'summary': return <SummaryCard message={slot.message} />;
     case 'setup': return <SetupLine id={slot.id} change={slot.change} />;
+    case 'stand-in': return <StandInLine id={slot.id} standIn={slot.standIn} />;
     case 'meeting': return <MeetingLine id={slot.id} chatId={chatId} news={slot.news} onShow={onShow} />;
     case 'app': return (
       <AppCard

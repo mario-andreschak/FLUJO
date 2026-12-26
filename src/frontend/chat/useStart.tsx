@@ -6,12 +6,13 @@ import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
+import { isInsideOtherPage, triedAgent } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
 import { LatestChats } from './LatestChats';
 import type { Answerer } from './setup/answerers';
 import type { Folder } from './setup/folders';
 import { SetupSheet } from './setup/lazily';
+import { PartToTry } from './setup/PartToTry';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { StartNews } from './StartNews';
@@ -57,6 +58,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const isInside = useBrowserValue(isInsideOtherPage, false);
+  const tried = useBrowserValue(triedAgent, undefined);
   const { changeDraft, getState } = useChatActions();
   const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
@@ -130,6 +132,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
+        {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
         {!isInside && !isAsking && <BringInLine />}
         {!isInside && <StartNews isAsking={isAsking} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet

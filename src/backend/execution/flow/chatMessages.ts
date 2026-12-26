@@ -124,7 +124,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   } else {
     message.when = 'now';
     await changeOutbox(chat, outbox, { messages: now => [...withoutIt(now), message] });
-    const isTheirs = !from && !linkedMachine && !sent.isTrial && !calledFromOutside();
+    const isTheirs = !from && !linkedMachine && !sent.isTrial && !sent.setup?.isTry && !calledFromOutside();
     try {
       await noteWhoWasHere();
       await createChat(chat, sent.setup!, text, isTheirs ? personAtWork() : undefined);
