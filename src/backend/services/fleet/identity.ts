@@ -302,6 +302,10 @@ export async function renameThisMachine(name: string): Promise<SignedFleetMachin
   return getThisMachine();
 }
 
+/** What this machine is called where somebody else reads it. */
+export const nameOfThisMachine = async (): Promise<string> =>
+  (await getThisMachine().then(({ card }) => card.name).catch(() => '')) || 'this FLUJO';
+
 /** Four words from the SHA-256 of the two public keys (sorted), or of one key for an invite. Both sides show the same. */
 export function fingerprint(publicKey: string, otherPublicKey?: string): string {
   const keys = [publicKey, ...(otherPublicKey ? [otherPublicKey] : [])].sort();

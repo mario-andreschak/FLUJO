@@ -1,0 +1,32 @@
+import type { ModelCallResult } from '@/backend/execution/flow/types/modelHandler';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { createLiveModelProjection } from '@/backend/execution/flow/handlers/liveModelProjection';
+import { materializeModelTurn, type ModelTurnContext } from '@/backend/execution/flow/handlers/modelTurnResult';
+
+jest.mock('@/backend/services/fleet/shownServerName', () => ({
+  shownAppNames: async () => new Map([['notes-laptop', 'notes · Laptop'], ['notes', 'notes']]),
+}));
+
+const toolNameMap = { 'notes-laptop_note': { server: 'notes-laptop', tool: 'note' }, notes_note: { server: 'notes', tool: 'note' } };
+const calls = Object.keys(toolNameMap).map(name => ({ id: `call-${name}`, type: 'function', function: { name, arguments: '{}' } }));
+
+const target = {
+  'call-notes-laptop_note': { serverName: 'notes-laptop', toolName: 'note', shownAs: 'notes · Laptop' },
+  'call-notes_note': { serverName: 'notes', toolName: 'note' },
+};
+
+test('a call keeps the name its app was listed by, so that its step says the machine as the card did', async () => {
+  const context = { modelId: 'm', messages: [], toolNameMap, liveMessageIds: new Set() } as unknown as ModelTurnContext;
+  const answer = { success: true, fullResponse: { choices: [{ message: { role: 'assistant', content: '', tool_calls: calls } }] } } as unknown as ModelCallResult;
+  const turn = await materializeModelTurn(context, answer);
+  const { messages } = (turn as unknown as { value: { messages: Array<{ mcpToolCalls?: object }> } }).value;
+  expect(messages.at(-1)?.mcpToolCalls).toEqual(target);
+});
+
+test('a call of an AI with a loop of its own has that name at once, while it works', async () => {
+  const emit = jest.fn();
+  const live = createLiveModelProjection({ emit, toolNameMap, durableContext: {} });
+  live.onTranscriptMessage?.({ id: 'step', role: 'assistant', content: '', timestamp: 1, tool_calls: calls } as FlujoChatMessage);
+  await live.finish();
+  expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'message', message: expect.objectContaining({ mcpToolCalls: target }) }));
+});

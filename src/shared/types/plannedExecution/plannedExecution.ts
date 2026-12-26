@@ -314,7 +314,7 @@ export interface RunNow {
   /** Its chat can be opened. */
   hasChat?: true;
   /** What its chat says that it waits for. */
-  waits?: Pick<ChatRun, 'retryAt' | 'waitsFor' | 'app' | 'automation'>;
+  waits?: Pick<ChatRun, 'retryAt' | 'there' | 'waitsFor' | 'app' | 'automation'>;
 }
 
 /** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */
@@ -356,7 +356,7 @@ export interface PlannedExecution {
   modelId?: string;
   /** What the chat it was made in gives whoever answers there. */
   given?: Partial<Pick<ChatSetup, 'instructions' | 'apps' | 'options'>>;
-  /** The folder it works in, `null` for none. Missing on older ones: the folder chosen for new chats. */
+  /** The folder it works in, `null` for none. Missing on older ones until FLUJO starts. */
   workFolder?: string | null;
   /**
    * Optional trusted Persona target. When present the scheduler admits work to

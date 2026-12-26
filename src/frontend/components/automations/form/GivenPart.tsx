@@ -4,7 +4,7 @@ import { useState } from 'react';
 import isEmpty from 'lodash/isEmpty';
 import omitBy from 'lodash/omitBy';
 import { Typography } from '@mui/material';
-import { AppsChooser, ToolsChooser, useAppsText } from '@/frontend/chat/setup/AppsChooser';
+import { AppsChooser, appsWords, ToolsChooser, useAppsText } from '@/frontend/chat/setup/AppsChooser';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AutomationDraft } from './automationDraft';
@@ -14,7 +14,7 @@ type Given = NonNullable<AutomationDraft['given']>;
 const NO_APPS: NonNullable<Given['apps']> = [];
 
 /** The apps and instructions it works with, as a chat has them. */
-export default function GivenPart({ draft: { given, flowId }, onChange }: {
+export default function GivenPart({ draft: { given, flowId, modelId }, onChange }: {
   draft: AutomationDraft;
   onChange: (changes: Partial<AutomationDraft>) => void;
 }) {
@@ -26,7 +26,8 @@ export default function GivenPart({ draft: { given, flowId }, onChange }: {
     onChange({ given: isEmpty(changed) ? undefined : changed });
   };
   const isAgent = Boolean(flowId);
-  const appsText = useAppsText(apps) ?? t(isAgent ? 'chat.setup.appsOfAgent' : 'chat.setup.appsWhenNeeded');
+  const wordsOfApps = appsWords(isAgent, modelId);
+  const appsText = useAppsText(apps) ?? t(wordsOfApps.none);
   return (
     <div>
       <Fold title={t('automations.form.choice', { what: t('chat.setup.apps'), chosen: appsText })}>
@@ -37,7 +38,7 @@ export default function GivenPart({ draft: { given, flowId }, onChange }: {
             <ToolsChooser server={app.server} apps={apps} onChange={next => change({ apps: next })} />
           </>
         ) : (
-          <AppsChooser apps={apps} help={t(isAgent ? 'automations.form.appsHelpOfAgent' : 'chat.setup.appsHelp')} onChange={next => change({ apps: next })} onTools={setApp} />
+          <AppsChooser apps={apps} help={t(isAgent ? 'automations.form.appsHelpOfAgent' : wordsOfApps.help)} onChange={next => change({ apps: next })} onTools={setApp} />
         )}
       </Fold>
       <Fold title={t('chat.setup.instructions')} defaultOpen={instructions !== ''}>

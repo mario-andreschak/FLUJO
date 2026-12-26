@@ -4,8 +4,8 @@ import { ModelCallInput, ModelCallResult } from '../types/modelHandler';
 import { ToolCallInfo } from '../types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
-import { decodeToolName } from './toolNamespace';
 import OpenAI from 'openai';
+import { withAppsOfCalls } from './appsOfCalls';
 import { mapOpenAiUsage } from '@/backend/services/model/adapters/openaiUsage';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
@@ -68,19 +68,6 @@ export async function materializeModelTurn(
     ...(modelResponse.discardedUsage ? { discardedUsage: modelResponse.discardedUsage } : {}),
   };
 
-  const projectMcpToolCalls = (toolCalls: unknown): FlujoChatMessage['mcpToolCalls'] => {
-    if (!Array.isArray(toolCalls)) return undefined;
-    const projected: Record<string, { serverName: string; toolName: string }> = {};
-    for (const toolCall of toolCalls) {
-      if (!toolCall || typeof toolCall !== 'object') continue;
-      const call = toolCall as OpenAI.ChatCompletionMessageFunctionToolCall;
-      if (call.type !== 'function' || typeof call.id !== 'string') continue;
-      const decoded = decodeToolName(call.function?.name, toolNameMap);
-      if (decoded) projected[call.id] = { serverName: decoded.server, toolName: decoded.tool };
-    }
-    return Object.keys(projected).length > 0 ? projected : undefined;
-  };
-
   const completionToolCalls = requireFunctionToolCalls(
     modelResponse.fullResponse?.choices?.[0]?.message?.tool_calls,
   );
@@ -103,16 +90,13 @@ export async function materializeModelTurn(
         ? await persistModelMedia(msg.media, conversationId, nodeId, durableContext)
         : undefined;
       finalMessages.push({
-        ...msg,
+        ...await withAppsOfCalls(msg, toolNameMap),
         // Preserve the id/timestamp the adapter assigned (and live-emitted via
         // onTranscriptMessage) so the persisted message dedupes against the
         // already-streamed copy instead of duplicating it in the UI.
         id: msg.id ?? uuidv4(),
         timestamp: msg.timestamp ?? nextMessageTime(),
         processNodeId: nodeId,
-        ...(projectMcpToolCalls((msg as { tool_calls?: unknown }).tool_calls)
-          ? { mcpToolCalls: projectMcpToolCalls((msg as { tool_calls?: unknown }).tool_calls) }
-          : {}),
         ...(transcriptMedia?.length ? { media: transcriptMedia } : {}),
         ...(isLast ? usageReport : {}),
         ...(isLast && modelResponse.contextUsage !== undefined ? { contextUsage: modelResponse.contextUsage } : {}),
@@ -139,8 +123,7 @@ export async function materializeModelTurn(
       : content;
 
     // Create the assistant message with timestamp and ID
-    const projectedMcpToolCalls = projectMcpToolCalls(completionToolCalls);
-    const assistantMessage: FlujoChatMessage = {
+    const assistantMessage: FlujoChatMessage = await withAppsOfCalls({
       ...(modelResponse.providerMetadata ? { providerMetadata: modelResponse.providerMetadata } : {}),
       id: modelResponse.liveMessageId ?? uuidv4(),
       role: 'assistant',
@@ -148,15 +131,12 @@ export async function materializeModelTurn(
       ...(responseMedia.length ? { media: responseMedia } : {}),
       // IMPORTANT: Include tool_calls if they exist in the raw response
       ...(completionToolCalls.length ? { tool_calls: completionToolCalls } : {}),
-      ...(projectedMcpToolCalls
-        ? { mcpToolCalls: projectedMcpToolCalls }
-        : {}),
       timestamp: Date.now(), // Add timestamp
       processNodeId: nodeId, // Attach the process node ID
       ...usageReport,
       ...(modelResponse.contextUsage !== undefined ? { contextUsage: modelResponse.contextUsage } : {}),
       ...cutOff,
-    };
+    }, toolNameMap);
     finalMessages.push(assistantMessage);
   }
 

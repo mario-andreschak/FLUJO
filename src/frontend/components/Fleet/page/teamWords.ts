@@ -10,9 +10,10 @@ export function progressOf({ tasks }: FleetSwarmSummary): Progress {
 
 const STATES = { success: 'working', warning: 'paused', error: 'failed', default: undefined } as const;
 
-/** "Working", "Paused", "Finished" ... */
+/** "Working", "Paused", "Finished" ... Whether a team still works cannot be said while its machine does not answer. */
 export function teamState(team: FleetSwarmSummary, { t }: Pick<Words, 't'>): Shown & { isPaused: boolean; isOver: boolean } {
   const { label, tone, paused, over } = swarmState(team.status, t);
+  if (team.asOf && tone === 'success') return { text: t('machines.state.away'), isPaused: false, isOver: false };
   return { state: STATES[tone], text: label, isPaused: paused, isOver: over };
 }
 

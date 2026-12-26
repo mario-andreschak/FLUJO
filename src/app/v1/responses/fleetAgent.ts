@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { attachToRunStream, decideRunApprovals } from '@/app/v1/agentRuns/waitingRuns';
 import type { FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { withLinesInFields } from '@/backend/execution/flow/messageClock';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { findOfferedModel } from '@/backend/services/fleet/offers';
 import { buildQuickChatFlow, type BuildQuickChatResult } from '@/backend/services/flow/quickChat';
@@ -207,7 +208,7 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
       run = { kind: 'agent', flowDefinition: built.flow };
     }
     const chat = await processChatCompletion(
-      { ...request, messages: turn.messages, ...(turn.conversationId ? { appendMessages: true } : {}) },
+      { ...request, messages: turn.messages.map(message => (message.role === 'user' ? withLinesInFields(message) : message)), ...(turn.conversationId ? { appendMessages: true } : {}) },
       false, input.requireApproval, false, conversationId, false, true, undefined, input.ingress, turn, run,
       { callerTools: true, onAnswerEnd: input.onAnswerEnd },
     );

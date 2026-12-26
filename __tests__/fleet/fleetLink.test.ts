@@ -689,7 +689,7 @@ describe('unlinking', () => {
     const tokenForR = await a.run(() => withNewRelayToken(ids.r, { workspace: 'default-workspace', kind: 'tool-server', id: 'github' }, async made => made));
     await a.run(() => assertRelayToken(relayed(tokenForB), ids.b));
     const result = await a.run(() => unlink(ids.b));
-    expect(await codeOf(a.run(() => assertRelayToken(relayed(tokenForB), ids.b)))).toBe('SCOPE_DENIED');
+    expect(await codeOf(a.run(() => assertRelayToken(relayed(tokenForB), ids.b)))).toBe('NOT_LINKED');
     await a.run(() => assertRelayToken(relayed(tokenForR), ids.r));
     expect(result).toEqual({ peerTold: true });
     expect(await a.run(() => getLink(ids.b))).toBeNull();
@@ -707,7 +707,7 @@ describe('unlinking', () => {
       expect(result.problem?.code).toBe('PEER_UNREACHABLE');
       expect(await a.run(() => getLink(ids.r))).toBeNull();
       const relayed = new Request('http://127.0.0.1:4999/api/fleet/machines/x/mcp/github', { method: 'POST', headers: { authorization: `Bearer ${token}` } });
-      expect(await codeOf(a.run(() => assertRelayToken(relayed, ids.r)))).toBe('SCOPE_DENIED');
+      expect(await codeOf(a.run(() => assertRelayToken(relayed, ids.r)))).toBe('NOT_LINKED');
     } finally {
       offline.delete(ADDRESS.r);
     }
