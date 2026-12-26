@@ -10,7 +10,8 @@ import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 
-import { acquireWorkspaceRunBarrier, withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
+import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import {
   _claudeSpareCountForTests,
   claimClaudeSpare,

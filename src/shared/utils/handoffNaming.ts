@@ -8,7 +8,7 @@
  *
  * The `handoff_to_` PREFIX is load-bearing: every other part of the engine
  * detects a handoff by that prefix (ModelHandler, runFlow, the Claude
- * subscription adapter, buildNodeContext.isHandoffToolName). Only the routing
+ * subscription adapter, isHandoffToolName below). Only the routing
  * step in ProcessNode.processHandoffToolCalls previously decoded the suffix
  * back to a node id — that decode is now done through SharedState.handoffNameMap
  * (tool name -> node id), populated when the tools are generated. This module
@@ -26,7 +26,7 @@ export const HANDOFF_TOOL_PREFIX = 'handoff_to_';
  * and returns a structured JSON result to the calling model, so it must never
  * be caught by `name.startsWith('handoff_to_')` (ProcessNode.processHandoffToolCalls,
  * ModelHandler's LOCAL_GROUP classifier, the Claude-subscription adapter's
- * `isHandoffName`, etc.) — those all treat a match as "end this turn and route".
+ * `isHandoffToolName`, etc.) — those all treat a match as "end this turn and route".
  */
 export const SUBFLOW_TOOL_PREFIX = 'call_subflow_';
 
@@ -103,6 +103,12 @@ export function buildHandoffToolNameMap(targets: HandoffTargetRef[]): Map<string
  */
 export function buildSubflowToolNameMap(targets: HandoffTargetRef[]): Map<string, string> {
   return buildToolNameMap(targets, SUBFLOW_TOOL_PREFIX);
+}
+
+/** True for a tool that passes the work on to another step. Old agents have one that is called just "handoff". */
+export function isHandoffToolName(name: string): boolean {
+  // eslint-disable-next-line flujo/handoff-name-through-helper -- this is the helper
+  return name === 'handoff' || name.startsWith(HANDOFF_TOOL_PREFIX);
 }
 
 /** True for a `call_subflow_*` tool-invocation name (never a handoff). */

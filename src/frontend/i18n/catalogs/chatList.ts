@@ -30,6 +30,7 @@ export const chatListMessageRows = {
   'chat.list.source.subflow': ['Helpers', 'Ayudantes', 'Helfer', 'Assistants', 'Aiutanti', 'Ajudantes', '助手'],
 
   'chat.list.asks': ['Asks: {text}', 'Pregunta: {text}', 'Fragt: {text}', 'Demande : {text}', 'Chiede: {text}', 'Pergunta: {text}', '询问：{text}'],
+  'chat.list.waitsForAutomation': ['Waits until “{name}” is done', 'Espera a que termine “{name}”', 'Wartet, bis „{name}“ fertig ist', 'Attend la fin de « {name} »', 'Aspetta che finisca “{name}”', 'Espera “{name}” terminar', '等待“{name}”完成'],
   'chat.list.asksYou': ['Asks you something', 'Te pregunta algo', 'Fragt dich etwas', 'Vous demande quelque chose', 'Ti chiede qualcosa', 'Pergunta algo a você', '有问题问你'],
   'chat.list.wants': ['Wants to use {tool}', 'Quiere usar {tool}', 'Möchte {tool} benutzen', 'Veut utiliser {tool}', 'Vuole usare {tool}', 'Quer usar {tool}', '想使用 {tool}'],
   'chat.list.wantsToRemember': ['Wants to remember: {text}', 'Quiere recordar: {text}', 'Möchte sich merken: {text}', 'Veut retenir : {text}', 'Vuole ricordare: {text}', 'Quer lembrar: {text}', '想记住：{text}'],

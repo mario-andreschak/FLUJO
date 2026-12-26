@@ -91,8 +91,9 @@ const McpSkillSelectionSchema = z.object({
   ),
 }).strict();
 
-/** An earlier FLUJO reads only yes and no here. The level itself stands in the chat. */
-const asksFirst = (level: RequestedApproval): boolean => level !== false && level !== 'never';
+/** A chat says itself when it asks, so only yes and no stand here. The new chat of an automation gets its level from here. */
+const levelOfRun = (level: RequestedApproval, automationId?: string): boolean | 'matters' =>
+  level === 'matters' && automationId ? level : level !== false && level !== 'never';
 
 export const SerializableFlowRunInputSchema = z.object({
   messages: z.array(JsonValueSchema).optional(),
@@ -107,7 +108,7 @@ export const SerializableFlowRunInputSchema = z.object({
   runId: EnduringAgentIdSchema.optional(),
   title: z.string().optional(),
   flujo: z.boolean().optional(),
-  requireApproval: z.union([z.boolean(), z.enum(APPROVAL_LEVELS)]).transform(asksFirst).optional(),
+  requireApproval: z.union([z.boolean(), z.enum(APPROVAL_LEVELS)]).optional(),
   debug: z.boolean().optional(),
   continueDebug: z.boolean().optional(),
   resumeAsNewTurn: z.boolean().optional(),
@@ -130,7 +131,10 @@ export const SerializableFlowRunInputSchema = z.object({
       message: 'Meeting dispatches require meetingParticipant and meetingTurn.',
     });
   }
-});
+}).transform(({ requireApproval: level, ...input }) => ({
+  ...input,
+  ...(level === undefined ? {} : { requireApproval: levelOfRun(level, input.plannedExecutionId) }),
+}));
 
 export const DispatchAdmissionSchema = z.object({
   kind: z.enum(PERSONA_ACTIVITY_KINDS),

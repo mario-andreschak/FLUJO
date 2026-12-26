@@ -37,7 +37,7 @@ import { prepareModelInputMaterialization, finalizeModelInputMaterialization } f
 import { resolveFrozenStepPrompt } from '../systemPromptFreeze';
 import { buildHandoffDescription } from '../buildHandoffDescription';
 import { FINISH_ANSWER_INSTRUCTION } from '../finishAnswer';
-import { buildHandoffToolNameMap, buildSubflowToolNameMap, HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
+import { buildHandoffToolNameMap, buildSubflowToolNameMap, HANDOFF_TOOL_PREFIX, isHandoffToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { buildSubflowTool } from '../handlers/subflowToolInvocation';
 import { buildBehaviorToolDefinitions } from '../handlers/behaviorToolInvocation';
 import { buildPersonaTools } from '../handlers/personaTools';
@@ -2124,7 +2124,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       ? false
       : this.processHandoffToolCalls(execResult.toolCalls?.filter((call) => !refused?.[call.id]), sharedState);
     const nonHandoffToolCalls = execResult.toolCalls?.filter(
-      tc => (tc.name !== 'handoff' && !tc.name.startsWith('handoff_to_')) || refused?.[tc.id],
+      tc => !isHandoffToolName(tc.name) || refused?.[tc.id],
     );
     // A mixed response is a staged operation: execute every ordinary call,
     // then commit the already-selected handoff. Keeping handoffRequested in

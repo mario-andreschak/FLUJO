@@ -14,7 +14,7 @@ import { createLogger } from '@/utils/logger';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { recheckFlowRunAdmission, withClaimedFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
+import { giveBackUnusedPlace, recheckFlowRunAdmission, withClaimedFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { traceMark, traceSpan } from './turnTrace';
 import {
   forget as forgetConversationCacheEntry,
@@ -54,7 +54,7 @@ import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/c
 import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
-import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { createRunAbortGuard, endsWithoutError, isConversationDeleted, whyCancelled } from '@/backend/execution/flow/cancellation';
 import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -74,7 +74,8 @@ import { acknowledgeSubflowContinuation } from '@/backend/execution/flow/subflow
 import { normalizeSessionKey } from '@/backend/execution/flow/sessionManagement';
 import { hydrateLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
-import { registerCancellableRun, withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
+import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
 import { publishRunFlowEvent } from './runFlowEvents';
@@ -118,7 +119,7 @@ export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
   if (getHarnessExecution()) input = { ...input, mode: 'ephemeral', conversationId: undefined, runId: undefined,
     abortSignal: getHarnessExecution()!.signal };
   const signal = combineAbortSignals(input.abortSignal, input.executionAuthority?.signal);
-  return withWorkspaceRunAdmission({ ...input, signal }, () => withClaimedFlowRunAdmission(input,
+  return withWorkspaceRunAdmission({ ...input, signal, onWait: giveBackUnusedPlace }, () => withClaimedFlowRunAdmission(input,
     (admission) => withFlowRunCaller(() => runFlowAdmitted(input, admission)), signal));
 }
 
@@ -133,6 +134,7 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
   const registration = await registerCancellableRun({
     runId: input.runId,
     conversationId: input.conversationId,
+    personaAttribution: input.personaAttribution,
     signal: ownerSignal,
   });
   const registeredInput: FlowRunInput = {
@@ -1585,13 +1587,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   try {
     if (sharedState.isCancelled) {
       await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
-        failure: {
-          category: abortGuard.wasCancelledByAncestor() ? 'ancestor_cancelled' : 'user_cancelled',
-          message: abortGuard.wasCancelledByAncestor()
-            ? 'Execution was cancelled because an ancestor run was cancelled.'
-            : 'Execution was cancelled by the user.',
-          retryable: false,
-        },
+        failure: whyCancelled(input.abortSignal, abortGuard.wasCancelledByAncestor()),
         cancellationRequestedAt: sharedState.recovery?.cancellationRequestedAt ?? Date.now(),
       }, terminalRecoveryEmit);
     } else if (finalStatus === 'completed') {

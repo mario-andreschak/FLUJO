@@ -2,16 +2,15 @@ import { SchedulerService } from '@/backend/services/scheduler';
 import { listTrash, putInTrash } from '@/backend/services/trash';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { waitUntil } from '../helpers/waitFor';
+import { currentStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { getFlowRunEventBus } from '@/backend/services/scheduler/flowRunEventBus';
 import {
   _setRunHistoryExecutionIdsForTests,
   updateRunRecord,
 } from '@/backend/services/scheduler/runHistory';
-import {
-  acquireWorkspaceRunBarrier,
-  registerCancellableRun,
-  withWorkspaceRunAdmission,
-} from '@/backend/execution/flow/cancellationCoordinator';
+import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { createHash } from 'crypto';
 import type {
   PlannedExecution,
@@ -86,6 +85,7 @@ const mockSubmitPersonaFlowDispatch = jest.fn();
 const mockGetPersonaFlowDispatch = jest.fn();
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
   submitPersonaFlowDispatch: (...args: unknown[]) => mockSubmitPersonaFlowDispatch(...args),
+  pumpPersonaFlowDispatches: async () => undefined,
   getPersonaFlowDispatch: (...args: unknown[]) => mockGetPersonaFlowDispatch(...args),
 }));
 
@@ -279,7 +279,9 @@ describe('SchedulerService Persona dispatch adapter', () => {
       const other = new Promise<void>((resolve) => { startOther = resolve; })
         .then(() => withWorkspaceRunAdmission({}, async () => { order.push('other run'); }));
       mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
-        (await registerCancellableRun({ conversationId: 'earlier-mailbox-work' })).release();
+        (await registerCancellableRun({
+          conversationId: 'earlier-mailbox-work', personaAttribution: { personaId: PERSONA_ID, activityId: 'earlier' },
+        })).release();
         order.push('earlier mailbox work');
         await withWorkspaceRunAdmission({ runId: input.flowInput.runId, superExclusive: input.flowInput.superExclusive }, async () => {
           startOther();
@@ -548,6 +550,19 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect([...storage.keys()].filter(key => key.startsWith('scheduler-starts/'))).toEqual([]);
     expect(await listTrash()).toEqual([]);
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
+  });
+
+  it('takes the cleared starts of a deleted Persona out of the trash, and leaves those of others', async () => {
+    for (const [id, personaId] of [['execution_of_it', PERSONA_ID], ['execution_of_nobody', undefined]] as const) {
+      const { execution } = await scheduler.create(scheduleInput({ id, personaId }));
+      await scheduler.setPaused(true);
+      const { waits } = await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'Private words' });
+      await waits;
+      expect(await scheduler.clearStarts(id)).toMatchObject({ cleared: 1 });
+    }
+    expect(await listTrash()).toHaveLength(2);
+    await scheduler.retirePersonaByPersonaId(PERSONA_ID);
+    expect((await listTrash()).map(({ itemId }) => itemId)).toEqual(['execution_of_nobody']);
   });
 
   it('lets the automations of an agent in the trash rest, and goes on with their starts when it is back', async () => {
@@ -985,6 +1000,26 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(secondInput.idempotencyKey).not.toBe(firstInput.idempotencyKey);
     expect(secondInput.source.sourceId).toContain(second.generationId);
     expect(secondInput.relationKey).toContain(second.generationId);
+  });
+
+  it('hands "Run now" to the agent for the person who pressed it, also when that works only after a restart', async () => {
+    const ben = 'u_ben0000000000000000';
+    const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID }));
+    const seen: Array<string | undefined> = [];
+    let isReachable = false;
+    mockSubmitPersonaFlowDispatch.mockImplementation(async (input: Record<string, any>) => {
+      seen.push(currentStarter());
+      if (!isReachable) throw new Error('mailbox unavailable');
+      return { dispatch: completedDispatch(input), decision: 'queued' };
+    });
+    const { runId, waits } = await runWithAccountPrincipal({ kind: 'session', userId: ben, sessionId: 's_ben', generation: 1 },
+      () => scheduler.queueRunNow(execution!.id));
+    await waits;
+    isReachable = true;
+    const restarted = new SchedulerService();
+    await restarted.start();
+    await waitUntil(() => readRuns(execution!.id).some((run: { runId: string }) => run.runId === runId), { waitingFor: 'the run of Ben' });
+    expect(new Set(seen)).toEqual(new Set([ben]));
   });
 
   it('keeps a durable file-watch intent until mailbox admission succeeds', async () => {

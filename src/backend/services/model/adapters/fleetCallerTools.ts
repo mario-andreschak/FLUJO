@@ -1,3 +1,4 @@
+import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { resolveInvokedToolUiLink, toolCancellationReason } from '@/backend/mcpApps/toolUi';
@@ -20,16 +21,12 @@ import { offeredToolWithoutWayToRun, type CompletionInput } from './types';
  * approvals), or, for a tool FLUJO cannot run itself, whoever offered it through `clientToolRelay`.
  */
 
-export function isHandoffName(name: string): boolean {
-  return name.startsWith('handoff_to_') || name === 'handoff';
-}
-
 /** Throws before the call starts when an offered tool has no way to run here: a tool is never left out. */
 export function assertEveryToolCanRun(input: Pick<CompletionInput, 'tools' | 'localToolExecutors' | 'toolNameMap' | 'clientToolRelay'>): void {
   for (const tool of input.tools ?? []) {
     if (tool.type !== 'function') continue;
     const name = tool.function.name;
-    if (input.localToolExecutors?.[name] || input.toolNameMap?.[name] || isHandoffName(name) || input.clientToolRelay) continue;
+    if (input.localToolExecutors?.[name] || input.toolNameMap?.[name] || isHandoffToolName(name) || input.clientToolRelay) continue;
     throw offeredToolWithoutWayToRun(name);
   }
 }
@@ -129,7 +126,7 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
 export async function runCallerTool(input: CompletionInput, call: CallerToolCall, signal: AbortSignal): Promise<CallerToolOutcome> {
   const args = argumentsOf(call);
   const executor = input.localToolExecutors?.[call.name];
-  const ownTool = executor || isHandoffName(call.name) || input.toolNameMap?.[call.name];
+  const ownTool = executor || isHandoffToolName(call.name) || input.toolNameMap?.[call.name];
   if (ownTool && typeof args === 'string') return refusal(`Error: ${args}`);
   const parsed = args as Record<string, unknown>;
   if (executor) {
@@ -147,7 +144,7 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
       return refusal(errorText(error));
     }
   }
-  if (isHandoffName(call.name)) {
+  if (isHandoffToolName(call.name)) {
     const refused = await refusalOf(input, call, parsed);
     if (refused) return refusal(refused);
     await input.beforeToolDispatch?.();

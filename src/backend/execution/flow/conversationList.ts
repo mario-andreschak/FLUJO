@@ -20,16 +20,19 @@ import {
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
-import { isBeginningAgain } from '@/shared/chatRun';
+import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
 import { conversationActivity, openConversationIndex } from './conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { isInterruptedRun } from './interruptedRun';
+import { delegatedHumanTasks } from './humanTask';
 import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
+import { humanWaitOfChild } from './subflowHumanWait';
+import type { SharedState } from './types';
 import { lineOf } from '@/shared/utils/lineOf';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
@@ -50,13 +53,23 @@ export interface Chats {
   learn(ids: Iterable<string>): Promise<void>;
 }
 
+/** The helpers whose Human steps this chat waits for have their answers. */
+function haveHelpersAnswers(chat: SharedState): boolean {
+  const steps = delegatedHumanTasks(chat);
+  return chat.status === 'awaiting_tool_approval' && steps.length > 0 && steps.every(({ conversationId }) => {
+    const helper = getConversationStates().get(conversationId);
+    return helper !== undefined && !humanWaitOfChild(helper, conversationId);
+  });
+}
+
 /** The saved summary with what is true at this moment. A saved "running" that nobody works on was interrupted. */
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
-  const beginsAgain = isBeginningAgain(chatRunOf(summary.id));
+  const run = chatRunOf(summary.id);
+  const beginsAgain = isBeginningAgain(run) || (isHeldBeforeItBegan(run) && summary.waitingFor === undefined);
   const saved = live?.status ?? summary.status;
-  const answered = live !== undefined && hasAllAnswers(live);
-  const recovery = beginsAgain ? undefined : live?.recovery ?? summary.recovery;
+  const answered = live !== undefined && (hasAllAnswers(live) || haveHelpersAnswers(live));
+  const recovery = beginsAgain || waitsForItsTurn(run) ? undefined : live?.recovery ?? summary.recovery;
   // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
   const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
@@ -251,6 +264,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       lastUserMessageAt: chat.lastUserMessageAt,
       ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
       ...(run ? { run: run.id } : {}),
+      ...(run?.automation ? { waitsForAutomation: run.automation } : {}),
       ...(chat.recovery ? {
         recovery: underWay || !['running', 'paused', 'retryable_failure'].includes(chat.recovery.classification)
           ? chat.recovery : { ...chat.recovery, classification: 'interrupted' as const },

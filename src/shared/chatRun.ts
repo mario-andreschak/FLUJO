@@ -25,7 +25,7 @@ function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | unde
   if (run?.retryAt === undefined && run?.waitsFor === undefined) return run;
   if (heldBack.has(run.waitsFor) && !event.type.startsWith('run:')) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
-  const { retryAt: _retryAt, aiSaid: _aiSaid, waitsFor: _waitsFor, app: _app, ...rest } = run;
+  const { retryAt: _retryAt, aiSaid: _aiSaid, waitsFor: _waitsFor, app: _app, automation: _automation, ...rest } = run;
   return rest;
 }
 
@@ -65,14 +65,22 @@ export const beginningAgain = (answerId: string, startedAt: number): ChatRun => 
 
 export const isBeginningAgain = (run: ChatRun | undefined): boolean => run?.id.startsWith('begins-') ?? false;
 
+/** Its work has not begun: it waits for its turn. */
+export const isHeldBeforeItBegan = (run: ChatRun | undefined): boolean => run?.id.startsWith('held-') ?? false;
+
+/** Nobody works on it at this moment, and it goes on by itself: another automation, too much work or too little memory comes first. */
+export const waitsForItsTurn = (run: ChatRun | undefined): boolean =>
+  run?.waitsFor === 'automation' || run?.waitsFor === 'place' || run?.waitsFor === 'memory';
+
 /** What a chat is working on after this event. The page and the server both know it from here. */
 export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   const run = goesOn(before, event);
   if (event.depth) return afterHelperEvent(run, event);
   switch (event.type) {
     case 'run:held': {
-      if (event.over) return run?.id.startsWith('held-') ? undefined : run;
-      return { ...(run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] }), waitsFor: event.waitsFor ?? 'automation' };
+      const { waitsFor: _before, automation: _name, ...works } = run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] };
+      if (event.over) return isHeldBeforeItBegan(works) ? undefined : works;
+      return { ...works, waitsFor: event.waitsFor ?? 'automation', ...(event.automation ? { automation: event.automation.name } : {}) };
     }
     case 'run:begins': return beginningAgain(event.id, run?.startedAt ?? event.timestamp);
     case 'run:start': return {
