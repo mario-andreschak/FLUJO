@@ -19,7 +19,6 @@ import {
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
-import { refusalOf } from '@/shared/refusal';
 import { isAtWorkElsewhere } from '@/backend/execution/flow/runOwner';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
