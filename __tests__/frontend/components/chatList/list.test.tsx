@@ -532,6 +532,16 @@ describe('the search in what was said', () => {
     expect(screen.queryByText(/still reading/)).not.toBeInTheDocument();
   });
 
+  it('names the chat that could not be read to its end', async () => {
+    const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' });
+    await openPage(server);
+    await searchFor('lighthouse');
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
+    server.unread.add('Holiday');
+    await searchFor('light');
+    expect(screen.getByText('The words may also be in a chat that could not be read to its end: Holiday')).toBeInTheDocument();
+  });
+
   it('goes on after an error of the server, and says when only the names could be searched', async () => {
     const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' });
     said(server, 'Holiday', 'We met near the lighthouse.');

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { createDeviceStorage, deviceOfThisPage, type DeviceNews, type DeviceStorage, type UnsentMessage } from '@/frontend/chat/store/deviceStorage';
-import { NEW_CHAT, type ChatDraft } from '@/frontend/chat/store/state';
+import { boxIn, NEW_CHAT, type ChatDraft } from '@/frontend/chat/store/state';
+import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { waitUntil } from '../../helpers/waitFor';
 
 let names = 0;
@@ -83,6 +84,71 @@ describe('trying an agent beside its steps', () => {
   });
 });
 
+describe('what a page leaves that goes away', () => {
+  const { fetch } = globalThis;
+  let kept: Record<string, string>;
+  beforeEach(() => {
+    kept = {};
+    const localStorage = Object.defineProperties(kept, {
+      getItem: { value: (key: string) => kept[key] ?? null },
+      setItem: { value: (key: string, value: string) => { kept[key] = value; } },
+      removeItem: { value: (key: string) => { delete kept[key]; } },
+    });
+    Object.assign(globalThis, { window: { localStorage } });
+  });
+  afterEach(() => {
+    globalThis.fetch = fetch;
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  const isHere = (id: string) => { globalThis.fetch = (async () => Response.json({ mode: 'on', user: { id } })) as typeof fetch; };
+  const left = (text: string) => ({ drafts: [draft(1, text)], beforeReading: true });
+  const pageOf = async (person: string) => {
+    isHere(person);
+    const device = createDeviceStorage();
+    await device.readAll();
+    return device;
+  };
+
+  it('is taken once, by the next page of the same person', async () => {
+    (await pageOf('anna')).leaveDrafts(left('For Anna only'));
+    expect((await pageOf('ben')).takeLeftDrafts()).toEqual([]);
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([left('For Anna only')]);
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([]);
+  });
+
+  it('is kept also when the page did not know yet who was there, until somebody signs in', async () => {
+    createDeviceStorage().leaveDrafts(left('Written very early'));
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([left('Written very early')]);
+    createDeviceStorage().leaveDrafts(left('Nobody knows whose this is'));
+    (await pageOf('anna')).leaveDrafts(left('For Anna only'));
+    forgetWhatHasNoPerson();
+    expect((await pageOf('ben')).takeLeftDrafts()).toEqual([]);
+    expect((await pageOf('anna')).takeLeftDrafts()).toEqual([left('For Anna only')]);
+  });
+
+  it('is gone when the page wrote it after all, and stays in its workspace', async () => {
+    const [one, two] = [createDeviceStorage(newName()), createDeviceStorage(newName())];
+    one.leaveDrafts(left('A thought'));
+    expect(two.takeLeftDrafts()).toEqual([]);
+    one.leaveDrafts(undefined);
+    expect(kept).toEqual({});
+  });
+
+  it('waits for a page with the same box while an agent is tried beside its steps', () => {
+    const name = newName();
+    const start = createDeviceStorage(name);
+    const onStart = { drafts: [draft(1, 'Half a question', { chat: NEW_CHAT })], beforeReading: true };
+    start.leaveDrafts(onStart);
+    Object.assign(window, { frameElement: { getAttribute: (named: string) => named === 'data-tried-agent' ? 'invoices' : null } });
+    const trying = deviceOfThisPage(name);
+    expect(trying.takeLeftDrafts()).toEqual([]);
+    trying.leaveDrafts({ drafts: [draft(1, 'A test', { chat: NEW_CHAT })], beforeReading: false });
+    expect(createDeviceStorage(name).takeLeftDrafts()).toEqual([
+      onStart, { drafts: [draft(1, 'A test', { chat: boxIn(NEW_CHAT, 'try:invoices') })], beforeReading: false },
+    ]);
+  });
+});
+
 describe('what this device keeps', () => {
   it('is there again after a reload', async () => {
     const name = newName();
@@ -90,11 +156,15 @@ describe('what this device keeps', () => {
     await before.putDraft(draft(1, 'Hello', { files: [file('f')] }), new Map([['f', new Blob(['bytes'])]]));
     await before.putUnsent(message());
     await before.putPlace('a', { messageId: 'm', offset: 4 });
+    await before.putOpened('a', ['1', '2'], true);
+    await createDeviceStorage(name).putOpened('a', ['step:c'], true);
+    await before.putOpened('a', ['2'], false);
     const after = createDeviceStorage(name);
     expect(await after.readAll()).toEqual({
       drafts: [draft(1, 'Hello', { files: [file('f')] })],
       unsent: [message()],
       places: [{ chat: 'a', messageId: 'm', offset: 4 }],
+      opened: [{ chat: 'a', parts: ['1', 'step:c'] }],
     });
     expect(await (await after.readFile('f'))!.text()).toBe('bytes');
   });
@@ -161,10 +231,32 @@ describe('what this device keeps', () => {
     await device.putDraft(draft(1, 'Other', { chat: 'b' }), nothing);
     await device.putUnsent(message());
     await device.putPlace('a', { messageId: 'm', offset: 4 });
+    await device.putOpened('a', ['1'], true);
     await device.putUnsent(message({ clientId: 'later', createdAt: 21 }));
     await device.forgetChats(['a'], 20);
-    expect(await device.readAll()).toEqual({ drafts: [draft(1, 'Other', { chat: 'b' })], unsent: [message({ clientId: 'later', createdAt: 21 })], places: [] });
+    expect(await device.readAll()).toEqual({ drafts: [draft(1, 'Other', { chat: 'b' })], unsent: [message({ clientId: 'later', createdAt: 21 })], places: [], opened: [] });
     expect(await device.readFile('f')).toBeUndefined();
+  });
+
+  it('goes on with what an earlier version of the page kept', async () => {
+    const name = newName();
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name, 1);
+      request.onupgradeneeded = () => {
+        for (const store of ['drafts', 'places']) request.result.createObjectStore(store, { keyPath: 'chat' });
+        request.result.createObjectStore('unsent', { keyPath: 'clientId' });
+        request.result.createObjectStore('files');
+        request.transaction!.objectStore('drafts').put(draft(1, 'Hello'));
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+    });
+    const device = createDeviceStorage(name);
+    await device.putOpened('a', ['1'], true);
+    expect(await device.readAll()).toMatchObject({ drafts: [draft(1, 'Hello')], opened: [{ chat: 'a', parts: ['1'] }] });
   });
 
   it('opens the storage again after it could not be opened', async () => {
@@ -172,7 +264,7 @@ describe('what this device keeps', () => {
     const open = jest.spyOn(indexedDB, 'open').mockImplementationOnce(() => { throw new Error('Blocked'); });
     await expect(device.readAll()).rejects.toThrow('Blocked');
     open.mockRestore();
-    expect(await device.readAll()).toEqual({ drafts: [], unsent: [], places: [] });
+    expect(await device.readAll()).toEqual({ drafts: [], unsent: [], places: [], opened: [] });
   });
 
   it('opens the storage again after the browser closed it', async () => {

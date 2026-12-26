@@ -50,6 +50,12 @@ export function useInterval(callback: () => void, delayMs: number | null): void 
   }, [delayMs, latest]);
 }
 
+/** Runs `callback` every `delayMs` until the returned function is called. For what `useSyncExternalStore` watches. */
+export function everyFew(callback: () => void, delayMs: number): () => void {
+  const id = setInterval(callback, delayMs);
+  return () => clearInterval(id);
+}
+
 /** Returns `value` once it has stopped changing for `delayMs`. */
 export function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [settled, setSettled] = useState(value);

@@ -1,10 +1,10 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
 import { installChangeStream } from '../../../helpers/changeStream';
-import { standInSetup } from '../standInServer';
+import { standInSetup, type StandInServer } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
 import { answers, asks, calls, results } from './talkFixtures';
 
@@ -31,10 +31,21 @@ describe('a step of the talk', () => {
     expect(screen.queryByRole('button', { name: 'Stop this step' })).toBeNull();
   });
 
+  it.each([-10, 10])('counts by the clock of the server when the one of the device is %i minutes off', async minutes => {
+    const { server } = await openTalk([asks('1'), answers('2')], on => { on.clockAhead = minutes * 60_000; });
+    server.startRun('chat');
+    server.event('chat', { type: 'tool:call', toolCallId: 'c', name: 'bash__run', args: '{}', timestamp: Date.now() + server.clockAhead });
+    await wait(42_000);
+    expect(screen.getByRole('button', { name: /4[12] sec/ })).toBeTruthy();
+    server.clockAhead = 0;
+    await wait(2 * server.pingEvery);
+  });
+
   it('leads to the page where its tool is tried, with what it got', async () => {
     await opened([asks('1'), { ...calls('2', 'c'), ...from() }, results('3', 'c'), answers('4')]);
-    const { searchParams } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');
-    expect(Object.fromEntries(searchParams)).toMatchObject({ server: 'files', tool: 'read_file', args: '{"path":"a.ts"}' });
+    const { searchParams, hash } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');
+    expect(Object.fromEntries(searchParams)).toMatchObject({ server: 'files', tool: 'read_file' });
+    expect(new URLSearchParams(hash.slice(1)).get('args')).toBe('{"path":"a.ts"}');
   });
 
   it('says what of its result stayed on another machine, in the words of the person', async () => {
@@ -46,6 +57,121 @@ describe('a step of the talk', () => {
     expect(screen.getByText(/1,200.*Office|Office.*1,200/)).toBeTruthy();
     expect(screen.getByText('read_file · files · Office')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Try this tool' })).toBeNull();
+  });
+});
+
+describe('steps of the same kind', () => {
+  const reads = ['a', 'b', 'c', 'd', 'e'].flatMap((file, at) => [
+    calls(`${2 * at + 2}`, file, 'read_file', { path: `${file}.ts` }), results(`${2 * at + 3}`, file, `the words of ${file}`),
+  ]);
+
+  it('are one line that opens to each of them, with what was given and what came back', async () => {
+    await openTalk([asks('1'), ...reads, answers('20')]);
+    await click(/5 steps/);
+    expect(screen.queryByText('Read a.ts')).toBeNull();
+    await click(/^Read 5 files/);
+    await click(/^Read c\.ts/);
+    expect(screen.getByText('the words of c')).toBeTruthy();
+    await click(/^Read 5 files/);
+    expect(screen.queryByText(/^Read c\.ts/)).toBeNull();
+  });
+
+  it('are still open after a reload', async () => {
+    const page = await openTalk([asks('1'), ...reads, answers('20')]);
+    await click(/5 steps/);
+    await click(/^Read 5 files/);
+    await click(/^Read c\.ts/);
+    const after = await page.reload();
+    expect(screen.getByText('the words of c')).toBeTruthy();
+    await click(/5 steps/);
+    await after.reload();
+    expect(screen.queryByText('the words of c')).toBeNull();
+    expect(screen.getByRole('button', { name: /5 steps/, expanded: false })).toBeTruthy();
+  });
+
+  it('come together while the AI works, and leave the one alone that the person is at', async () => {
+    const page = await openTalk([asks('1'), ...reads.slice(0, 2)], on => on.startRun('chat'));
+    const step = screen.getByRole('button', { name: /^Read a\.ts/ });
+    act(() => step.focus());
+    fireEvent.click(step);
+    await wait();
+    const words = screen.getByText('the words of a');
+    for (const message of reads.slice(2, 6)) {
+      page.server.addMessage('chat', message);
+      await wait();
+      expect(document.activeElement).toBe(step);
+      expect(screen.getByText('the words of a')).toBe(words);
+    }
+    expect(screen.getByRole('button', { name: /^Read 2 files/, expanded: false })).toBeTruthy();
+    await page.reload();
+    expect(screen.getByRole('button', { name: /^Read 3 files/, expanded: true })).toBeTruthy();
+    expect(screen.getByText('the words of a')).toBeTruthy();
+  });
+
+  it('keep the one that is open in view, whatever else is done after it', async () => {
+    const { server } = await openTalk([asks('1'), ...reads.slice(0, 2)], on => on.startRun('chat'));
+    await click(/^Read a\.ts/);
+    ['write_file', 'run_command', 'read_file', 'write_file', 'run_command'].forEach((tool, at) => {
+      server.addMessage('chat', calls(`${2 * at + 10}`, `other${at}`, tool, { path: 'x.ts', command: 'npm test' }));
+      server.addMessage('chat', results(`${2 * at + 11}`, `other${at}`));
+    });
+    await wait();
+    expect(screen.getByRole('button', { name: /earlier step/ })).toBeTruthy();
+    expect(screen.getByText('the words of a')).toBeTruthy();
+  });
+
+  it('are lines of their own for whoever wants to see everything', async () => {
+    window.localStorage.setItem('flujo-ui:chat:shown-work', JSON.stringify('everything'));
+    await openTalk([asks('1'), ...reads, answers('20')]);
+    window.localStorage.clear();
+    expect(screen.getAllByRole('button', { name: /^Read .\.ts/ })).toHaveLength(5);
+  });
+});
+
+describe('helpers that count their tools from the same number', () => {
+  const helper = (id: string, file: string) => ({
+    id, title: id, source: 'subflow' as const, parentConversationId: 'chat', rootConversationId: 'chat',
+    messages: [asks('1'), calls('2', 'c', 'read_file', { path: file }), results('3', 'c', `the words of ${file}`)],
+  });
+  const prepare = (server: StandInServer) => {
+    server.addChat(helper('one', 'one.ts'));
+    server.addChat(helper('two', 'two.ts'));
+  };
+
+  it('each show what their own tool answered, while they work and afterwards', async () => {
+    const asked = [asks('1'), calls('2', 'c', 'call_subflow_tester', {})];
+    const opensOnlyTheFirst = async () => {
+      await click(/helper one/i);
+      await click(/^Read one\.ts/);
+      expect(screen.getByText('the words of one.ts')).toBeTruthy();
+      expect(screen.queryByText('the words of two.ts')).toBeNull();
+    };
+    const working = await openTalk(asked, prepare);
+    working.server.startRun('chat');
+    working.server.event('chat', { type: 'tool:call', toolCallId: 'c', name: 'call_subflow_tester', args: '{}' });
+    ['one', 'two'].forEach((id, laneIndex) => working.server.event('chat', {
+      type: 'subflow:start', subflowId: 'tester', depth: 1, laneRun: 'c', laneIndex, laneConversationId: id, laneTitle: id,
+    }));
+    await wait();
+    await opensOnlyTheFirst();
+    working.unmount();
+    const lanes = ['one', 'two'].map(id => ({ conversationId: id, laneTitle: id }));
+    await openTalk([...asked, results('3', 'c', JSON.stringify({ lanes })), answers('4')], prepare);
+    await click(/1 step/);
+    await opensOnlyTheFirst();
+  });
+
+  it('leave a step of the chat above in the talk while one of them asks for its own', async () => {
+    const { server } = await openTalk([asks('1'), calls('2', 'c')], on => {
+      prepare(on);
+      on.startRun('chat');
+    });
+    server.ask('chat', 'one~c', { kind: 'approval', helper: 'one', options: { tool: 'read_file' }, actions: ['approve', 'reject'] });
+    await wait();
+    expect(screen.getByText(/^Reading a\.ts/)).toBeTruthy();
+    server.ask('chat', 'chat~c', { kind: 'approval', options: { tool: 'read_file' }, actions: ['approve', 'reject'] });
+    await wait();
+    expect(screen.queryByText(/^Reading a\.ts/)).toBeNull();
   });
 });
 

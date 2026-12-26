@@ -31,6 +31,7 @@ import {
   generatedFlowName,
   flowDisplayName,
 } from '@/utils/shared/flowNamePolicy';
+import { tellChange } from '@/utils/workspaceChanges';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import {
@@ -205,6 +206,8 @@ export class FlowService { // Add export keyword here
       throw new AgentNotReadableError(flowId, error);
     }
   }
+
+  /** The list in memory. Whoever hears of a saved file may read it before it is up to date, so a change of it is told as well. */
   private get flowsCache(): Flow[] | null {
     const workspace = getCurrentWorkspace();
     return workspace === DEFAULT_WORKSPACE
@@ -500,6 +503,7 @@ export class FlowService { // Add export keyword here
         const idx = cache.findIndex(f => f.id === flow.id);
         if (idx >= 0) cache[idx] = flow; else cache.push(flow);
         this.flowsCache = cache;
+        tellChange('agents');
       }
 
       // Invalidate the execution engine's compiled-flow cache for this flow so
@@ -658,6 +662,7 @@ export class FlowService { // Add export keyword here
       const cache = this.flowsCache;
       if (cache) {
         this.flowsCache = cache.filter(flow => flow.id !== flowId);
+        tellChange('agents');
       }
 
       // Drop any compiled copy of the deleted flow from the execution engine.

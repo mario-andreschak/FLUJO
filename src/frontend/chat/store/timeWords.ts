@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
+import { everyFew } from '@/frontend/hooks/timing';
+import { serverNow, watchServerClock } from '@/frontend/services/serverClock';
 import type { MatterMachine } from '@/shared/types/chatPage';
 
 type I18n = ReturnType<typeof useI18n>;
@@ -16,11 +17,13 @@ export function startOfDay(time: number, daysAgo = 0): number {
   return day.setHours(0, 0, 0, 0);
 }
 
-export function useStartOfToday(): number {
-  const [today, setToday] = useState(() => startOfDay(Date.now()));
-  useInterval(() => setToday(startOfDay(Date.now())), LOOK_AT_THE_CLOCK_MS);
-  return today;
-}
+const watchClocks = (onChange: () => void) => {
+  const stops = [watchServerClock(onChange), everyFew(onChange, LOOK_AT_THE_CLOCK_MS)];
+  return () => stops.forEach(stop => stop());
+};
+const startOfToday = () => startOfDay(serverNow());
+
+export const useStartOfToday = (): number => useSyncExternalStore(watchClocks, startOfToday, startOfToday);
 
 /** The clock for today, with the day for any other day. */
 export function timeWords(time: number, today: number, { formatDate }: Pick<I18n, 'formatDate'>): string {

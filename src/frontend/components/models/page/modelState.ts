@@ -3,6 +3,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { useNearTime } from '@/frontend/components/shared/allowanceWords';
 import { usePlanReadings } from '@/frontend/components/shared/planReadings';
+import { serverNow } from '@/frontend/services/serverClock';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
@@ -71,7 +72,7 @@ export function useModelStates(signIns: readonly DetectedSubscription[], tested:
 export function useStateText(): (state: ModelState, now?: number) => string {
   const { t, formatNumber } = useI18n();
   const nearTime = useNearTime();
-  return (state, now = Date.now()) => {
+  return (state, now = serverNow()) => {
     if (state.kind !== 'left' && state.kind !== 'usedUp') return t(`aiModels.state.${state.kind}`);
     const percent = state.kind === 'left' ? formatNumber(state.percent / 100, { style: 'percent', maximumFractionDigits: 0 }) : '';
     if (!state.until) return t(`aiModels.state.${state.kind}`, { percent });
