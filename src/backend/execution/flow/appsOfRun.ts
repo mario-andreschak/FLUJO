@@ -1,5 +1,6 @@
 // The apps a run works with, also when one of them cannot be used right now.
 import { followAppNames } from '@/backend/execution/flow/appNamesInChat';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { workStartedAt } from '@/backend/execution/flow/conversationStateRegistry';
 import { bringBackDeletedApps } from '@/backend/services/mcp/deletedApps';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
@@ -9,8 +10,8 @@ import type { SharedState } from './types';
 
 /** Brings back the apps that were deleted after this work began. */
 export async function keepAppsOfRun(state: SharedState): Promise<void> {
-  const { flowSnapshot } = await followAppNames(state);
-  if (flowSnapshot) await bringBackDeletedApps([...new Set(flowSnapshot.nodes.flatMap(appsOfStep))], workStartedAt(state));
+  const agent = await agentOfChat(await followAppNames(state));
+  if (agent) await bringBackDeletedApps([...new Set(agent.nodes.flatMap(appsOfStep))], workStartedAt(state));
 }
 
 function inWords({ name, why, values = [] }: MissingApp): string {
@@ -31,7 +32,7 @@ export function tellAboutMissingApps(state: SharedState, appsOfThisStep: readonl
   const missingApps = missing.filter(({ name, why }) => !known.some((app) => app.name === name && app.why === why));
   state.missingApps = [...known.filter(({ name }) => !appsOfThisStep.includes(name)), ...missing.map((app) => ({ ...app, runId: state.logicalRunId }))];
   if (missingApps.length === 0) return;
-  const content = `${missingApps.map(inWords).join(' ')} Its tools are not there for now. Go on without them, and say what you could not do.`;
+  const content = `${missingApps.map(inWords).join(' ')} ${missingApps.length > 1 ? 'Their' : 'Its'} tools are not there for now. Go on without them, and say what you could not do.`;
   const message = pushStepNotice(state, 'missing_app', content, state.currentNodeId, { missingApps });
   const node = state.currentNodeId ? { nodeId: state.currentNodeId } : undefined;
   state.emit?.({ type: 'message', message, messageOrigin: 'internal', node });

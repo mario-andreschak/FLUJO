@@ -130,21 +130,41 @@ export async function putNewsInPlace(repoRoot: string, news: string): Promise<Re
 export const bringUpToDate = async (repoRoot: string): Promise<RepositoryUpdate> =>
   inTurn(await canonicalRealpath(repoRoot), async () => putNewsInPlace(repoRoot, await downloadNews(repoRoot)));
 
-/** Everything in a repository that is not as Git brought it: commits, branches, changes, and files Git does not know. */
+/** Package managers fill these, and programs use them for what they can make again. */
+const MADE_AGAIN = new Set(['node_modules', '.venv', '__pycache__']);
+
+/** Every file and folder with its size and its last change. Git tells nothing about what is in a folder it ignores. */
+async function filesIn(root: string, inside = ''): Promise<string[]> {
+  const entries = await fs.readdir(path.join(root, inside), { withFileTypes: true });
+  const files = await Promise.all(entries.map(async (entry) => {
+    const name = path.join(inside, entry.name);
+    if (name === '.git') return [];
+    if (entry.isDirectory()) return [name, ...MADE_AGAIN.has(entry.name) ? [] : await filesIn(root, name)];
+    const { size, mtimeMs } = await fs.lstat(path.join(root, name));
+    return [`${name} ${size} ${mtimeMs}`];
+  }));
+  return files.flat();
+}
+
+/** What somebody can change in a repository: its files, commits and branches. */
 async function stateOf(repoRoot: string): Promise<string> {
   const git = gitIn(repoRoot);
-  const said = await Promise.all([
-    ['rev-parse', 'HEAD'],
-    ['for-each-ref', 'refs/heads', 'refs/stash'],
-    ['status', '--porcelain', '--ignored=matching', '--untracked-files=normal'],
-    ['diff', 'HEAD'],
-  ].map((args) => git.raw(args)));
-  return createHash('sha256').update(said.join('\0')).digest('hex');
+  const state = await Promise.all([
+    git.raw(['rev-parse', 'HEAD']),
+    git.raw(['for-each-ref', 'refs/heads', 'refs/stash']),
+    filesIn(repoRoot).then((files) => files.sort().join('\n')),
+  ]);
+  return createHash('sha256').update(state.join('\0')).digest('hex');
 }
 
 /** Notes that a repository is as FLUJO downloaded, installed and built it. */
 export const rememberAsBrought = async (repoRoot: string): Promise<void> => {
   await gitIn(repoRoot).addConfig(AS_BROUGHT, await stateOf(repoRoot));
+};
+
+/** Nobody takes the files away while FLUJO works on them. `rememberAsBrought` ends that. */
+export const noteWorkInProgress = async (repoRoot: string): Promise<void> => {
+  await gitIn(repoRoot).addConfig(AS_BROUGHT, 'in progress');
 };
 
 /** Whether FLUJO downloaded a repository and nobody changed anything in it since. */
