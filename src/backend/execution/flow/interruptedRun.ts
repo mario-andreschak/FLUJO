@@ -204,7 +204,7 @@ async function keepForGoingOn(state: SharedState): Promise<void> {
   ]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
-  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
+  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) && !state.linkedCalls?.[toolCallId] ? [toolCallId] : []));
   const unknown = [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))].filter(({ id }) => began.has(id));
   const changes = unknown.length > 0 ? await changesSince(recovery.folders) : {};
   for (const call of unknown) {

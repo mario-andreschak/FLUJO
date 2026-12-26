@@ -268,6 +268,21 @@ describe('fleet_ask', () => {
     await server.ai.goOn('about closed', 'Answer about closed');
     await getsTheAnswer('closed');
   });
+
+  it('goes on after a restart also when the AI was told before that it still runs', async () => {
+    const { _setHandBackAfterForTests } = server.part<typeof import('@/backend/execution/flow/handlers/handedBackToolCalls')>('backend/execution/flow/handlers/handedBackToolCalls');
+    _setHandBackAfterForTests(() => waitUntil(() => server.ai.isThinkingAbout('about long')));
+    await askWithTheTool('long');
+    const isToldThatItRuns = () => waitUntil(() => server.ai.isThinkingAbout('This tool is still running'), { waitingFor: 'the AI to hear that the tool still runs' });
+    await isToldThatItRuns();
+    await server.restart();
+    await isToldThatItRuns();
+    expect((await server.api().needsYou()).matters).toEqual([]);
+    const [, toolCallId] = /toolCallId\W+([\w-]+)/.exec(server.ai.told.findLast(told => told.includes('This tool is still running'))!)!;
+    await server.ai.goOn('This tool is still running', [{ name: 'wait_tool_call', args: { toolCallId } }]);
+    await server.ai.goOn('about long', 'Answer about long');
+    await getsTheAnswer('long');
+  });
 });
 
 describe.each([
