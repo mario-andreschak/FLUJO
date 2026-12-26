@@ -327,11 +327,13 @@ function newEntryOf(collection: IndexedCollection, record: IndexedRecord): Index
   return entry;
 }
 
+/** `isIdOfPersona`: the id was made from the id of the Persona, so no other one can have it. */
 export function saveIndexedCollectionItem(
   collection: IndexedCollection,
   record: IndexedRecord,
+  options?: { isIdOfPersona: boolean },
 ): Promise<void> {
-  return saveIndexedCollectionItems(collection, record.personaId, [record]);
+  return saveIndexedCollectionItems(collection, record.personaId, [record], options);
 }
 
 /** Save several records of one Persona, and that the index lists them, in one go. */
@@ -339,10 +341,11 @@ export async function saveIndexedCollectionItems(
   collection: IndexedCollection,
   personaId: string,
   records: readonly IndexedRecord[],
+  { isIdOfPersona } = { isIdOfPersona: false },
 ): Promise<void> {
   if (!records.length) return;
   const saved = new Map(records.map(record => [record.id, newEntryOf(collection, record)]));
-  await assertNotOfAnotherPersona(collection, personaId, saved.keys());
+  if (!isIdOfPersona) await assertNotOfAnotherPersona(collection, personaId, saved.keys());
   await saveTogether(async () => {
     index.add(personaId, { collection, saved: [...saved.values()], removed: [] });
     for (const record of records) await saveShardedCollectionItem(collection, personaId, record.id, record);

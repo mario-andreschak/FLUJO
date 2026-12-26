@@ -115,16 +115,21 @@ async function personaLockRequestAfter(since: number, instead: Promise<unknown>)
   })]);
 }
 
-function successfulResult(input: FlowRunInput, outputText = 'done'): FlowRunResult {
+async function successfulResult(input: FlowRunInput, outputText = 'done'): Promise<FlowRunResult> {
+  const lastWord = await input.lastWord?.();
   return {
     status: 'completed',
     conversationId: input.conversationId!,
     runId: input.runId!,
     outputText,
-    messages: [],
+    messages: lastWord ? [lastWord] : [],
     sharedState: {} as FlowRunResult['sharedState'],
   };
 }
+
+const lastWords = async (harness: { dependencies: { runFlow: unknown } }) => (await Promise.all(
+  (harness.dependencies.runFlow as jest.Mock).mock.results.map(({ value }) => value as Promise<FlowRunResult>),
+)).flatMap(({ messages }) => messages);
 
 function dispatchInput(
   personaId: string,
@@ -587,7 +592,6 @@ function makeHarness(
     mailboxItems.get(id) ?? null
   ));
   const readConversationLog = jest.fn(async () => undefined);
-  const appendConversationMessage = jest.fn(async () => undefined);
   const runFlow = jest.fn(async (input: FlowRunInput) => successfulResult(input));
 
   const dependencies: PersonaFlowDispatcherDependencies = {
@@ -627,7 +631,6 @@ function makeHarness(
     snapshotPersonaCoreAppRefs,
     projectPersonaCoreAppsIntoFlow,
     readConversationLog,
-    appendConversationMessage,
     runFlow,
   };
   const dispatcher = new PersonaFlowDispatcher({
@@ -1041,14 +1044,10 @@ describe('Persona Flow dispatcher', () => {
     expect(maintenanceFlow.nodes.some((node) => (
       node.type === 'static' && node.data.label === 'Validate and commit memory'
     ))).toBe(false);
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        role: 'assistant',
-        content: expect.stringContaining('no durable memory proposals'),
-      }),
-      expect.anything(),
-    );
+    expect(await lastWords(harness)).toContainEqual(expect.objectContaining({
+      role: 'assistant',
+      content: expect.stringContaining('no durable memory proposals'),
+    }));
     expect(records.filter((record) => record.admission.kind === 'maintenance')).toHaveLength(1);
     await harness.dispatcher.pump('persona_test');
     (harness.dependencies.getPersona as jest.Mock).mockClear();
@@ -1117,8 +1116,8 @@ describe('Persona Flow dispatcher', () => {
     expect((inside.flowInput!.messages as Array<{ content: string }>)[0].content).toMatch(/It is read up to \d+ percent of message 21 of 60;/);
     expect((first[0].flowInput!.messages as Array<{ content: string }>)[0].content)
       .toContain(`It is read up to message ${progress[0].done} of 60; the next part follows`);
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String), expect.objectContaining({ content: expect.stringContaining(`up to message ${progress[0].done} of 60`) }), expect.anything(),
+    expect(await lastWords(harness)).toContainEqual(
+      expect.objectContaining({ content: expect.stringContaining(`up to message ${progress[0].done} of 60`) }),
     );
 
     await runWithWorkspace(workspaceId, async () => {
@@ -1331,14 +1330,10 @@ describe('Persona Flow dispatcher', () => {
       rejectedCount: 1,
       issues: [expect.objectContaining({ path: 'memories.0.importance' })],
     });
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        role: 'assistant',
-        content: expect.stringMatching(/failed to store[\s\S]*memories\.0\.importance/),
-      }),
-      expect.anything(),
-    );
+    expect(await lastWords(harness)).toContainEqual(expect.objectContaining({
+      role: 'assistant',
+      content: expect.stringMatching(/failed to store[\s\S]*memories\.0\.importance/),
+    }));
   });
 
   it('lets the deterministic maintenance node commit through the dispatcher gateway exactly once', async () => {
@@ -1379,10 +1374,8 @@ describe('Persona Flow dispatcher', () => {
       createdCount: 0,
       rejectedCount: 0,
     });
-    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
-      expect.any(String),
+    expect(await lastWords(harness)).toContainEqual(
       expect.objectContaining({ content: expect.stringContaining('no durable memory proposals') }),
-      expect.anything(),
     );
   });
 

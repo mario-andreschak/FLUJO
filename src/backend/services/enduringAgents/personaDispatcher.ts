@@ -95,7 +95,6 @@ import {
   PERSONA_PRIORITIES,
   PersonaActivityOutcomeSchema,
   PersonaInstructionContextSchema,
-  type BehaviorMaintenanceRun,
   type BehaviorRevision,
   type MemoryItem,
   type Persona,
@@ -163,6 +162,7 @@ import { canonicalJson } from './behaviorRevisions';
 import {
   admitBehaviorMaintenanceRun,
   isEligibleBehaviorMaintenanceActivity,
+  learnFromEndedWork,
   reconcileBehaviorMaintenanceRuns,
 } from './behaviorMaintenance';
 import { recordBehaviorOutcomeSampleSafely } from './behaviorOutcome';
@@ -805,37 +805,6 @@ async function listDispatchRecords(
   });
 }
 
-async function appendPersonaConversationMessage(
-  conversationId: string,
-  message: FlujoChatMessage,
-  executionAuthority: FlowExecutionAuthority,
-): Promise<void> {
-  const [
-    { appendRawForState },
-    { upsertMessageById },
-    { loadConversationState },
-    { persistConversationState },
-  ] = await Promise.all([
-    import('@/backend/execution/flow/conversationLog'),
-    import('@/backend/execution/flow/conversationMessages'),
-    import('@/backend/execution/flow/loadConversationState'),
-    import('@/backend/execution/flow/persistConversationState'),
-  ]);
-  const state = await loadConversationState(conversationId);
-  if (!state) {
-    throw new Error(`Conversation ${JSON.stringify(conversationId)} was not available for a maintenance result update.`);
-  }
-  state.executionAuthority = executionAuthority;
-  upsertMessageById(state.messages, message);
-  state.lastResponse = typeof message.content === 'string' ? message.content : state.lastResponse;
-  state.updatedAt = Math.max(runtimeClock.now(), state.updatedAt ?? 0);
-  await appendRawForState(state, [{ type: 'message', message }]);
-  await persistConversationState(
-    `conversations/${conversationId}` as Parameters<typeof persistConversationState>[0],
-    state,
-  );
-}
-
 export interface PersonaFlowDispatcherDependencies {
   routePersonaMailboxItemWithinRuntimeLock: (
     value: unknown,
@@ -884,7 +853,6 @@ export interface PersonaFlowDispatcherDependencies {
   snapshotPersonaCoreAppRefs: typeof snapshotPersonaCoreAppRefs;
   projectPersonaCoreAppsIntoFlow: typeof projectPersonaCoreAppsIntoFlow;
   readConversationLog: typeof readConversationLog;
-  appendConversationMessage: typeof appendPersonaConversationMessage;
   runFlow: (input: FlowRunInput) => Promise<FlowRunResult>;
 }
 
@@ -927,7 +895,6 @@ const DEFAULT_DEPENDENCIES: PersonaFlowDispatcherDependencies = {
   snapshotPersonaCoreAppRefs,
   projectPersonaCoreAppsIntoFlow,
   readConversationLog,
-  appendConversationMessage: appendPersonaConversationMessage,
   runFlow,
 };
 
@@ -2362,23 +2329,19 @@ export class PersonaFlowDispatcher {
         completion.activity,
         assignmentSynchronized,
       );
-      let maintenanceRun: BehaviorMaintenanceRun | null = null;
+      let endLearning: (() => Promise<unknown>) | undefined;
       try {
-        // The rollout gate defaults off, making this a no-write call. When
-        // enabled, admission occurs only after the source terminal commit.
-        maintenanceRun = await this.inWorkspace(() => (
-          admitBehaviorMaintenanceRun(completion!.activity)
-        ));
+        // The source terminal commit is saved: what the work teaches comes after it.
+        endLearning = await this.inWorkspace(() => learnFromEndedWork(completion!.activity));
       } catch (error) {
         log.warn(`Deferred Behavior maintenance admission for ${fence.activityId}:`, error);
       }
-      // Reconcile unconditionally for this Persona. Admission returns null when
-      // its gate is turned off mid-flight, and previously active runs would
+      // Reconcile unconditionally for this Persona: previously active runs would
       // otherwise stay stranded until the next process start.
-      const maintenancePersonaId = maintenanceRun?.personaId ?? completion.activity.personaId;
-      void this.inWorkspace(() => (
-        reconcileBehaviorMaintenanceRuns(maintenancePersonaId)
-      )).catch((error) => {
+      void this.inWorkspace(async () => {
+        await endLearning?.();
+        await reconcileBehaviorMaintenanceRuns(completion!.activity.personaId);
+      }).catch((error) => {
         log.warn(`Deferred Behavior maintenance diagnosis for ${fence.activityId}:`, error);
       });
     }
@@ -3191,6 +3154,20 @@ export class PersonaFlowDispatcher {
 
     let result: FlowRunResult;
     let maintenanceResult: MemoryMaintenanceResult | undefined;
+    const sayWhatWasRemembered = async (): Promise<FlujoChatMessage> => {
+      await maintenanceProposalChain;
+      // Legacy in-flight snapshots may still invoke the former one-shot
+      // captured-output gateway. Current Flows aggregate the outcomes of their
+      // schema-bearing remember tool calls instead.
+      maintenanceResult = maintenanceCommitResult
+        ?? aggregateMemoryMaintenanceResults(maintenanceProposalResults);
+      return {
+        id: `memory_maintenance_result_${record.id}`,
+        role: 'assistant',
+        content: renderMemoryMaintenanceConversationMessage(maintenanceResult, record.maintenancePlan!.read),
+        timestamp: runtimeClock.now(),
+      };
+    };
     try {
       await authority.assertCurrent();
       const behaviorPersona = await this.inWorkspace(
@@ -3237,6 +3214,7 @@ export class PersonaFlowDispatcher {
           ? { personaCoreAppRefs: [...coreAppRefs] }
           : {}),
         behaviorToolRegistry,
+        ...(record.maintenancePlan && claim.activity.kind === 'maintenance' ? { lastWord: sayWhatWasRemembered } : {}),
         personaAttribution: {
           personaId: record.personaId,
           activityId: record.activityId,
@@ -3246,17 +3224,7 @@ export class PersonaFlowDispatcher {
           ? { personaInstructionContext: structuredClone(instructionContext) }
           : {}),
       },input => this.dependencies.runFlow(input))))));
-      if (
-        record.maintenancePlan
-        && claim.activity.kind === 'maintenance'
-        && (result.status === 'completed' || result.status === 'capped')
-      ) {
-        await maintenanceProposalChain;
-        // Legacy in-flight snapshots may still invoke the former one-shot
-        // captured-output gateway. Current Flows aggregate the outcomes of their
-        // schema-bearing remember tool calls instead.
-        maintenanceResult = maintenanceCommitResult
-          ?? aggregateMemoryMaintenanceResults(maintenanceProposalResults);
+      if (maintenanceResult) {
         const maintenanceLog = {
           dispatchId: record.id,
           activityId: record.activityId,
@@ -3277,19 +3245,6 @@ export class PersonaFlowDispatcher {
         } else {
           log.info('Memory maintenance persistence completed.', maintenanceLog);
         }
-        await this.inWorkspace(() => this.dependencies.appendConversationMessage(
-          conversationId,
-          {
-            id: `memory_maintenance_result_${record.id}`,
-            role: 'assistant',
-            content: renderMemoryMaintenanceConversationMessage(maintenanceResult!, record.maintenancePlan!.read),
-            timestamp: runtimeClock.now(),
-            ...(result.sharedState.currentNodeId
-              ? { processNodeId: result.sharedState.currentNodeId }
-              : {}),
-          },
-          authority,
-        ));
       }
       await heartbeat.stop();
       control.activeAbort = undefined;
@@ -3536,6 +3491,7 @@ export class PersonaFlowDispatcher {
     if (isTerminalDispatch(record.state)) {
       return this.settleTerminalProjections(record);
     }
+    if (record.state === 'queued' && !record.activityId && !record.cancellationRequestedAt) return record;
     if (record.state === 'waiting' && record.waitingReason === 'delivery') {
       const repaired = await this.reconcileRelatedDelivery(record);
       if (isTerminalDispatch(repaired.state) || repaired.waitingReason === 'delivery') {

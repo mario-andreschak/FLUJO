@@ -542,7 +542,7 @@ async function saveActivity(
 ): Promise<PersonaActivity> {
   const record = PersonaActivitySchema.parse(value) as PersonaActivity;
   await assertOwnedBeforeSaving(lock);
-  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.activities, record);
+  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.activities, record, { isIdOfPersona: true });
   return record;
 }
 
@@ -552,7 +552,7 @@ async function saveMailboxItem(
 ): Promise<PersonaMailboxItem> {
   const record = PersonaMailboxItemSchema.parse(value) as PersonaMailboxItem;
   await assertOwnedBeforeSaving(lock);
-  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.mailboxItems, record);
+  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.mailboxItems, record, { isIdOfPersona: true });
   return record;
 }
 
@@ -576,7 +576,7 @@ async function saveLeaseHistoryRecord(
 ): Promise<PersonaLease> {
   const record = PersonaLeaseSchema.parse(value) as PersonaLease;
   await assertOwnedBeforeSaving(lock);
-  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, record);
+  await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, record, { isIdOfPersona: true });
   return record;
 }
 

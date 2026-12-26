@@ -1343,6 +1343,25 @@ export function getBehaviorMaintenanceRun(id: string): Promise<BehaviorMaintenan
   });
 }
 
+const maintenanceRunFacts = collectionIndex(ENDURING_AGENT_COLLECTIONS.behaviorMaintenanceRuns, (run: Partial<BehaviorMaintenanceRun> | null) =>
+  run?.personaId && run.state ? { personaId: run.personaId, state: run.state } : undefined);
+
+/** Every message ends with a run, so whoever looks for the few in some state opens only these. */
+export async function listBehaviorMaintenanceRunsIn(
+  states: ReadonlySet<BehaviorMaintenanceRun['state']>, personaId?: string,
+): Promise<BehaviorMaintenanceRun[]> {
+  const known = await maintenanceRunFacts.checked();
+  const isWanted = (run: Pick<BehaviorMaintenanceRun, 'personaId' | 'state'>) =>
+    states.has(run.state) && (personaId === undefined || run.personaId === personaId);
+  return (await listRecords({
+    collection: ENDURING_AGENT_COLLECTIONS.behaviorMaintenanceRuns,
+    recordKind: 'BehaviorMaintenanceRun',
+    schema: BehaviorMaintenanceRunSchema,
+    strict: true,
+    concerns: (id) => { const facts = known.get(id); return !facts || isWanted(facts); },
+  })).filter(isWanted);
+}
+
 export async function listBehaviorMaintenanceRuns(personaId?: string): Promise<BehaviorMaintenanceRun[]> {
   if (personaId !== undefined) assertSafeCollectionId(personaId);
   const records = await listRecords({
