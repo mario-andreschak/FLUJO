@@ -197,7 +197,7 @@ export interface CompletionInput {
   /** Only per-turn permits changed system text across a compatible Claude resume. */
   systemPromptPolicy?: 'stable' | 'per-turn';
   /** Provider lifecycle metadata, excluding prompts, credentials and raw errors. */
-  onSessionEvent?: (event: { kind: string; state?: string; attempt?: number; retryDelayMs?: number; terminalReason?: string;
+  onSessionEvent?: (event: { kind: string; state?: string; app?: string; attempt?: number; retryDelayMs?: number; terminalReason?: string;
     runtimeVersion?: string; accounting?: { scope: 'completion'; costBasis: 'sdk-estimate'; estimatedCostUsd?: number;
       partial?: boolean; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } } }) => void;
   /** Persisted Codex thread metadata supplied by the conversation owner. */

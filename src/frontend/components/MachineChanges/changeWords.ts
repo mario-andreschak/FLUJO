@@ -104,5 +104,7 @@ export function changeTime(at: number, formatDate: FormatDate): string {
 /** "Changed by Studio PC, 10:42". */
 export function changeLine(change: MachineChangeView, t: Translator, formatDate: FormatDate): string {
   const last = change.by.at(-1);
-  return last ? t(`machineChange.${change.what}`, { name: last.name, when: changeTime(last.at, formatDate) }) : '';
+  if (!last) return '';
+  const line = t(`machineChange.${change.what}`, { name: last.name, when: changeTime(last.at, formatDate) });
+  return change.goesOn ? t('machineChange.stillAtWork', { line }) : line;
 }

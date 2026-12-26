@@ -46,7 +46,6 @@ function teamView(change: Partial<UltrateamView> = {}): UltrateamView {
       { taskId: 'part-3', title: 'Write part three', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'running' },
       { taskId: 'part-4', title: 'Write part four', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'declined' },
     ],
-    messages: [],
     ...change,
   } as UltrateamView;
 }

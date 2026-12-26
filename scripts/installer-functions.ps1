@@ -724,14 +724,18 @@ function Select-FlujoInstallProcesses {
         [int[]]$ExcludeProcessIds = @()
     )
 
-    $root = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\', '/') + '\'
+    # The full path has no short names any more, but FLUJO may have been started with them: "C:\Users\RUNNER~1".
+    $names = @([System.IO.Path]::GetFullPath($InstallDir)) + @($InstallDir | Where-Object { $_ -match '^[a-z]:[\\/]' })
+    $roots = $names | ForEach-Object { $_.Replace('/', '\').TrimEnd('\') + '\' } | Select-Object -Unique
     $selected = @()
     foreach ($process in $Processes) {
         if ($null -eq $process -or $ExcludeProcessIds -contains [int]$process.ProcessId) { continue }
         $executable = [string]$process.ExecutablePath
         $commandLine = [string]$process.CommandLine
-        $inside = ($executable -and $executable.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) -or
-            ($commandLine -and $commandLine.IndexOf($root, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+        $inside = $roots | Where-Object {
+            $executable.StartsWith($_, [System.StringComparison]::OrdinalIgnoreCase) -or
+            $commandLine.IndexOf($_, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+        }
         if ($inside) { $selected += $process }
     }
     $startedBy = @($selected | ForEach-Object { $_.ParentProcessId })

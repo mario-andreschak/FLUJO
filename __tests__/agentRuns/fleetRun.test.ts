@@ -56,7 +56,7 @@ it('never shows a call of the asking machine\'s own tool as a step of this machi
 
     const steps = chunks(await readAll(response)).flatMap(chunk => chunk.flujo_step ? [chunk.flujo_step] : []);
     expect(steps).toEqual([
-      { type: 'tool_call', calls: [{ id: 'c1', name: 'call_mcp_tool', arguments: '{"path":"marker.txt"}', server: 'flujo', tool: 'call_mcp_tool' }] },
+      { type: 'tool_call', calls: [{ id: 'c1', stepId: expect.stringMatching(/^mcp_[0-9a-f]{32}$/), name: 'call_mcp_tool', arguments: '{"path":"marker.txt"}', server: 'flujo', tool: 'call_mcp_tool' }] },
     ]);
   } finally { withdraw(); }
 });
@@ -76,7 +76,7 @@ it('streams the answer and the tool steps of this machine\'s agent, and ends wit
   const sent = chunks(await readAll(response));
   expect(sent[0]).toMatchObject({ flujo_fleet_agent: { conversationId: id }, conversation_id: id });
   expect(sent.flatMap(chunk => chunk.flujo_step ? [chunk.flujo_step] : [])).toEqual([
-    { type: 'tool_call', calls: [{ id: 'c1', name: 'call_mcp_tool', arguments: '{"path":"marker.txt"}', server: 'flujo', tool: 'call_mcp_tool' }] },
+    { type: 'tool_call', calls: [{ id: 'c1', stepId: expect.stringMatching(/^mcp_[0-9a-f]{32}$/), name: 'call_mcp_tool', arguments: '{"path":"marker.txt"}', server: 'flujo', tool: 'call_mcp_tool' }] },
     { type: 'tool_result', toolCallId: 'c1', content: 'MARKER-3' },
   ]);
   expect(sent.filter(chunk => chunk.choices?.[0]?.delta?.tool_calls)).toEqual([]);

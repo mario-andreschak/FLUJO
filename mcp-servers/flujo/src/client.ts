@@ -40,8 +40,8 @@ export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
 export const RUN_SIGN_HEADER = 'x-flujo-run-sign';
 /** The header that tells FLUJO that a call belongs to the automation that works alone there. */
 export const PASS_HEADER = 'x-flujo-run-pass';
-/** The linked machine a request works for, the run in FLUJO that sent it, the sign of whoever it works for, and the pass of the automation that works alone. */
-const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string; runSign?: string; runPass?: string }>();
+/** The linked machine a request works for, the call in FLUJO that sent it, the sign of whoever it works for, and the pass of the automation that works alone. */
+const askers = new AsyncLocalStorage<{ fleetCaller?: string; call: { run?: string; toolCallId?: string }; runSign?: string; runPass?: string }>();
 
 function flujoMeta(meta: unknown): Record<string, unknown> {
   const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
@@ -55,18 +55,21 @@ export function fleetCallerOf(meta: unknown): string | undefined {
 
 /** Runs one request of this server as the work `_meta` names. */
 export function withAsker<T>(meta: unknown, work: () => T): T {
-  const { ownerScope, runSign, runPass } = flujoMeta(meta);
+  const { ownerScope, toolCallId, runSign, runPass } = flujoMeta(meta);
   return askers.run({
     fleetCaller: fleetCallerOf(meta),
-    ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
+    call: {
+      ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}),
+      ...(typeof toolCallId === 'string' ? { toolCallId } : {}),
+    },
     ...(typeof runSign === 'string' ? { runSign } : {}),
     ...(typeof runPass === 'string' ? { runPass } : {}),
   }, work);
 }
 
-/** The run in FLUJO this request belongs to, so FLUJO can ask the person in its chat and bring a later result there. */
-export function askingRun(): string | undefined {
-  return askers.getStore()?.run;
+/** The run in FLUJO this request belongs to, and its call, so FLUJO can ask the person in its chat and bring a later result there. */
+export function askingCall(): { run?: string; toolCallId?: string } {
+  return askers.getStore()?.call ?? {};
 }
 
 export function askerHeaders(): Record<string, string> {
@@ -331,6 +334,6 @@ export async function flujoRequest<T>(
   if (!name) throw new Error('A FLUJO tool name is required.');
   return requestJson<T>(toolRoute(name), {
     method: 'POST',
-    body: JSON.stringify({ name, args: payload.args ?? {}, run: askingRun() }),
+    body: JSON.stringify({ name, args: payload.args ?? {}, run: askingCall().run }),
   }, { signal });
 }

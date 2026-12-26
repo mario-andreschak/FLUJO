@@ -9,7 +9,7 @@ import { recentUltrateamEvents, resumeUltrateam, startUltrateam, stopUltrateam, 
 import { changeUltrateamTask } from './taskChanges';
 import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
 import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
-import { viewUltrateam } from './teamView';
+import { latestTeamMessages, viewUltrateam } from './teamView';
 
 /**
  * The chat's own team tools (#1706 step 5): the agent in a chat proposes a team
@@ -189,7 +189,7 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
   }
   const team = await chatTeam(name, args, conversationId);
   if ('error' in team) return { success: false, error: team.error };
-  if (name === 'team_status') return { success: true, data: await viewUltrateam(team) };
+  if (name === 'team_status') return { success: true, data: { ...await viewUltrateam(team), messages: await latestTeamMessages(team.teamId) } };
   if (name === 'team_message') {
     try {
       const sent = await withUltrateamBoard(team.teamId, (board) => board.supervisor().call('factory_message', {

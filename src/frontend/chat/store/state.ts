@@ -29,6 +29,8 @@ export interface ChatProblem {
   detail?: string;
   /** Where it is said when the thing it is about is gone. */
   chats?: readonly string[];
+  /** What "Try again" does. */
+  again?: () => void;
 }
 
 /** A message of this person that does not stand in the pages yet. */

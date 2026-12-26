@@ -3,6 +3,7 @@ import { answerHarnessTool, getHarnessExecution } from '@/backend/services/harne
 import { fleetToolRefusal, isBuiltInFlujoServer, linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { administratorChoice, isShippedBrowser, permissionRefusal } from '@/backend/services/agentPermissions';
 import type { ToolCallSource } from './appsProtocol';
+import { stoppedCallText } from '@/shared/utils/stoppedCall';
 import { untilAppIsReady } from './untilAppIsReady';
 import { SYSTEM_SCREENSHOT_TOOL, systemScreenshotHandler } from './systemScreenshot';
 
@@ -34,11 +35,11 @@ export async function answerWithoutServer(
     if (refusal) return { success: false, error: refusal, statusCode: 403 };
   }
   const answer = source === 'model' ? await answerByPermission(toolName, args, loadConfig, conversationId, signal) : null;
-  return answer || await untilAppIsReady(loadConfig, { conversationId, signal }) ? answer : cancelled(toolName);
+  return answer || await untilAppIsReady(loadConfig, { conversationId, signal }) ? answer : cancelled(toolName, signal);
 }
 
-const cancelled = (toolName: string): MCPServiceResponse =>
-  ({ success: false, error: `Tool '${toolName}' call was cancelled.`, errorType: 'cancelled', toolName });
+const cancelled = (toolName: string, signal: AbortSignal | undefined): MCPServiceResponse =>
+  ({ success: false, error: `${stoppedCallText(toolName, signal?.reason)} It had not started yet.`, errorType: 'cancelled', toolName });
 
 /** The screen is read here and not in the tool server, which has no way to wait for the person's answer. */
 async function answerByPermission(
@@ -58,7 +59,7 @@ async function answerByPermission(
     signal?.throwIfAborted();
   } catch (error) {
     if (!signal?.aborted) throw error;
-    return cancelled(toolName);
+    return cancelled(toolName, signal);
   }
   if (refusal) return { success: false, error: refusal, errorType: 'not-allowed', statusCode: 403 };
   return screen && !administratorChoice('screen')

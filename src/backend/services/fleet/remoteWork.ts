@@ -5,7 +5,8 @@ import {
 } from '@/shared/types/fleet';
 import type { UltrateamMachineChoice } from '@/shared/types/ultrateam';
 import { normalizeWorkspaceName } from '@/utils/workspace';
-import { fleetFetch, fleetJson } from './client';
+import { askThere } from './askThere';
+import { fleetJson } from './client';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
@@ -44,8 +45,10 @@ export function validateAsk(value: unknown): FleetAskRequest {
   if (body.timeoutSeconds !== undefined && (typeof body.timeoutSeconds !== 'number' || !Number.isFinite(body.timeoutSeconds) || body.timeoutSeconds <= 0)) {
     throw FleetError.of('INVALID_REQUEST', '"timeoutSeconds" must be a number above 0.');
   }
+  const { run, toolCallId } = body.call ?? {};
   return {
     message: body.message,
+    ...(typeof run === 'string' && typeof toolCallId === 'string' ? { call: { run, toolCallId } } : {}),
     ...(body.agent ? { agent: body.agent } : {}),
     ...(body.model ? { model: body.model } : {}),
     ...(body.conversationId ? { conversationId: body.conversationId } : {}),
@@ -72,73 +75,12 @@ async function target(machineId: string, request: FleetAskRequest): Promise<stri
   return fallback.callAs;
 }
 
-function answerText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content.map(part => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') ? (part as { text: string }).text : '').join('');
-  }
-  return '';
-}
-
-function peerWords(text: string): string {
-  try {
-    const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; problem?: { message?: unknown } };
-    if (typeof parsed.error === 'string') return parsed.error;
-    if (typeof parsed.error?.message === 'string') return parsed.error.message;
-    if (typeof parsed.problem?.message === 'string') return parsed.problem.message;
-  } catch { /* the other side answered with plain text */ }
-  return text.slice(0, 2000);
-}
-
 /** `POST /api/fleet/machines/[machineId]/ask`. */
 export async function askMachine(machineId: string, request: FleetAskRequest, stopped?: AbortSignal): Promise<FleetAskResult> {
-  const link = await linked(machineId);
-  const waitMs = Math.min(LONGEST_CALL_MS, (request.timeoutSeconds ?? Infinity) * 1000);
-  const asked = await target(machineId, request);
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), waitMs);
-  let response: Response;
-  let text: string;
-  try {
-    response = await fleetFetch(machineId, '/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
-        model: asked,
-        messages: [{ role: 'user', content: request.message }],
-        stream: false,
-        ...(request.conversationId ? { metadata: { conversationId: request.conversationId, appendMessages: 'true' } } : {}),
-      }),
-      signal: stopped ? AbortSignal.any([timeout.signal, stopped]) : timeout.signal,
-      timeoutMs: waitMs,
-    });
-    text = await response.text();
-  } catch (error) {
-    if (timeout.signal.aborted) {
-      throw FleetError.of('PEER_TIMEOUT', `${linkName(link)} did not answer within ${Math.round(waitMs / 1000)} seconds.`, {
-        action: 'Ask again without timeoutSeconds, or check the conversation on that machine.',
-      });
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-  if (!response.ok) {
-    throw FleetError.of('PEER_REFUSED', `${linkName(link)} could not answer.`, { detail: peerWords(text), action: 'Read the reason, fix it on that machine, then ask again.' });
-  }
-  let parsed: { choices?: Array<{ message?: { content?: unknown } }>; conversation_id?: unknown };
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw FleetError.of('PEER_REFUSED', `${linkName(link)} answered in a form FLUJO does not understand.`, { detail: text.slice(0, 2000) });
-  }
-  recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Asked ${asked} on ${linkName(link)}.` });
-  return {
-    machineId,
-    asked,
-    answer: answerText(parsed.choices?.[0]?.message?.content),
-    ...(typeof parsed.conversation_id === 'string' ? { conversationId: parsed.conversation_id } : {}),
-  };
+  const name = linkName(await linked(machineId));
+  const answer = await askThere({ id: machineId, name }, () => target(machineId, request), request, stopped);
+  recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Asked ${answer.asked} on ${name}.` });
+  return { machineId, ...answer };
 }
 
 export function validateTeamStart(value: unknown): FleetTeamStartRequest {

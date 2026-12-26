@@ -15,6 +15,7 @@
  * the Bash server's own last-resort namespace and is intentionally NOT produced
  * here — a node id is not a lifetime.
  */
+import { isRecord } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/mcp/ownerScope');
@@ -36,6 +37,24 @@ export function ownerScopeForRun(source: OwnerScopeSource): string | undefined {
   const conversationId = source.conversationId?.trim();
   if (conversationId) return `conversation:${conversationId}`;
   return undefined;
+}
+
+/** Whether an app's answer says that a program its caller started goes on (`_meta.flujo.running`). */
+export function saysProgramGoesOn(answer: unknown): boolean {
+  const meta = isRecord(answer) && isRecord(answer._meta) ? answer._meta.flujo : undefined;
+  return isRecord(meta) && meta.running === true;
+}
+
+/** True once no program of this caller runs in the app any more; false when the app cannot say when that is. */
+export async function programsHaveEnded(serverName: string, ownerScope: string | undefined, callerNodeId: string | undefined): Promise<boolean> {
+  try {
+    const { mcpService } = await import('./index');
+    const answer = await mcpService.callTool(serverName, 'wait', { timeout: -1 }, undefined, undefined, callerNodeId, undefined, 'host', ownerScope);
+    return answer.success && isRecord(answer.data) && !answer.data.isError && !saysProgramGoesOn(answer.data);
+  } catch (error) {
+    log.debug(`Could not wait for the programs in ${serverName}`, error);
+    return false;
+  }
 }
 
 /** The run an owner scope names. */

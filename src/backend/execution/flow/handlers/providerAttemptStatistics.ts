@@ -1,10 +1,12 @@
 // Statistics for each provider attempt of one logical model call.
 import { type Model } from '@/shared/types/model';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
+import { callsWithoutRun } from '@/backend/services/statistics/callsWithoutRun';
 import { statisticsAttemptId, statisticsCacheOutcomeFromUsage, statisticsRevisionId } from '@/backend/services/statistics/metadata';
 import { noteKeyAnswer } from '@/backend/services/model/refusedKeys';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import type { StatisticsRevisions } from '@/shared/types/statistics';
+import type { ModelCaller } from '@/backend/services/model/adapters/types';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
 /** Token usage a provider result reports (Chat Completions or Responses names), or undefined. */
@@ -46,8 +48,10 @@ export type ProviderAttemptObservation = {
 
 /** The logical provider call the attempts belong to. */
 export type ProviderAttemptContext = {
-  runId?: string;
+  /** Undefined for a call that belongs to no run; it counts for whoever asked. */
+  runId: string | undefined;
   nodeId?: string;
+  caller?: ModelCaller;
   /** Shared by every retry of one logical call; each attempt gets its own attempt id. */
   invocationId: string;
   /** The bound model's window, used when a result reports usage without one. */
@@ -80,15 +84,15 @@ export async function wireRevisions(material: NonNullable<ProviderAttemptContext
 /**
  * Records `model.attempt` statistics for one logical provider call. Attempts
  * are numbered in order. Recording never affects the provider call: any
- * failure is swallowed, and runs without a run id record nothing. What the
- * attempt says about the key of the AI is remembered in any case.
+ * failure is swallowed. What the attempt says about the key of the AI is
+ * remembered with it.
  */
 export function createProviderAttemptRecorder(context: ProviderAttemptContext): (observation: ProviderAttemptObservation) => void {
   let providerAttemptOrdinal = 0;
   // Fingerprinting finishes long before a provider answers; an attempt that
   // ends sooner is recorded without it rather than waiting.
   let revisions: StatisticsRevisions | undefined;
-  if (context.runId && context.revisionMaterial) {
+  if (context.revisionMaterial) {
     void wireRevisions(context.revisionMaterial).then((value) => { revisions = value; }, () => undefined);
   }
   return (observation) => {
@@ -97,7 +101,6 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
     if (credentialId) {
       void noteKeyAnswer(routingModel.id, credentialId, errorClass === 'authentication' ? 'refused' : observation.outcome === 'completed' ? 'works' : 'unknown');
     }
-    if (!context.runId) return;
     try {
       const providerId = routingModel.provider || routingModel.adapter || 'unknown';
       const attemptOrdinal = ++providerAttemptOrdinal;
@@ -105,7 +108,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
         ?? (routingModel.contextWindow ? { contextWindow: routingModel.contextWindow } : undefined);
       recordStatisticsEvent(createStatisticsEvent({
         type: 'model.attempt',
-        runId: context.runId,
+        ...(context.runId ? { runId: context.runId } : callsWithoutRun(context.caller === 'outside-app' ? 'api' : 'internal')),
         node: context.nodeId ? { id: context.nodeId } : undefined,
         model: { id: routingModel.id, name: routingModel.displayName || routingModel.name },
         provider: { id: providerId, name: serviceNameOf(providerId) },

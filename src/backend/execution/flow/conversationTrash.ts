@@ -137,6 +137,11 @@ async function summaryIn(record: TrashRecord): Promise<ConversationSummary | und
   }
 }
 
+/** Where the deleted chats are saved, without what belongs to them. */
+export async function deletedChatFiles(): Promise<Array<{ id: string; file: string }>> {
+  return [...(await openTrash()).records.values()].map(({ id, folder }) => ({ id, file: path.join(trashDir(), folder, stateFile(id)) }));
+}
+
 const newestFirst = (left: TrashRecord, right: TrashRecord) => right.deletedAt - left.deletedAt;
 
 /** The chats in the trash, each as it was deleted last. */
@@ -288,15 +293,13 @@ async function goOnWithWork(ids: string[]): Promise<void> {
 
 /**
  * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
- * restored, so the same request can be made again. Returns the chats that were asked for and are there now. The list
- * may still name a chat that was deleted right before FLUJO ended, so the files are looked at first.
+ * restored, so the same request can be made again. Returns the chats that were asked for and are there now.
  */
 export async function restoreConversations(
   ids: string[],
   mayRestore: (summary: ConversationSummary) => boolean,
 ): Promise<string[]> {
   const trash = await openTrash();
-  await listConversationSummaries();
   const deleted = await deletedConversations();
   const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
   const helpers = new Map<string, string[]>();

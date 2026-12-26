@@ -13,6 +13,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { resumeSubflowOrchestrator } from './subflowCommunication';
 import { keepAppsOfRun } from './appsOfRun';
 import { tellAboutRestart } from './interruptedRun';
+import { openLinkedAsk } from './linkedAsk';
 import { tellWorkingFolder } from './workingFolder';
 
 const log = createLogger('backend/execution/flow/runSteeringDrain');
@@ -62,7 +63,7 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
   // transcript-safe boundary consumes and acknowledges their stable ids.
   // Generic fence assertions intentionally have no delivery side effects.
   await sharedState.executionAuthority?.pollRelatedInputs?.();
-  if (steeringCount(effectiveConvId) === 0) return false;
+  if (openLinkedAsk(sharedState) || steeringCount(effectiveConvId) === 0) return false;
   await resumeSubflowOrchestrator(sharedState);
   const injected = takeSteeringMessages(effectiveConvId);
   if (injected.length === 0) return false;

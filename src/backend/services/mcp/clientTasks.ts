@@ -29,6 +29,7 @@ import { toolTimeoutMessage } from './toolTimeout';
  */
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { stoppedCallText } from '@/shared/utils/stoppedCall';
 import { createLogger } from '@/utils/logger';
 import { createHash } from 'node:crypto';
 import { CallToolResultV2Schema, InputRequestV2Schema } from '@modelcontextprotocol/ext-tasks/core/v2';
@@ -249,7 +250,7 @@ export async function runRemoteTaskLifecycle(
   try {
     if (signal?.aborted) {
       await cancelOnce();
-      return { success: false, error: 'Remote task caller was cancelled.', errorType: 'cancelled', toolName };
+      return { success: false, error: stoppedCallText(toolName, signal.reason), errorType: 'cancelled', toolName };
     }
     // A server may hand back an already-terminal task.
     if (isTerminalMcpTaskStatus(initialTask.status)) {
@@ -267,7 +268,7 @@ export async function runRemoteTaskLifecycle(
         await patch({ status: 'cancelled' });
         return {
           success: false,
-          error: `Tool '${toolName}' task ${currentTask.taskId} was cancelled.`,
+          error: stoppedCallText(toolName, signal.reason),
           errorType: 'cancelled',
           progressToken: currentTask.taskId,
           toolName,

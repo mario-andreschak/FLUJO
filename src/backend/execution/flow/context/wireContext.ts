@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ContextCompactionEvent } from '@/shared/types/contextCompaction';
+import type { Model } from '@/shared/types/model';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
@@ -16,6 +17,7 @@ import {
   type FlowDurableMutationContext,
 } from '@/backend/execution/flow/executionAuthority';
 import applicationPackage from '../../../../../package.json';
+import { ownServerOf } from '../backgroundPlaces';
 import { isConversationDeleted } from '../cancellation';
 import { saveBetweenRuns } from '../conversationChange';
 import { getConversationStates } from '../conversationStateRegistry';
@@ -74,6 +76,7 @@ export type WireContextModel = {
 /** The model step a request is built for. */
 export type WireContextStep = {
   conversationId: string | undefined;
+  runId: string | undefined;
   nodeId: string | undefined;
   /** What the step sees of the chat; each view has a checkpoint of its own. */
   view: 'node-projected' | 'full-history';
@@ -145,7 +148,7 @@ function summaryWriter(
   cancelled: () => boolean,
   endsAt: () => number,
 ): TurnContextDeps['summarize'] {
-  const { conversationId, nodeId, model, modelCatalogAdmission, durableContext = {} } = step;
+  const { conversationId, runId, nodeId, model, modelCatalogAdmission, durableContext = {} } = step;
   return quietly(step, 'write the conversation summary', async ({ previousSummary, folded, maxCharacters }) => {
     if (cancelled()) return undefined;
     const deadline = endsAt();
@@ -159,6 +162,7 @@ function summaryWriter(
         `Write the updated summary now, at most ${maxCharacters.toLocaleString('en-US')} characters.`,
       ].join('\n\n') },
     ], undefined, {
+      runId,
       modelCatalogAdmission,
       shouldAbort: () => cancelled() || Date.now() >= deadline,
       answerTokens: Math.min(32_000, Math.max(1_024, Math.ceil(maxCharacters / 3))),
@@ -187,6 +191,8 @@ function summaryWriter(
 /** A prepared fold still being written; a request that waits for it can call it off. */
 interface FoldInPreparation {
   written: Promise<PreparedFold | undefined>;
+  ownServer?: string;
+  isWaitedFor?: boolean;
   abandoned?: () => boolean;
 }
 
@@ -208,11 +214,21 @@ function currentCheckpoint(state: SharedState | undefined, scope: string, source
   return undefined;
 }
 
+/** The person's own AI server may answer one request at a time, so a summary written ahead there gives way to this request. */
+export function letRequestGoFirst(model: Model | undefined): void {
+  const server = ownServerOf(model);
+  if (!server) return;
+  for (const preparation of foldsInPreparation.values()) {
+    if (preparation.ownServer === server && !preparation.isWaitedFor) preparation.abandoned = () => true;
+  }
+}
+
 /**
  * Writes the summary of this step's next fold in the background once the
  * request is close to its rolling point (`source` is what the step just sent
  * and its reply), so the request that has to fold need not wait for one.
- * Without it, that request writes the summary itself.
+ * Without it, that request writes the summary itself. When a run ends that
+ * nobody watches, no one would wait for that.
  */
 export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, source: FlujoChatMessage[]): void {
   const { conversationId, nodeId, view, model, modelCatalogAdmission, durableContext = {} } = step;
@@ -221,7 +237,8 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   const last = source.at(-1);
   const runGoesOn = Boolean(last && toolCalls(last).length);
   const savedByItsRunOnly = Boolean(state.ephemeral || durableContext.executionAuthority || durableContext.personaAttribution);
-  if (savedByItsRunOnly && !runGoesOn) return;
+  const ownServer = ownServerOf(modelCatalogAdmission?.model);
+  if (runGoesOn ? ownServer : savedByItsRunOnly || state.unattended) return;
   const scope = checkpointScope(nodeId, view);
   const key = preparationKey(conversationId, scope);
   if (foldsInPreparation.has(key)) return;
@@ -247,6 +264,7 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
     return fold;
   };
   const preparation: FoldInPreparation = {
+    ownServer,
     written: write().finally(() => foldsInPreparation.delete(key)),
   };
   foldsInPreparation.set(key, preparation);
@@ -318,6 +336,7 @@ export async function buildWireContext(
     prepared: async () => {
       if (preparation) {
         waitForSummary();
+        preparation.isWaitedFor = true;
         preparation.abandoned = cancelled;
         await preparation.written.catch(() => undefined);
       }

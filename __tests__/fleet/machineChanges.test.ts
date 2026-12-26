@@ -35,6 +35,10 @@ import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+import { _resetBashSessionsForTests, bashCallTool } from '../../mcp-servers/bash/src/tools';
+import { itWithRealShell } from '../helpers/childProcessCapability';
+import { holdFile } from '../helpers/heldFile';
+import { waitUntil } from '../helpers/waitFor';
 
 const STUDIO = 'm_abcdefghijklmnopqrstuvwxyz';
 const LAPTOP = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -338,6 +342,26 @@ describe('files in a project folder', () => {
     expect(await listMachineChanges()).toEqual([]);
   }));
 
+  it('that another program holds are named, and another try does only these', inProject(async () => {
+    await fs.mkdir(path.join(folder, 'held'));
+    await write('held/a.txt', 'mine\n');
+    await write('b.txt', 'mine\n');
+    await asStudio(() => call(async () => { await write('held/a.txt', 'theirs\n'); await write('b.txt', 'theirs\n'); }));
+    const [change] = await listMachineChanges();
+    const letGo = await holdFile(path.join(folder, 'held', 'a.txt'));
+    try {
+      expect(await undoMachineChange(change.id)).toEqual(['held/a.txt']);
+    } finally {
+      await letGo();
+    }
+    expect([await read('held/a.txt'), await read('b.txt')]).toEqual(['theirs\n', 'mine\n']);
+    expect((await describeMachineChange(change.id)).patch).not.toContain('b.txt');
+    await write('b.txt', 'the person went on\n');
+    expect(await undoMachineChange(change.id)).toEqual([]);
+    expect([await read('held/a.txt'), await read('b.txt')]).toEqual(['mine\n', 'the person went on\n']);
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
   it('that the person wrote or changed between two calls go back to how the person left them', inProject(async () => {
     await write('page.txt', 'one\n');
     await asStudio(async () => {
@@ -397,6 +421,69 @@ describe('files in a project folder', () => {
     expect([await read('built.txt'), await read('person.txt'), await read('later.txt')])
       .toEqual([null, 'between two calls\n', 'by the person, after the command\n']);
   }));
+
+  describe('that a program writes after the work that started it has ended', () => {
+    const terminal = (name: string, args: Record<string, unknown>) => bashCallTool(name, args, undefined, 'run:theirs');
+    const calls = async (name: string, args: Record<string, unknown> = {}) => {
+      const client = { listTools: async () => ({ tools: [] }), callTool: () => terminal(name, args) } as unknown as Client;
+      const answer = await callTool(client, 'files', name, args, undefined, undefined, undefined, undefined, undefined, 'run:theirs');
+      expect(answer).toMatchObject({ success: true });
+    };
+    const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
+    /** Writes `first.txt` at once. */
+    const startProgram = (then = laterInThreeSeconds) => asStudio(async () => {
+      await calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true });
+      await waitUntil(async () => await read('first.txt') !== null);
+      await calls('release_owner');
+    });
+
+    beforeEach(() => {
+      jest.spyOn(mcpService, 'callTool').mockImplementation(async (_server, name, args) => ({ success: true, data: await terminal(name, args as Record<string, unknown>) }));
+    });
+    afterEach(async () => {
+      jest.restoreAllMocks();
+      await _resetBashSessionsForTests();
+    });
+
+    itWithRealShell('are noted too, the change says that the program still works, and all of them go back', inProject(async () => {
+      await startProgram();
+      const [change] = await listMachineChanges();
+      expect(change).toMatchObject({ kind: 'files', itemId: folder, goesOn: true });
+      expect((await describeMachineChange(change.id)).patch).not.toContain('later.txt');
+      await waitUntil(async () => !(await listMachineChanges())[0].goesOn);
+      const { patch } = await describeMachineChange(change.id);
+      expect([patch?.includes('first.txt'), patch?.includes('later.txt')]).toEqual([true, true]);
+      await undoMachineChange(change.id);
+      expect([await read('first.txt'), await read('later.txt')]).toEqual([null, null]);
+      await shadowRepoService.capture(folder);
+      expect([await listMachineChanges(), await lookRefs()]).toEqual([[], []]);
+    }));
+
+    itWithRealShell('are apart from what somebody did after the person had looked, however long the program runs', inProject(async () => {
+      await write('mine.txt', 'old words\n');
+      await startProgram('setInterval(()=>{},1000)');
+      const [change] = await listMachineChanges();
+      expect((await describeMachineChange(change.id)).patch).toContain('first.txt');
+      await write('mine.txt', 'new words\n');
+      await write('chapter.txt', 'a new chapter\n');
+
+      expect(await undoMachineChange(change.id)).toEqual([]);
+      expect([await read('first.txt'), await read('mine.txt'), await read('chapter.txt')]).toEqual([null, 'new words\n', 'a new chapter\n']);
+      const { patch } = await describeMachineChange((await listMachineChanges())[0].id);
+      expect(['first.txt', 'mine.txt', 'chapter.txt'].map(name => patch?.includes(name))).toEqual([false, true, true]);
+    }));
+
+    itWithRealShell('are a new change when the person took the first ones back while the program worked', inProject(async () => {
+      await startProgram();
+      await undoMachineChange((await listMachineChanges())[0].id);
+      expect(await read('first.txt')).toBeNull();
+      await waitUntil(async () => (await listMachineChanges()).length > 0);
+      const [change] = await listMachineChanges();
+      expect((await describeMachineChange(change.id)).patch).not.toContain('first.txt');
+      await undoMachineChange(change.id);
+      expect([await read('first.txt'), await read('later.txt')]).toEqual([null, null]);
+    }));
+  });
 
   it('are noted for calls that run side by side', inProject(async () => {
     await asStudio(() => Promise.all(['a', 'b', 'c'].map(name => call(() => write(`${name}.txt`, 'theirs\n')))));

@@ -170,6 +170,8 @@ AI its check that it still works.
   own tools do not go on by themselves. The one that asked does that.
 - A meeting, a workflow beside a chat and an AI team pick up their own work after a
   start, from their own record. They do not look at the setting.
+- An answer of a meeting's seat that waited for `fleet_ask` is not taken up by itself after a
+  restart. The person presses Go on.
 - Other work of an agent with memory than a chat (a task, a plan, a meeting) that had
   begun ends with an error when its FLUJO is gone. A task is tried again by its own rule.
 - A chat that is never saved, because an outside app asked for that, ends with FLUJO.
@@ -191,5 +193,8 @@ AI its check that it still works.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.
 - `__tests__/chat/memoryAgentGoesOn.test.ts`: the same for agents with memory.
+- `__tests__/chat/linkedMachineAway.test.ts`: a step on a linked machine and `fleet_ask` when the
+  line breaks, and after a restart on either side. `scripts/fleet-line-out.mjs` does it with two
+  real FLUJOs.
 - `__tests__/flow/whenToAskAgain.test.ts` and `__tests__/model/busyProviderComeBack.test.ts`:
   when an AI is asked again.

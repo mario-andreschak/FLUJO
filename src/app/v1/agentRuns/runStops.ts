@@ -29,6 +29,8 @@ export function holdRunStop(conversationId: string): { signal: AbortSignal; stop
   };
 }
 
+export const isRunHeld = (conversationId: string): boolean => stops.has(conversationId);
+
 /** Stop every held run of this conversation. False when none was held. */
 export function stopHeldRuns(conversationId: string, reason: unknown): boolean {
   const held = stops.get(conversationId);

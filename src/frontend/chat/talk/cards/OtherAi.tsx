@@ -70,7 +70,10 @@ export function useOtherAi(props: OtherAiProps) {
 
 /** While its AI does not answer, the chat can go on with another one. The choice stays when that AI is asked again meanwhile. */
 export function useOtherAiMeanwhile(chatId: string) {
-  const isUnanswered = useChatStore(state => state.chats.get(chatId)?.run?.retryAt !== undefined);
+  const isUnanswered = useChatStore(state => {
+    const run = state.chats.get(chatId)?.run;
+    return run?.retryAt !== undefined || (run?.waitsFor === 'machine' && !run.waitingCall);
+  });
   const aiSaid = useChatStore(state => state.chats.get(chatId)?.run?.aiSaid);
   const machine = machineOfError(useChatStore(state => state.chats.get(chatId)?.run?.there));
   const { button, choice } = useOtherAi({ chatId });

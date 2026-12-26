@@ -1,10 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createLogger } from '@/utils/logger';
-import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { isStorageError } from '@/utils/durableSave';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
-import { finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
-import { leftOutToolsHeaders } from '@/shared/leftOutTools';
+import { claimChatIngress, finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
+import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
+import { leftOutHeaders } from '@/shared/leftOutTools';
 import { completionToResponse, type ChatCompletionBody } from '@/shared/openaiResponses/completionToResponse';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { translateResponsesRequest, type TranslatedResponsesRequest } from '@/shared/openaiResponses/requestToChat';
@@ -14,15 +17,15 @@ import { createResponseContext, ResponsesRequestError, type ResponseObject } fro
 import { CONVERSATION_ID_HEADER, processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
 import type { ChatCompletionRequest, ParsedChatCompletionRequest } from '../chat/completions/requestParser';
-import { fleetAgentCaller, fleetRunUsage, runFleetAgent, type FleetAnswer } from './fleetAgent';
+import { askTakenUp, continuedTurn, fleetAgentCaller, fleetRunUsage, followNumbered, runFleetAgent, type FleetAnswer } from './fleetAgent';
 import {
   answeredText,
   claimWaitingResponse,
-  continuedTurn,
   forgetWaitingResponse,
   inputItemsOf,
   releaseWaitingResponse,
   rememberWaitingResponse,
+  type NumberedAsk,
   type WaitingResponse,
 } from './waitingResponses';
 
@@ -102,6 +105,7 @@ interface Keeping {
 function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], keeping: Keeping, conversationId: string | undefined): void {
   const fleet = keeping.fleet;
   const fleetConversation = fleet?.answer.mark.conversationId ?? response.conversation?.id;
+  const lastMessageId = fleetConversation ? FlowExecutor.conversationStates.get(fleetConversation)?.messages.at(-1)?.id : undefined;
   const kept = rememberWaitingResponse({
     response,
     requestInput: keeping.requestInput,
@@ -110,10 +114,11 @@ function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], kee
     ...(keeping.turn ? { turn: keeping.turn } : {}),
     answeredBefore: keeping.answeredBefore,
     ...(keeping.end.seq !== undefined ? { resumeSeq: keeping.end.seq } : {}),
+    ...(lastMessageId ? { lastMessageId } : {}),
+    ...(fleet?.answer.asked ? { ask: fleet.answer.asked.ask } : {}),
   });
   const runEnded = response.status === 'completed' && (!fleet || response.flujo_fleet_agent?.status === 'completed');
   if (!kept && runEnded && fleet && !fleet.answer.remembersTurn && keeping.turn && fleetConversation) {
-    const lastMessageId = FlowExecutor.conversationStates.get(fleetConversation)?.messages.at(-1)?.id;
     void keeping.turn.remember(keeping.answeredBefore + answeredText(response), fleetConversation, lastMessageId);
   }
 }
@@ -130,13 +135,15 @@ async function finalResponseOf(stream: ReadableStream<Uint8Array>, settled: Prom
   return settled;
 }
 
-async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest, keeping: Keeping, previousResponseId?: string): Promise<Response> {
-  if (chat.status >= 400) {
-    return new NextResponse(chat.body, { status: chat.status, headers: { ...Object.fromEntries(chat.headers.entries()), ...responsesCorsHeaders } });
-  }
-  const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId);
+const passedOn = (reply: Response): Response =>
+  new NextResponse(reply.body, { status: reply.status, headers: { ...Object.fromEntries(reply.headers.entries()), ...responsesCorsHeaders } });
+
+async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest, keeping: Keeping,
+  { previousResponseId, id }: { previousResponseId?: string; id?: string } = {}): Promise<Response> {
+  if (chat.status >= 400) return passedOn(chat);
+  const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId, id);
   const bindings = translated.bindings;
-  const headers = { ...responsesCorsHeaders, ...leftOutToolsHeaders(translated.ignoredTools) };
+  const headers = { ...responsesCorsHeaders, ...leftOutHeaders(translated.ignoredTools) };
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {
@@ -177,6 +184,40 @@ async function continuing(body: JsonObject, peerId: string | null): Promise<{ bo
   return { body: { ...rest, input: [...waiting.input, ...inputItemsOf(body.input)] }, waiting };
 }
 
+const askNumberOf = (metadata: JsonObject): string | undefined => {
+  const number = metadata[FLEET_ASK_METADATA];
+  return typeof number === 'string' && /^resp_[A-Za-z0-9_-]{1,128}$/.test(number) ? number : undefined;
+};
+
+const conversationOf = ({ conversationId }: JsonObject): string | undefined =>
+  typeof conversationId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(conversationId) ? conversationId : undefined;
+
+const startingAsks = new Map<string, Promise<unknown>>();
+
+/** The same number twice at a time: the second waits until the first has begun its run, and then finds it. */
+const whenItsTurn = (number: string): Promise<() => void> => new Promise(mayBegin => {
+  void oneAfterTheOther(startingAsks, workspaceCacheKey(number), () => new Promise<void>(begun => { mayBegin(begun); }));
+});
+
+/** What became of the run that began with this number, told from the begin of its request. */
+async function tellNumbered(kept: NumberedAsk, body: JsonObject, peerId: string, ingress: ChatIngressPermit): Promise<Response> {
+  const requestInput = kept.input.slice(0, kept.ask.items);
+  const translated = translateResponsesRequest({ ...body, input: requestInput, tools: undefined });
+  const end: AnswerEnd = {};
+  const owner = claimChatIngress(ingress);
+  try {
+    const answer = await followNumbered(kept, { chat: translated.chat as ChatCompletionRequest, ingress, onAnswerEnd: seq => { end.seq = seq; } });
+    if (answer instanceof Response) return passedOn(answer);
+    return await toResponsesReply(answer.chat, translated, {
+      requestInput, answeredBefore: kept.answered.slice(0, kept.ask.answered), ...(answer.turn ? { turn: answer.turn } : {}),
+      fleet: { peerId, openSteps: kept.fleet?.openSteps, answer, startedAt: kept.ask.askedAt },
+      end,
+    }, { id: kept.id });
+  } finally {
+    owner.release();
+  }
+}
+
 export async function handleResponsesRequest(request: NextRequest, ingress: ChatIngressPermit): Promise<Response> {
   const rate = checkChatRateLimit(request.headers.get('x-forwarded-for'));
   if (rate !== 'allowed') {
@@ -188,6 +229,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
   let externalTurn: ExternalChatTurn | undefined;
   let waiting: WaitingResponse | undefined;
   let answerStarted = false;
+  let begun: () => void = () => undefined;
   const started = (reply: Response): Response => {
     answerStarted = reply.status < 400;
     return reply;
@@ -200,6 +242,20 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const raw = decoded.data as JsonObject;
     const metadata = (typeof raw.metadata === 'object' && raw.metadata !== null ? raw.metadata : {}) as Record<string, unknown>;
     const fleetPeer = await fleetAgentCaller(request, metadata.fleetAgent === 'true');
+    const number = fleetPeer ? askNumberOf(metadata) : undefined;
+    const conversationId = conversationOf(metadata);
+    if (fleetPeer && number) {
+      begun = await whenItsTurn(number);
+      const { previous_response_id: _continued, ...body } = raw;
+      const kept = await askTakenUp(number, fleetPeer, ingress.signal);
+      if (kept) {
+        finishChatInputParsing(ingress, decoded.characters, decoded.values, decoded.rawBytes);
+        return await tellNumbered(kept, body, fleetPeer, ingress);
+      }
+      if (raw.input === undefined) {
+        throw new ResponsesRequestError(FLEET_ASK_NOT_KNOWN, 'This machine never got a request with this number, or its chat was deleted.', 'metadata', 404);
+      }
+    }
     const continued = await continuing(raw, fleetPeer);
     const body = continued.body;
     waiting = continued.waiting;
@@ -226,16 +282,18 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         peerId: fleetPeer,
         ingress,
         requireApproval: metadata.requireApproval === 'true' ? (metadata.approvalLevel === 'matters' ? 'matters' : true) : metadata.requireApproval === 'false' ? false : undefined,
+        ...(conversationId ? { conversationId } : {}),
         ...(waiting ? { waiting } : {}),
         approvals: translated.approvalResponses,
+        ...(number ? { numbered: { id: number, input: requestInput } } : {}),
         onAnswerEnd: seq => { end.seq = seq; },
       });
-      if (answer instanceof Response) return new NextResponse(answer.body, { status: answer.status, headers: { ...Object.fromEntries(answer.headers.entries()), ...responsesCorsHeaders } });
+      if (answer instanceof Response) return passedOn(answer);
       return started(await toResponsesReply(answer.chat, translated, {
         requestInput, answeredBefore, ...(answer.turn ? { turn: answer.turn } : {}),
         fleet: { peerId: fleetPeer, ...(waiting?.fleet ? { openSteps: waiting.fleet.openSteps } : {}), answer, startedAt },
         end,
-      }, previousResponseId));
+      }, { previousResponseId, id: number }));
     }
     if (translated.approvalResponses.length) {
       throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a connected machine for; this request has none to answer.', 'input');
@@ -246,7 +304,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
     const chat = await runChat(parsed, ingress, externalTurn, waiting, end);
     if (chat.status >= 400) await externalTurn?.release();
-    return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(externalTurn ? { turn: externalTurn } : {}), end }, previousResponseId));
+    return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(externalTurn ? { turn: externalTurn } : {}), end }, { previousResponseId }));
   } catch (error) {
     await externalTurn?.release();
     if (error instanceof ResponsesRequestError) {
@@ -258,9 +316,14 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         error.status === 429 ? 'rate_limit_error' : error.status === 503 ? 'api_error' : 'invalid_request_error',
         busy ? { 'Retry-After': '5' } : {});
     }
+    if (isStorageError(error)) {
+      log.warn('A request could not be looked up on the disk; its caller asks again', { error });
+      return errorResponse(503, 'storage_unavailable', 'This FLUJO cannot read what it needs from its disk right now. Try again in a moment.', null, 'api_error', { 'Retry-After': '5' });
+    }
     log.error('Error handling responses request', { errorType: error instanceof Error ? error.name : typeof error });
     return errorResponse(500, 'internal_error', error instanceof Error ? error.message : 'Failed to process the response request.', null, 'internal_error');
   } finally {
+    begun();
     if (waiting && answerStarted) await forgetWaitingResponse(waiting.id);
     else if (waiting) releaseWaitingResponse(waiting.id);
   }

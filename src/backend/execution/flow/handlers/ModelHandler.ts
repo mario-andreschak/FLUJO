@@ -88,7 +88,7 @@ import { extractProviderErrorDetails, shapeCompletionError } from './providerErr
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
-import { buildWireContext, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
+import { buildWireContext, letRequestGoFirst, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -107,6 +107,8 @@ const log = createLogger('backend/flow/execution/handlers/ModelHandler'
 // isCancelled flag. The flag lives in process memory (set by the cancel route),
 // so polling is cheap; 250ms keeps Stop feeling immediate.
 const CANCEL_POLL_MS = 250;
+
+const wireMessage = (role: 'system' | 'user', content: string): FlujoChatMessage => ({ id: uuidv4(), role, content, timestamp: Date.now() });
 
 export class ModelHandler {
   /** MCP Apps (#97): the `ui://` resource a tool links to. See resolveToolUiLink in toolCallProcessing.ts. */
@@ -145,15 +147,13 @@ export class ModelHandler {
     modelId: string,
     messages: FlujoChatMessage[],
     prompt: { system: string; user: string },
+    runId: string | undefined,
     executionAuthority?: import('../types').FlowExecutionAuthority,
   ): Promise<string> {
-    const callMessages: FlujoChatMessage[] = [
-      { id: uuidv4(), role: 'system', content: prompt.system, timestamp: Date.now() } as FlujoChatMessage,
-      ...messages,
-      { id: uuidv4(), role: 'user', content: prompt.user, timestamp: Date.now() } as FlujoChatMessage,
-    ];
+    const callMessages = [wireMessage('system', prompt.system), ...messages, wireMessage('user', prompt.user)];
     const response = await ModelHandler.generateCompletion(modelId, '', callMessages, undefined, {
       answerTokens: 4000,
+      runId,
       beforeModelDispatch: executionAuthority?.assertCurrent,
       durableContext: { executionAuthority },
     });
@@ -177,10 +177,8 @@ export class ModelHandler {
     const supportsSchema = model.adapter === 'codex-cli'
       || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
         && !!model.supportedParameters?.includes('structured_outputs'));
-    const callMessages: FlujoChatMessage[] = [
-      { id: uuidv4(), role: 'system', content: input.system, timestamp: Date.now() } as FlujoChatMessage,
-      { id: uuidv4(), role: 'user', content: input.user, timestamp: Date.now() } as FlujoChatMessage,
-    ];
+    const callMessages = [wireMessage('system', input.system), wireMessage('user', input.user)];
+    letRequestGoFirst(model);
     return ModelHandler.generateCompletion(model.id, '', callMessages, undefined, {
       modelCatalogAdmission: admission,
       answerTokens: input.answerTokens,
@@ -343,7 +341,7 @@ export class ModelHandler {
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
     const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
     const wireStep: WireContextStep | undefined = input.executionExtensionContext ? undefined : {
-      conversationId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
+      conversationId, runId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
       model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
@@ -357,6 +355,7 @@ export class ModelHandler {
     const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
       modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
 
+    letRequestGoFirst(input.modelCatalogAdmission?.model);
     // Call generateCompletion once with the materialized provider projection.
     const response = await this.generateCompletion(modelId, prompt, effectiveMessages, tools, {
       modelCatalogAdmission: input.modelCatalogAdmission,
@@ -483,8 +482,8 @@ export class ModelHandler {
     modelId: string,
     prompt: string,
     messages: FlujoChatMessage[], // Expect FlujoChatMessage
-    tools?: OpenAI.ChatCompletionFunctionTool[],
-    opts?: GenerateCompletionOptions,
+    tools: OpenAI.ChatCompletionFunctionTool[] | undefined,
+    opts: GenerateCompletionOptions,
   ): Promise<Result<ModelCallResult>> {
     log.debug('Preparing provider completion', {
       modelId,
@@ -1319,7 +1318,7 @@ export class ModelHandler {
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left || test) return left ?? attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
-          const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, model, plan);
+          const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, plan);
           if (!plan || runWaits()) return attemptResult;
 
           retryWaitingSince ??= Date.now();

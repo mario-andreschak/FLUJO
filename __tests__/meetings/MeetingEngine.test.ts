@@ -15,6 +15,7 @@ import {
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { deleteMeeting, getMeeting, loadCopiedChat, saveMeeting } from '@/backend/services/meetings/store';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
 import { translate } from '@/frontend/i18n/messages';
@@ -207,6 +208,26 @@ describe('MeetingEngine', () => {
     expect(betaInbox).toContain('[Alpha]');
     expect(betaInbox).not.toContain('[Beta]');
     expect((alpha.messages as FlujoChatMessage[]).at(-1)?.role).toBe('user');
+  });
+
+  it('says that somebody cannot be reached while the machine their AI is on is away', async () => {
+    const answer = runFlowMock.getMockImplementation()!;
+    let goOn = () => undefined as void;
+    runFlowMock.mockImplementation(async (input) => {
+      if (input.meetingParticipant?.participantId !== 'alpha') return answer(input);
+      const says = (state: 'waiting' | 'back') => executionEventBus.emit(input.conversationId!, { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state, app: 'Laptop' });
+      says('waiting');
+      await new Promise<void>((resolve) => { goOn = resolve; });
+      says('back');
+      return answer(input);
+    });
+    const meeting = await createMeeting(1);
+    await meetingEngine.start(meeting.id);
+    const alphaIsAway = async () => (await getMeeting(meeting.id))?.participants.find(({ id }) => id === 'alpha')?.unreachable === true;
+    await waitUntil(alphaIsAway);
+    goOn();
+    await waitUntil(async () => (await getMeeting(meeting.id))?.status === 'completed');
+    expect(await alphaIsAway()).toBe(false);
   });
 
   it('goes on without somebody whose AI is used up, and gives them a turn again once the AI may be asked', async () => {

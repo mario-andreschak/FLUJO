@@ -228,6 +228,7 @@ function load(index: ConversationIndex): Promise<void> {
       await loadSummaryFiles(index).catch(error => log.warn('Could not read the saved chat summaries.', error));
       index.summaries.saveSoon();
     }
+    await index.summaries.forgetGone().catch(error => log.warn('Could not look which chats are still there.', error));
     index.loaded = true;
   })();
 }

@@ -25,6 +25,8 @@ export interface TranslatedMessagesRequest {
   bindings: ToolBindings;
   /** The request's tools the model was not offered, by name. */
   ignoredTools: string[];
+  /** The kinds of content blocks the model does not get. */
+  ignoredBlocks: string[];
 }
 
 interface ConvertedBlocks {
@@ -32,11 +34,13 @@ interface ConvertedBlocks {
   media: ChatUserPart[];
 }
 
-const SKIPPED_BLOCKS = new Set([
-  'thinking', 'redacted_thinking', 'server_tool_use', 'mcp_tool_use', 'mcp_tool_result', 'container_upload',
-  'web_search_tool_result', 'web_fetch_tool_result', 'code_execution_tool_result', 'bash_code_execution_tool_result',
-  'text_editor_code_execution_tool_result', 'tool_search_tool_result',
-]);
+/** What reading the messages of one request needs and finds. */
+interface Reading {
+  bindings: ToolBindings;
+  leftOutBlocks: LeftOutTool[];
+}
+
+const THINKING_BLOCKS: ReadonlySet<unknown> = new Set(['thinking', 'redacted_thinking']);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 const TEXT_JOINER = '\n\n';
 
@@ -81,7 +85,7 @@ function decodeBase64Text(data: string, param: string): string {
   return new TextDecoder().decode(Uint8Array.from(bytes, char => char.charCodeAt(0)));
 }
 
-function documentPart(block: JsonObject, param: string, converted: ConvertedBlocks): void {
+function documentPart(block: JsonObject, param: string, converted: ConvertedBlocks, reading: Reading): void {
   const source = isObject(block.source) ? block.source : undefined;
   const title = text(block.title);
   const mediaType = text(source?.media_type);
@@ -105,7 +109,7 @@ function documentPart(block: JsonObject, param: string, converted: ConvertedBloc
     return;
   }
   if (source?.type === 'content') {
-    const inner = convertBlocks(source.content, `${param}.source.content`);
+    const inner = convertBlocks(source.content, `${param}.source.content`, reading);
     converted.texts.push(...inner.texts);
     converted.media.push(...inner.media);
     return;
@@ -113,7 +117,11 @@ function documentPart(block: JsonObject, param: string, converted: ConvertedBloc
   throw new MessagesRequestError(`${param}: FLUJO reads documents sent as base64 PDF, PDF url, text or content sources.`, param);
 }
 
-function convertBlocks(content: unknown, param: string): ConvertedBlocks {
+function leaveOut({ type }: JsonObject, { leftOutBlocks }: Reading): void {
+  if (!THINKING_BLOCKS.has(type)) leftOutBlocks.push({ type: text(type) ?? 'unknown' });
+}
+
+function convertBlocks(content: unknown, param: string, reading: Reading): ConvertedBlocks {
   const converted: ConvertedBlocks = { texts: [], media: [] };
   blocksOf(content, param).forEach((block, index) => {
     const where = `${param}[${index}]`;
@@ -126,10 +134,13 @@ function convertBlocks(content: unknown, param: string): ConvertedBlocks {
         converted.media.push(imagePart(block, where));
         return;
       case 'document':
-        documentPart(block, where, converted);
+        documentPart(block, where, converted, reading);
+        return;
+      case 'tool_reference':
+        converted.texts.push(`You can use the tool "${reading.bindings.chatNameFor({ name: text(block.tool_name) ?? '' })}" now.`);
         return;
       case 'search_result': {
-        const inner = convertBlocks(block.content, `${where}.content`);
+        const inner = convertBlocks(block.content, `${where}.content`, reading);
         const heading = [text(block.title), text(block.source)].filter(Boolean).join(' - ');
         converted.texts.push([heading, ...inner.texts].filter(Boolean).join('\n'));
         return;
@@ -138,7 +149,7 @@ function convertBlocks(content: unknown, param: string): ConvertedBlocks {
         converted.texts.push(browserStateText(block));
         return;
       default:
-        return;
+        leaveOut(block, reading);
     }
   });
   return converted;
@@ -150,9 +161,9 @@ function userContent(converted: ConvertedBlocks): string | ChatUserPart[] {
   return [...(joined ? [{ type: 'text' as const, text: joined }] : []), ...converted.media];
 }
 
-function toolResultText(block: JsonObject, param: string): { text: string; media: ChatUserPart[] } {
+function toolResultText(block: JsonObject, param: string, reading: Reading): { text: string; media: ChatUserPart[] } {
   const content = block.content;
-  const converted = content === undefined || content === null ? { texts: [], media: [] } : convertBlocks(content, `${param}.content`);
+  const converted = content === undefined || content === null ? { texts: [], media: [] } : convertBlocks(content, `${param}.content`, reading);
   const body = converted.texts.join(TEXT_JOINER);
   const value = body.length > 0 || converted.media.length === 0 ? body : '(image)';
   return { text: block.is_error === true ? `${TOOL_ERROR_MARK}${value}` : value, media: converted.media };
@@ -163,7 +174,7 @@ function toolResultText(block: JsonObject, param: string): { text: string; media
  * files of a result follow in one user message, each result's group headed by
  * the line that names its call, then the person's own blocks.
  */
-function appendUser(messages: ChatMessage[], content: unknown, param: string): void {
+function appendUser(messages: ChatMessage[], content: unknown, param: string, reading: Reading): void {
   const resultMedia: ChatUserPart[] = [];
   const ownBlocks: unknown[] = [];
   blocksOf(content, param).forEach((block, index) => {
@@ -174,11 +185,11 @@ function appendUser(messages: ChatMessage[], content: unknown, param: string): v
     }
     const toolUseId = text(block.tool_use_id);
     if (!toolUseId) throw new MessagesRequestError(`${where}.tool_use_id: a tool_result block needs a tool_use_id.`, `${where}.tool_use_id`);
-    const result = toolResultText(block, where);
+    const result = toolResultText(block, where, reading);
     messages.push({ role: 'tool', tool_call_id: toolUseId, content: result.text });
     if (result.media.length > 0) resultMedia.push({ type: 'text', text: toolResultContentLabel(toolUseId) }, ...result.media);
   });
-  const own = convertBlocks(ownBlocks, param);
+  const own = convertBlocks(ownBlocks, param, reading);
   const hasOwn = own.media.length > 0 || own.texts.some(value => value.length > 0);
   if (resultMedia.length === 0) {
     if (hasOwn) messages.push({ role: 'user', content: userContent(own) });
@@ -189,7 +200,7 @@ function appendUser(messages: ChatMessage[], content: unknown, param: string): v
   messages.push({ role: 'user', content: [...resultMedia, ...ownParts] });
 }
 
-function appendAssistant(messages: ChatMessage[], content: unknown, bindings: ToolBindings, param: string): void {
+function appendAssistant(messages: ChatMessage[], content: unknown, param: string, reading: Reading): void {
   const texts: string[] = [];
   const toolCalls: ChatToolCall[] = [];
   blocksOf(content, param).forEach((block, index) => {
@@ -204,10 +215,10 @@ function appendAssistant(messages: ChatMessage[], content: unknown, bindings: To
       toolCalls.push({
         id,
         type: 'function',
-        function: { name: bindings.chatNameFor({ name, namespace: text(block.toolset_name) }), arguments: JSON.stringify(isObject(block.input) ? block.input : {}) },
+        function: { name: reading.bindings.chatNameFor({ name, namespace: text(block.toolset_name) }), arguments: JSON.stringify(isObject(block.input) ? block.input : {}) },
       });
-    } else if (typeof block.type === 'string' && SKIPPED_BLOCKS.has(block.type)) {
-      return;
+    } else {
+      leaveOut(block, reading);
     }
   });
   const joined = texts.filter(value => value.length > 0).join(TEXT_JOINER);
@@ -218,15 +229,15 @@ function appendAssistant(messages: ChatMessage[], content: unknown, bindings: To
   }
 }
 
-function appendSystem(messages: ChatMessage[], content: unknown, param: string): void {
-  const joined = convertBlocks(content, param).texts.filter(value => value.length > 0).join(TEXT_JOINER);
+function appendSystem(messages: ChatMessage[], content: unknown, param: string, reading: Reading): void {
+  const joined = convertBlocks(content, param, reading).texts.filter(value => value.length > 0).join(TEXT_JOINER);
   if (joined) messages.push({ role: 'system', content: joined });
 }
 
-function systemText(system: unknown): string {
+function systemText(system: unknown, reading: Reading): string {
   if (system === undefined || system === null) return '';
   if (typeof system === 'string') return system;
-  if (Array.isArray(system)) return convertBlocks(system, 'system').texts.filter(value => value.length > 0).join(TEXT_JOINER);
+  if (Array.isArray(system)) return convertBlocks(system, 'system', reading).texts.filter(value => value.length > 0).join(TEXT_JOINER);
   throw new MessagesRequestError('system: must be a string or an array of text blocks.', 'system');
 }
 
@@ -290,15 +301,16 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const converted = toolsDisabled(body.tool_choice) ? { tools: [], leftOut: [] } : convertTools(body.tools, bindings);
   refuseDemandedLeftOutTool(body.tool_choice, converted);
 
+  const reading: Reading = { bindings, leftOutBlocks: [] };
   const messages: ChatMessage[] = [];
-  const system = systemText(body.system);
+  const system = systemText(body.system, reading);
   if (system) messages.push({ role: 'system', content: system });
   body.messages.forEach((message, index) => {
     const param = `messages[${index}]`;
     if (!isObject(message)) throw new MessagesRequestError(`${param}: each message must be an object.`, param);
-    if (message.role === 'user') appendUser(messages, message.content, `${param}.content`);
-    else if (message.role === 'assistant') appendAssistant(messages, message.content, bindings, `${param}.content`);
-    else if (message.role === 'system') appendSystem(messages, message.content, `${param}.content`);
+    if (message.role === 'user') appendUser(messages, message.content, `${param}.content`, reading);
+    else if (message.role === 'assistant') appendAssistant(messages, message.content, `${param}.content`, reading);
+    else if (message.role === 'system') appendSystem(messages, message.content, `${param}.content`, reading);
     else throw new MessagesRequestError(`${param}.role: must be user, assistant or system.`, `${param}.role`);
   });
   if (!messages.some(message => message.role !== 'system')) {
@@ -323,5 +335,6 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
     },
     bindings,
     ignoredTools,
+    ignoredBlocks: leftOutToolLabels(reading.leftOutBlocks),
   };
 }

@@ -54,6 +54,8 @@ export interface CallerToolOutcome {
   handoff?: { name: string; args: Record<string, unknown> };
 }
 
+export const HANDING_OFF = 'Handing off.';
+
 const refusal = (text: string) => ({ output: text, recorded: text, failed: true as const });
 
 function argumentsOf(call: CallerToolCall): Record<string, unknown> | string {
@@ -148,7 +150,7 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
     const refused = await refusalOf(input, call, parsed);
     if (refused) return refusal(refused);
     await input.beforeToolDispatch?.();
-    return { output: 'Handing off.', recorded: 'Handing off.', handoff: { name: call.name, args: parsed } };
+    return { output: HANDING_OFF, recorded: HANDING_OFF, handoff: { name: call.name, args: parsed } };
   }
   if (input.toolNameMap?.[call.name]) return runServerTool(input, call, parsed, signal);
   if (!input.clientToolRelay) throw offeredToolWithoutWayToRun(call.name);

@@ -46,7 +46,6 @@ function view(teamId: string, change: Partial<UltrateamView> = {}): UltrateamVie
       { taskId: 'part-2', title: 'Part two', assignee: 'ana', reviewer: 'rita', status: 'ready', column: 'todo' },
       { taskId: 'part-3', title: 'Part three', assignee: 'old', reviewer: 'rita', status: 'accepted', column: 'done' },
     ],
-    messages: [],
     ...change,
   };
 }

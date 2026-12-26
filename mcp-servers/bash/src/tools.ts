@@ -1946,7 +1946,7 @@ export function bashToolDefinitions(): Tool[] {
     {
       name: 'wait',
       description:
-        'Wait until a background session completes or the maximum timeout elapses, sending new output as live progress when supported. '
+        'Wait until a background session (without sessionId: every session and terminal of yours) completes or the maximum timeout elapses, sending new output of a session as live progress when supported. '
         + 'The timeout does not kill the session. A finite wait that completes early reports the remaining duration and points to sleep for fixed delays.',
       inputSchema: {
         type: 'object',
@@ -1964,7 +1964,6 @@ export function bashToolDefinitions(): Tool[] {
               'Output returned in the result: "delta" includes only output since the previous wait result, "full" includes all retained output (default), and "none" omits the output field. Every wait advances the delta boundary.',
           },
         },
-        required: ['sessionId'],
       },
     },
     {
@@ -2622,11 +2621,20 @@ function statusTool(args: Record<string, unknown>, ownerScope: string): CallTool
   return textResult(snapshot(session));
 }
 
+async function waitForAll(timeoutMs: number | undefined, ownerScope: string, signal?: AbortSignal): Promise<CallToolResult> {
+  const startedAt = Date.now();
+  const isOver = () => signal?.aborted || (timeoutMs !== undefined && Date.now() - startedAt >= timeoutMs);
+  while (ownerLiveSessionCount(ownerScope) > 0 && !isOver()) await new Promise(resolve => setTimeout(resolve, 100));
+  const running = ownerLiveSessionCount(ownerScope);
+  return textResult({ running: running > 0, sessionsRunning: running, waitedMs: Date.now() - startedAt }, signal?.aborted);
+}
+
 async function waitTool(
   args: Record<string, unknown>,
   ownerScope: string,
   context?: BashExecutionContext,
 ): Promise<CallToolResult> {
+  if (args.sessionId === undefined) return waitForAll(resolveCommandTimeoutMs(args.timeout), ownerScope, context?.signal);
   const id = String(args?.sessionId ?? '');
   const session = ownedSession(id, ownerScope);
   if (!session) return textResult({ error: `No background session with id "${id}".` }, true);

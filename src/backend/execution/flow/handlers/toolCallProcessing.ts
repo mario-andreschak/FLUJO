@@ -56,7 +56,7 @@ import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent }
 import { newStatisticsInvocationId, statisticsPayloadMetadata } from '@/backend/services/statistics/metadata';
 import { createLogger } from '@/utils/logger';
 import { persistModelMedia } from './modelMedia';
-import { executeHandBackTool, handedBackNote, isHandBackToolName, runOrHandBack, withHandBackProgress } from './handedBackToolCalls';
+import { callFromBeforeRestart, executeHandBackTool, handedBackNote, isHandBackToolName, runHandedBack, runOrHandBack, withHandBackProgress } from './handedBackToolCalls';
 
 const log = createLogger('backend/flow/execution/handlers/toolCallProcessing');
 
@@ -107,8 +107,10 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
   const { toolCalls, toolNameMap, conversationId, runId, node, signal, mcpNodes } = input;
   // A long call may answer "still running" (handedBackToolCalls.ts). Durable,
   // fenced runs (Persona, extension) keep waiting: their results must land in the step.
-  const handBackConversation = conversationId && !input.executionAuthority && !input.executionExtensionContext && !input.personaAttribution
+  const handBackConversation = conversationId && !input.isHandedBack && !input.executionAuthority && !input.executionExtensionContext && !input.personaAttribution
     ? conversationId : undefined;
+  const waitsForPerson = () => [conversationId, input.approvalConversationId].some((chat) => chat !== undefined
+    && [listPendingToolCalls, listPendingQuestions, listPendingElicitations].some((openIn) => openIn(chat).length > 0));
   const emitRunEvent = handBackConversation && input.emit ? withHandBackProgress(handBackConversation, input.emit) : input.emit;
   const durableContext: FlowDurableMutationContext = {
     executionAuthority: input.executionAuthority,
@@ -501,6 +503,19 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // (ProcessNode.prep enableTodoTool), so this branch is inert otherwise.
         if (isHandBackToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
+          const before = handBackConversation && callFromBeforeRestart(handBackConversation, args.toolCallId);
+          if (before) {
+            let content = '';
+            runHandedBack({
+              conversationId: handBackConversation, toolCallId: before.id, name: before.function.name, waitsForPerson,
+              contentOf: () => content,
+              run: async () => {
+                const again = await processToolCallsAdmitted({ ...input, toolCalls: [before], isHandedBack: true, emit: emitRunEvent, onToolEnd: undefined });
+                if (!again.success) throw new Error(again.error.message);
+                content = String(again.value.toolCallMessages[0]?.content ?? '');
+              },
+            });
+          }
           const outcome = conversationId
             ? await executeHandBackTool(name, args, conversationId, signal)
             : { success: false, content: 'Error: this run has no conversation to look up tool calls in.' };
@@ -1276,8 +1291,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
                 if (handedBack.includes(index)) await input.onToolEnd?.(call.id);
               },
               contentOf: () => String(results[index]?.content ?? ''),
-              waitsForPerson: () => [handBackConversation, input.approvalConversationId ?? handBackConversation].some((chat) =>
-                [listPendingToolCalls, listPendingQuestions, listPendingElicitations].some((openIn) => openIn(chat).length > 0)),
+              waitsForPerson,
             })).handedBack) handedBack.push(index);
             if (!handedBack.includes(index)) await input.onToolEnd?.(call.id, results[index]!);
           }

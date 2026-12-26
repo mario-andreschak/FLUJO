@@ -57,10 +57,15 @@ export interface TalkApi {
   /** Without words: the messages of the person. */
   findInChat(chatId: string, words: string, signal?: AbortSignal): Promise<ChatFindAnswer>;
   previewGoBack(chatId: string, messageId: string): Promise<RevertPreview>;
-  /** Takes out this message and everything behind it. Asked again with the same id it is done once. */
-  goBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): Promise<void>;
-  /** 404: this was never done. 410: the chat went on, and it cannot be undone any more. */
-  undoGoBack(chatId: string, operationId: string): Promise<void>;
+  /**
+   * Takes out this message and everything behind it. Asked again with the same id it is done once. The answer names the
+   * files that could not be put back.
+   */
+  goBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): Promise<readonly string[]>;
+  /** 404: this was never done. 410: the chat went on, and it cannot be undone any more. The answer is as for `goBack`. */
+  undoGoBack(chatId: string, operationId: string): Promise<readonly string[]>;
+  /** Tries only `files` again after one of the two. */
+  putFilesBack(chatId: string, operationId: string, files: readonly string[]): Promise<readonly string[]>;
   /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
   branchChat(chatId: string, messageId: string, title: string, branchId: string): Promise<string>;
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
@@ -90,10 +95,10 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
     findInChat: (chatId, words, signal) =>
       ask(`${chat(chatId)}/search?${new URLSearchParams({ q: words })}`, 'GET', undefined, signal),
     previewGoBack: (chatId, messageId) => chatService.previewRevert(chatId, messageId),
-    async goBack(chatId, messageId, previewId, mode, operationId) {
-      await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId);
-    },
-    undoGoBack: (chatId, operationId) => chatService.undoRevert(chatId, operationId),
+    goBack: async (chatId, messageId, previewId, mode, operationId) =>
+      (await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId)).filesLeft,
+    undoGoBack: async (chatId, operationId) => (await chatService.undoRevert(chatId, operationId)).filesLeft,
+    putFilesBack: async (chatId, operationId, files) => (await chatService.putFilesBackAgain(chatId, operationId, files)).filesLeft,
     branchChat: async (chatId, messageId, title, id) => (await ask<{ conversationId: string }>(
       `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title, id },
     )).conversationId,

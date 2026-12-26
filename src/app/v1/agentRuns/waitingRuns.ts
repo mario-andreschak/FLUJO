@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { flowApiName } from '@/shared/types/flow/apiName';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock, isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
@@ -24,6 +25,10 @@ import {
 } from '../chat/completions/chatCompletionService';
 import type { FleetAgentRun } from './fleetRun';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
+import { withAskersTools } from '@/backend/execution/flow/askersTools';
+import { continueAnsweredChat, loadWaitingParents, rootOf } from '@/backend/services/pendingInputs/continueChat';
+import type { KeptAsk } from '../responses/waitingResponses';
+import { hasEnded, isUnderWay, turnOf } from './askedRuns';
 import { resumedFrom, stopWaitingRun } from './runStops';
 
 export { stopWaitingRun };
@@ -97,7 +102,7 @@ export async function decideRunApprovals(
     resumedFrom.set(conversationId, fromSeq);
     const forFlujo = resumed.state.modelCaller !== 'outside-app';
     const model = `flow-${flowApiName(resumed.flow)}`;
-    void continueLinkedWork(resumed.state, () => processChatCompletion(
+    void continueLinkedWork(resumed.state, () => withAskersTools(resumed.state, () => processChatCompletion(
       { model, messages: resumed.state.messages },
       forFlujo,
       approvalLevelOf(resumed.state),
@@ -105,7 +110,7 @@ export async function decideRunApprovals(
       conversationId,
       false, false, undefined, undefined, undefined,
       forFlujo ? undefined : resume.fleet,
-    )).catch(error => log.error('A run could not go on after its approvals', { conversationId, error }));
+    ))).catch(error => log.error('A run could not go on after its approvals', { conversationId, error }));
   }
   return true;
 }
@@ -152,5 +157,52 @@ export async function attachToRunStream(input: {
     }
   } finally {
     owner.release();
+  }
+}
+
+const LOOK_AGAIN_MS = 100;
+
+/**
+ * The conversation once a run has taken the request up and is at work, waits or has come to its end. Undefined when no
+ * run takes it up.
+ */
+export async function whenTakenUp(conversationId: string, ask: KeptAsk, signal?: AbortSignal): Promise<SharedState | undefined> {
+  for (;;) {
+    const state = await loadConversationState(conversationId, { throwOnReadError: true });
+    const isWorking = isUnderWay(conversationId);
+    if (state && turnOf(state.messages, ask) && !(isWorking && hasEnded(state))) return state;
+    if (!isWorking) return undefined;
+    await delay(LOOK_AGAIN_MS, undefined, { signal });
+  }
+}
+
+/**
+ * What became of the run a linked machine asked for: everything it did for this request, and from there on what it does.
+ * A run that a restart had cut off goes on. Null when its conversation was deleted meanwhile.
+ */
+export async function followAskedRun(input: {
+  conversationId: string;
+  model: string;
+  fleet: FleetAgentRun;
+  signal?: AbortSignal;
+  ask: KeptAsk;
+  options: ChatRunOptions;
+}): Promise<Response | null> {
+  const { conversationId, ask, signal } = input;
+  const admission = await reserveCompletionStreamWhenAvailable(conversationId, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
+  if (!admission) return completionStreamCapacityResponse();
+  let following = false;
+  try {
+    const left = await whenTakenUp(conversationId, ask, signal);
+    if (!left) return null;
+    continueAnsweredChat(rootOf(left, await loadWaitingParents(left)));
+    const state = await whenTakenUp(conversationId, ask, signal);
+    if (!state) return null;
+    if (!FlowExecutor.conversationStates.has(conversationId)) FlowExecutor.conversationStates.set(conversationId, state);
+    following = true;
+    return createStreamingResponse(input.model, conversationId, undefined, executionEventBus.currentSeq(conversationId),
+      admission, undefined, undefined, input.fleet, undefined, { ...input.options, callerTools: true, isKept: true, since: ask });
+  } finally {
+    if (!following) admission.release();
   }
 }
