@@ -78,7 +78,7 @@ beforeEach(() => {
     { id: 'writer', name: 'Writer', nodes: [
       { id: 'p', type: 'process', data: { type: 'process', properties: { boundModel: 'router' } } },
       { id: 'm', type: 'mcp', data: { type: 'mcp', properties: { boundServer: 'github' } } },
-      { id: 's', type: 'subflow', data: { type: 'subflow', properties: { flowId: 'helper' } } },
+      { id: 's', type: 'subflow', data: { type: 'subflow', properties: { subflowId: 'helper' } } },
     ], edges: [], createdAt: 1, updatedAt: 2, personaOwnership: { personaId: 'x' } },
     { id: 'helper', name: 'Helper', nodes: [], edges: [] },
   ];

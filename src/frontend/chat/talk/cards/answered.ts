@@ -1,14 +1,14 @@
 import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import {
-  HUMAN_STEP_APPROVED_RESULT, HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TIMED_OUT_RESULT, HUMAN_STEP_TOOL_NAME, type HumanField,
+  HUMAN_STEP_APPROVED_RESULT, HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TIMED_OUT_RESULT, HUMAN_STEP_TOOL_NAME, type HumanField,
 } from '@/utils/shared/humanStep';
 import { textOf } from '../messageContent';
 import type { TalkStep } from '../types';
 
 export interface Answered {
   /** `nobody`: the run goes on without a person, so nobody was asked. */
-  kind: 'answer' | 'no-answer' | 'yes' | 'no' | 'too-late' | 'nobody';
+  kind: 'answer' | 'no-answer' | 'yes' | 'no' | 'message' | 'too-late' | 'nobody';
   /** What was asked, with what the person said to it. */
   said: Array<{ question: string; answer?: string | boolean }>;
 }
@@ -66,6 +66,7 @@ export function answeredOf(step: TalkStep): Answered | undefined {
     const { title, prompt, fields } = argumentsOf(step);
     const question = [title, prompt].find(isText) ?? '';
     if (result === HUMAN_STEP_REJECTED_RESULT) return { kind: 'no', said: [{ question }] };
+    if (result === HUMAN_STEP_MESSAGE_RESULT) return { kind: 'message', said: [{ question }] };
     if (result === HUMAN_STEP_TIMED_OUT_RESULT) return { kind: 'too-late', said: [{ question }] };
     if (step.state === 'failed') return undefined;
     return result === HUMAN_STEP_APPROVED_RESULT

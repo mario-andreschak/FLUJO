@@ -1,10 +1,13 @@
+import { answersAgainAt, cannotAnswerNow } from '@/backend/execution/flow/handlers/providerRecovery';
 import { modelService } from '@/backend/services/model';
+import { isAway, markAway } from '@/backend/services/model/awayModels';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import type { CompletionResult } from '@/backend/services/model/adapters/types';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
 import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import type { Model } from '@/shared/types/model';
+import { modelNotAway } from '@/shared/types/model/standIn';
 import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
@@ -12,7 +15,7 @@ import { ANTHROPIC_LARGEST_DEFAULT_MAX_TOKENS } from '@/backend/services/model/a
 import { createLogger } from '@/utils/logger';
 import type { HarnessOperation } from './engine';
 import { HarnessError } from './errors';
-import { harnessDigest, withHarnessExecution, type HarnessExecutionScope } from './executionScope';
+import { harnessDigest, withHarnessExecution, type HarnessAsked, type HarnessExecutionScope } from './executionScope';
 
 const log = createLogger('backend/services/harness/model');
 
@@ -40,7 +43,7 @@ function tokensOf({ completion }: CompletionResult): number | null {
 
 /** One text answer without tools. `scope` counts the request and keeps the wait for the answer alive. */
 export async function completeHarnessOperation(model: Model, operation: HarnessOperation,
-  scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'activity'>) {
+  scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'activity' | 'asked'>) {
   const localSignIn = supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter));
   const needsNoKey = Boolean(model.fallbackPolicy) || (localSignIn && !model.ApiKey?.trim());
   const apiKey = await modelService.resolveAndDecryptApiKey(model.ApiKey) || (needsNoKey ? '' : null);
@@ -72,6 +75,26 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
   const content = result.completion.choices[0]?.message?.content;
   return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started, tokens,
     ...(context.answeredBy ? { answeredBy: [...context.answeredBy] } : {}) };
+}
+
+/** Asks the AI of a test or, while that one cannot answer, the one that stands in for it, like a chat does. */
+export async function askHarnessModel(modelId: string, operation: HarnessOperation,
+  scope: Parameters<typeof completeHarnessOperation>[2] & { asked: HarnessAsked }) {
+  const own = await getHarnessModel(modelId);
+  const models = (await modelService.loadModels()).filter((model, _index, all) => harnessModelUsable(model, all));
+  const answering = (besides?: Model) => modelNotAway(own, models, model => model.id === besides?.id || isAway(model));
+  let model = answering() ?? own;
+  for (;;) {
+    if (model.id !== own.id) scope.asked.left ??= own;
+    try {
+      return await completeHarnessOperation(model, operation, scope);
+    } catch (error) {
+      const next = cannotAnswerNow(error) ? answering(model) : undefined;
+      if (!next || scope.signal.aborted) throw error;
+      markAway(model, answersAgainAt(error));
+      model = next;
+    }
+  }
 }
 
 export async function harnessModelOptions() {

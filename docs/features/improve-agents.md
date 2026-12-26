@@ -16,18 +16,7 @@ Without an agent you can test plain instructions and make a new agent from the r
 
 ## How many examples
 
-One example is enough to start, and there is no upper limit. Every second example is kept back: FLUJO does not learn from it and uses it only for the final check. The page says what the result proves:
-
-| New examples without a worse answer | It can still be worse in up to this many of 100 other requests |
-|---|---|
-| 0 | not checked at all, only the examples it was made from |
-| 1 | 95 |
-| 2 | 78 |
-| 10 | 26 |
-| 30 | 10 |
-| 100 | 3 |
-
-These numbers hold with 95 % certainty and only for requests like your examples. The marks come from an AI, and it can be wrong. An example an earlier test already used proves less than a new one, and the page says so.
+One example is enough to start, and there is no upper limit. Every second example is kept back: FLUJO does not learn from it and uses it only for the final check. The page says on how many new examples the better version was checked: the more there are, the surer the result. The marks come from an AI, and it can be wrong. An example an earlier test already used proves less than a new one, and the page says so.
 
 ## Nothing real happens unless you allow it
 
@@ -50,7 +39,7 @@ A test keeps no chat, starts no automation and gives no other test new examples.
 
 A test runs in FLUJO, not in the page. Several agents can be tested at the same time; each try waits in the same line as your chats, so the machine and your plan decide how many run at once.
 
-- **The plan is empty or the AI is busy:** the test waits until the time the provider names, or with growing pauses, and goes on by itself.
+- **An AI does not answer or its plan is empty:** the AI chosen to stand in for it goes on at once, as in a chat, and the page says so. Without one, the test says which AI it waits for, waits until the time the provider names, or with growing pauses, and goes on by itself where it was: answers the agent already got are not asked for again.
 - **The AI says nothing for a long time:** the test asks again and gives the next answer more time, so a slow AI gets through. The time a tool takes never counts.
 - **FLUJO is closed in the middle:** the test goes on after the next start. Answers that are already there are never asked for again.
 - **A tool may really have run in a try that did not end**, for whatever reason: the test asks you before it repeats that try.

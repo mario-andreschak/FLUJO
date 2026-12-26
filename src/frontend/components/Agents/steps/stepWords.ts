@@ -3,18 +3,13 @@ import type { Translator } from '@/frontend/i18n/core';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { readPrompt } from '@/utils/shared/handoffPrompt';
+import { kindOfGivenName, ownStepName } from '@/utils/shared/stepNames';
 
 export type StepData = FlowNode['data'];
 export type Words = Pick<ReturnType<typeof useI18n>, 't' | 'formatList'>;
 
 const KINDS = ['process', 'human', 'subflow', 'static', 'signal', 'start', 'finish', 'mcp', 'resource', 'trigger'] as const;
 type Kind = typeof KINDS[number];
-
-/** Names FLUJO gave steps nobody has named. They are shown in the words of the person. */
-const GIVEN_NAMES = new Map<string, Kind>([
-  ['Process Node', 'process'], ['Human step', 'human'], ['Subflow Node', 'subflow'], ['Static Node', 'static'], ['Signal Node', 'signal'], ['Start Node', 'start'], ['Start', 'start'],
-  ['Finish Node', 'finish'], ['Finish', 'finish'], ['MCP Node', 'mcp'], ['Resource Node', 'resource'], ['Trigger Node', 'trigger'],
-]);
 
 const kindOf = (type: string): Kind => KINDS.find(kind => kind === type) ?? 'process';
 
@@ -32,17 +27,15 @@ const nameOfApp = ({ data: { type, properties = {} } }: Pick<FlowNode, 'data'>, 
     && apps?.some(({ name }) => name === properties.boundServer) ? shownServerName(apps, properties.boundServer) : ''
 );
 
-const ownName = ({ data }: Pick<FlowNode, 'data'>) => {
-  const name = textOf(data.label).trim();
-  return GIVEN_NAMES.has(name) ? '' : name;
-};
+/** The names FLUJO gave are shown in the words of the person. */
+const ownName = ({ data }: Pick<FlowNode, 'data'>) => ownStepName(data.label);
 
 export const stepName = (step: Pick<FlowNode, 'data'>, t: Translator, apps: NamedApps | undefined): string =>
   nameOfApp(step, apps) || ownName(step) || kindName(step.data.type, t);
 
 /** The name a step was saved under, as it is shown to a person. */
 export function shownName(saved: string, t: Translator, apps: NamedApps | undefined): string {
-  const given = GIVEN_NAMES.get(saved);
+  const given = kindOfGivenName(saved);
   if (given) return kindName(given, t);
   return apps?.some(({ name }) => name === saved) ? shownServerName(apps, saved) : saved;
 }

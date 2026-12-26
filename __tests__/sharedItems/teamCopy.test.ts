@@ -269,7 +269,7 @@ describe('copying a flow', () => {
         properties: { boundModel: 'm1', promptTemplate: 'Be kind', apiKey: SECRET, extra: ENCRYPTED } } },
       { id: 'n2', type: 'mcp', position: { x: 1, y: 0 }, data: { label: 'Tools', type: 'mcp',
         properties: { boundServer: 'github', env: { TOKEN: { value: SECRET, metadata: { isSecret: true } } } } } },
-      { id: 'n3', type: 'subflow', position: { x: 2, y: 0 }, data: { label: 'Child', type: 'subflow', properties: { flowId: 'f2' } } },
+      { id: 'n3', type: 'subflow', position: { x: 2, y: 0 }, data: { label: 'Child', type: 'subflow', properties: { subflowId: 'f2' } } },
     ],
   };
 

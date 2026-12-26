@@ -346,13 +346,12 @@ describe('applySecretSubstitutions', () => {
     expect(JSON.stringify(flows)).toContain('/srv/data');
   });
 
-  it('skips invalid secret names with a warning', () => {
+  it('skips invalid secret names', () => {
     const result = applySecretSubstitutions(
       { flows: [flow('f', [promptNode('n', 'x')])], models: [], plannedExecutions: [] },
       [{ excerpt: 'x', secretName: 'bad name!' }],
     );
     expect(result.secrets).toHaveLength(0);
-    expect(result.warnings.join(' ')).toMatch(/invalid secret name/i);
   });
 
   it('applies longer excerpts before shorter ones', () => {
@@ -438,7 +437,7 @@ describe('buildManifestFromEntities with #195 substitutions', () => {
     mcpServerNames: [],
     plannedExecutionIds: [],
     autoAdded: [],
-    warnings: [],
+    notes: [],
   };
   const metadata = { id: 'pkg-1', name: 'Test', version: '1.0.0' };
 

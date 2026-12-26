@@ -83,7 +83,7 @@ describe('the talk of a chat', () => {
     const { page, held } = await openTalk([...work(10_000), answers('20002', 'All done')]);
     expect(screen.getByText('Go through all of it')).toBeTruthy();
     expect(screen.getByText('All done')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /10,000 steps/ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /10,000 actions/ }).getAttribute('aria-expanded')).toBe('false');
     expect(page.network.count('messages')).toBe(1);
     expect(held()).toBeLessThanOrEqual(120);
   });
@@ -96,7 +96,7 @@ describe('the talk of a chat', () => {
       if (step % 10 === 0) await act(() => settle());
     }
     await act(() => settle(1000));
-    const [earlier, together] = [/^(\d+) earlier steps/, /^Read a\.ts · (\d+) times/]
+    const [earlier, together] = [/^(\d+) earlier actions/, /^Read a\.ts · (\d+) times/]
       .map(name => Number(name.exec(screen.getByRole('button', { name }).textContent!)![1]));
     expect(earlier + together).toBe(400);
     expect(screen.getByText('Go through all of it')).toBeTruthy();
@@ -125,7 +125,7 @@ describe('the talk of a chat', () => {
 
     it.each([300, 10_000])('are one line for %i of them without reading them all', async steps => {
       const { page, held } = await openTalk([...work(steps), answers('30000', 'All done')]);
-      await press(/steps/);
+      await press(/ actions/);
       const reads = page.network.count('messages');
       await act(() => settle(30_000));
       expect(page.network.count('messages')).toBe(reads);
@@ -133,7 +133,7 @@ describe('the talk of a chat', () => {
       expect(held()).toBeLessThan(400);
       const [line, ...others] = buttons(group);
       expect(others).toEqual([]);
-      const [, together, between] = /· ([\d,]+) times([\d,]+) more steps in between/.exec(line.textContent!)!
+      const [, together, between] = /· ([\d,]+) times([\d,]+) more actions in between/.exec(line.textContent!)!
         .map(count => Number(count.replaceAll(',', '')));
       expect(together + between).toBe(steps);
     });
@@ -141,7 +141,7 @@ describe('the talk of a chat', () => {
     it('stay open while the person reads through them, and closed once they were closed', async () => {
       const { held } = await openTalk([...work(100), answers('30000', 'All done')]);
       view = 2 * lineHeight;
-      await press(/100 steps/);
+      await press(/100 actions/);
       await press(group);
       let isAt = await scrollTo(Infinity);
       const seen = new Set<string>();

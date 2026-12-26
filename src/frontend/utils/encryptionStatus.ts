@@ -1,7 +1,6 @@
 import { withWorkspaceUrl } from './workspaceSelection';
 
 export interface EncryptionStatus {
-  initialized?: unknown;
   locked?: unknown;
   protection: string;
   systemKey?: unknown;
