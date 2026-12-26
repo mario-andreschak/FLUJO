@@ -57,7 +57,9 @@ later, leaves that chat alone and goes on with the others.
 1. A run belongs to the process that owns it. While that process lives, nobody else
    touches the run. When it is gone, one FLUJO takes the run over under a lock of the data
    folder and puts its own mark on it (`takeOverInterruptedRun` in `interruptedRun.ts`), so
-   two FLUJO that start together never both go on.
+   two FLUJO that start together never both go on. A chat and the helpers it waits for
+   go on in one FLUJO: a helper is taken over only from its chat, never alone. If they were
+   apart, the chat would ask another helper, which does the same work again.
 2. What had ended stays as it is. The run goes on behind the last finished step.
 3. A call that had begun and has no result is made again when it only reads or may be
    repeated: the AI is told that the call has no result and calls again if it still needs
@@ -65,7 +67,8 @@ later, leaves that chat alone and goes on with the others.
    FLUJO can be killed again before that question is saved, so the call counts as begun
    until then (`foldRecoveryEvent` in `recoveryRecord.ts`).
 4. The helpers of a run are taken over with it. Each goes on where it stood, and what a
-   helper has to ask stands in the chat that waits for it too. A helper its chat knows
+   helper has to ask stands in the chat that waits for it too, and what it has an answer to
+   no longer does, also when FLUJO was killed between the two saves. A helper its chat knows
    nothing of was lost with the last save of that chat. It ends as stopped, because the
    chat asks for a helper again.
 5. A Static step notes at which entry it stands (`staticHold`), so its calls follow the
@@ -76,7 +79,9 @@ is older than the work of another FLUJO is dropped (`forgetOlderThan` in
 `conversationStateCache.ts`): when the list looks at the files, and before a run, a
 delivery, a change or an answer. An answer to an agent with memory is given in the FLUJO
 where it was clicked. When the other one holds that work at this moment, the answer waits
-until it is free (`whenWorkIsFree` in `answerPendingInput.ts`).
+until it is free (`whenWorkIsFree` in `answerPendingInput.ts`). An answer to a helper
+brings its chat here too. The chat is saved before the helper (`saveAnswered`), so the other
+FLUJO never sees an answered helper without seeing who goes on with it.
 
 What waits in a chat stands in one file for both, and every change of it is made on what the
 file says at that moment (`changeSavedOutbox`). The messages go out through the FLUJO that

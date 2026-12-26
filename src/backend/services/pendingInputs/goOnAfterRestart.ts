@@ -41,7 +41,8 @@ async function openWork(work: PersonaFlowDispatchIdentity): Promise<PersonaFlowD
 
 /**
  * A chat says that an agent with memory works in it, and it does not. Its work goes on through its dispatcher. Where that
- * is over or may not go on, the chat says that it stopped. A helper goes on with the chat that waits for it.
+ * is over or may not go on, the chat says that it stopped. A helper goes on with the chat that waits for it. When that one
+ * still asks what the helper has an answer to, nobody else looks after it.
  */
 async function settleWorkOfPersona(state: SharedState): Promise<void> {
   const goesOn = await mayGoOn(state);
@@ -55,7 +56,12 @@ async function settleWorkOfPersona(state: SharedState): Promise<void> {
       if (goesOn) return continueLeftWork(state.conversationId!);
       await cancelPersonaFlowDispatch(work, { waitForCompletion: true });
     }
-  } else if (goesOn) return;
+  } else if (goesOn) {
+    const root = rootOf(state, await loadWaitingParents(state));
+    if (root === state || isInterruptedRun(root) || !root.personaAttribution) return;
+    await reconcilePersonaLease(root.personaAttribution.personaId);
+    return continueLeftWork(root.conversationId!);
+  }
   await holdLeftBehindChat(state.conversationId!);
 }
 

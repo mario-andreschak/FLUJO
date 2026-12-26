@@ -17,6 +17,7 @@ import { addToolResult } from './conversationMessages';
 import { getConversationStates } from './conversationStateRegistry';
 import { pushStepNotice } from './flujoControlMessage';
 import { persistConversationState } from './persistConversationState';
+import { markOwnRun } from './runOwner';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/pendingInputs');
@@ -147,6 +148,13 @@ export function waitingParentOf(helper: SharedState): WaitingParent | undefined 
   return waits ? { state: parent, helperId: helper.conversationId } : undefined;
 }
 
+/** Its open call or its step stands still until that helper has ended. */
+export function waitsForHelper({ messages, helperCalls = {}, subflowInvocations = {} }: SharedState, helperId: string): boolean {
+  return Object.entries(helperCalls).some(([call, helper]) => helper === helperId && !messages.some((message) => message.role === 'tool' && message.tool_call_id === call))
+    || Object.values(subflowInvocations).some(({ lanes }) =>
+      lanes.some((lane) => lane.conversationId === helperId && (lane.status === 'running' || lane.status === 'waiting')));
+}
+
 /** The chats a helper works for, nearest first. */
 export function ancestorsOf(state: SharedState): SharedState[] {
   const chain = [state];
@@ -179,6 +187,17 @@ async function save(state: SharedState): Promise<void> {
 export async function saveChats(states: SharedState[]): Promise<void> {
   for (const saved of await Promise.allSettled(states.map(save))) {
     if (saved.status === 'rejected') log.warn('Could not save a chat that waits for a person yet', { error: saved.reason });
+  }
+}
+
+/**
+ * An answer brings a helper and the chats that wait for it to this FLUJO, given nearest first. The top one is saved first:
+ * another FLUJO that sees the helper answered then sees too that it is not the one to go on with it.
+ */
+export async function saveAnswered(chats: SharedState[]): Promise<void> {
+  for (const chat of chats.toReversed()) {
+    if (chat.recovery) markOwnRun(chat.recovery);
+    await saveChats([chat]);
   }
 }
 
