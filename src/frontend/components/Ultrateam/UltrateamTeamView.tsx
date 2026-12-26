@@ -5,14 +5,16 @@ import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu, QuietButton, Section, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { lazyEssential } from '@/frontend/lazy';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import Board from './Board';
 import { LeadMessage } from './LeadMessage';
 import Members from './Members';
 import Messages from './Messages';
-import TalkGraph from './TalkGraph';
 import { TEAM_STATES, isTeamLive, teamStatusText } from './teamText';
 import { useTeam } from './useTeam';
+
+const TalkGraph = lazyEssential(() => import('./TalkGraph'), { name: 'TalkGraph', loading: () => <Spinner /> });
 
 export interface UltrateamTeamViewProps {
   teamId: string;

@@ -1,14 +1,11 @@
-import { Suspense } from 'react';
 import { Box } from '@mui/material';
-import Spinner from '@/frontend/components/shared/Spinner';
 import AllNumbersPage from '@/frontend/components/usage/all/AllNumbersPage';
+import { WIDE_PAGE } from '@/frontend/components/ui/pageMargins';
 
 export default function AllNumbers() {
   return (
-    <Box sx={{ p: { xs: 2, md: 3, lg: 4 } }}>
-      <Suspense fallback={<Spinner />}>
-        <AllNumbersPage />
-      </Suspense>
+    <Box sx={WIDE_PAGE}>
+      <AllNumbersPage />
     </Box>
   );
 }

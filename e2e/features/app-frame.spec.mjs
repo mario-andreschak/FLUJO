@@ -6,10 +6,11 @@ const PLACES = [
   ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
   ['Machines', '/fleet'], ['Usage', '/statistics'], ['Phone', '/phone'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
-const PAGES = [
-  '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',
-  '/executions', '/chain-chat', '/chat', '/world', '/no-such-page',
+const PAGES_WITH_HEAD = [
+  ...PLACES.map(([, path]) => path), '/statistics/all', '/docs/api', '/personas', '/harness',
+  '/automation/triggers?view=day', '/automation/triggers?view=map', '/executions',
 ];
+const PAGES = ['/', ...PAGES_WITH_HEAD, '/chain-chat', '/chat', '/world', '/no-such-page'];
 const WORKING = 50;
 let environment;
 
@@ -114,6 +115,85 @@ test('the column stays while the pages change: its place, its one connection, an
   await page.goBack();
   await expect(placeOf(page, 'Settings')).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(`${environment.baseURL}/settings`);
+});
+
+/** Clicks on a page in the column. Says when its entry was marked and when its head stood there instead of the page before. */
+const headAfterClick = (page, name) => page.evaluate(async wanted => {
+  const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === wanted);
+  const head = () => [...document.querySelectorAll('main h1')].filter(({ offsetParent }) => offsetParent).map(({ textContent }) => textContent).join();
+  const began = performance.now();
+  link.click();
+  await Promise.resolve();
+  const isMarkedAtOnce = !link.isConnected || link.getAttribute('aria-current') === 'page';
+  while (head() !== wanted) await new Promise(resolve => { setTimeout(resolve, 1); });
+  return { isMarkedAtOnce, after: performance.now() - began };
+}, name);
+
+test('the styles of the first page leave room for its words', async ({ request }) => {
+  const first = await (await request.get(environment.baseURL)).text();
+  const styles = first.match(/<link rel="stylesheet"[^>]*>/g);
+  expect(styles, 'A browser asks for six files at a time. See START_FILES in next.config.mjs.').toHaveLength(1);
+});
+
+test('a click shows at once where it leads while the page is held back, and the last click counts', async ({ page }) => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(({ pathname, searchParams }) => ['/mcp', '/models'].includes(pathname) && searchParams.has('_rsc'), async route => {
+    await held;
+    await route.continue();
+  });
+  await open(page, '/docs');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await openColumn(page);
+  expect(await headAfterClick(page, 'Apps')).toEqual({ isMarkedAtOnce: true, after: expect.any(Number) });
+  await expect(page.locator('main').getByRole('status')).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Ask FLUJO' })).toBeHidden();
+  await expect(page).toHaveURL(`${environment.baseURL}/docs`);
+  await openColumn(page);
+  const second = await headAfterClick(page, 'AI models');
+  expect(second.isMarkedAtOnce).toBe(true);
+  expect(second.after).toBeLessThan(100);
+  release();
+  await expect(page).toHaveURL(`${environment.baseURL}/models`);
+  await expect(page.locator('main')).not.toHaveAttribute('data-next-comes');
+  await expect(page.locator('main h1')).toHaveText('AI models');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Ask FLUJO' })).toBeVisible();
+  await page.goForward();
+  await expect(page.locator('main h1')).toHaveText('AI models');
+  await expect(page).toHaveURL(`${environment.baseURL}/models`);
+});
+
+/** What a person reads above a page, and where. */
+const headOf = page => page.evaluate(() => {
+  const title = [...document.querySelectorAll('main h1')].find(({ offsetParent }) => offsetParent);
+  const { x, y } = title.getBoundingClientRect();
+  return { title: title.textContent, lead: title.closest('header').querySelector('p')?.textContent, x: Math.round(x), y: Math.round(y) };
+});
+
+test('the head that comes first is the head of the page', async ({ page }) => {
+  test.setTimeout(4 * MINUTE);
+  let held = Promise.resolve();
+  await page.route(({ searchParams }) => searchParams.has('_rsc'), async route => {
+    await held;
+    await route.continue();
+  });
+  const heads = {};
+  for (const path of PAGES_WITH_HEAD) {
+    let release;
+    held = new Promise(resolve => { release = resolve; });
+    await open(page, path === '/docs' ? '/settings' : '/docs');
+    await page.evaluate(address => window.next.router.push(address), path);
+    const comes = page.locator('main[data-next-comes]');
+    await expect(comes, path).toBeVisible();
+    const first = await headOf(page);
+    release();
+    await expect(comes, path).toHaveCount(0);
+    await expect(page.locator('main h1')).toBeVisible();
+    heads[path] = { first, then: await headOf(page) };
+  }
+  const differ = Object.entries(heads).filter(([, { first, then }]) => JSON.stringify(first) !== JSON.stringify(then));
+  expect(Object.fromEntries(differ), 'What ui/places.ts says of a page is what the page says.').toEqual({});
 });
 
 test('a page is there within 100 ms', async ({ page }) => {

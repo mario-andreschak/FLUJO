@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { GuidanceField, ReasoningPatternNotice } from '@/frontend/components/models/GuidanceField';
-import PromptBuilder from '@/frontend/components/shared/PromptBuilder';
+import { PromptBuilder } from '@/frontend/components/shared/lazyEditors';
 import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';

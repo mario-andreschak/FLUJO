@@ -44,7 +44,7 @@ const STYLE_LABELS: Record<AvatarStyle, TranslationKey> = { moss: 'world.style.m
 export default function AvatarWorld({ voiceTransport }: { voiceTransport?: NativeVoiceTransport } = {}) {
   const storedAvatar = useBrowserValue(readStoredAvatar, null);
   const [chosenAvatar, setAvatar] = useState<AvatarStyle | null>(null);
-  const { locale, setLocale, t } = useI18n();
+  const { locale, chosenLocale, setLocale, t } = useI18n();
   const voiceLocale = normalizeLocale(locale);
   const tRef = useLatest(t);
   const avatar = chosenAvatar ?? storedAvatar ?? 'moss';
@@ -188,7 +188,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     </header>
     {controls && <aside className={styles.controls} aria-label={t('world.controls')}>
       {work.target.kind !== 'guide' ? <button className={styles.identity} disabled={work.busy} onClick={() => { if (work.newChat({ kind: 'guide' })) { voice.disconnect(); setVoiceMessages([]); offered.current.clear(); setControls(false); } }}>{actor} · ↩ {t('world.guideIdentity')}</button> : <button className={styles.brain} onClick={() => { setControls(false); setSetup(true); }} disabled={work.busy}>{snapshot?.workModel?.label || t('world.discover')} ↗</button>}
-      <label>{t('world.language')}<select value={locale} onChange={event => { if (isSupportedLocale(event.target.value)) setLocale(event.target.value); }}>{SUPPORTED_LOCALES.map(option => <option key={option.code} value={option.code} lang={option.languageTag}>{option.nativeName}</option>)}</select></label>
+      <label>{t('world.language')}<select value={chosenLocale} onChange={event => { if (isSupportedLocale(event.target.value)) setLocale(event.target.value); }}>{SUPPORTED_LOCALES.map(option => <option key={option.code} value={option.code} lang={option.languageTag}>{option.nativeName}</option>)}</select></label>
       <div className={styles.stylePicker} role="group" aria-label={t('world.style')}>{(['moss', 'orbit', 'spark'] as AvatarStyle[]).map(style => <button key={style} aria-pressed={avatar === style} onClick={() => { setAvatar(style); window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:style'), style); }} title={t(STYLE_LABELS[style])}>{style === 'moss' ? '··' : style === 'orbit' ? '◉' : '✧'}<span>{style[0].toUpperCase() + style.slice(1)}</span></button>)}</div>
       {voiceAvailable && !voice.connected && <button onClick={() => { setControls(false); void voice.connect(false); }} disabled={voice.connecting}>{t('world.voiceOutput')}</button>}
       {voiceChoice && <VoiceChoice choice={voiceChoice} onChosen={setVoiceChoice} onAdd={() => { setControls(false); panel.navigate('/models?add=1'); }} />}

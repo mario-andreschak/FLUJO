@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AppFile from '@/frontend/components/mcp/page/AppFile';
 import AppPrompt from '@/frontend/components/mcp/page/AppPrompt';
-import { translate, type TranslationKey, type TranslationValues } from '@/frontend/i18n';
+import type { TranslationKey, TranslationValues } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { mcpService } from '@/frontend/services/mcp';
 
 const mockGerman = {

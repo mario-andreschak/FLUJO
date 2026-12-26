@@ -7,7 +7,8 @@ import { Field, MainButton, MoreMenu, QuietButton, Sidebar } from '@/frontend/co
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
 
-jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), usePathname: () => '/' }));
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), usePathname: () => '/', useRouter: () => mockRouter }));
+const mockRouter = { prefetch: jest.fn() };
 
 const allow = (may?: WorkspaceRight[]) => knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may }]);
 const LINE = 'You can look here. Ask an owner of the team if you want to change something.';

@@ -222,6 +222,7 @@ removed. Report security problems privately as described in
 
 ## More
 
+- [The words FLUJO shows](texts.md) and how to change them
 - [Documentation guidelines](documentation-guidelines.md)
 - [Maintainership basics](maintainership.md) and the
   [release and recovery drill](maintainer-drill.md), for people who want to help

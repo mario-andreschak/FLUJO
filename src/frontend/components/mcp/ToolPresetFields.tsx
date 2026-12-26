@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
-import GlobalReferenceEditor from '@/frontend/components/shared/GlobalReferenceEditor';
+import { GlobalReferenceEditor } from '@/frontend/components/shared/lazyEditors';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import type { MCPToolParameterPresets, MCPToolResponse } from '@/shared/types/mcp';

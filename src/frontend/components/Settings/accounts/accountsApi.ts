@@ -1,4 +1,4 @@
-import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
+import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
 import type {
   ApiResult, ApiToken, Loaded, PeopleList, Person, TeamCandidate, TeamMemberRow, TeamName, TeamRow, TeamsList,
 } from './types';

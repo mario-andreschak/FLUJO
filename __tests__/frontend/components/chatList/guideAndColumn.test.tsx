@@ -5,8 +5,11 @@ import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { BIG_TUTORIAL_STEPS } from '@/frontend/components/Tour/bigTutorialSteps';
 import { TOUR_STEPS } from '@/frontend/components/Tour/tourSteps';
 import { FOLDED } from '@/frontend/components/ui/columnWidth';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
 import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
+
+beforeAll(letTheBrowserMeasure);
 
 let tour: Record<string, unknown>;
 jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => tour }));

@@ -4,7 +4,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Box,
   Chip,
-  Container,
   Divider,
   InputAdornment,
   Link as MuiLink,
@@ -15,7 +14,6 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import { buildOpenApiDocument } from './openApi';
-import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import {
   API_GROUPS,
   ApiEndpoint,
@@ -24,7 +22,8 @@ import {
   workspaceHeaderForReference,
 } from './apiEndpoints';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
-import { PageHead, QuietButton } from '@/frontend/components/ui';
+import { PageHead, QuietButton, WayUp } from '@/frontend/components/ui';
+import { ADDRESSES_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
@@ -192,8 +191,8 @@ export default function ApiReference() {
   };
 
   return (
-    <Container maxWidth="md" sx={{ py: { xs: 2, md: 2.5 } }}>
-      <QuietButton href="/docs" startIcon={<ArrowBackRounded />} sx={{ ml: -1.5 }}>{t('help.title')}</QuietButton>
+    <Box sx={ADDRESSES_PAGE}>
+      <WayUp href="/docs">{t('help.title')}</WayUp>
       <Box sx={{ mb: 3 }}><PageHead title={t('docs.title')} description={t('docs.description')} /></Box>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
@@ -298,6 +297,6 @@ export default function ApiReference() {
           {t('docs.security')}
         </MuiLink>
       </Typography>
-    </Container>
+    </Box>
   );
 }
