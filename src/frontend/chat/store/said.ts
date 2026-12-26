@@ -1,4 +1,4 @@
-import { isInChatList, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
+import { fitsQuery, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { Asking } from './asking';
 import type { Core } from './core';
@@ -23,7 +23,7 @@ export function chatsWhereSaid({ said, rows, list }: Pick<ChatPageState, 'said' 
   const { q: _words, ...filter } = said.query;
   return [...said.places.keys()].filter(id => {
     const row = rows.get(id);
-    return row && !inList.has(id) && isInChatList(row, filter);
+    return row && !inList.has(id) && fitsQuery(row, filter);
   });
 }
 

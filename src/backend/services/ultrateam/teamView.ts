@@ -16,12 +16,12 @@ const MESSAGES_SHOWN = 50;
 
 /** `changesOf` names a task to show with everything that was changed about it. */
 export async function viewUltrateam(record: UltrateamRecord, changesOf?: string): Promise<UltrateamView> {
-  const view = await withUltrateamBoard(record.teamId, async (team) => {
+  const { view, events } = await withUltrateamBoard(record.teamId, async (team) => {
     const { view } = await readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState);
     if (changesOf) await addTaskChanges(view, record, team, changesOf);
-    return view;
+    return { view, events: await recentUltrateamEvents(record.teamId, team) };
   });
-  const messages = (await recentUltrateamEvents(record.teamId))
+  const messages = events
     .filter((event): event is Extract<TeamEvent, { type: 'message_sent' }> => event.topic === 'message' && event.type === 'message_sent')
     // A team message is one row per recipient on the board; show it once.
     .filter((event, index, all) => !event.groupId || all.findIndex((other) => other.groupId === event.groupId) === index)

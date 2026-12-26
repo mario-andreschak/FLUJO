@@ -249,13 +249,16 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 }
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
-export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
+export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
+  fitsQuery(row, query) && (query.view === 'deleted' || isShownRun(row, query.view === 'archived'));
+
+/** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
+export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.isMemoryUpkeep) return false;
   const view = query.view ?? 'active';
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
-  if (view !== 'deleted' && !isShownRun(row, view !== 'active')) return false;
   if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
   if (query.source !== undefined && sourceOf(row) !== query.source) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
@@ -451,8 +454,8 @@ export interface ChatRun {
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'memory' | 'automation' | 'test';
-  /** The app that is updated before the work can go on. */
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'machine' | 'place' | 'memory' | 'automation' | 'test';
+  /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
   /** The automation that works alone, so that everything else waits. */
   automation?: string;
