@@ -4,7 +4,7 @@ import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
-import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
+import { lookAtNamedFile, PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { openPersonaRecordFolder, readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
@@ -463,7 +463,7 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
 }
 
 async function statIfThere(filePath: string): Promise<BigIntStats | undefined> {
-  try { return await fs.lstat(filePath, { bigint: true }); }
+  try { return await lookAtNamedFile(filePath); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
