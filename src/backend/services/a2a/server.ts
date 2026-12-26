@@ -4,6 +4,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { flowService } from '@/backend/services/flow';
+import { withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
 import { mediaDataUrl, mediaTypeFromMime } from '@/shared/types/model/media';
 import { buildLocalAgentCard, INPUT_MODES, resolveTargetForTurn } from './localAgents';
@@ -235,7 +236,7 @@ async function runTask(
     const working = await saveA2ATask({ ...task, metadata }, callerId);
     if (isFinishedA2AState(working.status.state)) return working;
     onStarted(working);
-    const flow = target.flowDefinition ?? (target.flowId ? await flowService.getFlow(target.flowId) : null);
+    const flow = target.flowDefinition ?? (target.flowId ? await flowService.getFlow(target.flowId).catch(withoutUnreadable) : null);
     const startNodeId = flow ? getStartNodeId(flow) ?? undefined : undefined;
     const processNode = startNodeId ? { processNodeId: startNodeId } : {};
     const question: FlujoChatMessage = {

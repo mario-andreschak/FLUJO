@@ -1,3 +1,4 @@
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import { createHash } from 'crypto';
 
 import { revisionWithAppNames } from '../appNamesInChat';
@@ -44,7 +45,7 @@ export function buildBehaviorToolRegistry(input: {
       // Platform maintenance has dispatcher-owned evidence and commit semantics.
       // Advertising it as an ordinary nested Behavior bypasses that boundary and
       // falsely suggests the parent orchestrator will persist its prose result.
-      && behavior.slotKey !== 'maintain_memory'
+      && behavior.slotKey !== MEMORY_UPKEEP_ROLE
     ))
     .sort((left, right) => left.ref.localeCompare(right.ref));
 

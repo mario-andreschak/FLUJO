@@ -26,7 +26,7 @@ export default function ImproveTab({ shown }: { shown?: string }) {
     <Stack spacing={2} sx={{ maxWidth: 860 }}>
       {steps.length > 1 && (
         <Field select label={t('agentEdit.improve.step')} value={step.id} onChange={event => setChosen(event.target.value)}>
-          {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t)}</MenuItem>)}
+          {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t, undefined)}</MenuItem>)}
         </Field>
       )}
       {isSaved ? <ImproveAgents key={step.id} flowId={agent.id} nodeId={step.id} /> : <Spinner />}

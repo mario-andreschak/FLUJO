@@ -6,7 +6,11 @@ lost go through `HeldCollection` (`src/utils/storage/heldRecords.ts`): the newes
 not saved yet, and is written later. `saveUntilStored` (`src/utils/durableSave.ts`) tries again only what time or a
 person can clear up, and lets a lock go between two tries.
 
+An answer goes on too: what a chat has said so far waits in memory (`saveChatLater`, `linesNotSaved`), and an agent with
+memory keeps its right to work, which only another owner can take. Nothing may turn a failed save into a failed answer.
+
 Enforced by:
 - `__tests__/storage/heldRecords.test.ts`
 - `__tests__/scheduler/schedulerService.test.ts`
 - `__tests__/flow/workflowEngine.test.ts`
+- `__tests__/chat/fullDiskWhileAnswering.test.ts`

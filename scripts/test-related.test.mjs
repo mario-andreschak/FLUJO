@@ -419,7 +419,7 @@ test('every OPT_IN_JEST_SUITES entry toggles on and off with its documented env 
     ['__tests__/enduringAgents/goalAcceptance.test.ts', { PERSONA_GOAL_ACCEPTANCE_MODE: 'offline' }, 'linux', 'linux'],
     ['__tests__/enduringAgents/goalEnduranceAcceptance.test.ts', { PERSONA_GOAL_ENDURANCE_PHASE: 'bootstrap' }, 'linux', 'linux'],
     ['__tests__/enduringAgents/memoryScanPerf.test.ts', { FLUJO_PERF_TESTS: '1' }, 'linux', 'linux'],
-    ['__tests__/enduringAgents/memorySemanticRecallPerf.test.ts', { FLUJO_PERF_TESTS: '1' }, 'linux', 'linux'],
+    ['__tests__/enduringAgents/memoryRecallPerf.test.ts', { FLUJO_PERF_TESTS: '1' }, 'linux', 'linux'],
     ['__tests__/fleet/machines/runpodLive.test.ts', { FLUJO_RUNPOD_LIVE_KEY_FILE: '/tmp/runpod.key' }, 'linux', 'linux'],
     ['__tests__/flow/nativeOriginalHost.live.test.ts', { FLUJO_LIVE_CODEX_ORIGINAL_RECEIPT: '/tmp/r.json' }, 'linux', 'linux'],
     ['__tests__/mcp/isolatedMcpContainerSource.test.ts', { FLUJO_RUN_ISOLATION_SOURCE_PROBE: '1' }, 'linux', 'linux'],

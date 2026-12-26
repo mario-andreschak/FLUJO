@@ -37,7 +37,9 @@ import {
   loadCollectionItem,
   saveCollectionItem,
 } from '@/utils/storage/backend';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { isStorageError } from '@/utils/durableSave';
+import { UnchangedAnswers } from '@/utils/unchangedAnswer';
+import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 
 import { canonicalJson } from './behaviorRevisions';
@@ -52,7 +54,7 @@ import {
 } from './personaActivitySnapshot';
 import { resolvePersonaCoreRevision } from './personaCoreResolver';
 import { activityIdForMailbox, randomEnduringAgentId, stableEnduringAgentId } from './ids';
-import { getPersonaRuntimeClock } from './runtimeClock';
+import { getPersonaFilesystemClock, getPersonaRuntimeClock } from './runtimeClock';
 import {
   type PersonaRuntimeLock,
   withPersonaRuntimeLock,
@@ -77,7 +79,14 @@ import {
   type RawPersonaRuntimeEvent,
 } from './runtimeEvents';
 
+declare global {
+  var __flujo_held_persona_leases: UnchangedAnswers<PersonaLease> | undefined;
+}
+
 const runtimeClock = getPersonaRuntimeClock();
+const filesystemClock = getPersonaFilesystemClock();
+/** How long a file that has just been written settles before it can be told from its next version. */
+const LOOK_AGAIN_MS = 60;
 
 const log = createLogger('backend/services/enduringAgents/activityRuntime');
 
@@ -2146,13 +2155,52 @@ async function requireActiveRunnableLease(
   return { persona, lease, activity };
 }
 
+const heldLeases = globalThis.__flujo_held_persona_leases ??= new UnchangedAnswers<PersonaLease>();
+const heldLeaseKey = (personaId: string) => workspaceCacheKey('held-persona-lease', personaId);
+
+/** The lease, when it was found to be held before and nothing that said so has changed. Nothing is written for it. */
+async function heldLease(fence: PersonaLeaseFence, lock?: PersonaRuntimeLock): Promise<PersonaLease | undefined> {
+  const lease = (await heldLeases.standing(heldLeaseKey(fence.personaId), lock?.assertOwned))?.answer;
+  return lease && leaseMatchesFence(lease, fence) && lease.status === 'active' && leaseEnd(lease) > runtimeClock.now() ? lease : undefined;
+}
+
+async function requireActiveLease(lock: PersonaRuntimeLock, fence: PersonaLeaseFence): Promise<PersonaLease> {
+  return await heldLease(fence, lock)
+    ?? (await heldLeases.read(heldLeaseKey(fence.personaId), async () => (await requireActiveRunnableLease(lock, fence)).lease)).answer;
+}
+
 /** Verify the exact live fencing tuple immediately before external dispatch. */
 export async function assertPersonaActivityLease(value: unknown): Promise<PersonaLease> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
-  return withPersonaRuntimeLock(fence.personaId, async (lock) => {
-    const { lease } = await requireActiveRunnableLease(lock, fence);
-    return lease;
-  });
+  const held = await heldLease(fence);
+  if (held) return held;
+  try {
+    return await withPersonaRuntimeLock(fence.personaId, (lock) => requireActiveLease(lock, fence));
+  } catch (error) {
+    // A disk that takes no lock file, because it is full, takes nobody the right to work.
+    if (!isStorageError(error)) throw error;
+    return readHeldLease(fence);
+  }
+}
+
+/** Reads whether the lease is held without a lock, and so without putting anything right that a crash left behind. */
+async function readHeldLease(fence: PersonaLeaseFence): Promise<PersonaLease> {
+  for (;;) {
+    const { answer, isWhole } = await heldLeases.read(heldLeaseKey(fence.personaId), async () => {
+      const [persona, deletion, lease, history] = await Promise.all([
+        getPersona(fence.personaId), getPersonaDeletionTombstone(fence.personaId), getPersonaLease(fence.personaId), listPersonaLeaseRecords(fence.personaId),
+      ]);
+      const activity = await getPersonaActivity(fence.personaId, fence.activityId);
+      const isHeld = persona?.provisioningState === 'ready' && !deletion && lease !== null
+        && leaseMatchesFence(lease, fence) && lease.status === 'active' && leaseEnd(lease) > runtimeClock.now()
+        && history.every((record) => record.fencingToken < lease.fencingToken || sameLeaseAcquisition(record, lease))
+        && activity?.status === 'running' && activity.leaseId === lease.id;
+      if (!isHeld) throw new PersonaLeaseLostError(fence.personaId, `Persona lease ${JSON.stringify(fence.leaseId)} is no longer current.`);
+      return lease;
+    });
+    if (isWhole) return answer;
+    await filesystemClock.sleep(LOOK_AGAIN_MS);
+  }
 }
 
 export interface HeldPersonaActivityRead {
@@ -2231,7 +2279,7 @@ async function readOnceWithPersonaActivityLease<T>(
           await lock.assertOwned();
           assertOpen();
           // Real expiry is refused and recorded here before the read's own bound.
-          const { lease } = await requireActiveRunnableLease(lock, fence);
+          const lease = await requireActiveLease(lock, fence);
           assertWithinHalfLease(lease);
           await lock.assertOwned();
           assertOpen();
@@ -2274,10 +2322,8 @@ export async function commitWithPersonaActivityLease<T>(
 ): Promise<T> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
   return withPersonaRuntimeLock(fence.personaId, async (lock) => {
-    await requireActiveRunnableLease(lock, fence);
-    const result = await task();
-    await lock.assertOwned();
-    return result;
+    await requireActiveLease(lock, fence);
+    return task();
   });
 }
 
@@ -2312,7 +2358,7 @@ export async function listPendingPersonaActivityDeliveries(
 ): Promise<PersonaMailboxItem[]> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
   return withPersonaRuntimeLock(fence.personaId, async (lock) => {
-    await requireActiveRunnableLease(lock, fence);
+    await requireActiveLease(lock, fence);
     return (await listPersonaMailboxItems(fence.personaId))
       .filter((item) => item.status === 'coalesced'
         && item.targetActivityId === fence.activityId

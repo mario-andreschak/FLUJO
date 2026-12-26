@@ -3,6 +3,8 @@
  *
  * What was deleted although automations or agents need it stands under "Needs you", once for each such thing.
  */
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { movePersonaToTrash } from '@/backend/services/enduringAgents';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
@@ -19,7 +21,7 @@ import { matterOfMissing, type MatterAnswer, type MatterOptions } from '@/shared
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { TriggerConfig } from '@/shared/types/plannedExecution';
-import { runWithWorkspace } from '@/utils/workspace';
+import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -80,6 +82,21 @@ describe('an agent that three automations use is deleted', () => {
     expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'answered' });
   }));
 
+  it('names what could not be changed, and still stands there for it', isolated(async () => {
+    const [first, second, third] = await threeAutomationsLoseTheirAgent();
+    const scheduler = getSchedulerService();
+    const { update } = scheduler;
+    const busy = jest.spyOn(scheduler, 'update').mockImplementation(async (id, patch) => (
+      id === second ? { error: 'It is being changed just now' } : update.call(scheduler, id, patch)
+    ));
+    expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'refused', error: 'Could not change Noon.' });
+    for (const id of [first, third]) expect(await scheduler.get(id)).toMatchObject({ flowId: 'other' });
+    expect((await missing()).map(matter => optionsOf(matter).automations)).toEqual([['Noon']]);
+    busy.mockRestore();
+    expect(await answer(REPORT, { action: 'replace', value: 'other' })).toMatchObject({ outcome: 'answered' });
+    expect(await missing()).toEqual([]);
+  }));
+
   it('comes back from there, and can only be replaced when the trash does not have it any more', isolated(async () => {
     await threeAutomationsLoseTheirAgent();
     expect(await answer(REPORT, { action: 'bring-back' })).toMatchObject({ outcome: 'answered' });
@@ -123,6 +140,16 @@ describe('an agent that three automations use is deleted', () => {
     stop();
   }));
 });
+
+it('an agent whose file is damaged was not deleted', isolated(async () => {
+  await agent('report', 'Report writer');
+  await agent('other', 'Mail helper');
+  await automation('Morning', { flowId: 'report' });
+  await fs.writeFile(path.join(getWorkspaceDataDir(), 'db', 'flows', 'report.json'), '{"id": "rep');
+  (global as { __flujo_flowsCacheByWorkspace?: Map<string, unknown> }).__flujo_flowsCacheByWorkspace?.clear();
+  expect((await flowService.loadFlows()).map(({ id }) => id)).toEqual(['other']);
+  expect(await missing()).toEqual([]);
+}));
 
 it('an app that an automation waits for stands there, and an agent that only had it as a tool does not', isolated(async () => {
   await agent('worker', 'Worker');

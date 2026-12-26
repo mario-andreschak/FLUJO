@@ -81,6 +81,22 @@ test('an older version comes back in one click, and what was written until then 
   await expect(text).toHaveText(words);
 });
 
+test('a test on "Improve" that is not started yet stays, in another tab of the agent and after a reload', async ({ page }) => {
+  await open(page, '/flows?flow=report&mode=edit&tab=improve');
+  const words = 'What does Monday need?';
+  const asked = page.getByRole('textbox', { name: 'What is asked' });
+  await page.getByRole('button', { name: 'Add an example' }).click();
+  await asked.fill(words);
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await expect(asked).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Improve' }).click();
+  await expect(asked).toHaveValue(words);
+  await page.reload();
+  await expect(asked).toHaveValue(words);
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(asked).toHaveCount(0);
+});
+
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
   for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'Start from a template'], ['/packages', 'Install a ready-made agent']]) {
     await open(page, address);

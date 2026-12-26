@@ -1,9 +1,6 @@
 import { flowService } from '@/backend/services/flow';
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
-import {
-  PersonaDomainConflictError,
-  PersonaDomainNotFoundError,
-} from '@/backend/services/enduringAgents/domainMutation';
 import {
   flowsOfPersona,
   personaFlowPlaces,
@@ -95,6 +92,16 @@ export async function findFlowUsage(flowId: string): Promise<FlowUsage | null> {
   return flow && usageOf(flowId, flow.name || flowId);
 }
 
+/** The list leaves out a flow whose file cannot be read. That one is not gone. */
+async function isGone(flowId: string): Promise<boolean> {
+  try {
+    return !await flowService.getFlow(flowId);
+  } catch (error) {
+    if (error instanceof AgentNotReadableError) return false;
+    throw error;
+  }
+}
+
 /** Every place that uses a flow which is not here, for each such flow. */
 export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
   const [flows, personas, executions] = await Promise.all([
@@ -106,8 +113,8 @@ export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
     ...executions.flatMap(flowsOfAutomation),
   ]);
   for (const { id } of flows) named.delete(id);
-  const usages = await Promise.all([...named].map((flowId) => usageOf(flowId, flowId)));
-  return usages.filter(({ uses }) => uses.length > 0);
+  const usages = await Promise.all([...named].map(async (flowId) => await isGone(flowId) ? [await usageOf(flowId, flowId)] : []));
+  return usages.flat().filter(({ uses }) => uses.length > 0);
 }
 
 async function usageOf(flowId: string, flowName: string): Promise<FlowUsage> {
@@ -296,35 +303,31 @@ function rewriteSubflowSteps(parent: Flow, flowId: string, choice: FlowUseChoice
   };
 }
 
-/** Why a place could not move, for somebody who wants the flow gone. */
-function notDeleted(stopped: FlowDeleteOutcome): FlowDeleteOutcome {
-  return stopped.status === 'refused'
-    ? { ...stopped, error: `${stopped.error} The flow was not deleted. Places that were already switched stay switched.` }
-    : stopped;
-}
-
-/** One Persona record write each; stops at the first Persona that cannot change now. */
+/** One Persona record write each. A Persona that cannot be changed keeps the flow, and is named with what needs another one. */
 async function releasePersonas(
   flowId: string,
   personaAnswers: Map<string, { name: string; answers: PersonaFlowAnswers }>,
   summary: FlowDeleteSummary,
-): Promise<FlowDeleteOutcome | null> {
+): Promise<void> {
   for (const [personaId, { name, answers }] of personaAnswers) {
-    try {
-      const released = await releasePersonaFlow(personaId, flowId, answers);
-      if (released.changed && !summary.personas.includes(name)) summary.personas.push(name);
-      if (released.paused) summary.pausedPersonas.push(name);
-    } catch (error) {
-      if (error instanceof PersonaDomainConflictError && error.code === 'FLOW_USE_CHANGED') {
-        const fresh = await findFlowUsage(flowId);
-        return fresh ? { status: 'in-use', usage: fresh, changed: true } : { status: 'not-found' };
-      }
-      if (error instanceof PersonaDomainConflictError) return { status: 'refused', error: error.message };
-      if (error instanceof PersonaDomainNotFoundError) continue;
-      throw error;
-    }
+    const released = await orKept(`Persona "${name}"`, () => releasePersonaFlow(personaId, flowId, answers));
+    if (released?.changed && !summary.personas.includes(name)) summary.personas.push(name);
+    if (released?.paused) summary.pausedPersonas.push(name);
   }
-  return null;
+}
+
+/**
+ * Once places are being switched, nothing stops the delete any more: one that cannot be switched keeps the deleted
+ * flow, exactly as after a delete without a plan, and says that it needs another one.
+ */
+async function orKept<T>(place: string, change: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await change();
+  } catch (error) {
+    if (error instanceof BundledFlujoWorkloadError) throw error;
+    log.warn(`${place} could not be switched and needs another flow`, error);
+    return undefined;
+  }
 }
 
 /** What needs another flow once this one is gone, by name. */
@@ -366,13 +369,13 @@ async function moveFlowToTrash(
   return { status: 'deleted', deleted: { ...deleted, trashId: moved.trashId } };
 }
 
-/** Carries out what was chosen for each place that uses a flow; stops at the first one that cannot change now. */
+/** Carries out what was chosen for each place that uses a flow. */
 async function moveUses(
   { flowId, uses, copySources }: FlowUsage,
   plan: FlowDeletePlan,
   editor: SharedEditor | null,
   summary: FlowDeleteSummary,
-): Promise<FlowDeleteOutcome | null> {
+): Promise<void> {
   const personaAnswers = new Map<string, { name: string; answers: PersonaFlowAnswers }>();
   for (const source of copySources) {
     personaAnswers.set(source.personaId, { name: source.personaName, answers: { behaviors: {} } });
@@ -385,8 +388,7 @@ async function moveUses(
     else entry.answers.behaviors[use.place.behaviorRef] = plan.choices[use.key];
     personaAnswers.set(use.place.personaId, entry);
   }
-  const personasStopped = await releasePersonas(flowId, personaAnswers, summary);
-  if (personasStopped) return personasStopped;
+  await releasePersonas(flowId, personaAnswers, summary);
 
   const automationAnswers = new Map<string, Map<FlowAutomationRole, FlowUseChoice>>();
   for (const use of uses) {
@@ -401,49 +403,54 @@ async function moveUses(
       const execution = await scheduler.get(executionId);
       if (!execution) continue;
       const patch = automationPatch(execution, flowId, answers);
-      const result = await scheduler.update(executionId, patch);
-      if (result.error) {
-        return { status: 'refused', error: `Could not change automation "${execution.name}": ${result.error}.` };
-      }
-      summary.automations.push(execution.name);
-      if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
+      await orKept(`Automation "${execution.name}"`, async () => {
+        const { error } = await scheduler.update(executionId, patch);
+        if (error) throw new Error(error);
+        summary.automations.push(execution.name);
+        if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
+      });
     }
   }
 
   for (const use of uses) {
     if (use.place.kind !== 'subflow') continue;
+    const { flowId: parentId, flowName } = use.place;
     const choice = plan.choices[use.key];
-    const error = await rewriteSavedFlow(
-      use.place.flowId,
-      (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flowId)),
-      (parent) => rewriteSubflowSteps(parent, flowId, choice),
-      editor,
-    );
-    if (error) return { status: 'refused', error };
-    summary.flows.push(use.place.flowName);
+    await orKept(`Flow "${flowName}"`, async () => {
+      const error = await rewriteSavedFlow(
+        parentId,
+        (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flowId)),
+        (parent) => rewriteSubflowSteps(parent, flowId, choice),
+        editor,
+      );
+      if (error) throw new Error(error);
+      summary.flows.push(flowName);
+    });
   }
-  return null;
 }
 
 /** Gives every place that uses a flow which is not here another one. Returns why it could not, or `false` when nothing uses it. */
 export async function replaceMissingFlow(flowId: string, replaceWith: string, editor: SharedEditor | null): Promise<string | boolean> {
-  const usage = (await findUsesOfMissingFlows()).find((missing) => missing.flowId === flowId);
+  const usesNow = async () => (await findUsesOfMissingFlows()).find((missing) => missing.flowId === flowId);
+  const usage = await usesNow();
   if (!usage) return false;
   const plan: FlowDeletePlan = { choices: Object.fromEntries(usage.uses.map(({ key }) => [key, { replaceWith }])) };
   const replacementError = await checkReplacements(usage, plan);
   if (replacementError) return replacementError;
-  const stopped = await moveUses(usage, plan, editor, { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] });
-  return stopped?.status === 'refused' ? stopped.error : true;
+  await moveUses(usage, plan, editor, { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] });
+  const kept = await usesNow();
+  return kept ? `Could not change ${needingAnotherFlow(kept).join(', ')}.` : true;
 }
 
 /**
  * Moves a flow to the trash. Without a plan nothing else changes: what still
  * names the flow says that it needs another one, and works again as soon as
  * the flow is restored. With a plan the person's choices are carried out first.
+ * What cannot be done is told before the first change; after it, the delete always ends.
  */
 export async function deleteFlowAndMoveUses(
   flowId: string,
-  plan: FlowDeletePlan | null,
+  plan: FlowDeletePlan | ((usage: FlowUsage) => FlowDeletePlan) | null,
   editor: SharedEditor | null,
   trashParentId?: string,
 ): Promise<FlowDeleteOutcome> {
@@ -454,21 +461,21 @@ export async function deleteFlowAndMoveUses(
   }
   const usage = await findFlowUsage(flowId);
   if (!usage) return { status: 'not-found' };
-  if (!planAnswersEvery(usage.uses, plan)) return { status: 'in-use', usage, changed: true };
-  const replacementError = await checkReplacements(usage, plan);
+  const effectivePlan = typeof plan === 'function' ? plan(usage) : plan;
+  const mayAll = usage.uses.every((use) => use.canRemove || 'replaceWith' in (effectivePlan.choices[use.key] ?? {}));
+  if (!mayAll || !planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
+  const replacementError = await checkReplacements(usage, effectivePlan);
   if (replacementError) return { status: 'refused', error: replacementError };
 
   const summary: FlowDeleteSummary = { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] };
 
-  const stopped = await moveUses(usage, plan, editor, summary);
-  if (stopped) return notDeleted(stopped);
+  await moveUses(usage, effectivePlan, editor, summary);
 
   const remaining = await findFlowUsage(flowId);
   if (!remaining) return { status: 'not-found' };
-  const lateCopies = await releasePersonas(flowId, new Map(remaining.copySources.map((source) => (
+  await releasePersonas(flowId, new Map(remaining.copySources.map((source) => (
     [source.personaId, { name: source.personaName, answers: { behaviors: {} } }]
   ))), summary);
-  if (lateCopies) return notDeleted(lateCopies);
 
   const outcome = await moveFlowToTrash(flowId, needingAnotherFlow(remaining), editor, trashParentId);
   if (outcome.status !== 'deleted') return outcome;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { canonicalRealpath } from '@/utils/realpath';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { PersonaRecoveryChangedError, PersonaRecoveryError } from './personaRecoveryError';
 import { personaRecoveryBytes, type PersonaRecoveryFile } from './personaRecoveryZip';
 
@@ -87,6 +88,7 @@ export class PersonaRecoveryFileReader {
 
   private async find(relative: string, { grows = false }: FileOptions = {}): Promise<{ target: string; stats: Stats } | undefined> {
     const target = this.resolve(relative);
+    noteFileOfAnswer(target);
     if (grows) this.growing.add(target);
     const known = this.files.get(target);
     const stats = known ?? (await this.directory(path.dirname(target)) ? await this.statOptional(target) : undefined);

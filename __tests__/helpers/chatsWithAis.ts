@@ -37,8 +37,10 @@ type RequestBody = { model: string; stream?: boolean; messages: Array<{ role: st
 /** Chats through the real routes, storage and locks, answered by a server of the test's own. */
 export class ChatsWithAis {
   readonly asked: AskedAi[] = [];
-  /** The tools the AIs use next, one after the other, before they answer in words. A list is used in one answer. */
-  toolsToUse: Array<UsedTool | UsedTool[]> = [];
+  /** The tools the AIs use next, one after the other, before they answer in words. A list is used in one answer. `null`: words in between. */
+  toolsToUse: Array<UsedTool | UsedTool[] | null> = [];
+  /** These AIs answer that they have too much to do. */
+  readonly busy = new Set<string>();
   /** What an AI says instead of its usual answer. */
   says: (asked: AskedAi) => string | undefined = () => undefined;
   private held: Array<() => void> | undefined;
@@ -54,6 +56,10 @@ export class ChatsWithAis {
         const parts: Buffer[] = [];
         for await (const part of request) parts.push(Buffer.from(part as Buffer));
         const body = JSON.parse(Buffer.concat(parts).toString('utf8')) as RequestBody;
+        if (chats.busy.has(body.model)) {
+          response.writeHead(503, { 'content-type': 'application/json' }).end('{"error":{"message":"Too much to do"}}');
+          return;
+        }
         const said = await chats.answer(body);
         const answer = { id: `answer-${randomUUID()}`, created: 1, model: body.model };
         const finish = 'tool_calls' in said ? 'tool_calls' : 'stop';
