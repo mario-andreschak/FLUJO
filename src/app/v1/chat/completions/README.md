@@ -299,8 +299,8 @@ Requests that pass `metadata.conversationId` skip this matching entirely.
 
 The API returns appropriate HTTP status codes and error messages:
 
-- `400 Bad Request`: Invalid request format or parameters
-- `404 Not Found`: Requested flow not found
+- `400 Bad Request`: Invalid request format or parameters, a flow that does not exist, or a model whose address leads back to this FLUJO in a circle
+- `404 Not Found`: Requested model not found
 - `429 Too Many Requests`: Rate limit exceeded
 - `500 Internal Server Error`: Server-side error
 
@@ -313,6 +313,8 @@ interface ErrorResponse {
     type: string;          // Error type (e.g., 'invalid_request_error')
     code: string;          // Error code (e.g., 'invalid_model')
     param?: string;        // Parameter that caused the error (if applicable)
+    status?: number;       // HTTP status, also in a stream, where the answer itself was already 200
+    transient?: boolean;   // Whether asking again can help
     details?: any;         // Additional error details (if available)
   };
 }

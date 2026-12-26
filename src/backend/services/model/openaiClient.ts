@@ -2,8 +2,7 @@ import OpenAI, { AzureOpenAI } from 'openai';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { LLM_REQUEST_TIMEOUT_MS, LLM_TRANSPORT_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
-import { PASS_HEADER, passOfThisWork } from '@/backend/execution/flow/runBarrier';
-import { isOwnAddress } from '@/backend/services/fleet/localOrigin';
+import { headersToOwnAddress } from './ownRequests';
 import type { ExecutionOwnerModelRouting } from '@/backend/execution/extensions';
 
 export { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
@@ -90,8 +89,6 @@ export function getProviderDefaultHeaders(
 export function createOpenAIClient(opts: CreateOpenAIClientOptions): OpenAI {
   const { apiKey, baseURL, maxRetries = 2, timeout = LLM_REQUEST_TIMEOUT_MS, defaultHeaders } = opts;
 
-  const runPass = isOwnAddress(baseURL) ? passOfThisWork() : undefined;
-
   return new OpenAI({
     apiKey,
     baseURL,
@@ -99,7 +96,7 @@ export function createOpenAIClient(opts: CreateOpenAIClientOptions): OpenAI {
     fetchOptions: { dispatcher: openAITransport },
     maxRetries,
     timeout,
-    ...(defaultHeaders || runPass ? { defaultHeaders: { ...defaultHeaders, ...(runPass ? { [PASS_HEADER]: runPass } : {}) } } : {}),
+    defaultHeaders: { ...defaultHeaders, ...headersToOwnAddress(baseURL) },
   });
 }
 

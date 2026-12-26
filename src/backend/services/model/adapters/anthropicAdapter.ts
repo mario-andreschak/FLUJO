@@ -18,6 +18,7 @@ import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extension
 import { sameOriginFetch } from '@/utils/http/sameOriginFetch';
 import { ANTHROPIC_API_VERSION, ANTHROPIC_PREVIOUS_API_VERSION } from './anthropicApiVersion';
 import { anthropicDefaultMaxTokens } from './anthropicOutputCap';
+import { headersToOwnAddress } from '../ownRequests';
 
 const log = createLogger('backend/services/model/adapters/anthropicAdapter');
 
@@ -144,10 +145,11 @@ export function anthropicClientOptions(input: {
   apiKey: string;
   baseUrl?: string;
 }): ConstructorParameters<typeof Anthropic>[0] {
+  const own = headersToOwnAddress(input.baseUrl);
   return {
     ...(input.provider === 'openrouter'
-      ? { authToken: input.apiKey }
-      : { apiKey: input.apiKey, defaultHeaders: { 'X-Api-Key': input.apiKey, Authorization: null } }),
+      ? { authToken: input.apiKey, defaultHeaders: own }
+      : { apiKey: input.apiKey, defaultHeaders: { ...own, 'X-Api-Key': input.apiKey, Authorization: null } }),
     // Honour a custom base URL if one was configured; otherwise the SDK
     // default (api.anthropic.com) is used.
     ...(input.baseUrl ? { baseURL: input.baseUrl } : {}),

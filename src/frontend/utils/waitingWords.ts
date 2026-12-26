@@ -25,6 +25,10 @@ export function missingWords({ kind, automations, agents }: MissingThing, { tp }
 const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonNullable<Ended['lastError']>): boolean =>
   httpStatus === 402 || /insufficient_quota|billing/i.test(`${code} ${providerType}`) || /credit balance is too low/i.test(message);
 
+/** A service also answers 404 when the AI is there but cannot do what was asked, such as use tools. */
+const isNoSuchAi = ({ httpStatus, code = '', message }: NonNullable<Ended['lastError']>): boolean =>
+  code === 'model_not_found' || code === 'flow_not_found' || (httpStatus === 404 && !/\bsupport/i.test(message));
+
 /** What helps with these is no new try. */
 const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);
 
@@ -54,6 +58,8 @@ export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<R
     const service = lastError.provider && serviceNameOf(lastError.provider);
     return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
   }
+  if (lastError.code === 'asks_itself') return words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false);
+  if (isNoSuchAi(lastError)) return words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'));
   const kind = lastError.errorClass ?? 'unknown';
   return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined, !HELPED_OTHERWISE.has(kind));
 }

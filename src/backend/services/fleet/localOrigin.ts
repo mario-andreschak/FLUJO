@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os';
 import { isLoopbackHost } from './addressKinds';
 import { FleetError } from './errors';
 
@@ -53,12 +54,15 @@ export function localOrigin(env: NodeJS.ProcessEnv = process.env): string {
   });
 }
 
+const isOfThisComputer = (host: string): boolean =>
+  Object.values(networkInterfaces()).some((addresses) => addresses?.some(({ address }) => address === host.replace(/^\[|\]$/g, '')));
+
 /** Whether this address leads to this FLUJO itself. */
 export function isOwnAddress(address: string | undefined): boolean {
   if (!address || !URL.canParse(address)) return false;
   const { hostname, port, protocol } = new URL(address);
   try {
-    return isLoopbackHost(hostname) && port === new URL(localOrigin()).port && protocol === 'http:';
+    return (isLoopbackHost(hostname) || isOfThisComputer(hostname)) && port === new URL(localOrigin()).port && protocol === 'http:';
   } catch {
     return false;
   }

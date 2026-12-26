@@ -5,6 +5,12 @@ import type { StatisticsErrorClass } from '@/shared/types/statistics';
 /** Starts the message of a step whose AI model failed; the model's own reason follows it. */
 export const MODEL_FAILURE_PREFIX = 'Model execution failed: ';
 
+/** What went wrong, without the words that every program it passes puts before it again. */
+export function reasonOf(message: string, status: number): string {
+  const said = message.replace(MODEL_FAILURE_PREFIX, '');
+  return said.startsWith(`${status} `) ? said.slice(`${status} `.length) : said;
+}
+
 /** Why an agent cannot have one of its apps. `agentId` is the agent whose step has it: the one that was started, or a helper of it. */
 export interface AppProblem {
   kind: 'app-missing' | 'app-off' | 'app-signed-out' | 'app-silent';

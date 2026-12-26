@@ -109,7 +109,7 @@ export function streamDirectModelCompletion(
         return;
       }
       if (!result.success) {
-        send(failureChunk(new Error(result.error.message)));
+        send({ error: { ...result.error, status: result.statusCode } });
         close();
         return;
       }
