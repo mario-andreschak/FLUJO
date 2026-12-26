@@ -87,7 +87,7 @@ import { extractProviderErrorDetails, shapeCompletionError } from './providerErr
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
-import { buildWireContext, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
+import { buildWireContext, letRequestGoFirst, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -182,6 +182,7 @@ export class ModelHandler {
       { id: uuidv4(), role: 'system', content: input.system, timestamp: Date.now() } as FlujoChatMessage,
       { id: uuidv4(), role: 'user', content: input.user, timestamp: Date.now() } as FlujoChatMessage,
     ];
+    letRequestGoFirst(model);
     return ModelHandler.generateCompletion(model.id, '', callMessages, undefined, {
       modelCatalogAdmission: admission,
       answerTokens: input.answerTokens,
@@ -358,6 +359,7 @@ export class ModelHandler {
     const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
       modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
 
+    letRequestGoFirst(input.modelCatalogAdmission?.model);
     // Call generateCompletion once with the materialized provider projection.
     const response = await this.generateCompletion(modelId, prompt, effectiveMessages, tools, {
       modelCatalogAdmission: input.modelCatalogAdmission,
