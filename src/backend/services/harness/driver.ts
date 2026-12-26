@@ -21,7 +21,7 @@ import { harnessRunChangedAt, loadHarnessRun, openHarnessRunIds, saveHarnessRun 
 
 const log = createLogger('backend/services/harness/driver');
 
-interface Driver { controller: AbortController; done: Promise<void>; run?: HarnessRun; earlier: { of?: string; answers: HarnessEarlierAnswers } }
+interface Driver { controller: AbortController; done: Promise<void>; run?: HarnessRun; earlier: { of?: string; begunAt: Date; answers: HarnessEarlierAnswers } }
 const root = globalThis as typeof globalThis & { __flujoHarnessDrivers?: Map<string, Driver> };
 const drivers = root.__flujoHarnessDrivers ??= new Map();
 type Lock = Parameters<Parameters<typeof withWorkspaceRuntimeLock>[1]>[0];
@@ -42,7 +42,7 @@ export function driveHarnessRun(id: string): Promise<void> {
   const key = workspaceCacheKey(id);
   const running = drivers.get(key);
   if (running && !running.controller.signal.aborted) return running.done;
-  const driver: Driver = { controller: new AbortController(), done: Promise.resolve(), earlier: { answers: new Map() } };
+  const driver: Driver = { controller: new AbortController(), done: Promise.resolve(), earlier: { begunAt: new Date(), answers: new Map() } };
   driver.done = (async () => {
     await running?.done;
     await drive(id, driver);
@@ -104,6 +104,7 @@ async function step(id: string, { run: known, controller: { signal }, earlier }:
   if (!operation) { await save(); return run; }
   if (earlier.of !== operation.key) {
     earlier.of = operation.key;
+    earlier.begunAt = new Date();
     earlier.answers.clear();
   }
   const asked: HarnessAsked = {};
@@ -111,7 +112,7 @@ async function step(id: string, { run: known, controller: { signal }, earlier }:
   run.callsStarted++;
   await save();
   try {
-    await perform(run, operation, { signal, asked, earlier: earlier.answers }, save);
+    await perform(run, operation, { signal, asked, earlier }, save);
     run.standIn = asked.standIn;
     run.callsCompleted++;
     run.waiting = undefined;
@@ -141,7 +142,7 @@ function understood<T>(read: () => T): T {
   catch (error) { throw new UnusableAnswer(error instanceof Error ? error.message : String(error)); }
 }
 
-async function perform(run: HarnessRun, operation: HarnessOperation, { signal, asked, earlier }: { signal: AbortSignal; asked: HarnessAsked; earlier: HarnessEarlierAnswers }, save: () => Promise<void>) {
+async function perform(run: HarnessRun, operation: HarnessOperation, { signal, asked, earlier }: { signal: AbortSignal; asked: HarnessAsked; earlier: Driver['earlier'] }, save: () => Promise<void>) {
   const quiet = run.quiet ??= { longestMs: 0 };
   const beforeCall = async () => {
     signal.throwIfAborted();
@@ -153,7 +154,7 @@ async function perform(run: HarnessRun, operation: HarnessOperation, { signal, a
     if (tokens === null) run.unknownUsageCalls += completedCalls; else run.totalTokens += tokens;
   };
   const result: Pick<HarnessProbe, 'output' | 'durationMs' | 'tokens'> & Partial<HarnessProbe> = operation.kind === 'probe' && run.runtime
-    ? await probeHarnessRuntime(run, operation, { signal, asked, earlier, quiet, beforeCall, afterCall })
+    ? await probeHarnessRuntime(run, operation, { signal, asked, earlier: earlier.answers, begunAt: earlier.begunAt, quiet, beforeCall, afterCall })
     : await whileActive(signal, quiet, async (active, activity) =>
       askHarnessModel(run.input.modelId, operation, { signal: active, asked, activity, beforeCall, afterCall }));
   run.modelTimeMs += result.durationMs;
