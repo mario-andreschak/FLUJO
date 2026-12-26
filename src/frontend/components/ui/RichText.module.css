@@ -2,8 +2,17 @@
   overflow-wrap: anywhere;
 }
 
-.block + .block {
+.block + .block,
+.section + .section {
   margin-top: 12px;
+}
+
+.oneOfMany {
+  content-visibility: auto;
+}
+
+.asWritten {
+  white-space: pre-wrap;
 }
 
 .block > :first-child {
@@ -103,19 +112,61 @@
   font-size: 13.5px;
 }
 
-.text pre {
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+.code {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--code);
-  line-height: 20px;
 }
 
-.text pre.block {
-  margin-bottom: 0;
+.text li .code,
+.text blockquote .code {
+  margin: 8px 0 12px;
+}
+
+/* Code that is longer than a section looks like one block. */
+.section:has(+ .section > .code[data-goes-on]) > .code:last-child {
+  border-bottom-width: 0;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.section:has(> .code[data-goes-on]) {
+  margin-top: 0;
+}
+
+.code[data-goes-on] {
+  border-top-width: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.codeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding-inline: 14px 4px;
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
+.codeHead svg {
+  font-size: 16px;
+}
+
+/* The shade at an edge lies behind the text, and what belongs to the text covers it once the line ends there. */
+.text pre {
+  margin: 0;
+  padding: 0 14px 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: inherit;
+  background:
+    linear-gradient(to right, var(--code) 30%, transparent) left / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--code) 30%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to right, var(--line), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, var(--line), transparent) right / 16px 100% no-repeat scroll;
+  line-height: 20px;
 }
 
 .text pre code {

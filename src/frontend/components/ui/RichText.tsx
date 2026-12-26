@@ -1,15 +1,32 @@
 'use client';
 
-import { memo, useMemo } from 'react';
+import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MARKDOWN_LINK_COMPONENTS } from '@/frontend/components/shared/MarkdownLink';
+import { knowsWhatIsNear, whenNear } from '@/frontend/hooks/whenNear';
+import { CodeBlock } from './CodeBlock';
 import { blocksOf, type TextBlock } from './textBlocks';
+import { sectionsOf, type TextSection } from './textSections';
 import styles from './RichText.module.css';
 
 const plugins = [remarkGfm];
+
+const codeIn: NonNullable<Components['pre']> = ({ node, children }) => {
+  const [code] = node?.children ?? [];
+  if (code?.type !== 'element') return <pre>{children}</pre>;
+  const [language] = [code.properties.className ?? []].flat().map(String);
+  return (
+    <CodeBlock
+      language={language?.replace(/^language-/, '') ?? ''}
+      pieces={code.children.flatMap(child => child.type === 'text' ? child.value : [])}
+    />
+  );
+};
+
 const components: Components = {
   ...MARKDOWN_LINK_COMPONENTS,
+  pre: codeIn,
   table: ({ children }) => <div className={styles.wide}><table>{children}</table></div>,
 };
 
@@ -27,18 +44,7 @@ const Markdown = memo(function Markdown({ text, as = components }: { text: strin
   return <ReactMarkdown remarkPlugins={plugins} components={as}>{text}</ReactMarkdown>;
 });
 
-const CodePiece = memo(function CodePiece({ text }: { text: string }) {
-  return <span>{text}</span>;
-});
-
-function Block({ block }: { block: TextBlock }) {
-  if (block.kind === 'code') {
-    return (
-      <pre className={styles.block} data-text-block="" dir="ltr">
-        <code>{block.pieces.map((piece, at) => <CodePiece key={at} text={piece} />)}</code>
-      </pre>
-    );
-  }
+function Block({ block }: { block: Exclude<TextBlock, { kind: 'code' }> }) {
   const List = block.kind === 'list' && block.start !== undefined ? 'ol' : 'ul';
   return (
     <div className={styles.block} data-text-block="" dir="auto">
@@ -59,12 +65,48 @@ function Block({ block }: { block: TextBlock }) {
   );
 }
 
-/** Markdown, finished or still being written. Blocks that are finished stay as they are. */
+/** One of many stands there as plain text until somebody comes near it. */
+const Section = memo(function Section({ text, lines, isInCode, wholeCode, isOneOfMany, isLast }: TextSection & {
+  isOneOfMany: boolean;
+  isLast: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [isDrawn, setDrawn] = useState(isLast || !knowsWhatIsNear());
+  useEffect(() => isDrawn ? undefined : whenNear(box.current!, isNear => {
+    if (isNear) startTransition(() => setDrawn(true));
+  }), [isDrawn]);
+  const blocks = useMemo(() => isDrawn ? blocksOf(text) : [], [isDrawn, text]);
+  return (
+    <div
+      ref={box}
+      className={[styles.section, isOneOfMany ? styles.oneOfMany : '', isDrawn ? '' : styles.asWritten].join(' ')}
+      style={isOneOfMany ? { containIntrinsicBlockSize: `auto ${lines}lh` } : undefined}
+      dir={isDrawn ? undefined : 'auto'}
+    >
+      {isDrawn ? blocks.map((block, at) => block.kind === 'code' ? (
+        <CodeBlock
+          key={at}
+          pieces={block.pieces}
+          language={block.language}
+          whole={at === blocks.length - 1 ? wholeCode : undefined}
+          isInCode={at === 0 && isInCode}
+        />
+      ) : <Block key={at} block={block} />) : text}
+    </div>
+  );
+});
+
+/**
+ * Markdown, finished or still being written, of any length. Blocks that are finished stay as they are, and of a long
+ * text only what is near the window is read and drawn.
+ */
 export const RichText = memo(function RichText({ text }: { text: string }) {
-  const blocks = useMemo(() => blocksOf(text), [text]);
+  const sections = useMemo(() => sectionsOf(text), [text]);
   return (
     <div className={styles.text}>
-      {blocks.map((block, index) => <Block key={index} block={block} />)}
+      {sections.map((section, at) => (
+        <Section key={at} {...section} isOneOfMany={sections.length > 1} isLast={at === sections.length - 1} />
+      ))}
     </div>
   );
 });
