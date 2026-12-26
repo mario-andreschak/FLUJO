@@ -374,7 +374,7 @@ describe('installPackage — GitHub servers', () => {
     expect(preview.preview?.servers[0]).toEqual(expect.objectContaining({
       installCommand: 'pnpm install --frozen-lockfile',
       buildCommand: 'pnpm run build',
-    }), { stays: true });
+    }));
     expect(installGithubServerMock).not.toHaveBeenCalled();
 
     await installPackage({
@@ -427,7 +427,7 @@ describe('installPackage — GitHub servers', () => {
     expect(installed.errors).toEqual([]);
     expect(installGithubServerMock).toHaveBeenCalledWith(expect.objectContaining({
       installCommand: 'pnpm install --frozen-lockfile', buildCommand: 'pnpm run build',
-    }));
+    }), { stays: true });
   });
 
   it('adopts and configures an existing GitHub server without rebuilding it', async () => {
