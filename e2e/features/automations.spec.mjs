@@ -63,7 +63,8 @@ test('a person opens, switches, deletes and brings back an automation with the k
   await page.getByRole('menuitem', { name: 'Delete' }).focus();
   await page.keyboard.press('Enter');
   await expect(rows(page).filter({ hasText: 'Morning news' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Undo' }).focus();
+  await expect(page.getByText('Deleted.')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).last().focus();
   await page.keyboard.press('Enter');
   await expectOpen(page, 'news', 'Morning news');
 });
@@ -103,6 +104,7 @@ test('Back and Delete stay on the page after a change of the tab', async ({ page
   await rows(page).filter({ hasText: 'Weekly report' }).click();
   await page.getByRole('tab', { name: 'Day' }).click();
   await pageButton(page, /Morning news/).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Morning news' }).click();
   await expect(page).toHaveURL(/\?automation=news$/);
   await page.goBack();
   await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
