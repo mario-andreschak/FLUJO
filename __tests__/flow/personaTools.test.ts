@@ -347,6 +347,22 @@ describe('authored Persona tools', () => {
     });
   });
 
+  it('tells the agent which notes the user kept, whoever wrote them', async () => {
+    const note = { content: 'Closed on Mondays.', kind: 'semantic', trust: 'model_inference', importance: 0.5, createdAt: 1 };
+    recallPersonaMemoryMock.mockResolvedValue({
+      results: [
+        { item: { ...note, id: 'memory_kept', reviewedAt: 2 }, fits: true },
+        { item: { ...note, id: 'memory_by_itself' }, fits: true },
+      ],
+      total: 2, waiting: 0,
+    });
+    const { data } = await executePersonaTool('recall', { query: 'closed' }, {
+      executionAuthority: authority(),
+      personaAttribution: { personaId: 'persona_test', activityId: 'activity_test', behaviorRevisionId: 'revision_test' },
+    }) as { data: { memories: Array<{ id: string; kept_by_user?: true }> } };
+    expect(data.memories.filter(({ kept_by_user: kept }) => kept).map(({ id }) => id)).toEqual(['memory_kept']);
+  });
+
   it('turns a reusable lesson into a reviewable improvement under the live fence', async () => {
     const executionAuthority = authority();
     suggestBehaviorInstructionImprovementMock.mockResolvedValue({
