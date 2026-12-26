@@ -14,6 +14,7 @@ import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
 import {
+  listConversationSummaries,
   openConversationIndex,
   refreshConversationInIndex,
   removeConversationFromIndex,
@@ -361,9 +362,10 @@ async function sweep(trash: Trash): Promise<void> {
 
 /** Nobody looks for a try of an agent long after it. Then it goes the way of every deleted chat. */
 async function putOldTriesAway(): Promise<void> {
-  const old = (await listConversationSummaries())
-    .filter(({ isTry, updatedAt }) => isTry && updatedAt + TRASH_RETENTION_MS <= Date.now())
-    .map(({ id }) => id);
+  await listConversationSummaries();
+  const chats = await openConversationIndex();
+  const isOld = (id: string) => chats.get(id)!.updatedAt + TRASH_RETENTION_MS <= Date.now();
+  const old = [...chats.ids()].filter(id => chats.get(id)!.isTry && chats.versionsOf(id).every(isOld));
   if (old.length === 0) return;
   const { deleteConversations } = await import('./deleteConversations');
   await deleteConversations(old, 'never', 'helpers-too');

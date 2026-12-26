@@ -402,9 +402,11 @@ it('puts a try of an agent away once nobody used it for as long as deleted thing
   await saveChat(server, 'old-try', { isTry: true, updatedAt: long });
   await saveChat(server, 'new-try', { isTry: true, updatedAt: Date.now() });
   await saveChat(server, 'old-work', { updatedAt: long });
+  await saveChat(server, 'first-words', { isTry: true, updatedAt: long });
+  await saveChat(server, 'better-words', { isTry: true, updatedAt: Date.now(), versionOf: { first: 'first-words', chat: 'first-words', replaces: 'm1' } });
   server.trash.startConversationTrash();
   await waitUntil(async () => (await deleted()).includes('old-try'), { waitingFor: 'the old try to be deleted' });
-  expect(await live()).toEqual(expect.arrayContaining(['new-try', 'old-work']));
+  expect(await live()).toEqual(expect.arrayContaining(['new-try', 'old-work', 'first-words', 'better-words']));
   expect(await live()).not.toContain('old-try');
 });
 
