@@ -35,7 +35,7 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => {
     const chats = new Map<string, { id: string; parentConversationId?: string }>((await mockSummaries()).map((chat: { id: string }) => [chat.id, chat]));
     return {
-      version: 1, get: (id: string) => chats.get(id), ids: () => chats.keys(),
+      version: 1, get: (id: string) => chats.get(id), ids: () => chats.keys(), versionsOf: (id: string) => [id],
       helpersOf: (id: string) => [...chats.values()].filter(({ parentConversationId }) => parentConversationId === id).map((chat) => chat.id),
     };
   },
