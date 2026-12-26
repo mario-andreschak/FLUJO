@@ -7,6 +7,8 @@ import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
+import { takeOverAutomationsOf, waitingAutomationsOf } from '@/backend/services/accounts/waitingAutomations';
+import { getSchedulerService } from '@/backend/services/scheduler';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
@@ -101,6 +103,25 @@ describe('a turned-off owner\'s automatic runs', () => {
     await setAnnaDisabled(false);
     expect((await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' })).status).not.toBe('skipped');
     expect(runFlowMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('are named when a person leaves the team, and go on for an owner who takes them over', async () => {
+    const team = { id: 't_sales0000000000000', name: 'Sales', generation: 1, createdAt: now, members: [
+      { userId: ids.anna, role: 'owner' as const, state: 'member' as const },
+      { userId: ids.ben, role: 'member' as const, state: 'member' as const },
+    ] };
+    await mutateAccounts(() => accounts({ teams: [team], workspaces: { 'default-workspace': { ownerType: 'team', ownerId: team.id, assignedAt: now } } }));
+    const scheduler = getSchedulerService();
+    await runWithAccountPrincipal(session(ids.ben), async () => {
+      await scheduler.create(schedule);
+      await scheduler.create({ ...schedule, name: 'Off', enabled: false });
+    });
+    expect(await waitingAutomationsOf(session(ids.anna), ids.ben)).toEqual({ waiting: 0, canTakeOver: 0 });
+    await mutateAccounts(current => ({ ...current!, teams: [{ ...team, members: team.members.slice(0, 1) }] }));
+    expect(await waitingAutomationsOf(session(ids.anna), ids.ben)).toEqual({ waiting: 1, canTakeOver: 1 });
+    expect(await takeOverAutomationsOf(session(ids.anna), ids.ben)).toBe(1);
+    expect(await waitingAutomationsOf(session(ids.anna), ids.ben)).toEqual({ waiting: 0, canTakeOver: 0 });
+    expect((await scheduler.list()).map(({ execution }) => [execution.name, execution.startedBy])).toEqual([['Daily digest', ids.anna], ['Off', ids.ben]]);
   });
 
   it('let an admin still run one by hand while the owner is turned off', async () => {
