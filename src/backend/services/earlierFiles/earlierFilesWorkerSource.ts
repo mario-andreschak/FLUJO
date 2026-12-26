@@ -889,14 +889,13 @@ async function list(selection) {
 }
 
 function textOf(state, file, now) {
-  if (!state || state.kind === 'folder') return { size: 0, text: '' };
-  if (state.kind === 'link') return { size: state.size, text: state.target };
+  if (!state || state.kind === 'folder') return { size: 0, data: Buffer.alloc(0) };
+  if (state.kind === 'link') return { size: state.size, data: Buffer.from(state.target) };
   const content = contentRow(state.content);
   const from = content?.hash ? undefined : content ? placeOf(content.id) : now && holdsStill(state, file, now) ? file : undefined;
   if (!content && !from) return { size: state.size, isMissing: true };
   if (state.size > 1024 * 1024) return { size: state.size, isLarge: true };
-  const data = content?.hash ? Buffer.from(sql('SELECT data FROM content WHERE id=?').get(content.id).data) : fs.readFileSync(from);
-  return data.includes(0) ? { size: state.size, isBinary: true } : { size: state.size, text: data.toString('utf8') };
+  return { size: state.size, data: content?.hash ? sql('SELECT data FROM content WHERE id=?').get(content.id).data : fs.readFileSync(from) };
 }
 
 /** The text of a file before and after each call, the newest first. */

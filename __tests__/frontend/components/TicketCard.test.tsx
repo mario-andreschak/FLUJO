@@ -41,7 +41,8 @@ jest.mock('@/utils/logger', () => ({
 }));
 
 import { TicketCard } from '@/frontend/components/Tickets/TicketCard';
-import { SUPPORTED_LOCALES, translate, type Translator } from '@/frontend/i18n';
+import { SUPPORTED_LOCALES, type Translator } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import type { Ticket } from '@/shared/types/ticket';
 
 const onAsk = jest.fn();

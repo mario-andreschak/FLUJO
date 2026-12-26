@@ -44,7 +44,7 @@ import { claimNextPersonaActivity, completePersonaActivity, enqueuePersonaMailbo
 import { flowService } from '@/backend/services/flow';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
-import { translate } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { afterPowerLoss } from '../helpers/powerLoss';
 import { waitUntil } from '../helpers/waitFor';

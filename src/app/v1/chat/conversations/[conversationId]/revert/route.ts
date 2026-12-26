@@ -18,6 +18,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { messageText } from '@/utils/shared/edgeConditions';
 import { bringBackFiles, changedFiles } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -56,6 +57,7 @@ interface RestorePlan {
     files: FileChange[];
     /** A command or an app can have changed files FLUJO does not see. */
     isElsewhere: boolean;
+    /** The messages a person sees, without the steps of the work between them. */
     chatMessageCount: number;
   };
   chatHeadMessageIds: string[];
@@ -107,7 +109,8 @@ async function buildPlan(conversationId: string, context: RestoreContext): Promi
       previewId,
       files,
       isElsewhere,
-      chatMessageCount: chatTailMessageIds.length,
+      chatMessageCount: context.messages.slice(context.selectedIndex)
+        .filter(({ role, content }) => role === 'user' || (role === 'assistant' && messageText(content).trim())).length,
     },
     chatHeadMessageIds,
     chatTailMessageIds,

@@ -147,12 +147,14 @@ describe('conversation revert route', () => {
 
   it('shows what changed since the chosen message, and that a command may have changed more', async () => {
     readConversationLogMock.mockResolvedValue([message('m1'), message('m2')]);
+    projectMessagesMock.mockReturnValue([chatMessage('m1'), chatMessage('m2', 'user'),
+      { ...chatMessage('step'), content: '' }, { ...chatMessage('result'), role: 'tool' }, chatMessage('m3')]);
     changedMock.mockResolvedValue({ ...changed('second.ts'), isElsewhere: true });
 
     const response = await preview('m2');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ files: [{ shown: 'second.ts', kind: 'changed' }], isElsewhere: true, chatMessageCount: 1 });
+    expect(await response.json()).toMatchObject({ files: [{ shown: 'second.ts', kind: 'changed' }], isElsewhere: true, chatMessageCount: 2 });
     expect(changedMock).toHaveBeenCalledWith({ ...CHAT, since: 2 });
   });
 

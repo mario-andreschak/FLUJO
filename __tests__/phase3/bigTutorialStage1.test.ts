@@ -6,7 +6,7 @@ import {
   resolveBigTutorialWait,
   whereItGoesOn,
 } from '@/frontend/components/Tour/bigTutorialSteps';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import {
   buildTutorialChatFlow,
   findTutorialChatFlow,
@@ -83,7 +83,7 @@ describe('big tutorial — Stage 1', () => {
 
 describe('Stage 1 Chat agent bootstrap', () => {
   it('refuses to build an agent without a model binding', () => {
-    expect(() => buildTutorialChatFlow('', () => 'id')).toThrow('Connect an AI');
+    expect(() => buildTutorialChatFlow('', () => 'id')).toThrow('tour.big.error.needsAiForAgent');
   });
   it('builds the readable Start → Ask AI → Finish agent', () => {
     let id = 0;

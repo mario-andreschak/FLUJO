@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
+import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';

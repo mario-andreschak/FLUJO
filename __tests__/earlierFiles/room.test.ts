@@ -83,7 +83,7 @@ it('works on without room, and then asks before a file is gone for good', async 
   mockDisk.keepFree = Number.MAX_SAFE_INTEGER;
   await cleanEarlierFiles();
   expect(await askEarlierFiles('status', {})).toMatchObject({ isFull: true });
-  expect(await removal('Brief.txt')).toMatchObject({ ask: true, question: { reason: 'deleteForGood', about: chat.at('Brief.txt') } });
+  expect(await removal('Brief.txt')).toMatchObject({ ask: true, question: { reason: 'deleteForGood', about: 'Brief.txt' } });
   expect(await removal('nicht da.txt')).toEqual({ ask: false });
   await chat.calls('filesystem', 'write_file', { path: 'Brief.txt', content: 'neu', overwrite: true });
   expect(await chat.read('Brief.txt')).toBe('neu');
@@ -96,7 +96,7 @@ it('asks before it deletes a file larger than all the room there is, and not bef
   await chat.write('Film.mp4', randomBytes(3 * MB));
   await chat.write('Notiz.txt', 'klein');
   await chat.write('node_modules/groß.bin', randomBytes(3 * MB));
-  expect(await removal('Film.mp4')).toMatchObject({ ask: true, question: { about: chat.at('Film.mp4') } });
+  expect(await removal('Film.mp4')).toMatchObject({ ask: true, question: { about: 'Film.mp4' } });
   expect(await removal('Notiz.txt')).toEqual({ ask: false });
   expect(await removal('node_modules')).toEqual({ ask: false });
 });

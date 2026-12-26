@@ -43,6 +43,11 @@ Only the sign-in page has none.
   the menu", with the number of chats that need the person) stays in view while
   the page scrolls and opens it over the page. A choice, Back, Escape or a click
   beside it closes it.
+- A click on a place marks it at once. When its page is not there within a
+  moment, its title, its text and, in Settings, its search stand there with a
+  sign of loading, and the page before is gone. FLUJO fetches the pages one after
+  the other while nothing else is loading, the one under the pointer first, and
+  none when the browser says that the person saves data.
 - An app or a map in "full screen" stands above the column.
 - Above the page stands what the whole FLUJO needs a person for. In Docker it
   says when it cannot see that they are at this computer ("Show the lines",
@@ -143,6 +148,18 @@ subscription model and a paused automation. It always starts its own FLUJO from
 the production build and removes it afterwards. Evidence lands in
 `tool-approval-journey/`. The steps are listed in [Chats](talk.md)
 (`talk-tool-approval`).
+
+## Files journey
+
+`npm run journey:files` checks that what an AI does to a folder comes back, the way a
+person sees it: with a local stand-in AI and an ordinary folder without git, the AI
+writes, overwrites, moves and deletes files, one of them with a command, without a
+question. One file comes back from "Details", "Files", FLUJO is started again, and
+"Go back to here" brings back the rest. A file changed since stays with the earlier one
+beside it, a PDF reads as its text, and a file FLUJO cannot keep asks before it is gone
+for good. It always starts its own FLUJO from the production build and removes it
+afterwards. Evidence lands in `files-journey/`. The steps are listed in
+[Chats](talk.md) (`talk-places`).
 
 ## Human step journey
 

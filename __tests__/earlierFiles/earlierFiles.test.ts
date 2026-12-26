@@ -86,6 +86,22 @@ describe('a chat in an ordinary folder', () => {
     expect((await talkFiles())[0]).not.toHaveProperty('back');
   });
 
+  it('names the step only where several steps of an agent speak, as the talk does', async () => {
+    chat.state.answer = { by: { kind: 'agent', id: 'agent', name: 'Buchhaltung', steps: { check: 'Prüfen' }, ais: [], apps: [] } };
+    await chat.calls('filesystem', 'write_file', { path: 'Notiz.txt', content: 'eins\n' }, chat.id, 'check');
+    await chat.calls('filesystem', 'write_file', { path: 'Notiz.txt', content: 'zwei\n' }, chat.id, '9037be3e-dfae-4d89-bbc3-78b113c15397');
+    expect((await stepsOfFile({ chat: chat.id }, chat.at('Notiz.txt'))).map(({ node }) => node)).toEqual([undefined, 'Prüfen']);
+  });
+
+  it('compares the lines of texts only, whatever a file is made of', async () => {
+    await chat.write('Angebot.pdf', '%PDF-1.4\n1 0 obj\n');
+    await chat.write('Von Windows.txt', Buffer.from('\uFEFFStrom\r\n', 'utf16le'));
+    for (const name of ['Angebot.pdf', 'Von Windows.txt']) await chat.calls('filesystem', 'delete', { path: name });
+    expect((await stepsOfFile({ chat: chat.id }, chat.at('Angebot.pdf')))[0]).toMatchObject({ noLines: 'binary', lines: [] });
+    expect((await stepsOfFile({ chat: chat.id }, chat.at('Von Windows.txt')))[0].lines.map(({ text }) => text.trim())).toEqual(['Strom']);
+    expect(await fileOf('Angebot.pdf')).not.toHaveProperty('removed');
+  });
+
   it('does all of it after a restart too', async () => {
     await chat.calls('filesystem', 'delete', { path: 'R-1001.pdf' });
     await flushConversationLog(chat.id);

@@ -71,7 +71,7 @@ export interface ChatInFolder {
   /** The text of a file, and nothing when there is none. */
   read: (name: string) => Promise<string | undefined>;
   /** The AI calls a tool of an app, as its next step. */
-  calls: (app: string, tool: string, args: Args, conversationId?: string) => Promise<string>;
+  calls: (app: string, tool: string, args: Args, conversationId?: string, nodeId?: string) => Promise<string>;
   /** What a tool answers. */
   answers: (app: string, tool: string, args: Args, source?: ToolCallSource) => Promise<CallToolResult>;
   /** The AI runs a command in the folder. */
@@ -97,11 +97,11 @@ export async function chatInFolder(id: string): Promise<ChatInFolder> {
   await addAndSave(state, [says(`${id}-request`)]);
   const at = (name: string) => path.join(folder, name);
 
-  const calls = async (app: string, tool: string, args: Args, conversationId = id) => {
+  const calls = async (app: string, tool: string, args: Args, conversationId = id, nodeId?: string) => {
     const toolCallId = `call-${lastCall += 1}`;
     const answer = { ...says(`answer-${toolCallId}`, '', 'assistant'), tool_calls: [{ id: toolCallId, type: 'function' as const, function: { name: tool, arguments: '{}' } }] };
     await addAndSave(getConversationStates().get(conversationId)!, [answer]);
-    answerOf(await withToolCallOfRun({ toolCallId, conversationId, runId: 'run' }, () =>
+    answerOf(await withToolCallOfRun({ toolCallId, conversationId, runId: 'run', ...(nodeId ? { node: { nodeId } } : {}) }, () =>
       callTool(apps[app], app, tool, args, undefined, undefined, undefined, undefined, undefined, `run:${conversationId}`, undefined, undefined, conversationId)));
     return toolCallId;
   };

@@ -15,7 +15,7 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-const router = { push: (href: string) => window.history.pushState(null, '', href) };
+const router = { push: (href: string) => window.history.pushState(null, '', href), prefetch: () => undefined };
 
 export const useRouter = () => router;
 export const usePathname = () => useSyncExternalStore(subscribe, () => window.location.pathname);

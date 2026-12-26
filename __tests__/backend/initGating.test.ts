@@ -149,6 +149,7 @@ import {
 } from '@/backend/init';
 import { waitUntil } from '../helpers/waitFor';
 import { DEFAULT_WORKSPACE, ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDir, runWithWorkspace, workspaceExists } from '@/utils/workspace';
+import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { promises as fs } from 'node:fs';
 import { assertWorkerRequestReady, getWorkerBootstrapStatus, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { workerMcpServerReport } from '@/backend/services/workspace/workerMcpReason';
@@ -489,8 +490,10 @@ describe('backend init startup gating (#78)', () => {
       expect(armed).toEqual([DEFAULT_WORKSPACE]);
       expect(done).toBe(false);
 
+      const letSearchAgain = await runWithWorkspace('research', pauseConversationSearch);
       await fs.rm(getWorkspaceDir('research'), { recursive: true, force: true });
       await whileTimePasses(() => done);
+      letSearchAgain();
       expect(await workspaceExists('research')).toBe(false);
     });
   });
