@@ -68,30 +68,36 @@ function Row({ title, state, text, detail, progress, actions, children }: RowPro
 }
 
 interface BackupJobsProps {
+  /** Folds what is over under this title. What is at work or waits for the person is seen. */
+  list?: { title: string; help?: string };
   backups: readonly BackupJob[];
   file?: SendingFile | null;
   /** For what a person has to look at before it comes back. */
   onReview?: (backup: BackupJob) => void;
   onRestore?: (backup: BackupJob) => void;
   onSendAgain?: () => void;
-  onAsk: (method: 'POST' | 'DELETE', backup: BackupJob) => void;
+  onAsk: (method: 'POST' | 'DELETE', backup: BackupJob, body?: { undo: true }) => void;
 }
 
 /** What is being saved or restored, how far it is, and the backups that are kept here. */
-export default function BackupJobs({ backups, file, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
+export default function BackupJobs({ list, backups, file, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
   const { t, tp, formatDate, formatList, formatNumber } = useI18n();
   const size = useSize();
   const [toRemove, setToRemove] = useState<BackupJob | null>(null);
   const [asking, setAsking] = useState(false);
+  const [toUndo, setToUndo] = useState<BackupJob | null>(null);
+  const isAnythingOpen = backups.some((backup) => isAtWork(backup) || backup.state === 'review');
 
   const titleOf = ({ kind, createdAt, fileName }: BackupJob) => kind === 'backup'
     ? t('settings.backup.of', { date: formatDate(createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })
     : t('settings.backup.restoreOf', { name: fileName });
 
-  const resultOf = ({ kind, state, error, missingBytes, backup, restore, agents }: BackupJob): [StatusState, string] => {
+  const resultOf = ({ kind, state, error, missingBytes, backup, restore, agents, isUndoing, undone }: BackupJob): [StatusState, string] => {
     if (state === 'waiting') return ['paused', t('settings.backup.waiting')];
     if (state === 'review') return ['needs-you', t('settings.personaRecovery.review')];
     if (state === 'disk-full') return ['needs-you', missingBytes ? t('settings.backup.diskFull', { size: size(missingBytes) }) : t('settings.storageUsage.short')];
+    if (state === 'running' && isUndoing) return ['working', t('settings.backup.undoing')];
+    if (state === 'finished' && undone) return ['done', undone.kept > 0 ? tp('settings.backup.undone.except', undone.kept) : t('settings.backup.undone')];
     if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
     if (state === 'failed') return ['failed', t(kind === 'backup' ? 'settings.backup.createFailed' : ERRORS[error ?? 'failed'])];
     if (kind === 'backup') return backup?.status === 'partial' ? ['needs-you', t('settings.backup.partial')] : ['done', t('settings.backup.created')];
@@ -113,7 +119,8 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
   };
 
   const row = (backup: BackupJob) => {
-    const { kind, state, bytesDone, bytesTotal, error, leftOut, restore, path, agents, selections } = backup;
+    const { kind, state, bytesDone, bytesTotal, error, path, agents, selections, undone, undoUntil } = backup;
+    const { leftOut, restore } = undone ? { leftOut: [], restore: undefined } : backup;
     const [resultState, text] = resultOf(backup);
     const atWork = isAtWork(backup);
     const isKept = kind === 'backup' && state === 'finished';
@@ -144,8 +151,9 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
               const [page, label] = WHERE_NEEDED[selection];
               return <QuietButton key={selection} href={withWorkspaceUrl(page)}>{t(label)}</QuietButton>;
             })}
+            {undoUntil !== undefined && !atWork && <QuietButton onClick={() => setToUndo(backup)}>{t('ui.undo')}</QuietButton>}
             {mayTryAgain && <QuietButton onClick={() => onAsk('POST', backup)}>{t('common.tryAgain')}</QuietButton>}
-            <QuietButton onClick={() => { if (isKept) { setToRemove(backup); setAsking(true); } else onAsk('DELETE', backup); }}>
+            <QuietButton onClick={() => { if (isKept || undoUntil !== undefined && !atWork) { setToRemove(backup); setAsking(true); } else onAsk('DELETE', backup); }}>
               {t(atWork ? 'settings.backup.stop' : 'settings.backup.remove')}
             </QuietButton>
           </>
@@ -175,6 +183,7 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
     );
   };
 
+  const rows = <LongList items={backups} itemKey={({ id }) => id} label={list?.title ?? t('settings.backup.list')}>{row}</LongList>;
   return (
     <>
       {file && (
@@ -192,15 +201,29 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
           )}
         />
       )}
-      <LongList items={backups} itemKey={({ id }) => id} label={t('settings.backup.list')}>{row}</LongList>
+      {list ? (
+        <Fold title={list.title} defaultOpen={isAnythingOpen}>
+          {list.help && <Typography variant="body2" color="textSecondary">{list.help}</Typography>}
+          {backups.length > 0 ? rows : <Typography color="textSecondary">{t('settings.backup.list.none')}</Typography>}
+        </Fold>
+      ) : rows}
       <Question
         open={asking}
         title={t('common.deleteConfirm.title', { name: toRemove ? titleOf(toRemove) : '' })}
-        description={t('common.deleteConfirm.body')}
+        description={t(toRemove?.undoUntil === undefined ? 'common.deleteConfirm.body' : 'settings.backup.removeUndo')}
         actionLabel={t('settings.backup.remove')}
         safeLabel={t('common.cancel')}
         onAction={() => { setAsking(false); if (toRemove) onAsk('DELETE', toRemove); }}
         onClose={() => setAsking(false)}
+      />
+      <Question
+        open={toUndo !== null}
+        title={t('settings.backup.undoTitle')}
+        description={t('settings.backup.undoBody')}
+        actionLabel={t('ui.undo')}
+        safeLabel={t('common.cancel')}
+        onAction={() => { setToUndo(null); if (toUndo) onAsk('POST', toUndo, { undo: true }); }}
+        onClose={() => setToUndo(null)}
       />
     </>
   );

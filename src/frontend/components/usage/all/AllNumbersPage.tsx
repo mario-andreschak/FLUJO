@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Stack } from '@mui/material';
 import { PageHead, QuietButton, Section, TabbedContent, WayUp } from '@/frontend/components/ui';
 import { ALL_NUMBERS_WIDTH } from '@/frontend/components/ui/pageMargins';
+import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey, type StatisticsDashboardFilters,
@@ -14,7 +15,7 @@ import NumbersSearch from '../NumbersSearch';
 import NumbersTable from '../NumbersTable';
 import { addressOfPeriod, periodNamed, type Period } from '../period';
 import PeriodChoice from '../PeriodChoice';
-import { PreparingNote, ReadingBar, ReadingFailed, TimeZoneNote } from '../Reading';
+import { PreparingNote, ReadingBar, TimeZoneNote } from '../Reading';
 import { ALL_NUMBERS_PAGE, SEARCH, USAGE_PAGE, useUsageAddress } from '../useUsageAddress';
 import { useNumbers } from '../useNumbers';
 import type { NumbersColumnName } from '../useNumbersColumns';
@@ -78,7 +79,7 @@ export default function AllNumbersPage() {
   const [list, setList] = useState<StatisticsDetailKind>();
   const today = todayIn(ownTimeZone());
   const view = VIEW_NAMES.find(name => name === params.get('show')) ?? 'overview';
-  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, filters, view }, read);
+  const { shown, isWaiting, failure, again } = useNumbers({ period, filters, view }, read);
   const request = useMemo(() => requestOf({ period, filters }), [period, filters]);
 
   const setFilter = (field: StatisticsArrayFilterKey, values: readonly string[]) => change({ [addressNameOf(field)]: values });
@@ -150,7 +151,7 @@ export default function AllNumbersPage() {
         />
       </div>
       <ActiveFilters filters={filters} rankings={shown?.answer.rankings} onChange={setFilter} onClear={() => change(withoutFilters)} />
-      {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
+      {Boolean(failure) && (shown ? <MayBeOld failure={failure} onTryAgain={again} /> : <NotRead failure={failure} onTryAgain={again} />)}
       <TimeZoneNote used={shown?.answer.timeZone} />
       <PreparingNote isPreparing={shown?.answer.isPreparing} />
       <div>

@@ -8,6 +8,7 @@ import { useMachineChanges } from '@/frontend/components/MachineChanges/machineC
 import { EmptyState, ListAndDetails, MainButton, MoreMenu, PageHead, Sheet, TabbedContent, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { GoneHere } from '@/frontend/components/trash/Gone';
+import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useIsReached } from '@/frontend/hooks/useIsReached';
@@ -16,6 +17,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { lazyEssential } from '@/frontend/lazy';
 import type { FleetMachineView } from '@/shared/types/fleet';
+import { saidBy } from '../problemWords';
 import FleetProblemAlert from '../FleetProblemAlert';
 import { defaultOpenWindow } from '../openMachine';
 import AccountsSheet from '../sheets/AccountsSheet';
@@ -94,9 +96,7 @@ export default function MachinesPage() {
       <>
         <PageHead title={title} />
         <Box sx={{ mt: 2 }}>
-          {isReached && fleet.problem
-            ? <FleetProblemAlert problem={fleet.problem} heading={t('fleet.page.loadFailed')} onRetry={() => { void refresh(); }} retrying={fleet.loading} />
-            : <Spinner />}
+          {fleet.problem ? <NotRead failure={fleet.problem} reason={saidBy(fleet.problem, t, words.locale)} onTryAgain={refresh} /> : <Spinner />}
         </Box>
       </>
     );
@@ -144,9 +144,9 @@ export default function MachinesPage() {
   const isReadingStill = building.loading || !outside.isRead || (isUnknownTeam && !older.isRead);
   const isGone = opened && !openedEntry && !became && !isReadingStill;
   const { isBeside } = address;
+  const goneMachine = isGone && opened.kind === 'machine' ? opened.id : undefined;
   const offersMap = !isPhone || isReadableOnPhone({ ...everything, openKey: opened && keyOf(opened), hrefOf: address.hrefOfOpened, stateOf }, words);
   const isMap = address.isMap && offersMap;
-  const goneMachine = isGone && opened.kind === 'machine' ? opened.id : undefined;
   const shownEntry = openedEntry ?? (isMap || goneMachine ? undefined : entries[0]);
   const openKey = shownEntry && keyOf(openedOf(shownEntry, thisMachine.machineId));
   const isAlone = entries.length === 1;

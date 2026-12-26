@@ -2,6 +2,7 @@
 
 import React, { useId } from 'react';
 import { Box, Typography } from '@mui/material';
+import { useIsSought } from './Sought';
 
 /** Ids that tie the control to the words of its row. */
 export interface SettingRowIds {
@@ -22,6 +23,7 @@ export interface SettingRowProps {
 export default function SettingRow({ label, description, children }: SettingRowProps) {
   const id = useId();
   const labelId = `${id}-label`;
+  const isSought = useIsSought(label);
   const descriptionId = description ? `${id}-description` : undefined;
 
   return (
@@ -37,10 +39,11 @@ export default function SettingRow({ label, description, children }: SettingRowP
         borderTop: 1,
         borderColor: 'divider',
         '&:first-of-type': { borderTop: 0 },
+        ...(isSought ? { bgcolor: 'action.selected', mx: -1.5, px: 1.5 } : {}),
       }}
     >
       <Box sx={{ minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
-        <Typography component="label" id={labelId} htmlFor={id} sx={{ display: 'block', fontWeight: 570 }}>
+        <Typography component="label" data-known id={labelId} htmlFor={id} sx={{ display: 'block', fontWeight: 570 }}>
           {label}
         </Typography>
         {description ? (

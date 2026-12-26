@@ -204,5 +204,5 @@ it('says so when the numbers below are not those of the last choice', async () =
   open('/statistics/all?show=flows');
   await screen.findByRole('link', { name: 'Newsletter' });
   act(() => window.history.pushState(null, '', '/statistics/all?show=flows&flowId=flow-1'));
-  expect(await screen.findByText(/Below are still the numbers from before\./)).toBeInTheDocument();
+  expect(await screen.findByText(/What you see here may be out of date\./)).toBeInTheDocument();
 });

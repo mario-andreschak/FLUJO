@@ -82,6 +82,7 @@ export const MODEL_FIELDS = {
   /** Which machine of the fleet a Fleet model runs on; its relay key is scrubbed with ApiKey. */
   fleet: 'copy',
   apiName: 'drop',
+  keyRefused: 'drop',
   /** Which connected outside agent it is; without that agent in the team's workspace it says to connect it. */
   a2a: 'copy',
 } as const satisfies Record<keyof Required<Model>, FieldRule>;

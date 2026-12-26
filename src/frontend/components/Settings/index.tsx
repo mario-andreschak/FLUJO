@@ -2,7 +2,7 @@
 
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { EmptyState, HeadSearch, PageHead, QuietButton, Section } from '@/frontend/components/ui';
+import { EmptyState, HeadSearch, PageHead, QuietButton, Section, Sought, SoughtText } from '@/frontend/components/ui';
 import { SETTINGS_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -10,32 +10,33 @@ import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { appNameOf, APPS, type App } from './AppsKeptReadySettings';
 import { addressOf, GroupList, GroupSelect } from './GroupChoice';
-import { matcherOf } from './searching';
-import { ELSEWHERE, GROUPS, placeOf, SECTIONS, type GroupId, type SettingsSection } from './sections';
+import { placeOf, type GroupId, type SettingsPlace } from './places';
+import { searchablePlaces } from './searchablePlaces';
+import { findPlaces, matcherOf, soughtBy } from './searching';
+import { SECTIONS } from './sections';
 import { ForOneself } from '@/frontend/access/LookOnly';
 import Needs from '@/frontend/access/Needs';
 
 const BESIDE = '@container (min-width: 760px)';
 
-/** What holds every word of the query, under any group and in other parts of FLUJO. */
+/** What fits the query, under any group and in other parts of FLUJO, the best first. */
 function useFound(query: string) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { value: apps } = useReading<App[]>(query ? APPS : null);
   return useMemo(() => {
-    const matches = matcherOf(query);
-    const appNames = apps?.map(appNameOf) ?? [];
+    const places = searchablePlaces(t, locale, apps?.map(appNameOf));
+    const { items, isNearest } = query ? findPlaces(query, places) : { items: [], isNearest: false };
     return {
-      matches,
-      sections: SECTIONS.filter(({ id, group, title, description, words, names = [] }) => {
-        const keys = [GROUPS.find((one) => one.id === group)?.title, title, description, ...words].filter((key) => key !== undefined);
-        return matches([...keys.map((key) => t(key)), ...names, ...(id === 'mcpStartup' ? appNames : [])].join(' '));
-      }),
-      elsewhere: ELSEWHERE.filter(({ title, words }) => matches(`${t(title)} ${t(words)}`)),
+      matches: matcherOf(query),
+      isNearest,
+      areLinksFirst: items.length > 0 && 'href' in items[0],
+      sections: items.flatMap((item) => 'href' in item ? [] : SECTIONS.filter(({ id }) => id === item.id)),
+      elsewhere: items.flatMap((item) => 'href' in item ? [item] : []),
     };
-  }, [apps, query, t]);
+  }, [apps, query, t, locale]);
 }
 
-function Allowed({ isPersonal, needs, children }: Pick<SettingsSection, 'isPersonal' | 'needs'> & { children: React.ReactElement }) {
+function Allowed({ isPersonal, needs, children }: Pick<SettingsPlace, 'isPersonal' | 'needs'> & { children: React.ReactElement }) {
   if (isPersonal) return <ForOneself>{children}</ForOneself>;
   return needs ? <Needs right={needs}>{children}</Needs> : children;
 }
@@ -70,6 +71,14 @@ function Groups() {
   const isSearching = query !== '';
   const shown = isSearching ? found.sections : SECTIONS.filter((section) => section.group === group);
   const elsewhere = isSearching ? found.elsewhere : [];
+  const isSought = useMemo(() => isSearching ? soughtBy(query) : undefined, [isSearching, query]);
+  const links = elsewhere.length > 0 && (
+    <Section title={t('settings.elsewhere')}>
+      {elsewhere.map(({ id, title, href }) => (
+        <Box key={id} sx={{ ml: -1.5 }}><QuietButton href={href}>{t(title)}</QuietButton></Box>
+      ))}
+    </Section>
+  );
 
   useEffect(() => {
     if (!addressed || isLoading) return;
@@ -83,7 +92,7 @@ function Groups() {
     setTyped('');
     writeAddress('pushState', addressOf(next));
   };
-  const status = isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : undefined;
+  const status = isLoading ? t('common.loading') : isSearching ? found.isNearest && found.sections.length ? t('settings.search.nearest') : tp('settings.search.found', shown.length + elsewhere.length) : undefined;
   const choice = { chosen: isSearching ? undefined : group, onChoose: choose };
 
   return (
@@ -95,21 +104,23 @@ function Groups() {
         </Box>
         <Box sx={{ [BESIDE]: { display: 'none' } }}><GroupSelect {...choice} /></Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 4, minWidth: 0, minHeight: 320, [BESIDE]: { pl: 4 } }}>
-          {status && (isLoading || shown.length > 0) && <Typography aria-hidden color="textSecondary">{status}</Typography>}
-          {!isLoading && shown.map(({ id, title, description, Component, isPersonal, needs }) => (
-            <Section key={id} title={t(title)} description={description && t(description)} anchor={id}>
-              <Allowed isPersonal={isPersonal} needs={needs}>
-                <Component open={isSearching || id === addressed} matches={isSearching ? found.matches : undefined} />
-              </Allowed>
-            </Section>
-          ))}
-          {elsewhere.length > 0 && (
-            <Section title={t('settings.elsewhere')}>
-              {elsewhere.map(({ id, title, href }) => (
-                <Box key={id} sx={{ ml: -1.5 }}><QuietButton href={href}>{t(title)}</QuietButton></Box>
-              ))}
-            </Section>
-          )}
+          {status && (isLoading || shown.length + elsewhere.length > 0) && <Typography aria-hidden color="textSecondary">{status}</Typography>}
+          {found.areLinksFirst && links}
+          <Sought value={isSought}>
+            {!isLoading && shown.map(({ id, title, description, Component, isPersonal, needs }, at) => (
+              <Section
+                key={id}
+                title={isSearching && at === 0 && !found.areLinksFirst && !found.isNearest ? <SoughtText>{t(title)}</SoughtText> : t(title)}
+                description={description && t(description)}
+                anchor={id}
+              >
+                <Allowed isPersonal={isPersonal} needs={needs}>
+                  <Component open={isSearching || id === addressed} matches={isSearching ? found.matches : undefined} />
+                </Allowed>
+              </Section>
+            ))}
+          </Sought>
+          {!found.areLinksFirst && links}
           {shown.length + elsewhere.length === 0 && (
             <EmptyState
               title={t('settings.search.nothing')}

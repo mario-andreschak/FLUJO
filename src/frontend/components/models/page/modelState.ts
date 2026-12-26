@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
@@ -21,19 +23,25 @@ export type ModelState =
   | { kind: 'usedUp'; until: string | null }
   | { kind: 'signedOut'; provider: SubscriptionProvider }
   | { kind: 'noKey' }
+  | { kind: 'keyRefused' }
   /** The machine it runs on is not connected any more. */
   | { kind: 'noMachine'; machine: GoneThing }
   | { kind: 'away'; text: string }
   | { kind: 'noAddress' }
+  /** Something typed for its connection waits for the button that saves it. */
+  | { kind: 'unsaved' }
   | { kind: 'works' }
   | { kind: 'noTools' }
   | { kind: 'fails' };
 
-type BrokenState = Extract<ModelState, { kind: 'signedOut' | 'noKey' | 'noAddress' | 'fails' }>;
-const BROKEN: ReadonlySet<ModelState['kind']> = new Set<BrokenState['kind']>(['signedOut', 'noKey', 'noAddress', 'fails']);
+type BrokenState = Extract<ModelState, { kind: 'signedOut' | 'noKey' | 'keyRefused' | 'noAddress' | 'fails' }>;
+const BROKEN: ReadonlySet<ModelState['kind']> = new Set<BrokenState['kind']>(['signedOut', 'noKey', 'keyRefused', 'noAddress', 'fails']);
 
 /** The person has something to do before this AI answers. */
 export const isBroken = (state: ModelState | undefined): state is BrokenState => state !== undefined && BROKEN.has(state.kind);
+
+/** It cannot answer in a chat now. */
+const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'noKey', 'keyRefused', 'noAddress', 'usedUp', 'noMachine', 'away']);
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
@@ -52,6 +60,7 @@ export function stateOf(model: Model, { allowance, now, signIns, tested, goneMac
   if (away) return { kind: 'away', text: away };
   const missing = missingOf(model);
   if (missing === 'address') return { kind: 'noAddress' };
+  if (model.keyRefused) return { kind: 'keyRefused' };
   if (tested === 'fails' || tested === 'noTools') return { kind: tested };
   if (missing === 'key') return { kind: 'noKey' };
   const connection = connectionOf(model);
@@ -83,6 +92,20 @@ export function useModelStates(models: readonly Model[], signIns: readonly Detec
       allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines, away: awayText(fleetMachineOf(model)),
     });
   }, [rows, now, signIns, tested, goneMachines, awayText]);
+}
+
+const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};
+const NOTHING_FOUND: readonly DetectedSubscription[] = [];
+
+/** Why an AI cannot answer now, in words. Nothing about one that can. */
+export function useWhyNoAnswer(models: readonly Model[]): (model: Model) => string | undefined {
+  const found = useReading('found', useSetupServices().subscriptions);
+  const stateOfNow = useModelStates(models, found.value ?? NOTHING_FOUND, NOT_TESTED);
+  const textOf = useStateText();
+  return model => {
+    const state = stateOfNow(model);
+    return state && CANNOT_ANSWER.has(state.kind) ? textOf(state) : undefined;
+  };
 }
 
 /** "until Friday", "until 14:00": as near as a person thinks of it. */

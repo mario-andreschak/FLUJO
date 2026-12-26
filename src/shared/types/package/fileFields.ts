@@ -49,6 +49,7 @@ export const MODEL_IN_FILE = {
   standInId: 'beside',
   fallbackPolicy: 'beside',
   ApiKey: 'stays',
+  keyRefused: 'stays',
   apiName: 'stays',
   guidance: 'stays',
   ownerCredentialBinding: 'stays',

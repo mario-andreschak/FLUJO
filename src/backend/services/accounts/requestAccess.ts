@@ -4,7 +4,7 @@ import {
 import { createLogger } from '@/utils/logger';
 import { requiredOwnerScopes } from '@/backend/services/security/ownerAccess';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { activeUser, decideBackgroundRouteAccess, decideRouteAccess, type AccessDenial } from './access';
+import { type AccessDenial, activeUser, decideBackgroundRouteAccess, decideRouteAccess, listAccessibleWorkspaces } from './access';
 import { routeCapabilityFor } from './routeCapabilities';
 import { RUN_SIGN_HEADER, runSignOpens, signedRequest } from './runSign';
 import { AccountsDamagedError, loadAccountsState } from './store';
@@ -37,17 +37,18 @@ export type AccountGate =
     readonly user: AccountUser | null;
     /** Set when FLUJO's own tool server asks for an automation or an agent, so nobody is signed in. */
     readonly background?: BackgroundActor;
+    /** The workspace an API token means that named none. */
+    readonly meant?: string;
   }
   | { readonly kind: 'denied'; readonly response: Response };
 
 const DEFAULT_WORKSPACE = 'default-workspace';
 
-/** The workspace a request selects, read the same way as `parseWorkspaceParam` in `src/app/api/_workspace.ts`. */
-export function selectedWorkspace(request: Request): string {
+/** The workspace a request names, read the same way as `parseWorkspaceParam` in `src/app/api/_workspace.ts`. */
+function namedWorkspace(request: Request): string | undefined {
   let raw: string | null = null;
   try { raw = new URL(request.url).searchParams.get('workspace'); } catch { /* relative test URL */ }
-  if (raw === null) raw = request.headers.get('x-flujo-workspace');
-  return raw === null || raw === '' ? DEFAULT_WORKSPACE : raw;
+  return (raw ?? request.headers.get('x-flujo-workspace')) || undefined;
 }
 
 function json(body: Record<string, unknown>, status: number, headers: Record<string, string> = {}): Response {
@@ -129,6 +130,21 @@ function noticeOwnerPolicyIgnored(): void {
   log.info('Multi-user mode is on: people sign in with their own accounts and the owner policy (FLUJO_OWNER_AUTH_FILE) is not used.');
 }
 
+/** The workspaces an API token may open that named none, unless the usual one is among them. */
+function meantWorkspaces(accounts: AccountsFile, principal: AccountPrincipal, now: number): readonly string[] {
+  const own = listAccessibleWorkspaces(accounts, principal, Object.keys(accounts.workspaces), now);
+  const names = typeof own === 'string' ? [] : own.map(({ workspace }) => workspace);
+  return names.includes(DEFAULT_WORKSPACE) ? [] : names;
+}
+
+function whichWorkspaceResponse(names: readonly string[]): Response {
+  return json({
+    error: `Say which workspace you mean: add ?workspace=NAME to the address, or send the header x-flujo-workspace. Yours are: ${names.join(', ')}.`,
+    code: 'WORKSPACE_NOT_NAMED',
+    workspaces: names,
+  }, 400);
+}
+
 /** Decide one request. See {@link AccountGate}. */
 export async function gateAccountRequest(request: Request, now = Date.now()): Promise<AccountGate> {
   if (isWorkerMode()) return { kind: 'off' };
@@ -140,20 +156,29 @@ export async function gateAccountRequest(request: Request, now = Date.now()): Pr
   let pathname = '/';
   try { pathname = new URL(request.url).pathname; } catch { /* relative test URL */ }
   const route = routeCapabilityFor(pathname, request.method);
-  const workspace = selectedWorkspace(request);
+  const named = namedWorkspace(request);
+  const wanted = named ?? DEFAULT_WORKSPACE;
   const sign = request.headers.get(RUN_SIGN_HEADER);
   const signed = sign === null ? undefined : signedRequest(sign);
-  if (sign !== null && (!signed || !runSignOpens(route?.pattern))) return { kind: 'denied', response: denialResponse('sign-in-required', workspace) };
-  if (signed && signed.workspace !== workspace) return { kind: 'denied', response: denialResponse('not-found', workspace) };
+  if (sign !== null && (!signed || !runSignOpens(route?.pattern))) return { kind: 'denied', response: denialResponse('sign-in-required', wanted) };
+  if (signed && signed.workspace !== wanted) return { kind: 'denied', response: denialResponse('not-found', wanted) };
   if (signed?.actor.kind === 'background') {
-    const allowed = decideBackgroundRouteAccess(accounts, signed.actor, workspace, { kind: route?.kind, workspaceAction: route?.workspaceAction ?? 'admin' }, now);
+    const allowed = decideBackgroundRouteAccess(accounts, signed.actor, wanted, { kind: route?.kind, workspaceAction: route?.workspaceAction ?? 'admin' }, now);
     return allowed.allowed ? { kind: 'allowed', accounts, principal: null, user: null, background: signed.actor }
-      : { kind: 'denied', response: denialResponse(allowed.denial, workspace) };
+      : { kind: 'denied', response: denialResponse(allowed.denial, wanted) };
   }
   const principal = signed ? signed.actor : await resolveRequestPrincipal(request, accounts, now);
+  const isAboutWorkspace = route?.kind === 'workspace' || route?.kind === 'host';
+  let meant: string | undefined;
+  if (isAboutWorkspace && named === undefined && principal?.kind === 'api-token') {
+    const own = meantWorkspaces(accounts, principal, now);
+    if (own.length > 1) return { kind: 'denied', response: whichWorkspaceResponse(own) };
+    meant = own[0];
+  }
+  const workspace = meant ?? wanted;
   const decision = decideRouteAccess(accounts, principal, {
     kind: route?.kind,
-    workspace: route?.kind === 'workspace' || route?.kind === 'host'
+    workspace: isAboutWorkspace
       ? (WORKSPACE_NAME_PATTERN.test(workspace) ? workspace : `invalid:${workspace}`)
       : null,
     workspaceAction: route?.workspaceAction ?? 'admin',
@@ -162,5 +187,5 @@ export async function gateAccountRequest(request: Request, now = Date.now()): Pr
   }, now);
   if (!decision.allowed) return { kind: 'denied', response: denialResponse(decision.denial, workspace) };
   const user = activeUser(accounts, principal, now);
-  return { kind: 'allowed', accounts, principal: user ? principal : null, user };
+  return { kind: 'allowed', accounts, principal: user ? principal : null, user, meant };
 }

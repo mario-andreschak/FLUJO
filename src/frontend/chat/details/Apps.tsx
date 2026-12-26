@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useRef } from 'react';
-import { MenuItem, TextField } from '@mui/material';
+import { MenuItem } from '@mui/material';
 import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
-import { QuietButton } from '@/frontend/components/ui';
+import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatWord } from '../store';
@@ -102,7 +102,7 @@ export default function Apps({ chatId }: Pick<PartProps, 'chatId'>) {
     <div className={styles.apps}>
       <div className={styles.bar}>
         {shown && apps.length > 1 && (
-          <TextField
+          <Field
             select
             size="small"
             label={t('chat.details.apps.shown')}
@@ -111,7 +111,7 @@ export default function Apps({ chatId }: Pick<PartProps, 'chatId'>) {
             className={styles.choice}
           >
             {apps.map(app => <MenuItem key={appKey(app)} value={appKey(app)}>{nameIn(apps)(app)}</MenuItem>)}
-          </TextField>
+          </Field>
         )}
         {shown && <QuietButton size="small" onClick={() => void close(appKey(shown))}>{t('chat.details.apps.close')}</QuietButton>}
       </div>

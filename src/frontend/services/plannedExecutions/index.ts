@@ -1,3 +1,4 @@
+import { RequestError } from '@/frontend/utils/request';
 import type { MissingInChat } from '@/shared/types/gone';
 import {
   PeopleOfAutomation,
@@ -109,7 +110,7 @@ class PlannedExecutionsService {
         ? await fetch('/api/planned-executions', { signal })
         : await fetch('/api/planned-executions');
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        throw new RequestError(`HTTP ${response.status}`, response.status, (await response.json().catch(() => undefined))?.code);
       }
       const body = await response.json();
       if (options.throwOnError && (

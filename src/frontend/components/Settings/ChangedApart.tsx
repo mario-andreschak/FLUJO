@@ -39,7 +39,7 @@ export default function ChangedApart() {
       <Typography component="h3" variant="subtitle1">{t('settings.fileStates.apart')}</Typography>
       <Typography variant="body2" color="textSecondary">{t('settings.fileStates.apartHelp')}</Typography>
       {notes.map(note => <Alert key={note} severity="info" sx={{ mt: 1 }}>{note}</Alert>)}
-      <WhenRead from={reading}>
+      <WhenRead from={reading} usually={null}>
         {({ files }) => (
           <LongList items={files} itemKey={({ path }) => path} label={t('settings.fileStates.apart')}>
             {file => (

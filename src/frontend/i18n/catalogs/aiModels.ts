@@ -98,14 +98,17 @@ export const aiModelsMessageRows = {
   'aiModels.state.usedUpUntilTime': ['Used up until {time}', 'Agotado hasta las {time}', 'Aufgebraucht bis {time}', 'Épuisé jusqu’à {time}', 'Esaurito fino alle {time}', 'Esgotado até {time}', '已用完，{time} 恢复'],
   'aiModels.state.signedOut': ['Signed out', 'Sesión cerrada', 'Abgemeldet', 'Déconnecté', 'Disconnesso', 'Desconectado', '已退出登录'],
   'aiModels.state.noKey': ['The key is missing', 'Falta la clave', 'Der Schlüssel fehlt', 'La clé manque', 'Manca la chiave', 'Falta a chave', '缺少密钥'],
+  'aiModels.state.keyRefused': ['The key was refused', 'La clave fue rechazada', 'Der Schlüssel wurde abgelehnt', 'La clé a été refusée', 'La chiave è stata rifiutata', 'A chave foi recusada', '密钥被拒绝'],
   'aiModels.state.noMachine': ['Its machine is not connected', 'Su máquina no está conectada', 'Die Maschine ist nicht verbunden', 'Sa machine n’est pas connectée', 'La sua macchina non è collegata', 'A máquina dela não está conectada', '它所在的机器未连接'],
   'aiModels.state.noAddress': ['The address is missing', 'Falta la dirección', 'Die Adresse fehlt', 'L’adresse manque', 'Manca l’indirizzo', 'Falta o endereço', '缺少地址'],
+  'aiModels.state.unsaved': ['Not saved yet', 'Aún sin guardar', 'Noch nicht gespeichert', 'Pas encore enregistré', 'Non ancora salvato', 'Ainda não salvo', '尚未保存'],
   'aiModels.state.works': ['Works', 'Funciona', 'Funktioniert', 'Fonctionne', 'Funziona', 'Funciona', '可用'],
   'aiModels.state.noTools': ['Answers, but cannot use tools', 'Responde, pero no puede usar herramientas', 'Antwortet, kann aber keine Werkzeuge nutzen', 'Répond, mais ne peut pas utiliser d’outils', 'Risponde, ma non può usare strumenti', 'Responde, mas não consegue usar ferramentas', '能回答，但无法使用工具'],
   'aiModels.state.fails': ['Does not answer', 'No responde', 'Antwortet nicht', 'Ne répond pas', 'Non risponde', 'Não responde', '没有回应'],
   'aiModels.repair.signedOut': ['Sign in again', 'Iniciar sesión de nuevo', 'Wieder anmelden', 'Se reconnecter', 'Accedi di nuovo', 'Entrar novamente', '重新登录'],
   'aiModels.repair.noAddress': ['Enter the address', 'Escribir la dirección', 'Adresse eingeben', 'Saisir l’adresse', 'Inserisci l’indirizzo', 'Digitar o endereço', '输入地址'],
   'aiModels.repair.noKey': ['Enter the key', 'Escribir la clave', 'Schlüssel eingeben', 'Saisir la clé', 'Inserisci la chiave', 'Digitar a chave', '输入密钥'],
+  'aiModels.repair.keyRefused': ['Enter another key', 'Escribir otra clave', 'Anderen Schlüssel eingeben', 'Saisir une autre clé', 'Inserisci un’altra chiave', 'Digitar outra chave', '输入其他密钥'],
   'aiModels.repair.fails': ['Check the settings', 'Revisar los ajustes', 'Einstellungen prüfen', 'Vérifier les réglages', 'Controlla le impostazioni', 'Verificar os ajustes', '检查设置'],
 
   'aiModels.name.label': ['Name', 'Nombre', 'Name', 'Nom', 'Nome', 'Nome', '名称'],
@@ -166,6 +169,20 @@ export const aiModelsMessageRows = {
   'aiModels.connection.save': ['Save the connection', 'Guardar la conexión', 'Verbindung speichern', 'Enregistrer la connexion', 'Salva il collegamento', 'Salvar a conexão', '保存连接'],
   'aiModels.key.label': ['Key', 'Clave', 'Schlüssel', 'Clé', 'Chiave', 'Chave', '密钥'],
   'aiModels.key.missing': ['Enter the key.', 'Escribe la clave.', 'Gib den Schlüssel ein.', 'Saisissez la clé.', 'Inserisci la chiave.', 'Digite a chave.', '请输入密钥。'],
+  'aiModels.key.works': ['The key works.', 'La clave funciona.', 'Der Schlüssel funktioniert.', 'La clé fonctionne.', 'La chiave funziona.', 'A chave funciona.', '密钥有效。'],
+  'aiModels.key.refused': [
+    '{service} refused this key.', '{service} rechazó esta clave.', '{service} hat diesen Schlüssel abgelehnt.', '{service} a refusé cette clé.',
+    '{service} ha rifiutato questa chiave.', '{service} recusou esta chave.', '{service} 拒绝了此密钥。',
+  ],
+  'aiModels.key.unknown': [
+    'The key is saved. FLUJO could not find out whether it works.', 'La clave está guardada. FLUJO no pudo averiguar si funciona.',
+    'Der Schlüssel ist gespeichert. FLUJO konnte nicht herausfinden, ob er funktioniert.', 'La clé est enregistrée. FLUJO n’a pas pu savoir si elle fonctionne.',
+    'La chiave è salvata. FLUJO non è riuscito a capire se funziona.', 'A chave está salva. O FLUJO não conseguiu descobrir se ela funciona.', '密钥已保存。FLUJO 未能确认它是否有效。',
+  ],
+  'aiModels.key.asking': [
+    'Asking {service} about the key …', 'Preguntando a {service} por la clave …', '{service} wird nach dem Schlüssel gefragt …', 'Vérification de la clé auprès de {service} …',
+    'Verifica della chiave presso {service} …', 'Perguntando a {service} sobre a chave …', '正在向 {service} 核对密钥……',
+  ],
   'aiModels.key.stays': [
     'Saved encrypted on this installation. It goes only to this service.', 'Se guarda cifrada en esta instalación. Solo se envía a este servicio.',
     'Wird verschlüsselt in dieser Installation gespeichert und geht nur an diesen Dienst.', 'Enregistrée chiffrée sur cette installation. Elle n’est envoyée qu’à ce service.',

@@ -370,9 +370,9 @@ describe('WorkspaceBootstrap deep links', () => {
     const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ workspaces: [] }) });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('You do not have a workspace yet. Ask an admin to give you one.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('There is no workspace you can open at the moment.An admin or the owner of a team can let you in.');
     expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('default-workspace');
     expect(screen.queryByText('never mounted')).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([address]) => String(address).includes('/api/workspaces'))).toHaveLength(1);
   });
 });

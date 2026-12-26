@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Alert, Box, IconButton, InputAdornment, TextField } from '@mui/material';
+import { Alert, Box, IconButton, InputAdornment } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useLater } from '@/frontend/hooks/timing';
@@ -26,10 +26,9 @@ function PasswordField({ label, help, value, onChange, autoComplete, isShown, on
 }) {
   const { t } = useI18n();
   return (
-    <TextField
-      fullWidth
+    <Field
       label={label}
-      helperText={help}
+      help={help}
       value={value}
       type={isShown ? 'text' : 'password'}
       autoComplete={autoComplete}
@@ -79,7 +78,7 @@ function PasswordForm({ form, isFilled, action, children }: {
       {form.outcome && (
         <Alert severity={form.outcome.severity} role={form.outcome.severity === 'error' ? 'alert' : 'status'}>{t(form.outcome.text)}</Alert>
       )}
-      <Box><QuietButton type="submit" disabled={!isFilled || form.isWorking} sx={{ ml: -1.5 }}>{action}</QuietButton></Box>
+      <Box><MainButton type="submit" disabled={!isFilled} loading={form.isWorking}>{action}</MainButton></Box>
     </Box>
   );
 }

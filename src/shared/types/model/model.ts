@@ -56,6 +56,8 @@ export interface Model {
     apiName?: string;
     description?: string;
     ApiKey: string;
+    /** The service does not accept the key this AI has now. FLUJO says so when it lists the AIs; it is never saved. */
+    keyRefused?: boolean;
     baseUrl?: string;
     /** The host an Ollama passes the questions to this AI on to, for example its own cloud. Its name does not always tell. */
     passedOnTo?: string;

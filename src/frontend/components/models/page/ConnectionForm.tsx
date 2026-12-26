@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Autocomplete, MenuItem, Stack, Typography, createFilterOptions } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
@@ -11,6 +11,8 @@ import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { runsElsewhere } from '@/shared/a2aModels';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
+import { connectionOf } from '@/shared/types/model/connection';
+import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { groupProviderProfiles } from '@/shared/types/model/providerGroups';
 import { PROVIDER_PROFILES } from '@/shared/types/model/provider';
@@ -30,7 +32,7 @@ const accountStatus = (listed: ListedModels): AntigravityAccountStatus => {
 };
 
 /** Service, address, key and model: they only work together, so they are the one part with a Save button. */
-export default function ConnectionForm({ model, isNew = false, draft = draftOf(model), onDraft, onSave }: {
+export default function ConnectionForm({ model, isNew = false, draft = draftOf(model), onDraft, onSave, keyAnswer }: {
   model: Model;
   isNew?: boolean;
   /** What the person typed and did not save yet. */
@@ -38,6 +40,8 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   onDraft: (draft: ConnectionDraft | undefined) => void;
   /** Resolves to what went wrong, in words, or to nothing. */
   onSave: (changes: ModelChanges) => Promise<string | undefined>;
+  /** What the service says about the key that was just saved. */
+  keyAnswer?: KeyAnswer | 'asking';
 }) {
   const { t } = useI18n();
   const [isAsked, setIsAsked] = useState(false);
@@ -72,6 +76,16 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
     const chosen = listedModel(listed, name);
     set({ ...draft, name, facts: { ...draft.facts, ...(chosen ? factsOfListed(chosen, true) : { passedOnTo: undefined }) } });
   };
+
+  const connection = connectionOf(model);
+  const service = connection.kind === 'key' ? connection.service : keyDestinationName(model);
+  const isKeySaved = draft.key === undefined && key.belongsTo === undefined && Boolean(model.ApiKey?.trim());
+  const isRefused = isKeySaved && (keyAnswer === 'refused' || (model.keyRefused === true && keyAnswer !== 'works'));
+  const isSaid = isKeySaved && !isRefused && !key.isNotUsed && keyAnswer !== undefined;
+  useEffect(() => {
+    if (keyAnswer !== 'refused' || document.activeElement !== savedNote.current) return;
+    form.current?.querySelector<HTMLElement>('[name="ApiKey"]')?.focus();
+  }, [keyAnswer, savedNote]);
 
   const save = async () => {
     setIsAsked(true);
@@ -137,9 +151,9 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
       )}
       <KeyField
         value={key.value}
-        error={problem('key') ? t('aiModels.key.missing')
+        error={problem('key') ? t('aiModels.key.missing') : isRefused ? t('aiModels.key.refused', { service })
           : key.belongsTo && !key.isOptional ? t('models.modal.apiKeyNeededAgain', { place: keyDestinationName(key.belongsTo) }) : undefined}
-        help={t(key.isNotUsed ? 'aiModels.key.notNeeded'
+        help={isSaid ? <span role="status">{t(`aiModels.key.${keyAnswer}`, { service })}</span> : t(key.isNotUsed ? 'aiModels.key.notNeeded'
           : profile.adapter === 'claude-cli' ? 'aiModels.key.claude'
             : profile.adapter === 'codex-cli' ? 'aiModels.key.chatgpt'
               : isAntigravity ? 'aiModels.key.google' : 'aiModels.key.stays')}
@@ -187,7 +201,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
       ) : null}
       <Failed reason={failed}>{t('aiModels.notSaved')}</Failed>
       {(isNew || isChanged) && (
-        <Stack direction="row" spacing={1}>
+        <Stack direction="row" spacing={1} sx={{ position: 'sticky', bottom: 0, zIndex: 1, py: 1, bgcolor: isNew ? 'background.paper' : 'background.default' }}>
           <MainButton type="submit" loading={isSaving}>{t(isNew ? 'aiModels.add.connect' : 'aiModels.connection.save')}</MainButton>
           {!isNew && <QuietButton onClick={giveUp}>{t('common.cancel')}</QuietButton>}
         </Stack>

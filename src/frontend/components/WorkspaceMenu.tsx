@@ -12,7 +12,6 @@ import {
   Popover,
   Snackbar,
   Stack,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -22,7 +21,7 @@ import DriveFileRenameOutlineRounded from '@mui/icons-material/DriveFileRenameOu
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { Failed } from '@/frontend/chat/setup/Failed';
-import { CutText, MainButton, QuietButton, Section, Sheet, UndoToast } from '@/frontend/components/ui';
+import { CutText, Field, Question, QuietButton, Section, Sheet, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useNotSavedWords, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
@@ -39,14 +38,13 @@ import { useMay } from '@/frontend/access/rights';
 
 const FolderPickerDialog = lazyOptional(() => import('@/frontend/components/shared/FolderPickerDialog'), { name: 'FolderPickerDialog' });
 
-function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> }) {
+function NewWorkspace({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>; onClose: () => void }) {
   const { t } = useI18n();
   const wordsOf = useRefusalWords();
   const [name, setName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string>();
-  const create = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const create = async () => {
     if (!name.trim() || isCreating) return;
     setIsCreating(true);
     try {
@@ -57,20 +55,28 @@ function NewWorkspace({ onCreate }: { onCreate: (name: string) => Promise<void> 
     }
   };
   return (
-    <ForOneself>
-      <Stack component="form" spacing={2} onSubmit={create} sx={{ alignItems: 'flex-start', pt: 1 }}>
-        <TextField
+    <Question
+      open
+      title={t('workspace.create')}
+      actionLabel={t('workspace.create.action')}
+      safeLabel={t('common.cancel')}
+      isActionOff={!name.trim()}
+      isUnderWay={isCreating}
+      onAction={() => void create()}
+      onClose={onClose}
+    >
+      <ForOneself>
+        <Field
           autoFocus
-          fullWidth
           value={name}
           label={t('workspace.name')}
-          helperText={error ?? t('workspace.name.help')}
-          error={error !== undefined}
+          help={t('workspace.name.help')}
+          error={error}
           onChange={event => setName(event.target.value)}
+          onKeyDown={({ key }) => { if (key === 'Enter') void create(); }}
         />
-        <MainButton type="submit" disabled={!name.trim()} loading={isCreating}>{t('workspace.create.action')}</MainButton>
-      </Stack>
-    </ForOneself>
+      </ForOneself>
+    </Question>
   );
 }
 
@@ -104,13 +110,12 @@ function DescribeWorkspace({ workspace, name, edit }: {
     : t('agentPage.setup.needsName');
   return (
     <Stack spacing={2.5} sx={{ pt: 1 }}>
-      <TextField
+      <Field
         autoFocus
-        fullWidth
         value={title.value}
         label={t('workspace.name')}
-        helperText={nameProblem || t('workspace.name.help')}
-        error={Boolean(nameProblem)}
+        help={t('workspace.name.help')}
+        error={nameProblem}
         onChange={event => title.change(event.target.value)}
         onBlur={title.flush}
         onKeyDown={({ key }) => { if (key === 'Enter') title.flush(); }}
@@ -154,6 +159,8 @@ function DescribeWorkspace({ workspace, name, edit }: {
   );
 }
 
+const WHOSE = { me: 'workspace.of.me', person: 'workspace.of.person', team: 'workspace.of.team' } as const;
+
 /** Which workspace this window works in, with everything that is done with workspaces. */
 export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
   const { t } = useI18n();
@@ -165,6 +172,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
   const [described, setDescribed] = useState<string>();
   const shown = workspaces.find(({ name }) => name === described);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
+  const [asked, setAsked] = useState<WorkspaceInfo>();
 
   const inMenu = (act: () => void) => () => {
     setAnchor(null);
@@ -224,7 +232,10 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
                   sx={{ gap: 1.25, minWidth: 0 }}
                 >
                   <Box aria-hidden sx={{ flex: 'none', width: 10, height: 10, borderRadius: '50%', bgcolor: color || workspaceColor(name) }} />
-                  <CutText lines={2} sx={{ flex: 1 }}>{nameOf(name)}</CutText>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <CutText lines={2}>{nameOf(name)}</CutText>
+                    {workspace.owner && <Typography component="div" variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t(WHOSE[workspace.owner.kind], { name: workspace.owner.name })}</Typography>}
+                  </Box>
                   {isSelected && <CheckRounded color="primary" fontSize="small" aria-hidden />}
                 </ListItemButton>
                 {mayChangeIt && (
@@ -243,7 +254,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
                     <IconButton
                       size="small"
                       aria-label={`${t('workspace.delete')}: ${nameOf(name)}`}
-                      onClick={inMenu(() => void deletion.remove([workspace]))}
+                      onClick={inMenu(() => (!workspace.owner || workspace.owner.kind === 'me' ? void deletion.remove([workspace]) : setAsked(workspace)))}
                     >
                       <ActionIcon.Delete fontSize="small" />
                     </IconButton>
@@ -262,14 +273,29 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
         </QuietButton>
       </Popover>
 
-      <Sheet open={isCreating} title={t('workspace.create')} onClose={() => setIsCreating(false)}>
+      {isCreating && (
         <NewWorkspace
+          onClose={() => setIsCreating(false)}
           onCreate={async name => {
             await create(name);
             setIsCreating(false);
           }}
         />
-      </Sheet>
+      )}
+      {asked?.owner && (
+        <Question
+          open
+          title={t('workspace.delete.title', { name: nameOf(asked.name) })}
+          description={t(asked.owner.kind === 'team' ? 'workspace.delete.ofTeam' : 'workspace.delete.ofPerson', { owner: asked.owner.name })}
+          actionLabel={t('workspace.delete')}
+          safeLabel={t('common.cancel')}
+          onAction={() => {
+            setAsked(undefined);
+            void deletion.remove([asked]);
+          }}
+          onClose={() => setAsked(undefined)}
+        />
+      )}
       <Sheet open={shown !== undefined} title={t('workspace.edit')} onClose={() => setDescribed(undefined)}>
         {shown && (
           <DescribeWorkspace
