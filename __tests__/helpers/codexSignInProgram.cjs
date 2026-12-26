@@ -32,9 +32,14 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 });
 
 const { base, dir } = path.parse(told);
+const whatIsTold = () => {
+  try { return fs.readFileSync(told, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  }
+};
 const act = () => {
-  if (!fs.existsSync(told)) return;
-  const how = fs.readFileSync(told, 'utf8');
+  const how = whatIsTold();
   if (!how) return;
   fs.writeFileSync(told, '');
   if (how === 'signed in') completed(true);
