@@ -475,7 +475,7 @@ describe('SchedulerService', () => {
     );
 
     const firstRun = scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
-    await waitUntil(() => scheduler.isRunning(execution!.id));
+    await waitUntil(() => runFlowMock.mock.calls.length === 1);
     const skipped = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
 
     expect(skipped.status).toBe('skipped');
@@ -672,7 +672,7 @@ describe('SchedulerService', () => {
       () => new Promise((resolve) => { release = () => resolve(completedResult); })
     );
     const inFlight = scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
-    await waitUntil(() => scheduler.isRunning(execution!.id));
+    await waitUntil(() => runFlowMock.mock.calls.length === 2);
     const skipped = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
     expect(skipped.status).toBe('skipped');
     release();

@@ -16,7 +16,7 @@ import { deletedHeaders } from '@/shared/types/trash';
 import { parseFlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { setFlowLabels } from '@/backend/services/flow/flowLabels';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { json } from '../_helpers';
+import { failed, json } from '../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/flow/[id]/route');
@@ -42,7 +42,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
     return json(flow, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 
@@ -108,7 +108,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     return json(flow, 200);
   } catch (error) {
     log.error('Error handling PUT request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 
@@ -134,7 +134,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     return json(outcome.flow, 200);
   } catch (error) {
     log.error('Error handling PATCH request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 
@@ -182,7 +182,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     }
   } catch (error) {
     log.error('Error handling DELETE request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return failed(error);
   }
 }
 

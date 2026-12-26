@@ -12,16 +12,6 @@ import type {
   MemoryRankingWeights,
 } from './memoryExperimentTypes';
 
-export const MEMORY_LEXICAL_WEIGHT = 0.6;
-export const MEMORY_SEMANTIC_WEIGHT = 0.4;
-export const MEMORY_SEMANTIC_FLOOR = 0.75;
-const finite = Number.isFinite;
-
-export interface SemanticRankingInput {
-  readonly available: boolean;
-  readonly score?: number;
-}
-
 /** Production ranking defaults. Experiments pass a complete fork explicitly. */
 export const MEMORY_RANKING_WEIGHTS = {
   importanceWeight: 0.25,
@@ -42,8 +32,6 @@ export const MEMORY_RANKING_WEIGHTS = {
   },
   coreBonus: 2,
   coreExemptFromDecay: true,
-  lexicalWeight: MEMORY_LEXICAL_WEIGHT,
-  semanticWeight: MEMORY_SEMANTIC_WEIGHT,
 } as const satisfies MemoryRankingWeights;
 
 /** What a repeated note adds to the one that already says the same. Experiments pass a complete fork explicitly. */
@@ -60,18 +48,6 @@ export const CURRENT_MEMORY_VARIANT: MemoryExperimentVariant = Object.freeze({
   ranking: MEMORY_RANKING_WEIGHTS,
   dedup: MEMORY_DEDUP_SETTINGS,
 });
-
-const lowercaseContents = new WeakMap<object, { source: string; lowercase: string }>();
-
-/** Reuse case conversion across warm searches without retaining evicted records. */
-export function lowercaseMemoryContent(item: Pick<MemoryRankingCandidate, 'content'>): string {
-  const cached = lowercaseContents.get(item);
-  if (cached?.source === item.content) return cached.lowercase;
-  const lowercase = item.content.toLocaleLowerCase();
-  // Checking source text also invalidates corrections made to the same object.
-  lowercaseContents.set(item, { source: item.content, lowercase });
-  return lowercase;
-}
 
 export function recencyMultiplier(
   updatedAt: number,
@@ -109,76 +85,37 @@ export function trustWeight(
   return weights.trustWeights[trust] ?? weights.trustWeights.model_inference;
 }
 
-export function normaliseSemanticScore(score: number | undefined): number | null {
-  if (score === undefined || !finite(score)) return null;
-  return score < 0 ? 0 : score > 1 ? 1 : score;
-}
-
-export function hybridScore(
-  lexical: number,
-  semantic: number | SemanticRankingInput | undefined,
-  weights: MemoryRankingWeights = MEMORY_RANKING_WEIGHTS,
-): number {
-  const semanticInput = typeof semantic === 'number'
-    ? { available: true, score: semantic }
-    : semantic;
-  const semanticScore = normaliseSemanticScore(semanticInput?.score);
-  if (!semanticInput?.available || semanticScore === null) return lexical;
-  return weights.lexicalWeight * lexical + weights.semanticWeight * semanticScore;
-}
-
-export function semanticCandidateEligible(
-  lexicalHit: boolean,
-  semantic: SemanticRankingInput | undefined,
-  floor: number = MEMORY_SEMANTIC_FLOOR,
-): boolean {
-  if (lexicalHit) return true;
-  if (!semantic?.available) return false;
-  const score = normaliseSemanticScore(semantic.score);
-  const effectiveFloor = normaliseSemanticScore(floor) ?? MEMORY_SEMANTIC_FLOOR;
-  return score !== null && score >= effectiveFloor;
-}
-
 export function scoreMemoryCandidate(opts: {
   readonly item: MemoryRankingCandidate;
-  readonly terms: readonly string[];
+  /** What was looked for. */
+  readonly query?: string;
+  /** For each word of the query how much of it the note has, as `findNotes` says. */
+  readonly hits?: readonly number[];
   readonly core: boolean;
   readonly asOf: number;
-  readonly semantic?: SemanticRankingInput;
   readonly weights?: MemoryRankingWeights;
 }): number {
   const {
     item,
-    terms,
+    query,
+    hits = [],
     core,
     asOf,
-    semantic,
     weights = MEMORY_RANKING_WEIGHTS,
   } = opts;
-  const content = lowercaseMemoryContent(item);
+  const found = hits.reduce((sum, hit) => sum + hit, 0);
   let lexical = (
     item.importance * weights.importanceWeight
     + item.confidence * weights.confidenceWeight
+    + weights.termHitBonus * found
   );
-
-  let matchedTerms = 0;
-  for (const term of terms) {
-    if (content === term) {
-      lexical += weights.exactContentMatchBonus;
-      matchedTerms++;
-    } else if (content.includes(term)) {
-      lexical += weights.termHitBonus;
-      matchedTerms++;
-    }
-  }
-  if (terms.length > 0) {
-    lexical += weights.termCoverageBonus * (matchedTerms / terms.length);
+  if (hits.length > 0) lexical += weights.termCoverageBonus * (found / hits.length);
+  if (query && item.content.toLocaleLowerCase() === query.trim().toLocaleLowerCase()) {
+    lexical += weights.exactContentMatchBonus;
   }
 
-  const normalizedLexical = Math.min(1, lexical / 10);
-  const blended = hybridScore(normalizedLexical, semantic, weights);
   let score = (
-    blended
+    Math.min(1, lexical / 10)
     * contentLengthFactor(item.content.length, weights)
     * trustWeight(item.trust, weights)
     * recencyMultiplier(item.updatedAt, asOf, { core, weights })

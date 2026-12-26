@@ -5,6 +5,8 @@
  * module rather than a route handler.
  */
 
+import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
+
 /**
  * Build a JSON Response with the given status code.
  */
@@ -13,4 +15,11 @@ export function json(body: unknown, status = 200, headers?: Record<string, strin
     status,
     headers: { 'Content-Type': 'application/json', ...headers },
   });
+}
+
+/** The answer to a request that broke off. An agent that could not be read is told apart from one that is gone (404). */
+export function failed(error: unknown): Response {
+  return error instanceof AgentNotReadableError
+    ? json({ error: error.message }, 503)
+    : json({ error: 'Internal server error' }, 500);
 }
