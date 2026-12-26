@@ -3,18 +3,27 @@ import type { Flow } from '@/shared/types/flow';
 import { connectionOf } from '@/shared/types/model/connection';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { STATISTICS_THIS_MACHINE, type StatisticsDetailRow, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
+import { loadEnabledAccounts } from '@/backend/services/accounts/store';
+import { readTrashItems } from '@/backend/services/trash';
 import { createLogger } from '@/utils/logger';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
+import { listWorkspaces, runWithWorkspace } from '@/utils/workspace';
 
 const log = createLogger('backend/services/statistics/names');
 
-type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'paidBy' | 'since'>;
+type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'paidBy' | 'since' | 'isGone'>;
 const EVERY_DAY = { from: '0001-01-01', to: '9999-12-31' };
 const named = (names: ReadonlyMap<string, string>): Map<string, Known> => new Map([...names].map(([id, name]) => [id, { name }]));
 
+/** The agents, each inner part of one with memory under the name of the whole. */
 async function savedFlows(): Promise<Flow[]> {
-  const { flowService } = await import('@/backend/services/flow');
-  return flowService.loadFlows();
+  const [{ flowService }, { listPersonas }] = await Promise.all([import('@/backend/services/flow'), import('@/backend/services/enduringAgents/store')]);
+  const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
+  const names = new Map(withMemory.map(({ id, name }) => [id, name]));
+  return flows.map(flow => {
+    const whole = names.get(flow.personaOwnership?.personaId ?? '');
+    return whole ? { ...flow, name: flow.personaOwnership?.kind === 'core' ? whole : `${whole} · ${flow.name}` } : flow;
+  });
 }
 
 const BILLING_THERE: Record<AiPayment, Known['billing']> = { claude: 'subscription', chatgpt: 'subscription', google: 'subscription', perUse: 'api', nothing: 'local' };
@@ -49,6 +58,18 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
   flows: async () => named(agentNames(await savedFlows())),
   subflows: async () => named(agentNames(await savedFlows())),
   nodes: async () => named(stepNames(await savedFlows())),
+  async personas() {
+    const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+    return named(new Map((await listPersonas()).map(({ id, name }) => [id, name])));
+  },
+  async plannedExecutions() {
+    const { getSchedulerService } = await import('@/backend/services/scheduler');
+    return named(new Map((await getSchedulerService().listConfigs()).map(({ id, name }) => [id, name])));
+  },
+  async people() {
+    const accounts = await loadEnabledAccounts();
+    return named(new Map(accounts?.users.map(({ id, displayName }) => [id, displayName])));
+  },
   async machines() {
     const { linkName, listLinks } = await import('@/backend/services/fleet/links');
     return named(new Map((await listLinks({ includeRevoked: true })).map(link => [link.machineId, linkName(link)])));
@@ -61,29 +82,47 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
   },
 };
 
-async function knownNow(dimension: StatisticsDimension): Promise<Map<string, Known>> {
+const TRASH_KIND: Partial<Record<StatisticsDimension, string>> = {
+  flows: 'flow', subflows: 'flow', models: 'model', personas: 'persona', plannedExecutions: 'automation',
+};
+
+/** What can be looked up here, and the last name of what was deleted. */
+async function knownHere(dimension: StatisticsDimension): Promise<Map<string, Known>> {
   try {
-    return await KNOWN[dimension]?.() ?? new Map();
+    const kind = TRASH_KIND[dimension];
+    const deleted = kind ? await readTrashItems({ kind }) : [];
+    const gone = deleted.toReversed().map(({ itemId, label }): [string, Known] => [itemId, { name: label, isGone: true }]);
+    return new Map([...gone, ...await KNOWN[dimension]?.() ?? []]);
   } catch (error) {
     log.warn('The names things have now could not be read', { dimension, error });
     return new Map();
   }
 }
 
+async function knownNow(dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> {
+  if (!everyWorkspace) return knownHere(dimension);
+  const known = await Promise.all((await listWorkspaces()).map(({ name }) => runWithWorkspace(name, () => knownHere(dimension))));
+  return new Map(known.flatMap(names => [...names]));
+}
+
 /** Adds what the records do not hold: the name a thing has now, and how an AI model is paid. What is gone keeps its recorded name. */
-export async function describedRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(dimension: StatisticsDimension, rows: readonly Row[]): Promise<Array<Row & Known>> {
+export async function describedRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(
+  dimension: StatisticsDimension, rows: readonly Row[], everyWorkspace?: boolean,
+): Promise<Array<Row & Known>> {
   if (dimension === 'providers') return rows.map(row => ({ ...row, name: serviceNameOf(row.id) ?? row.name }));
   if (rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return [...rows];
   if (dimension === 'revisions' && rows.every(({ name }) => name)) return [...rows];
-  const known = await knownNow(dimension);
+  const known = await knownNow(dimension, everyWorkspace);
   return rows.map(row => ({ ...row, ...known.get(row.id) }));
 }
 
 /** The rows with one of the words in their name or id; all of them without any word. */
-export async function foundRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(dimension: StatisticsDimension, rows: readonly Row[], search: readonly string[]): Promise<readonly Row[]> {
+export async function foundRows<Row extends Pick<StatisticsRankingRow, 'id' | 'name'>>(
+  dimension: StatisticsDimension, rows: readonly Row[], search: readonly string[], everyWorkspace?: boolean,
+): Promise<readonly Row[]> {
   if (search.length === 0) return rows;
   const words = search.map(text => text.toLowerCase());
-  return (await describedRows(dimension, rows)).filter(({ id, name = '' }) =>
+  return (await describedRows(dimension, rows, everyWorkspace)).filter(({ id, name = '' }) =>
     words.some(word => name.toLowerCase().includes(word) || id.toLowerCase().includes(word)));
 }
 

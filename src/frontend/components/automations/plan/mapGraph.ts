@@ -1,3 +1,6 @@
+import chunk from 'lodash/chunk';
+import sortBy from 'lodash/sortBy';
+import sum from 'lodash/sum';
 import type { Edge, Node, NodeHandle, Position } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
 import type { NamedApps } from '@/frontend/components/Agents/steps/stepWords';
@@ -13,7 +16,11 @@ import { computeAutoLayout } from '@/frontend/components/Flow/FlowManager/FlowBu
 import { nodeSize } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/layoutGeometry';
 
 export const SIMPLE_CARD_WIDTH = 344;
-export const SIMPLE_CARD_HEIGHT = 224;
+/** More starts of one agent are only counted. */
+export const STARTS_SHOWN = 2;
+const LINE_HEIGHT = 22;
+const START_HEIGHT = 28;
+const PART_GAP = 8;
 
 const PACKAGE_GAP = 72;
 const PACKAGE_PADDING = 36;
@@ -94,6 +101,14 @@ interface Group {
   label: string;
   subtitle: string;
   flowEntries: AutomationMapFlow[];
+}
+
+/** As high as what is written on it. */
+function heightOfCard({ description, executions, steps, signalTopics, subflowCount }: MapAgentData): number {
+  const starts = Math.min(Math.max(1, executions.length), STARTS_SHOWN) * START_HEIGHT + (executions.length > STARTS_SHOWN ? LINE_HEIGHT : 0);
+  const way = steps.length ? PART_GAP + LINE_HEIGHT * Math.min(steps.length, 2) : 0;
+  const then = signalTopics.length || subflowCount ? PART_GAP + LINE_HEIGHT : 0;
+  return 2 * 14 + LINE_HEIGHT * (description ? 2 : 1) + PART_GAP + starts + way + then;
 }
 
 interface Rect {
@@ -230,19 +245,18 @@ function simpleRelationEndpoints(relation: AutomationMapRelation): [string, stri
   return [sourceFlowId, targetFlowId];
 }
 
-const SIDES = [
-  ['left', 0, SIMPLE_CARD_HEIGHT / 2],
-  ['right', SIMPLE_CARD_WIDTH, SIMPLE_CARD_HEIGHT / 2],
-  ['top', SIMPLE_CARD_WIDTH / 2, 0],
-  ['bottom', SIMPLE_CARD_WIDTH / 2, SIMPLE_CARD_HEIGHT],
-] as const;
-type Side = typeof SIDES[number][0];
+type Side = 'left' | 'right' | 'top' | 'bottom';
 
 /** Where lines meet a card. The map makes only what is in view once it knows this and the size without measuring. */
-const CARD_HANDLES = SIDES.flatMap(([side, x, y]): NodeHandle[] => [
-  { id: `relation-in-${side}`, type: 'target', position: side as Position, x, y },
-  { id: `relation-out-${side}`, type: 'source', position: side as Position, x, y },
-]);
+function handlesOf(height: number): NodeHandle[] {
+  const sides: Record<Side, [x: number, y: number]> = {
+    left: [0, height / 2], right: [SIMPLE_CARD_WIDTH, height / 2], top: [SIMPLE_CARD_WIDTH / 2, 0], bottom: [SIMPLE_CARD_WIDTH / 2, height],
+  };
+  return Object.entries(sides).flatMap(([side, [x, y]]): NodeHandle[] => [
+    { id: `relation-in-${side}`, type: 'target', position: side as Position, x, y },
+    { id: `relation-out-${side}`, type: 'source', position: side as Position, x, y },
+  ]);
+}
 
 /** Whether a straight line between two agents would run behind another one. */
 function hidesBehind(agents: Node[], { position: from }: Node, { position: to }: Node): boolean {
@@ -275,6 +289,7 @@ export function buildSimpleMap(
   copy: MapGraphCopy = {},
 ): MapGraph {
   const groups = buildGroups(data, isShown, copy);
+  const starting = new Set(data.relations.filter(({ kind }) => kind !== 'subflow').flatMap(simpleRelationEndpoints));
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const flowNodeIds = new Map<string, string>();
@@ -285,8 +300,25 @@ export function buildSimpleMap(
     const rows = Math.max(1, Math.ceil(group.flowEntries.length / columns));
     const width = PACKAGE_PADDING * 2 + columns * SIMPLE_CARD_WIDTH
       + Math.max(0, columns - 1) * SIMPLE_ROW_GAP;
-    const height = PACKAGE_HEADER + PACKAGE_PADDING * 2 + rows * SIMPLE_CARD_HEIGHT
-      + Math.max(0, rows - 1) * SIMPLE_ROW_GAP;
+    const cards = sortBy(group.flowEntries, ({ flow }) => !starting.has(flow.id)).map((entry): MapAgentData => {
+      const dimmed = flowIsDimmed(entry, followed);
+      return {
+        flowId: entry.flow.id,
+        name: entry.flow.name,
+        description: entry.flow.description,
+        packageNames: entry.packageNames,
+        executions: flowExecutions(data, entry),
+        steps: stepsOf(entry),
+        appNames: copy.appNames,
+        signalTopics: signalTopicsForFlow(data, entry.flow.id),
+        subflowCount: outgoingSubflows(data, entry.flow.id),
+        dimmed,
+        highlighted: followed !== undefined && !dimmed,
+      };
+    });
+    const rowHeights = chunk(cards, columns).map(row => Math.max(...row.map(heightOfCard)));
+    const topOfRow = (row: number) => sum(rowHeights.slice(0, row)) + row * SIMPLE_ROW_GAP;
+    const height = PACKAGE_HEADER + PACKAGE_PADDING * 2 + topOfRow(rows) - SIMPLE_ROW_GAP;
     const anyActive = group.flowEntries.some((entry) => !flowIsDimmed(entry, followed));
     nodes.push({
       id: `package:${group.id}`,
@@ -307,36 +339,23 @@ export function buildSimpleMap(
       draggable: false,
     });
 
-    group.flowEntries.forEach((entry, index) => {
+    cards.forEach((card, index) => {
       const column = index % columns;
       const row = Math.floor(index / columns);
-      const id = `simple-flow:${entry.flow.id}`;
-      flowNodeIds.set(entry.flow.id, id);
-      const dimmed = flowIsDimmed(entry, followed);
+      const id = `simple-flow:${card.flowId}`;
+      flowNodeIds.set(card.flowId, id);
       nodes.push({
         id,
         type: 'mapAgent',
         position: {
           x: x + PACKAGE_PADDING + column * (SIMPLE_CARD_WIDTH + SIMPLE_ROW_GAP),
-          y: PACKAGE_HEADER + PACKAGE_PADDING + row * (SIMPLE_CARD_HEIGHT + SIMPLE_ROW_GAP),
+          y: PACKAGE_HEADER + PACKAGE_PADDING + topOfRow(row),
         },
-        data: {
-          flowId: entry.flow.id,
-          name: entry.flow.name,
-          description: entry.flow.description,
-          packageNames: entry.packageNames,
-          executions: flowExecutions(data, entry),
-          steps: stepsOf(entry),
-            appNames: copy.appNames,
-          signalTopics: signalTopicsForFlow(data, entry.flow.id),
-          subflowCount: outgoingSubflows(data, entry.flow.id),
-          dimmed,
-          highlighted: followed !== undefined && !dimmed,
-        } satisfies MapAgentData,
-        style: { width: SIMPLE_CARD_WIDTH, height: SIMPLE_CARD_HEIGHT, zIndex: 5 },
+        data: card,
+        style: { width: SIMPLE_CARD_WIDTH, height: heightOfCard(card), zIndex: 5 },
         initialWidth: SIMPLE_CARD_WIDTH,
-        initialHeight: SIMPLE_CARD_HEIGHT,
-        handles: CARD_HANDLES,
+        initialHeight: heightOfCard(card),
+        handles: handlesOf(heightOfCard(card)),
         draggable: false,
       });
     });

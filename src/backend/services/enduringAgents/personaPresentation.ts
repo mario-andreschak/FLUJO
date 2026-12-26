@@ -75,7 +75,7 @@ function presentationOutcome(
           return 'progress';
         }
       }
-      return activity.outcome.resolution === 'succeeded'
+      return (activity.outcome.resolution === 'succeeded' || activity.outcome.resolution === 'unknown') && !activity.outcome.blockerKind
         ? 'completed'
         : 'needs_attention';
     case 'cancelled': return 'cancelled';

@@ -112,7 +112,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
   ])('preserves a genuine API result %j', async (body) => {
     fetchMock.mockResolvedValue(Response.json(body));
 
-    const result = await plannedExecutionsService.previewSchedule('0 9 * * *', 'America/Bogota');
+    const result = await plannedExecutionsService.previewSchedule({ cron: '0 9 * * *', timezone: 'America/Bogota' });
 
     expect(result).toEqual(body);
     expect(result).not.toHaveProperty('unavailable');
@@ -129,7 +129,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
     const decode = jest.spyOn(response, 'json');
     fetchMock.mockResolvedValue(response);
 
-    await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual({
+    await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual({
       valid: false, unavailable: true, error: 'HTTP 503', nextRuns: [],
     });
     expect(decode).not.toHaveBeenCalled();
@@ -138,7 +138,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
   it('distinguishes a network failure from an invalid schedule', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
-    await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual({
+    await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual({
       valid: false, unavailable: true, error: 'Failed to fetch', nextRuns: [],
     });
   });
@@ -146,7 +146,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
   it('marks unreadable JSON as unavailable', async () => {
     fetchMock.mockResolvedValue(new Response('not JSON'));
 
-    await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual({
+    await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual({
       valid: false, unavailable: true, error: expect.any(String), nextRuns: [],
     });
   });
@@ -169,7 +169,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
   ])('marks %s as unavailable instead of passing malformed data to the editor', async (_label, body) => {
     fetchMock.mockResolvedValue(Response.json(body));
 
-    await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual({
+    await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual({
       valid: false, unavailable: true, error: 'Invalid schedule preview response', nextRuns: [],
     });
   });
@@ -194,7 +194,7 @@ describe('plannedExecutionsService.previewSchedule request deadline', () => {
       fetchMock.mockResolvedValue(response);
     }
     let settled = false;
-    const result = plannedExecutionsService.previewSchedule('0 9 * * *').then((value) => {
+    const result = plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' }).then((value) => {
       settled = true;
       return value;
     });
@@ -221,7 +221,7 @@ describe('plannedExecutionsService.previewSchedule request deadline', () => {
       fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
     }
 
-    await expect(plannedExecutionsService.previewSchedule('0 9 * * *')).resolves.toEqual(
+    await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual(
       outcome === 'success'
         ? { valid: true, nextRuns: [] }
         : { valid: false, unavailable: true, error: 'Failed to fetch', nextRuns: [] },

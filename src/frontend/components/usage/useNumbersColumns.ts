@@ -20,7 +20,7 @@ export function useNumbersColumns() {
     skipped: { label: t('usage.column.skipped'), text: row => count(row.schedulerSkips) },
     tokens: { label: t('usage.column.tokens'), sort: 'tokens', text: row => words.tokens(row.usage) },
     cost: { label: t('usage.column.cost'), sort: 'cost', text: words.cost },
-    runTime: { label: t('usage.column.runTime'), text: row => duration(row.runDuration.totalMs) },
+    runTime: { label: t('usage.column.runTime'), text: row => duration(row.runs ? row.runDuration.totalMs : undefined) },
     requests: { label: t('usage.column.requests'), sort: 'providerAttempts', text: row => count(row.providerAttempts) },
     requestsFailed: { label: t('usage.column.requestsFailed'), sort: 'providerErrors', text: row => count(row.providerErrors) },
     requestTime: { label: t('usage.column.requestTime'), text: row => duration(row.providerDuration.totalMs) },

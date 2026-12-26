@@ -12,6 +12,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/a2a/peers` | GET, POST | [source](../../src/app/api/a2a/peers/route.ts) | |
 | `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) | |
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) | |
+| `/api/accounts/automations` | GET, POST | [source](../../src/app/api/accounts/automations/route.ts) | |
 | `/api/accounts/devices` | DELETE, GET | [source](../../src/app/api/accounts/devices/route.ts) | |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) | |
 | `/api/accounts/session` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/session/route.ts) | |
@@ -236,6 +237,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/planned-executions` | GET, PATCH, POST | [source](../../src/app/api/planned-executions/route.ts) | |
 | `/api/planned-executions/preview-schedule` | POST | [source](../../src/app/api/planned-executions/preview-schedule/route.ts) | |
 | `/api/planned-executions/reconcile` | POST | [source](../../src/app/api/planned-executions/reconcile/route.ts) | |
+| `/api/planned-executions/runs` | GET | [source](../../src/app/api/planned-executions/runs/route.ts) | |
 | `/api/planned-executions/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/planned-executions/[id]/route.ts) | |
 | `/api/planned-executions/{id}/run` | POST | [source](../../src/app/api/planned-executions/[id]/run/route.ts) | |
 | `/api/planned-executions/{id}/runs` | GET | [source](../../src/app/api/planned-executions/[id]/runs/route.ts) | |
@@ -268,6 +270,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/snapshots/open-folder` | POST | [source](../../src/app/api/snapshots/open-folder/route.ts) | |
 | `/api/start-with-computer` | GET, PUT | [source](../../src/app/api/start-with-computer/route.ts) | |
 | `/api/statistics` | GET | [source](../../src/app/api/statistics/route.ts) | |
+| `/api/statistics/month` | GET, PUT | [source](../../src/app/api/statistics/month/route.ts) | |
 | `/api/storage` | DELETE, GET, POST | [source](../../src/app/api/storage/route.ts) | |
 | `/api/storage-status` | GET | [source](../../src/app/api/storage-status/route.ts) | |
 | `/api/storage-usage` | GET, POST | [source](../../src/app/api/storage-usage/route.ts) | |

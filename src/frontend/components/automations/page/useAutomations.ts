@@ -8,6 +8,7 @@ import {
   type SaveAnswer,
 } from '@/frontend/services/plannedExecutions';
 import { serverNow } from '@/frontend/services/serverClock';
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/automations/page/useAutomations');
@@ -17,12 +18,13 @@ const MINUTE = 60_000;
 interface Loaded {
   entries: PlannedExecutionListEntry[];
   paused: boolean;
+  goesOnAt?: string;
   timezone?: string;
   /** "3 hours ago" counts from here. */
   at: number;
 }
 
-export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorite' | 'folder'>;
+export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorite' | 'folder'> & { pausedUntil?: string | null };
 
 /**
  * The automations as FLUJO has them, read again when one of them or a run
@@ -44,9 +46,9 @@ export function useAutomations() {
     const read = ++lastRead.current;
     const isCurrent = () => read === lastRead.current;
     isReading.current = true;
-    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone }) => {
+    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, goesOnAt, timezone }) => {
       if (!isCurrent()) return true;
-      setLoaded({ entries: executions, paused, timezone, at: serverNow() });
+      setLoaded({ entries: executions, paused, goesOnAt, timezone, at: serverNow() });
       setIsStale(false);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
       return true;
@@ -89,9 +91,14 @@ export function useAutomations() {
   /** One after another, so hundreds do not ask at the same time and Undo comes after what it undoes. */
   const change = async (ids: readonly string[], changes: AutomationChanges) => {
     setRefused(undefined);
+    const { pausedUntil, ...others } = changes;
+    const changed = (execution: PlannedExecution): PlannedExecution => ({
+      ...execution, ...others,
+      ...('pausedUntil' in changes || (changes.enabled && !execution.enabled) ? { pausedUntil: pausedUntil ?? undefined } : {}),
+    });
     setLoaded(shown => shown && {
       ...shown,
-      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: { ...entry.execution, ...changes } } : entry),
+      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: changed(entry.execution) } : entry),
     });
     const before = lastChange.current;
     const now = write(async () => {
@@ -107,7 +114,7 @@ export function useAutomations() {
 
   const setPaused = async (paused: boolean) => {
     setPauseInDoubt(undefined);
-    setLoaded(shown => shown && { ...shown, paused });
+    setLoaded(shown => shown && { ...shown, paused, goesOnAt: undefined });
     const answer = await write(() => plannedExecutionsService.setPaused(paused));
     if (!answer.success) setPauseInDoubt(paused);
   };
@@ -115,6 +122,7 @@ export function useAutomations() {
   return {
     entries: loaded?.entries,
     paused: loaded?.paused ?? false,
+    goesOnAt: loaded?.goesOnAt,
     at: loaded?.at ?? 0,
     timezone: loaded?.timezone,
     isStale,

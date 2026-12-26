@@ -1,6 +1,6 @@
 import { SchedulerService } from '@/backend/services/scheduler';
 import { loadItem, saveItem } from '@/utils/storage/backend';
-import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
+import { rightAfter, type PlannedExecution, type RunRecord } from '@/shared/types/plannedExecution';
 
 const mockStore = new Map<string, unknown>();
 const mockRunFlow = jest.fn();
@@ -135,7 +135,93 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
     scheduler = new SchedulerService();
     await scheduler.reconcile();
     await flush();
-    expect(rows(execution.id)).toEqual([expect.objectContaining({ status: 'completed', cause: { kind: 'schedule-catchup', due: '2026-10-01T13:00:00.000Z' } })]);
+    expect(rows(execution.id)).toEqual([
+      expect.objectContaining({
+        status: 'skipped', reason: { kind: 'flujo-closed' }, missed: { count: 1, from: '2026-10-01T13:15:00.000Z', to: '2026-10-01T13:15:00.000Z' },
+      }),
+      expect.objectContaining({ status: 'completed', cause: { kind: 'schedule-catchup', due: '2026-10-01T13:00:00.000Z' } }),
+    ]);
+  });
+
+  describe('starts that nothing came of', () => {
+    const HOUR = 60 * 60_000;
+    const daily = { ...input, trigger: { ...input.trigger, timezone: 'UTC', cron: '0 14 * * *' } };
+    const leftOut = () => rows(execution.id).filter(({ status }) => status === 'skipped').map(({ reason, missed }) => [reason?.kind, missed]);
+    const passWithoutFlujo = async (hours: number) => {
+      jest.clearAllTimers();
+      jest.setSystemTime(Date.now() + hours * HOUR);
+      scheduler = new SchedulerService();
+      await scheduler.reconcile();
+      await flush();
+    };
+
+    it('says in one line which ones FLUJO was closed for, and says it once', async () => {
+      execution = (await scheduler.create({ ...input, trigger: { ...input.trigger, timezone: 'UTC', cron: '*/5 * * * *', catchUp: false } })).execution!;
+      await passWithoutFlujo(2);
+      expect(leftOut()).toEqual([['flujo-closed', { count: 24, from: '2026-10-01T13:00:00.000Z', to: '2026-10-01T14:55:00.000Z' }]]);
+      expect(mockRunFlow).not.toHaveBeenCalled();
+      await scheduler.reconcile();
+      await flush();
+      expect(leftOut()).toHaveLength(1);
+    });
+
+    it('says nothing when none was missed', async () => {
+      execution = (await scheduler.create(daily)).execution!;
+      await passWithoutFlujo(1);
+      expect(rows(execution.id)).toEqual([]);
+    });
+
+    it('leaves out the next start and goes on with the one after it', async () => {
+      execution = (await scheduler.create(daily)).execution!;
+      const { nextRun } = scheduler.getStatus(execution);
+      execution = (await scheduler.update(execution.id, { pausedUntil: rightAfter(nextRun!) })).execution!;
+      expect(scheduler.getStatus(execution).nextRun).toBe('2026-10-02T14:00:00.000Z');
+      await jest.advanceTimersByTimeAsync(2 * HOUR);
+      await flush();
+      expect(mockRunFlow).not.toHaveBeenCalled();
+      expect(leftOut()).toEqual([['paused', { count: 1, from: '2026-10-01T14:00:00.000Z', to: '2026-10-01T14:00:00.000Z' }]]);
+      await jest.advanceTimersByTimeAsync(24 * HOUR);
+      await flush();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['0 14 * * *', 1, '2026-10-01T14:00:00.000Z'], ['0 14,20 * * *', 2, '2026-10-01T20:00:00.000Z']])('starts the one planned for the very time a pause ends: %s', async (cron, leftOutBefore, lastLeftOut) => {
+      execution = (await scheduler.create({ ...daily, trigger: { ...daily.trigger, cron, catchUp: false } })).execution!;
+      await scheduler.update(execution.id, { pausedUntil: '2026-10-02T14:00:00.000Z' });
+      expect(scheduler.getStatus((await scheduler.get(execution.id))!).nextRun).toBe('2026-10-02T14:00:00.000Z');
+      await jest.advanceTimersByTimeAsync(26 * HOUR);
+      await flush();
+      expect(leftOut()).toEqual([['paused', { count: leftOutBefore, from: '2026-10-01T14:00:00.000Z', to: lastLeftOut }]]);
+      expect(mockRunFlow).toHaveBeenCalled();
+      expect(rows(execution.id).find(({ status }) => status === 'completed')!.firedAt).toMatch(/^2026-10-02T14:00/);
+    });
+
+    it('starts the one planned for the moment in which the amount of a month no longer holds it back', async () => {
+      execution = (await scheduler.create({ ...daily, trigger: { ...daily.trigger, catchUp: false } })).execution!;
+      await scheduler.pauseUntil(new Date('2026-10-01T14:00:00.000Z'));
+      await jest.advanceTimersByTimeAsync(2 * HOUR);
+      await flush();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(leftOut()).toEqual([]);
+    });
+
+    it('starts as planned when the person takes that back', async () => {
+      execution = (await scheduler.create(daily)).execution!;
+      await scheduler.update(execution.id, { pausedUntil: '2026-10-01T14:00:00.000Z' });
+      await scheduler.update(execution.id, { pausedUntil: undefined });
+      await jest.advanceTimersByTimeAsync(2 * HOUR);
+      await flush();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(leftOut()).toEqual([]);
+    });
+
+    it('says what it slept through, beside the one start it makes up for', async () => {
+      execution = (await scheduler.create({ ...input, trigger: { ...input.trigger, timezone: 'UTC', cron: '0 * * * *' } })).execution!;
+      jest.setSystemTime(new Date('2026-10-01T16:30:00.000Z'));
+      await jest.advanceTimersByTimeAsync(HOUR);
+      await flush();
+      expect(leftOut()).toEqual([['computer-slept', { count: 3, from: '2026-10-01T14:00:00.000Z', to: '2026-10-01T16:00:00.000Z' }]]);
+    });
   });
 
   it('still admits the first future tick after a normal disable and re-enable', async () => {

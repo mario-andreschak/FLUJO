@@ -26,6 +26,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/a2a/peers': 'workspace', // registered external A2A agents
   '/api/a2a/peers/[peerId]': 'workspace',
   '/api/a2a/peers/[peerId]/invoke': 'workspace',
+  '/api/accounts/automations': 'account', // what waits because its person may not run it any more; taking it over checks each workspace
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
@@ -256,6 +257,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/[id]/worker-recovery': 'protocol', // worker bearer
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',
+  '/api/planned-executions/runs': 'workspace',
   '/api/projects': 'workspace', // everybody chooses among the project folders; every change and Git need host access (the route asks)
   '/api/reference-search/apps': 'workspace',
   '/api/reference-search/files': 'host', // searches server folders
@@ -282,6 +284,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/snapshots/cleanup': 'workspace',
   '/api/snapshots/open-folder': 'host', // opens a folder window on the server
   '/api/statistics': 'workspace',
+  '/api/statistics/month': 'workspace', // the amount per month after which FLUJO tells the owner
   '/api/storage': 'workspace',
   '/api/storage-usage': 'workspace', // how much the workspace holds, and removing what belongs to no chat any more
   '/api/storage-status': 'workspace', // what could not be saved yet, for the notice on every page
@@ -454,7 +457,7 @@ export const SIGNED_OUT_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern
 
 /**
  * Workspace routes that manage the workspace as a whole: whole-workspace backup
- * and restore, and moving its keys. Every method except GET/HEAD/OPTIONS needs
+ * and restore, moving its keys, and how much may be spent in it. Every method except GET/HEAD/OPTIONS needs
  * the workspace `admin` action (personal owner, team owner or admin), not just
  * `edit`.
  */
@@ -466,6 +469,7 @@ export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePa
   '/api/credential-transfer',
   '/api/credential-transfer/restore',
   '/api/restore',
+  '/api/statistics/month',
 ]);
 
 /**

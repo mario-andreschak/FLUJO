@@ -26,7 +26,8 @@ import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import NewAgentSheet from './create/NewAgentSheet';
 import type { Built } from './create/useBuildAgent';
 import type { AgentItem } from './list/agentItems';
-import ChangeAiSheet, { type ChangedAgent } from './list/ChangeAiSheet';
+import ChangeAiSheet from './list/ChangeAiSheet';
+import { takeBackAis, type ChangedAgent } from './steps/changeAis';
 import ListPage from './list/ListPage';
 import AgentPage from './page/AgentPage';
 import { useAgentsAddress } from './useAgentsAddress';
@@ -119,7 +120,7 @@ export default function AgentsPage() {
   }, t('agents.notChanged'));
   const aiChanged = (changed: ChangedAgent[]) => {
     void readAgain();
-    if (changed.length) offerUndo(tp('agents.changeAi.done', changed.length), async () => { for (const { before, after } of changed) await flowService.saveChanges(after, { ...after, nodes: before.nodes }); });
+    if (changed.length) offerUndo(tp('agents.changeAi.done', changed.length), () => takeBackAis(changed));
   };
 
   const connected = () => void ais.readAgain().then(() => { void found.readAgain(); setConnecting(false); });

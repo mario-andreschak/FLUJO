@@ -958,6 +958,23 @@ describe('a new agent', () => {
     await waitFor(() => expect(events).toEqual(['saving', 'saved', 'made Mina']));
   });
 
+  it('asks which AI it thinks with, shows the one of the template, and gives its steps the chosen one', async () => {
+    const steps = simpleAgent(step('think', 'process', { boundModel: 'Claude' }));
+    const { flujo } = renderAgents({ agents: [steps], models: [ai('Claude'), ai('Qwen')], address: '/flows?new=memory' });
+    jest.spyOn(personasService, 'creationReadiness').mockResolvedValue({ state: 'ready', issues: [], models: ['Claude'], mainModelId: 'Claude' });
+    jest.spyOn(personasService, 'create').mockResolvedValue({ persona: { id: 'mina' } } as Awaited<ReturnType<typeof personasService.create>>);
+    jest.spyOn(personasService, 'getComposition').mockResolvedValue({
+      core: { flow: steps, effectiveFlowRef: steps.id, binding: { mode: 'persona_copy' } }, behaviorCards: [],
+    } as unknown as Awaited<ReturnType<typeof personasService.getComposition>>);
+    type(await screen.findByRole('textbox', { name: 'Name' }), 'Mina');
+    const field = screen.getByRole('combobox', { name: 'AI model' });
+    await waitFor(() => expect(field).toHaveValue('Claude'));
+    fireEvent.mouseDown(field);
+    click(await screen.findByRole('option', { name: 'Qwen' }));
+    click(button('Create it'));
+    await waitFor(() => expect(flujo.agents[0].nodes.find(({ id }) => id === 'think')?.data.properties?.boundModel).toBe('Qwen'));
+  });
+
   it('makes the first one without any template, and saves the template "Helper" only once', async () => {
     renderAgents({ templates: [], address: '/flows?new=memory' });
     type(await screen.findByRole('textbox', { name: 'Name' }), 'Mina');

@@ -3,9 +3,12 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
+import { getModelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
 import type { BehaviorProposalWithOutcome, PersonaAppGrant, PersonaComposition, PersonaVersion } from '@/shared/types/enduringAgent';
+import type { Flow } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
 import { agent, openAgent, serve } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
@@ -64,6 +67,15 @@ const choose = async (label: RegExp, option: string | RegExp) => {
 };
 
 beforeEach(() => { jest.restoreAllMocks(); });
+
+it('keeps the place of the AI model until it knows which one that is', async () => {
+  serveSetup();
+  jest.spyOn(personasService, 'getComposition').mockReturnValue(new Promise(() => undefined));
+  await openAgent('?area=setup');
+  const field = screen.getByRole('combobox', { name: 'AI model' });
+  expect(field).toBeDisabled();
+  expect(field.compareDocumentPosition(screen.getByRole('textbox', { name: 'Name' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
 
 it('saves name, purpose and choices by themselves', async () => {
   serveSetup();
@@ -328,4 +340,53 @@ it('shows what was there before each change, brings it back, and undoes that', a
   await waitFor(() => expect(restore).toHaveBeenCalledWith('ada', 'old', undefined));
   await undo();
   await waitFor(() => expect(restore).toHaveBeenLastCalledWith('ada', 'replaced', undefined));
+});
+
+describe('its AI', () => {
+  const withAi = (id: string, ai: string, instructions = '') => ({
+    ...flow(id, id),
+    nodes: ['first', 'second'].map((step) => ({ id: `${id}-${step}`, type: 'process', position: { x: 0, y: 0 }, data: { label: step, type: 'process', properties: { boundModel: ai, promptTemplate: instructions } } })),
+  }) as unknown as Flow;
+  const model = (id: string) => ({ id, name: id, displayName: id }) as Model;
+  const aiOf = (saved: Flow) => saved.nodes.map(({ data }) => data.properties?.boundModel);
+
+  function serveWithAis() {
+    const flows = new Map([withAi('ada-steps', 'Claude'), withAi('flow-write', 'Claude'), withAi('flow-check', 'Qwen')].map((one) => [one.id, one]));
+    const made = () => {
+      const now = composition();
+      return { ...now, core: { ...now.core!, flow: flows.get('ada-steps') }, behaviorCards: now.behaviorCards.map((card) => ({ ...card, ...bound.get(card.ref), flow: flows.get(bound.get(card.ref)?.effectiveFlowRef ?? card.effectiveFlowRef) })) } as PersonaComposition;
+    };
+    const bound = new Map<string, Pick<PersonaComposition['behaviorCards'][number], 'effectiveFlowRef' | 'binding'>>();
+    serveSetup();
+    jest.spyOn(getModelService(), 'loadModels').mockResolvedValue([model('Claude'), model('Qwen'), model('Gemma')]);
+    jest.mocked(personasService.getComposition).mockImplementation(async () => made());
+    const copy = jest.spyOn(personasService, 'copyCompositionFlow').mockImplementation(async (_agent, { sourceFlowRef, behaviorRef }) => {
+      flows.set(`own-${sourceFlowRef}`, { ...flows.get(sourceFlowRef)!, id: `own-${sourceFlowRef}` });
+      bound.set(behaviorRef!, { effectiveFlowRef: `own-${sourceFlowRef}`, binding: { mode: 'persona_copy', sharedFlowRef: sourceFlowRef, personaFlowRef: `own-${sourceFlowRef}` } });
+      return { composition: made() } as never;
+    });
+    jest.spyOn(flowService, 'readFlow').mockImplementation(async (id) => flows.get(id) ?? null);
+    jest.spyOn(flowService, 'saveChanges').mockImplementation(async (_before, mine) => { flows.set(mine.id, mine); return mine; });
+    return { flows, copy };
+  }
+
+  it('changes all steps that use the same one, leaves what others use as it is, and undoes it', async () => {
+    const { flows, copy } = serveWithAis();
+    await openAgent('?area=setup');
+    expect(await screen.findByText('Claude and Qwen')).toBeInTheDocument();
+    const fields = await screen.findAllByRole('combobox', { name: /^AI model/ });
+    expect(fields).toHaveLength(2);
+    expect(screen.getByText('For 4 steps')).toBeInTheDocument();
+    fireEvent.mouseDown(fields[0]);
+    fireEvent.click(await screen.findByRole('option', { name: /^Gemma/ }));
+    expect(await screen.findByText('AI model changed')).toBeInTheDocument();
+    expect(aiOf(flows.get('ada-steps')!)).toEqual(['Gemma', 'Gemma']);
+    expect(aiOf(flows.get('own-flow-write')!)).toEqual(['Gemma', 'Gemma']);
+    expect(aiOf(flows.get('flow-write')!)).toEqual(['Claude', 'Claude']);
+    expect(aiOf(flows.get('flow-check')!)).toEqual(['Qwen', 'Qwen']);
+    expect(copy).toHaveBeenCalledTimes(1);
+    await undo();
+    await waitFor(() => expect(aiOf(flows.get('ada-steps')!)).toEqual(['Claude', 'Claude']));
+    await waitFor(() => expect(aiOf(flows.get('own-flow-write')!)).toEqual(['Claude', 'Claude']));
+  });
 });

@@ -231,7 +231,10 @@ it('lists chats and what the agent did, and filters the list', async () => {
     recordLinks: [], advanced: { activityKind: 'assignment', sourceKind: 'user', status: 'completed' }, ...part,
   } as PersonaHistoryEntry);
   serve({
-    conversations: [{ conversationId: 'c1', origin: 'user_chat', outcome: 'completed', occurredAt: 1, active: false, queuedInputCount: 2 }],
+    conversations: [
+      { conversationId: 'c1', title: 'The offers of March', origin: 'user_chat', outcome: 'completed', occurredAt: 1, active: false, queuedInputCount: 2 },
+      { conversationId: 'c2', origin: 'user_chat', outcome: 'completed', occurredAt: Date.UTC(2026, 11, 20, 12), active: false, queuedInputCount: 0 },
+    ],
     history: [
       entry('Wrote the report', { resultSummary: 'Two pages' }),
       entry('Interactive Chat', { kind: 'interactive_chat', summaryKind: 'interactive_chat', outcome: 'needs_attention' }),
@@ -243,11 +246,12 @@ it('lists chats and what the agent did, and filters the list', async () => {
   });
   await openAgent('?area=history');
   const chats = await screen.findByRole('region', { name: 'Chats' });
-  expect(within(chats).getByRole('link')).toHaveAttribute('href', expect.stringContaining('c1'));
+  expect(within(chats).getByRole('link', { name: /^The offers of March/ })).toHaveAttribute('href', expect.stringContaining('c1'));
+  expect(within(chats).getByRole('link', { name: /^Chat of Dec 20, 2026/ })).toHaveAttribute('href', expect.stringContaining('c2'));
   expect(chats).toHaveTextContent('2 messages wait for their turn');
   const did = await screen.findByRole('region', { name: 'What it did' });
   expect(did).toHaveTextContent('Two pages');
-  expect(did).toHaveTextContent('whether it reached what was asked for is not confirmed');
+  expect(did).toHaveTextContent('The agent says it did not get everything done.');
   expect(did).toHaveTextContent('One step towards a goal.');
   expect(did).toHaveTextContent('2 notes written down.');
   expect(did).toHaveTextContent('It read up to message 1,200 of 5,000 in the chat. The rest follows by itself.');
