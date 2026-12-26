@@ -22,6 +22,7 @@
   color: var(--text-3);
   font-size: 12px;
   line-height: 18px;
+  white-space: nowrap;
 }
 
 /* A long group can be closed again from everywhere in it. */
@@ -46,7 +47,6 @@
 .heading h3 > :first-child {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .heading .needsYou {
