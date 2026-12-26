@@ -6,6 +6,7 @@ import { type ChatGoal, type ChatGoalAction, type ChatGoalUpdate } from '@/share
 import type { CreatePersonaWorkItemInput, PersonaGoalLifecycleState, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import type { ConversationContextInfo } from '@/shared/types/model/contextUsage';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { reasonOf } from '@/frontend/utils/request';
 import { chatGoalLines, shortGoalText } from './chatGoalText';
 import {
   SLASH_COMMANDS,
@@ -89,10 +90,6 @@ const OPEN_GOAL_STATES: ReadonlySet<PersonaGoalLifecycleState> = new Set(['activ
 /** Words after "/goal" that remove the chat's goal, like Claude Code's `/goal clear`. */
 const GOAL_CLEAR_WORDS: ReadonlySet<string> = new Set(['clear', 'stop', 'off', 'reset', 'none', 'cancel']);
 export const GOAL_CONTROL_WORDS: ReadonlySet<string> = new Set([...GOAL_CLEAR_WORDS, 'pause', 'resume']);
-
-function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : String(error);
-}
 
 function errorStatus(error: unknown): number | undefined {
   const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
@@ -421,7 +418,7 @@ export function createChatSlashCommands(
           return null;
       }
     } catch (error) {
-      return { tone: 'error', title: `/${id}`, lines: [t('chat.slash.failed', { error: errorText(error) })] };
+      return { tone: 'error', title: `/${id}`, reason: reasonOf(error) };
     }
   };
 

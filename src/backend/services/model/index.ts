@@ -33,7 +33,7 @@ import {
   getProviderFromBaseUrl
 } from './provider';
 import { modelCache, filterModels } from './cache';
-import { keyForDestination, keyNeededMessage, type KeyRequest } from './storedKey';
+import { keyForDestination, keyNeededAt, type KeyRequest } from './storedKey';
 import { testModelConnection } from './testConnection';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { ModelTestResult } from '@/shared/types/model/response';
@@ -776,8 +776,9 @@ class ModelService {
       wanted: { provider, adapter, baseUrl }, models,
     });
     if (savedFor) {
-      const skipped = { ok: false, skipped: true, durationMs: 0, content: 'Not sent: the key for this address is missing.' };
-      return { ok: false, model: modelName, baseUrl, provider, sdk: skipped, axios: skipped, diagnosis: keyNeededMessage(keyDestinationName(savedFor)) };
+      const { error: message, ...why } = keyNeededAt(keyDestinationName(savedFor));
+      const notSent = { ok: false, skipped: true, durationMs: 0, error: { message, ...why } };
+      return { ok: false, model: modelName, baseUrl, provider, sdk: notSent, axios: notSent, diagnosis: message };
     }
     let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {

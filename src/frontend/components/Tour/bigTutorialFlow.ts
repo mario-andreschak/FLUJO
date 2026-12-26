@@ -1,6 +1,7 @@
 import type { Edge } from '@xyflow/react';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { pageWords } from '@/frontend/i18n/pageWords';
 import { translate, type TranslationValues } from '@/frontend/i18n/core';
 import { DEFAULT_LOCALE } from '@/frontend/i18n/locales';
 
@@ -47,7 +48,7 @@ export function buildTutorialChatFlow(
       type: 'process',
       position: { x: 250, y: 260 },
       data: {
-        label: 'Ask AI',
+        label: pageWords('tour.big.askAi'),
         type: 'process',
         properties: {
           promptTemplate: TUTORIAL_CHAT_PROMPT,
@@ -94,7 +95,7 @@ export function buildTutorialChatFlow(
     flow: {
       id: flowId,
       name: TUTORIAL_CHAT_NAME,
-      description: 'A friendly agent for everyday conversations.',
+      description: pageWords('tour.big.chatAgent'),
       favorite: true,
       createdAt: now,
       updatedAt: now,

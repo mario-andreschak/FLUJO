@@ -35,6 +35,7 @@ import {
 import { createLogger } from '@/utils/logger';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { Reason } from '@/frontend/components/ui';
 
 const log = createLogger('frontend/components/AvatarWorld/QuickActionsMenu');
 
@@ -211,7 +212,7 @@ export default function QuickActionsMenu({
   } else if (error) {
     mcpItems.push(
       <Box key="error" component="li" sx={staticItemSx}>
-        <Typography variant="body2" color="error">{error}</Typography>
+        <Typography component="div" variant="body2" color="error"><Reason>{error}</Reason></Typography>
       </Box>,
     );
   } else if (servers.length === 0) {
@@ -237,10 +238,9 @@ export default function QuickActionsMenu({
         // Scoped to this server: the other servers, and New Chat, stay usable.
         mcpItems.push(
           <Box key={`server-error-${server.name}`} component="li" sx={staticItemSx}>
-            <Typography variant="body2" color="warning.main">
-              {t('nav.quickActions.serverUnavailable', { server: server.name })}
+            <Typography component="div" variant="body2" color="warning.main">
+              <Reason says={t('nav.quickActions.serverUnavailable', { server: server.name })}>{server.error}</Reason>
             </Typography>
-            <Typography variant="caption" color="text.secondary">{server.error}</Typography>
           </Box>,
         );
         continue;

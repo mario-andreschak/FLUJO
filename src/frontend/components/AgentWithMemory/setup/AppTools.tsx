@@ -2,7 +2,8 @@
 
 import React, { useMemo } from 'react';
 import { CircularProgress, Stack, Typography } from '@mui/material';
-import MCPNodeToolList from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/MCPNodeToolList';
+import ToolChoices from '@/frontend/components/Agents/steps/forms/ToolChoices';
+import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import type { McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { QuietButton, Reason, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -40,24 +41,18 @@ function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpSer
   if (isLoading || toolsServerName !== grant.mcpServerName) return <CircularProgress size={24} aria-label={t('agentPage.loading')} />;
 
   const enabled = value.enabledTools.filter((name) => names.includes(name));
-  const setEnabled = (enabledTools: string[]) => change({ ...value, enabledTools });
   return (
     <Stack spacing={2}>
-      <Typography color="textSecondary">{t('agentPage.apps.toolsHelp')}</Typography>
+      <Typography color="textSecondary">{t('agentPage.apps.onlyThese')} {t('agentPage.apps.toolsHelp')}</Typography>
       {failure ? <NotSaved cause={failure} /> : null}
-      <MCPNodeToolList
-        tools={tools}
-        enabledTools={enabled}
-        onToggle={(name) => setEnabled(enabled.includes(name) ? enabled.filter((other) => other !== name) : [...enabled, name])}
-        onActivateAll={() => setEnabled(names)}
-        onDeactivateAll={() => setEnabled([])}
-        allowedToolsTitle={t('agentPage.apps.tools')}
-        toolsHelp={t('agentPage.apps.onlyThese')}
-        parameterPresets={value.toolParameterPresets}
-        onParameterPresetsChange={(toolParameterPresets) => change({ ...value, toolParameterPresets })}
-        parameterPresetsTitle={t('agentPage.apps.fixedValues')}
-        parameterPresetsDescription={t('agentPage.apps.fixedValuesHelp')}
+      <ToolChoices tools={tools} chosen={enabled} onChange={(enabledTools) => change({ ...value, enabledTools })} />
+      <ToolParameterPresetsEditor
+        tools={tools.filter(({ name }) => enabled.includes(name))}
+        value={value.toolParameterPresets}
+        onChange={(toolParameterPresets) => change({ ...value, toolParameterPresets })}
         workspaceRoots={server.config?.roots}
+        title={t('agentPage.apps.fixedValues')}
+        description={t('agentPage.apps.fixedValuesHelp')}
       />
     </Stack>
   );

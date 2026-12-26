@@ -2,7 +2,7 @@ import type { MessageRow } from '../schema';
 
 /** Slash commands in the chat message box (#1225). Order: en, es, de, fr, it, pt, zh. */
 export const chatSlashMessageRows = {
-  'chat.slash.failed': ['It did not work: {error}', 'No funcionó: {error}', 'Das hat nicht geklappt: {error}', 'Cela n’a pas fonctionné : {error}', 'Non ha funzionato: {error}', 'Não funcionou: {error}', '没有成功：{error}'],
+  'chat.slash.failed': ['It did not work.', 'No funcionó.', 'Das hat nicht geklappt.', 'Cela n’a pas fonctionné.', 'Non ha funzionato.', 'Não funcionou.', '没有成功。'],
 
   'chat.slash.goal.description': ['Set a goal that is worked on until it is met, or show the goal', 'Fija un objetivo en el que se trabaja hasta cumplirlo, o muestra el objetivo', 'Setzt ein Ziel, an dem gearbeitet wird, bis es erreicht ist, oder zeigt das Ziel', 'Fixer un objectif sur lequel on travaille jusqu’à ce qu’il soit atteint, ou afficher l’objectif', 'Imposta un obiettivo su cui si lavora finché non è raggiunto, o mostra l’obiettivo', 'Define um objetivo em que se trabalha até ser alcançado, ou mostra o objetivo', '设定一个会持续推进直到达成的目标，或查看目标'],
   'chat.slash.goal.args': ['<what to achieve>', '<qué lograr>', '<was erreicht werden soll>', '<ce qu’il faut atteindre>', '<cosa raggiungere>', '<o que alcançar>', '<要达成的目标>'],

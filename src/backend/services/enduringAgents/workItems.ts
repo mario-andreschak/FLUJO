@@ -956,11 +956,7 @@ async function synchronizeAssignedWorkItemRecord(
     ...existing,
     status,
     ...(status === 'blocked'
-      ? {
-          nextAction: activity.outcome?.nextAction
-            ?? existing.nextAction
-            ?? 'Review the Activity result and decide the next safe action.',
-        }
+      ? { nextAction: activity.outcome?.nextAction ?? existing.nextAction }
       : {}),
     updatedAt,
     completedAt,

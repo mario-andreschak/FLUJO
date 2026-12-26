@@ -28,6 +28,9 @@ export const PROBLEM_CODES = [
   'address-invalid', 'address-unusable', 'set-by-administrator', 'not-a-bundle', 'invalid-manifest', 'unsafe-path',
   'disk-full', 'wrong-platform', 'unsupported-command', 'missing-entry-point', 'changed-since-review', 'invalid-name',
   'missing-config', 'invalid-config', 'host-install-blocked', 'invalid-signature',
+  'agents-in-a-circle', 'step-leads-nowhere',
 ] as const;
 
 export type ProblemCode = typeof PROBLEM_CODES[number];
+
+export const isProblemCode = (code: unknown): code is ProblemCode => (PROBLEM_CODES as readonly unknown[]).includes(code);

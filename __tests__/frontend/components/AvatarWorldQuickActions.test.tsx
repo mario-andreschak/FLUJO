@@ -6,6 +6,7 @@ import { panelRoute } from '@/frontend/components/AvatarWorld/AvatarPanelBridge'
 import QuickActionsMenu from '@/frontend/components/AvatarWorld/QuickActionsMenu';
 import { mcpService } from '@/frontend/services/mcp';
 import { subscribeLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
+import { showDetails } from '../../helpers/showDetails';
 
 jest.mock('@/frontend/services/mcp', () => ({
   mcpService: {
@@ -206,7 +207,8 @@ describe('Navigation quick actions (#396)', () => {
     renderMenu();
     await openMcpBranch();
 
-    expect(await screen.findByText('offline is unavailable')).toBeInTheDocument();
+    expect(await screen.findByText(/offline is unavailable/)).toBeInTheDocument();
+    await showDetails();
     expect(screen.getByText('Connection unavailable')).toBeInTheDocument();
     // New Chat stays reachable while MCP discovery is degraded.
     fireEvent.click(screen.getByRole('menuitem', { name: 'Back to quick actions' }));

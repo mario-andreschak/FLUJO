@@ -78,7 +78,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
 
   const download = () => {
     if (!recoveryKey) return;
-    const text = `FLUJO recovery key\n\n${recoveryKey}\n\nKeep this private. It opens the saved keys of this FLUJO.\n`;
+    const text = `${t('settings.systemKey.recoveryTitle')} (FLUJO)\n\n${recoveryKey}\n\n${t('settings.systemKey.fileNote')}\n`;
     saveAsFile(new Blob([text], { type: 'text/plain' }), 'flujo-recovery-key.txt');
   };
 

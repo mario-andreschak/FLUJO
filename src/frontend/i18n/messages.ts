@@ -59,6 +59,7 @@ import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
 import { phoneMessageRows } from './catalogs/phone';
 import { usageMessageRows } from './catalogs/usage';
+import { ownTextRows } from './catalogs/ownTexts';
 import { problemMessageRows } from './catalogs/problems';
 import type { MessageRow } from './schema';
 
@@ -195,6 +196,7 @@ export const messageRows = {
   ...fleetInStepMessageRows,
   ...machinesMessageRows,
   ...problemMessageRows,
+  ...ownTextRows,
 } satisfies Record<string, MessageRow>;
 
 export type TranslationKey = keyof typeof messageRows;

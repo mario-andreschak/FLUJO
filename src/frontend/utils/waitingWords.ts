@@ -2,7 +2,7 @@ import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { isProblemCode } from '@/shared/problemCodes';
 import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 
@@ -43,7 +43,7 @@ export function endedWords({ lastError, recovery }: Ended, t: Translator): Ended
   if (rest) return words(rest);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
-  if (lastError.code === HOST_ACCESS_REQUIRED) return words(t('problem.HOST_ACCESS_REQUIRED'));
+  if (isProblemCode(lastError.code)) return words(t(`problem.${lastError.code}`));
   if (lastError.app) return words(t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app }), t('chat.card.errorHelp.app-silent'));
   if (hasNoCredit(lastError)) {
     const service = lastError.provider && serviceNameOf(lastError.provider);

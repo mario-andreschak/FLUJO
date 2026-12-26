@@ -50,6 +50,8 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import './PromptBuilder/promptBuilder.css';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Translator } from '@/frontend/i18n/core';
+import { pageWords } from '@/frontend/i18n/pageWords';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedValue, useLater } from '@/frontend/hooks/timing';
 
@@ -211,20 +213,11 @@ export function filterReferenceSuggestions(
     .map(({ item }) => item);
 }
 
-const builtInMentionSuggestions = [
-  ['conversation', 'Current conversation'],
-  ['flows', 'Current flow'],
-  ['node', 'Current node'],
-  ['model', 'Current model'],
-  ['app', 'Current MCP app/server'],
-  ['time', 'Current local time'],
-  ['date', 'Current local date'],
-  ['folder', 'Current flow folder'],
-] as const;
+const CURRENT = ['conversation', 'flows', 'node', 'model', 'app', 'time', 'date', 'folder'] as const;
 
-const currentReferenceSuggestions: PromptReferenceSuggestion[] = builtInMentionSuggestions.map(([kind, description]) => ({
+const currentReferenceSuggestions = (t: Translator): PromptReferenceSuggestion[] => CURRENT.map((kind) => ({
   kind: 'mention', server: '', name: encodeCurrentReference(kind), label: encodeCurrentReference(kind),
-  value: encodeCurrentReference(kind), description, category: 'builtin',
+  value: encodeCurrentReference(kind), description: t(`references.current.${kind}`), category: 'builtin',
 }));
 
 function selectHitlistSuggestions(suggestions: PromptReferenceSuggestion[], query: string): PromptReferenceSuggestion[] {
@@ -311,7 +304,7 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       name: config.name,
       label: config.name,
       value: encodeDynamicReference('app', config.name),
-      description: 'MCP server',
+      description: pageWords('references.app'),
       category: 'mcpserver' as const,
     })),
     ...discoveredApps.map((app) => ({
@@ -570,9 +563,9 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
       { kind: 'global', server: '', name },
       name,
     ));
-    return filterReferenceSuggestions([...(enhancedHitlist ? currentReferenceSuggestions : []),
+    return filterReferenceSuggestions([...(enhancedHitlist ? currentReferenceSuggestions(t) : []),
       ...(suggestions ?? []), ...globals, ...enhancedSuggestions, ...pickedSuggestions], '');
-  }, [enhancedHitlist, enhancedSuggestions, globalNames, suggestions, pickedSuggestions]);
+  }, [enhancedHitlist, enhancedSuggestions, globalNames, suggestions, pickedSuggestions, t]);
   const validatedValues = useMemo(
     () => suggestions ? new Set(pickerSuggestions.map((item) => item.value)) : null,
     [pickerSuggestions, suggestions],

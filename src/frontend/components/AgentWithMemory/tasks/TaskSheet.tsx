@@ -6,6 +6,7 @@ import { Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { dayInputValue } from '@/frontend/utils/dayInput';
+import { ownTextIn } from '@/shared/ownTexts';
 import { PERSONA_PRIORITIES, type PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { goalOf, taskStatus } from '../agentStatus';
@@ -89,7 +90,7 @@ function TaskFields({ item }: { item: PersonaWorkItem }) {
       <SavedField
         field={`task/${item.id}/next`}
         label={t('agentPage.task.next')}
-        stored={item.nextAction ?? ''}
+        stored={ownTextIn(item.nextAction) ? '' : item.nextAction ?? ''}
         save={(value) => save(item.id, { nextAction: value.trim() || null })}
       />
       <SavedField

@@ -12,7 +12,7 @@ import { ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir, runWithW
 import { loadItem } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
-import { keyNeededMessage } from '@/backend/services/model/storedKey';
+import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from './guard';
@@ -565,7 +565,7 @@ export async function copySharedItem(request: CopyRequest): Promise<TeamCopyResu
       }
       const result = await modelService.addModel(item as Model);
       if (!result.success) throw new TeamCopyError(result.error || 'The model could not be copied.', 400);
-      if (result.keyNeeded) prepared.missing.add('API key', keyNeededMessage(result.keyNeeded));
+      if (result.keyNeeded) prepared.missing.add('API key', keyNeededAt(result.keyNeeded).error);
       copied = { kind: 'model', id: modelId, name: item.displayName || item.name || modelId };
     } else if (prepared.kind === 'mcp-server') {
       const item = prepared.item;

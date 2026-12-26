@@ -145,7 +145,7 @@ describe('chat slash commands (#1225)', () => {
 
     const rejected = Object.assign(new Error('Invalid goal'), { status: 400 });
     const refusal = setup(personaChat, { createGoal: jest.fn(async () => { throw rejected; }) });
-    expect(await refusal.host.run('goal', 'x')).toMatchObject({ tone: 'error', lines: ['It did not work: Invalid goal'] });
+    expect(await refusal.host.run('goal', 'x')).toMatchObject({ tone: 'error', reason: 'Invalid goal' });
     expect(refusal.services.getGoal).not.toHaveBeenCalled();
   });
 

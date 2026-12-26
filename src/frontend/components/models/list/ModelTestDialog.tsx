@@ -20,6 +20,7 @@ import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { ButtonRow, MainButton, QuietButton, Raw, Reason, Sheet } from '@/frontend/components/ui';
+import { toldReason } from '@/frontend/utils/request';
 import type { TestOutcome } from '../page/modelState';
 
 export interface ModelTestDialogProps {
@@ -36,9 +37,11 @@ export interface ModelTestDialogProps {
 function firstFailure(
   attempts: Array<ModelTestAttempt | undefined>, t: Translator,
 ): { reason: string; own?: true } | undefined {
-  const error = attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error;
+  const error = attempts.find(attempt => attempt?.error)?.error;
   const words = fleetErrorWords(error?.fleet, t);
   if (words) return { reason: [words.message, words.said].filter(Boolean).join(' '), own: true };
+  const told = toldReason(error);
+  if (told) return { reason: told, own: true };
   const reason = error?.message?.trim();
   return reason ? { reason } : undefined;
 }
@@ -62,7 +65,7 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
     </Box>
 
     {attempt.skipped ? (
-      <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>{attempt.content}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>{toldReason(attempt.error) ?? attempt.content}</Typography>
     ) : attempt.ok ? (
       <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>
         {t('models.test.response', { response: attempt.content ? `"${attempt.content}"` : t('models.test.empty') })}

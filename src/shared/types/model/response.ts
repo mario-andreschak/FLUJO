@@ -1,5 +1,5 @@
 import type { FleetErrorText } from '@/shared/fleetModels';
-import type { Refusal } from '@/shared/refusal';
+import type { ProblemValues, Refusal } from '@/shared/refusal';
 import { Model } from './model';
 import OpenAI from 'openai';
 import type { ModelMediaPart } from './media';
@@ -74,6 +74,8 @@ export interface ModelTestAttempt {
     message: string;
     status?: number;
     code?: string;
+    /** What the sentence for the code names. */
+    values?: ProblemValues;
     type?: string;
     param?: string;
     retryAfter?: string;

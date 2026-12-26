@@ -12,7 +12,7 @@ import {
 } from '@/backend/services/enduringAgents/personaCopy';
 import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { modelService } from '@/backend/services/model';
-import { keyNeededMessage } from '@/backend/services/model/storedKey';
+import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
@@ -183,7 +183,7 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This model could not be saved there.', { detail: result.error, action: 'Fix the model here, then copy it again.' });
   }
-  return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: keyNeededMessage(result.keyNeeded) } : {}) };
+  return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: keyNeededAt(result.keyNeeded).error } : {}) };
 }
 
 async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {

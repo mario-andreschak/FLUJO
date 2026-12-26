@@ -53,6 +53,7 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
+import { refusal } from '@/shared/refusal';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted, whyCancelled } from '@/backend/execution/flow/cancellation';
 import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
@@ -1465,7 +1466,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
 
         log.error(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}.`);
-        sharedState.lastResponse = { success: false, error: `This agent has no step that comes after "${currentStepName ?? sharedState.currentNodeId}" here. Check how its steps are connected, then try again.` };
+        const { error, code } = refusal('step-leads-nowhere', `This agent has no step that comes after "${currentStepName ?? sharedState.currentNodeId}" here. Check how its steps are connected, then try again.`);
+        sharedState.lastResponse = { success: false, error, errorDetails: { message: error, code } };
         currentAction = ERROR_ACTION;
         break;
 
