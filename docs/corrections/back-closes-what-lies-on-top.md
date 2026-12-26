@@ -11,4 +11,4 @@ address stands there before Next and the page read it.
 
 Enforced by:
 - `__tests__/frontend/components/backCloses.test.tsx`
-- `__tests__/frontend/utils/onTop.test.ts`
+- `__tests__/frontend/utils/onTop.test.tsx`
