@@ -146,7 +146,9 @@ export type TalkTarget =
   | { kind: 'follow-up' }
   | { kind: 'chat'; id: string; title: string }
   /** What the AI was sent for this message. */
-  | { kind: 'request'; messageId: string };
+  | { kind: 'request'; messageId: string }
+  /** Everything about the step the work is held before. */
+  | { kind: 'test' };
 
 export interface TalkHandle {
   /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */

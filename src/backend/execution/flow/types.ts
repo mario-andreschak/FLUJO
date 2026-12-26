@@ -126,6 +126,8 @@ export interface DebugBoundary {
   previousOperation?: DebugBoundaryOperation;
   nextOperation?: DebugBoundaryOperation;
   stateSnapshot: DebugBoundaryStateSnapshot;
+  /** What comes next, in the words of the person. */
+  held?: import('@/shared/types/chatPage').HeldWork;
 }
 
 // --- Core Flow Types ---

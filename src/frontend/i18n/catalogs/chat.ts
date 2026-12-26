@@ -103,7 +103,7 @@ export const chatMessageRows = {
     'Espera a automação “{name}” terminar, pois ela roda sozinha. Depois continua por conta própria, ou assim que você a parar em Automações.',
     '正在等待独占运行的自动化“{name}”完成。之后会自动继续，或在你于“自动化”中停止它后立即继续。',
   ],
-  'chat.talk.state.test': ['Paused before the next step', 'En pausa antes del siguiente paso', 'Vor dem nächsten Schritt angehalten', 'En pause avant l’étape suivante', 'In pausa prima del prossimo passo', 'Em pausa antes do próximo passo', '已在下一步之前暂停'],
+  'chat.talk.state.test': ['Paused before the next step', 'En pausa antes del siguiente paso', 'Angehalten vor dem nächsten Schritt', 'En pause avant l’étape suivante', 'In pausa prima del prossimo passo', 'Em pausa antes do próximo passo', '已在下一步之前暂停'],
   'chat.talk.stopStep': ['Stop this step', 'Detener este paso', 'Diesen Schritt stoppen', 'Arrêter cette étape', 'Ferma questo passo', 'Parar este passo', '停止此步骤'],
   'chat.talk.tryTool': ['Try this tool', 'Probar esta herramienta', 'Dieses Werkzeug ausprobieren', 'Essayer cet outil', 'Prova questo strumento', 'Testar esta ferramenta', '试用此工具'],
   'chat.talk.stopping': ['Stopping', 'Deteniendo', 'Wird gestoppt', 'Arrêt en cours', 'Arresto in corso', 'Parando', '正在停止'],
