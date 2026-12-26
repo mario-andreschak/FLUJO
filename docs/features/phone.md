@@ -27,7 +27,8 @@ reached, tries again and goes on by itself. After an update the phone shows the 
 touch the switch.
 
 - You hear "Needs you", "Finished" and "Could not go on" with the name of the chat, never what was said in it. The name
-  can be left out as well.
+  can be left out as well. "Needs you" also comes for something that has no chat: an agent or app that was deleted
+  although an automation needs it, here or on a linked machine.
 - A touch opens the chat. Several at once become one message. The number on the icon is what waits for you.
 - FLUJO tells you nothing about a chat you have looked at, on whatever device. While you are using FLUJO it waits; what
   you have not looked at by then it tells you as soon as you are gone.

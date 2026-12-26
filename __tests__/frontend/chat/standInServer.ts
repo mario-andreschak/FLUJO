@@ -45,6 +45,7 @@ import {
   type SendMessage,
   type StopChat,
   type ChatPageStreamRequest,
+  type ChangedPlaces,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
 import type { MeetingNote, MeetingRecord } from '@/shared/types/meeting';
@@ -124,6 +125,7 @@ export class StandInServer {
   filesTriedAgain: Array<readonly string[]> = [];
   /** Work beside the talk. `setWork` changes it and says so, as the real server does. */
   opinions = new Map<string, SecondOpinion[]>();
+  private readonly replaced = new Map<string, Matter>();
   askedForOpinion: Array<[messageId: string, asked: AskedForOpinion]> = [];
   workflows = new Map<string, WorkflowRunView[]>();
   goals = new Map<string, ChatGoal>();
@@ -832,8 +834,11 @@ export class StandInServer {
       this.answerToEnd(ended, given);
       this.answers.set(matterId, copy(given));
     }
-    const matter = this.matters.get(matterId);
+    const matter = this.matters.get(matterId) ?? (given.action === 'put-back' ? this.replaced.get(matterId) : undefined);
     const by = this.answeredOn.get(matterId);
+    const { automations, agents } = (matter?.kind === 'missing' ? matter.options : {}) as Partial<ChangedPlaces>;
+    const changed = given.action === 'replace' && automations && agents ? { automations, agents } : undefined;
+    if (matter && changed) this.replaced.set(matterId, matter);
     if (matter) {
       const { reason, content, value, ...heard } = copy(given);
       this.given.set(matterId, copy(given));
@@ -853,7 +858,7 @@ export class StandInServer {
     }
     const answer = this.answers.get(matterId);
     if (!answer) throw new StandInApiError('Nothing waits for this answer any more.', 404);
-    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer, ...(by && { by }) };
+    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer, ...(by && { by }), ...(changed && { changed }) };
   }
 
   listen(request: ChatPageStreamRequest, say: Listener['deliver'], end: () => void): () => void {

@@ -7,7 +7,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { ChatCompletionRequest } from './requestParser';
 import { streamDirectModelCompletion, type DirectModelStreamHooks } from './directModelStream';
 import OpenAI from 'openai';
-import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION, type SharedState } from '@/backend/execution/flow/types';
+import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessage from shared types
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { reserveRunPlace, withFlowRunAdmission, isFlowRunPressureError,
@@ -28,7 +28,11 @@ import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { latestTurnHasNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import { normalizeChatError, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
+import { reasonOf } from '@/shared/types/execution/errors';
 import { recordFailedRun } from '@/backend/execution/flow/recordFailedRun';
+import { planAutomaticRetry } from '@/backend/execution/flow/retryAfter';
+import { describeRunError } from '@/backend/execution/flow/runFlowResult';
+import { ASKS_ITSELF, runAskedFor } from '@/backend/services/model/ownRequests';
 import { createHash } from 'crypto';
 import {
   getPersonaFlowDispatch,
@@ -82,6 +86,28 @@ export function flowRunPressureResponse(error: FlowRunPressureError) {
     ...(error.status === 400 ? {} : { retry_after: error.retryAfterSeconds }) } }, {
     status: error.status, headers: error.status === 400 ? {} : { 'Retry-After': String(error.retryAfterSeconds) },
   });
+}
+
+/** A run that ended with an error, as an app reads it: in one answer and in one that comes in pieces. */
+function runFailure(state: SharedState | undefined, message: string, details: ErrorDetails, statusCode: number) {
+  const normalized = state?.lastError ?? deriveLastErrorFromLastResponse(state?.lastResponse) ?? normalizeChatError(message);
+  const status = normalized.httpStatus ?? details.status ?? statusCode;
+  return {
+    message: reasonOf(normalized.message || message, status),
+    type: normalized.providerType || details.type || 'api_error',
+    code: normalized.code || details.code || 'internal_error',
+    param: details.param,
+    status,
+    error_class: normalized.errorClass,
+    retry_after: normalized.retryAfter,
+    /** Whether asking again can help. */
+    transient: planAutomaticRetry({ message, details }) !== undefined,
+  };
+}
+
+/** A run that ended before it began, for an app that already reads the answer in pieces. */
+class RunNotBegun extends Error {
+  constructor(readonly body: unknown) { super('The run did not begin.'); }
 }
 
 function conversationDurabilityResponse(error: ConversationSequenceSafetyError | ConversationPublicationError) {
@@ -221,27 +247,11 @@ async function processChatCompletionInternal(
     const errorMessage = result.error?.message ?? 'Unknown error during execution';
     const errorDetails = result.error?.details ?? { message: errorMessage };
     const statusCode = result.error?.statusCode ?? 500;
-    // Issue #383 (gap 3/4): source the envelope from the same normalizer that
-    // shapes the SSE `error` event and the persisted `lastError`, so the
-    // code/type/status/errorClass reported by the OpenAI-compatible API can
-    // never drift from what the chat UI shows for the same failure.
-    const normalized =
-      result.sharedState?.lastError
-      ?? deriveLastErrorFromLastResponse(result.sharedState?.lastResponse)
-      ?? normalizeChatError(errorMessage);
+    const failure = runFailure(result.sharedState, errorMessage, errorDetails, statusCode);
     log.error(`Returning error response for conv ${result.conversationId}`, { errorMessage, errorDetails, statusCode });
     return NextResponse.json({
-      error: {
-        message: normalized.message || errorMessage,
-        type: normalized.providerType || errorDetails.type || 'api_error',
-        code: normalized.code || errorDetails.code || 'internal_error',
-        param: errorDetails.param,
-        status: normalized.httpStatus ?? errorDetails.status,
-        error_class: normalized.errorClass,
-        retry_after: normalized.retryAfter,
-        details: errorDetails,
-      },
-    }, { status: statusCode });
+      error: { ...failure, details: errorDetails },
+    }, { status: statusCode, headers: { 'x-should-retry': String(failure.transient) } });
   }
 
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
@@ -649,8 +659,9 @@ export async function processChatCompletion(
 ) {
   const owner = ingress ? claimChatIngress(ingress) : undefined;
   try {
-    return await processAdmittedChatCompletion(data, flujo, requireApproval, flujodebug,
-      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal, fleet, options);
+    return await runAskedFor(personaTarget?.personaId ?? data.model, () => processAdmittedChatCompletion(data, flujo, requireApproval, flujodebug,
+      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal, fleet, options))
+      ?? NextResponse.json({ error: { ...ASKS_ITSELF, type: 'invalid_request_error', param: 'model' } }, { status: 400 });
   } finally { owner?.release(); }
 }
 
@@ -793,6 +804,11 @@ async function processAdmittedChatCompletion(
       const run = withFlowRunAdmission(runAdmission, () =>
         processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet, held?.signal, options));
       void (offered?.follow(run) ?? run)
+        .then(async (answer) => {
+          if (answer.status < 400) return;
+          const { error } = await answer.json() as { error: object };
+          submissionFailure.abort(new RunNotBegun({ status: answer.status, ...error }));
+        })
         .catch(async error => {
           primarySubmissionFailure = error;
           // Admission owns no execution state. A refused successor must not end
@@ -900,7 +916,7 @@ function directModelResultResponse(data: ChatCompletionRequest, result: DirectCo
     return NextResponse.json(
       {
         error: {
-          message: result.error.message,
+          message: reasonOf(result.error.message, result.statusCode),
           type: result.error.type,
           code: result.error.code,
           param: result.error.param ?? null,
@@ -1064,6 +1080,7 @@ export function createStreamingResponse(
                   ...(error.status === 400 ? {} : { retry_after: error.retryAfterSeconds }) }
                 : isConversationDurabilityError(error)
                   ? { message: error.message, type: error.details.type, code: error.code }
+                  : error instanceof RunNotBegun ? error.body
                   : { message: 'Flow submission could not start.', type: 'api_error', code: 'FLOW_RUN_SUBMISSION_FAILED' };
               controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: body })}\n\ndata: [DONE]\n\n`));
               controller.close();
@@ -1203,7 +1220,11 @@ export function createStreamingResponse(
                 });
               } else {
                 // Final unified chunk: empty content delta + the final conversation state.
-                send(baseChunk({ content: '', conversation: currentState }, finishReason));
+                const failed = status === 'error' && currentState ? describeRunError(currentState) : undefined;
+                send({
+                  ...baseChunk({ content: '', conversation: currentState }, finishReason),
+                  ...(failed ? { error: runFailure(currentState, failed.errorMessage, failed.errorDetails, failed.statusCode) } : {}),
+                });
               }
               // Standard OpenAI empty-delta terminator chunk.
               send(baseChunk({}, finishReason));

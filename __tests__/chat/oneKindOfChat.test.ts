@@ -538,6 +538,37 @@ describe('apps', () => {
       expect((await chats.changeSetup(chat, { apps: [{ server: 'mail' }] })).status).toBe(404);
     });
 
+  it('come with all their tools for one chat while their computer is away, also when the agent has only some of them', async () => {
+    const node = (id: string, type: string, properties: object = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+    await flowService.saveFlow({
+      id: 'only-reads', name: 'Only_reads',
+      nodes: [node('start', 'start'), node('work', 'process', { boundModel: 'one' }), node('mail', 'mcp', { boundServer: 'mail', enabledTools: ['read'] })],
+      edges: [
+        { id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+        { id: 'work-mail', source: 'work', target: 'mail', data: { edgeType: 'mcp' } },
+      ],
+    } as never);
+    const allowed = () => getConversationStates().get('whole-app')?.flowSnapshot?.nodes
+      .filter(({ data }) => data.properties?.boundServer === 'mail').map(({ data }) => data.properties?.enabledTools ?? 'all');
+    jest.spyOn(mcpService, 'getServerStatus').mockImplementation(async () => ({ away: !answers }) as never);
+    await chats.newChat('whole-app');
+    await chats.setup('whole-app', { answerer: agent('only-reads'), instructions: 'Be brief.' });
+    expect(allowed()).toEqual([['read']]);
+
+    answers = undefined;
+    await chats.setup('whole-app', { apps: [{ server: 'mail' }] });
+    expect(allowed()).toEqual([['read'], 'all']);
+    await chats.setup('whole-app', { instructions: 'Be kind.' });
+    expect(allowed()).toEqual([['read'], 'all']);
+
+    answers = ['read', 'send'];
+    await chats.setup('whole-app', { instructions: 'Be quick.' });
+    expect(allowed()).toEqual([['read'], ['send']]);
+    answers = undefined;
+    await chats.setup('whole-app', { instructions: 'Be calm.' });
+    expect(allowed()).toEqual([['read'], ['send']]);
+  });
+
   it('are found by an agent as by the chat or the AI it was made of, with a checklist and its instructions', async () => {
     connected.push({
       ...mail, name: 'FLUJO', command: 'node', args: ['./dist/index.js'], source: { type: 'marketplace', id: '@mario.andreschak/mcp-flujo' },

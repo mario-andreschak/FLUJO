@@ -15,8 +15,16 @@ words and these questions waited one round more, so `START_FILES` divides the
 styles too. The frame has no `Suspense` around the page: a head that stood there
 before the first page made that page come 0.3 seconds later.
 
+Two parts of a page that need the same ask for it once: whether FLUJO is
+locked, who is signed in, who uses an agent, the world, and what works beside a
+chat. A part does not read again because it was just made; only a change is a
+reason to.
+
 Enforced by:
 - `__tests__/architecture/startStaysLight.test.ts`
 - `__tests__/frontend/hooks/startScript.test.tsx`
 - `e2e/features/app-frame.spec.mjs`
+- `__tests__/frontend/hooks/useEditLease.test.tsx`
+- `__tests__/frontend/components/chatStore/topics.test.ts`
+- `__tests__/frontend/agents/agentsPage.test.tsx`
 - `START_FILES` in `next.config.mjs`

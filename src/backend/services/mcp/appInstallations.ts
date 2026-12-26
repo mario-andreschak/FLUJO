@@ -30,6 +30,7 @@ import { bootConcurrency } from './connectionScheduling';
 import { assertRepoHostInstallationAllowed, runInstallerCommand } from './installerCommand';
 import { isInside } from './internal/confinement';
 import { peekRuntime, waitUntilUnused } from './lifecycleCoordinator';
+import { APP_CHANGED } from './unfinishedStart';
 import { unpackMcpbArchive } from './mcpb/archive';
 import { mcpbRoot, moveDir, pathExists, removeTree } from './mcpb/files';
 import { prepareMcpbBundle, removeOldMcpbVersion, type McpbInstallInput, type PreparedMcpbBundle } from './mcpb/install';
@@ -264,6 +265,7 @@ async function untilNoneRuns(area: string, signal: AbortSignal): Promise<void> {
     if (!running.length) return;
     const ended = await Promise.all(running.map(async ({ name }) => {
       await waitUntilUnused(name);
+      peekRuntime(name)?.endConnect?.abort(APP_CHANGED);
       return mcpService.disconnectServer(name);
     }));
     if (ended.some(({ success }) => !success)) await delay(LOOK_AGAIN_MS, undefined, { signal });

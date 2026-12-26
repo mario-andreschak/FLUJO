@@ -190,6 +190,8 @@ Kinds of route (`ROUTE_CAPABILITIES`, 249 routes after #575; the test counts the
   `startedBy` in a team workspace runs for the team's owners. `peopleOfAutomations`
   gives the list `runsFor`, `needsStarter` and `mayNotRun` (it waits, for whom,
   and whether the reader can take it over); the page offers "Use my rights".
+  The same stands under "Needs you" as one matter for each such person, or for
+  the owner of the workspace (`missingThings.ts`).
 
 Starting a program on the server is also checked where it starts, because a
 workspace route can lead there: a local (stdio) MCP server outside a container
