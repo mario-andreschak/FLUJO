@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { hiddenChatResponse } from '@/app/v1/chat/_hiddenChat';
 import { matterViewer } from '@/app/api/needs-you/_viewer';
 import { followChatPage } from '@/backend/execution/flow/chatPageWindow';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
@@ -37,7 +38,7 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json({ error: 'The stream says changes only, or changes too.' }, { status: 400 });
   }
   if (chat !== undefined && (await openChats(viewer.personas)).isHidden(chat)) {
-    return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
+    return hiddenChatResponse(request);
   }
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();

@@ -230,6 +230,13 @@ it('tries again without internet and when the maker is busy, forgets what is no 
   expect(texts()[1]).toBe('Chat c: Needs you');
 }, 60_000);
 
+it('says it in the language of the phone', async () => {
+  const { state, several, trial } = await wordsFor('de-AT');
+  expect(state['needs-you']).toBe('Braucht dich');
+  expect(several(1_234)).toContain('1.234');
+  expect([several(2), trial].join()).not.toContain('phone.message');
+});
+
 it('never holds up a chat for a maker that does not answer, nor the other phones', async () => {
   await register();
   await firstLook();

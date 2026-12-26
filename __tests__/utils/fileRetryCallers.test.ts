@@ -76,11 +76,12 @@ describe('storage reads (mcp_servers.json and every other stored item)', () => {
 
 describe('accounts store', () => {
   it('replaces a private file while a reader holds it, and appends to the audit log', async () => {
-    const { writePrivateFileAtomic, appendAudit, accountsDirectory } = await import('@/backend/services/accounts/store');
+    const { appendAudit, accountsDirectory } = await import('@/backend/services/accounts/store');
+    const { writePrivateFile } = await import('@/utils/privateFile');
     const file = path.join(root, 'accounts-test', 'state.json');
-    await writePrivateFileAtomic(file, 'first');
+    await writePrivateFile(file, 'first', 'test');
     const rename = lockNext('rename', 'state.json', 'EPERM', 3);
-    await writePrivateFileAtomic(file, 'second');
+    await writePrivateFile(file, 'second', 'test');
     expect(rename.failed).toBe(3);
     await expect(fs.readFile(file, 'utf8')).resolves.toBe('second');
     expect((await fs.readdir(path.dirname(file))).sort()).toEqual(['state.json']);

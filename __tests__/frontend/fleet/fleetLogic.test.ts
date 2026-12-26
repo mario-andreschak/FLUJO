@@ -11,7 +11,8 @@ import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/
 import { runpodStorage } from '@/frontend/components/Fleet/sheets/runpodStorage';
 import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/sheets/teamForm';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
-import { translate, translatePlural, type Translator } from '@/frontend/i18n/core';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate, translatePlural } from '@/frontend/i18n/messages';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { FLEET_INVITE_PREFIX, parseFleetInviteLink, type FleetEvent } from '@/shared/types/fleet';
 import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_PAYLOAD, IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';

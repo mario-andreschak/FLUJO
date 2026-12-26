@@ -9,7 +9,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { endedWords } from '@/frontend/utils/waitingWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { useChatStore } from '../../store/react';
 import { AskCard, LineCard, Mark } from './Card';
@@ -30,7 +30,7 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. `onPutAway`: where it stands beside others, it is put away as in the list. */
 export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?: () => void }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDate, locale } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const answerer = useChatStore(state => {
     const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
@@ -42,9 +42,9 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const {
     error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
-  const ended = endedWords({ lastError: error, recovery }, t);
+  const ended = endedWords({ lastError: error, recovery }, { t, locale });
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
-  const machine = fleetErrorWords(error?.fleet, t);
+  const machine = fleetErrorWords(error?.fleet, t, locale);
   const lacksApp = error?.app;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);

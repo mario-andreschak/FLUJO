@@ -9,7 +9,7 @@ import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
-import { sweepUnfinishedFolders } from '@/backend/services/workspace/unfinishedFolders';
+import { sweepUnfinished } from '@/backend/services/workspace/unfinishedFolders';
 import { startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -55,6 +55,7 @@ import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
 import { untilItWorks } from '@/backend/startup';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { endPrograms } from '@/backend/services/newVersions/programs';
+import { endToolBrowserFetch } from '@/backend/services/toolBrowser';
 import { isWorkerMode, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { START_AGAIN } from '../../bin/versions.mjs';
 import {
@@ -148,6 +149,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
     endPrograms();
+    const downloadEnded = endToolBrowserFetch();
     global.__flujo_app_installation_cron?.stop();
     const activitySaved = saveActivity();
     if (isWorkerMode()) {
@@ -178,6 +180,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     await settleMcpRuntimeRetirements();
     await activitySaved;
     await saveIndexesNow();
+    await downloadEnded;
     await ownProgramsEnded();
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
@@ -416,7 +419,7 @@ function armRetentionSweep(): void {
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
       void makeRoomAndAddUpUsage();
-      void sweepUnfinishedFolders();
+      void sweepUnfinished();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
     });
@@ -582,7 +585,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
  */
 export async function ensureAllWorkspacesInitialized(): Promise<void> {
   await migrateWorkspaceLayout();
-  void sweepUnfinishedFolders();
+  void sweepUnfinished();
   if (isWorkerMode()) {
     const { restoreConfiguredWorkerSnapshot } = await import('@/backend/services/workspace/snapshotRestore');
     const snapshot = await restoreConfiguredWorkerSnapshot();
@@ -595,7 +598,7 @@ export async function ensureAllWorkspacesInitialized(): Promise<void> {
   const starting: Promise<void>[] = [];
   for (const { name } of workspaces) {
     await new Promise<void>(tried => {
-      starting.push(untilItWorks(`workspace ${name}`, async () => {
+      starting.push(untilItWorks(`workspace initialization of ${name}`, async () => {
         try {
           if (name === DEFAULT_WORKSPACE || await workspaceExists(name)) await ensureWorkspaceInitialized(name);
         } finally {

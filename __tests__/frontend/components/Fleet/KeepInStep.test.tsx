@@ -6,7 +6,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import KeepInStep from '@/frontend/components/Fleet/KeepInStep';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { translate } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import type { FleetMachineView, FleetScope } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { fixture, installFetch, mock, t } from '../../../fixtures/fleet/fleetPage';

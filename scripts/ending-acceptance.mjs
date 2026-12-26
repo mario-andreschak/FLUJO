@@ -296,6 +296,8 @@ class Flujo {
   }
 }
 
+/** A second Ctrl+C right after the first finds a quick FLUJO closed already. */
+const ifStillThere = async (press) => { try { await press(); } catch (error) { if (error.code !== 'ESRCH') throw error; } };
 const kill = (name) => async (flujo) => { process.kill(flujo.programs[name], 'SIGKILL'); };
 const CLOSE_WINDOW = (flujo) => onWindows ? inWindow(flujo.programs.server, 'close') : process.kill(-flujo.group, 'SIGHUP');
 const CTRL_C = (flujo) => onWindows ? inWindow(flujo.programs.server, 'ctrl-c') : process.kill(-flujo.group, 'SIGINT');
@@ -303,7 +305,7 @@ const CTRL_C = (flujo) => onWindows ? inWindow(flujo.programs.server, 'ctrl-c') 
 /** `saves`: FLUJO gets the time to save what is not saved yet. `next`: what the next start still has to end. */
 const ENDINGS = [
   { name: 'Ctrl+C', end: CTRL_C, withinMs: 30_000, saves: true, says: true },
-  { name: 'Ctrl+C twice', end: async (flujo) => { await CTRL_C(flujo); await delay(200); await CTRL_C(flujo); }, withinMs: 30_000, saves: true, says: true },
+  { name: 'Ctrl+C twice', end: async (flujo) => { await CTRL_C(flujo); await delay(200); await ifStillThere(() => CTRL_C(flujo)); }, withinMs: 30_000, saves: true, says: true },
   { name: 'window closed', end: CLOSE_WINDOW, withinMs: onWindows ? GONE_AFTER_MS : 30_000, saves: true },
   { name: 'Ctrl+C and then window closed', end: async (flujo) => { await CTRL_C(flujo); await CLOSE_WINDOW(flujo); }, withinMs: onWindows ? GONE_AFTER_MS : 30_000, saves: true },
   { name: 'server killed', end: kill('server'), withinMs: NOTHING_LEFT_AFTER_MS },

@@ -7,7 +7,7 @@ import { useFocusRow } from '@/frontend/hooks/useFocusRow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
-import { connectionOf } from './modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { nameOfModel, neighbourOf, placedNextTo, type ModelSection } from './modelOrder';
 import ModelRow, { type Side } from './ModelRow';
 import type { ModelState } from './modelState';

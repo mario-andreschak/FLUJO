@@ -37,6 +37,13 @@ describe('discoverWorkspaces (#1427)', () => {
     expect(onSlow).toHaveBeenCalledTimes(5);
   });
 
+  it.each([['ONLY_ITS_COMPUTER', true], ['ADDRESS_NOT_OPEN', false]])('takes the refusal %s for an answer, not for silence', async (code, itsComputer) => {
+    const { now, wait, waits } = clock();
+    const request = jest.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ code }) });
+    expect(await discoverWorkspaces({ request, wait, now })).toEqual({ kind: 'not-open-here', itsComputer });
+    expect(waits).toEqual([]);
+  });
+
   it('gives up only after the patience window, with pauses capped at five seconds', async () => {
     const { now, wait, waits } = clock();
     const request = jest.fn().mockResolvedValue(failing(500));

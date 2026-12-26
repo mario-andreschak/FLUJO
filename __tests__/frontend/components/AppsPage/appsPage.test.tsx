@@ -119,6 +119,17 @@ it('says in one line what an app has and whether it works, with the reason when 
   expect(rows()[2]).toHaveTextContent('1 tool ');
 });
 
+it('names the computer an app is on when that one is why it does not work, with a way to it and without asking an AI', async () => {
+  const away = { machineId: 'm_laptop', app: 'notes', machine: 'Laptop', code: 'CLOCK_SKEW' as const, clockAheadMs: 3_600_000, said: 'The clocks differ.', since: '2026-11-02T08:00:00.000Z' };
+  renderPage([app('notes')], { statuses: { notes: { status: 'error', message: 'The clocks differ.', errorCode: 'CLOCK_SKEW', away } } });
+  await heading('notes');
+  await waitFor(() => expect(rows()[0]).toHaveTextContent('Not available right now'));
+  expect(rows()[0]).toHaveTextContent('Laptop: The clocks of the two machines are too far apart. Laptop is 1 hour ahead of this computer.');
+  expect(screen.getByRole('link', { name: 'Show Laptop' })).toHaveAttribute('href', '/fleet?machine=m_laptop');
+  expect(screen.queryByText('The clocks differ.')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Let an AI look at it' })).toBeNull();
+});
+
 it('shows by itself what was added somewhere else', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const { flujo, stream } = renderPage(three());
@@ -460,6 +471,25 @@ describe('an app that FLUJO updates', () => {
     expect(screen.getAllByText('The new version is here but not installed')).toHaveLength(2);
     click(screen.getAllByRole('button', { name: 'Try again' })[0]);
     await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
+  });
+
+  it('offers to install an app whose program is not here, or asks for the file it came from', async () => {
+    const missing = { id: '', kind: 'install', state: 'stopped', needsInstall: true } as const;
+    const { install } = renderPage([app('mail'), app('notes')], { statuses: {
+      mail: { status: 'error', installation: missing }, notes: { status: 'error', installation: { ...missing, needsFile: true } },
+    } });
+    await heading('mail');
+    expect(screen.getAllByText('Not installed yet')).toHaveLength(3);
+    click(within(screen.getByRole('region', { name: 'Install and update' })).getByRole('button', { name: 'Install now' }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
+    expect(screen.queryByText('What the program wrote')).not.toBeInTheDocument();
+
+    click(rows()[1]);
+    expect(await screen.findByText(/^This app came from a bundle file, and its program is not on this computer\./)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Install now' })).toHaveLength(1);
+    const chooseFile = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    click(screen.getByRole('button', { name: 'Add from a file…' }));
+    expect(chooseFile).toHaveBeenCalledTimes(1);
   });
 
   it('says which folder of the link is not in the repository', async () => {

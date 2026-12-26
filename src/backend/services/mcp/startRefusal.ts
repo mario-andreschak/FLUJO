@@ -5,11 +5,18 @@ import {
 } from '@/backend/execution/extensions';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 
+/** The files of the app are not here yet, and only they say which program it is. */
+export const hasNoProgramYet = (config: MCPServerConfig): boolean =>
+  config.transport === 'stdio' && !config.command?.trim() && !('launch' in config);
+
 /**
- * Why the person of now may not start this app, asked before anything of it begins: their refusal is no failure of
- * the app, so nobody else finds it broken afterwards.
+ * Why this app does not start now, or not for this person, asked before anything of it begins: that is no failure of
+ * the app, so nobody finds it broken afterwards.
  */
 export async function startRefusal(config: MCPServerConfig | null): Promise<MCPServiceResponse | undefined> {
+  if (config && !config.disabled && hasNoProgramYet(config)) {
+    return { success: false, error: 'This app is not installed yet. Install it on the page Apps.', errorType: 'app-not-installed', statusCode: 409 };
+  }
   if (config?.transport !== 'stdio' || config.disabled || config.isolation !== undefined || await mayStartHostProgram()) return undefined;
   const { message, code, status } = new HostAccessRequiredError('local-mcp-server');
   return { success: false, error: message, errorCode: code, statusCode: status };

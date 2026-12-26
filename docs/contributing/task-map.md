@@ -40,7 +40,7 @@ stops `backend`, `frontend` and `shared` from importing what their layer may not
 | --- | --- | --- |
 | A page or component | `src/frontend/components/<Area>`, page in `src/app/<route>` | The matching file in `__tests__/frontend/components/` |
 | Timers in the UI | `src/frontend/hooks/timing.ts` (the only place UI code may start timers) | The component's test with Jest fake timers |
-| Translations | `src/frontend/i18n/catalogs/` | `__tests__/frontend` tests for the component |
+| Words and translations | `src/frontend/i18n/catalogs/`, explained in [The words FLUJO shows](texts.md) | `__tests__/frontend` tests for the component |
 | HTTP routes and workspaces | `src/app/api`, `src/app/v1`, `src/proxy.ts`, `src/utils/workspace.ts` | `__tests__/workspace/routeCoverage.test.ts`, `__tests__/workspace/pathSafety.test.ts` |
 | Running a flow, conversation history | `src/backend/execution/flow/runFlow.ts`, `FlowExecutor.ts`, `conversationLog.ts` | `__tests__/chat/runFlow.test.ts`, `__tests__/flow/conversationLog.test.ts` |
 | Calling an AI model | `src/backend/execution/flow/handlers/ModelHandler.ts`, `src/backend/services/model/adapters` | Files in `__tests__/model` |

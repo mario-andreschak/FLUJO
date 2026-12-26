@@ -6,7 +6,8 @@ const mockRun = jest.fn();
 let mockWorkspace: string;
 let mockBundled: string;
 jest.mock('node:child_process', () => ({ execFile: Object.assign(jest.fn(), {
-  [Symbol.for('nodejs.util.promisify.custom')]: (...args: unknown[]) => mockRun(...args),
+  [Symbol.for('nodejs.util.promisify.custom')]: async (file: string, ...args: unknown[]) =>
+    file.endsWith('powershell.exe') ? { stdout: '639000000000000000' } : mockRun(file, ...args),
 }) }));
 jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => mockWorkspace }));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn() }) }));
@@ -153,9 +154,10 @@ it.each(['null', '{"version":', '{"version":"0.163.0","directory":"../../elsewhe
     expect(await releases()).toHaveLength(1);
   });
 
-it('replaces a release that did not pass with a newer one', async () => {
+it.each(['', ', also when a FLUJO that ended hard had our number and left its lease'])('replaces a release that did not pass with a newer one%s', async mark => {
   request.mockRejectedValueOnce(new Error('candidate protocol is incompatible'));
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  if (mark) await fs.writeFile(path.join(mockWorkspace, 'db/codex-cli', `lease-${process.pid}-00000000-0000.json`), JSON.stringify({ pid: process.pid, directory: '*' }), { mode: 0o600 });
   const ordinaryRun = mockRun.getMockImplementation()!;
   mockRun.mockImplementation(async (file, args, options) => {
     if (args[0] === '--version' && file.includes('release-0.164.0-')) return { stdout: 'codex-cli 0.164.0\n' };
