@@ -196,6 +196,15 @@ describe('flow version history', () => {
     expect(names).toContain('edited');
   });
 
+  it('lists the version in use once, also after a change was taken back', async () => {
+    const svc = new FlowService();
+    for (const name of ['one', 'two', 'one']) await svc.saveFlow(flowFixture('f1', name));
+    const now = (await svc.getFlow('f1'))!;
+    const shown = async (flow: Flow) => (await svc.listFlowVersionsFromNow(flow)).map(({ name, isInUse }) => [name, isInUse]);
+    expect(await shown(now)).toEqual([['one', true], ['two', undefined], ['one', undefined]]);
+    expect(await shown({ ...now, name: 'two' })).toEqual([['two', true], ['one', undefined]]);
+  });
+
   it('revertFlow errors on an unknown version without touching the flow', async () => {
     const svc = new FlowService();
     await svc.saveFlow(flowFixture('f1', 'original'));

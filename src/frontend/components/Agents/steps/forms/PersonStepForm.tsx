@@ -7,12 +7,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import {
   DEFAULT_HUMAN_OUTPUT_VARIABLE, MAX_HUMAN_TIMEOUT_MINUTES, humanTimeoutMinutes,
-  type HumanNoChoice, type HumanStepMode, type HumanStepProperties,
+  type HumanStepMode, type HumanStepProperties,
 } from '@/utils/shared/humanStep';
 import { useAgentEditor, useStep } from '../editor';
 import { changeStep, withValues } from '../stepEdits';
+import AfterAnswers from './AfterAnswers';
 import PersonQuestions from './PersonQuestions';
-import { Choice, Group, NumberValue, SavedName } from './parts';
+import { Choice, Group, NeededText, NumberValue, SavedName } from './parts';
 
 const UNITS = { days: 24 * 60, hours: 60, minutes: 1 } as const;
 type Unit = keyof typeof UNITS;
@@ -38,14 +39,13 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
     withValues(data, { fields: (data.properties as HumanStepProperties).fields?.filter((_, at) => at !== index) })), title, t('agentEdit.removed'));
   return (
     <Stack spacing={2.5}>
-      <Field
+      <NeededText
         label={t('flows.human.prompt')}
+        needed={t('flows.human.issue.prompt')}
         value={person.prompt ?? ''}
         placeholder={t('flows.human.defaultPrompt')}
-        error={person.prompt?.trim() ? undefined : t('flows.human.issue.prompt')}
-        multiline
         minRows={3}
-        onChange={event => set({ prompt: event.target.value })}
+        onChange={prompt => set({ prompt })}
       />
       <Choice<HumanStepMode>
         label={t('flows.human.modeLabel')}
@@ -70,6 +70,7 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
           )}
         </>
       )}
+      <AfterAnswers step={step} />
     </Stack>
   );
 }
@@ -82,10 +83,6 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
   const [chosenUnit, setChosenUnit] = useState<Unit>('days');
   const unit = [chosenUnit, ...Object.keys(UNITS) as Unit[]].find(key => !hasLimit || minutes % UNITS[key] === 0) ?? 'minutes';
   const name = person.outputVariable ?? DEFAULT_HUMAN_OUTPUT_VARIABLE;
-  const choices = [
-    { value: 'stop', label: t('flows.human.choiceStop') },
-    { value: 'continue', label: t('agentEdit.person.goOn') },
-  ] as const;
   return (
     <Stack spacing={4}>
       <Group title={t('agentEdit.person.time')}>
@@ -106,18 +103,6 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
             {(Object.keys(UNITS) as Unit[]).map(key => <MenuItem key={key} value={key}>{t(`flows.human.unit.${key}`)}</MenuItem>)}
           </Field>
         </Stack>
-        {hasLimit && (
-          <Choice<HumanNoChoice> label={t('flows.human.onTimeout')} value={person.onTimeout ?? 'stop'} options={choices} onChange={next => set({ onTimeout: next === 'stop' ? undefined : next })} />
-        )}
-        {hasLimit && person.onTimeout !== 'continue' && (
-          <Field label={t('flows.human.timedOutText')} value={person.timedOutText ?? ''} placeholder={t('flows.human.timedOutTextDefault')} onChange={event => set({ timedOutText: event.target.value || undefined })} />
-        )}
-      </Group>
-      <Group title={t('agentEdit.person.otherwise')}>
-        <Choice<HumanNoChoice> label={t('flows.human.onReject')} value={person.onReject ?? 'stop'} options={choices} onChange={next => set({ onReject: next === 'stop' ? undefined : next })} />
-        {person.onReject !== 'continue' && (
-          <Field label={t('flows.human.rejectedText')} value={person.rejectedText ?? ''} placeholder={t('flows.human.rejectedTextDefault')} onChange={event => set({ rejectedText: event.target.value || undefined })} />
-        )}
       </Group>
       <Group title={t('agentEdit.saved.title')}>
         <SavedName

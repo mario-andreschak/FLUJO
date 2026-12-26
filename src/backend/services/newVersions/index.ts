@@ -6,6 +6,8 @@ import {
 import { otherInstances } from '../../../../scripts/local-instance.mjs';
 import { runningChatsWith, workspacesWithConversations } from '@/backend/execution/flow/conversationStateRegistry';
 import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
+import { readRuntimeEnvironmentFile } from '@/backend/services/runtimeEnvironment';
+import { tellNewAddress } from '@/backend/services/theStart';
 import type { NewestVersion, VersionNews } from '@/shared/types/newVersions';
 import { allWaitingSaves, everythingSaved } from '@/utils/durableSave';
 import { isUserEncryptionEnabled } from '@/utils/encryption/secure';
@@ -158,6 +160,7 @@ type Once = (start: () => void) => void;
 async function endAndStart(shown: Shown, choose: () => Promise<void>, once: Once = start => start()): Promise<void> {
   await everythingSaved({ stillWaiting: ([{ problem }]) => show({ ...shown, step: 'saving', problem }), signal: untilEnded() });
   await choose();
+  tellNewAddress((await readRuntimeEnvironmentFile()).configured);
   show({ ...shown, step: 'restarting' });
   const { startAgain } = await import('@/backend/init');
   once(startAgain);
@@ -217,11 +220,15 @@ async function endWith(shown: Shown, end: (once?: Once) => Promise<void>, onceAn
   if (!hasToWait) await ending;
 }
 
-/** Starts the same version again, so that what was chosen for the next start counts. */
-export async function startAnew(onceAnswered: Once): Promise<void> {
-  if (!canStartAgain() || runtime.renewal) return;
+/**
+ * Starts the same version again, so that what was chosen for the next start counts. `choose` chooses it at the last moment, once
+ * nothing stands in the way any more. Answers whether that start comes.
+ */
+export async function startAnew(onceAnswered: Once, choose = async () => {}): Promise<boolean> {
+  if (!canStartAgain() || runtime.renewal) return false;
   const shown = { version: runningVersion().version, isBack: false };
-  await endWith(shown, once => endAndStart(shown, async () => undefined, once), onceAnswered);
+  await endWith(shown, once => endAndStart(shown, choose, once), onceAnswered);
+  return Boolean(runtime.renewal);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { compareNames } from '@/utils/shared/compareNames';
 import { folderOf, isInTrouble, nameOfApp, runsHere, type AppConfig, type AppState } from './appFacts';
 
 /** One choice for what the list shows and how it is grouped. */
@@ -16,8 +17,7 @@ export type AppStateGroup = typeof APP_STATE_GROUPS[number];
 const groupOf = (state: AppState | undefined): AppStateGroup =>
   isInTrouble(state) ? 'trouble' : state?.kind === 'off' ? 'off' : 'on';
 
-const compare = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-const byName = (a: AppConfig, b: AppConfig) => compare(nameOfApp(a), nameOfApp(b));
+const byName = (a: AppConfig, b: AppConfig) => compareNames(nameOfApp(a), nameOfApp(b));
 const starredFirst = (a: AppConfig, b: AppConfig) => Number(b.favorite === true) - Number(a.favorite === true) || byName(a, b);
 
 export function sectionsOf(apps: readonly AppConfig[], view: AppView, { stateOf, stateTitle, placeTitle }: {
@@ -38,7 +38,7 @@ export function sectionsOf(apps: readonly AppConfig[], view: AppView, { stateOf,
       }));
       case 'folders': {
         const sorted = [...apps].sort(starredFirst);
-        const folders = [...new Set(sorted.map(folderOf).filter(Boolean))].sort(compare);
+        const folders = [...new Set(sorted.map(folderOf).filter(Boolean))].sort(compareNames);
         return [
           { apps: sorted.filter(app => !folderOf(app)) },
           ...folders.map(folder => ({ title: folder, apps: sorted.filter(app => folderOf(app) === folder) })),

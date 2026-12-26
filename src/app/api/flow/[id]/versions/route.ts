@@ -27,7 +27,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
       return json({ error: `Flow "${id}" not found` }, 404);
     }
 
-    const versions = await flowService.listFlowVersions(id);
+    const versions = await flowService.listFlowVersionsFromNow(flow);
     return json({ versions }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);

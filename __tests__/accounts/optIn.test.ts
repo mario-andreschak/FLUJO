@@ -131,7 +131,7 @@ describe('multi-user mode is opt-in', () => {
       now += 1_100;
       const right = await signInRoute(request('POST', '/api/accounts/session', {}, { name: 'ANNA', password: PASSWORD }));
       expect(right.status).toBe(200);
-      expect(right.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Lax; Max-Age=28800/);
+      expect(right.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Lax; Max-Age=34560000/);
       const cookie = cookieFrom(right);
       expect(await (await sessionRoute(request('GET', '/api/accounts/session', { cookie }))).json())
         .toMatchObject({ mode: 'on', user: { name: 'anna', role: 'admin' } });

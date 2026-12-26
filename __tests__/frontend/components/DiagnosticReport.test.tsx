@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import CopyByHand from '@/frontend/components/shared/CopyByHand';
 import DiagnosticReport from '@/frontend/components/Help/DiagnosticReport';
 
 const report = {
@@ -68,18 +69,19 @@ describe('DiagnosticReport', () => {
     render(<DiagnosticReport />);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
 
-    expect(await screen.findByText(/If FLUJO asks for your encryption password/)).toBeInTheDocument();
+    expect(await screen.findByText(/If FLUJO asks for the password of this workspace/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create report' })).toBeEnabled();
   });
 
-  it('tells the person to copy by hand when the browser blocks copying', async () => {
+  it('does not say "Copied" when the browser blocks copying', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => report });
     writeText.mockRejectedValue(new Error('denied'));
 
-    render(<DiagnosticReport />);
+    render(<><DiagnosticReport /><CopyByHand /></>);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
 
-    expect(await screen.findByText(/Select the text and copy it yourself/)).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'The browser did not let FLUJO copy this' })).toBeInTheDocument();
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument();
   });
 });

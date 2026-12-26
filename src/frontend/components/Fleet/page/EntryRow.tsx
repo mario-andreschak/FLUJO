@@ -17,7 +17,7 @@ export interface EntryRowProps {
   /** What this computer says besides its chats, such as changes to look at. */
   thisNote?: string;
   nameOf: (machineId: string) => string | null;
-  mattersOf: PageParts['mattersOf'];
+  waitingOn: PageParts['waitingOn'];
   stateOf: (machine: FleetMachineView) => Shown;
   href: string;
   isOpen: boolean;
@@ -60,7 +60,7 @@ function TeamStateIn({ team }: { team: FleetSwarmSummary }) {
   );
 }
 
-export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf, mattersOf, href, isOpen, isChosen, onSelect }: EntryRowProps) {
+export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf, waitingOn, href, isOpen, isChosen, onSelect }: EntryRowProps) {
   const words = useI18n();
   const row = (() => {
     switch (entry.kind) {
@@ -70,7 +70,7 @@ export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf
           icon: machine.kind,
           name: machineName(machine, words),
           about: machineWhat(machine, words, thisMachine.flujoVersion),
-          state: <MachineStateIn shown={stateOf(machine)} note={machine.isThis ? thisNote : undefined} waiting={mattersOf(machine.machineId).length} />,
+          state: <MachineStateIn shown={stateOf(machine)} note={machine.isThis ? thisNote : undefined} waiting={waitingOn(machine.machineId).length} />,
         };
       }
       case 'team': return {

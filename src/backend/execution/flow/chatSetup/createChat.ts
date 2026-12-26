@@ -38,7 +38,7 @@ export async function createChat(conversationId: string, setup: ChatSetup, first
   const empty = emptyChat(conversationId, firstWordsTitle);
   const chat: SharedState = { ...empty, firstWordsTitle, ...setup.meeting
     ? { source: 'meeting', meetingRoom: newRoom(setup.meeting) }
-    : { source: 'chat', ...await prepareSetup(conversationId, empty, setup) } };
+    : { source: 'chat', ...(setup.isTry ? { isTry: true } : {}), ...await prepareSetup(conversationId, empty, setup, { followsAgent: setup.isTry }) } };
   const folder = setup.folder ? await placeInFolder(setup.folder.path) : null;
   await withFolderOfChat(conversationId, folder, () => saveNewChat(conversationId, chat));
 }

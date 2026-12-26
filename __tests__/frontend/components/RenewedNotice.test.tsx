@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import RenewedNotice from '@/frontend/components/NewVersion/RenewedNotice';
+import { TextRow } from '@/frontend/components/Settings/SavedRow';
 import { answeredBy } from '@/frontend/services/pageBuild';
 
 let logged: jest.SpyInstance;
@@ -29,11 +30,20 @@ it('keeps what somebody typed into a form that is not saved, and lets them load 
   await answer('3.52.0 3.52.0-ab12cd');
   expect(reloads()).toBe(0);
   expect(screen.getByRole('textbox')).toHaveValue('The report I have been writing');
-  expect(screen.getByRole('alert')).toHaveTextContent('Another version of FLUJO runs now.');
+  expect(screen.getByRole('alert')).toHaveTextContent('This page is from before FLUJO started again.');
   fireEvent.click(screen.getByRole('button', { name: 'Load again' }));
   expect(reloads()).toBe(1);
   await answer('3.51.4 one');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('does not wait for a setting that is saved already', async () => {
+  render(<TextRow name="FLUJO_PORT" label="Port" stored="4300" save={async () => undefined} />);
+  const field = screen.getByRole('textbox', { name: 'Port' });
+  fireEvent.input(field, { target: { value: '4310' } });
+  await act(async () => { fireEvent.blur(field); });
+  await answer('3.52.0 3.52.0-ab12cd');
+  expect(reloads()).toBe(1);
 });
 
 it('does not wait for a field that is empty again, as after a message was sent', async () => {

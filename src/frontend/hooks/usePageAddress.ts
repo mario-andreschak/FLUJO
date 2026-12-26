@@ -1,3 +1,4 @@
+import { stepBack } from '@/frontend/utils/onTop';
 import { useSearchOf, writeAddress } from './useSearchOf';
 
 /** Names in an address and what they become; `null` takes one away. */
@@ -20,7 +21,7 @@ export function usePageAddress(path: string) {
     return `${path}${query ? `?${query}` : ''}`;
   };
   /** Does nothing once the person is on another page: an answer that comes late never changes the address of that one. */
-  const write = (how: 'pushState' | 'replaceState', changes: AddressChanges, state: unknown = null) => {
+  const write = (how: 'pushState' | 'replaceState', changes: AddressChanges, state?: Record<string, unknown>) => {
     if (window.location.pathname === path) writeAddress(how, changed(window.location.search, changes), state);
   };
   const replace = (changes: AddressChanges) => write('replaceState', changes);
@@ -34,7 +35,7 @@ export function usePageAddress(path: string) {
     /** Shows something else in the place of what is open. It is no step: `close` leads to where the first one was opened. */
     exchange: (changes: AddressChanges) => write('replaceState', changes, { [OPENED_HERE]: isOpenedHere() }),
     close: (changes: AddressChanges) => {
-      if (window.location.pathname === path && isOpenedHere()) window.history.back();
+      if (window.location.pathname === path && isOpenedHere()) stepBack();
       else replace(changes);
     },
     /** Without a step, also for what is gone, so that no step leads to it again. */

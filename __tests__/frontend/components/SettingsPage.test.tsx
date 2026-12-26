@@ -23,6 +23,7 @@ function mockPart(name: string) {
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
 jest.mock('@/frontend/components/Settings/AfterRestartSettings', () => mockPart('afterRestart'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
+jest.mock('@/frontend/components/Settings/AddressSettings', () => mockPart('address'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
 jest.mock('@/frontend/components/Settings/ApprovalSettings', () => mockPart('approvals'));
 jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
@@ -30,6 +31,7 @@ jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
 }));
 jest.mock('@/frontend/components/Settings/BringInSettings', () => mockPart('bringIn'));
 jest.mock('@/frontend/components/Settings/CreateBackupSettings', () => mockPart('backup'));
+jest.mock('@/frontend/components/Settings/DataFolderSettings', () => mockPart('dataFolder'));
 jest.mock('@/frontend/components/Settings/EncryptionSettings', () => mockPart('encryption'));
 jest.mock('@/frontend/components/Settings/FileStatesSettings', () => mockPart('fileStates'));
 jest.mock('@/frontend/components/Settings/GlobalEnvSettings', () => mockPart('globalEnv'));
@@ -80,7 +82,7 @@ it('opens with the first group and leads to the others', () => {
   expect(groups.getByRole('link', { name: 'General', hidden: true })).toHaveAttribute('aria-current', 'page');
   expect(headings()).toEqual(['Appearance', 'Updates']);
   fireEvent.click(groups.getByRole('link', { name: 'People', hidden: true }));
-  expect(push).toHaveBeenCalledWith(null, '', '/settings?section=people');
+  expect(push).toHaveBeenCalledWith(expect.anything(), '', '/settings?section=people');
   push.mockRestore();
 });
 
@@ -123,7 +125,7 @@ it('offers the groups as one choice where a list has no room', async () => {
   const push = jest.spyOn(window.history, 'pushState').mockImplementation(() => undefined);
   render(page());
   await chooseOption('Groups of settings', 'Storage and backup');
-  expect(push).toHaveBeenCalledWith(null, '', '/settings?section=storage');
+  expect(push).toHaveBeenCalledWith(expect.anything(), '', '/settings?section=storage');
   push.mockRestore();
 });
 

@@ -29,7 +29,7 @@ jest.mock('@/backend/services/mcp', () => ({
   mcpService: { loadServerConfigs: async () => mockConfigs, getAllServerStatuses: () => mockApps(), listServerTools: () => mockListTools() },
 }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
-jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: async () => [], openConversationIndex: async () => new Map() }));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversationIndex: async () => ({ version: 1, get: () => undefined, helpersOf: () => [], ids: () => [] }) }));
 
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';

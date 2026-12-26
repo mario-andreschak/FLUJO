@@ -24,6 +24,7 @@ import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/h
 import { CONDITION_SOURCE_NODE_TYPES, EdgeCondition, isValidConditionKind, isRegexCompilable } from './edgeConditions';
 import { modelsOutsideBoundary, stepModelIds } from './flowModelBoundary';
 import { modelDecisionIssues } from './modelDecision';
+import { goesBothWays, stepsWithoutAWay } from './stepWays';
 import { DEFAULT_HUMAN_OUTPUT_VARIABLE, humanRouteOfEdge, humanStepIssues, type HumanStepProperties } from './humanStep';
 import { referencedRunVars, isValidRunVarName } from './resolveRunVars';
 import { referencedKvKeys, isValidKvName, parseKvRef } from './resolveKvRefs';
@@ -231,6 +232,9 @@ function buildControlAdjacency(edges: VEdge[]): Map<string, string[]> {
  *  at authoring time (issue #381). No /g flag: this is used with `.test()`. */
 const STATIC_PLACEHOLDER_PATTERN = /\$\{(?:var|res):[^}]*\}/;
 
+/** What stands beside the steps or before them, so no way has to lead to it. */
+const NOT_IN_THE_ROW: ReadonlySet<string> = new Set(['start', 'mcp', 'resource', 'trigger']);
+
 /** True when a node lies on a control-flow cycle, i.e. it can reach itself again.
  *  Used to tell whether a node can ever be re-entered within one run. */
 function isOnControlCycle(nodeId: string, adj: Map<string, string[]>): boolean {
@@ -244,22 +248,6 @@ function isOnControlCycle(nodeId: string, adj: Map<string, string[]>): boolean {
     queue.push(...(adj.get(id) ?? []));
   }
   return false;
-}
-
-/** Node ids reachable from the given start ids over flow-control edges. */
-function reachableFrom(startIds: string[], adj: Map<string, string[]>): Set<string> {
-  const seen = new Set<string>(startIds);
-  const queue = [...startIds];
-  while (queue.length) {
-    const id = queue.shift()!;
-    for (const next of adj.get(id) ?? []) {
-      if (!seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  return seen;
 }
 
 /** Prompt fields that can actually reach a Process model for its current input mode. */
@@ -760,11 +748,17 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
     });
   }
 
+  const goesBackFromPerson = (edge: VEdge) => !isAttachmentEdge(edge) && goesBothWays(edge)
+    && nodes.some((node) => node.id === edge.target && getNodeType(node) === 'human');
+
   // --- Human steps (#1095): a step that cannot ask its question would never let the run go on ---
   for (const node of nodes.filter((n) => getNodeType(n) === 'human')) {
     const props = (node.data?.properties ?? {}) as HumanStepProperties;
     for (const issue of humanStepIssues(props)) {
       add('error', issue.code, `Human step "${getNodeLabel(node)}": ${issue.message}`, node);
+    }
+    if (edges.some((edge) => edge.target === node.id && goesBackFromPerson(edge))) {
+      add('warning', 'human-line-both-ways', `A line into the human step "${getNodeLabel(node)}" leads both ways, so an answer may go back that should go on. Give each answer a line of its own (humanOutcome).`, node);
     }
     const goesOnAfter = [
       ...(props.onReject === 'continue' ? ['a no'] : []),
@@ -793,17 +787,17 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
       }
     }
 
-    // Process/Finish nodes unreachable from any Start are dead weight (or a missing link).
-    const reachable = reachableFrom(startNodes.map((s) => s.id), adj);
-    for (const node of [...processNodes, ...finishNodes]) {
-      if (!reachable.has(node.id)) {
-        add(
-          'warning',
-          'unreachable-node',
-          `${getNodeType(node) === 'finish' ? 'Finish' : 'Process'} node "${getNodeLabel(node)}" is not reachable from the Start node.`,
-          node
-        );
+    // What a line both ways into a human step cuts off is said once, there, where one repair solves all of it.
+    const { neverReached, neverEnding } = stepsWithoutAWay(nodes, edges.map((edge) =>
+      goesBackFromPerson(edge) ? { ...edge, data: { ...edge.data, bidirectional: false } } : edge));
+    for (const node of nodes) {
+      if (neverReached.has(node.id) && !NOT_IN_THE_ROW.has(getNodeType(node) ?? '')) {
+        add('warning', 'unreachable-node', `No way of the flow leads to "${getNodeLabel(node)}" from the Start node, so it never runs.`, node);
       }
+    }
+    const circling = nodes.find((node) => neverEnding.has(node.id) && getNodeType(node) !== 'start');
+    if (circling) {
+      add('warning', 'circle-without-end', `From "${getNodeLabel(circling)}" on the flow goes round in a circle and never comes to an end.`, circling);
     }
   }
 

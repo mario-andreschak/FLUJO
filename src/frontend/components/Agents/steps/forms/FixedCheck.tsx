@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { MenuItem, Stack } from '@mui/material';
+import { Stack } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
-import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { EdgeConditionTarget } from '@/utils/shared/edgeConditions';
 import { DECISION_QUESTION_TYPES, decisionAnswerNames, type DecisionQuestion } from '@/utils/shared/modelDecision';
+import AiField from '../../AiField';
 import { useAgentEditor } from '../editor';
 import { answersAsText, answersFromText, type CheckEntry } from './fixedEntries';
 import { Choice, SavedName } from './parts';
@@ -23,16 +23,14 @@ export default function FixedCheck({ entry, onChange }: { entry: CheckEntry; onC
   return (
     <Stack spacing={2}>
       <Field label={t('flows.static.decisionInstructions')} multiline value={question.instructions} error={question.instructions.trim() ? undefined : t('agentEdit.fixed.check.needed')} onChange={event => ask({ instructions: event.target.value })} />
-      <Field
-        select
+      <AiField
         label={t('agentEdit.model')}
-        value={models?.some(({ id }) => id === entry.boundModel) ? entry.boundModel : NOTHING}
+        models={models}
+        value={entry.boundModel}
         error={models && !models.some(({ id }) => id === entry.boundModel) ? t('agentEdit.model.needed') : undefined}
         help={t('agentEdit.fixed.check.model')}
-        onChange={event => onChange({ boundModel: event.target.value })}
-      >
-        {models?.map(model => <MenuItem key={model.id} value={model.id}>{nameOfModel(model)}</MenuItem>)}
-      </Field>
+        onPick={({ id }) => onChange({ boundModel: id })}
+      />
       <Choice
         label={t('flows.static.decisionType')}
         value={question.type}

@@ -45,6 +45,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/backend/services/ollama/capability.ts': 'fixed `nvidia-smi` probe for model suggestions',
   'src/backend/services/earlierFiles/openFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',
   'src/backend/services/mcp/stdioProcess.ts': 'only ends tool servers; attachHostAccessCheck checks host access before each one starts',
+  'src/backend/services/runtimeEnvironment.ts': 'asks FLUJO\'s own Node.js whether it starts with typed start options; only an admin may save them',
   'src/utils/freeMemory.ts': 'fixed `vm_stat` question how much memory a Mac can hand back',
   'src/utils/process/killProcessTree.ts': 'stops FLUJO\'s own child processes',
   'src/utils/process/runToEnd.ts': 'runs the command its caller gives it; /api/git checks it as a host route, /api/update runs fixed npm and git commands',

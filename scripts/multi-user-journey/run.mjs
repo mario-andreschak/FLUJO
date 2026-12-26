@@ -132,7 +132,7 @@ export function teamStages(people) {
     ] },
     // Someone with no workspace gets a personal one at their first sign-in, so Ben signs in before he joins a team.
     { id: 'ben-signs-in', who: 'ben', title: 'Ben signs in and lands in his own new workspace', steps: [
-      goto('/owner/login'), see('Sign in to FLUJO'), fill('Name', ben.name), fill('Password', ben.password), click('button', 'Sign in', { exact: true }),
+      goto('/owner/login'), see('Sign in to FLUJO'), fill('Name', ben.name, { exact: false }), fill('Password', ben.password, { exact: false }), click('button', 'Sign in', { exact: true }),
       waitFor('button', `Current workspace: ${ben.name}`),
     ] },
     { id: 'anna-makes-team', who: 'anna', title: 'Anna makes a team, adds Ben as a member and makes a team workspace', steps: [
@@ -161,8 +161,8 @@ export function teamStages(people) {
     { id: 'history-and-restore', who: 'anna', title: 'Versions names both, and Ben’s version comes back', steps: [
       click('tab', 'Versions'), see(`, ${anna.display}`), see(`, ${ben.display}`),
       // Newest first: Anna's text is in use, and Ben's is the first one that can come back.
-      click('button', 'Compare', { exact: true }), waitFor('dialog', 'compared with now'), see(BEN_TASK, { within: { role: 'dialog', name: 'compared with now' } }),
-      click('button', 'Use this version', { exact: true, within: { role: 'dialog', name: 'compared with now' } }),
+      click('button', 'Compare', { exact: true }), waitFor('dialog', 'Compare versions'), see(BEN_TASK, { within: { role: 'dialog', name: 'Compare versions' } }),
+      click('button', 'Use the version', { within: { role: 'dialog', name: 'Compare versions' } }),
       click('tab', 'Build'), see(BEN_TASK),
     ] },
     { id: 'ben-copies-into-team', who: 'ben', title: 'Ben copies an agent of his own into the team workspace, without his keys', steps: [

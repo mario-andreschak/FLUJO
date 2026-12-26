@@ -94,6 +94,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_LAUNCHER: 'The launcher that decides what Ctrl+C does and tells FLUJO when to end.',
     FLUJO_DESKTOP: 'The desktop app marks the FLUJO it starts and stops.',
     FLUJO_KEPT: 'The launcher starts FLUJO again, as the version the person chose, when FLUJO asks for it.',
+    FLUJO_START: 'The launcher says on which port it started FLUJO, and which values chosen in Settings it had to leave out.',
     FLUJO_INSTALLED_BY: 'The launcher says how it was installed (npm, npx, setup, git), so FLUJO names the right command.',
     FLUJO_INSTALLED_BUILD: 'The launcher says which build is installed, so a newer installation wins over an older choice.',
     FLUJO_GIT_COPY: 'The launcher says where the person\'s Git copy is while a version beside it runs.',

@@ -8,11 +8,15 @@
  * docking/fullscreen changes are CSS/protocol transitions on one stable host.
  * The component lives above route content in AppWrapper, so navigation never
  * reparents or destroys a running iframe.
+ *
+ * On a phone an app opens as a page of its own instead. On other pages one row with its name is left of it.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, IconButton, Tooltip } from '@mui/material';
+import { usePathname } from 'next/navigation';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
 
 import DevCanvasDock, {
   type CanvasDockLayout,
@@ -27,8 +31,10 @@ import {
   setActiveCanvasTab,
   type CanvasState,
 } from '@/frontend/components/Chat/canvasState';
-import { CutText } from '@/frontend/components/ui';
+import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import {
   subscribeLaunchGlobalMcpApp,
   type GlobalMcpAppLaunchRequest,
@@ -59,6 +65,11 @@ export default function GlobalMcpAppsHost() {
   const canvasStateRef = useRef(canvasState);
   const [inlineLaunches, setInlineLaunches] = useState<Record<string, InlineLaunch>>({});
   const inlineLaunchesRef = useRef(inlineLaunches);
+  const isPhone = useIsSmallWindow();
+  /** The app that has the window of a phone to itself. */
+  const [pageKey, setPageKey] = useState<string>();
+  const foldPage = useCallback(() => setPageKey(undefined), []);
+  useResetOnChange(usePathname(), foldPage);
   const [layout, setLayout] = useState<CanvasDockLayout>(EMPTY_LAYOUT);
   const teardownsRef = useRef<Map<string, () => Promise<void>>>(new Map());
   const closingDockKeysRef = useRef<Set<string>>(new Set());
@@ -86,6 +97,7 @@ export default function GlobalMcpAppsHost() {
       )) return setActiveCanvasTab(current, key);
       return openCanvasApp(current, {
         serverName: request.serverName,
+        name: request.name,
         uri: request.uri,
         toolName: request.toolName,
       });
@@ -98,6 +110,7 @@ export default function GlobalMcpAppsHost() {
       launchInCanvas(request);
       return;
     }
+    setPageKey(key);
     setInlineLaunches((current) => {
       const next = {
         ...current,
@@ -202,7 +215,7 @@ export default function GlobalMcpAppsHost() {
             display: 'flex',
             flexDirection: 'column',
             gap: 1,
-            p: 1,
+            p: isPhone ? 0 : 1,
             maxHeight: '50dvh',
             overflowY: 'auto',
             borderTop: 1,
@@ -215,23 +228,22 @@ export default function GlobalMcpAppsHost() {
               sx={{
                 position: 'relative',
                 minWidth: 0,
-                border: 1,
-                borderColor: 'divider',
-                borderRadius: 1,
+                ...(isPhone ? {} : { border: 1, borderColor: 'divider', borderRadius: 1 }),
               }}
             >
               <Box
                 sx={{
-                  display: 'flex',
+                  display: isPhone && pageKey === entry.key ? 'none' : 'flex',
                   alignItems: 'center',
                   gap: 1,
                   px: 1,
                   py: 0.25,
-                  borderBottom: 1,
-                  borderColor: 'divider',
+                  ...(isPhone ? {} : { borderBottom: 1, borderColor: 'divider' }),
                 }}
               >
-                <CutText variant="caption" sx={{ flex: 1 }}>{`${entry.serverName} — ${entry.uri}`}</CutText>
+                {isPhone
+                  ? <QuietButton startIcon={<KeyboardArrowUpRounded />} onClick={() => setPageKey(entry.key)} sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start' }}><CutText>{entry.name ?? entry.serverName}</CutText></QuietButton>
+                  : <CutText variant="caption" sx={{ flex: 1 }}>{entry.name ?? entry.serverName}</CutText>}
                 <Tooltip title={t('common.close')}>
                   <IconButton
                     size="small"
@@ -244,13 +256,15 @@ export default function GlobalMcpAppsHost() {
               </Box>
               <McpAppFrame
                 serverName={entry.serverName}
+                name={entry.name}
                 uri={entry.uri}
                 toolName={entry.toolName}
                 ownerScopeId={`${GLOBAL_SURFACE_ID}:${entry.key}`}
                 defaultExpanded
-                autoDock
-                onRequestDock={() => dockInline(entry)}
-                onRequestClose={() => removeInline(entry.key)}
+                autoDock={!isPhone}
+                onRequestDock={isPhone ? undefined : () => dockInline(entry)}
+                page={isPhone ? { isOpen: pageKey === entry.key, onFold: foldPage } : undefined}
+                onRequestClose={() => closeInline(entry.key)}
                 teardownRegistrationKey={`global-inline:${entry.key}`}
                 onRegisterTeardown={(_registrationKey, callback) => {
                   const key = `inline:${entry.key}`;

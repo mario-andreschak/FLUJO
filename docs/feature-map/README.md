@@ -41,14 +41,20 @@ Only the sign-in page has none.
   remembered on this device, and the World remembers its own.
 - Below 1000 px wide the column is away. The menu button at the top left ("Open
   the menu", with the number of chats that need the person) stays in view while
-  the page scrolls and opens it over the page. A choice, Back, Escape or a click
-  beside it closes it.
+  the page scrolls and opens it over the page: from the top, with the places,
+  then what needs the person. In a chat "Show the open chat" goes to its row. A
+  choice, Back, Escape or a click beside it closes it.
+- Back and Escape close what lies on top (the column, Details, a sheet, a
+  choice, an app or a picture in full size) before they leave the page.
+- While FLUJO does not answer, a line above every page says so within about five
+  seconds, clocks and signs of work stand still, and the page goes on by itself.
 - A click on a place marks it at once. When its page is not there within a
   moment, its title, its text and, in Settings, its search stand there with a
   sign of loading, and the page before is gone. FLUJO fetches the pages one after
   the other while nothing else is loading, the one under the pointer first, and
   none when the browser says that the person saves data.
-- An app or a map in "full screen" stands above the column.
+- An app or a map in "full screen" stands above the column. On a phone an app
+  is always a page of its own, with one row at the top that folds or closes it.
 - Above the page stands what the whole FLUJO needs a person for. In Docker it
   says when it cannot see that they are at this computer ("Show the lines",
   "Turn on sign-in") and what the next update of the container takes away ("How
@@ -108,7 +114,7 @@ fails when an entry has no bullet the sweep can run.
   `npm run check:feature-map` rejects asides that start with "only", "requires",
   "if", "when" or "unless".
 - The sweep never presses "Send", "Update now", "Delete permanently", the
-  sign-in or encryption password switches, or "Public" / "Local Network".
+  sign-in or workspace password switches, or "Public" / "Local Network".
 
 ## First-use journey
 

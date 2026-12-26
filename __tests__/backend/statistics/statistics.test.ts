@@ -58,7 +58,7 @@ describe('metadata-only statistics store', () => {
     await appendStatisticsEvent(attempt());
     forgetStatisticsRun('run-1');
     await appendStatisticsEvent(attempt());
-    expect(counted.mock.calls).toEqual([['usage'], ['usage']]);
+    expect(counted.mock.calls.map(([topic]) => [topic])).toEqual([['usage'], ['usage']]);
     stop();
     const [known, forgotten] = await readStatisticsEvents('2026-07-30');
     expect(known).toMatchObject({ run: context, personaAttribution: { personaId: 'persona-1' } });

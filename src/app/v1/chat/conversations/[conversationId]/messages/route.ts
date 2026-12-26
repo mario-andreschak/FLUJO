@@ -32,7 +32,7 @@ async function GET_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> },
 ) {
-  const locked = await assertUnlocked({ openai: true });
+  const locked = await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;

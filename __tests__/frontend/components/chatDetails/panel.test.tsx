@@ -288,6 +288,22 @@ describe('on a phone', () => {
   });
 });
 
+it.each([
+  [390, 'closes it, because it covers the talk', '/chat'],
+  [800, 'closes it, because it lies over a part of the talk', '/chat'],
+  [1280, 'leaves the page, because it stands beside the talk', '/before'],
+])('in a window of %i px Back %s', async (inPixels, _what, address) => {
+  width = inPixels;
+  window.history.pushState(null, '', '/before');
+  window.history.pushState(null, '', '/chat');
+  const { show } = openedChat();
+  await show();
+  await click(button());
+  await doing(() => { window.history.back(); jest.advanceTimersByTime(100); });
+  expect(window.location.pathname).toBe(address);
+  expect(panel() === null).toBe(address === '/chat');
+});
+
 describe('in a window at 200 %', () => {
   it('covers the talk as on a phone, and gives the keyboard back when it closes', async () => {
     width = 640;
