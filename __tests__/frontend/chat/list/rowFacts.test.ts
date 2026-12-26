@@ -35,6 +35,7 @@ describe('what a row says', () => {
     [{ waitingFor: 'question', waitingText: 'English', waitingAbout: { skill: { name: 'Invoices', description: '' } } }, 'Asks: The agent wants to use the skill “Invoices”.', 'question'],
     [{ waitingFor: 'approval', waitingText: 'run_command' }, 'Wants to use run command', 'approval'],
     [{ waitingFor: 'approval', waitingText: 'call_subflow_k_che', waitingAbout: { helper: 'Köche' } }, 'Wants to ask helper Köche', 'approval'],
+    [{ waitingFor: 'approval', waitingText: 'create_planned_execution', waitingAbout: { own: 'create_planned_execution' } }, 'Wants to set up an automation', 'approval'],
     [{ waitingFor: 'decision', waitingText: 'send_it' }, 'Asks: FLUJO was closed while this ran. Did it happen?', 'approval'],
     [{ waitingFor: 'question' }, 'Asks you something', 'question'],
     [{ status: 'error', waitingFor: 'decision', waitingText: '401', lastError: { message: '401', errorClass: 'network' } }, 'The AI could not be reached', 'failed'],

@@ -34,8 +34,8 @@ export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<Chat
 
 /** What stands in the list for a call that needs a yes. */
 export function waitOfCall(state: Parameters<typeof plainToolName>[0], call: HeldToolCall): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
-  const helper = call.asks?.helper;
-  return { waitingText: lineOf(plainToolName(state, call)), ...(helper ? { waitingAbout: { helper } } : {}) };
+  const { helper, own } = call.asks ?? {};
+  return { waitingText: lineOf(plainToolName(state, call)), ...(helper || own ? { waitingAbout: { ...(helper ? { helper } : {}), ...(own ? { own } : {}) } } : {}) };
 }
 
 /** What went wrong, when the chat ended with an error and nobody stopped it. */

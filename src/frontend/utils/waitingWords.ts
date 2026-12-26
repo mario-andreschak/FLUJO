@@ -63,6 +63,7 @@ export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>
   if (waitingFor === 'decision') return endedWords(asked, t)?.title ?? t('chat.card.cutOff');
   if (waitingFor === 'note' && waitingText) return t('chat.list.wantsToRemember', { text: waitingText });
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
+  if (waitingAbout?.own) return t('chat.list.wantsTo', { what: t(`flujo.does.${waitingAbout.own}`) });
   if (waitingFor !== 'approval' || !waitingText) return waitingText;
   return t('chat.list.wants', { tool: waitingText.replaceAll(/_+/g, ' ') });
 }
