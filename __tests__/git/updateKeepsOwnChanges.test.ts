@@ -51,6 +51,17 @@ it('brings the new version and keeps what the person had changed in a branch', a
   expect(git(here, 'stash', 'list')).toBe('');
 });
 
+it('downloads an app and brings its new version where the names of its files get longer than 260 characters', async () => {
+  const longestForGit = 215;
+  const at = await fs.realpath(folder);
+  const here = path.join(at, 'a'.repeat(longestForGit - path.join(at, '.unfinished', '.git').length - 1));
+  expect(await download(here)).toMatchObject({ success: true });
+  await fs.writeFile(path.join(folder, 'made', 'app.js'), 'third');
+  git(path.join(folder, 'made'), 'commit', '-qam', 'third');
+  expect(await pull(here)).toMatchObject({ success: true, updated: true });
+  expect(await fs.readFile(path.join(here, 'app.js'), 'utf8')).toBe('third');
+});
+
 it('makes no branch when nothing was changed here', async () => {
   const here = path.join(folder, 'here');
   const answer = await pull(here);

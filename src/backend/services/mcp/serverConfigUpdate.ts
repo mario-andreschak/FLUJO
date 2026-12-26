@@ -26,6 +26,7 @@ import {
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { launchChangeRefused } from './launchChange';
 import { isResting } from './restingApps';
+import { hasNoProgramYet } from './startRefusal';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -371,7 +372,7 @@ export async function handleConnectionStateChange(
       );
     }
   } else if (!isCurrentlyConnected && shouldBeConnected) {
-    if (config.transport === 'stdio' && config.command?.trim() === '' && !('launch' in config)) return;
+    if (hasNoProgramYet(config)) return;
     // If the server should be enabled but isn't connected, connect it
     log.info(
       `handleConnectionStateChange: Connecting previously disabled server ${serverName}`,
