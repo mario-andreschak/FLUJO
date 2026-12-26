@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
@@ -60,6 +61,7 @@ interface Ways {
 function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: string; own: TranslationKey | undefined }) {
   const { t } = useI18n();
   const { restoreChats } = useChatActions();
+  const isLookOnly = useIsLookOnly();
   const isDeleted = useChatStore(({ rows }) => rows.get(chatId)?.deletedAt !== undefined);
   const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key)
     ?? (isDeleted ? 'chat.page.chatDeleted' : own);
@@ -67,10 +69,10 @@ function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: strin
   return (
     <p className={styles.problem} role="status">
       {t(key)}
-      {key === 'chat.page.chatDeleted' && (
+      {key === 'chat.page.chatDeleted' && !isLookOnly && (
         <QuietButton onClick={() => void restoreChats([chatId])}>{t('chat.list.restore')}</QuietButton>
       )}
-      {key === 'chat.page.chatNotHere' && <QuietButton onClick={() => onOpen()}>{t('chat.list.new')}</QuietButton>}
+      {key === 'chat.page.chatNotHere' && !isLookOnly && <QuietButton onClick={() => onOpen()}>{t('chat.list.new')}</QuietButton>}
     </p>
   );
 }

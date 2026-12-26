@@ -556,8 +556,8 @@ test('the chooser shows that a folder is the right one, keeps hidden folders clo
   fireEvent.click(folders.getByRole('button', { name: '2 hidden folders' }));
   expect(folders.getByRole('button', { name: '.cache' })).toBeTruthy();
   fireEvent.click(folders.getByRole('button', { name: 'Invoices' }));
-  expect(await folders.findByText('3 files: R-0900.txt, R-1001.pdf, Shop.jpg')).toBeTruthy();
-  expect(folders.queryByText('This folder is empty.')).toBeNull();
+  expect(await screen.findByText('3 files: R-0900.txt, R-1001.pdf, Shop.jpg')).toBeTruthy();
+  expect(screen.queryByText('This folder is empty.')).toBeNull();
 });
 
 test('a new chat works in the separate copy that was just made, also when Git cannot be read then', async () => {
@@ -656,13 +656,46 @@ test('who closes the choice of the folder keeps the words, and nothing is sent l
   expect(opened()).toBeNull();
 });
 
-test('there are no examples to try for somebody who may only look', async () => {
+describe('with several people', () => {
   const [here] = knownWorkspaces.get();
-  knownWorkspaces.set([{ ...here, may: ['read'] }]);
-  await start();
-  expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
-  act(() => knownWorkspaces.set([here]));
-  expect(await screen.findByRole('group', { name: 'Examples' })).toBeTruthy();
+  afterEach(() => act(() => knownWorkspaces.set([here])));
+
+  test('somebody who may only look sees the latest chats of the team, and no question', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'older', title: 'Prices of tea', updatedAt: 1_000 });
+    server.addChat({ id: 'newer', title: 'Invoices of May', updatedAt: 2_000 });
+    knownWorkspaces.set([{ ...here, may: ['read'] }]);
+    await start({ server });
+    expect(screen.getByRole('heading', { name: 'Latest chats of the team' })).toBeTruthy();
+    const latest = within(await screen.findByRole('group', { name: 'Latest chats of the team' }));
+    await waitFor(() => expect(latest.getAllByRole('button').map(({ textContent }) => textContent)).toEqual([
+      expect.stringMatching(/^Invoices of May/), expect.stringMatching(/^Prices of tea/),
+    ]));
+    expect(screen.queryByText('What should we do?')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
+    fireEvent.click(latest.getByRole('button', { name: /^Invoices of May/ }));
+    expect(opened()).toBe('newer');
+    act(() => knownWorkspaces.set([here]));
+  });
+
+  test('somebody who may only look reads that there are no chats yet', async () => {
+    knownWorkspaces.set([{ ...here, may: ['read'] }]);
+    await start();
+    expect(await screen.findByText(/^There are no chats here yet/)).toBeTruthy();
+    act(() => knownWorkspaces.set([here]));
+    expect(await screen.findByRole('group', { name: 'Examples' })).toBeTruthy();
+  });
+
+  test('without the right to use this computer the examples need no folder, and the choice of the folder says whom to ask', async () => {
+    knownWorkspaces.set([{ ...here, may: ['read', 'edit'], admins: ['Ravi', 'Sara'] }]);
+    await start();
+    const examples = async () => within(await screen.findByRole('group', { name: 'Examples' })).getAllByRole('button').map(({ textContent }) => textContent);
+    expect(await examples()).toEqual(['Help me answer a customer who complains', 'Plan quick dinners for this week', 'Explain in simple words how a loan works']);
+    act(() => knownWorkspaces.set([{ ...here, may: ['read', 'edit'], admins: ['Ravi', 'Sara'], roots: ['/projects/website'] }]));
+    expect(await examples()).toContain(invoices);
+    fireEvent.click(screen.getByRole('button', { name: /^Folder/ }));
+    expect(await screen.findByText('You need the right to use other folders of this computer. Ravi or Sara can give it to you.')).toBeTruthy();
+  });
 });
 
 test('examples are not in the way of what the person has written', async () => {

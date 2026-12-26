@@ -1,7 +1,6 @@
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { stricterLevel } from '@/backend/services/approvals/needsApproval';
-import type { ApprovalLevel } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel } from '@/shared/types/approval';
 import type { MeetingRecord } from '@/shared/types/meeting';
 
 async function chosenIn(conversationId: string | undefined): Promise<ApprovalLevel | undefined> {

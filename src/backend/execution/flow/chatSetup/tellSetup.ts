@@ -16,3 +16,6 @@ export async function tellSetup(conversationId: string): Promise<void> {
     log.warn(`The windows that show chat ${conversationId} did not hear how it is set up now.`, error);
   }
 }
+
+/** Something changed that is part of the setup of every chat. */
+export const tellShownSetups = () => Promise.all(executionEventBus.followedChats().map(tellSetup));

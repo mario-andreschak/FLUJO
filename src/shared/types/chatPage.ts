@@ -2,7 +2,7 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
-import type { ApprovalLevel, AskedCall } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel, type AskedCall, type DemandedLevel } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { isMachineId } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
@@ -332,12 +332,7 @@ export interface ChatSetup {
   };
   level: ApprovalLevel;
   /** How often this computer asks at least, whatever `level` says. Missing: it leaves that to every chat. */
-  atLeast?: {
-    level: ApprovalLevel;
-    /** Whether this person may change it, and else who can. */
-    mayChange: boolean;
-    admins?: string[];
-  };
+  atLeast?: DemandedLevel;
   options?: {
     effort?: string;
     speed?: string;
@@ -357,6 +352,9 @@ export interface ChatSetup {
     instead?: ChatSetup['answerer'];
   };
 }
+
+/** The level that counts, whatever was chosen. */
+export const levelThatCounts = ({ level, atLeast }: Pick<ChatSetup, 'level' | 'atLeast'>): ApprovalLevel => atLeast ? stricterLevel(level, atLeast) : level;
 
 /** What a new chat begins with. */
 export type NewChat = Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'atLeast' | 'meeting'>;

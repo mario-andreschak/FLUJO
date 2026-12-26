@@ -45,7 +45,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
   const pages = useSheetPages<Page>(ways[at].map(name => ({ name })));
   const around = useContext(Situation);
   const titleOf = useConnectionTitle();
-  const { answerer, apps, folder, level } = setup;
+  const { answerer, apps, folder } = setup;
   const appsText = useAppsText(apps);
   const options = setup.options ?? {};
   const isAgent = !isAi(answerer);
@@ -133,7 +133,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
             onSave={text => change({ instructions: text.trim() ? text : undefined })}
           />
           <Part title={t('chat.box.level')}>
-            <LevelChooser level={level} onChange={next => void change({ level: next })} />
+            <LevelChooser setup={setup} onChange={next => void change({ level: next })} />
           </Part>
           {canBecomeAgent(answerer) && (
             <>

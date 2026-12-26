@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useMay } from '@/frontend/access/rights';
+import { useCanUseFolders, useMay } from '@/frontend/access/rights';
 import { BringInLine } from '@/frontend/components/BringIn/BringInLine';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { AboutMeeting } from './AboutMeeting';
+import { LatestChats } from './LatestChats';
 import type { Answerer } from './setup/answerers';
 import type { Folder } from './setup/folders';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
@@ -23,7 +24,10 @@ const examples = [
   { words: 'chat.start.exampleInvoices', needsFolder: true },
   { words: 'chat.start.exampleReply', needsFolder: false },
   { words: 'chat.start.exampleWebsite', needsFolder: true },
+  { words: 'chat.start.exampleDinners', needsFolder: false },
+  { words: 'chat.start.exampleExplain', needsFolder: false },
 ] as const;
+const EXAMPLES_SHOWN = 3;
 
 export interface Start {
   inHand: SetupInHand;
@@ -56,6 +60,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
+  const canUseFolders = useCanUseFolders();
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const [setupAt, setSetupAt] = useState<SetupPlace>();
@@ -113,13 +118,13 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     onNoAnswerer: ask,
     openSetup,
     openMeeting,
-    above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
-    below: (
+    above: <h1 className={styles.title}>{t(mayWrite ? 'chat.start.title' : 'chat.start.latestOfTeam')}</h1>,
+    below: !mayWrite ? <div className={styles.below}><LatestChats onOpenChat={onOpenChat} /></div> : (
       <div className={styles.below}>
         {who.question}
-        {isFirstVisit && isBoxEmpty && !isAsking && mayWrite && (
+        {isFirstVisit && isBoxEmpty && !isAsking && (
           <div className={styles.examples} role="group" aria-label={t('chat.start.examples')}>
-            {examples.map(example => (
+            {examples.filter(example => canUseFolders || !example.needsFolder).slice(0, EXAMPLES_SHOWN).map(example => (
               <button key={example.words} type="button" onClick={() => tryExample(example)}>{t(example.words)}</button>
             ))}
           </div>

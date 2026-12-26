@@ -47,7 +47,7 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
       </Fold>
       <Fold title={t('chat.box.level')} defaultOpen={approvalPolicy !== 'auto'}>
         {approvalPolicy === 'fail' && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}
-        <LevelChooser level={LEVELS[approvalPolicy]} onChange={level => onChange({ approvalPolicy: POLICIES[level] })} />
+        <LevelChooser setup={{ level: LEVELS[approvalPolicy] }} onChange={level => onChange({ approvalPolicy: POLICIES[level] })} />
       </Fold>
       <Fold title={t('automations.form.fold.overlap')} defaultOpen={overlapStrategy !== 'queue'}>
         <RadioGroup

@@ -7,6 +7,8 @@ export const CHANGE_TOPICS = [
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
   'goals', 'meetings', 'models', 'personas',
+  // How often this computer asks at least, and what was allowed for good.
+  'permissions',
   // The phones that get messages from here.
   'phones',
   'projects', 'saving', 'servers', 'teams',

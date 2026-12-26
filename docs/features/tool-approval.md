@@ -21,7 +21,8 @@ choice: FLUJO keeps how they were ([files can always come back](../architecture/
 
 What exactly matters stands in Settings → Privacy and access → "When agents ask
 you". The same place says how often this computer asks at least, whatever a chat
-says; only an admin of the computer can change that.
+says; only an admin of the computer can change that. The button below the message box
+always shows what counts, and its menu says when that is the rule of the computer.
 
 It is a question, not a lock: a script that lies in the folder of the chat may run
 without a question, and it can do whatever you can do.

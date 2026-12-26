@@ -58,7 +58,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
   const titleOf = useConnectionTitle();
   const pages = useSheetPages<Page>((ways[at] ?? ['setup']).map(name => ({ name }) as Page));
   const { aboutOf, pictureOf } = useMemberFacts();
-  const { folder, level, meeting: plan = EMPTY_PLAN } = setup;
+  const { folder, meeting: plan = EMPTY_PLAN } = setup;
   const members = plan.participants;
   const addButton = useRef<HTMLButtonElement>(null);
 
@@ -180,7 +180,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
           </div>
           <Fold title={t('chat.meeting.more')}><HowItGoes plan={plan} onChange={save} /></Fold>
           <Part title={t('chat.box.level')}>
-            <LevelChooser level={level} onChange={next => void change({ level: next })} />
+            <LevelChooser setup={setup} onChange={next => void change({ level: next })} />
           </Part>
           {beginning && (
             <>

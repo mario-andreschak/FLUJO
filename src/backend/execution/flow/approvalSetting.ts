@@ -1,7 +1,6 @@
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
-import { stricterLevel } from '@/backend/services/approvals/needsApproval';
-import type { ApprovalLevel, RequestedApproval } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel, type RequestedApproval } from '@/shared/types/approval';
 import type { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
 import { workspaceCacheKey } from '@/utils/workspace';

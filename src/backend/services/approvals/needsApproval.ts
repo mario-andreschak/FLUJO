@@ -1,7 +1,7 @@
 // Whether a person has to say yes before a tool runs. The rules are the same for every AI, helper, agent with memory
 // and automation (docs/architecture/approval-levels.md).
 import path from 'node:path';
-import { APPROVAL_LEVELS, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
 import { changesWhatRuns, HOLDS_VARIABLES, lastingPattern, lineEffects, type Effect } from './commandRules';
 import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
 
@@ -53,10 +53,6 @@ export interface Decision {
   /** This computer asks, whatever the chat says. */
   isDemanded?: boolean;
 }
-
-/** The stricter of two levels. */
-export const stricterLevel = (a: ApprovalLevel, b: ApprovalLevel): ApprovalLevel =>
-  APPROVAL_LEVELS[Math.min(APPROVAL_LEVELS.indexOf(a), APPROVAL_LEVELS.indexOf(b))];
 
 /** Asking the person, reading what FLUJO keeps of this chat, and waiting for a tool. */
 const NEVER_ASKED = new Set([

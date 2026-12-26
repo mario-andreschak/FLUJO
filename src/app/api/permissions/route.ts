@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { tellShownSetups } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { permissionsView, setAtLeast, takePermissionBack } from '@/backend/services/approvals/permissions';
 import { LEVELS_TO_CHOOSE } from '@/shared/types/approval';
@@ -39,6 +40,7 @@ async function PUT_handler(request: Request) {
   if (!atLeast) return Response.json({ error: `atLeast must be one of: ${LEVELS_TO_CHOOSE.join(', ')}` }, { status: 400 });
   if (!await mayStartHostProgram()) return Response.json({ error: 'Only an admin can change how often this computer asks.' }, { status: 403 });
   await setAtLeast(atLeast);
+  await tellShownSetups();
   return answer(request);
 }
 

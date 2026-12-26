@@ -22,7 +22,8 @@ with a card in this chat, also when the chat itself is set to "Don't ask". A cha
 to "Ask first" makes them ask before everything.
 
 While they work, one line at the end of the chat says who is asked. When they are done it
-says "Answer from ...", and the answers are in the chat as messages, each with its name. The
+says "Answer from ...". Your question stands in the chat ("You asked ... for an
+opinion"), and below it every answer with the name of the AI. The
 chat's AI reads them with your next message; they never start an answer by themselves.
 
 | On the line | What it does |

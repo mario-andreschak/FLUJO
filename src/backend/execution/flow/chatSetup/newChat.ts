@@ -58,7 +58,7 @@ export async function setupOfNewChat(
 ): Promise<NewChat> {
   const last = await lastChoices();
   const folderBefore = async () => last.folder === undefined && last.isFromBefore ? (await loadProjectState()).activeProject : last.folder;
-  const [answerer = NOBODY, folder, atLeast] = await Promise.all([
+  const [answerer = NOBODY, folder, demand] = await Promise.all([
     answererNow(chosen.answerer ?? last.answerer, mayUseMemory),
     chosen.folder === undefined ? folderNow(await folderBefore()).catch(() => undefined) : folderNow(chosen.folder),
     demandOfComputer(),
@@ -67,7 +67,7 @@ export async function setupOfNewChat(
     answerer,
     ...(folder ? { folder } : {}),
     level: last.level ?? (last.isFromBefore ? 'never' : 'matters'),
-    ...(atLeast ? { atLeast } : {}),
+    ...demand,
     ...(last.meeting ? { meeting: last.meeting } : {}),
   };
 }

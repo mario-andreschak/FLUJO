@@ -93,8 +93,8 @@ describe('in a new FLUJO', () => {
     await chats.connectAi('one');
     const chat = await begin({ level: 'never' });
     await setAtLeast('ask');
-    expect(await newChat()).toMatchObject({ level: 'never', atLeast: { level: 'ask', mayChange: true } });
-    expect(await setupNow(chat)).toMatchObject({ level: 'never', atLeast: { level: 'ask', mayChange: true } });
+    expect(await newChat()).toMatchObject({ level: 'never', atLeast: 'ask' });
+    expect(await setupNow(chat)).toMatchObject({ level: 'never', atLeast: 'ask' });
   });
 });
 

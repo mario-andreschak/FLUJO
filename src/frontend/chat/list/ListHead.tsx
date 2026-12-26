@@ -30,6 +30,7 @@ export interface ListHeadProps {
 function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> & { onlyIcon?: boolean }) {
   const { t } = useI18n();
   const name = t('chat.list.new');
+  if (useIsLookOnly()) return null;
   return (
     <a className={styles.newChat} {...newChat} data-tour="nav-chat" {...(onlyIcon ? { 'aria-label': name, title: name } : {})}>
       <AddRounded aria-hidden />

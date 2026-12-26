@@ -297,6 +297,8 @@ describe('three-role team matrix', () => {
     expect(await rights('anna')).toEqual([ids.anna, { 'sales-ws': ['read', 'edit', 'run', 'admin'] }]);
     expect((await rights('admin'))[1]).toMatchObject({ 'sales-ws': ['read', 'edit', 'run', 'admin', 'host', 'installation'] });
     expect(await rights('ivan')).toEqual([ids.ivan, {}]);
+    const { workspaces } = await (await listWorkspacesRoute(request('GET', '/api/workspaces', 'vera'))).json();
+    expect(workspaces.map(({ admins }: { admins: string[] }) => admins)).toEqual([[expect.stringMatching(/^admin$/i)]]);
   });
 
   it('lets a member choose among the project folders of the team, without Git and without any change', async () => {

@@ -4,6 +4,10 @@
   align-items: center;
 }
 
+.head > .icon:first-child {
+  margin-left: auto;
+}
+
 .newChat,
 .icon,
 .search {

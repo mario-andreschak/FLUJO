@@ -178,14 +178,14 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
   ]);
   const name = nameOf(answerer, chat)
     || (gone && gone.kind !== 'memory' ? await nameInTrash(gone.kind === 'ai' ? 'model' : 'flow', answerer.id) : '');
-  const [instead, newerVersion, atLeast] = await Promise.all([gone && standardAnswerer(gone.kind, models), wasChangedSince(answerer), demandOfComputer()]);
+  const [instead, newerVersion, demand] = await Promise.all([gone && standardAnswerer(gone.kind, models), wasChangedSince(answerer), demandOfComputer()]);
   return {
     answerer: { ...answerer, name },
     ...(instructions ? { instructions } : {}),
     apps,
     ...(folder ? { folder } : {}),
     level: approvalLevelOf(next),
-    ...(atLeast ? { atLeast } : {}),
+    ...demand,
     ...(options ? { options } : {}),
     ...(newerVersion ? { newerVersion } : {}),
     ...(gone ? { missing: { name, ...gone, ...(instead ? { instead } : {}) } } : {}),

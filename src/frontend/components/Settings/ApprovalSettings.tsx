@@ -7,20 +7,21 @@ import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
-import { LEVELS_TO_CHOOSE, WHAT_MATTERS, type ApprovalLevel, type PermissionsAnswer } from '@/shared/types/approval';
+import { LEVELS_TO_CHOOSE, WHAT_MATTERS, type ChosenLevel, type PermissionsAnswer } from '@/shared/types/approval';
 import { ChoiceRow } from './SavedRow';
 
 const ADDRESS = permissionsAddress();
+const TOPICS = ['permissions'] as const;
 
 /** The rules for every chat, how often this computer asks at least, and what was allowed for good. */
 export default function ApprovalSettings() {
   const { t } = useI18n();
-  const reading = useReading<PermissionsAnswer>(ADDRESS);
+  const reading = useReading<PermissionsAnswer>(ADDRESS, undefined, TOPICS);
   return (
     <WhenRead from={reading}>
       {({ atLeast, mayChangeAtLeast, permissions }) => (
         <>
-          <ChoiceRow<ApprovalLevel>
+          <ChoiceRow<ChosenLevel>
             name="asks-at-least"
             label={t('settings.approvals.atLeast')}
             description={t(mayChangeAtLeast ? 'settings.approvals.atLeastHelp' : 'settings.approvals.atLeastAdmin')}

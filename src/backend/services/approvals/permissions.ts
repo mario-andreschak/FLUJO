@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
-import { mayStartHostProgram, namesOfAdmins } from '@/backend/services/accounts/hostAccess';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { asksForBrowser } from '@/backend/services/agentPermissions';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
-import { LEVELS_TO_CHOOSE, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
+import { LEVELS_TO_CHOOSE, type ChosenLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
@@ -19,7 +19,7 @@ const log = createLogger('backend/services/approvals/permissions');
 
 interface Stored {
   permissions: Permission[];
-  atLeast: ApprovalLevel;
+  atLeast: ChosenLevel;
 }
 
 /** Whose work goes on right now. An automation works for the person who set it up. */
@@ -89,20 +89,19 @@ export async function renameAppInPermissions(from: string, to: string): Promise<
 }
 
 /** How often this computer asks at least, whatever a chat says. */
-export const asksAtLeast = async (): Promise<ApprovalLevel> => (await read()).atLeast;
+export const asksAtLeast = async (): Promise<ChosenLevel> => (await read()).atLeast;
 
-/** The same as a chat shows it, with who can change it. */
-export async function demandOfComputer(): Promise<ChatSetup['atLeast']> {
-  const level = await asksAtLeast();
-  if (level === 'never') return undefined;
-  return await mayStartHostProgram() ? { level, mayChange: true } : { level, mayChange: false, admins: await namesOfAdmins() };
+/** The same as a part of what a chat shows. */
+export async function demandOfComputer(): Promise<Pick<ChatSetup, 'atLeast'>> {
+  const atLeast = await asksAtLeast();
+  return atLeast === 'never' ? {} : { atLeast };
 }
 
 /** Whether a run of this flow may stop for a person: the flow says so, or this computer asks in every chat or before the browser. Such a run is saved. */
 export const runMayWaitForPerson = async (flow: FlowShape, loadFlow: (id: string) => Promise<FlowShape>): Promise<boolean> =>
   await asksAtLeast() !== 'never' || flowMayWaitForPerson(flow, loadFlow, await asksForBrowser());
 
-export async function setAtLeast(atLeast: ApprovalLevel): Promise<void> {
+export async function setAtLeast(atLeast: ChosenLevel): Promise<void> {
   await change((now) => ({ ...now, atLeast }));
 }
 

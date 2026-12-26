@@ -13,7 +13,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
-import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
+import { levelThatCounts, type ChatSetup, type SendMessage } from '@/shared/types/chatPage';
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
@@ -328,7 +328,7 @@ export function MessageBox({
                     {...choice('level')}
                     className={styles.onlyWide}
                     label={t('chat.box.level')}
-                    value={t(`chat.box.level.${setup.level}`)}
+                    value={t(`chat.box.level.${levelThatCounts(setup)}`)}
                     icon={<ShieldOutlined />}
                   />
                 )}

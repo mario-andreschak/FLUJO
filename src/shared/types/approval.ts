@@ -3,9 +3,14 @@ import type OpenAI from 'openai';
 /** When a chat asks before a tool runs, from the strictest to the freest. `looks`: whoever is asked for an opinion only looks around unasked. */
 export const APPROVAL_LEVELS = ['ask', 'looks', 'matters', 'never'] as const;
 export type ApprovalLevel = typeof APPROVAL_LEVELS[number];
+/** The stricter of two levels. */
+export const stricterLevel = (a: ApprovalLevel, b: ApprovalLevel): ApprovalLevel =>
+  APPROVAL_LEVELS[Math.min(APPROVAL_LEVELS.indexOf(a), APPROVAL_LEVELS.indexOf(b))];
 /** The ones a person chooses between. */
 export const LEVELS_TO_CHOOSE = ['ask', 'matters', 'never'] as const satisfies readonly ApprovalLevel[];
 export type ChosenLevel = typeof LEVELS_TO_CHOOSE[number];
+/** What this computer can demand of every chat. */
+export type DemandedLevel = Exclude<ChosenLevel, 'never'>;
 /** A level, or what outside programs say with `requireApproval`: yes is "asks before everything", no is "never asks". */
 export type RequestedApproval = boolean | ApprovalLevel;
 
@@ -72,7 +77,7 @@ export interface PermissionView extends Pick<Permission, 'id' | 'app' | 'tool' |
 export interface PermissionsAnswer {
   permissions: PermissionView[];
   /** This computer asks at least this often, whatever a chat says. */
-  atLeast: ApprovalLevel;
+  atLeast: ChosenLevel;
   /** Whether this person may change `atLeast`. */
   mayChangeAtLeast: boolean;
 }

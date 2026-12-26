@@ -33,6 +33,32 @@ describe('what is chosen below the text', () => {
     expect(server.talk('a').setup.level).toBe('matters');
   });
 
+  describe('when this computer asks in every chat', () => {
+    const here = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+    afterEach(() => act(() => knownWorkspaces.set([here])));
+
+    it('the button shows what counts, and the menu says so with the way to the setting', async () => {
+      const server = openedChat({ level: 'never', atLeast: 'matters' });
+      await openBox({ server, chat: 'a' });
+      await user.click(screen.getByRole('button', { name: 'When it asks you: Ask when it matters' }));
+      expect(screen.getByText('This computer always asks when it matters.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Change this in Settings' })).toHaveAttribute('href', '/settings?section=approvals');
+      expect(screen.getByRole('radio', { name: /^Ask when it matters/ })).toBeChecked();
+      expect(screen.getByRole('radio', { name: /^Don’t ask/ })).toBeDisabled();
+      fireEvent.click(screen.getByRole('radio', { name: /^Ask first/ }));
+      await waitFor(() => expect(server.talk('a').setup.level).toBe('ask'));
+    });
+
+    it('somebody who may not change that reads whom to ask', async () => {
+      act(() => knownWorkspaces.set([{ ...here, may: ['read', 'edit'], admins: ['Ravi', 'Sara'] }]));
+      await openBox({ server: openedChat({ level: 'never', atLeast: 'ask' }), chat: 'a' });
+      await user.click(screen.getByRole('button', { name: 'When it asks you: Ask first' }));
+      expect(screen.getByText('This computer always asks before every tool.')).toBeInTheDocument();
+      expect(screen.getByText('Ravi or Sara can change that.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Change this in Settings' })).toBeNull();
+    });
+  });
+
   it('the "+" button puts a beginning in front of the text and the cursor behind it', async () => {
     await openBox({ server: openedChat(), chat: 'a' });
     await user.type('Fix the shop');

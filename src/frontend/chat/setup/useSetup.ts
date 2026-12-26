@@ -16,8 +16,8 @@ import { useSetupServices } from './services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useWhenAisChange } from './useWhenAisChange';
 
-/** When one of these is different, somebody else may answer a new chat, or somewhere else. */
-const WHAT_COUNTS = ['agents', 'models', 'personas', 'projects'] as const;
+/** When one of these is different, somebody else may answer a new chat, somewhere else, or it asks more often. */
+const WHAT_COUNTS = ['agents', 'models', 'permissions', 'personas', 'projects'] as const;
 
 export type SetupChange = Partial<ChatSetup>;
 
