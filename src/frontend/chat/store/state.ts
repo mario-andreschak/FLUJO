@@ -27,6 +27,8 @@ export interface ChatProblem {
   key: TranslationKey;
   values?: Readonly<Record<string, string>>;
   detail?: string;
+  /** The other workspace the chat lies in. */
+  workspace?: string;
   /** Where it is said when the thing it is about is gone. */
   chats?: readonly string[];
   /** What "Try again" does. */

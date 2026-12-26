@@ -5,7 +5,8 @@ import { belongsToTalk } from '@/shared/utils/talkTurns';
 import type { FollowedEvent } from './chatNews';
 import { openOutbox, outboxEntries } from './chatOutbox';
 import { inOutboxLane } from './chatOutboxStore';
-import { ChatRequestError } from './chatRequestError';
+import { otherWorkspaceOf } from './chatInOtherWorkspace';
+import { ChatInOtherWorkspaceError, ChatRequestError } from './chatRequestError';
 import { setupOfChat } from './chatSetup/setupOfChat';
 import { noteSetup } from './chatSetup/tellSetup';
 import { chatRunOf } from './chatWork';
@@ -55,7 +56,8 @@ async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
   }
   if (chats.get(chat)) return chats;
   if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.');
-  throw new ChatRequestError(404, 'There is no such chat.');
+  const workspace = await otherWorkspaceOf(chat, personas);
+  throw workspace ? new ChatInOtherWorkspaceError(workspace) : new ChatRequestError(404, 'There is no such chat.');
 }
 
 const isRewrite = (event: FollowedEvent) => event.type === 'rewrite' || event.type === 'message:removed';

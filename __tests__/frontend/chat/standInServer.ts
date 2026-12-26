@@ -55,7 +55,7 @@ import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 
 export class StandInApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly workspace?: string) {
     super(message);
   }
 }
@@ -1071,8 +1071,8 @@ export class StandInNetwork {
   constructor(readonly server: StandInServer) {}
 
   /** The next request of this kind gets a no, or finds a server that cannot answer now. */
-  refuseNext(route: Route, status: number, message = 'No'): void {
-    this.refusals.set(route, [...this.refusals.get(route) ?? [], new StandInApiError(message, status)]);
+  refuseNext(route: Route, status: number, message = 'No', workspace?: string): void {
+    this.refusals.set(route, [...this.refusals.get(route) ?? [], new StandInApiError(message, status, workspace)]);
   }
 
   /** The server does what it is asked, but the window never hears of it. */

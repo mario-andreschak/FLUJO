@@ -68,8 +68,9 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     if (firstMessage(chatId)) return;
     const row = server.row(chatId);
     if (row) server.setRow(chatId, { ...row, deletedAt: row.deletedAt ?? Date.now() });
-    const isInTrash = statusOf(error) === 410;
-    core.setProblem('chat', chatId, { key: isInTrash ? 'chat.page.chatDeleted' : 'chat.page.chatNotHere', detail: detailOf(error) });
+    const { workspace } = error as { workspace?: string };
+    const elsewhere = workspace ? 'chat.page.chatInOtherWorkspace' : 'chat.page.chatNotHere';
+    core.setProblem('chat', chatId, { key: statusOf(error) === 410 ? 'chat.page.chatDeleted' : elsewhere, detail: detailOf(error), workspace });
   };
 
   /** What the server says, unless this window knows of something newer. */

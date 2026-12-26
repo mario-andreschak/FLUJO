@@ -109,6 +109,8 @@ export class ChatPageApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Where the chat lies that is not here. */
+    readonly workspace?: string,
   ) {
     super(message);
     this.name = 'ChatPageApiError';
@@ -128,13 +130,15 @@ async function answerOf<Value>(response: Response): Promise<Value> {
   if (response.ok) return await response.json() as Value;
   const text = await response.text();
   let said: string | undefined;
+  let workspace: string | undefined;
   try {
-    const body = JSON.parse(text) as { error?: unknown; message?: unknown } | null;
+    const body = JSON.parse(text) as { error?: unknown; message?: unknown; workspace?: string } | null;
+    workspace = body?.workspace;
     said = [body?.error, body?.message].find((value): value is string => typeof value === 'string');
   } catch {
     said = text;
   }
-  throw new ChatPageApiError(said || `HTTP ${response.status}`, response.status);
+  throw new ChatPageApiError(said || `HTTP ${response.status}`, response.status, workspace);
 }
 
 /** `fetch` does not say how much of a body has gone out. */
