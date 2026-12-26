@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ButtonBase, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { ButtonBase, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { CutText, Field, MainButton, MoreMenu, PageHead, Sheet, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -44,7 +44,9 @@ function TextToChange({ value, label, placeholder, isRequired = false, isNew = f
   const isName = variant === 'h3';
   if (typed !== undefined) {
     return (
-      <TextField
+      <Field
+        isLabelHidden
+        label={label}
         autoFocus
         size="small"
         multiline={!isName}
@@ -62,7 +64,6 @@ function TextToChange({ value, label, placeholder, isRequired = false, isNew = f
           event.preventDefault();
           focusButton();
         }}
-        slotProps={{ htmlInput: { 'aria-label': label } }}
         sx={{ width: isName ? 'min(360px, 100%)' : 'min(560px, 100%)' }}
       />
     );

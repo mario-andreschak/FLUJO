@@ -8,23 +8,20 @@ import {
   Collapse,
   Divider,
   IconButton,
-  InputAdornment,
   List,
   Paper,
   Stack,
   Switch,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import SearchIcon from '@mui/icons-material/Search';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import type { MCPToolParameterPresets } from '@/shared/types/mcp';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
-import { Raw } from '@/frontend/components/ui';
+import { Field, Found, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
@@ -140,21 +137,16 @@ const MCPNodeToolList: React.FC<MCPNodeToolListProps> = ({
       </Box>
 
       <ForOneself>
-        <TextField
+        <Field
+          type="search"
+          label={t('flows.mcpNode.searchTools')}
           fullWidth
           size="small"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder={t('flows.mcpNode.searchTools')}
-          slotProps={{ htmlInput: { 'aria-label': t('flows.mcpNode.searchTools') }, input: {
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          } }}
           sx={{ mb: 2 }}
         />
+        <Found search={search} count={filteredTools.length} />
       </ForOneself>
 
       {filteredTools.length === 0 ? (

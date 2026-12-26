@@ -149,7 +149,7 @@ describe('NetworkExposureSettings', () => {
     running = { ...running, active: 'public', chosen: 'public' };
     sandboxEndpointCache.set('old', Promise.resolve({}));
     render(<NetworkExposureSettings />);
-    const field = await screen.findByLabelText('Address for app views');
+    const field = await screen.findByRole('textbox', { name: 'Address for app views' });
     fireEvent.change(field, { target: { value: 'https://apps.example.com' } });
     fireEvent.blur(field);
     expect(await screen.findByText('Saved')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('NetworkExposureSettings', () => {
     answers.mockImplementation(async (url: string, init?: RequestInit) => (
       init?.method === 'PATCH' ? answer({ error: 'unusableForAppViews' }, 400) : usual(url, init)));
     render(<NetworkExposureSettings />);
-    const field = await screen.findByLabelText('Address for app views');
+    const field = await screen.findByRole('textbox', { name: 'Address for app views' });
     fireEvent.change(field, { target: { value: 'https://flujo.example.com' } });
     fireEvent.blur(field);
     expect(await screen.findByText(/App views cannot use this address/)).toBeInTheDocument();

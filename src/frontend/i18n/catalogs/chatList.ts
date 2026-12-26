@@ -9,6 +9,8 @@ export const chatListMessageRows = {
   'chat.list.more': ['More for the chat list', 'Más opciones de la lista de chats', 'Mehr zur Chatliste', 'Autres options de la liste des chats', 'Altre opzioni per l’elenco delle chat', 'Mais opções da lista de chats', '聊天列表的更多选项'],
   'chat.list.empty': ['Your chats appear here.', 'Tus chats aparecen aquí.', 'Hier erscheinen deine Chats.', 'Vos chats apparaissent ici.', 'Le tue chat appaiono qui.', 'Seus chats aparecem aqui.', '你的聊天会显示在这里。'],
   'chat.list.nothingDeleted': ['Nothing is deleted.', 'No hay nada eliminado.', 'Es ist nichts gelöscht.', 'Rien n’est supprimé.', 'Non è stato eliminato nulla.', 'Nada foi excluído.', '没有已删除的聊天。'],
+  'chat.list.elsewhere': ['{count} elsewhere in FLUJO', '{count} en otras partes de FLUJO', '{count} anderswo in FLUJO', '{count} ailleurs dans FLUJO', '{count} altrove in FLUJO', '{count} em outras partes do FLUJO', 'FLUJO 其他地方 {count} 项'],
+  'chat.list.alsoInFlujo': ['Elsewhere in FLUJO', 'En otras partes de FLUJO', 'Anderswo in FLUJO', 'Ailleurs dans FLUJO', 'Altrove in FLUJO', 'Em outras partes do FLUJO', 'FLUJO 的其他地方'],
   'chat.list.nothingFound': ['No chat fits.', 'Ningún chat coincide.', 'Kein Chat passt dazu.', 'Aucun chat ne correspond.', 'Nessuna chat corrisponde.', 'Nenhum chat corresponde.', '没有符合的聊天。'],
   'chat.list.reading': ['Loading chats', 'Cargando chats', 'Chats werden geladen', 'Chargement des chats', 'Caricamento delle chat', 'Carregando chats', '正在加载聊天'],
   'chat.list.found.one': ['{count} chat', '{count} chat', '{count} Chat', '{count} chat', '{count} chat', '{count} chat', '{count} 个聊天'],

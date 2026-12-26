@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { Alert, Box, MenuItem, Stack, Typography } from '@mui/material';
 import { Field, Section } from '@/frontend/components/ui';
+import { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { statisticsService, type StatisticsDashboardFilters } from '@/frontend/services/statistics';
 import type { StatisticsComparisonMetric, StatisticsComparisonResponse, StatisticsRankingRow } from '@/shared/types/statistics';
-import { ReadingBar, ReadingFailed } from '../Reading';
+import { ReadingBar } from '../Reading';
 import { useNumbers } from '../useNumbers';
 import { useRowNames } from '../useRowNames';
 import { useUsageWords } from '../useUsageWords';
@@ -59,11 +60,12 @@ function Differences({ comparison }: { comparison: StatisticsComparisonResponse 
 }
 
 function Comparison({ pair }: { pair: Pair }) {
-  const { shown, isWaiting, hasFailed, again } = useNumbers(pair, read);
+  const { t } = useI18n();
+  const { shown, isWaiting, failure, again } = useNumbers(pair, read);
   return (
     <Stack spacing={2}>
       <ReadingBar isReading={isWaiting} />
-      {hasFailed && <ReadingFailed onRetry={again} />}
+      {Boolean(failure) && <MayBeOld failure={failure} onTryAgain={again}>{t('usage.failed')}</MayBeOld>}
       {shown && <Differences comparison={shown.answer} />}
     </Stack>
   );

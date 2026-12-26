@@ -1,9 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Alert, MenuItem, TextField } from '@mui/material';
+import { Alert, MenuItem } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { EmptyState, QuietButton } from '@/frontend/components/ui';
+import { EmptyState, Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyEssential } from '@/frontend/lazy';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -58,18 +58,19 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, on
   }
   const filter = packages.length > 0 && (
     <ForOneself>
-      <TextField
+      <Field
+        isLabelHidden
+        label={t('ui.list.show')}
         select
         size="small"
         value={choice}
         onChange={({ target }) => setChoice(target.value)}
-        slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
         sx={{ minWidth: 0, maxWidth: '100%' }}
       >
         <MenuItem value={ALL}>{t('automations.plan.all')}</MenuItem>
         <MenuItem value={OWN}>{t('automations.plan.own')}</MenuItem>
         {packages.map(name => <MenuItem key={name} value={packageChoice(name)}>{name}</MenuItem>)}
-      </TextField>
+      </Field>
     </ForOneself>
   );
   return (

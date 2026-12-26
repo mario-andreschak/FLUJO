@@ -1,7 +1,6 @@
 import without from 'lodash/without';
 import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
-import { MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
@@ -22,6 +21,8 @@ import { useListWindow } from './useListWindow';
 import { useRowKeys } from './useRowKeys';
 import type { RowMenuPlace } from './RowMenu';
 import { actionsFor } from './rowActions';
+import { NEEDS_YOU_HEADING } from './NeedsYouNews';
+import { TidyUp } from './TidyUp';
 import styles from './ChatList.module.css';
 
 const forMouse = { heading: 32, oneLine: 32, twoLines: 52, threeLines: 71 };
@@ -52,24 +53,12 @@ export interface ChatRowsProps {
   showsOpened: boolean;
   /** Grouped by something else than the day, only all chats together are right. */
   loadAll: boolean;
+  /** Something else that needs the person stands above, and has the heading for these chats too. */
+  needsYouIsNamed: boolean;
 }
 
 function chatAt(target: EventTarget): string | undefined {
   return (target as Element).closest<HTMLElement>('[data-chat]')?.dataset.chat;
-}
-
-/** Everything that failed goes to its date at once. */
-function TidyUp({ name, onPutAway }: { name: string; onPutAway: ChatRowsProps['onPutAway'] }) {
-  const { t } = useI18n();
-  const failed = useChatStore(({ list, rows }) => list.order.slice(0, list.needsYou).filter(id => isNewFailure(rows.get(id)!)));
-  return (
-    <span className={styles.tidy}>
-      <MoreMenu
-        label={t('chat.list.actionsOf', { name })}
-        items={failed.length ? [{ key: 'put-away', label: t('chat.list.putAwayFailed'), onSelect: () => onPutAway(failed) }] : []}
-      />
-    </span>
-  );
 }
 
 /** How many automations have an answer nobody has seen, also while their group is closed. */
@@ -90,7 +79,7 @@ function lessOf(group: ListGroup, shows: GroupShows, rows: number): { shows: Gro
 
 /** The rows of the list. Only those in view are drawn, and a row is painted again only when its own chat changes. */
 export function ChatRows(props: ChatRowsProps) {
-  const { shown, scroller, openedChat, choosing, menu, renaming, sought, onFound } = props;
+  const { shown, scroller, openedChat, choosing, menu, renaming, sought, onFound, needsYouIsNamed } = props;
   const { entries, startOfToday, worthSaying } = shown;
   const { t, formatDate, formatNumber } = useI18n();
   const { showMore, getState } = useChatActions();
@@ -98,7 +87,7 @@ export function ChatRows(props: ChatRowsProps) {
   const { helpers, toggle } = useOpenHelpers(shown.held);
   const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
-  const layout = useMemo(() => layoutOf(entries, helpers, openRuns, heights), [entries, helpers, openRuns, heights]);
+  const layout = useMemo(() => layoutOf(entries, helpers, openRuns, heights, needsYouIsNamed), [entries, helpers, openRuns, heights, needsYouIsNamed]);
   const { list, setList, drawn, showRow } = useListWindow(scroller, { name: shown.name, isWhole: shown.isWhole, layout });
   const [reached, setReached] = useState<Pick<PlacedRow, 'id' | 'place'>>();
   const reachable = reached !== undefined && !layout.byId.has(reached.id)
@@ -197,8 +186,9 @@ export function ChatRows(props: ChatRowsProps) {
     >
       {groups.map(({ index, placed, key, rows: inView }) => {
         const { group } = placed;
-        const headingId = `chat-group-${index}`;
         const needsYou = group.key === 'needs-you';
+        const isNamed = needsYou && needsYouIsNamed;
+        const headingId = isNamed ? NEEDS_YOU_HEADING : `chat-group-${index}`;
         const less = shown.isWhole ? lessOf(group, shown.showsOf(group.key), placed.own) : undefined;
         const stays = less?.shows === 'first';
         return (
@@ -208,22 +198,24 @@ export function ChatRows(props: ChatRowsProps) {
             style={{ top: placed.top, height: placed.height }}
             aria-labelledby={headingId}
           >
-            <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
-              <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
-                <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
-                {isCounted && (needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
-                {group.key === 'automations' && <NewAnswers />}
-              </h3>
-              {less && (
-                <button type="button" className={styles.fewer} onClick={() => {
-                  if (stays) showRow(layout.rows[placed.first], 'at the top');
-                  props.onShowOfGroup(group.key, less.shows);
-                }}>
-                  {t(less.label)}
-                </button>
-              )}
-              {needsYou && <TidyUp name={groupNameOf(group, startOfToday, { t, formatDate })} onPutAway={props.onPutAway} />}
-            </div>
+            {!isNamed && (
+              <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
+                <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
+                  <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
+                  {isCounted && (needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
+                  {group.key === 'automations' && <NewAnswers />}
+                </h3>
+                {less && (
+                  <button type="button" className={styles.fewer} onClick={() => {
+                    if (stays) showRow(layout.rows[placed.first], 'at the top');
+                    props.onShowOfGroup(group.key, less.shows);
+                  }}>
+                    {t(less.label)}
+                  </button>
+                )}
+                {needsYou && <TidyUp name={groupNameOf(group, startOfToday, { t, formatDate })} onPutAway={props.onPutAway} />}
+              </div>
+            )}
             <ul className={styles.items}>
               {inView.map(row => {
                 const { id, runs, all } = row;

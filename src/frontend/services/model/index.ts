@@ -1,6 +1,7 @@
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { Model } from '@/shared/types';
 import type { ModelChanges } from '@/shared/types/model/changes';
+import type { KeyAnswer, SavedKeyCheck } from '@/shared/types/model/keyCheck';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import {
   antigravityProblemReply,
@@ -10,6 +11,7 @@ import {
   type AntigravitySignOut,
 } from '@/shared/types/model/antigravitySignInFlow';
 import { createLogger } from '@/utils/logger';
+import { request } from '@/frontend/utils/request';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
 
 const log = createLogger('frontend/services/model');
@@ -149,12 +151,16 @@ export class ModelService {
    */
   async tryLoadModels(): Promise<Model[] | null> {
     try {
-      const models = await this.fetchWithErrorHandling<Model[]>('/api/model');
-      return Array.isArray(models) ? models : null;
+      return await this.readModels();
     } catch (error) {
       log.error('Failed to load models', error);
       return null;
     }
+  }
+
+  /** Throws why they could not be read. */
+  async readModels(): Promise<Model[]> {
+    return request<Model[]>('/api/model');
   }
 
   async loadModels(): Promise<Model[]> {
@@ -295,6 +301,7 @@ export class ModelService {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(changes),
+        keepalive: true,
       });
       this.notifyCatalogChanged();
       return { success: true, model };
@@ -327,6 +334,20 @@ export class ModelService {
    * failure of the test endpoint itself (not on a model that simply failed the
    * test — that is reported inside the result).
    */
+  /** What the service says about the saved key of an AI. Nobody is stopped while FLUJO cannot tell. */
+  async checkSavedKey(modelId: string): Promise<KeyAnswer> {
+    try {
+      const { answer } = await this.fetchWithErrorHandling<SavedKeyCheck>('/api/model/key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId }),
+      });
+      return answer;
+    } catch {
+      return 'unknown';
+    }
+  }
+
   async testModel(params: {
     modelId?: string;
     name?: string;

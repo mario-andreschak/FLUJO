@@ -85,12 +85,17 @@ async function inPublicationQueue(id: string, task: () => Promise<void>): Promis
 
 interface Part { files: string[]; queue(task: () => Promise<void>): Promise<void> }
 
+/** What was said in a chat, beside its state. */
+const partsOfTalk = (id: string): Part[] => [
+  { files: [summaryFile(id)], queue: task => runInWriteChain(`conversation-summaries/${id}`, task) },
+  { files: [path.join(CONVERSATION_FILE_FOLDERS.messages, id), path.join(CONVERSATION_FILE_FOLDERS.logs, `${id}.jsonl`)],
+    queue: task => inPublicationQueue(id, task) },
+];
+
 /** What belongs to a chat beside its state, each with the queue of the code that writes it. */
 function partsBeside(id: string): Part[] {
   return [
-    { files: [summaryFile(id)], queue: task => runInWriteChain(`conversation-summaries/${id}`, task) },
-    { files: [path.join(CONVERSATION_FILE_FOLDERS.messages, id), path.join(CONVERSATION_FILE_FOLDERS.logs, `${id}.jsonl`)],
-      queue: task => inPublicationQueue(id, task) },
+    ...partsOfTalk(id),
     { files: [path.join('chat-projects', `${id}.json`)], queue: task => runInWriteChain(`chat-projects/${id}`, task) },
     { files: [path.join('a2a_chats', `${id}.json`)], queue: task => runInWriteChain(`a2a_chats/${id}`, task) },
     { files: [path.join('model-turns', id)], queue: task => inModelTurnQueue(id, task) },
@@ -188,8 +193,8 @@ export async function foldersOfDeletedChats(): Promise<Map<string, string>> {
   }
 }
 
-async function removePartsBeside(id: string): Promise<void> {
-  for (const part of partsBeside(id)) {
+async function removePartsBeside(id: string, parts = partsBeside(id)): Promise<void> {
+  for (const part of parts) {
     await part.queue(async () => {
       for (const file of part.files) {
         await retryTransientFileOperation(() => fs.rm(path.join(dbDir(), file), { recursive: true, force: true }),
@@ -295,8 +300,37 @@ export async function deletedChatsMoved(): Promise<void> {
   await Promise.all([...trash.waiting].map(record => moveOne(trash, record)));
 }
 
-/** The caller holds the lock of the chat and has marked it as deleted. */
-export async function moveConversationToTrash(id: string, deletedAt: number): Promise<void> {
+/** The caller holds the lock of the chat and has marked it as deleted. The chat is deleted as soon as its state has moved. */
+export const moveConversationToTrash = (id: string, deletedAt: number): Promise<void> => moveToTrash(id, deletedAt, partsBeside(id));
+
+/**
+ * Makes room for the same chat as a backup has it: what was said in it goes into the trash, its files stay. The caller
+ * holds the lock of the chat. Asked again after an interruption, what lies in the trash since the first time stays there.
+ */
+export async function setConversationAside(id: string, at: number): Promise<void> {
+  const { records } = await openTrash();
+  if (!records.has(`${at}-${id}`) || !await exists(path.join(trashDir(), `${at}-${id}`, stateFile(id)))) return moveToTrash(id, at, partsOfTalk(id));
+  await removePartsBeside(id, partsOfTalk(id));
+}
+
+export async function conversationsSetAside(at: number): Promise<string[]> {
+  return [...(await openTrash()).records.values()].filter(({ deletedAt }) => deletedAt === at).map(({ id }) => id);
+}
+
+/** Takes the place of the chat a backup had. That one stays in the trash until its time is over. */
+export function putConversationBack(id: string, at: number): Promise<void> {
+  return withConversationExecutionLock(id, async () => {
+    const trash = await openTrash();
+    const record = trash.records.get(`${at}-${id}`);
+    if (!record) return;
+    await flushConversationLogForRead(id);
+    await putBack(record, trash);
+    getConversationStates().delete(id);
+    await refreshConversationInIndex(id);
+  });
+}
+
+async function moveToTrash(id: string, deletedAt: number, parts: readonly Part[]): Promise<void> {
   assertSafeCollectionId(id);
   const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
   await flushConversationLogForRead(id);
@@ -320,7 +354,7 @@ export async function moveConversationToTrash(id: string, deletedAt: number): Pr
   if (kept) trash.records.set(record.folder, record);
   if (chats.get(id)) removeConversationsFromIndex([id]);
   else if (!kept) touchConversationsInIndex([id]);
-  for (const part of partsBeside(id)) {
+  for (const part of parts) {
     try {
       await part.queue(async () => {
         for (const file of part.files) {

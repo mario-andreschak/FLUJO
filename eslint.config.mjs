@@ -180,6 +180,14 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/frontend/components/ui/Field.tsx'],
+    plugins: { flujo },
+    rules: {
+      'flujo/field-with-label-above': 'error',
+    },
+  },
+  {
     files: ['src/frontend/chat/**/*.{js,jsx,ts,tsx}'],
     plugins: { flujo },
     rules: {

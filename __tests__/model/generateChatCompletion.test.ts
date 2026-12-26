@@ -50,7 +50,7 @@ const mockCreateCompletion = jest.fn();
 jest.mock('@/backend/services/model/adapters', () => ({
   getCompletionAdapter: jest.fn(() => ({ createCompletion: mockCreateCompletion })),
 }));
-jest.mock('@/backend/services/model/testConnection', () => ({ testModelConnection: jest.fn() }));
+jest.mock('@/backend/services/model/testConnection', () => ({ testModelConnection: jest.fn(async () => ({ sdk: { ok: true } })) }));
 
 import { modelService } from '@/backend/services/model';
 import { outsideAppSignInError } from '@/backend/services/model/adapters/antigravitySignIn';

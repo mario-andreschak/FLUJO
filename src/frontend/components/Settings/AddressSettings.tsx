@@ -7,7 +7,7 @@ import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { problemWith } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
-import { useSaveStartValue, useStartValues, useValueWords } from './useStartValues';
+import { USUAL_START, useSaveStartValue, useStartValues, useValueWords } from './useStartValues';
 
 const PORT = 'FLUJO_PORT';
 
@@ -18,7 +18,7 @@ export default function AddressSettings() {
   const saveValue = useSaveStartValue();
   const wordsOf = useValueWords();
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={USUAL_START}>
       {({ configured, isWindows, start: { port, given, waiting } }) => (
         <>
           <Typography sx={{ overflowWrap: 'anywhere', mb: 1.5 }}>{t('settings.address.now', { address: `http://localhost:${port}` })}</Typography>

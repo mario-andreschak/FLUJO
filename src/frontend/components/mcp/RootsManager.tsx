@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Box, Typography, TextField, IconButton, Button, Stack, Tooltip } from '@mui/material';
+import { Box, Typography, IconButton, Button, Stack, Tooltip } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import AddIcon from '@mui/icons-material/Add';
 import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
@@ -51,7 +52,9 @@ const RootsManager: React.FC<RootsManagerProps> = ({ roots, onChange }) => {
       <Stack spacing={1}>
         {list.map((root, index) => (
           <Box key={index} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <TextField
+            <Field
+              isLabelHidden
+              label={t('mcp.local.roots.title')}
               size="small"
               fullWidth
               placeholder="/path/to/folder or file:///path"

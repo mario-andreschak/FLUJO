@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Background, BackgroundVariant, Controls, getViewportForBounds, ReactFlow, ReactFlowProvider, type Rect, type ReactFlowInstance } from '@xyflow/react';
-import { Box, MenuItem, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
+import { Box, MenuItem, Stack, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
-import { EmptyState, QuietButton } from '@/frontend/components/ui';
+import { EmptyState, Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -149,15 +149,16 @@ export default function AutomationMap({ filter, openId, map: all, nameOf, onList
           {followed && <QuietButton size="small" onClick={letGo}>{t('automations.map.showAll')}</QuietButton>}
         </Typography>
         <ForOneself>
-          <TextField
+          <Field
+            isLabelHidden
+            label={t('automations.map.detail')}
             select
             size="small"
             value={MODES.includes(mode) ? mode : 'simple'}
             onChange={({ target }) => setMode(target.value as MapMode)}
-            slotProps={{ htmlInput: { 'aria-label': t('automations.map.detail') } }}
           >
             {MODES.map(item => <MenuItem key={item} value={item}>{t(`automations.map.mode.${item}`)}</MenuItem>)}
-          </TextField>
+          </Field>
         </ForOneself>
         {filter}
       </Stack>

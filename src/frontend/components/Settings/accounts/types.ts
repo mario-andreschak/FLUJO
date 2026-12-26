@@ -1,3 +1,4 @@
+import type { RequestError } from '@/frontend/utils/request';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { InstallationRole, TeamMemberState, TeamRole } from '@/shared/types/accounts';
 
@@ -74,20 +75,16 @@ export interface TeamsList {
 /** A server error text, or `null` when the server gave none and the panel shows its own words. */
 export type ServerError = string | null;
 
-export type Loaded =
-  | { kind: 'loading' }
-  | { kind: 'unreachable' }
-  | { kind: 'failed'; message: ServerError }
-  | {
-    kind: 'ready';
-    mode: 'off' | 'on' | 'damaged';
-    user: Person | null;
-    tokens: ApiToken[];
-    people: PeopleList | null;
-    teams: TeamsList | null;
-    loadedAt: number;
-    problem: { message: ServerError } | null;
-  };
+export interface Loaded {
+  mode: 'off' | 'on' | 'damaged';
+  user: Person | null;
+  tokens: ApiToken[];
+  people: PeopleList | null;
+  teams: TeamsList | null;
+  loadedAt: number;
+  /** Why a part of it is missing. */
+  problem?: RequestError;
+}
 
 export interface ApiResult {
   ok: boolean;
@@ -97,7 +94,10 @@ export interface ApiResult {
   code: string | null;
 }
 
-export type Notice = { severity: 'error' | 'success'; text: string };
+/** With `field`, it stands at that field. */
+export type Notice = { severity: 'error' | 'success'; text: string; field?: AccountField };
+
+export type AccountField = 'name' | 'signInName' | 'password';
 
 /** Team roles in plain words (#575), each sentence whole so every language can order it. */
 export const TEAM_ROLE_WORDS: Readonly<Record<TeamRole, {

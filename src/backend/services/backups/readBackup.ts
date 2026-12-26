@@ -2,10 +2,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import mapValues from 'lodash/mapValues';
 import { writeEvenly } from '@/backend/utils/evenWrites';
-import { readZipMembers, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
-import { deletedChatMoved, makeRoomFor } from '@/backend/execution/flow/conversationTrash';
+import { zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
+import { deletedChatMoved, makeRoomFor, setConversationAside } from '@/backend/execution/flow/conversationTrash';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
+import { setConversationAside } from '@/backend/execution/flow/conversationTrash';
 import { restoreConversation } from '@/backend/execution/flow/copyConversation';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
@@ -33,12 +34,13 @@ import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { findStoredCiphertext } from '@/utils/encryption/storedCiphertext';
 import { createLogger } from '@/utils/logger';
 import { inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
-import { fileErrorCode, isDiskFull } from '@/utils/transientFileRetry';
+import { isDiskFull } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
-import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isRecord } from './layout';
+import { APPS_FOLDER, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
 import { isSafeId, leftToRestore } from './leftToRestore';
+import { openBackup, readJson } from './openBackup';
 import { stillNeeded } from './stillNeeded';
 
 const log = createLogger('backend/services/backups');
@@ -67,6 +69,8 @@ export interface RestoreRun {
   newId: (conversationId: string) => string;
   /** Chats that stay as they are here. */
   keep?: ReadonlySet<string>;
+  /** A chat that is here already goes into the trash with this time, and the one from the backup takes its place. */
+  asideAt?: number;
   /** What came back before an interruption. Everything else is tried again. */
   before?: readonly RestoredEntry[];
   signal?: AbortSignal;
@@ -149,12 +153,6 @@ async function withKeysOfHere(key: StorageKey, stored: unknown): Promise<unknown
   return mapValues(known, (app, name) => isRecord(app) ? askingForWhatIsGone(stored[name] as object, app) : app);
 }
 
-async function readJson(input: ZipInput, member: StoredZipMember): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of zipMemberChunks(input, member)) chunks.push(chunk);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-}
-
 /** The title of a chat whose file in the backup is damaged, from the part in front of the damage. */
 async function titleInFrontOfDamage(input: ZipInput, member: StoredZipMember): Promise<string | undefined> {
   const inPieces = { range: async function* (start: number, length: number) {
@@ -181,23 +179,6 @@ function namedInBackup(value: unknown, selections: readonly string[]): LeftOut[]
       : []);
 }
 
-async function openBackup(input: ZipInput) {
-  let members: Map<string, StoredZipMember>;
-  try { members = new Map((await readZipMembers(input)).map(member => [member.name, member])); }
-  catch (error) {
-    if (fileErrorCode(error)) throw error;
-    throw new BackupFileError('invalid', 'Invalid backup file');
-  }
-  const info = members.get(BACKUP_INFO);
-  if (!info) throw new BackupFileError('invalid', 'Invalid backup file: missing metadata');
-  const metadata = await readJson(input, info).catch(() => undefined);
-  if (!isRecord(metadata)) throw new BackupFileError('invalid', 'Invalid backup metadata');
-  if (Number.parseInt(String(metadata.version), 10) > Number.parseInt(BACKUP_VERSION, 10)) {
-    throw new BackupFileError('newer', 'This backup was made by a newer FLUJO. Update FLUJO on this computer and try again.');
-  }
-  return { members, metadata };
-}
-
 /** Everything the chat shows: `messages`, and at their places the ones only the backup's second file holds. */
 function shownInBackup(messages: readonly FlujoChatMessage[], others: ReadonlyMap<number, FlujoChatMessage>): FlujoChatMessage[] {
   const given = messages.filter(message => message.role !== 'system');
@@ -212,7 +193,7 @@ function shownInBackup(messages: readonly FlujoChatMessage[], others: ReadonlyMa
 
 /** Brings back what a person chose from a backup, one chat and one file at a time. */
 export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
-  const { input, selections, unpackTo, newId, keep, before = [], signal, onProgress, onEntry } = run;
+  const { input, selections, unpackTo, newId, keep, asideAt = Date.now(), before = [], signal, onProgress, onEntry } = run;
   const { members, metadata } = await openBackup(input);
   const failedInBackup = isRecord(metadata.selectionResults) ? metadata.selectionResults : {};
   const chatTitles = isRecord(metadata.chatTitles) ? metadata.chatTitles : {};
@@ -353,6 +334,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const second = others && await readChatFile(zipMemberChunks(input, others), renamed) as { messages: Array<{ index: number; message: FlujoChatMessage }> };
       const shown = second && shownInBackup(messages, new Map(second.messages.map(({ index, message }) => [index, message])));
       await makeRoomFor(target);
+      if (await loadConversationFileMetadata(target)) await setConversationAside(target, asideAt);
       await restoreConversation(target, { ...onlyToRead(chat), conversationId: target }, shown);
       await refreshConversationInIndex(target);
       await restored(member.name, 'chatHistory', 1);
