@@ -264,11 +264,12 @@ describe('why a chat could not finish', () => {
     expect(await reasonOf()).toEqual(reason);
   });
 
-  it('is the closed FLUJO for work that was under way', async () => {
+  it('is the closed FLUJO for work that was under way and is not to go on by itself', async () => {
+    await fs.writeFile(inDb('speech_settings.json'), JSON.stringify({ goOnAfterRestart: false }));
     await saveChat(server, 'chat-a', { source: 'chat', status: 'running', recovery: recovery('running') });
-    server = startServer();
-    expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
     await call('conversations/chat-a/open', 'GET');
+    expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
+    server = startServer();
     expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
   });
 
@@ -284,7 +285,7 @@ it('changes marks, and says no to marks it does not know', async () => {
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
   expect((await mark({ updates: [{ id: 'chat-a', marks: { pinned: true } }] })).json)
     .toEqual({ at: { list: server.index.touchConversationsInIndex([]) } });
-  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
+  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: `m_${'a'.repeat(26)}`, marks: { seen: 5 } }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
     expect((await mark(body)).status).toBe(400);
   }
   expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', pinned: true }]);

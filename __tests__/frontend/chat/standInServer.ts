@@ -640,6 +640,17 @@ export class StandInServer {
     return { id, name: this.savedAgents.get(id)!.name };
   }
 
+  /** Chats of linked machines have no row here: what was seen of them stands at what they ask. */
+  mark(ids: readonly string[], marks: Partial<ConversationListItem>) {
+    const elsewhere = [...this.matters.values()].filter(({ chat, machine }) => machine && ids.includes(chat));
+    if (!elsewhere.length) return this.changeRows(ids, row => ({ ...row, ...marks }));
+    const seen = elsewhere.map(matter => ({ ...matter, seenAt: marks.seenAt }));
+    for (const matter of seen) this.matters.set(matter.id, matter);
+    this.sayMatters(seen, []);
+    const here = ids.filter(id => this.rows.has(id));
+    return here.length ? this.changeRows(here, row => ({ ...row, ...marks })) : { at: { list: this.listVersion, matters: this.mattersVersion } };
+  }
+
   changeRows(ids: readonly string[], change: (row: ConversationListItem) => ConversationListItem) {
     const rows = ids.flatMap(id => {
       const row = this.rows.get(id);
@@ -1037,7 +1048,7 @@ export class StandInNetwork {
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
       markChats: (ids, marks) => ask('markChats', () => {
         const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));
-        return server.changeRows(ids, row => ({ ...row, ...given }));
+        return server.mark(ids, given);
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
       deleteForGood: ids => ask('deleteForGood', () => server.deleteForGood(ids)),

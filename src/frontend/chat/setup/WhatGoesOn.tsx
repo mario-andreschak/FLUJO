@@ -11,7 +11,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import {
-  chatNameOf, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, type ConversationListItem, type Matter,
+  chatNameOf, chatNewsAt, chatStateOf, compareChats, isInChatList, isNewFailure, matterOfEnd, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { useHeld, usePointerIsHere } from '../list/useHeld';
@@ -26,9 +26,8 @@ const AT_MOST = 3;
 
 /** The oldest question of each chat, in the order of the list. As there, an archived chat waits quietly. */
 const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
-  const isInList = (row: ConversationListItem | undefined) => row === undefined || isInChatList(row, {});
-  const open = [...matters.values()].filter(({ id, answeredAt, chat }) =>
-    answeredAt === undefined && chatOfEnd(id) === undefined && isInList(rows.get(chat)));
+  const isInList = (row: ConversationListItem | undefined) => row === undefined || (isInChatList(row, {}) && chatStateOf(row) !== 'failed');
+  const open = [...matters.values()].filter(({ answeredAt, chat }) => answeredAt === undefined && isInList(rows.get(chat)));
   const timeOf = ({ chat, askedAt }: Matter) => rows.has(chat) ? chatNewsAt(rows.get(chat)!) : askedAt;
   return orderBy(uniqBy(sortBy(open, 'askedAt'), 'chat'), timeOf, 'desc');
 };
