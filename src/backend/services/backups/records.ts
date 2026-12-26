@@ -77,7 +77,7 @@ export const RECORDS: Readonly<Record<string, Kind>> = {
   automations: {
     inBackup: idsIn,
     read: async () => byId(await getSchedulerService().saved()),
-    put: records => getSchedulerService().putBack(Object.values(records) as PlannedExecution[]),
+    put: records => getSchedulerService().putSaved(Object.values(records) as PlannedExecution[]),
     remove: id => getSchedulerService().delete(id),
   },
   settings: wholeItems(STORAGE_KEYS.settings),

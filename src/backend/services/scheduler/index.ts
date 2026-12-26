@@ -1762,7 +1762,7 @@ export class SchedulerService {
   }
 
   /** Puts automations back as they were before a backup changed them. */
-  async putBack(executions: readonly PlannedExecution[]): Promise<void> {
+  async putSaved(executions: readonly PlannedExecution[]): Promise<void> {
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const all = new Map([...file.executions, ...executions].map(execution => [execution.id, execution]));
