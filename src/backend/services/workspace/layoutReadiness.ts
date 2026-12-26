@@ -15,8 +15,8 @@ import { startupChanged, waitForStartup, type StartupWait } from './startupWait'
 
 /** Pause before the first retry of a failed preparation; doubles per failure. */
 const FIRST_RETRY_DELAY_MS = 1_000;
-/** Longest pause between retries. Each retry still runs; only the gap stops growing. */
-const MAX_RETRY_DELAY_MS = 60_000;
+/** Longest pause between retries. A page that opens meanwhile waits for the next one, and so does whoever just repaired the folder. */
+const MAX_RETRY_DELAY_MS = 5_000;
 
 type RestartPreparation = () => Promise<unknown>;
 

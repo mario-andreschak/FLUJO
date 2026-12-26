@@ -97,7 +97,7 @@ describe('WorkspaceBootstrap deep links', () => {
     render(<WorkspaceBootstrap><div>opened</div></WorkspaceBootstrap>);
     await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
     expect(screen.getByRole('alert')).toHaveTextContent('FLUJO may not write in its data folder /app/data.');
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.click(screen.getByText('Details'));
     expect(screen.getByRole('alert')).toHaveTextContent(problem.reason);
 
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'default-workspace' }] }) });

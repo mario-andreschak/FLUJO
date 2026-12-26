@@ -163,7 +163,7 @@ share the readiness promise; workspace discovery returns a retryable `503` with
 request can race the old layout.
 
 A failed preparation is tried again by itself after a pause that starts at one
-second and doubles up to one minute, so FLUJO never needs a restart to recover
+second and doubles up to five, so FLUJO never needs a restart to recover
 (#1452). A request that meets a failed preparation waits for the next attempt.
 After one failure the page keeps showing the migration status; once two
 attempts in a row have failed, discovery answers `WORKSPACE_LAYOUT_UNAVAILABLE`

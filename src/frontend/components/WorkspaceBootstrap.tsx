@@ -19,7 +19,6 @@ import type { FolderProblem } from '@/shared/folderProblemTexts';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import AppLoading from './AppLoading';
-import { Fold } from './ui';
 
 type BootstrapError = { key: TranslationKey } | { text: string };
 
@@ -143,7 +142,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
       <div className="app-loading__content">
         <span>{folderProblem ? t(`folders.${folderProblem.kind}`, { folder: folderProblem.folder }) : t('folders.unknown')}</span>
         <span>{t('folders.goesOn')}</span>
-        {folderProblem && <Fold title={t('ui.details')}>{folderProblem.reason}</Fold>}
+        {folderProblem && <details><summary>{t('ui.details')}</summary>{folderProblem.reason}</details>}
       </div>
     </div>;
   }
