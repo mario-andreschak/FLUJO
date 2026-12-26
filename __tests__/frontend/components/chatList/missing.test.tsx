@@ -80,7 +80,7 @@ describe('an agent that others need was deleted', () => {
   it('is a person whose automations wait: what helps stands there, and somebody else can let them go on', async () => {
     const person = { kind: 'starter' as const, id: 'u_anna', automations: ['Morning', 'Noon'], agents: [], others: [] };
     const server = await open({ title: 'Anna', options: person, actions: ['take-over', 'let-rest'] });
-    expect(rowOf('Anna')).toHaveTextContent('2 automations may not run any more');
+    expect(rowOf('Anna')).toHaveTextContent('2 automations wait');
     fireEvent.click(linkOf('Anna'));
     await pass();
     const said = within(screen.getByRole('region', { name: 'Anna can no longer run things here' }));
@@ -92,7 +92,7 @@ describe('an agent that others need was deleted', () => {
   it('is an owner who is switched off: it says what an administrator can do', async () => {
     await open({ title: '', options: { kind: 'owner', id: 'shop', automations: ['Morning'], agents: [], others: [] }, actions: ['let-rest'] });
     const title = 'Nobody who may run things here is switched on';
-    expect(rowOf(title)).toHaveTextContent('1 automation may not run any more');
+    expect(rowOf(title)).toHaveTextContent('1 automation waits');
     fireEvent.click(linkOf(title));
     await pass();
     expect(within(screen.getByRole('region', { name: title })).getByText(/^An administrator can switch a person on again .* “Signing in”\.$/)).toBeInTheDocument();

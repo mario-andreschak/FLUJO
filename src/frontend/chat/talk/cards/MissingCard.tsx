@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Autocomplete } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { missingTitle, missingWords } from '@/frontend/utils/waitingWords';
@@ -19,6 +20,7 @@ export function MissingCard({ matter }: { matter: Matter }) {
   const { t, formatList } = i18n;
   const { from, problem, answer, offers } = useMatter(matter);
   const [isChoosing, setChoosing] = useState(false);
+  const isLookOnly = useIsLookOnly();
   const thing = matter.options as MatterOptions['missing'];
   const canChoose = offers('replace');
   const BringBack = canChoose ? QuietButton : MainButton;
@@ -38,7 +40,7 @@ export function MissingCard({ matter }: { matter: Matter }) {
       )}
     >
       <p className={styles.small}>{formatList([...thing.automations, ...thing.agents])}</p>
-      {thing.kind === 'starter' && <p className={styles.small}>{t('chat.missing.goOnWithMine')}</p>}
+      {offers('take-over') && !isLookOnly && <p className={styles.small}>{t('chat.missing.goOnWithMine')}</p>}
       {thing.kind === 'owner' && <p className={styles.small}>{t('automations.page.needsOwner', { place: t('settings.section.users') })}</p>}
       {canChoose && isChoosing && (
         <Autocomplete
