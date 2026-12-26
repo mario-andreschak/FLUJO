@@ -13,13 +13,13 @@ function hintAt(target: EventTarget | null): Hint | undefined {
   const row = (target as Element | null)?.closest('[data-chat]');
   if (!row) return undefined;
   const texts = [...row.querySelectorAll<HTMLElement>('[data-part="title"], [data-part="second"]')]
-    .filter(part => part.scrollWidth > part.clientWidth)
-    .map(part => part.textContent ?? '');
+    .flatMap(({ dataset, scrollWidth, clientWidth, textContent }) =>
+      dataset.whole ?? (scrollWidth > clientWidth ? textContent : undefined) ?? []);
   return texts.length ? { row, texts } : undefined;
 }
 
 /**
- * The full words of a row that is too narrow for them, while the pointer rests on it or it has the focus. One hint
+ * The full words of a row that is too narrow for them, or says them shorter, while the pointer rests on it or it has the focus. One hint
  * serves the whole list: a hint in every row makes scrolling slow.
  */
 export function CutNameHint({ list }: { list: HTMLElement | null }) {

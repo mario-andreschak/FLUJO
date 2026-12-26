@@ -25,19 +25,18 @@ const RESULT_KEYS: Record<FleetResultText['code'], TranslationKey> = {
 
 export interface FleetErrorWords {
   message: string;
-  /** What the other machine gave as its reason, in its own words. */
+  /** What to do next, or what the other machine gave as its reason, in its own words. */
   said?: string;
   /** FLUJO's own English words, for "Details". */
   details?: string;
 }
 
 /** A Fleet model's failure in the person's language, or undefined for one this version has no words for. */
-export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator, locale: string): FleetErrorWords | undefined {
+export function fleetErrorWords(text: FleetErrorText | undefined, t: Translator): FleetErrorWords | undefined {
   if (!text) return undefined;
   if (text.code === 'fleet-problem') {
     const keys = PROBLEM_KEYS[text.problem];
-    if (!keys) return undefined;
-    return locale === 'en' ? { message: text.said } : { message: `${t(keys.message)} ${t(keys.action)}`, details: text.said };
+    return keys && { message: t(keys.message), said: t(keys.action), details: text.said };
   }
   const key = ERROR_KEYS[text.code];
   if (!key) return undefined;

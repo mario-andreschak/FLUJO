@@ -53,9 +53,8 @@ test('the address of a chat opens it, and going back and forward changes the cha
 
 test('what waits for the person can be read and answered in full where a new chat begins', async () => {
   const stand = server();
-  stand.ask('garden', 'garden~ended', {
-    kind: 'decision', text: '401', actions: ['retry', 'put-away'], options: { error: { message: '401 bad key', errorClass: 'authentication' } },
-  });
+  stand.startRun('garden');
+  stand.failRun('garden', { message: '401 bad key', errorClass: 'authentication' });
   stand.ask('boss', 'many', {
     kind: 'approval', text: 'run_workflow', actions: ['approve', 'reject'],
     options: { tool: 'run_workflow', arguments: JSON.stringify({ script: "export const meta = { name: 'Check the shop', description: 'Reads it all' }" }) },

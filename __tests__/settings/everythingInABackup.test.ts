@@ -30,6 +30,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
   ],
   'work that waits or is over': [
     StorageKey.SCHEDULER_STARTS, StorageKey.TRASH, StorageKey.PENDING_APPROVALS, StorageKey.HUMAN_TASKS, StorageKey.TICKETS,
+    StorageKey.MISSING_THINGS_AT_REST,
   ],
   'answers about what is missing here, which another computer asks for itself': [StorageKey.MISSING_THINGS_AT_REST],
   'agents with memory, which have a backup of their own': [

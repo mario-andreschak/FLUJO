@@ -48,9 +48,9 @@ this chat, and waiting for a tool that still works.
 - **Saving the choice failed:** the box shows the saved choice again and the chat
   says "The new settings of this chat were not saved. The old ones are back."
   Nothing else appears on success.
-- **Everywhere:** the chat stands under "Needs you" in the list, the question
-  shows on Start and can be answered there, and the title of the browser tab
-  counts it.
+- **Everywhere:** the chat stands under "Needs you" in the list, before the chats
+  that could not finish and with the newest question first. The question shows on
+  Start and can be answered there, and the title of the browser tab counts it.
 - **Keyboard and screen readers:** the question is read out when it appears, and
   every button works with Tab and Enter.
 
