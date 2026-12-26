@@ -84,7 +84,8 @@ export function teamStages(people) {
   const openAgent = [goto(inTeam('/flows')), click('link', people.flow), click('button', 'Edit', { exact: true }), waitFor('tab', 'Build')];
   const membersOfTeam = { role: 'list', name: `Members of ${team}` };
   const choose = (menu, item, within) => [click('button', menu, { within }), click('menuitem', item, { exact: true })];
-  const openTeam = [goto('/settings?section=users'), waitFor('region', `Team ${team}`, { exact: true })];
+  const showTeams = click('button', 'Teams', { exact: true });
+  const openTeam = [goto('/settings?section=users'), showTeams, waitFor('region', `Team ${team}`, { exact: true })];
   const makeBen = (role) => [...choose(`More for ${ben.display}`, `Role: ${role}`, membersOfTeam), see(role, { within: membersOfTeam })];
   const adding = { role: 'dialog', name: `Add somebody to ${team}` };
   const addBen = [
@@ -138,7 +139,7 @@ export function teamStages(people) {
       waitFor('button', `Current workspace: ${ben.name}`),
     ] },
     { id: 'anna-makes-team', who: 'anna', title: 'Anna makes a team, adds Ben as a member and makes a team workspace', steps: [
-      click('button', 'Make a team'), fill('Team name', team), { do: 'select', label: 'First owner (optional)', option: anna.display, exactOption: false },
+      showTeams, click('button', 'Make a team'), fill('Team name', team), { do: 'select', label: 'First owner (optional)', option: anna.display, exactOption: false },
       click('button', 'Make team', { exact: true }), waitFor('region', `Team ${team}`, { exact: true }),
       ...addBen,
       ...choose(`More for the team ${team}`, 'New workspace for the team…', teamSection),
