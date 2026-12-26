@@ -36,9 +36,10 @@ Rules:
   builders. Always `encodeURIComponent`s ids via `URLSearchParams`.
 - `src/frontend/hooks/useSearchOf.ts` — what a page reads of its address and
   writes into it, with the click.
-- `src/frontend/utils/copyText.ts` — copies a link, also at an address where the
-  browser offers no clipboard. Agents, chats and messages have "Copy link" in
-  their own menus; the addresses of chats are made and read by
+- `src/frontend/utils/copyText.ts` — the one way to copy, also at an address
+  without https. When the browser refuses, `CopyByHand` shows the text, marked,
+  to be copied by hand. Agents, apps, automations, AI models, chats and messages
+  have "Copy link" in their menus; the addresses of chats are made and read by
   `src/frontend/utils/chatAddresses.ts`.
 
 ## Back means Back
