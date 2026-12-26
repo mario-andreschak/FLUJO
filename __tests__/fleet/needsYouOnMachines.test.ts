@@ -524,6 +524,7 @@ it('says to a linked machine which automations could not finish, once for each, 
   await seen('news-2', null);
   const { marks } = await loadConversationMarks();
   expect([marks['news-1']?.seenAt, marks['news-2']?.seenAt]).toEqual([0, 0]);
+  await seen('news-2');
   await run('news-3', 'News', Date.now() + 120_000, { status: 'completed', lastError: undefined });
   expect(await failed()).toEqual([]);
 });
