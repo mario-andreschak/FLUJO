@@ -85,7 +85,6 @@ function RunFacts({ record, execution, names, onRun, onOpen }: RunFactsProps) {
         {state ? <StatusLabel state={state} label={text} /> : <Typography component="span" variant="body2" sx={{ fontWeight: 570 }}>{text}</Typography>}
         {detail && <Typography color={state === 'failed' ? 'error' : undefined} sx={{ overflowWrap: 'anywhere' }}>{detail}</Typography>}
         {fix?.href && <TextLink component={Link} href={fix.href}>{fix.label}</TextLink>}
-        {fix && !fix.href && execution && <QuietButton changes size="small" href={withWorkspaceUrl(`/automation/triggers?edit=${encodeURIComponent(execution.id)}`)}>{fix.label}</QuietButton>}
         <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
           {[causeText(record, i18n, names), durationOf(record), costOf(record), sizeOf(record)].filter(Boolean).join(' · ')}
         </Typography>
@@ -95,6 +94,7 @@ function RunFacts({ record, execution, names, onRun, onOpen }: RunFactsProps) {
         {record.interrupted && <QuietButton changes onClick={() => onRun(record.runId)}>{t('automations.run.again')}</QuietButton>}
         {canTryAgain && <QuietButton changes onClick={() => onRun()}>{t('chat.talk.tryAgain')}</QuietButton>}
         {isMissed(record) && <QuietButton changes onClick={() => onRun()}>{t('automations.run.runIt')}</QuietButton>}
+        {fix && !fix.href && execution && <QuietButton changes href={withWorkspaceUrl(`/automation/triggers?edit=${encodeURIComponent(execution.id)}`)}>{fix.label}</QuietButton>}
         {record.hasChat && fix?.href !== chat && <QuietButton href={chat}>{t('automations.run.openChat')}</QuietButton>}
       </Stack>
       {record.stalled && <Typography>{t('automations.run.stalledWhy')}</Typography>}

@@ -53,7 +53,7 @@ export default function RunRow({ record, at, names, name, before = 0, onSelect, 
       <ItemRow
         onSelect={onSelect}
         leading={name && <Typography component="span" color="textSecondary" sx={{ minWidth: 72, fontVariantNumeric: 'tabular-nums' }}>{clockText(record.firedAt, i18n)}</Typography>}
-        primary={name ? <Typography component="span" sx={{ fontWeight: 600 }}>{name}</Typography> : whenOf(record, at)}
+        primary={name ? <CutText lines={2} sx={{ fontWeight: 600 }}>{name}</CutText> : whenOf(record, at)}
         secondary={state !== 'done' && detail ? detail : answer && <CutText sx={{ font: 'inherit' }}>{answer}</CutText>}
         trailing={onRunNow && <QuietButton changes size="small" onClick={() => onRunNow()}>{i18n.t('automations.run.runIt')}</QuietButton>}
         state={<Typography component="span" variant="body2" color={state === 'failed' ? 'error' : 'textSecondary'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{facts}</Typography>}

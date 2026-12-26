@@ -50,7 +50,7 @@ export default function MoreMenu({ label, text, items: all }: MoreMenuProps) {
   } as const;
   return (
     <>
-      {text ? <QuietButton size="small" {...button}>{text}</QuietButton> : <IconButton {...button}><MoreHorizRounded fontSize="small" /></IconButton>}
+      {text ? <QuietButton size="small" {...button} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{text}</QuietButton> : <IconButton {...button}><MoreHorizRounded fontSize="small" /></IconButton>}
       <Menu id={id} anchorEl={anchor} open={open} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label, disabledItemsFocusable: true } }}>
         {openedWith.map((was) => items.find(({ key }) => key === was.key) ?? was).map((item) => (item.why === undefined ? (
           <MenuItem
