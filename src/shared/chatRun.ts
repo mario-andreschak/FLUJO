@@ -4,6 +4,7 @@ import { A2A_UNREACHABLE_STATUS } from './a2aModels';
 import { APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
+import { factsOf } from './utils/stepLineOf';
 
 function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
   if (state === 'compacting') return 'room';
@@ -89,10 +90,10 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
       const said = event.message?.trim().split(/\r?\n/).at(-1);
       return said && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said, retryAt: undefined }) : run;
     }
-    case 'tool:call': return withStep(run, event, event.toolCallId, { toolName: event.name, arguments: event.args });
+    case 'tool:call': return withStep(run, event, event.toolCallId, { ...factsOf(event), arguments: event.args });
     case 'tool:result':
       return withStep(run, event, event.toolCallId, {
-        toolName: event.name,
+        ...factsOf(event),
         endedAt: event.timestamp,
         state: event.isError ? 'failed' : 'done',
       });

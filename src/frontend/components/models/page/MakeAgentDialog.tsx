@@ -60,7 +60,6 @@ export default function MakeAgentDialog({ model, onClose }: { model: NamedModel;
               error={isAsked && !name.trim() ? t('chat.connect.missing') : undefined}
               value={name}
               onChange={event => setName(event.target.value)}
-              slotProps={{ htmlInput: { maxLength: 160 } }}
             />
             <Field
               multiline

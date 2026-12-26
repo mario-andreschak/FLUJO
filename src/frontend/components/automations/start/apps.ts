@@ -1,5 +1,5 @@
 import { mcpService } from '@/frontend/services/mcp';
-import type { AppProblem } from '@/frontend/utils/automationText';
+import type { AppTrouble } from '@/frontend/utils/automationText';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 
 export interface App {
@@ -22,7 +22,7 @@ export async function readStatuses(): Promise<AppStatuses> {
 }
 
 /** Why an app cannot be asked. Nothing when nothing speaks against it. */
-export function problemOf({ name, disabled }: App, statuses: AppStatuses | undefined): AppProblem | undefined {
+export function problemOf({ name, disabled }: App, statuses: AppStatuses | undefined): AppTrouble | undefined {
   if (disabled) return 'app-off';
   const status = statuses?.[name]?.status;
   if (status === 'requires_authentication') return 'app-signed-out';
