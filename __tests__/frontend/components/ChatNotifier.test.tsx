@@ -131,7 +131,7 @@ it('says why a chat could not finish, and has one note for an automation however
   await openWindow(server);
   const fails = (id: string, more: object) => act(async () => {
     await settle(1_000);
-    server.addChat({ id, title: id, status: 'error', finishedAt: server.now(), lastError: { message: 'x', app: 'mail' }, ...more });
+    server.addChat({ id, title: id, status: 'error', finishedAt: server.now(), lastError: { message: 'x', app: { kind: 'app-silent', app: 'mail' } }, ...more });
     await settle();
   });
   await fails('Run 1', { source: 'schedule', plannedExecutionId: 'hourly' });

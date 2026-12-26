@@ -36,15 +36,17 @@
  */
 import { v4 as uuidv4 } from 'uuid';
 import type { Edge } from '@xyflow/react';
-import { whichOne } from '@/shared/apiNames';
+import { closestNamesHint, whichOne } from '@/shared/apiNames';
 import { Flow, FlowNode } from '@/shared/types/flow';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import { modelsMeantBy } from '@/shared/types/model/apiName';
 import { getModelConfigurationCapabilities, type ModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
+import { flowDisplayName } from './flowNamePolicy';
 import { findBindings } from './mcpBinding';
 import { decisionRuleIssues, type DecisionRule } from './decisionRules';
 import { modelDecisionIssues, type DecisionQuestion } from './modelDecision';
 import { isValidRunVarName } from './resolveRunVars';
+import { toolMeant, toolNames } from './toolMeant';
 import { HUMAN_ROUTE_HANDLES, HUMAN_ROUTES, humanRouteOfEdge, humanStepIssues, type HumanRoute, type HumanStepProperties } from './humanStep';
 import { CONDITION_SOURCE_NODE_TYPES, defaultConditionTarget, EDGE_CONDITION_TARGETS, EdgeCondition, EdgeConditionTarget, isValidConditionKind, isRegexCompilable } from './edgeConditions';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
@@ -227,6 +229,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   codeMode?: CodeModeSetting;
   /** process only (#259, #1706): offer the `todo` checklist tool. */
   enableTodoTool?: boolean;
+  /** process only (#258): whether the AI may ask the person with a card; without it, wherever a person sits in the chat. */
+  allowQuestion?: boolean;
   /** process only (#1706): offer `run_workflow` (Ultracode): off (default), when-asked or always. */
   ultracode?: UltracodeSetting;
   /** process only (#1706): a saved workflow; the step runs this script with its input as `args`. */
@@ -416,7 +420,7 @@ export interface CompileContext {
   servers?: Array<{ name: string }>;
   /** Tool names per server; used to default enabledTools and warn on unknown tools. */
   serverTools?: Record<string, string[]>;
-  /** Existing flows, for resolving subflow targets and de-duplicating the flow name. */
+  /** Existing flows, for resolving subflow targets. */
   flows?: Array<{ id: string; name: string; apiName?: string }>;
 }
 
@@ -500,18 +504,6 @@ const VALID_PROCESS_OUTPUT_MODES = new Set(['full-conversation', 'latest-message
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Flow names must satisfy the builder's `validateFlowName` (`^[\w-]+$`). */
-export function sanitizeFlowName(raw: string | undefined, existingNames: string[]): string {
-  let name = (raw ?? '').trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
-  if (!name) name = 'generated_flow';
-  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
-  if (!taken.has(name.toLowerCase())) return name;
-  for (let i = 2; ; i++) {
-    const candidate = `${name}_${i}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-}
 
 interface ProcessPillsOptions {
   keepPills?: boolean;
@@ -621,10 +613,12 @@ function resolved<T extends { id: string; name?: string; displayName?: string; a
 }
 
 const resolveModel = (ref: string, models: NonNullable<CompileContext['models']>) =>
-  resolved(ref, modelsMeantBy(ref, models), `model "${ref}" does not match any configured model (by id, display name, or name).`);
+  resolved(ref, modelsMeantBy(ref, models),
+    `model "${ref}" does not match any configured model (by id, display name, or name).${closestNamesHint(ref, models.map(model => model.displayName || model.name || model.id))}`);
 
 const resolveFlowRef = (ref: string, flows: NonNullable<CompileContext['flows']>) =>
-  resolved(ref, flowsMeantBy(ref, flows), `flow "${ref}" does not match any existing flow (by id or name).`);
+  resolved(ref, flowsMeantBy(ref, flows),
+    `flow "${ref}" does not match any existing flow (by id or name).${closestNamesHint(ref, flows.map(flow => flow.name))}`);
 
 /** A standard flow-control edge, shaped exactly like `createEdgeFromConnection`'s non-MCP branch.
  * Exported so the auto-repair module (flowAutoRepair.ts) builds injected edges through the
@@ -717,24 +711,46 @@ export function compileFlowSpec(
     issues.push({ severity: 'warning', code, message, nodeKey });
 
   const models = context.models ?? [];
-  const knownServers = new Set((context.servers ?? []).map((s) => s.name));
+  const knownServers = context.servers?.map((s) => s.name);
   const serverTools = context.serverTools ?? {};
+  const checkServer = (key: string, server: string, tool?: string) => {
+    if (!knownServers || knownServers.includes(server)) return;
+    const wanted = tool ? `${server}/${tool}` : server;
+    error('server-unknown', `Node "${key}": there is no app (MCP server) named "${server}" in FLUJO.${closestNamesHint(wanted, toolNames(knownServers, serverTools))}`, key);
+  };
 
   const maxDepth = clamp(options.maxDepth, 0, Infinity, Infinity);
 
   // Bundle state, shared across recursion levels:
   //  - `bundle` collects compiled flows in dependency order (children pushed before parents).
-  //  - `takenNames` grows so sibling/child flow names never collide with each other or existing flows.
   //  - `bundleRefs` are the flows already compiled in THIS bundle, resolvable by a later
   //    subflow `flow` reference (a sibling can reference an earlier sibling). Ancestors are
   //    NOT added until their own level finishes, so a descendant can never resolve an
   //    ancestor by name — that structurally prevents reference cycles.
   const bundle: Flow[] = [];
-  const takenNames = [...(context.flows ?? []).map((f) => f.name)];
   const bundleRefs: Array<{ id: string; name: string }> = [];
 
   const rootFlow = compileLevel(spec, 0, []);
   return finalize(rootFlow, bundle, issues);
+
+  /** The apps of a step by their real names, each once, however the author wrote them and their tools. */
+  function appsMeant(refs: readonly FlowSpecServerRef[]): FlowSpecServerRef[] {
+    const apps: FlowSpecServerRef[] = [];
+    for (const { name, tools } of refs.filter(Boolean)) {
+      const meant = typeof name === 'string' ? toolMeant(name, knownServers ?? [], serverTools) : undefined;
+      const server = meant?.server ?? name;
+      const named = Array.isArray(tools) ? tools.map((tool) => {
+        const other = typeof tool === 'string' && !serverTools[server]?.includes(tool) ? toolMeant(tool, [server], serverTools) : undefined;
+        return other?.tool ?? tool;
+      }) : undefined;
+      const wanted = meant?.tool ? [meant.tool, ...named ?? []] : named;
+      const same = apps.find((app) => app.name === server);
+      if (!same) apps.push({ name: server, ...(wanted ? { tools: [...new Set(wanted)] } : {}) });
+      else if (same.tools && wanted) same.tools = [...new Set([...same.tools, ...wanted])];
+      else delete same.tools;
+    }
+    return apps;
+  }
 
   // -------------------------------------------------------------------------
   // Per-level compile (recurses for inline subflowSpec children)
@@ -743,10 +759,8 @@ export function compileFlowSpec(
     const specNodes = Array.isArray(levelSpec?.nodes) ? levelSpec.nodes : [];
     const specEdges = Array.isArray(levelSpec?.edges) ? levelSpec.edges : [];
 
-    // Reserve the name up-front so nested children dedupe against it and cycle
-    // detection can compare a subflow `flow` reference against ancestor names.
-    const flowName = sanitizeFlowName(levelSpec?.name, takenNames);
-    takenNames.push(flowName);
+    // Known up-front, so cycle detection can compare a subflow `flow` reference against ancestor names.
+    const flowName = flowDisplayName(String(levelSpec?.name ?? '')) || 'New agent';
     const flowId = uuidv4();
     const childAncestors = [...ancestorNames, flowName];
 
@@ -895,6 +909,7 @@ export function compileFlowSpec(
 
         // Prompt-composition flags (1c): copy through only when boolean.
         if (typeof specNode.excludeModelPrompt === 'boolean') properties.excludeModelPrompt = specNode.excludeModelPrompt;
+        if (typeof specNode.allowQuestion === 'boolean') properties.allowQuestion = specNode.allowQuestion;
         if (specNode.enableTodoTool === true) properties.enableTodoTool = true;
         if (typeof specNode.workflowScript === 'string' && specNode.workflowScript.trim()) properties.workflowScript = specNode.workflowScript;
         if (specNode.ultracode !== undefined) {
@@ -994,7 +1009,8 @@ export function compileFlowSpec(
         // Tier 3: a data artifact. Run artifact (runName) OR static MCP
         // resource (server + uri) — runName wins when both are present.
         const runName = typeof specNode.runName === 'string' ? specNode.runName.trim() : '';
-        const server = typeof specNode.server === 'string' ? specNode.server.trim() : '';
+        const spelled = typeof specNode.server === 'string' ? specNode.server.trim() : '';
+        const server = toolMeant(spelled, knownServers ?? [])?.server ?? spelled;
         const uri = typeof specNode.uri === 'string' ? specNode.uri.trim() : '';
         if (runName) {
           properties.scope = 'run';
@@ -1008,8 +1024,8 @@ export function compileFlowSpec(
           if (uri) properties.uri = uri;
           if (!server || !uri) {
             warn('resource-missing-binding', `Node "${key}": a static resource node needs both "server" and "uri" (or a "runName" for a run artifact).`, key);
-          } else if (!knownServers.has(server)) {
-            warn('server-unknown', `Node "${key}": MCP server "${server}" is not configured in FLUJO.`, key);
+          } else {
+            checkServer(key, server);
           }
         }
       }
@@ -1198,13 +1214,14 @@ export function compileFlowSpec(
                 warn('static-real-toolcall-missing-server', `Node "${key}": real tool-call entry #${i + 1} needs a serverName; kept as a mock.`, key);
                 clean.push({ kind: 'toolCall', toolName, argumentsJson, result, executionMode: 'mock', ...captureOptions });
               } else {
+                const [app] = executionMode === 'real' ? appsMeant([{ name: serverName, tools: [toolName] }]) : [];
                 clean.push({
                   kind: 'toolCall',
-                  toolName,
+                  toolName: app?.tools?.at(-1) ?? toolName,
                   argumentsJson,
                   result,
                   ...(entry.executionMode === 'real' || entry.executionMode === 'mock' ? { executionMode } : {}),
-                  ...(serverName ? { serverName } : {}),
+                  ...(serverName ? { serverName: app?.name ?? serverName } : {}),
                   ...captureOptions,
                 });
               }
@@ -1256,9 +1273,7 @@ export function compileFlowSpec(
       flowNodes.push(node);
 
       // --- MCP attachments (Process tool access or Static real tool calls) ---
-      const attachmentRefs: FlowSpecServerRef[] = Array.isArray(specNode.servers)
-        ? specNode.servers.map((ref) => ({ ...ref, ...(Array.isArray(ref.tools) ? { tools: [...ref.tools] } : {}) }))
-        : [];
+      const attachmentRefs: FlowSpecServerRef[] = Array.isArray(specNode.servers) ? appsMeant(specNode.servers) : [];
       if (type === 'static') {
         for (const staticEntry of (properties.entries ?? []) as FlowSpecStaticEntry[]) {
           if (staticEntry.kind !== 'toolCall' || staticEntry.executionMode !== 'real' || !staticEntry.serverName) continue;
@@ -1284,17 +1299,14 @@ export function compileFlowSpec(
           }
           if (seenServers.has(serverName)) continue;
           seenServers.add(serverName);
-          if (!knownServers.has(serverName)) {
-            warn('server-unknown', `Node "${key}": MCP server "${serverName}" is not configured in FLUJO.`, key);
-          }
+          checkServer(key, serverName, ref.tools?.[0]);
           const known = serverTools[serverName];
           let enabledTools: string[] | undefined;
           if (Array.isArray(ref.tools)) {
             enabledTools = ref.tools.filter((t) => typeof t === 'string' && t);
             if (known) {
-              const unknown = enabledTools.filter((t) => !known.includes(t));
-              if (unknown.length > 0) {
-                warn('tool-unknown', `Node "${key}": server "${serverName}" does not report tool(s): ${unknown.join(', ')}.`, key);
+              for (const unknown of enabledTools.filter((t) => !known.includes(t))) {
+                error('tool-unknown', `Node "${key}": the app "${serverName}" has no tool "${unknown}".${closestNamesHint(unknown, known)}`, key);
               }
             }
           } else {
@@ -1511,6 +1523,13 @@ export function compileFlowSpec(
     return flow;
   }
 
+  /** The flow a name means: one of this bundle before an existing one. Names repeat, so only a name that means nothing else is an ancestor's. */
+  function resolveChildRef(ref: string, ancestorNames: string[]): ReturnType<typeof resolveFlowRef> & { isCycle?: true } {
+    const target = resolveFlowRef(ref, flowsMeantBy(ref, bundleRefs).length ? bundleRefs : context.flows ?? []);
+    if (target.id !== null || !ancestorNames.some((name) => name.toLowerCase() === ref.trim().toLowerCase())) return target;
+    return { id: null, isCycle: true, problem: `flow "${ref}" refers to an ancestor flow, which would create a cycle.` };
+  }
+
   /**
    * Resolve a subflow node's target, honouring the precedence
    *   flow (single existing) > subflowSpec (single inline child) >
@@ -1639,16 +1658,11 @@ export function compileFlowSpec(
     }
 
     if (specNode.flow) {
-      // A reference to an ancestor by name would close a loop (A → B → A).
-      if (ancestorNames.some((n) => n.toLowerCase() === specNode.flow!.toLowerCase())) {
-        error('subflow-cycle', `Node "${key}": flow "${specNode.flow}" refers to an ancestor flow, which would create a cycle.`, key);
-        return;
-      }
-      const target = resolveFlowRef(specNode.flow, [...(context.flows ?? []), ...bundleRefs]);
+      const target = resolveChildRef(specNode.flow, ancestorNames);
       if (target.id !== null) {
         properties.subflowId = target.id;
       } else {
-        error('subflow-unresolved', `Node "${key}": ${target.problem}`, key);
+        error(target.isCycle ? 'subflow-cycle' : 'subflow-unresolved', `Node "${key}": ${target.problem}`, key);
       }
       return;
     }
@@ -1675,16 +1689,11 @@ export function compileFlowSpec(
           error('parallel-flow-invalid', `Node "${key}": a "parallelFlows" entry is missing or not a string.`, key);
           continue;
         }
-        // Per-lane cycle guard, mirroring the single-child `flow` path.
-        if (ancestorNames.some((n) => n.toLowerCase() === ref.toLowerCase())) {
-          error('subflow-cycle', `Node "${key}": parallel flow "${ref}" refers to an ancestor flow, which would create a cycle.`, key);
-          continue;
-        }
-        const target = resolveFlowRef(ref, [...(context.flows ?? []), ...bundleRefs]);
+        const target = resolveChildRef(ref, ancestorNames);
         if (target.id !== null) {
           if (!laneIds.includes(target.id)) laneIds.push(target.id);
         } else {
-          error('parallel-flow-unresolved', `Node "${key}": ${target.problem}`, key);
+          error(target.isCycle ? 'subflow-cycle' : 'parallel-flow-unresolved', `Node "${key}": ${target.problem}`, key);
         }
       }
       if (laneIds.length > 0) {
@@ -1846,6 +1855,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (toolLoading !== 'auto') specNode.toolLoading = toolLoading;
       const codeMode = normalizeCodeModeSetting(props.codeMode);
       if (codeMode !== 'auto') specNode.codeMode = codeMode;
+      if (typeof props.allowQuestion === 'boolean') specNode.allowQuestion = props.allowQuestion;
       if (props.enableTodoTool === true) specNode.enableTodoTool = true;
       const ultracode = normalizeUltracodeSetting(props.ultracode);
       if (ultracode !== 'off') specNode.ultracode = ultracode;

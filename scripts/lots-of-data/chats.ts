@@ -138,9 +138,9 @@ const endings: Ending[] = [
 
 /** What goes wrong while nobody looks: three automations that fail every time, and a few chats. */
 const NIGHT: Array<{ automation?: number; error?: NonNullable<SharedState['lastError']> }> = [
-  { automation: 0, error: { message: 'Server broken-3 not found', code: 'static_mcp_service_error', app: 'broken-3' } },
+  { automation: 0, error: { message: 'Server broken-3 not found', code: 'static_mcp_service_error', app: { kind: 'app-silent', app: 'broken-3' } } },
   { automation: 1, error: { message: 'Insufficient credits', httpStatus: 402, provider: 'openrouter', errorClass: 'provider' } },
-  { automation: 0, error: { message: 'MCP error -32001: Request timed out', code: 'static_mcp_timeout', app: 'broken-3', errorClass: 'timeout' } },
+  { automation: 0, error: { message: 'MCP error -32001: Request timed out', code: 'static_mcp_timeout', app: { kind: 'app-silent', app: 'broken-3' }, errorClass: 'timeout' } },
   { automation: 2 },
   { error: { message: 'fetch failed', errorClass: 'network' } },
 ];

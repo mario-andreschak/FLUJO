@@ -556,7 +556,7 @@ export class StaticNode extends BaseNode<
                 code,
                 name: boundStaticText(toolName, 200),
                 param: boundStaticText(serverName, 200),
-                ...(callResult.errorType === 'timeout' || callResult.errorType === 'server-gone' ? { app: boundStaticText(serverName, 200) } : {}),
+                ...(callResult.errorType === 'timeout' || callResult.errorType === 'server-gone' ? { app: { kind: 'app-silent', app: boundStaticText(serverName, 200) } } : {}),
                 status: callResult.statusCode,
               };
             }

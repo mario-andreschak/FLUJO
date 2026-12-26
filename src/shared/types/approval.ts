@@ -39,6 +39,8 @@ export interface AskedCall {
   reason: AskReason;
   /** The path, address, program or name the reason is about. */
   about?: string;
+  /** The helper this call asks, as the agent calls it. */
+  helper?: string;
   /** This computer asks about it in every chat, so nobody can allow it for good. */
   isDemanded?: boolean;
   always?: PermissionScope;

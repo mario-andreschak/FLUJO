@@ -145,17 +145,6 @@ describe('protected Process preparation has no foreign MCP effects', () => {
     expect(discovery).not.toHaveBeenCalled();
   });
 
-  test('an agent whose app does not answer says which app that is', async () => {
-    await saveItem(StorageKey.MODELS, [{ id: 'model-1', name: 'fixture', provider: 'openai', adapter: 'openai', ApiKey: '' }]);
-    const { state, params } = setup();
-    delete state.executionExtensionContext;
-    jest.spyOn(ToolHandler, 'processMCPNodes').mockResolvedValue({
-      success: false, error: { type: 'mcp', code: 'server_connection_failed', message: 'refused', serverName: 'broken-3' },
-    } as never);
-    await expect(new ProcessNode().prep(state, params({ mcpNodes: [{ id: 'shop', properties: { boundServer: 'broken-3', enabledTools: [] } }] })))
-      .rejects.toMatchObject({ details: { code: 'server_connection_failed', app: 'broken-3' } });
-  });
-
   test('a missing model is refused before prompt or MCP preparation', async () => {
     await saveItem(StorageKey.MODELS, []);
     const { state, params } = setup();

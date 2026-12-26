@@ -9,7 +9,6 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { computeAutoLayout } from '@/shared/utils/flowLayout/autoLayout';
 import type { Flow } from '@/shared/types/flow';
-import { sanitizeFlowName } from '@/utils/shared/flowSpecCompiler';
 import type { QuickChatServerSelection } from '@/utils/shared/quickChat';
 import { buildQuickChatFlow } from './quickChat';
 
@@ -40,7 +39,7 @@ export async function createModelAgent(
   if (!request.modelId || typeof request.modelId !== 'string') {
     return { success: false, error: 'A model is required.', statusCode: 400 };
   }
-  if (!request.name || typeof request.name !== 'string') {
+  if (typeof request.name !== 'string' || !request.name.trim()) {
     return { success: false, error: 'An agent name is required.', statusCode: 400 };
   }
 
@@ -67,14 +66,13 @@ export async function createModelAgent(
   }, { isDiscoveryOptional: true });
   if (!built.success) return { success: false, error: built.error, statusCode: built.statusCode };
 
-  const [models, flows] = await Promise.all([modelService.loadModels(), flowService.loadFlows()]);
+  const models = await modelService.loadModels();
   const model = models.find(({ id }) => id === request.modelId);
   const { nodes, ...own } = withOptions(built.flow, model && overridesOf(request.options, model, models));
   const flow: Flow = {
     ...own,
     id: request.creationId,
-    // Leaves room for the _2 of a name that is taken.
-    name: sanitizeFlowName(request.name.slice(0, 150), flows.map(({ name }) => name)),
+    name: request.name,
     nodes: computeAutoLayout(nodes, own.edges, { direction: 'TB' }),
     personaOwnership: undefined,
   };

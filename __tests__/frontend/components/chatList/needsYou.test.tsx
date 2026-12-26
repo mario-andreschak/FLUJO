@@ -27,7 +27,7 @@ afterEach(() => {
 const failure = (id: string, hours: number, more: Partial<ConversationListItem> = {}) =>
   ({ id, status: 'error' as const, createdAt: hoursAgo(hours), finishedAt: hoursAgo(hours), ...more });
 const run = (id: string, hours: number, more: Partial<ConversationListItem> = {}) =>
-  failure(id, hours, { source: 'schedule', plannedExecutionId: 'hourly', lastError: { message: 'x', app: 'shop' }, ...more });
+  failure(id, hours, { source: 'schedule', plannedExecutionId: 'hourly', lastError: { message: 'x', app: { kind: 'app-silent', app: 'shop' } }, ...more });
 const failures = (count: number) => Array.from({ length: count }, (_, index) => failure(`Failed ${index + 1}`, 1 + index / 100));
 const needsYou = () => screen.getByRole('region', { name: /^Needs you/ });
 const click = async (name: string | RegExp, place = within(document.body)) => {

@@ -1,6 +1,6 @@
 import { classifyStatisticsError } from '@/backend/services/statistics';
 import type { FleetErrorText } from '@/shared/fleetModels';
-import type { NormalizedChatError } from '@/shared/types/execution/errors';
+import type { AppProblem, NormalizedChatError } from '@/shared/types/execution/errors';
 import { isModelProvider } from '@/shared/types/model/provider';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { SharedState } from './types';
@@ -130,12 +130,13 @@ export function normalizeChatError(
     ?? (err instanceof Error ? readString(err.name) : undefined);
 
   const retryAfter = readString(details?.retryAfter);
-  const app = readString(details?.app);
   const provider = isModelProvider(details?.provider) ? details.provider : undefined;
 
   const fleet = details?.fleet && typeof details.fleet === 'object'
     ? redactValue(details.fleet, 0) as FleetErrorText
     : undefined;
+
+  const app = details?.app && typeof details.app === 'object' ? details.app as AppProblem : undefined;
 
   const redactedDetails = details?.providerError !== undefined
     ? redactErrorDetails(details.providerError)
@@ -148,7 +149,6 @@ export function normalizeChatError(
     ...(httpStatus !== undefined ? { httpStatus } : {}),
     ...(providerType ? { providerType } : {}),
     ...(provider ? { provider } : {}),
-    ...(app ? { app } : {}),
     // Classify using the already-extracted provider detail (status/code/type),
     // since raw provider errors nest that data under `err.details` and the
     // classifier only inspects top-level fields. Preserve `instanceof Error`
@@ -164,6 +164,7 @@ export function normalizeChatError(
     ...(retryAfter ? { retryAfter } : {}),
     occurredAt: Date.now(),
     ...(fleet ? { fleet } : {}),
+    ...(app ? { app } : {}),
     ...(redactedDetails ? { details: redactedDetails } : {}),
   };
 }

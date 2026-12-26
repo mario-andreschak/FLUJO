@@ -27,7 +27,7 @@ import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
   generatedFlowName,
-  validateFlowDisplayName,
+  flowDisplayName,
 } from '@/utils/shared/flowNamePolicy';
 import { tellChange } from '@/utils/workspaceChanges';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
@@ -436,14 +436,12 @@ export class FlowService { // Add export keyword here
   ): Promise<FlowServiceResponse> {
     try {
       log.debug(`Saving flow: ${flow.id}`, { name: flow.name });
-      const nameError = validateFlowDisplayName(flow.name);
-      if (nameError) {
-        throw new Error(`Invalid Flow display name (${nameError}).`);
-      }
+      const name = flowDisplayName(flow.name);
+      if (!name) throw new Error('The agent needs a name.');
       const canonical = canonicalizeFlow(flow);
       delete (flow as Flow & { permissionRules?: unknown }).permissionRules;
       Object.assign(flow, canonical);
-      flow.name = flow.name.normalize('NFC').trim();
+      flow.name = name;
       // Validate the id before it is used as a file name (path-traversal guard).
       assertSafeCollectionId(flow.id);
       await ensureFlowsMigrated();

@@ -33,9 +33,10 @@ value or a plain "off" (`0`, `false`, `no`, `off`) leaves FLUJO as it is.
   `PUT /api/ultrateam/settings` is refused (403), a setting saved earlier reads
   as off, a team proposal with an outside member is refused, and an existing
   team does not start its outside members: each shows the reason instead.
-- **Installing Claude Code or Codex, and signing in Antigravity.** The
+- **Installing Claude Code or Codex, and signing in ChatGPT or Antigravity.** The
   one-click installer (`POST /api/setup/ai-cli`) refuses `claude` and `codex`
-  (403), and `POST /api/model/antigravity/sign-in` does not start `agy` (403).
+  (403), `POST /api/model/codex/sign-in` does not start Codex (403), and
+  `POST /api/model/antigravity/sign-in` does not start `agy` (403).
   Ollama can still be installed.
 
 Every refusal says in plain words what is not available and what to use

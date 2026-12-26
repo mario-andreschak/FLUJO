@@ -5,6 +5,13 @@ import type { StatisticsErrorClass } from '@/shared/types/statistics';
 /** Starts the message of a step whose AI model failed; the model's own reason follows it. */
 export const MODEL_FAILURE_PREFIX = 'Model execution failed: ';
 
+/** Why an agent cannot have one of its apps. `agentId` is the agent whose step has it: the one that was started, or a helper of it. */
+export interface AppProblem {
+  kind: 'app-missing' | 'app-off' | 'app-signed-out' | 'app-silent';
+  app: string;
+  agentId?: string;
+}
+
 /**
  * UI-facing normalized chat/run error (issue #383).
  *
@@ -29,8 +36,6 @@ export interface NormalizedChatError {
   providerType?: string;
   /** Whose AI it was, for "No credit left at OpenRouter". */
   provider?: ModelProvider;
-  /** The app that did not answer, by its name. */
-  app?: string;
   /** Coarse classification reusing the existing 11-value statistics enum. */
   errorClass?: StatisticsErrorClass;
   /** Node the error occurred on/near, when known. */
@@ -42,6 +47,8 @@ export interface NormalizedChatError {
   occurredAt?: number;
   /** Why a model of another machine could not answer, for the person's language (#1967). */
   fleet?: FleetErrorText;
+  /** Which app of the step could not be used, for the person's language. */
+  app?: AppProblem;
   /** REDACTED provider body, for the collapsed "Details" expander. Never
    *  contains auth headers or key fragments — see normalizeError.ts. */
   details?: Record<string, unknown>;
