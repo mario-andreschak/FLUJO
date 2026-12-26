@@ -1,7 +1,8 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
-import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { UndoToast } from '@/frontend/components/ui';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { mcpService } from '@/frontend/services/mcp';
@@ -267,6 +268,32 @@ describe('the page of an agent', () => {
     await waitFor(() => expect(flujo.agents[0].name).toBe('Monthly report'), { timeout: 3_000 });
     click(button('More for Monthly report'));
     click(screen.getByRole('menuitem', { name: 'Undo' }));
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
+  });
+
+  it('takes back with the key what was done last, on this page or beside it', async () => {
+    const { flujo } = renderAgents({ agents: [report()], address: page });
+    const rename = (from: string, to: string) => {
+      click(button(from));
+      type(screen.getByRole('textbox', { name: 'Name of the agent' }), to);
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    };
+    const undoKey = () => fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true });
+    await screen.findByRole('button', { name: 'Weekly report' });
+    rename('Weekly report', 'Monthly report');
+    const bringBack = jest.fn();
+    const column = render(<UndoToast items={[{ id: 'chat', message: 'A chat is deleted', onUndo: bringBack }]} onDismiss={() => {}} />);
+    const offeredBy = Date.now();
+    await waitFor(() => expect(Date.now()).toBeGreaterThan(offeredBy));
+    rename('Monthly report', 'Yearly report');
+    undoKey();
+    expect(button('Monthly report')).toHaveFocus();
+    expect(bringBack).not.toHaveBeenCalled();
+    undoKey();
+    expect(bringBack).toHaveBeenCalledTimes(1);
+    expect(button('Monthly report')).toBeInTheDocument();
+    column.unmount();
+    undoKey();
     await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
   });
 

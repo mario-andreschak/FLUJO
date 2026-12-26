@@ -61,6 +61,21 @@ it('goes from message to message with the arrow keys, and through what is in one
   expect(document.activeElement).toBe(messageWith('58'));
 });
 
+it('leaves the arrow keys to the browser while there is more of a message to read', async () => {
+  await openBetween();
+  press('Tab');
+  const long = messageWith('59');
+  const isAt = (top: number) => { long.getBoundingClientRect = () => new DOMRect(0, top, 600, 474); };
+  screen.getByTestId('talk-scroller').getBoundingClientRect = () => new DOMRect(0, 0, 640, 192);
+  isAt(-100);
+  expect(fireEvent.keyDown(long, { key: 'ArrowUp' })).toBe(true);
+  expect(fireEvent.keyDown(long, { key: 'ArrowDown' })).toBe(true);
+  expect(document.activeElement).toBe(long);
+  isAt(0);
+  press('ArrowUp');
+  expect(document.activeElement).toBe(messageWith('58'));
+});
+
 it('leaves the arrow keys to an open menu', async () => {
   await openBetween();
   press('Tab');

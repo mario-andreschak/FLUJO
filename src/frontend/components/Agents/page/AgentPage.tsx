@@ -6,10 +6,12 @@ import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
+import { newestOffer } from '@/frontend/components/ui/undoPile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { lazyEssential } from '@/frontend/lazy';
+import { fieldOf } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
@@ -89,19 +91,22 @@ function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-function useUndoKeys({ undo, redo }: AgentDocument) {
+/** On `document`, so before the key of the messages with Undo: it is theirs when they are about something newer. */
+function useUndoKeys({ changedAt, undo, redo }: AgentDocument) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const isRedo = isShortcut(event, 'y') || isShortcut(event, 'z', true);
       if (event.defaultPrevented || !(isRedo || isShortcut(event, 'z'))) return;
-      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
+      if (fieldOf(event.target)) return;
+      const offered = newestOffer();
+      if (!isRedo && offered && offered.at >= (changedAt() ?? 0)) return;
       event.preventDefault();
       if (isRedo) redo();
       else undo();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [changedAt, undo, redo]);
 }
 
 function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete, offerUndo, onFailed }: AgentPageProps & { work: AgentDocument }) {

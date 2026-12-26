@@ -34,8 +34,7 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
 
   const goTo = (element: HTMLElement) => {
     element.focus({ preventScroll: true });
-    const room = talk.current!.parentElement!.clientHeight;
-    element.scrollIntoView?.({ block: element.offsetHeight > room ? 'start' : 'nearest' });
+    element.scrollIntoView?.({ block: 'nearest' });
   };
 
   /** The browser goes on from the edge of the talk by itself. */
@@ -43,6 +42,13 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
     isLeaving.current = true;
     (isBack ? before : after).current?.focus({ preventScroll: true });
     isLeaving.current = false;
+  };
+
+  /** Whether there is more of it to read, above or below what is seen. The browser scrolls there by itself. */
+  const goesOn = (place: Element, isUp: boolean) => {
+    const view = talk.current!.parentElement!.getBoundingClientRect();
+    const { top, bottom } = place.getBoundingClientRect();
+    return isUp ? top < view.top - 1 : bottom > view.bottom + 1;
   };
 
   const messageToEnter = () => {
@@ -92,6 +98,7 @@ export function useTalkKeys(talk: RefObject<HTMLElement | null>) {
 
     if (event.shiftKey || target.closest(HAS_OWN_KEYS) || (isCard && target !== place)) return;
     if (key === 'ArrowUp' || key === 'ArrowDown') {
+      if (goesOn(place, key === 'ArrowUp')) return;
       const places = placesIn(currentTarget);
       go(places[places.indexOf(place) + (key === 'ArrowUp' ? -1 : 1)]);
     } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && place.matches('[data-message]') && (target === place || target.scrollWidth <= target.clientWidth)) {

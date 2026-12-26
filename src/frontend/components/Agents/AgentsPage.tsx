@@ -135,6 +135,7 @@ export default function AgentsPage() {
   useEffect(() => { if (wasDeleted) leaveDeleted(); }, [wasDeleted, navigation.agent, navigation.isPage]);
   const opened = navigation.isPage && !wasDeleted ? navigation.agent : undefined;
   if (!opened && !hasShownList) setHasShownList(true);
+  useEffect(() => opened && opened === made ? () => setMade(undefined) : undefined, [opened, made]);
 
   return (
     <>

@@ -23,12 +23,17 @@ export function isShortcut(event: KeyboardEvent, letter: string, withShift = fal
   return event.shiftKey === withShift && (key === letter || (!/^[a-z]$/.test(key) && event.code === `Key${letter.toUpperCase()}`));
 }
 
-const FIELDS = 'input, textarea, [contenteditable="true"]';
+
+const NOT_TYPED_IN = ['button', 'checkbox', 'color', 'file', 'radio', 'range', 'reset', 'submit'].map(type => `[type="${type}"]`);
+const FIELDS = `input:not(${NOT_TYPED_IN}), textarea, [contenteditable="true"]`;
+
+/** The field somebody types text in. */
+export const fieldOf = (target: EventTarget | null) => target instanceof Element ? target.closest(FIELDS) : null;
 
 export const isInField = (target: EventTarget | null) => target instanceof Element && target.closest(`${FIELDS}, select`) !== null;
 
 function hasOwnUndo(target: EventTarget | null): boolean {
-  const field = target instanceof Element ? target.closest(FIELDS) : null;
+  const field = fieldOf(target);
   if (!field) return false;
   return field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value !== '' : Boolean(field.textContent);
 }
