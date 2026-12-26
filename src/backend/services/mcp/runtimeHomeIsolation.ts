@@ -1,6 +1,6 @@
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import { loadItem, loadItemForBackup, saveItem } from '@/utils/storage/backend';
+import { inItemTurn, loadItem, loadItemForBackup, saveItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { assertMcpTransport } from './transportAdmission';
 
@@ -29,7 +29,7 @@ async function moveRetiredWorkspaceDefault(): Promise<boolean> {
       : server,
   ]));
   await saveItem(StorageKey.MCP_SERVERS, next);
-  await saveItem(StorageKey.SPEECH_SETTINGS, settings);
+  await inItemTurn(StorageKey.SPEECH_SETTINGS, async save => save(await loadItem(StorageKey.SPEECH_SETTINGS, settings)));
   return true;
 }
 

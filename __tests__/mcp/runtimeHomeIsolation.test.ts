@@ -1,11 +1,13 @@
+const mockSave = jest.fn();
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(),
   loadItemForBackup: jest.fn(),
-  saveItem: jest.fn(),
+  saveItem: (key: string, value: unknown) => mockSave(key, value),
+  inItemTurn: async (key: string, task: (save: (value: unknown) => Promise<void>) => unknown) => task(value => mockSave(key, value)),
 }));
 jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => 'runtime-home-test' }));
 
-import { loadItem, loadItemForBackup, saveItem } from '@/utils/storage/backend';
+import { loadItem, loadItemForBackup } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import {
@@ -15,7 +17,6 @@ import {
 
 const loadItemMock = jest.mocked(loadItem);
 const loadRawMock = jest.mocked(loadItemForBackup);
-const saveItemMock = jest.mocked(saveItem);
 
 function stdio(runtimeHomeMode?: MCPStdioConfig['runtimeHomeMode']): MCPStdioConfig {
   return {
@@ -40,7 +41,7 @@ describe('MCP runtime-home isolation policy', () => {
     _resetRuntimeHomeMigrationForTests();
     loadRawMock.mockResolvedValue(null);
     loadItemMock.mockResolvedValue({});
-    saveItemMock.mockResolvedValue(undefined);
+    mockSave.mockResolvedValue(undefined);
   });
 
   afterAll(() => {
@@ -65,7 +66,7 @@ describe('MCP runtime-home isolation policy', () => {
   it('moves a retired workspace-wide switch into each stdio server once', async () => {
     const settings = { experimental: { mcpRuntimeHomeIsolation: true, requireMcpAppLaunchClick: true } };
     loadRawMock.mockResolvedValue(settings);
-    loadItemMock.mockResolvedValue({
+    loadItemMock.mockImplementation(async key => key === StorageKey.SPEECH_SETTINGS ? settings : {
       follows: { ...stdio(), name: 'follows' },
       inherits: { ...stdio('inherit'), name: 'inherits' },
       host: { ...stdio('host'), name: 'host' },
@@ -76,8 +77,8 @@ describe('MCP runtime-home isolation policy', () => {
     await expect(resolveRuntimeHomeIsolation(stdio('inherit'))).resolves.toBe(true);
     await expect(resolveRuntimeHomeIsolation(stdio('host'))).resolves.toBe(false);
 
-    expect(saveItemMock).toHaveBeenCalledTimes(2);
-    const servers = saveItemMock.mock.calls[0];
+    expect(mockSave).toHaveBeenCalledTimes(2);
+    const servers = mockSave.mock.calls[0];
     expect(servers[0]).toBe(StorageKey.MCP_SERVERS);
     expect(servers[1]).toMatchObject({
       follows: { runtimeHomeMode: 'isolated' },
@@ -86,13 +87,13 @@ describe('MCP runtime-home isolation policy', () => {
       remote: { transport: 'streamable' },
     });
     expect(servers[1]).not.toHaveProperty('remote.runtimeHomeMode');
-    expect(saveItemMock.mock.calls[1]).toEqual([StorageKey.SPEECH_SETTINGS, settings]);
+    expect(mockSave.mock.calls[1]).toEqual([StorageKey.SPEECH_SETTINGS, settings]);
   });
 
   it('keeps the host home when the old switch cannot be read', async () => {
     loadRawMock.mockRejectedValue(new Error('locked'));
     await expect(resolveRuntimeHomeIsolation(stdio())).resolves.toBe(false);
-    expect(saveItemMock).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
   });
 
   it('does not apply runtime-home isolation to remote transports', async () => {

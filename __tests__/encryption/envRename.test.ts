@@ -4,8 +4,8 @@ import { makeLocalRequest } from '../utils/localRequest';
 
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
-  saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
-  loadItem: jest.fn(async (key: string, fallback: unknown) => store.get(key) ?? fallback),
+  loadItem: async (key: string, fallback: unknown) => store.get(key) ?? fallback,
+  inItemTurn: async (key: string, task: (save: (value: unknown) => Promise<void>) => unknown) => task(async value => { store.set(key, value); }),
 }));
 jest.mock('@/utils/encryption/secure', () => ({
   encryptWithPassword: async (value: string) => `v2:cipher-of-${value}`,

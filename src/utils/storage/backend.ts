@@ -120,8 +120,10 @@ export async function verifyStorage(): Promise<void> {
 //      temp-file/rename steps (last write wins cleanly).
 
 // Per-key write chains so same-key writes run one at a time. Different keys
-// still write concurrently.
-const writeChains = new Map<string, Promise<unknown>>();
+// still write concurrently. Next bundles this module more than once; all copies
+// share the chains, or a change read in one would undo a save of another.
+const chainHost = globalThis as typeof globalThis & { __flujoWriteChainsV1?: Map<string, Promise<unknown>> };
+const writeChains = chainHost.__flujoWriteChainsV1 ??= new Map();
 
 /** Reads a stored file, waiting out a short-lived lock by antivirus, the indexer or a writer's rename. */
 function readStoredText(filePath: string): Promise<string> {
@@ -359,19 +361,33 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
     await retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
     return;
   }
-  if (key === StorageKey.SPEECH_SETTINGS) value = settingsToSave(value);
+  await inItemTurn(key, save => save(value), assertCurrent);
+}
+
+/**
+ * Reads, changes and saves one file as one turn: whoever saves the same file meanwhile waits, so nobody's change is
+ * lost. Inside, save only with `save`; `saveItem` for the same file would wait for this turn and never come back.
+ */
+export async function inItemTurn<R>(
+  key: StorageKey,
+  task: (save: (value: unknown) => Promise<void>) => Promise<R>,
+  assertCurrent?: () => Promise<void>,
+): Promise<R> {
+  const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
-  await withWorkspaceMutation(async () => {
+  const save = async (value: unknown) => {
+    const saved = key === StorageKey.SPEECH_SETTINGS ? settingsToSave(value) : value;
+    await writeFileAtomic(filePath, JSON.stringify(saved, null, 2), assertCurrent);
+    tellStoredChange(key, undefined, saved);
+    log.verbose(`Successfully saved item to: ${filePath}`);
+  };
+  return withWorkspaceMutation(async () => {
     try {
       // Keyed per workspace (#406): the same StorageKey in two workspaces is two different files.
-      await oneAfterTheOther(writeChains, workspaceCacheKey('item', key), async () => {
-        await writeFileAtomic(filePath, JSON.stringify(value, null, 2), assertCurrent);
-        tellStoredChange(key, undefined, value);
-      });
-      log.verbose(`Successfully saved item to: ${filePath}`); // Changed to verbose
+      return await oneAfterTheOther(writeChains, workspaceCacheKey('item', key), () => task(save));
     } catch (error) {
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
-      throw error; // Re-throw the error after logging
+      throw error;
     }
   });
 }

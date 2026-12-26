@@ -200,7 +200,7 @@ beforeAll(async () => {
     expect(saved.success).toBe(true);
     const server: MCPStreamableConfig = { name: 'bench', transport: 'streamable', serverUrl: `http://127.0.0.1:${mcpPort}/mcp`,
       disabled: false, rootPath: '', env: {}, _buildCommand: '', _installCommand: '' };
-    expect(await mcpService.updateServerConfig('bench', server)).not.toHaveProperty('error');
+    expect(await mcpService.updateServerConfig('bench', server, { add: true })).not.toHaveProperty('error');
     const node = (id: string, type: string, properties: Record<string, unknown> = {}) =>
       ({ id, type, position: { x: 0, y: 0 }, data: { type, label: `${type} node`, properties } });
     const nodes = [
