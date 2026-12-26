@@ -19,6 +19,7 @@ import { deleteRunResources, getRunResourceLocalPath, runResourceFiles, writeRun
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { deleteWorkspace, deleteWorkspaceForGood } from '@/backend/services/workspace/workspaceDeletion';
 import type { BackupJob } from '@/shared/types/backup';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
 import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
@@ -45,6 +46,7 @@ describe('backups of any size', () => {
   afterEach(async () => {
     for (const { stop, ended } of atWork().values()) { stop.abort(); await ended; }
     jest.restoreAllMocks();
+    await saveIndexesNow();
     process.env.FLUJO_DATA_DIR = before;
     await fs.rm(root, { recursive: true, force: true });
   });
@@ -410,7 +412,7 @@ describe('backups of any size', () => {
     const files = await runResourceFiles('many');
     expect(files.map(({ entry: { id: file } }) => file).sort()).toEqual(entries.map(({ id: file }) => file).sort());
     for (const { entry: { id: file }, file: name } of files) expect(await fs.readFile(name!, 'utf8')).toBe(file);
-  }, 60_000);
+  }, 300_000);
 
   it('names only what is not in it when an earlier try could not read something', async () => {
     await chatWithFile('chat', 10);

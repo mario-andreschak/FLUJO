@@ -131,6 +131,9 @@ export interface FlowRunInput extends FlowReplayInputs {
    */
   personaAttribution?: PersonaAttribution;
 
+  /** What whoever started the run says last in its chat once it worked, saved with its end. */
+  lastWord?: () => Promise<FlujoChatMessage | undefined>;
+
   /**
    * Dispatcher-only exact MCP config names projected into this top-level
    * Persona Activity. Runtime-only; never serialized into a dispatch envelope
