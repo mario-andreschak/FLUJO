@@ -1,14 +1,15 @@
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { STATISTICS_THIS_MACHINE, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
+import { STATISTICS_THIS_MACHINE, STATISTICS_WORKSPACE_OWNER, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { distinctNames } from '@/utils/shared/distinctNames';
 
-type Row = Pick<StatisticsRankingRow, 'id' | 'name' | 'since'>;
+type Row = Pick<StatisticsRankingRow, 'id' | 'name' | 'since' | 'isGone'>;
 
 /** Rows only this page has words for, by their id. */
 export function useOwnWords(): Partial<Record<StatisticsDimension, Record<string, string>>> {
   const { t } = useI18n();
   return {
     machines: { [STATISTICS_THIS_MACHINE]: t('usage.thisMachine') },
+    people: { [STATISTICS_WORKSPACE_OWNER]: t('usage.nobodySignedIn') },
     providers: { fleet: t('aiModels.line.otherMachine'), a2a: t('models.outside.provider') },
   };
 }
@@ -17,8 +18,14 @@ export function useOwnWords(): Partial<Record<StatisticsDimension, Record<string
 export function useRowNames() {
   const { t, formatDate } = useI18n();
   const ownWords = useOwnWords();
-  const nameOf = (kind: StatisticsDimension, { id, name, since }: Row): string => ownWords[kind]?.[id]
-    ?? (name || (since ? t('usage.versionOf', { date: formatDate(`${since}T12:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }) }) : id));
+  const goneWords: Partial<Record<StatisticsDimension, string>> = {
+    flows: t('usage.gone.flows'), personas: t('usage.gone.personas'), plannedExecutions: t('usage.gone.plannedExecutions'), people: t('usage.gone.people'),
+  };
+  const nameOf = (kind: StatisticsDimension, { id, name, since, isGone }: Row): string => {
+    if (ownWords[kind]?.[id]) return ownWords[kind][id];
+    if (name) return isGone ? t('usage.gone', { name }) : name;
+    return since ? t('usage.versionOf', { date: formatDate(`${since}T12:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }) }) : goneWords[kind] ?? id;
+  };
   return (kind: StatisticsDimension, rows: readonly Row[]): Map<string, string> =>
     distinctNames(rows, row => nameOf(kind, row), [({ id }) => id.slice(-6), ({ id }) => id]);
 }

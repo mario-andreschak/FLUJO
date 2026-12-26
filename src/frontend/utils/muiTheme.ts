@@ -635,7 +635,7 @@ export function createAppTheme(mode: PaletteMode) {
             '&.MuiAlert-standard.MuiAlert-colorSuccess': { backgroundColor: colors.goodSoft },
             '&.MuiAlert-standard.MuiAlert-colorInfo': { backgroundColor: colors.accentSoft },
           },
-          message: { flex: '1 1 180px', minWidth: 0 },
+          message: { flex: '1 1 180px', minWidth: 0, overflow: 'visible', overflowWrap: 'anywhere' },
         },
       },
       MuiLink: {

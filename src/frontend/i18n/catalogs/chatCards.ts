@@ -185,6 +185,8 @@ export const chatCardMessageRows = {
   'chat.card.keepNote': ['Keep', 'Conservar', 'Behalten', 'Garder', 'Tieni', 'Manter', '保留'],
   'chat.card.dropNote': ['Don\'t keep', 'No conservar', 'Nicht behalten', 'Ne pas garder', 'Non tenere', 'Não manter', '不保留'],
   'chat.card.noteInstead': ['Instead of: {text}', 'En lugar de: {text}', 'Statt: {text}', 'Au lieu de : {text}', 'Invece di: {text}', 'Em vez de: {text}', '代替：{text}'],
+  'chat.card.remembered': ['Remembered, from you: {text}', 'Recordado, de ti: {text}', 'Gemerkt, von dir: {text}', 'Retenu, de vous : {text}', 'Ricordato, da te: {text}', 'Lembrado, de você: {text}', '已记住，来自你：{text}'],
+  'chat.card.notRemembered': ['No longer remembered: {text}', 'Ya no se recuerda: {text}', 'Nicht mehr gemerkt: {text}', 'N’est plus retenu : {text}', 'Non più ricordato: {text}', 'Não é mais lembrado: {text}', '不再记住：{text}'],
   'chat.card.working': ['Working', 'Trabajando', 'Arbeitet', 'En cours', 'Al lavoro', 'Trabalhando', '进行中'],
   'chat.card.waits': ['Waiting', 'En espera', 'Wartet', 'En attente', 'In attesa', 'Aguardando', '等待中'],
   'chat.card.paused': ['Paused', 'En pausa', 'Angehalten', 'En pause', 'In pausa', 'Pausado', '已暂停'],

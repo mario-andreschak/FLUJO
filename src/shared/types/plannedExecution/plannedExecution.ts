@@ -1,7 +1,7 @@
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
-import type { ChatRun, ChatSetup } from '@/shared/types/chatPage';
+import type { ChatRun, ChatSetup, EndReason } from '@/shared/types/chatPage';
 import { isAtMostDaily } from '@/utils/shared/cron';
 
 /**
@@ -27,6 +27,8 @@ export interface ScheduleTriggerConfig {
    * Never replays every missed occurrence — one catch-up run at most.
    */
   catchUp?: boolean;
+  /** Only every so many weeks, counted from the week of this day (YYYY-MM-DD). A pattern alone cannot say that. */
+  everyWeeks?: { count: number; from: string };
 }
 
 export interface WebhookTriggerConfig {
@@ -293,6 +295,14 @@ export interface ShownRun extends RunRecord {
   hasChat?: true;
 }
 
+/** What one automation did in a span of time. */
+export interface RunsOfAutomation {
+  id: string;
+  count: number;
+  /** The newest first, not always all of them. */
+  runs: ShownRun[];
+}
+
 export const AUTOMATION_TELLS = ['always', 'problems', 'never'] as const;
 export type AutomationTell = typeof AUTOMATION_TELLS[number];
 
@@ -313,12 +323,25 @@ export interface RunNow {
   conversationId?: string;
   /** Its chat can be opened. */
   hasChat?: true;
+  /** It waits for the answer of a person. Until then it is not over, and the next start has its turn after it. */
+  asks?: true;
   /** What its chat says that it waits for. */
   waits?: Pick<ChatRun, 'retryAt' | 'there' | 'waitsFor' | 'app' | 'automation'>;
 }
 
 /** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */
 export const catchesUp = ({ catchUp, cron }: Pick<ScheduleTriggerConfig, 'catchUp' | 'cron'>): boolean => catchUp ?? isAtMostDaily(cron);
+
+/** Whether it waits until the time a person chose. */
+export const restsUntilLater = ({ pausedUntil }: Pick<PlannedExecution, 'pausedUntil'>, now = Date.now()): boolean =>
+  pausedUntil !== undefined && Date.parse(pausedUntil) > now;
+
+/** The end of a pause that leaves out this start and none after it. */
+export const rightAfter = (start: string): string => new Date(Date.parse(start) + 1_000).toISOString();
+
+/** Whether something else than a person may start it now. */
+export const isSwitchedOn = (execution: Pick<PlannedExecution, 'enabled' | 'pausedUntil'>, now = Date.now()): boolean =>
+  execution.enabled && !restsUntilLater(execution, now);
 
 /** More than once a day: by its times, or by its last two runs when something else starts it. */
 export function startsOften(trigger: TriggerConfig, runs: readonly Pick<RunRecord, 'firedAt'>[]): boolean {
@@ -350,6 +373,8 @@ export interface PlannedExecution {
   /** Starred by the user, so it stands at the top of the list. */
   favorite?: boolean;
   enabled: boolean;
+  /** Nothing starts before this time. A start planned for exactly then happens. */
+  pausedUntil?: string;
   /** The flow to run when the trigger fires. Empty when an AI does the work. */
   flowId: string;
   /** The AI that does the work when no agent does. Another one stands in for it when it is gone, as in a chat. */
@@ -463,6 +488,9 @@ export interface PlannedExecutionsFile {
   version: 1;
   /** Global pause switch — when true nothing is armed. */
   paused: boolean;
+  pausedAt?: string;
+  /** All of them go on by themselves then: the amount for the month was spent. */
+  goesOnAt?: string;
   executions: PlannedExecution[];
 }
 
@@ -493,6 +521,11 @@ export type AutomationReason =
   | { kind: 'left-out' }
   | { kind: 'locked' }
   | { kind: 'still-running' }
+  | { kind: 'waits-for-answer' }
+  | { kind: 'flujo-closed' }
+  | { kind: 'computer-slept' }
+  /** A person paused it until later. */
+  | { kind: 'paused' }
   | { kind: 'exclusive-run' }
   | { kind: 'condition-not-met'; because?: string }
   | { kind: 'condition-unanswered' }
@@ -506,6 +539,8 @@ export type AutomationReason =
   | { kind: 'had-to-ask' }
   /** A person stopped it. */
   | { kind: 'stopped' }
+  /** Its work ended as that of any chat does. The two below are such ends from before FLUJO kept this. */
+  | { kind: 'ended'; error: EndReason; modelId?: string }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | AppProblem
@@ -557,6 +592,8 @@ export interface RunRecord {
   stalled?: true;
   /** FLUJO ended during the run. It was not started again by itself; "Run again" does that with the same data. */
   interrupted?: true;
+  /** Starts of a timetable that nothing came of, in one record. */
+  missed?: { count: number; from: string; to: string };
   /** Problems the run's steps reported with report_problem (#1701). */
   problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
   /** A valid negative verdict consumes a watched change without running work. */

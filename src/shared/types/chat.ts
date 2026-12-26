@@ -396,6 +396,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     cacheReadTokens?: number;
     /** Subset of `promptTokens` written to the provider prompt cache. */
     cacheWriteTokens?: number;
+    /** What the call cost, where the service tells it. */
+    costUsd?: number;
   };
 
   /**
@@ -417,6 +419,7 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     totalTokens: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    costUsd?: number;
   };
 
   /**

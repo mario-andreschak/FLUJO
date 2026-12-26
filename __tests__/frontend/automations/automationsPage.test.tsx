@@ -2,6 +2,7 @@
 
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
@@ -10,6 +11,7 @@ import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
 import type { NewChat } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
+import type { StatisticsSummary } from '@/shared/types/statistics';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { reach } from '@/frontend/services/reach';
@@ -28,7 +30,11 @@ jest.mock('next/navigation', () => {
 
 const click = (element: HTMLElement) => { fireEvent.click(element); };
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
-const press = async (name: string | RegExp) => click(await button(name));
+const press = async (name: string | RegExp) => {
+  const pressed = await button(name);
+  await waitFor(() => expect(pressed).toBeEnabled());
+  click(pressed);
+};
 const type = (name: string | RegExp, value: string) => { fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } }); };
 const pick = async (label: RegExp | string, option: string) => {
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
@@ -163,7 +169,7 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled).map(({ execution }) => execution.id)).toEqual(['third']));
     click(within(bar).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('2 automations deleted.')).toBeInTheDocument();
-    await press('Undo');
+    click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
     await waitFor(() => expect(flujo.entries.map(({ execution }) => execution.id).sort()).toEqual(['mail', 'report', 'third']));
   });
 });
@@ -287,6 +293,12 @@ describe('a change', () => {
     expect(await screen.findByText('EACCES')).toBeInTheDocument();
   });
 
+  it('keeps the place of "Pause all" while the automations are read, so nothing below moves', async () => {
+    renderPage([mail()]);
+    expect(screen.getByRole('button', { name: 'Pause all' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause all' })).toBeEnabled());
+  });
+
   it('pauses all in one click, says so in one line and goes on from there', async () => {
     const { flujo } = renderPage([mail()]);
     await press('Pause all');
@@ -366,8 +378,68 @@ describe('one automation', () => {
     const ended = run('ended', { status: 'error', reason: { kind: 'stopped' } });
     renderPage([mail({}, { lastRun: ended })], { address: '/automation/triggers?automation=mail', runs: [ended] });
     const runs = await screen.findByRole('region', { name: 'Last runs' });
-    expect(await within(runs).findByText('Stopped · Somebody stopped this run')).toBeInTheDocument();
+    expect(await within(runs).findByText('Somebody stopped this run')).toBeInTheDocument();
     expect(screen.queryByText(/Failed/)).toBeNull();
+  });
+
+  describe('its next start', () => {
+    const daily = () => mail({ trigger: { type: 'schedule', cron: '0 9 * * *', timezone: 'UTC' } }, { status: { nextRun: '2026-12-25T09:00:00.000Z' } });
+    const page = { address: '/automation/triggers?automation=mail' };
+
+    it('is skipped from the place that says when it is, and comes back with Undo', async () => {
+      const { update } = renderPage([daily()], page);
+      await press('Skip or pause “Morning mail”');
+      click(await screen.findByRole('menuitem', { name: /^Skip the next start/ }));
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: '2026-12-25T09:00:01.000Z' }));
+      expect(await screen.findByText(/“Morning mail” leaves out this start: tomorrow/)).toBeInTheDocument();
+      await press('Undo');
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: null }));
+    });
+
+    it('waits until the day and time a person chose', async () => {
+      const { update } = renderPage([daily()], page);
+      await press('Skip or pause “Morning mail”');
+      click(await screen.findByRole('menuitem', { name: 'Pause until …' }));
+      const until = await screen.findByLabelText('Until');
+      fireEvent.change(until, { target: { value: '2020-01-01T08:00' } });
+      expect(await button('Pause')).toBeDisabled();
+      fireEvent.change(until, { target: { value: '2027-01-04T08:00' } });
+      await press('Pause');
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: new Date('2027-01-04T08:00').toISOString() }));
+    });
+  });
+
+  it('names a run that goes on when its automation is switched off or deleted, and stops it', async () => {
+    const stopRun = jest.spyOn(chatService, 'cancel').mockResolvedValue(undefined as never);
+    const going = () => mail({}, { now: [{ runId: '1', since: minutesAgo(2), conversationId: 'c1' }, { runId: '2', since: minutesAgo(1), conversationId: 'c2', asks: true }] });
+    renderPage([going(), report()], { address: '/automation/triggers?automation=mail' });
+    click(await screen.findByRole('switch', { name: 'Switched on' }));
+    expect(await screen.findByText('“Morning mail” is switched off. A run still works: Morning mail.')).toBeInTheDocument();
+    stopRun.mockRejectedValueOnce(new Error('offline'));
+    await press('Stop it');
+    expect(await screen.findByRole('alert')).toHaveTextContent('It could not be stopped and still works. Please try again.');
+    await press('Stop it');
+    await waitFor(() => expect(screen.queryByText(/A run still works/)).not.toBeInTheDocument());
+    expect(stopRun.mock.calls.map(([id]) => id)).toEqual(['c1', 'c1']);
+  });
+
+  it('keeps saying how long it is paused when something else about it changes', async () => {
+    const { update } = renderPage([mail({ pausedUntil: '2026-12-31T08:00:00.000Z' })], { address: '/automation/triggers?automation=mail' });
+    update.mockReturnValue(new Promise(() => undefined));
+    await press('More for Morning mail');
+    click(await screen.findByRole('menuitem', { name: 'Add a star' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', { favorite: true }));
+    expect(screen.getAllByText(/^Paused until /)).not.toHaveLength(0);
+  });
+
+  it('says in one line which starts were left out, and offers to make up for them', async () => {
+    const closed = run('closed', { status: 'skipped', firedAt: minutesAgo(180), finishedAt: minutesAgo(180), reason: { kind: 'flujo-closed' }, missed: { count: 24, from: minutesAgo(300), to: minutesAgo(180) } });
+    const { runNow } = renderPage([mail({}, { lastRun: closed })], { address: '/automation/triggers?automation=mail', runs: [closed] });
+    const runs = await screen.findByRole('region', { name: 'Last runs' });
+    expect(await within(runs).findByText('FLUJO was closed')).toBeInTheDocument();
+    expect(runs).toHaveTextContent('24 starts left out');
+    click(within(runs).getByRole('button', { name: 'Run it now' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalled());
   });
 
   it('leads to the chat of a run that waits for an answer', async () => {
@@ -692,6 +764,62 @@ describe('the other tabs', () => {
     executions: [planned('mail', 'Morning mail'), planned('report', 'Weekly report', { trigger: { type: 'webhook' }, triggerKind: 'webhook' })],
   } as unknown as AutomationMapResponse;
 
+  it('shows above now what really ran and how it went, and opens that run', async () => {
+    const runs = [
+      run('1', { status: 'error', firedAt: minutesAgo(90), finishedAt: minutesAgo(89), reason: { kind: 'stopped' } }),
+      run('2', { status: 'skipped', firedAt: minutesAgo(30), reason: { kind: 'still-running' } }),
+    ];
+    renderPage([mail(), report()], { address: '/automation/triggers?view=day', map, runs });
+    const row = await screen.findByRole('button', { name: /Morning mail.*Somebody stopped this run/ });
+    expect(screen.getByRole('button', { name: /Morning mail.*The run before was still going/ })).toBeInTheDocument();
+    click(row);
+    expect(await screen.findByRole('dialog', { name: /Today/ })).toBeInTheDocument();
+  });
+
+  it('offers for a run of the day what helps, and leads to its automation', async () => {
+    const noCredit = run('1', { status: 'error', firedAt: minutesAgo(90), reason: { kind: 'ended', error: { message: 'x', httpStatus: 402, provider: 'openai' } as never } });
+    const { runNow } = renderPage([mail({ personaId: 'jim' }), report()], { address: '/automation/triggers?view=day', map, runs: [noCredit] });
+    click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: /Today/ }));
+    expect(sheet.getByRole('link', { name: 'Use another AI' })).toHaveAttribute('href', agentHref('jim', { tab: 'setup' }));
+    click(sheet.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalledWith('mail', undefined));
+    click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
+    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Morning mail' }));
+    expect(window.location.search).toBe('?automation=mail');
+  });
+
+  it('makes up for a start of the day that was left out', async () => {
+    const missed = run('1', { status: 'skipped', firedAt: minutesAgo(30), reason: { kind: 'flujo-closed' } });
+    const { runNow } = renderPage([mail({}, { lastRun: missed }), report()], { address: '/automation/triggers?view=day', map, runs: [missed] });
+    await press('Run it now');
+    await waitFor(() => expect(runNow).toHaveBeenCalledTimes(1));
+    click(await screen.findByRole('button', { name: /Morning mail.*FLUJO was closed/ }));
+    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Run it now' }));
+    await waitFor(() => expect(runNow).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows a day only once its runs are read, so that no row moves away', async () => {
+    const { flujo } = renderPage([mail(), report()], { address: '/automation/triggers?view=day', map, runs: [run('1', { firedAt: minutesAgo(90) })] });
+    const answers: (() => void)[] = [];
+    jest.spyOn(plannedExecutionsService, 'loadRunsBetween').mockImplementation(() => new Promise(resolve => { answers.push(() => resolve([{ id: 'mail', count: 1, runs: flujo.runs }])); }));
+    await waitFor(() => expect(answers).not.toHaveLength(0));
+    expect(await screen.findByRole('button', { name: 'Previous day' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Morning mail/ })).not.toBeInTheDocument();
+    await act(async () => answers.forEach(answer => answer()));
+    expect(await screen.findAllByRole('button', { name: /Morning mail/ })).toHaveLength(2);
+  });
+
+  it('puts a run that is not over yet where it began, with its time', async () => {
+    const since = minutesAgo(60);
+    const working = { ...map, executions: [planned('mail', 'Morning mail', { status: { armed: true, running: true, runningSince: since } })] } as unknown as AutomationMapResponse;
+    const runs = [run('1', { firedAt: minutesAgo(90), finishedAt: minutesAgo(89) }), run('2', { firedAt: minutesAgo(30), finishedAt: minutesAgo(29) })];
+    renderPage([mail()], { address: '/automation/triggers?view=day', map: working, runs });
+    await screen.findAllByRole('button', { name: /Morning mail.*Done/ });
+    const rows = screen.getAllByRole('button', { name: /\d:\d\d.*Morning mail/ }).map(({ textContent }) => /Working/.test(textContent!));
+    expect(rows.slice(0, 3)).toEqual([false, true, false]);
+  });
+
   it('shows a day, moves to another one in the address and opens what is clicked', async () => {
     renderPage([mail(), report()], { address: '/automation/triggers?view=day&day=2026-12-31', map });
     expect(await screen.findByText(/Thursday, December 31, 2026/)).toBeInTheDocument();
@@ -703,6 +831,14 @@ describe('the other tabs', () => {
     click(await screen.findByRole('button', { name: /Morning mail/ }));
     expect(window.location.search).toBe('?automation=mail');
     expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
+  });
+
+  it('says that there is nothing to see on the map when no automation starts another one', async () => {
+    renderPage([mail(), report()], { address: '/automation/triggers?view=map', map });
+    expect(await screen.findByText('No automation starts another one, so there is nothing to see here.')).toBeInTheDocument();
+    await press('Go to the list');
+    expect(window.location.search).toBe('');
+    expect(rowNames()).toEqual(['mail', 'report']);
   });
 
   it('speaks the language of the person, also for the times', async () => {
@@ -835,4 +971,14 @@ it('keeps to the clock of this person when an automation gets another start', as
   click(await screen.findByRole('radio', { name: 'At a set time' }));
   await press('Save');
   await waitFor(() => expect(update).toHaveBeenCalledWith('report', { trigger: { type: 'schedule', cron: '0 9 * * *', timezone: own } }));
+});
+
+it('says what an automation used this month, and nothing about money nobody reported', async () => {
+  const used = { runs: 10, usage: { totalTokens: 12_000 } } as StatisticsSummary;
+  const page = renderPage([mail()], { address: '/automation/triggers?automation=mail', month: { ...used, cost: { usd: 0.12 } } as StatisticsSummary });
+  expect(await screen.findByRole('link', { name: /^This month: .*0\.12.*10 runs$/ })).toHaveAttribute('href', expect.stringContaining('plannedExecutionId=mail'));
+  page.unmount();
+  renderPage([mail()], { address: '/automation/triggers?automation=mail', month: used });
+  const line = await screen.findByRole('link', { name: /^This month: .*10 runs$/ });
+  expect(line).not.toHaveTextContent(/\$|USD|not reported/);
 });

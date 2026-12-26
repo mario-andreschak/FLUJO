@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { Box, Stack, Typography } from '@mui/material';
 import { Field, Fold, LongList, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import { chatsOfNote } from '@/shared/utils/chatsOfNote';
@@ -13,12 +14,30 @@ import { useAgentPage } from '../AgentContext';
 import RecordLinks from '../RecordLinks';
 import { dayTime, noteSource } from './notes';
 
-function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
+/** What somebody typed for a new note. */
+export interface TypedNote {
+  content: string;
+  from: string;
+  until: string;
+}
+
+export const NOTHING_TYPED: TypedNote = { content: '', from: '', until: '' };
+
+interface NoteFormProps {
+  note?: MemoryItem;
+  typed: TypedNote;
+  onClose: () => void;
+  /** The person wants the new note back that they did not add. */
+  onWriteOn: (typed: TypedNote) => void;
+}
+
+/** However it is left, nothing that was typed is lost. */
+function NoteForm({ note, typed, onClose, onWriteOn }: NoteFormProps) {
   const { t } = useI18n();
-  const { id, change } = useAgentPage();
-  const [content, setContent] = useState(note?.content ?? '');
-  const [from, setFrom] = useState(dayInputValue(note?.validFrom));
-  const [until, setUntil] = useState(dayInputValue(note?.validUntil));
+  const { id, act, change, offerUndo } = useAgentPage();
+  const [content, setContent] = useState(note?.content ?? typed.content);
+  const [from, setFrom] = useState(note ? dayInputValue(note.validFrom) : typed.from);
+  const [until, setUntil] = useState(note ? dayInputValue(note.validUntil) : typed.until);
   const [requestId] = useState(() => `memory_${uuidv4().replaceAll('-', '')}`);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -28,16 +47,29 @@ function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void })
   const changed = content.trim() !== (note?.content ?? '').trim() || validFrom !== note?.validFrom || validUntil !== note?.validUntil;
   const readOnly = note?.status === 'forgotten' || note?.status === 'superseded';
 
-  const save = async () => {
+  const correct = (before: MemoryItem) => {
+    if (readOnly || !content.trim() || !changed) return;
+    const dates = backwards ? before : { validFrom, validUntil };
+    void act(() => personasService.correctMemory(id, before, content.trim(), { validFrom: dates.validFrom, validUntil: dates.validUntil }), {
+      message: t('agentPage.memory.changedNote'), run: () => personasService.restoreMemory(id, before.id),
+    });
+  };
+  const putAside = () => {
+    if (content.trim() && !saving) offerUndo({ message: t('agentPage.memory.notAdded'), run: async () => onWriteOn({ content, from, until }) });
+  };
+  const leave = useLatest(() => (note ? correct(note) : putAside()));
+  useEffect(() => () => leave.current(), [leave]);
+
+  const add = async () => {
     setSaving(true);
     setFailed(false);
     try {
-      await change<unknown>(() => (note ? personasService.correctMemory(id, note, content.trim(), { validFrom, validUntil }) : personasService.createMemory(id, {
+      await change<unknown>(() => personasService.createMemory(id, {
         content: content.trim(),
         requestId,
         ...(validFrom === undefined ? {} : { validFrom }),
         ...(validUntil === undefined ? {} : { validUntil }),
-      })));
+      }));
       onClose();
     } catch {
       setFailed(true);
@@ -52,7 +84,7 @@ function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void })
       spacing={2.5}
       onSubmit={(event: React.FormEvent) => {
         event.preventDefault();
-        if (content.trim() && changed && !backwards && !saving) void save();
+        if (content.trim() && !backwards && !saving) void add();
       }}
     >
       <Field
@@ -78,9 +110,11 @@ function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void })
         </Box>
       </Fold>
       {failed ? <Typography role="alert" color="error">{t('agentPage.failedKept')}</Typography> : null}
-      <MainButton type="submit" loading={saving} disabled={!content.trim() || !changed || backwards} sx={{ alignSelf: 'flex-start' }}>
-        {t(failed ? 'ui.tryAgain' : note ? 'agentPage.memory.save' : 'agentPage.memory.add')}
-      </MainButton>
+      {note ? null : (
+        <MainButton type="submit" loading={saving} disabled={!content.trim() || backwards} sx={{ alignSelf: 'flex-start' }}>
+          {t(failed ? 'ui.tryAgain' : 'agentPage.memory.add')}
+        </MainButton>
+      )}
     </Stack>
   );
 }
@@ -124,13 +158,16 @@ function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
 }
 
 /** Writes a new note, or shows one: correct it, see where it comes from, and what it said before. */
-export default function NoteSheet({ open, opened, onClose }: { open: boolean; opened?: PersonaNotes['opened']; onClose: () => void }) {
+export default function NoteSheet({ open, opened, typed, onClose, onWriteOn }: {
+  open: boolean;
+  opened?: PersonaNotes['opened'];
+} & Pick<NoteFormProps, 'typed' | 'onClose' | 'onWriteOn'>) {
   const { t } = useI18n();
   const note = opened?.note;
   return (
     <Sheet open={open} title={t(note ? 'agentPage.memory.note' : 'agentPage.memory.add')} onClose={onClose}>
       <Stack useFlexGap spacing={3} key={note?.id ?? 'new'}>
-        <NoteForm note={note} onClose={onClose} />
+        <NoteForm note={note} typed={typed} onClose={onClose} onWriteOn={onWriteOn} />
         {opened ? <WhereFrom {...opened} /> : null}
       </Stack>
     </Sheet>

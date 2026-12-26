@@ -6,11 +6,12 @@ import type { AutomationNames, Words } from '@/frontend/utils/automationText';
 import type { PlannedExecution, PlannedExecutionStatus, ShownRun } from '@/shared/types/plannedExecution';
 
 export const wordsIn = (locale: SupportedLocale): Words => ({
+  locale,
+  formatList: values => new Intl.ListFormat(locale).format(values),
   t: (key, values) => translate(locale, key, values),
   tp: (key, count, values) => translatePlural(locale, key, count, values),
   formatDate: (date, options) => formatDate(locale, date, options),
   formatRelative: (value, unit) => formatRelative(locale, value, unit),
-  locale,
 });
 
 export const names: AutomationNames = {

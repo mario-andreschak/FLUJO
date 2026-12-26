@@ -10,6 +10,7 @@ import isEqual from 'lodash/isEqual';
 import isUndefined from 'lodash/isUndefined';
 import omit from 'lodash/omit';
 import omitBy from 'lodash/omitBy';
+import pick from 'lodash/pick';
 import uniq from 'lodash/uniq';
 import zip from 'lodash/zip';
 import { v4 as uuidv4 } from 'uuid';
@@ -24,10 +25,12 @@ import {
   AutomationProblem,
   type AutomationReason,
   isPersonaControlledPlannedExecution,
+  isSwitchedOn,
   mcpEventDelivery,
   mcpEventSource,
   AUTOMATION_TELLS,
   catchesUp,
+  restsUntilLater,
   tellOf,
   validateAutomationAiGate,
   withoutLegacyAiGate,
@@ -41,9 +44,13 @@ import {
   TriggerFirePayload,
   type WorkerRecoveryStatus,
 } from '@/shared/types/plannedExecution';
+import { END_REASON, type EndReason } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
+import { answerWhoMayTryAgain } from './mayTryAgain';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { cancelAllRunningConversations } from '@/backend/execution/flow/cancellationCoordinator';
 import {
   acquireWorkspaceRunBarrier, automationAtWorkAlone, isHeldBack, isRunHeldBack, waitForWorkspaceRunAdmission,
@@ -54,6 +61,7 @@ import { ArmedTrigger } from './triggers/types';
 import {
   armSchedule,
   catchUpOccurrence,
+  startsBetween,
   timedStart,
   plannedNextRun,
 } from './triggers/schedule';
@@ -294,6 +302,8 @@ interface LiveStart {
   /** Settles when the start has to wait for the first time. */
   waits: Promise<void>;
   onWait: () => void;
+  /** It stood in the line when its automation came to rest. One that a person starts by hand after that does not wait. */
+  waitsForSwitch?: boolean;
   /** Why the start will not run any more. */
   dropped?: Dropped;
 }
@@ -313,16 +323,26 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
 function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
   if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
   const modelId = modelsUsed?.at(-1);
-  const { code, errorClass } = normalizeChatError(error);
-  if (code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
-  const app = sharedState?.lastError?.app;
-  if (app) return app;
-  switch (errorClass) {
-    case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
-    case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };
-    default: return undefined;
-  }
+  return reasonOfEnd(sharedState?.lastError ?? (error && normalizeChatError(error)), modelId);
 }
+
+function reasonOfEnd(error: EndReason | undefined, modelId?: string): AutomationReason | undefined {
+  if (!error) return undefined;
+  if (error.code === HOST_ACCESS_REQUIRED) return { kind: 'host-only' };
+  return error.app ?? { kind: 'ended', error: pick(error, END_REASON), ...(modelId ? { modelId } : {}) };
+}
+
+/** How an automation stood until now: not known because FLUJO was closed, or switched on, or off, or resting until a time that has come. */
+type BeforeArming = 'closed' | 'on' | 'off' | { restedUntil: number };
+
+const MISSED_TEXT = {
+  'flujo-closed': 'FLUJO was closed',
+  'computer-slept': 'The computer slept',
+  paused: 'Paused by a person until later',
+} as const;
+
+/** A longer timer of Node would end at once. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 /** 'again': look at the settings and the line once more. 'later': nothing can start yet, try again after a pause. */
 type NotStarted = 'again' | 'later';
@@ -379,6 +399,16 @@ export interface ApprovedPersonaTerminalInput {
   };
 }
 
+/** A run that is not over although it holds no place here: an agent with memory works on it, or it asked a person. */
+interface OpenRun {
+  runId: string;
+  executionId: string;
+  conversationId: string;
+  since: string;
+  isManual: boolean;
+  asks: boolean;
+}
+
 interface PersonaAdmissionObserver {
   resolve(value: { runId: string; dispatchId?: string; record?: RunRecord }): void;
   reject(error: unknown): void;
@@ -425,6 +455,12 @@ export class SchedulerService {
    * getStatus() — issue #50.
    */
   private running = new ToldMap<Map<string, string>>('automations');
+  /** By the id of the chat. */
+  private open = new ToldMap<OpenRun>('automations');
+  /** What runs that asked come to in the end, by the id of the chat. */
+  private answers = new Map<string, Promise<RunRecord>>();
+  /** Looks at the automations again when the first pause is over. */
+  private pauseTimer?: NodeJS.Timeout;
   /** Every start between its acceptance and the end of its run, by run id. */
   private live = new ToldMap<LiveStart>('automations');
   /** Starts that wait for the run before them, per execution id. */
@@ -464,6 +500,8 @@ export class SchedulerService {
   private hasArmed = false;
   /** What was switched on at the last look. One that is not among them starts from now on and has missed nothing. */
   private meantToStart?: ReadonlySet<string>;
+  /** When those go on by themselves that only rest. */
+  private restUntil: ReadonlyMap<string, number> = new Map();
   /** Process-local joins for durable projection reconciliation; disk is source of truth. */
   private personaProjectionCompletions = new Map<string, Promise<RunRecord>>();
   /** Joins duplicate live/startup drains of the same durable file batch. */
@@ -513,16 +551,18 @@ export class SchedulerService {
     this.ready = new Promise(resolve => { armed = resolve; });
     try {
       await this.bringUpToDate().catch((error: unknown) => log.error('Automations from before are brought up to date with the next start', error));
+      await this.followOpenQuestions();
       await this.resumeStartLine();
       await this.reconcile();
+      // Subscribers are armed by reconcile before recovery publication, so a
+      // terminal event pending from the prior process cannot be dropped at boot.
+      await this.drainTerminalPublications();
+      await this.reconcileDurableFileWatchIntents(false);
+      // The next start of an agent with memory has its turn after the one it has already.
+      await this.reconcilePersonaSchedulerProjections(false);
     } finally {
       armed();
     }
-    // Subscribers are armed by reconcile before recovery publication, so a
-    // terminal event pending from the prior process cannot be dropped at boot.
-    await this.drainTerminalPublications();
-    await this.reconcileDurableFileWatchIntents(false);
-    await this.reconcilePersonaSchedulerProjections(false);
   }
 
   /** Automations from before go on with the whole agent instead of an inner part of it, and say in which folder they work. */
@@ -578,7 +618,7 @@ export class SchedulerService {
   private isRetiredTrigger(id: string, file: PlannedExecutionsFile): boolean {
     if (file.paused) return false;
     const current = file.executions.find(execution => execution.id === id);
-    if (!current || !current.enabled || current.personaRetired || current.personaArchived) return true;
+    if (!current || !isSwitchedOn(current) || current.personaRetired || current.personaArchived) return true;
     let armedTrigger: PlannedExecution['trigger'] | undefined;
     try {
       armedTrigger = (JSON.parse(this.armedConfigurations.get(id) ?? 'null') as PlannedExecution | null)?.trigger;
@@ -609,13 +649,26 @@ export class SchedulerService {
     const restingAgents = await agentsInTrash(file.executions);
     const rests = ({ personaId }: PlannedExecution) => !!personaId && restingAgents.has(personaId);
     const configurations = new Map(file.executions
-      .filter(execution => !file.paused && execution.enabled && !rests(execution)
+      .filter(execution => !file.paused && isSwitchedOn(execution) && !rests(execution)
         && !execution.personaRetired && !execution.personaArchived
         && !isIncompletePersonaControlledExecution(execution)
         && (!isWorkerMode() || this.workerRecoveryStatuses.get(execution.id)?.eligible === true))
       .map(execution => [execution.id, runtimeConfiguration(execution)] as const));
-    const { meantToStart } = this;
-    this.meantToStart = new Set(file.executions.filter(execution => !file.paused && execution.enabled && !rests(execution)).map(({ id }) => id));
+    const { meantToStart, restUntil } = this;
+    const now = Date.now();
+    this.meantToStart = new Set(file.executions.filter(execution => !file.paused && isSwitchedOn(execution) && !rests(execution)).map(({ id }) => id));
+    answerWhoMayTryAgain((id, conversationId) => this.mayTryAgain(id, conversationId));
+    this.restUntil = new Map(file.executions
+      .filter(execution => execution.enabled && !rests(execution) && (file.paused ? file.goesOnAt : restsUntilLater(execution, now)))
+      .map(({ id, pausedUntil }) => [id, Math.max(Date.parse(file.goesOnAt ?? '') || 0, Date.parse(pausedUntil ?? '') || 0)]));
+    this.lookWhenPausesEnd();
+    const meantNow = this.meantToStart;
+    const startsByHand = new Set(file.executions.map(({ id }) => id).filter(id => meantNow.has(id) || !meantToStart?.has(id)));
+    for (const live of this.live.values()) {
+      const { executionId, startedAt } = live.start;
+      if (!startedAt && !meantNow.has(executionId) && (!meantToStart || meantToStart.has(executionId))) live.waitsForSwitch = true;
+    }
+    void this.endWhatOnlyWaits(startsByHand).catch(error => log.warn('Could not end the runs that only wait for their next try', error));
     for (const [id, trigger] of this.armed) {
       if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
       try {
@@ -634,7 +687,7 @@ export class SchedulerService {
     const arming: Promise<void>[] = [];
     for (const execution of file.executions) {
       if (isWorkerMode() && !this.workerRecoveryStatuses.get(execution.id)?.eligible) continue;
-      if (!execution.enabled || execution.personaRetired || execution.personaArchived || rests(execution)) {
+      if (!isSwitchedOn(execution) || execution.personaRetired || execution.personaArchived || rests(execution)) {
         continue;
       }
       if (isIncompletePersonaControlledExecution(execution)) {
@@ -651,8 +704,9 @@ export class SchedulerService {
         }
         continue;
       }
-      const wasOnUntilNow = meantToStart?.has(execution.id) ?? true;
-      arming.push(this.armExecution(execution, wasOnUntilNow).then(() => {
+      const restedUntil = restUntil.get(execution.id) ?? Infinity;
+      const before = !meantToStart ? 'closed' : meantToStart.has(execution.id) ? 'on' : restedUntil <= Date.now() ? { restedUntil } : 'off';
+      arming.push(this.armExecution(execution, before).then(() => {
         if (this.armed.has(execution.id)) {
           this.armedConfigurations.set(execution.id, configurations.get(execution.id)!);
         }
@@ -670,12 +724,41 @@ export class SchedulerService {
     log.info(`Scheduler armed ${this.armed.size} execution(s)`);
   }
 
+  private lookWhenPausesEnd(): void {
+    clearTimeout(this.pauseTimer);
+    const ends = [...this.restUntil.values()];
+    if (!ends.length) return;
+    this.pauseTimer = setTimeout(this.bindToWorkspace(() => {
+      this.reconcile().catch(error => log.error('Could not go on after a pause', error));
+    }), Math.min(Math.min(...ends) - Date.now() + 1, LONGEST_TIMER_MS));
+    this.pauseTimer.unref?.();
+  }
+
+  private mayTryAgain(executionId: string, conversationId: string): boolean {
+    if (!this.meantToStart || this.meantToStart.has(executionId)) return true;
+    const live = [...this.live.values()].find(({ start }) => start.conversationId === conversationId);
+    return live ? live.start.payload.kind === 'manual' : this.open.get(conversationId)?.isManual ?? false;
+  }
+
+  /** A resting automation can still be started by hand. Such a run ends only when its automation comes to rest under it, or is deleted. */
+  private async endWhatOnlyWaits(startsByHand: ReadonlySet<string>): Promise<void> {
+    const waiting = [...this.live.values()].flatMap(({ start: { executionId, conversationId } }) => conversationId ? [{ executionId, conversationId }] : [])
+      .concat([...this.open.values()].filter(({ asks }) => !asks))
+      .filter(({ executionId, conversationId }) => !startsByHand.has(executionId) || !this.mayTryAgain(executionId, conversationId));
+    if (!waiting.length) return;
+    const chats = await openConversationIndex();
+    for (const { conversationId } of waiting) {
+      if (chatRunOf(conversationId)?.retryAt === undefined && chats.get(conversationId)?.resumesAt === undefined) continue;
+      await (await import('@/backend/execution/flow/stopChat')).stopChat(conversationId, 'automation-rests');
+    }
+  }
+
   private withScheduleState<T>(id: string, task: () => Promise<T>): Promise<T> {
     return oneAfterTheOther(this.scheduleStateChains, id, task);
   }
 
-  private initializeSchedule(execution: PlannedExecution, armedAt: number, wasOnUntilNow = true): Promise<void> {
-    return this.withScheduleState(execution.id, () => this.initializeScheduleState(execution, armedAt, wasOnUntilNow));
+  private initializeSchedule(execution: PlannedExecution, armedAt: number, before: BeforeArming = 'on'): Promise<void> {
+    return this.withScheduleState(execution.id, () => this.initializeScheduleState(execution, armedAt, before));
   }
 
   private async assertCurrentSchedule(execution: PlannedExecution): Promise<void> {
@@ -687,29 +770,53 @@ export class SchedulerService {
     const current = file.executions.find(candidate => candidate.id === execution.id);
     const recovery = current ? await inspectWorkerRecovery(current, file.paused, this.workerLocalClaims) : undefined;
     return (!isWorkerMode() || recovery?.eligible === true)
-      && !file.paused && !!current?.enabled && !current.personaRetired && !current.personaArchived
+      && !file.paused && !!current && isSwitchedOn(current) && !current.personaRetired && !current.personaArchived
       && runtimeConfiguration(current) === runtimeConfiguration(execution)
       && !(await agentsInTrash([current])).size;
   }
 
-  private async initializeScheduleState(execution: PlannedExecution, armedAt: number, wasOnUntilNow: boolean): Promise<void> {
+  /** Writes down the starts that nothing came of between two moments. */
+  private async noteMissed(execution: PlannedExecution, reason: AutomationReason, after: number, through: number): Promise<boolean> {
+    const missed = !isWorkerMode() && execution.trigger.type === 'schedule' && await startsBetween(execution.trigger, after, through);
+    if (!missed) return false;
+    const runId = uuidv4();
+    const error = MISSED_TEXT[reason.kind as keyof typeof MISSED_TEXT];
+    this.recordSchedulerSkip(execution, runId, error);
+    await appendRunRecord(execution.id, {
+      runId, conversationId: '', firedAt: missed.to, finishedAt: missed.to, status: 'skipped',
+      triggerSummary: 'Schedule', cause: { kind: 'schedule' }, error, reason, missed,
+    });
+    return true;
+  }
+
+  private async initializeScheduleState(execution: PlannedExecution, armedAt: number, before: BeforeArming): Promise<void> {
     const trigger = execution.trigger;
     if (trigger.type !== 'schedule') return;
     const state = await loadExecutionState(execution.id);
     if (!await this.isCurrentSchedule(execution)) return;
     const baseline = new Date(armedAt).toISOString();
-    if (!state.lastScheduledFireAt || !wasOnUntilNow) {
+    const last = state.lastScheduledFireAt === undefined ? undefined : Math.max(Date.parse(state.lastScheduledFireAt), Date.parse(execution.updatedAt));
+    const hasRested = typeof before === 'object';
+    const pauseEnd = hasRested ? before.restedUntil : Date.parse(execution.pausedUntil ?? '');
+    const wasPaused = last !== undefined && pauseEnd > last;
+    if (wasPaused) await this.noteMissed(execution, { kind: 'paused' }, last, Math.min(pauseEnd - 1, armedAt));
+    if (last === undefined || before === 'off') {
       await advanceLastScheduledFireAt(execution.id, baseline, () => this.assertCurrentSchedule(execution));
       return;
     }
     // Catch up only occurrences due before arming. A future tick during slow
     // storage initialization is owned by the already-installed live timer.
     // Before its last change it was off, or had other times.
-    const since = [state.lastScheduledFireAt, execution.updatedAt].reduce((a, b) => Date.parse(b) > Date.parse(a) ? b : a);
-    const occurrence = catchesUp(trigger)
-      ? catchUpOccurrence(trigger, since, armedAt)
+    // A start for the very moment a pause ends happens. Nothing was armed yet to start it.
+    const since = wasPaused ? pauseEnd - 1 : last;
+    const occurrence = hasRested || catchesUp(trigger)
+      ? catchUpOccurrence(trigger, new Date(since).toISOString(), armedAt)
       : null;
-    if (!occurrence) return;
+    const hasMissed = before === 'closed' && await this.noteMissed(execution, { kind: 'flujo-closed' }, occurrence?.getTime() ?? since, armedAt);
+    if (!occurrence) {
+      if (hasMissed) await advanceLastScheduledFireAt(execution.id, baseline, () => this.assertCurrentSchedule(execution));
+      return;
+    }
     const payload: TriggerFirePayload = {
       ...timedStart(occurrence),
       ...(execution.personaId
@@ -745,7 +852,7 @@ export class SchedulerService {
     return started;
   }
 
-  private async armExecution(execution: PlannedExecution, wasOnUntilNow: boolean): Promise<void> {
+  private async armExecution(execution: PlannedExecution, before: BeforeArming): Promise<void> {
     if (!await this.isCurrentSchedule(execution)) return;
     const bind = <Args extends unknown[], Result>(fn: (...args: Args) => Result) =>
       this.bindToWorkspace((...args: Args) => runForAutomationStarter(execution.startedBy, () => fn(...args)));
@@ -756,6 +863,7 @@ export class SchedulerService {
         // Arm synchronously before loading/priming the cursor. A tick during
         // that I/O waits for initialization rather than disappearing entirely.
         this.armed.set(execution.id, armSchedule(trigger, bind(async (occurrence) => {
+          const calledAt = Date.now();
           try {
             initialized = initialized.catch(initialize);
             await initialized;
@@ -775,7 +883,9 @@ export class SchedulerService {
               if (current.lastScheduledFireAt
                 && Date.parse(current.lastScheduledFireAt) >= occurrence.getTime()) return;
               const at = occurrence.toISOString();
-              ({ completion } = await this.startOccurrence(execution, payload, at, at));
+              const isLate = payload.kind === 'schedule-catchup';
+              ({ completion } = await this.startOccurrence(execution, payload, at, isLate ? new Date(calledAt).toISOString() : at));
+              if (isLate) await this.noteMissed(execution, { kind: 'computer-slept' }, occurrence.getTime(), calledAt);
               this.startProblems.delete(execution.id);
             });
             // Cursor/admission serialization does not serialize Flow lifetimes:
@@ -790,7 +900,7 @@ export class SchedulerService {
             log.error(`Scheduled fire failed for ${execution.id}:`, error);
           }
         })));
-        const initialize = () => this.initializeSchedule(execution, armedAt, wasOnUntilNow);
+        const initialize = () => this.initializeSchedule(execution, armedAt, before);
         let initialized = initialize();
         await initialized.catch(error => {
           this.setStartProblem(execution.id, error, { kind: 'goes-on' });
@@ -901,13 +1011,13 @@ export class SchedulerService {
             onFire: bind(async ({ summary, cause, context, deliveryId }) => {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
-              const record = await this.fire(execution, {
+              const record = await this.afterAnswer(await this.fire(execution, {
                 kind: 'mcp-poll',
                 summary,
                 cause,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
-              });
+              }));
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
             onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
@@ -1094,12 +1204,12 @@ export class SchedulerService {
             onFire: bind(async ({ summary, context, deliveryId }) => {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
-              const record = await this.fire(execution, {
+              const record = await this.afterAnswer(await this.fire(execution, {
                 kind: 'url-watch',
                 summary,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
-              });
+              }));
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
             onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
@@ -1186,9 +1296,12 @@ export class SchedulerService {
       EMPTY_FILE
     );
     // Defensive defaults so a hand-edited file can't crash the scheduler.
+    const paused = file.paused === true && !(file.goesOnAt && Date.parse(file.goesOnAt) <= Date.now());
     return {
       version: 1,
-      paused: file.paused === true,
+      paused,
+      ...(paused && file.pausedAt ? { pausedAt: file.pausedAt } : {}),
+      ...(paused && file.goesOnAt ? { goesOnAt: file.goesOnAt } : {}),
       executions: Array.isArray(file.executions)
         ? file.executions.map(withStartRestrictions)
         : [],
@@ -1233,11 +1346,27 @@ export class SchedulerService {
     return (await this.loadFile()).paused;
   }
 
-  async setPaused(paused: boolean): Promise<void> {
+  /** Until when all of them rest, when they go on by themselves. */
+  async goesOnAt(): Promise<string | undefined> {
+    return (await this.loadFile()).goesOnAt;
+  }
+
+  /** What a person paused stays paused until a person lets it go on. */
+  async pauseUntil(time: Date): Promise<void> {
+    if (await this.isPaused() && !await this.goesOnAt()) return;
+    await this.setPaused(true, time.toISOString());
+  }
+
+  /** Ends the pause that would end by itself, and not one of a person. */
+  async endPauseUntil(): Promise<void> {
+    if (await this.goesOnAt()) await this.setPaused(false);
+  }
+
+  async setPaused(paused: boolean, goesOnAt?: string): Promise<void> {
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       await lock.assertOwned();
-      await this.saveFile({ ...file, paused });
+      await this.saveFile({ ...file, paused, pausedAt: !paused ? undefined : file.pausedAt ?? new Date().toISOString(), goesOnAt });
     });
     await this.reconcile();
   }
@@ -1249,9 +1378,10 @@ export class SchedulerService {
       file.executions.map(async execution => {
         const recovery = await this.refreshWorkerRecoveryStatus(execution, file.paused);
         if (recovery) this.workerRecoveryStatuses.set(execution.id, recovery);
-        const now = await runsNow([...this.running.get(execution.id) ?? []].map(([runId, since]) => (
-          { runId, since, conversationId: this.live.get(runId)?.start.conversationId }
-        )));
+        const now = await runsNow([
+          ...[...this.running.get(execution.id) ?? []].map(([runId, since]) => ({ runId, since, conversationId: this.live.get(runId)?.start.conversationId })),
+          ...this.openRunsOf(execution.id).map(({ runId, since, conversationId, asks }) => ({ runId, since, conversationId, ...(asks ? { asks: true as const } : {}) })),
+        ]);
         return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id), now };
       })
     );
@@ -1607,6 +1737,7 @@ export class SchedulerService {
           ? { folder: typeof rawFolder === 'string' ? rawFolder.trim() || undefined : undefined }
           : {}),
         ...(patch.trigger ? { trigger: this.normalizeTrigger(patch.trigger) } : {}),
+        pausedUntil: (patch.enabled && !current.enabled ? undefined : 'pausedUntil' in patch ? patch.pausedUntil : current.pausedUntil) || undefined,
         id,
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,
@@ -1762,6 +1893,9 @@ export class SchedulerService {
     if (await this.get(deleted.id)) return;
     const generationId = this.executionGenerationId(deleted);
     await this.dropStarts([deleted.id], 'deleted');
+    for (const { conversationId } of this.openRunsOf(deleted.id)) {
+      await (await import('@/backend/execution/flow/stopChat')).stopChat(conversationId, 'automation-deleted');
+    }
     await removePersonaSchedulerProjectionsForExecution(deleted.id, generationId);
     await removeDurableFileWatchIntentsForExecution(deleted.id, generationId);
     await deleteRunHistory(deleted.id);
@@ -1913,6 +2047,9 @@ export class SchedulerService {
     if (input.behaviorSlotKey !== undefined && input.personaId === undefined) {
       return 'A Behavior slot requires a Persona target';
     }
+    if (input.pausedUntil !== undefined && Number.isNaN(Date.parse(input.pausedUntil))) {
+      return 'pausedUntil must be a time, such as 2027-01-04T08:00:00Z';
+    }
     if (typeof input.prompt !== 'string') {
       return 'A prompt is required (may be empty)';
     }
@@ -1996,10 +2133,75 @@ export class SchedulerService {
 
   // --- overlap tracking (issue #121) ---------------------------------------
 
-  /** True while at least one run for this execution is in flight. */
+  /** True while a run of this automation is not over, also while it waits for the answer of a person. */
   isRunning(id: string): boolean {
-    const runs = this.running.get(id);
-    return runs !== undefined && runs.size > 0;
+    return this.running.has(id) || this.openRunsOf(id).length > 0;
+  }
+
+  private openRunsOf(id: string): OpenRun[] {
+    return [...this.open.values()].filter(({ executionId }) => executionId === id);
+  }
+
+  /** What a run came to, once the person has answered what it asked. */
+  private async afterAnswer(record: RunRecord): Promise<RunRecord> {
+    return await this.answers.get(record.conversationId) ?? record;
+  }
+
+  /** Days can lie between a question and its answer, and FLUJO can be closed meanwhile. The run ends when its chat does. */
+  private followQuestion(
+    execution: PlannedExecution,
+    asked: Pick<RunRecord, 'runId' | 'conversationId' | 'firedAt'>,
+    payload: TriggerFirePayload,
+  ): void {
+    const { runId, conversationId, firedAt } = asked;
+    if (this.answers.has(conversationId)) return;
+    const run: OpenRun = { runId, executionId: execution.id, conversationId, since: firedAt, isManual: payload.kind === 'manual', asks: true };
+    this.open.set(conversationId, run);
+    const ended = this.inWorkspace(async () => {
+      const { resultAtRest, whenAnswered } = await import('./whenAtRest');
+      let result: FlowRunResult | undefined;
+      do {
+        this.open.set(conversationId, { ...run, asks: true });
+        await whenAnswered(conversationId);
+        this.open.set(conversationId, { ...run, asks: false });
+        result = await resultAtRest(conversationId);
+      } while (result?.status === 'awaiting_tool_approval');
+      await this.live.get(runId)?.completion.catch(() => undefined);
+      const record: RunRecord = result
+        ? await this.recordFromResult(execution, result, { runId, conversationId, firedAt, payload })
+        : { runId, conversationId, firedAt, finishedAt: new Date().toISOString(), status: 'error', ...whatStarted(payload),
+          error: 'The chat of this run was deleted.', reason: { kind: 'stopped' } };
+      await saveUntilStored(() => updateRunRecord(execution.id, runId, { error: undefined, ...record, pendingApproval: undefined }), { kind: 'automation', id: runId });
+      const { removePendingApproval } = await import('./pendingApprovals');
+      await removePendingApproval(conversationId);
+      if (record.status === 'completed' || record.status === 'error') {
+        getFlowRunEventBus().publish(await this.buildFlowRunEvent(execution, record, { ...payload, chainDepth: payload.chainDepth ?? result?.sharedState?.chainDepth }));
+      }
+      return record;
+    });
+    this.answers.set(conversationId, ended);
+    ended.catch(error => log.error(`Could not follow run ${runId} of "${execution.name}" to its end:`, error))
+      .finally(() => {
+        this.answers.delete(conversationId);
+        this.open.delete(conversationId);
+        this.drainQueue(execution.id);
+      });
+  }
+
+  /** The questions from before FLUJO was closed. Some may be answered by now. */
+  private async followOpenQuestions(): Promise<void> {
+    try {
+      const { listPendingApprovals } = await import('./pendingApprovals');
+      const executions = new Map((await this.loadFile()).executions.map(execution => [execution.id, execution]));
+      for (const { plannedExecutionId: id, runId, conversationId, createdAt, triggerSummary, terminalPublication } of await listPendingApprovals()) {
+        const execution = executions.get(id) ?? { id, name: id } as PlannedExecution;
+        if (terminalPublication || execution.personaId) continue;
+        const { cause } = await findRunRecord(id, runId) ?? {};
+        this.followQuestion(execution, { runId, conversationId, firedAt: createdAt }, { kind: cause?.kind ?? 'schedule', summary: triggerSummary, cause });
+      }
+    } catch (error) {
+      log.error('Could not read what the runs of automations asked:', error);
+    }
   }
 
   /** Register an in-flight run (idempotent per runId). */
@@ -2026,10 +2228,7 @@ export class SchedulerService {
 
   /** Earliest start time among the in-flight runs (drives the live timer). */
   private earliestRunningSince(id: string, heldRuns: readonly string[]): string | undefined {
-    const runs = this.running.get(id);
-    if (!runs || runs.size === 0) {
-      return undefined;
-    }
+    const runs = [...this.running.get(id) ?? [], ...this.openRunsOf(id).filter(({ asks }) => !asks).map(({ runId, since }) => [runId, since] as const)];
     let earliest: string | undefined;
     for (const [runId, startedAt] of runs) {
       if (heldRuns.includes(runId)) continue;
@@ -2285,11 +2484,12 @@ export class SchedulerService {
       && (
         trigger !== undefined
         || (execution.enabled
+          && !restsUntilLater(execution)
           && execution.trigger.type === 'webhook'
           && this.started
           && !paused)
       );
-    const heldRuns = [...this.running.get(execution.id)?.keys() ?? []].filter(runId => this.isHeldBack(runId));
+    const heldRuns = [...this.running.get(execution.id)?.keys() ?? [], ...this.openRunsOf(execution.id).map(({ runId }) => runId)].filter(runId => this.isHeldBack(runId));
     const runningSince = this.earliestRunningSince(execution.id, heldRuns);
     // When NOT armed, tell the UI *why* so it can render a truthful hint
     // instead of a bare "Not armed" (issue #118). A disabled execution is
@@ -2323,7 +2523,10 @@ export class SchedulerService {
       armed,
       ...(workerRecovery ? { workerRecovery: { ...workerRecovery, state: armed ? 'armed' as const : workerRecovery.state } } : {}),
       notArmedReason,
-      nextRun: trigger?.nextRun ? trigger.nextRun() : notArmedReason === 'starting' ? plannedNextRun(execution.trigger) : undefined,
+      nextRun: trigger?.nextRun ? trigger.nextRun()
+        : !execution.enabled || paused ? undefined
+          : restsUntilLater(execution) ? plannedNextRun(execution.trigger, execution.pausedUntil)
+            : notArmedReason === 'starting' ? plannedNextRun(execution.trigger) : undefined,
       lastTriggerError: startProblem?.message,
       ...(startProblem?.reason ? { startProblem: startProblem.reason } : {}),
       running: runningSince !== undefined || alone?.id === execution.id,
@@ -2610,9 +2813,9 @@ export class SchedulerService {
         if (!current && !await this.isInTrash(start.executionId, start.generationId)) {
           return this.droppedRecord(live, 'deleted');
         }
-        const off = file.paused || (current && !current.enabled && !current.personaRetired && !current.personaArchived);
+        const off = file.paused || (current && !isSwitchedOn(current) && !current.personaRetired && !current.personaArchived);
         const rests = !!current && (await agentsInTrash([current])).size > 0;
-        if (!current || rests || (off && start.payload.kind !== 'manual' && !isWorkerMode())) {
+        if (!current || rests || (off && (live.waitsForSwitch || start.payload.kind !== 'manual') && !isWorkerMode())) {
           await this.waitIn(this.held, live);
           continue;
         }
@@ -2833,6 +3036,11 @@ export class SchedulerService {
     if (!execution.personaId) {
       throw new TypeError('Durable Persona admission requires a Persona target.');
     }
+    const known = this.effectiveRunId(execution, payload, runId);
+    if (!isWorkerMode() && this.isRunning(execution.id) && !this.openRunsOf(execution.id).some(open => open.runId === known)) {
+      const queued = await this.queueFire(execution, payload, runId);
+      return { runId: queued.runId, completion: queued.completion };
+    }
     const effectiveRunId = this.effectiveRunId(execution, payload, runId);
     let resolveAdmission!: PersonaAdmissionObserver['resolve'];
     let rejectAdmission!: (error: unknown) => void;
@@ -2912,6 +3120,10 @@ export class SchedulerService {
   ): Promise<RunRecord> {
     const existing = this.personaProjectionCompletions.get(projection.id);
     if (existing) return existing;
+    const { runId, conversationId, firedAt } = projection;
+    const run: OpenRun = { runId, executionId: execution.id, conversationId, since: firedAt, isManual: projection.payload.kind === 'manual', asks: false };
+    this.open.set(conversationId, run);
+    let asks = false;
     const continuation = this.inWorkspace(async () => {
       const dispatch = await (await import('./whenAtRest')).dispatchAtRest(initialDispatch);
       const payload = projection.payload as TriggerFirePayload;
@@ -2923,6 +3135,18 @@ export class SchedulerService {
       });
       if (dispatch.state === 'waiting' && dispatch.waitingReason === 'approval') {
         record = await this.registerPersonaPendingApproval(execution, record, payload);
+        asks = true;
+        this.open.set(conversationId, { ...run, asks });
+      }
+      if (record.status === 'error' && !record.reason) {
+        const chat = (await openConversationIndex()).get(conversationId);
+        const reason: AutomationReason | undefined = chat?.recovery?.classification === 'cancelled' ? { kind: 'stopped' } : reasonOfEnd(chat?.lastError);
+        if (reason) record = { ...record, reason };
+      }
+      if (!asks) {
+        const { loadConversationState } = await import('@/backend/execution/flow/loadConversationState');
+        const chat = await loadConversationState(record.conversationId).catch(() => undefined);
+        if (chat?.usage) record = { ...record, usage: chat.usage };
       }
       record = await this.finishFireRecord(execution, payload, record, projection.id);
       if (
@@ -2939,8 +3163,48 @@ export class SchedulerService {
       if (this.personaProjectionCompletions.get(projection.id) === continuation) {
         this.personaProjectionCompletions.delete(projection.id);
       }
+      if (asks) this.followQuestionOfPersona(execution, projection, initialDispatch.id);
+      else {
+        this.open.delete(conversationId);
+        this.drainQueue(execution.id);
+      }
     }).catch(() => { /* completion error belongs to the caller/reconciler */ });
     return continuation;
+  }
+
+  /** The answer lets the agent go on with the same work, and its end is the end of the run. */
+  private followQuestionOfPersona(execution: PlannedExecution & { personaId: string }, projection: PersonaSchedulerProjection, dispatchId: string): void {
+    const { conversationId } = projection;
+    if (this.answers.has(conversationId)) return;
+    const ended = this.inWorkspace(async (): Promise<RunRecord> => {
+      const dispatch = await (await import('./whenAtRest')).dispatchOnceAnswered(dispatchId, conversationId);
+      this.answers.delete(conversationId);
+      const { removePendingApproval } = await import('./pendingApprovals');
+      if (dispatch) {
+        const record = await this.continuePersonaSchedulerProjection(execution, projection, dispatch);
+        if (record.status === 'needs_approval') return this.afterAnswer(record);
+        await removePendingApproval(conversationId);
+        return record;
+      }
+      const { runId, firedAt, payload } = projection;
+      const record: RunRecord = {
+        runId, conversationId, firedAt, finishedAt: new Date().toISOString(), status: 'error', ...whatStarted(payload),
+        error: 'The chat of this run was deleted.', reason: { kind: 'stopped' },
+      };
+      await updateRunRecord(execution.id, runId, { ...record, pendingApproval: undefined });
+      await removePendingApproval(conversationId);
+      await removePersonaSchedulerProjection(projection.id);
+      this.open.delete(conversationId);
+      this.drainQueue(execution.id);
+      return record;
+    });
+    this.answers.set(conversationId, ended);
+    ended.catch(error => {
+      log.error(`Could not follow run ${projection.runId} of "${execution.name}" to its end:`, error);
+      this.answers.delete(conversationId);
+      this.open.delete(conversationId);
+      this.drainQueue(execution.id);
+    });
   }
 
   /**
@@ -3101,16 +3365,16 @@ export class SchedulerService {
         const atRest = encryptionLocked ? Promise.resolve() : pumpPersonaFlowDispatches(execution.personaId);
         void atRest.catch(() => undefined).finally(letOthersStart);
       }
-      if (live) {
-        this.moveTo(live, 'running');
-        await this.leaveLine(live);
-        this.drainQueue(execution.id);
-      }
-      return this.continuePersonaSchedulerProjection(
+      const completion = this.continuePersonaSchedulerProjection(
         execution,
         admittedProjection,
         submission.dispatch,
       );
+      if (live) {
+        this.moveTo(live, 'running');
+        await this.leaveLine(live);
+      }
+      return completion;
     } catch (error) {
       if (error instanceof AutomationProblem && !admissionSettled) {
         const record = await this.finishFireRecord(execution, payload, {
@@ -3187,6 +3451,81 @@ export class SchedulerService {
       return record;
     }
     return runForAutomationStarter(startedBy, fireNow);
+  }
+
+  /**
+   * Overlap policy (issue #121): what becomes of a start that comes while an earlier run of its automation is not over.
+   * Undefined when it may go on. Nothing chosen means that it waits.
+   */
+  private takeTurn(
+    execution: PlannedExecution,
+    payload: TriggerFirePayload,
+    runId: string,
+    firedAt: string,
+    live: LiveStart,
+  ): Promise<RunRecord | 'again'> | undefined {
+    // A skipped event would be lost after the sender was told it arrived, and
+    // "Run now" is somebody asking for this very run.
+    const configuredStrategy: OverlapStrategy = execution.overlapStrategy ?? 'queue';
+    const strategy: OverlapStrategy =
+      (configuredStrategy === 'skip' && (payload.kind === 'manual' || execution.trigger.type === 'mcp-event'))
+      || (configuredStrategy === 'error' && payload.kind === 'manual')
+        ? 'queue'
+        : configuredStrategy;
+    if (strategy === 'parallel') return undefined;
+    const isAtWork = this.isRunning(execution.id);
+    if (!isAtWork && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
+    const reason: AutomationReason = { kind: this.openRunsOf(execution.id).some(({ asks }) => asks) ? 'waits-for-answer' : 'still-running' };
+    return this.standBack(strategy, reason, execution, payload, runId, firedAt, live);
+  }
+
+  private async standBack(
+    strategy: Exclude<OverlapStrategy, 'parallel'>,
+    reason: AutomationReason,
+    execution: PlannedExecution,
+    payload: TriggerFirePayload,
+    runId: string,
+    firedAt: string,
+    live: LiveStart,
+  ): Promise<RunRecord | 'again'> {
+    if (strategy === 'skip') {
+      const record: RunRecord = {
+        runId,
+        conversationId: '',
+        firedAt,
+        finishedAt: firedAt,
+        status: 'skipped',
+        ...whatStarted(payload),
+        // Stable reason string so historical run-history rows stay consistent.
+        error: 'Previous run still in progress',
+        reason,
+      };
+      this.recordSchedulerSkip(execution, runId, record.error!);
+      const persisted = await this.recordUnstartedFire(execution, payload, record);
+      log.info(`Skipped overlapping fire for "${execution.name}"`);
+      return persisted.record;
+    }
+    if (strategy === 'error') {
+      const record: RunRecord = {
+        runId,
+        conversationId: '',
+        firedAt,
+        finishedAt: firedAt,
+        status: 'error',
+        ...whatStarted(payload),
+        error: 'Overlapping run rejected (overlapStrategy=error)',
+        reason,
+      };
+      const persisted = await this.recordUnstartedFire(execution, payload, record);
+      log.info(`Rejected overlapping fire for "${execution.name}" (overlapStrategy=error)`);
+      return persisted.record;
+    }
+    log.info(`Queued overlapping fire for "${execution.name}"`);
+    this.recordSchedulerFire(execution, runId, 'queued');
+    const queue = this.queued.get(execution.id) ?? [];
+    this.queued.set(execution.id, queue);
+    await this.waitIn(queue, live);
+    return 'again';
   }
 
   private async fireForStarter(
@@ -3374,6 +3713,8 @@ export class SchedulerService {
         }
         await waitForWorkspaceRunAdmission({ runId });
       }
+      const turn = live && !execution.emergency ? this.takeTurn(execution, payload, runId, firedAt, live) : undefined;
+      if (turn) return turn;
       const letOthersStart = isEmergency ? await prepareEmergency() : undefined;
       if (!superExclusive) letOthersStart?.();
       try {
@@ -3464,61 +3805,8 @@ export class SchedulerService {
       }
     }
 
-    // Overlap policy (issue #121): decide what to do when a fire arrives while
-    // a previous run for THIS execution is still in flight. Missing means queue.
-    // The encryption-locked guard above always wins.
-    // A skipped event would be lost after the sender was told it arrived, and
-    // "Run now" is somebody asking for this very run.
-    const configuredStrategy: OverlapStrategy = execution.overlapStrategy ?? 'queue';
-    const strategy: OverlapStrategy =
-      (configuredStrategy === 'skip' && (payload.kind === 'manual' || execution.trigger.type === 'mcp-event'))
-      || (configuredStrategy === 'error' && payload.kind === 'manual')
-        ? 'queue'
-        : configuredStrategy;
-    if (!execution.emergency && (this.isRunning(execution.id)
-      || (strategy === 'queue' && this.hasStartBefore(live)))) {
-      if (strategy === 'skip') {
-        const record: RunRecord = {
-          runId,
-          conversationId: '',
-          firedAt,
-          finishedAt: firedAt,
-          status: 'skipped',
-          ...whatStarted(payload),
-          // Stable reason string so historical run-history rows stay consistent.
-          error: 'Previous run still in progress',
-          reason: { kind: 'still-running' },
-        };
-        this.recordSchedulerSkip(execution, runId, record.error!);
-        const persisted = await this.recordUnstartedFire(execution, payload, record);
-        log.info(`Skipped overlapping fire for "${execution.name}"`);
-        return persisted.record;
-      }
-      if (strategy === 'error') {
-        const record: RunRecord = {
-          runId,
-          conversationId: '',
-          firedAt,
-          finishedAt: firedAt,
-          status: 'error',
-          ...whatStarted(payload),
-          error: 'Overlapping run rejected (overlapStrategy=error)',
-          reason: { kind: 'still-running' },
-        };
-        const persisted = await this.recordUnstartedFire(execution, payload, record);
-        log.info(`Rejected overlapping fire for "${execution.name}" (overlapStrategy=error)`);
-        return persisted.record;
-      }
-      if (strategy === 'queue') {
-        log.info(`Queued overlapping fire for "${execution.name}"`);
-        this.recordSchedulerFire(execution, runId, 'queued');
-        const queue = this.queued.get(execution.id) ?? [];
-        this.queued.set(execution.id, queue);
-        await this.waitIn(queue, live);
-        return 'again';
-      }
-      // strategy === 'parallel' — fall through and run concurrently.
-    }
+    const turn = execution.emergency ? undefined : this.takeTurn(execution, payload, runId, firedAt, live);
+    if (turn) return turn;
 
     // Another automation, also one of an agent with memory, can work alone
     // without this scheduler's lock. Wait before registering scheduler state, so
@@ -3637,7 +3925,7 @@ export class SchedulerService {
       // Release the scheduler-global exclusive lock once the holder has no more
       // in-flight runs (issue #171). A self-parallel exclusive keeps the lock
       // until its LAST run drains.
-      if (this.exclusiveHolder === execution.id && !this.isRunning(execution.id)) {
+      if (this.exclusiveHolder === execution.id && !this.running.has(execution.id)) {
         this.exclusiveHolder = null;
         this.exclusiveHolderPersistent = false;
         log.info(`Super-Exclusive "${execution.name}" released the scheduler lock`);
@@ -3736,6 +4024,7 @@ export class SchedulerService {
       // the durable approval inbox so /api/approvals can list + resolve it.
       if (isPause) {
         await this.registerPendingApproval(execution, record, pendingToolCalls, payload);
+        this.followQuestion(execution, record, payload);
       }
       return record;
     }

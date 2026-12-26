@@ -1,6 +1,8 @@
 import { Cron } from 'croner';
-import { ScheduleTriggerConfig, type TriggerConfig, type TriggerFirePayload } from '@/shared/types/plannedExecution';
-import { intervalMsToCron } from '@/utils/shared/cron';
+import { ScheduleTriggerConfig, type RunRecord, type TriggerConfig, type TriggerFirePayload } from '@/shared/types/plannedExecution';
+import { intervalMsToCron, periodOf } from '@/utils/shared/cron';
+import { isInItsWeek, nextStart, nextStarts, type Timetable } from '@/utils/shared/timetable';
+import { shortTurn } from '@/utils/shortTurn';
 import { ArmedTrigger } from './types';
 
 /**
@@ -33,23 +35,18 @@ export function validateSchedule(
 
 /** The next `count` fire times as ISO strings (for the UI preview). */
 export function scheduleNextRuns(
-  cron: string,
-  timezone: string | undefined,
-  count: number
+  timetable: Timetable,
+  count: number,
 ): string[] {
-  const job = new Cron(cron, { timezone, paused: true });
-  try {
-    return job.nextRuns(count).map(d => d.toISOString());
-  } finally {
-    job.stop();
-  }
+  return nextStarts(timetable, count).map(d => d.toISOString());
 }
 
-/** When a trigger with a timetable is due next, armed or not; null for every other trigger. */
-export function plannedNextRun(trigger: TriggerConfig): string | null {
+/** When a trigger with a timetable is due next, or first at or after a time, armed or not; null for every other trigger. */
+export function plannedNextRun(trigger: TriggerConfig, from?: string): string | null {
   if (trigger.type !== 'schedule' && trigger.type !== 'url-watch' && trigger.type !== 'mcp-poll') return null;
   try {
-    return scheduleNextRuns(trigger.cron ?? intervalMsToCron(trigger.type === 'mcp-poll' ? trigger.intervalMs : undefined), trigger.timezone, 1)[0] ?? null;
+    const cron = trigger.cron ?? intervalMsToCron(trigger.type === 'mcp-poll' ? trigger.intervalMs : undefined);
+    return nextStarts({ ...trigger, cron }, 1, from ? new Date(Date.parse(from) - 1) : undefined)[0]?.toISOString() ?? null;
   } catch {
     return null;
   }
@@ -65,13 +62,28 @@ export function catchUpOccurrence(
   lastScheduledFireAt: string,
   through: number = Date.now(),
 ): Date | null {
-  const job = new Cron(config.cron, { timezone: config.timezone, paused: true });
-  try {
-    const due = job.nextRun(new Date(lastScheduledFireAt));
-    return due !== null && due.getTime() <= through ? due : null;
-  } finally {
-    job.stop();
+  const due = nextStart(config)(new Date(lastScheduledFireAt));
+  return due !== null && due.getTime() <= through ? due : null;
+}
+
+/** The starts after the first moment, up to and with the second one. Those at even distances are not counted one by one. */
+export async function startsBetween(config: ScheduleTriggerConfig, after: number, through: number): Promise<RunRecord['missed']> {
+  const next = nextStart(config);
+  const first = next(new Date(after));
+  if (!first || first.getTime() > through) return undefined;
+  const period = periodOf(config.cron);
+  let [count, last] = [1, first];
+  if (period) {
+    count += Math.floor((through - first.getTime()) / period);
+    last = new Date(first.getTime() + (count - 1) * period);
+  } else {
+    for (let at = next(last); at && at.getTime() <= through; at = next(at)) {
+      await shortTurn();
+      count += 1;
+      last = at;
+    }
   }
+  return { count, from: first.toISOString(), to: last.toISOString() };
 }
 
 const IN_TIME_MS = 60_000;
@@ -107,12 +119,12 @@ export function armSchedule(
       // the intended occurrence for the persisted cursor and audit metadata.
       const occurrence = due ?? job.currentRun() ?? new Date();
       due = job.nextRun();
-      return onFire(occurrence);
+      return isInItsWeek(config, occurrence) ? onFire(occurrence) : undefined;
     }
   );
   due = job.nextRun();
   return {
     dispose: () => job.stop(),
-    nextRun: () => job.nextRun()?.toISOString() ?? null,
+    nextRun: () => nextStarts(config, 1)[0]?.toISOString() ?? null,
   };
 }

@@ -29,7 +29,7 @@ function LeftOut({ left, values }: { left: LeftOutValue; values: StartValues }) 
   const wordsOf = useLeftOutWords();
   const [failure, setFailure] = useState<unknown>();
   return (
-    <Alert role="note" severity="warning" sx={{ borderRadius: 0, overflowWrap: 'anywhere', '& .MuiAlert-message': { overflow: 'visible' } }}>
+    <Alert role="note" severity="warning" sx={{ borderRadius: 0 }}>
       {wordsOf(left, values)}
       {failure !== undefined && <NotSaved cause={failure} />}
       <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1.5 }}>

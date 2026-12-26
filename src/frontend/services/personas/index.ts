@@ -21,6 +21,7 @@ import type {
   PersonaAppGrant,
   PersonaAppLaunchDescriptor,
   PersonaComposition,
+  PersonaCreationReadiness,
   PersonaNativeAbilityId,
   PersonaPresentationSummary,
   PersonaCreationDraft,
@@ -252,6 +253,11 @@ class PersonasService {
     return jsonRequest(personaPath(personaId), 'DELETE');
   }
 
+  /** What an agent made from this template would work with. */
+  creationReadiness(roleVersionId: string): Promise<PersonaCreationReadiness> {
+    return jsonRequest(`${BASE}/readiness`, 'POST', { roleVersionId });
+  }
+
   getComposition(personaId: string): Promise<PersonaComposition> {
     return parse(fetch(withWorkspaceUrl(personaPath(personaId, '/composition'))));
   }
@@ -335,6 +341,10 @@ class PersonasService {
       }],
       expectedUpdatedAt: memory.updatedAt,
     });
+  }
+
+  memory(personaId: string, memoryId: string): Promise<MemoryItem> {
+    return parse(fetch(withWorkspaceUrl(personaPath(personaId, `/memories/${encodeURIComponent(memoryId)}`))));
   }
 
   forgetMemory(personaId: string, memoryId: string): Promise<MemoryItem> {

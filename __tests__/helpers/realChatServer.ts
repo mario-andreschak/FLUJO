@@ -24,7 +24,7 @@ import { nextTurn, waitUntil } from './waitFor';
  */
 
 type Tools = Array<{ name: string; args: Record<string, unknown> }>;
-type Said = string | Tools | { refusal: string };
+type Said = string | Tools | { refusal: string; status?: number };
 interface Asked { text: string; answer: (said: Said) => void; begin: (words: string) => void }
 
 /** The AI behind the agents of the test. */
@@ -70,7 +70,7 @@ export class PlayedAi {
     this.told.push(text);
     const answer = (said: Said) => {
       if (typeof said === 'string' || Array.isArray(said)) speak(response, body.stream === true, said, this.told.length);
-      else response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
+      else response.writeHead(said.status ?? 400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
     };
     if (this.refusesWith !== undefined) {
       const refusal = this.refusesWith;

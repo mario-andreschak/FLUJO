@@ -1339,7 +1339,8 @@ describe('SchedulerService Persona dispatch adapter', () => {
 
     const inDebugger = { ...approval, waitingReason: 'debug' };
     mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({ dispatch: inDebugger, decision: 'queued' });
-    await expect(scheduler.fire(execution!, { kind: 'schedule', summary: 'Debugger' }, 'run_debug'))
+    const { execution: other } = await scheduler.create(scheduleInput({ id: 'another_one', name: 'Another one', personaId: PERSONA_ID }));
+    await expect(scheduler.fire(other!, { kind: 'schedule', summary: 'Debugger' }, 'run_debug'))
       .resolves.toMatchObject({ status: 'needs_approval', pausedInDebugger: true });
     expect(approvalRecord).not.toHaveProperty('pausedInDebugger');
 
@@ -1369,7 +1370,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     };
     mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({ dispatch: errored, decision: 'queued' });
     const errorRecord = await scheduler.fire(
-      execution!,
+      other!,
       { kind: 'file', summary: 'Error' },
       'run_error',
     );
@@ -1379,8 +1380,8 @@ describe('SchedulerService Persona dispatch adapter', () => {
       personaId: PERSONA_ID,
       behaviorRevisionId: 'revision_pinned_error',
     });
-    expect(readRuns(execution!.id).map((record) => record.status))
-      .toEqual(['completed', 'completed', 'error']);
+    expect(readRuns(execution!.id).map((record) => record.status)).toEqual(['completed', 'completed']);
+    expect(readRuns(other!.id).map((record) => record.status)).toEqual(['needs_approval', 'error']);
   });
 
   it('counts work whose AI takes nothing more for a while as one run, until it has ended', async () => {

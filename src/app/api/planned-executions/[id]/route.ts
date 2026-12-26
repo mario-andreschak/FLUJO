@@ -73,6 +73,7 @@ async function PATCH_handler(
         patch.behaviorSlotKey = undefined;
       }
       if (patch.modelId === null) patch.modelId = undefined;
+      if (patch.pausedUntil === null) patch.pausedUntil = undefined;
       if (patch.given === null) patch.given = undefined;
     }
     const scheduler = getSchedulerService();
