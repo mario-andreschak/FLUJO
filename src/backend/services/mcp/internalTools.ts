@@ -158,6 +158,7 @@ const MCP_SERVER_STATUSES = [
 ] as const;
 const MCP_TRANSPORTS = ['stdio', 'websocket', 'sse', 'streamable'] as const;
 const PLANNED_EXECUTION_STATES = ['enabled', 'disabled', 'running', 'attention'] as const;
+const TRIGGER_FIELDS = 'The whole start as one of: {"type":"schedule","cron"}, {"type":"file-watch","path","events":["add","change","unlink"]}, {"type":"url-watch","url","cron"}, {"type":"mcp-poll","serverName","toolName","args","cron","evaluate":{"mode":"on-change"}}, {"type":"mcp-event","serverName","eventName"}, {"type":"flow-event","source":{"flowId"} or {"executionId"},"on":["completed","error"]}, {"type":"webhook"}.';
 const TRIGGER_TYPES = ['schedule', 'webhook', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'] as const;
 const RUN_STATUSES = ['completed', 'error', 'skipped', 'needs_approval', 'capped'] as const;
 
@@ -555,7 +556,7 @@ export function internalToolDefinitions(): Tool[] {
           prompt: { type: 'string', description: 'The run prompt.' },
           flowId: { type: 'string', description: 'The flow to run — a flow name or id (resolved to the flow id).' },
           cron: { type: 'string', description: 'Cron pattern (croner syntax; 6-field form for seconds) for the trigger\'s schedule. Applies to schedule / mcp-poll / url-watch triggers.' },
-          trigger: { type: 'object', description: 'Full trigger config object (escape hatch for complete control). Prefer the named fields above.' },
+          trigger: { type: 'object', description: `Prefer the named fields above. ${TRIGGER_FIELDS}` },
         },
         required: ['execution'],
       },
@@ -563,7 +564,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'create_planned_execution',
       description:
-        'Create a new planned execution: bind a flow to a trigger so it runs headlessly. Provide "name", an optional "flow" (a flow name or id; without it whoever answers in this chat does the work, with the instructions and apps of the chat), an optional "prompt", optional "enabled" (default true), and EITHER a full "trigger" object OR a convenience "cron" (which creates a schedule trigger). It works in the folder of this chat, asks the person when this chat would, and its times are on the clock of the person. Flow-driven cadence is clamped to a minimum interval. A webhook trigger\'s secret token is minted server-side and never returned.',
+        'Create a new planned execution: bind a flow to a trigger so it runs headlessly. Provide "name", an optional "flow" (a flow name or id; without it whoever answers in this chat does the work, with the instructions and apps of the chat; an agent with memory cannot get automations this way: the person makes one for it on the page Automations), an optional "prompt", optional "enabled" (default true), and EITHER a full "trigger" object OR a convenience "cron" (which creates a schedule trigger). It works in the folder of this chat, asks the person when this chat would, and its times are on the clock of the person. Flow-driven cadence is clamped to a minimum interval. A webhook trigger\'s secret token is minted server-side and never returned.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -572,7 +573,7 @@ export function internalToolDefinitions(): Tool[] {
           prompt: { type: 'string', description: 'The run prompt (may be empty).' },
           enabled: { type: 'boolean', description: 'Whether to arm the trigger immediately (default true).' },
           cron: { type: 'string', description: 'Cron pattern for a schedule trigger (convenience — use "trigger" for other trigger types).' },
-          trigger: { type: 'object', description: 'Full trigger config object (schedule / webhook / file-watch / mcp-poll / url-watch).' },
+          trigger: { type: 'object', description: TRIGGER_FIELDS },
         },
         required: ['name'],
       },
@@ -1644,13 +1645,16 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope?
   const flowRef = String(args?.flow ?? args?.flowId ?? '').trim();
   const chat = await chatOfPerson(ownerScope);
   const fromChat = chat && await choicesOfChat(chat);
+  if (!flowRef && fromChat?.agentWithMemory) {
+    return textResult({ error: `Only the person can make an automation for an agent with memory. Tell them how: page Automations, "New automation", choose "${fromChat.agentWithMemory}" under "Who answers". Do not take another flow instead, it would work without the memory.` }, true);
+  }
   if (!flowRef && fromChat?.flowId === undefined) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
   const flow = flowRef ? await requireOwnAgent(flowRef) : fromChat?.flowId ? await requireOwnAgent(fromChat.flowId) : undefined;
   const whoAndWhere: ChosenForAutomation = flow && flow.id !== fromChat?.flowId
     ? { flowId: flow.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
-    : { ...fromChat, flowId: flow?.id ?? '' };
+    : { ...omit(fromChat, 'agentWithMemory'), flowId: flow?.id ?? '' };
 
   let trigger: TriggerConfig;
   if (args?.trigger && typeof args.trigger === 'object' && !Array.isArray(args.trigger)) {

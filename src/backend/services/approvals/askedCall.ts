@@ -4,6 +4,7 @@ import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { isAskedFlujoTool } from '@/shared/flujoTools';
 import type { ApprovalLevel, AskedCall, PermissionScope } from '@/shared/types/approval';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { askedAutomation } from './askedAutomation';
 import { chatPlaceOf } from './chatPlace';
 import { nameOfThing } from './nameOfThing';
 import { needsApproval } from './needsApproval';
@@ -43,7 +44,7 @@ export async function askedAboutAction(
     level, action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here, permissions, atLeast, definition,
   );
   if (!ask && !isStepRule) return undefined;
-  const own = action.kind === 'flujo' && isAskedFlujoTool(tool) ? { own: tool, about: await nameOfThing(tool, action.args) } : {};
+  const own = action.kind === 'flujo' && isAskedFlujoTool(tool) ? { own: tool, about: await nameOfThing(tool, action.args), ...await askedAutomation(tool, action.args) } : {};
   if (!ask || !question) return { tool, app, reason: 'step', ...own };
   const { reason, about, lasting } = question;
   const asked: AskedCall = {

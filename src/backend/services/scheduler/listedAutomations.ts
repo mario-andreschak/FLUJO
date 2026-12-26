@@ -3,6 +3,7 @@ import isEqual from 'lodash/isEqual';
 import { touchRunsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { startsOften, tellOf, type AutomationTell, type PlannedExecution, type PlannedExecutionsFile, type RunRecord } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
+import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { plainLineOf } from '@/shared/utils/lineOf';
 import { loadItem } from '@/utils/storage/backend';
 import { onStoredChange } from '@/utils/storage/storedChanges';
@@ -31,7 +32,7 @@ export const hasTrouble = ({ status, stalled, problemReports }: RunRecord): bool
 
 function listed(execution: PlannedExecution, runs: readonly RunRecord[]): ListedAutomation {
   const last = runs.findLast(({ conversationId }) => conversationId);
-  const answer = last && plainLineOf(last.outputText);
+  const answer = last && plainLineOf(withoutHelperNotes(last.outputText ?? ''));
   return {
     tell: tellOf(execution),
     ...(startsOften(execution.trigger, runs) ? { isFrequent: true } : {}),

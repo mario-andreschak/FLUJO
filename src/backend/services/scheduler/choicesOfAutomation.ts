@@ -7,14 +7,14 @@ import { WorkspaceMutationError } from '@/utils/workspace';
 
 export type ChosenForAutomation = Pick<PlannedExecution, 'flowId' | 'modelId' | 'given' | 'workFolder' | 'approvalPolicy'>;
 
-/** What an automation takes over from the chat it is made in. Without `flowId` nobody answers there who could work alone. */
-export async function choicesOfChat(chat: SharedState): Promise<Omit<ChosenForAutomation, 'flowId'> & { flowId?: string }> {
+/** What an automation takes over from the chat it is made in. Without `flowId` nobody answers there who gets work from an AI. */
+export async function choicesOfChat(chat: SharedState): Promise<Omit<ChosenForAutomation, 'flowId'> & { flowId?: string; agentWithMemory?: string }> {
   const { setupOfChat } = await import('@/backend/execution/flow/chatSetup/setupOfChat');
-  const { answerer: { kind, id }, folder, level, instructions, apps, options } = await setupOfChat(chat.conversationId!, chat);
+  const { answerer: { kind, id, name }, folder, level, instructions, apps, options } = await setupOfChat(chat.conversationId!, chat);
   const isAi = kind === 'ai' || kind === 'choice';
   const given = { ...(instructions ? { instructions } : {}), ...(apps.length > 0 ? { apps } : {}), ...(options ? { options } : {}) };
   return {
-    ...(id && isAi ? { flowId: '', modelId: id } : id && kind === 'agent' ? { flowId: id } : {}),
+    ...(id && isAi ? { flowId: '', modelId: id } : id && kind === 'agent' ? { flowId: id } : kind === 'memory' ? { agentWithMemory: name } : {}),
     ...(Object.keys(given).length > 0 ? { given } : {}),
     workFolder: folder?.path ?? null,
     approvalPolicy: POLICY_OF_LEVEL[level],
@@ -40,22 +40,27 @@ export async function whoRuns(
   return { ...(flowSnapshot ? { flowDefinition: flowSnapshot } : { flowId }), ...(modelOverrides ? { modelOverrides } : {}), ...(chosen ? { chosen } : {}) };
 }
 
-/** The run works in the folder of its automation. One that keeps no chat leaves no note about it either. */
-export async function inFolderOf<T>(
-  { workFolder }: PlannedExecution,
-  { conversationId, mode }: Pick<FlowRunInput, 'mode'> & { conversationId: string },
-  run: () => Promise<T>,
-): Promise<T> {
-  if (workFolder === undefined) return run();
+/** The run with this chat works in the folder of its automation. */
+export async function takeToFolderOf({ workFolder }: PlannedExecution, conversationId: string): Promise<void> {
+  if (workFolder === undefined) return;
   const folder = workFolder === null ? null : await placeInFolder(workFolder).catch((error: unknown) => {
     if (!(error instanceof WorkspaceMutationError)) throw error;
     throw new AutomationProblem(`It cannot work in "${workFolder}": ${error.message}`, { kind: 'folder-gone', folder: workFolder });
   });
   await withFolderOfChat(conversationId, folder, async () => undefined);
+}
+
+/** A run that keeps no chat leaves no note about its folder either. */
+export async function inFolderOf<T>(
+  execution: PlannedExecution,
+  { conversationId, mode }: Pick<FlowRunInput, 'mode'> & { conversationId: string },
+  run: () => Promise<T>,
+): Promise<T> {
+  await takeToFolderOf(execution, conversationId);
   try {
     return await run();
   } finally {
-    if (mode === 'ephemeral') await forgetFolderOfChat(conversationId);
+    if (mode === 'ephemeral' && execution.workFolder !== undefined) await forgetFolderOfChat(conversationId);
   }
 }
 
