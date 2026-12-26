@@ -136,6 +136,31 @@ test('a capture held by another process stops new writes from joining', async ()
   expect(written).toBe(true);
 });
 
+test('writes that overlap without end do not keep a capture of another process waiting', async () => {
+  const clock = getPersonaFilesystemClock();
+  const now = clock.monotonicNow.bind(clock);
+  let later = 0;
+  jest.spyOn(clock, 'monotonicNow').mockImplementation(() => now() + later);
+  const pauses = lockPauses();
+  let finishFirst: (() => void) | undefined;
+  const first = withWorkspaceProcessMutation(() => new Promise<void>((resolve) => { finishFirst = resolve; }));
+  await waitUntil(() => finishFirst !== undefined, { waitingFor: 'the first write to begin' });
+  await fs.writeFile(admissionPath, liveForeignOwner('00000000-0000-4000-8000-000000000304'));
+  later = LOCK_RETRY_MS;
+  const written: string[] = [];
+  const looks = withWorkspaceProcessMutation(async () => { written.push('looks'); });
+  await waitForCalls(pauses, 1);
+  const rightAfter = withWorkspaceProcessMutation(async () => { written.push('right after'); });
+  await waitForCalls(pauses, 3);
+  expect(written).toEqual([]);
+  finishFirst!();
+  await first;
+  expect(await writers()).toEqual([]);
+  await fs.unlink(admissionPath);
+  await Promise.all([looks, rightAfter]);
+  expect(written.sort()).toEqual(['looks', 'right after']);
+});
+
 test('a write is not admitted under a registration that another owner replaced', async () => {
   const links = countWriterPublications();
   try {

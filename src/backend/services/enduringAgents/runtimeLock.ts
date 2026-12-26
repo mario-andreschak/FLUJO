@@ -1654,15 +1654,14 @@ function localCaptureWaiting(key: string): boolean {
   return (PENDING_LOCAL_CAPTURES.get(key) ?? 0) > 0;
 }
 
+/** Whether a capture waits. Once one was seen nobody joins any more, so the last write to leave lets it go on. */
 async function hasSeenCapture(lease: SharedWriterLease): Promise<boolean> {
   if (!isTimeToLook(lease)) return false;
-  try {
-    await fs.lstat(lease.admissionPath);
-    return true;
-  } catch (error) {
-    // Only a definite absence admits a join; uncertainty registers normally.
-    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
-  }
+  // Only a definite absence admits a join; uncertainty registers normally.
+  const isThere = await fs.lstat(lease.admissionPath)
+    .then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT');
+  if (isThere) lease.closing = true;
+  return isThere;
 }
 
 function installWriterLease(

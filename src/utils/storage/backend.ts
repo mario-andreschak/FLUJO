@@ -491,7 +491,7 @@ export function saveTogether<T>(task: () => Promise<T>): Promise<T> {
   return pieceHere() ? task() : saveApart(task);
 }
 
-/** The same for what must be saved even when the piece of work around it fails. */
+/** The same for what must be saved even when the work it belongs to fails. */
 export async function saveApart<T>(task: () => Promise<T>): Promise<T> {
   const piece: Piece = { files: new Map(), parts: new Map() };
   const result = await withPiece(piece, task);
