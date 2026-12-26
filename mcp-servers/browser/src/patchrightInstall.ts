@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { launchFailureReason } from './managedChromium.js';
@@ -7,6 +8,12 @@ import { launchFailureReason } from './managedChromium.js';
 // tool waiting forever: after this the next browser call starts a fresh one.
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 const KEPT_OUTPUT_CHARS = 4_000;
+
+/** Patchright's own lock: FLUJO, or another program, puts the browser there right now, and half of it cannot start. */
+export function isChromiumBeingInstalled(): boolean {
+  const folder = process.env.PLAYWRIGHT_BROWSERS_PATH?.trim();
+  return Boolean(folder) && existsSync(path.join(folder!, '__dirlock'));
+}
 
 /** Downloads the managed Chromium with Patchright's own installer, the same step scripts/install-browser.mjs runs. */
 export function installChromium(): Promise<void> {

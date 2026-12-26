@@ -110,6 +110,12 @@ export async function initializeNodeRuntime(): Promise<void> {
     return untilItWorks('workspace initialization', async () => {
       const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
       await ensureAllWorkspacesInitialized();
-    }).then(() => log.info('Server startup: all workspaces initialized'));
+    }).then(async () => {
+      log.info('Server startup: all workspaces initialized');
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { fetchToolBrowser } = await import('@/backend/services/toolBrowser');
+      await untilItWorks('looking for the browser of the browser app', fetchToolBrowser);
+    });
   }).catch(error => log.error('Server startup: workspace initialization failed', error));
 }

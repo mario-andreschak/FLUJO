@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
+import { resolvePlaywrightBrowsersPath } from '@/backend/services/mcp/shippedServers';
 import type { RenewalProblem } from '@/shared/types/newVersions';
 import { npmCli } from '@/utils/process/npmCli';
 import { runToEnd } from '@/utils/process/runToEnd';
 
 /** How this person's npm and Git reach the network. */
-const NETWORK_VARIABLES = /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs|ssl_cert_(?:file|dir)|git_ssl_cainfo|npm_config_(?:registry|userconfig|globalconfig|cache|cafile|proxy|https_proxy|noproxy))$/i;
+const NETWORK_VARIABLES = /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs|ssl_cert_(?:file|dir)|git_ssl_cainfo|npm_config_(?:registry|userconfig|globalconfig|cache|cafile|proxy|https_proxy|noproxy)|playwright_download_(?:host|connection_timeout))$/i;
 
 /** Keeps FLUJO's keys and settings away from what npm and Git run. */
 export function programEnvironment(node = process.execPath): NodeJS.ProcessEnv {
@@ -15,6 +16,7 @@ export function programEnvironment(node = process.execPath): NodeJS.ProcessEnv {
     ...environment, ...Object.fromEntries(network),
     PATH: [path.dirname(node), environment.PATH].join(path.delimiter),
     GIT_TERMINAL_PROMPT: '0',
+    PLAYWRIGHT_BROWSERS_PATH: resolvePlaywrightBrowsersPath(),
     // The browser of the browser tool is fetched on its own: without it, the new version still works.
     FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '1',
   };

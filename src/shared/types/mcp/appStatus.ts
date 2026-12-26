@@ -13,6 +13,8 @@ export interface AppStatus {
   toolCount?: number;
   /** FLUJO is asking the running app for its tools; the next look has the number. */
   countingTools?: true;
+  /** The browser that the app drives is fetched, or could not be fetched yet and is tried again. */
+  browserFetch?: 'running' | 'failed';
   /** Grows whenever the app says that its files changed. */
   resourceListVersion?: number;
   /** Its files are updated or installed, or that is not finished. */
