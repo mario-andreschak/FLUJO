@@ -13,6 +13,7 @@ import { shownServerName } from '@/frontend/utils/shownServerName';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { fitOf } from '@/shared/utils/searchWords';
 import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/referenceSearch';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { wordsForAddress } from '../store';
 import { useChatActions } from '../store/react';
 import { isFound } from '@/frontend/components/ui/options';
@@ -68,7 +69,7 @@ const knownIn = (chatId: string | undefined, folder: string | undefined): Look =
   ]);
   const apps = Array.isArray(servers) ? servers : [];
   const items = [
-    ...flows.filter(({ personaOwnership }) => !personaOwnership).map(({ id, name, description }): Mentionable => ({
+    ...agentsToChoose(flows).map(({ id, name, description }): Mentionable => ({
       kind: 'agent', id: `agent:${id}`, name, note: description, words: linkTo('flow', name, id),
     })),
     ...personas.map(({ id, name }): Mentionable => ({

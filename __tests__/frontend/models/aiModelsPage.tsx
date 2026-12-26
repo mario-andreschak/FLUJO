@@ -4,6 +4,7 @@ import AiModelsPage from '@/frontend/components/models/page/AiModelsPage';
 import { SetupServicesContext, createSetupServices, type SetupServices } from '@/frontend/chat/setup/services';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
+import { personasService } from '@/frontend/services/personas';
 import { getModelService } from '@/frontend/services/model';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
@@ -52,6 +53,7 @@ export function renderPage(saved: Model[], { address = '/models', agents = [], s
     const kept = flujo.trash.get(trashId)!;
     flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
   });
+  jest.spyOn(personasService, 'list').mockResolvedValue([]);
   jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
   window.history.replaceState(null, '', address);
   const services = { ...createSetupServices(),

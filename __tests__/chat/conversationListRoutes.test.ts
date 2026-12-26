@@ -49,7 +49,7 @@ async function call(name: string, method: string, body?: unknown, search = '') {
 }
 const listed = async (search = '') => {
   const { json } = await call('conversations/list', 'GET', undefined, search);
-  return [...json.groups.needsYou, ...json.groups.working, ...json.rows].map((row: ConversationListItem) => row.id).sort();
+  return [...Object.values(json.groups).flat(), ...json.rows].map((row: ConversationListItem) => row.id).sort();
 };
 const remove = (body: unknown) => call('conversations/delete', 'POST', body);
 
@@ -240,7 +240,7 @@ it('says that a sub-agent works while its AI has not said anything yet, and that
   const statuses = async () => {
     const { json: page } = await call('conversations/list', 'GET');
     const { json: old } = await call('conversations', 'GET');
-    const rows = [...page.groups.needsYou, ...page.groups.working, ...page.rows] as ConversationListItem[];
+    const rows = [...Object.values(page.groups).flat(), ...page.rows] as ConversationListItem[];
     return ['chat-turn', 'chat-cut'].map(id => [rows, old as ConversationListItem[]].map(list => list.find(row => row.id === id)?.status));
   };
   expect(await statuses()).toEqual([['running', 'running'], ['error', 'error']]);
@@ -253,7 +253,7 @@ describe('why a chat could not finish', () => {
     ({ version: 1, runId: 'run', attempt: 1, ownerId: 'gone', classification }) as unknown as SharedState['recovery'];
   const reasonOf = async () => {
     const { json } = await call('conversations/list', 'GET');
-    const [{ lastError, recovery: known, waitingFor }] = [...json.groups.needsYou, ...json.groups.working, ...json.rows] as ConversationListItem[];
+    const [{ lastError, recovery: known, waitingFor }] = [...Object.values(json.groups).flat(), ...json.rows] as ConversationListItem[];
     return { lastError, classification: known?.classification, waitingFor };
   };
   const clock = { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The clocks differ.' } as const;

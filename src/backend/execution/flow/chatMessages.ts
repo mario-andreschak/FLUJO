@@ -2,6 +2,7 @@ import type {
   ChangeAnswer, FileReference, OutboxEntry, Positions, SendAnswer, SendMessage, StopChat,
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isTimeZone } from '@/utils/shared/timeZone';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
@@ -53,7 +54,7 @@ export function isMessageId(value: unknown): value is string {
 /** Reads a message a person sent. What does not fit is refused before anything is saved. */
 export function sentMessageOf(value: unknown): SendMessage {
   const message = (value ?? {}) as SendMessage;
-  const { clientId, text, files, when, setup, skills, appContexts, to, isTrial } = message;
+  const { clientId, text, files, when, setup, skills, appContexts, timeZone, to, isTrial } = message;
   const chosen = setup && requestedSetup(setup);
   if (!isMessageId(clientId) || !isText(text) || !isWhen(when)
     || (files !== undefined && !(Array.isArray(files) && files.every(isFile)))
@@ -71,6 +72,7 @@ export function sentMessageOf(value: unknown): SendMessage {
     ...(chosen ? { setup: chosen } : {}),
     ...(skills?.length ? { skills } : {}),
     ...(contexts.contexts ? { appContexts: contexts.contexts } : {}),
+    ...(isTimeZone(timeZone) ? { timeZone } : {}),
     ...(to ? { to: { id: to.id, name: to.name } } : {}),
     ...(isTrial === true ? { isTrial } : {}),
   };
@@ -100,7 +102,7 @@ function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEnt
 
 /** What waits is looked at before the talk: a message on its way into the talk is then found in one of the two. */
 async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<WaitingMessage, 'sentBy' | 'from'>): Promise<SendAnswer> {
-  const { clientId, text, files, when, skills, appContexts, to } = sent;
+  const { clientId, text, files, when, skills, appContexts, timeZone, to } = sent;
   const outbox = await openOutbox(chat);
   const known = outbox.messages.find(message => message.clientId === clientId);
   const existing = await livingChat(chat);
@@ -111,7 +113,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const linkedMachine = linkedMachineMark();
   const message: WaitingMessage = {
     clientId, text, when, state: 'waiting', acceptedAt: Date.now(),
-    ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(to ? { to } : {}),
+    ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(timeZone ? { timeZone } : {}), ...(to ? { to } : {}),
     ...(sentBy ? { sentBy } : {}), ...(linkedMachine ? { linkedMachine } : {}), ...(from ? { from } : {}),
   };
   if (outbox.takenBack.includes(clientId)) return { at: await positionsOf(chat), entry: entryOf({ ...message, files }) };

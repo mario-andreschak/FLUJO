@@ -1,4 +1,5 @@
 import omit from 'lodash/omit';
+import { ownTimeZone } from '@/utils/shared/timeZone';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
 import { byServerClock } from '@/frontend/services/serverClock';
@@ -182,6 +183,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       ...omit(sending.message, 'chat', 'createdAt', 'refused', 'chatDeletedAt', 'files', 'into'),
       ...(files.length ? { files: files.map(({ reference }) => reference) } : {}),
       skills: sending.message.skills?.map(({ key }) => key),
+      timeZone: ownTimeZone(),
     };
     let reached = changes.mark([chat]);
     const { entry, at } = await asking.until(() => {

@@ -1,6 +1,7 @@
 // Whether a person has to say yes before a tool runs. The rules are the same for every AI, helper, agent with memory
 // and automation (docs/architecture/approval-levels.md).
 import path from 'node:path';
+import { flujoToolIsAbout, whatFlujoToolDoes } from '@/shared/flujoTools';
 import { stricterLevel, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
 import { changesWhatRuns, HOLDS_VARIABLES, lastingPattern, lineEffects, type Effect } from './commandRules';
 import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
@@ -54,9 +55,9 @@ export interface Decision {
   isDemanded?: boolean;
 }
 
-/** Asking the person, reading what FLUJO keeps of this chat, and waiting for a tool. */
+/** Asking the person, looking for tools, reading lists and what FLUJO keeps of this chat, and waiting for a tool. */
 const NEVER_ASKED = new Set([
-  'question', 'todo', 'report_problem', 'read_resource', 'search_tools', 'wait_tool_call',
+  'question', 'todo', 'report_problem', 'read_resource', 'list_mcp_resources', 'load_mcp_skill', 'search_tools', 'register_tools', 'wait_tool_call',
   'subflow_list', 'subflow_wait', 'subflow_task_get', 'team_status',
 ]);
 const SHELL_WAITS = new Set(['status', 'wait', 'sleep']);
@@ -66,8 +67,6 @@ const SHELL_LOOKS = new Set(['shell_info', 'list_sessions', 'terminal_list', 'te
 const SHELL_RUNS = new Set(['run', 'start', 'open_terminal']);
 const SHELL_TYPES = new Set(['write_stdin', 'terminal_write']);
 const BROWSER_LOOKS = /^browser_(open|navigate|back|forward|reload|snapshot|scroll|screenshot|capture_\w+|record_\w+|list_sessions|diagnostics|close|release_owner)$/;
-const FLUJO_LOOKS = /^(list|read|explain|discover|validate|search|get|describe)_|^(kv_get|kv_set|create_ticket_for_human|propose_ui_action)$/;
-const FLUJO_STARTS = new Set(['execute_flow', 'run_planned_execution']);
 
 const NAMED: Array<[AskedKind, RegExp]> = [
   ['signIn', /^(login|signin|auth|authorize|authenticate|password|credentials?|token)$/],
@@ -429,18 +428,24 @@ function appQuestion({ tool, readOnly, destructive }: ToolAction): Question[] {
   return [{ reason, ...(EVERY_TIME.has(reason) ? {} : { lasting: {} }) }];
 }
 
+function flujoQuestions({ tool, args }: ToolAction): Question[] {
+  const about = flujoToolIsAbout(tool, args) ?? tool;
+  switch (whatFlujoToolDoes(tool, args)) {
+    case 'looks': case 'notes': return [];
+    case 'starts': return [{ reason: 'agent', about }];
+    case 'sends': return [{ reason: 'send', about }];
+    case 'changes': return [{ reason: 'flujo', about, lasting: {} }];
+  }
+}
+
 /** What about this action matters to a person, whatever the chat's level is. */
 async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Question[]> {
-  const { kind, tool, readOnly } = action;
-  switch (kind) {
+  switch (action.kind) {
     case 'own': return [];
     case 'shell': return shellQuestions(action, place);
     case 'files': return (await readFileCall(action, place)).answer();
     case 'browser': return browserQuestions(action, place);
-    case 'flujo':
-      if (readOnly || FLUJO_LOOKS.test(tool)) return [];
-      if (FLUJO_STARTS.has(tool)) return [{ reason: 'agent', about: textOf(action.args.flow) ?? textOf(action.args.execution) }];
-      return [{ reason: /^(fleet|a2a)_/.test(tool) ? 'send' : 'flujo', about: tool, ...(/^(fleet|a2a)_/.test(tool) ? {} : { lasting: {} }) }];
+    case 'flujo': return flujoQuestions(action);
     default: return appQuestion(action);
   }
 }
@@ -456,6 +461,10 @@ export async function reachesOthers(action: ToolAction, place: ChatPlace): Promi
   const matters = await questionsOf(action, place);
   return action.kind === 'app' ? matters.length > 0 : matters.some(({ reason }) => reason === 'send' || reason === 'publish' || reason === 'page');
 }
+
+/** Only finds, lists or waits for something. */
+const onlyLooks = ({ kind, tool, args }: ToolAction): boolean =>
+  (kind === 'own' && NEVER_ASKED.has(tool)) || (kind === 'shell' && SHELL_WAITS.has(tool)) || (kind === 'flujo' && whatFlujoToolDoes(tool, args) === 'looks');
 
 export type KnownPermission = Pick<PermissionScope, 'reason' | 'only' | 'definition'>;
 
@@ -473,7 +482,7 @@ export async function needsApproval(
   level: ApprovalLevel, action: ToolAction, place: ChatPlace, permissions: readonly KnownPermission[] = [], atLeast: ApprovalLevel = 'never', definitionNow?: string,
 ): Promise<Decision> {
   const strictest = stricterLevel(level, atLeast);
-  if (strictest === 'never' || (action.kind === 'own' && NEVER_ASKED.has(action.tool)) || (action.kind === 'shell' && SHELL_WAITS.has(action.tool))) return { ask: false };
+  if (strictest === 'never' || onlyLooks(action)) return { ask: false };
   const matters = await questionsOf(action, place);
   const any = (reason: 'every' | 'looks'): Question => ({ reason, lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
   const asked = async (at: ApprovalLevel): Promise<Question[]> => {

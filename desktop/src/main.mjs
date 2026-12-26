@@ -91,13 +91,20 @@ function quitThen(finish) {
     .finally(() => { asking = null; });
 }
 
+/** @param {boolean} [wanted] @returns {boolean | null} `null` where the system leaves that to the person */
+function startAtSignIn(wanted) {
+  if (process.platform === 'linux') return null;
+  if (wanted !== undefined) app.setLoginItemSettings({ openAtLogin: wanted, args: ['--hidden'] });
+  return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+}
+
 const actions = {
   show,
   quit: () => app.quit(),
   openInBrowser: () => { if (appUrl()) void shell.openExternal(appUrl()); },
   showLog: () => { shell.showItemInFolder(serverLog); },
   setKeepRunning: (value) => { void preferences.set('keepRunning', value); refreshTray(); },
-  setStartAtSignIn: (value) => { app.setLoginItemSettings({ openAtLogin: value, args: ['--hidden'] }); refreshTray(); },
+  setStartAtSignIn: (value) => { startAtSignIn(value); refreshTray(); },
   checkForUpdates: async () => {
     const outcome = await updates.check();
     const { found } = updates;
@@ -130,10 +137,9 @@ function updateFound({ version, ready }) {
 
 function refreshTray() {
   if (!tray) return;
-  const canStartAtSignIn = process.platform !== 'linux';
   tray.setContextMenu(trayMenu({
     t, actions, update: updates?.found ?? null, keepsRunning: preferences.get('keepRunning'),
-    startsAtSignIn: canStartAtSignIn ? app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin : null,
+    startsAtSignIn: startAtSignIn(),
   }));
 }
 
@@ -252,7 +258,14 @@ async function startServer() {
   const { version } = JSON.parse(readFileSync(path.join(flujoPackage, 'package.json'), 'utf8'));
   const [installed, shellPath] = await Promise.all([installedFlujo(), loginShellPath()]);
   const environment = serverEnvironment({ nodeDirectory, shellPath, data: installed?.data });
-  server = new FlujoServer({ node, launcher: path.join(flujoPackage, 'bin', 'flujo.mjs'), logFile: serverLog, environment });
+  server = new FlujoServer({
+    node, launcher: path.join(flujoPackage, 'bin', 'flujo.mjs'), logFile: serverLog, environment,
+    startWithComputer: (wanted) => {
+      const starts = startAtSignIn(wanted);
+      if (wanted !== undefined) refreshTray();
+      return starts;
+    },
+  });
   if (installed && isNewer(installed.version, version)) {
     const { response } = await dialog.showMessageBox({
       type: 'warning', title: 'FLUJO', message: t('olderThanInstalled', { own: version, installed: installed.version }),

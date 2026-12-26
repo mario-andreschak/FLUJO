@@ -101,6 +101,17 @@
   flex: none;
 }
 
+.earlier {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  width: 100%;
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
 .space {
   flex: 1;
 }

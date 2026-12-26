@@ -15,6 +15,7 @@ import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
 import { ChatHead } from './ChatHead';
+import { EarlierAnswers } from './EarlierAnswers';
 import { ChatWithDetails } from './ChatWithDetails';
 import { ChoicesOfBox } from './ChoicesOfBox';
 import { useDetails, type DetailsPart } from './details/place';
@@ -144,6 +145,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           onNotExported={setNotExported}
         />
       )}
+      {!isStart && <EarlierAnswers chatId={chatId} onOpen={onOpen} />}
       {!isStart && <Problem chatId={chatId} own={notExported ? 'chat.head.notExported' : undefined} onOpen={onOpen} />}
       {isStart ? start.above : (
         <div className={styles.talk}>

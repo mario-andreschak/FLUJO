@@ -57,10 +57,13 @@ import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExec
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
+import omit from 'lodash/omit';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { handOverWaitingRun } from './flowToolContinuations';
 import { runOfOwnerScope } from './ownerScope';
+import { choicesOfChat, type ChosenForAutomation } from '@/backend/services/scheduler/choicesOfAutomation';
+import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
 import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
@@ -156,6 +159,7 @@ const MCP_SERVER_STATUSES = [
 ] as const;
 const MCP_TRANSPORTS = ['stdio', 'websocket', 'sse', 'streamable'] as const;
 const PLANNED_EXECUTION_STATES = ['enabled', 'disabled', 'running', 'attention'] as const;
+const TRIGGER_FIELDS = 'The whole start as one of: {"type":"schedule","cron"}, {"type":"file-watch","path","events":["add","change","unlink"]}, {"type":"url-watch","url","cron"}, {"type":"mcp-poll","serverName","toolName","args","cron","evaluate":{"mode":"on-change"}}, {"type":"mcp-event","serverName","eventName"}, {"type":"flow-event","source":{"flowId"} or {"executionId"},"on":["completed","error"]}, {"type":"webhook"}.';
 const TRIGGER_TYPES = ['schedule', 'webhook', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'] as const;
 const RUN_STATUSES = ['completed', 'error', 'skipped', 'needs_approval', 'capped'] as const;
 
@@ -553,7 +557,7 @@ export function internalToolDefinitions(): Tool[] {
           prompt: { type: 'string', description: 'The run prompt.' },
           flowId: { type: 'string', description: 'The flow to run — a flow name or id (resolved to the flow id).' },
           cron: { type: 'string', description: 'Cron pattern (croner syntax; 6-field form for seconds) for the trigger\'s schedule. Applies to schedule / mcp-poll / url-watch triggers.' },
-          trigger: { type: 'object', description: 'Full trigger config object (escape hatch for complete control). Prefer the named fields above.' },
+          trigger: { type: 'object', description: `Prefer the named fields above. ${TRIGGER_FIELDS}` },
         },
         required: ['execution'],
       },
@@ -561,18 +565,18 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'create_planned_execution',
       description:
-        'Create a new planned execution: bind a flow to a trigger so it runs headlessly. Provide "name", "flow" (a flow name or id), an optional "prompt", optional "enabled" (default true), and EITHER a full "trigger" object OR a convenience "cron" (which creates a schedule trigger). Flow-driven cadence is clamped to a minimum interval. A webhook trigger\'s secret token is minted server-side and never returned.',
+        'Create a new planned execution: bind a flow to a trigger so it runs headlessly. Provide "name", an optional "flow" (a flow name or id; without it whoever answers in this chat does the work, with the instructions and apps of the chat; an agent with memory cannot get automations this way: the person makes one for it on the page Automations), an optional "prompt", optional "enabled" (default true), and EITHER a full "trigger" object OR a convenience "cron" (which creates a schedule trigger). It works in the folder of this chat, asks the person when this chat would, and its times are on the clock of the person. Flow-driven cadence is clamped to a minimum interval. A webhook trigger\'s secret token is minted server-side and never returned.',
       inputSchema: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'A name for the planned execution.' },
-          flow: { type: 'string', description: 'The flow to run — a flow name or id.' },
+          name: { type: 'string', description: 'A name for the planned execution, in the language of the person.' },
+          flow: { type: 'string', description: 'The flow to run — a flow name or id. Leave it out for whoever answers in this chat.' },
           prompt: { type: 'string', description: 'The run prompt (may be empty).' },
           enabled: { type: 'boolean', description: 'Whether to arm the trigger immediately (default true).' },
           cron: { type: 'string', description: 'Cron pattern for a schedule trigger (convenience — use "trigger" for other trigger types).' },
-          trigger: { type: 'object', description: 'Full trigger config object (schedule / webhook / file-watch / mcp-poll / url-watch).' },
+          trigger: { type: 'object', description: TRIGGER_FIELDS },
         },
-        required: ['name', 'flow'],
+        required: ['name'],
       },
     },
     {
@@ -671,6 +675,17 @@ async function requireFlow(ref: string, flows?: readonly Flow[]): Promise<Flow> 
   if (flow) return flow;
   throw new NotOneMeantError(
     `No flow named or with id "${ref}".${closestNamesHint(ref, all.map(({ name }) => name))} Use list_flows to see all of them.`,
+  );
+}
+
+/** An agent that can work for an automation by itself. An inner part of an agent with memory would work without the memory. */
+async function requireOwnAgent(ref: string): Promise<Flow> {
+  const flow = await requireFlow(ref);
+  if (!flow.personaOwnership) return flow;
+  const { getPersona } = await import('@/backend/services/enduringAgents/store');
+  const owner = await getPersona(flow.personaOwnership.personaId);
+  throw new NotOneMeantError(
+    `"${flow.name}" is an inner part of the agent with memory "${owner?.name ?? flow.personaOwnership.personaId}" and would work without its memory. The person can choose that agent on the page Automations.`,
   );
 }
 
@@ -1552,7 +1567,11 @@ function assertCadenceAllowed(trigger: TriggerConfig): string | null {
 const staysOff = (agent: Flow, problem: string) =>
   `It is switched off, because the flow "${agent.name}" cannot do its work: ${problem} Repair the flow with update_flow (list_flow_building_blocks shows every app and tool), then call update_planned_execution with enabled: true.`;
 
-async function updatePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
+/** The times of a schedule are those of the person who asks, wherever the computer of FLUJO stands. */
+const onClockOf = (trigger: TriggerConfig, zone: string | undefined): TriggerConfig =>
+  triggerHasCron(trigger) && !trigger.timezone && zone ? { ...trigger, timezone: zone } : trigger;
+
+async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
@@ -1571,8 +1590,9 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
 
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
-    const flow = await requireFlow(flowRef);
+    const flow = await requireOwnAgent(flowRef);
     patch.flowId = flow.id;
+    patch.modelId = undefined;
   }
   const switchesOn = patch.enabled ?? (patch.flowId !== undefined && target.enabled);
   const agent = switchesOn ? await flowService.getFlow(patch.flowId ?? target.flowId) : null;
@@ -1597,6 +1617,8 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
     nextTrigger = { ...base, cron };
   }
   if (nextTrigger) {
+    const before = triggerHasCron(target.trigger) ? target.trigger.timezone : undefined;
+    nextTrigger = onClockOf(nextTrigger, before ?? zoneOfPerson(await chatOfPerson(ownerScope)));
     const cadenceError = assertCadenceAllowed(nextTrigger);
     if (cadenceError) {
       return textResult({ error: cadenceError }, true);
@@ -1616,16 +1638,24 @@ async function updatePlannedExecution(args: Record<string, unknown>): Promise<Ca
   return textResult({ updated: true, ...redactExecution(result.execution), ...(agent && problem ? { note: staysOff(agent, problem) } : {}) });
 }
 
-async function createPlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
+async function createPlannedExecution(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
   const name = String(args?.name ?? '').trim();
   if (!name) {
     return textResult({ error: 'Provide "name": a name for the planned execution.' }, true);
   }
   const flowRef = String(args?.flow ?? args?.flowId ?? '').trim();
-  if (!flowRef) {
+  const chat = await chatOfPerson(ownerScope);
+  const fromChat = chat && await choicesOfChat(chat);
+  if (!flowRef && fromChat?.agentWithMemory) {
+    return textResult({ error: `Only the person can make an automation for an agent with memory. Tell them how: page Automations, "New automation", choose "${fromChat.agentWithMemory}" under "Who answers". Do not take another flow instead, it would work without the memory.` }, true);
+  }
+  if (!flowRef && fromChat?.flowId === undefined) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
-  const flow = await requireFlow(flowRef);
+  const flow = flowRef ? await requireOwnAgent(flowRef) : fromChat?.flowId ? await requireOwnAgent(fromChat.flowId) : undefined;
+  const whoAndWhere: ChosenForAutomation = flow && flow.id !== fromChat?.flowId
+    ? { flowId: flow.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
+    : { ...omit(fromChat, 'agentWithMemory'), flowId: flow?.id ?? '' };
 
   let trigger: TriggerConfig;
   if (args?.trigger && typeof args.trigger === 'object' && !Array.isArray(args.trigger)) {
@@ -1637,17 +1667,18 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
     }
     trigger = { type: 'schedule', cron };
   }
+  trigger = onClockOf(trigger, zoneOfPerson(chat));
   const cadenceError = assertCadenceAllowed(trigger);
   if (cadenceError) {
     return textResult({ error: cadenceError }, true);
   }
 
   const wantsOn = typeof args?.enabled === 'boolean' ? args.enabled : true;
-  const problem = wantsOn ? await whyAgentCannotRun(flow) : undefined;
+  const problem = wantsOn && flow ? await whyAgentCannotRun(flow) : undefined;
   const input = {
+    ...whoAndWhere,
     name,
     enabled: wantsOn && !problem,
-    flowId: flow.id,
     prompt: typeof args?.prompt === 'string' ? args.prompt : '',
     trigger,
   };
@@ -1656,7 +1687,7 @@ async function createPlannedExecution(args: Record<string, unknown>): Promise<Ca
   if (result.error || !result.execution) {
     return textResult({ error: result.error ?? 'Create failed.' }, true);
   }
-  return textResult({ created: true, ...redactExecution(result.execution), ...(problem ? { note: staysOff(flow, problem) } : {}) });
+  return textResult({ created: true, ...redactExecution(result.execution), ...(flow && problem ? { note: staysOff(flow, problem) } : {}) });
 }
 
 async function deletePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -2037,9 +2068,9 @@ export async function internalCallTool(
       case 'run_planned_execution':
         return await runPlannedExecution(args);
       case 'update_planned_execution':
-        return await updatePlannedExecution(args);
+        return await updatePlannedExecution(args, ownerScope);
       case 'create_planned_execution':
-        return await createPlannedExecution(args);
+        return await createPlannedExecution(args, ownerScope);
       case 'delete_planned_execution':
         return await deletePlannedExecution(args);
       case 'clear_waiting_starts':

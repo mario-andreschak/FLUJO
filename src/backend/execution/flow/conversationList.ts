@@ -1,5 +1,6 @@
 import compact from 'lodash/compact';
 import groupBy from 'lodash/groupBy';
+import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
 import minBy from 'lodash/minBy';
 import orderBy from 'lodash/orderBy';
@@ -7,6 +8,7 @@ import pick from 'lodash/pick';
 import sortBy from 'lodash/sortBy';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
+import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import {
@@ -23,13 +25,14 @@ import {
   type ChatListQuery,
   type ConversationListItem,
   type MessageVersion,
+  type RunInList,
 } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
 import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
-import { conversationActivity, openConversationIndex } from './conversationIndex';
-import { loadConversationMarks, markOf, newestMarks, type PersonMarks } from './conversationMarks';
+import { conversationActivity, openConversationIndex, type RunsOfAutomation } from './conversationIndex';
+import { loadConversationMarks, markOf, markOfAutomation, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
@@ -43,7 +46,7 @@ import type { SharedState } from './types';
 import { lineOf } from '@/shared/utils/lineOf';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
-import { chatAboveOf, conversationSidebarTitle, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { chatAboveOf, conversationSidebarTitle, isRunOfAutomation, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 
 const log = createLogger('backend/execution/flow/conversationList');
@@ -57,6 +60,7 @@ export interface Chats {
   helpersOf(id: string): Iterable<string>;
   /** The versions of a chat this caller may see, the oldest first. Most chats have only one. */
   versionsOf(id: string): readonly string[];
+  runsOf(automation: string): RunsOfAutomation | undefined;
   ids(): Iterable<string>;
   /** Asks again whether chats that are new may be shown. */
   learn(ids: Iterable<string>): Promise<void>;
@@ -109,7 +113,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
 }
 
 function chatsOf(
-  source: Pick<Chats, 'version' | 'get' | 'helpersOf' | 'versionsOf' | 'ids'>,
+  source: Pick<Chats, 'version' | 'get' | 'helpersOf' | 'versionsOf' | 'runsOf' | 'ids'>,
   personas: boolean,
 ): Chats {
   const refused = new Set<string>();
@@ -127,6 +131,7 @@ function chatsOf(
     },
     helpersOf: source.helpersOf,
     versionsOf(id) { return source.versionsOf(id).filter(version => this.get(version)); },
+    runsOf: source.runsOf,
     *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
     async learn(ids) {
       for (const id of ids) {
@@ -142,6 +147,7 @@ function chatsOf(
 export async function openChats(personas: boolean): Promise<Chats> {
   const [index] = await Promise.all([
     openConversationIndex(),
+    openListedAutomations().catch((error) => log.warn('Could not read what the automations told last; the list goes on without it', error)),
     openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error)),
   ]);
   const chats = chatsOf(index, personas);
@@ -170,7 +176,7 @@ async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; dele
     chats: chatsOf({
       version: 0, get: id => deleted.get(id)?.summary, helpersOf: id => helpers.get(id) ?? [],
       versionsOf: id => sortBy(versions[deleted.get(id)?.summary.versionOf?.first ?? id], 'createdAt').map(summary => summary.id),
-      ids: () => deleted.keys(),
+      runsOf: () => undefined, ids: () => deleted.keys(),
     }, personas),
   };
 }
@@ -247,10 +253,34 @@ function shownSource(source: ConversationSummary['source']): ConversationListIte
   }
 }
 
+/** The run of an automation: the automation as the list knows it, its newest run, and whether the person pinned it. */
+interface RunOf {
+  automation: ListedAutomation | undefined;
+  newest: string;
+  isGone: boolean;
+  /** The run that is at work while this one has the newest answer. */
+  atWork: string | undefined;
+  isPinned: boolean;
+}
+
+function runInList(id: string, { hasPerson }: ConversationSummary, { automation, newest, atWork, isGone }: RunOf): RunInList {
+  const { tell = 'always', isFrequent, last } = automation ?? {};
+  const { answer, hasTrouble } = last?.chat === id ? last : {};
+  return {
+    tell, newest,
+    ...(atWork ? { atWork } : {}),
+    ...(isGone ? { isGone } : {}),
+    ...(isFrequent ? { isFrequent } : {}),
+    ...(answer ? { answer } : {}),
+    ...(hasTrouble ? { hasTrouble } : {}),
+    ...(hasPerson ? { hasPerson } : {}),
+  };
+}
+
 /** The rows of chats at rest. There is nothing in them but the summary, the person's marks and the name of where a meeting began. */
 const restingRows = new WeakMap<
   ConversationSummary,
-  { mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; row: ConversationListItem }
+  { mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; run: RunOf | undefined; row: ConversationListItem }
 >();
 
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
@@ -275,6 +305,17 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const source = chats.get(branchOf.chat);
     return source ? { chat: branchOf.chat, title: source.title } : { title: branchOf.title };
   };
+  const runOf = (id: string): RunOf | undefined => {
+    const summary = chats.get(id)!;
+    if (!isRunOfAutomation(summary)) return undefined;
+    const automation = summary.plannedExecutionId!;
+    const { newest = id, atWork = [] } = chats.runsOf(automation) ?? {};
+    return {
+      automation: listedAutomation(automation), newest, isGone: isAutomationGone(automation),
+      atWork: newest === id ? [...atWork].findLast(run => run !== id) : undefined,
+      isPinned: Boolean((newest === id && marks.marks[markOfAutomation(automation)]?.pinned) || marks.marks[id]?.pinned),
+    };
+  };
   const now = (id: string) => {
     const chat = conversationNow(chats.get(id)!);
     const waiting = questions.get(id)
@@ -298,6 +339,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const from = beganIn(chat);
     const root = rootOf(chats, id);
     const branchOf = branchedFrom(chat);
+    const automation = runOf(id);
     return {
       id,
       title: chat.title,
@@ -315,6 +357,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       } : {}),
       source: shownSource(chat.source),
       plannedExecutionId: chat.plannedExecutionId,
+      ...(automation ? { automation: runInList(id, chat, automation) } : {}),
       ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
       ...(isVersion(id) ? { versions: correctedIn(id) } : {}),
       ...(branchOf ? { branchOf } : {}),
@@ -339,7 +382,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(from ? { from } : {}),
       ...(chat.broughtIn ? { broughtIn: chat.broughtIn } : {}),
-      ...(mark?.pinned ? { pinned: true } : {}),
+      ...(mark?.pinned || automation?.isPinned ? { pinned: true } : {}),
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
       seenAt: mark?.seenAt ?? marks.since,
     };
@@ -352,9 +395,10 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     if (!isAtRest(id, summary)) return rowOf(id);
     const mark = markOf(marks, id);
     const from = beganIn(summary);
+    const run = runOf(id);
     let known = restingRows.get(summary);
-    if (!known || known.mark !== mark || known.since !== marks.since || known.from !== from) {
-      known = { mark, since: marks.since, from, row: rowOf(id) };
+    if (!known || known.mark !== mark || known.since !== marks.since || known.from !== from || !isEqual(known.run, run)) {
+      known = { mark, since: marks.since, from, run, row: rowOf(id) };
       restingRows.set(summary, known);
     }
     return known.row;
@@ -425,7 +469,8 @@ export async function readChatList(
   const others = [...groups.pinned, ...groups.others].filter(row => !place || compareChats(place, row) < 0);
   const shown = others.slice(0, page.limit);
   return {
-    groups: place ? { needsYou: [], working: [] } : { needsYou: groups['needs-you'], working: groups.working },
+    groups: place ? { needsYou: [], working: [], automations: [] }
+      : { needsYou: groups['needs-you'], working: groups.working, automations: groups.automations },
     rows: shown,
     ...(place || !archivedThatWait.length ? {} : { archivedThatWait }),
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
@@ -469,7 +514,7 @@ const CHOICES = {
   source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
   only: ['with-helpers'],
 } as const;
-const TEXTS = ['agent', 'triesOf', 'ai', 'folder', 'machine', 'q'];
+const TEXTS = ['agent', 'triesOf', 'ai', 'folder', 'machine', 'automation', 'q'];
 const TIMES = ['from', 'to', 'newsFrom', 'newsTo'];
 
 /** One reading of a filter for the list and for deleting: what is not understood is refused, never left out. */

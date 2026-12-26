@@ -40,10 +40,15 @@ A new chat begins with what this person chose last in a chat they began here (`c
 `matters`. `never` without a choice is left only for whoever worked in this FLUJO before one could choose, and for the
 chats from then. A chat that was brought in from another app and says nothing has `matters`.
 
+What a tool of FLUJO's own app does (looks, changes, starts, sends) stands in `src/shared/flujoTools.ts`, for the rules
+and for the card. Each one that may be asked about has a question a person can answer with yes or no, and a few words for
+the chat list, in `src/frontend/i18n/catalogs/flujoTools.ts`; the card puts the name of the tool and its arguments under
+"Show details". `nameOfThing.ts` turns ids into the names people gave.
+
 ## What never asks
 
-Asking the person, reading what FLUJO itself keeps of this chat and waiting for a tool never ask, at no level. A chat
-that asks before everything would otherwise ask whether it may ask.
+Asking the person, looking for tools, reading lists, reading what FLUJO itself keeps of this chat and waiting for a tool
+never ask, at no level. A chat that asks before everything would otherwise ask whether it may ask.
 
 ## What matters
 

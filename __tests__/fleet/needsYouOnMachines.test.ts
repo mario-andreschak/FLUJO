@@ -508,12 +508,13 @@ it('says to a linked machine which automations could not finish, once for each, 
     conversationId: id, flowId: 'flow', title: plannedExecutionId, messages: [], source: 'schedule', unattended: true, plannedExecutionId, createdAt: updatedAt, updatedAt,
     status: 'error', lastError: { message: `No answer in ${id}`, occurredAt: updatedAt }, trackingInfo: { executionId: id, startTime: 0, nodeExecutionTracker: [] }, ...more,
   } as unknown as SharedState);
-  await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [{ id: 'News' }, { id: 'Shop' }] });
+  await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [{ id: 'News' }, { id: 'Shop' }, { id: 'Quiet', tell: 'never' }].map(one => ({ tell: 'always', ...one, trigger: { type: 'schedule', cron: '0 9 * * 1' } })) });
   await loadConversationMarks();
   const at = Date.now() + 1_000;
   await run('news-1', 'News', at);
   await run('news-2', 'News', at + 1);
   await run('shop-1', 'Shop', at);
+  await run('quiet-1', 'Quiet', at);
   await run('shop-2', 'Shop', at + 1, { status: 'completed', lastError: undefined });
   const failed = async () => (await list('?machines=none&workspaces=all')).matters.map(({ id }) => id).toSorted();
   expect(await failed()).toEqual(['news-2~ended', 'shop-1~ended']);

@@ -35,7 +35,7 @@ export function stampTurnClock(
   if (newest >= 0 && !incoming[newest].clock) {
     incoming[newest] = {
       ...incoming[newest],
-      clock: clockLine(now),
+      clock: clockLine(now, incoming[newest].timeZone),
       ...(previous.findLast((message) => message.role === 'assistant')?.cutOff === 'length'
         ? { afterCutOff: true as const } : {}),
     };
@@ -78,7 +78,7 @@ export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LI
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
   return message.role === 'user' && !isClockLine(message.clock)
-    ? { ...message, clock: clockLine(now) }
+    ? { ...message, clock: clockLine(now, message.timeZone) }
     : message;
 }
 

@@ -4,15 +4,17 @@ import { useCallback, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { useSetupServices } from '@/frontend/chat/setup/services';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
-import { ownZoneIfNot, whenText } from '@/frontend/utils/automationText';
-import { copyOf, draftOf } from './form/automationDraft';
+import { whenText } from '@/frontend/utils/automationText';
+import { copyOf, draftOf, newDraft } from './form/automationDraft';
 import type { AutomationWork } from './form/AutomationForm';
 import AutomationSheet from './form/AutomationSheet';
 import ListTab from './page/ListTab';
@@ -39,7 +41,7 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, timezone, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { entries, paused, at, timezone, folder, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -53,13 +55,14 @@ export default function AutomationsPage() {
     idOf, nameOf, deleteOne: clearStartsOf, severalText: () => '', failedText: t('automations.page.startsNotCleared'), reload: load,
   });
 
-  const ownZone = ownZoneIfNot(timezone);
   const { editId, isAdding, copyOf: sourceId, openId } = address;
   useResetOnChange(isAdding || editId !== undefined, isOpen => {
     if (isOpen) return;
     setResumed(undefined);
     setNewId(uuid());
   });
+  const { newChat } = useSetupServices();
+  const { value: usual } = useReading(isAdding && !sourceId ? newId : null, () => newChat());
   const find = (id: string | undefined) => entries?.find(({ execution }) => execution.id === id)?.execution;
   const workOf = (): AutomationWork | undefined => {
     if (editId) {
@@ -71,14 +74,18 @@ export default function AutomationsPage() {
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
     if (sourceId && !source) return undefined;
-    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZone);
-    return { id: newId, isSaved: false, source, draft };
+    if (source) return { id: newId, isSaved: false, source, draft: copyOf(source, t('automations.page.copyName', { name: source.name })) };
+    return usual && { id: newId, isSaved: false, draft: newDraft(usual), usualId: usual.answerer?.id };
   };
   const work = workOf();
   const whenOf = useCallback((id: string) => {
     const execution = entries?.find(entry => entry.execution.id === id)?.execution;
     return execution && whenText(execution.trigger, i18n, names);
   }, [entries, i18n, names]);
+  const whoOf = (id: string) => {
+    const execution = entries?.find(entry => entry.execution.id === id)?.execution;
+    return execution && names.runs(execution);
+  };
 
   const forgetLeft = useCallback((id: string) => setLeft(works => works.filter(unsaved => unsaved.id !== id)), []);
   const leave = useCallback((unsaved: AutomationWork) => {
@@ -178,7 +185,7 @@ export default function AutomationsPage() {
             )}
             {view === 'list' && list()}
             {(view === 'day' || view === 'map') && (
-              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} whenOf={whenOf} />
+              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} whenOf={whenOf} whoOf={whoOf} />
             )}
           </Box>
         </TabbedContent>
@@ -186,7 +193,8 @@ export default function AutomationsPage() {
       <AutomationSheet
         work={work}
         agents={agents}
-        timezone={ownZone}
+        timezone={timezone}
+        standardFolder={folder}
         save={save}
         onLeft={leave}
         onSaved={saved}

@@ -7,6 +7,8 @@ import { chatNewsAt, type ConversationListItem } from '@/shared/types/chatPage';
  */
 export function createChatNews(): (rows: Iterable<ConversationListItem>) => ChatNews[] {
   const told = new Map<string, number>();
+  /** What was told and nobody has looked at yet. */
+  let open = new Set<string>();
   let start: number | undefined;
   return (rows) => {
     const all = [...rows];
@@ -15,11 +17,11 @@ export function createChatNews(): (rows: Iterable<ConversationListItem>) => Chat
       return [];
     }
     const from = start;
-    return all.flatMap((row) => {
-      const news = newsOf(row);
-      if (!news || news.at <= (told.get(row.id) ?? from)) return [];
-      told.set(row.id, news.at);
-      return [news];
-    });
+    const now = all.flatMap((row) => newsOf(row) ?? []);
+    const fresh = now.filter(({ key, at }) => at > (told.get(key) ?? from));
+    const untold = fresh.filter(({ key, once }) => !once || !open.has(key));
+    fresh.forEach(({ key, at }) => told.set(key, at));
+    open = new Set(now.flatMap(({ key }) => told.has(key) ? [key] : []));
+    return untold;
   };
 }

@@ -373,7 +373,7 @@ describe('SchedulerService', () => {
   });
 
   it('runNow runs the flow headlessly (ephemeral, no approvals) and records the outcome', async () => {
-    const { execution } = await scheduler.create(scheduleInput());
+    const { execution } = await scheduler.create(scheduleInput({ tell: 'never' }));
     const { record } = await scheduler.runNow(execution!.id);
 
     expect(runFlowMock).toHaveBeenCalledTimes(1);
@@ -395,8 +395,8 @@ describe('SchedulerService', () => {
     expect(runs[0].status).toBe('completed');
   });
 
-  it('uses conversation mode when saveConversations is on', async () => {
-    const { execution } = await scheduler.create(scheduleInput({ saveConversations: true }));
+  it.each([{}, { tell: 'problems' }, { saveConversations: true }] as const)('keeps the chat of a run the person may hear of: %j', async more => {
+    const { execution } = await scheduler.create(scheduleInput(more));
     await scheduler.runNow(execution!.id);
     expect(runFlowMock.mock.calls[0][0].mode).toBe('conversation');
   });
@@ -530,13 +530,14 @@ describe('SchedulerService', () => {
     expect(after.runningSince).toBeUndefined();
   });
 
-  it('catch-up: fires once at arm time when a run was missed and catchUp is on', async () => {
-    const { execution } = await scheduler.create(
-      scheduleInput({ trigger: { type: 'schedule', cron: '0 9 * * *', catchUp: true } })
-    );
-    // Simulate "FLUJO was closed for two days": backdate the last fire stamp.
-    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-    store.set(`planned-execution-state/${execution!.id}`, { lastScheduledFireAt: twoDaysAgo });
+  it.each([['0 9 * * *', undefined], ['0 9 * * 1', undefined], ['*/30 * * * *', true]] as const)(
+    'makes up once for a missed start by itself when it runs once a day at most, else when asked: %s', async (cron, catchUp) => {
+    const { execution } = await scheduler.create(scheduleInput({ trigger: { type: 'schedule', cron, catchUp } }));
+    // Simulate "FLUJO was closed for two weeks": backdate the last fire stamp.
+    const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+    store.set(`planned-execution-state/${execution!.id}`, { lastScheduledFireAt: twoWeeksAgo });
+    const saved = readFile()!;
+    store.set('planned_executions', { ...saved, executions: saved.executions.map(item => ({ ...item, updatedAt: twoWeeksAgo })) });
 
     await scheduler.reconcile();
     // The catch-up fire is deliberately not awaited by reconcile; wait for its record.
@@ -545,7 +546,8 @@ describe('SchedulerService', () => {
     expect(runFlowMock).toHaveBeenCalledTimes(1);
     const runs = readRuns(execution!.id);
     expect(runs).toHaveLength(1);
-    expect(runs[0].triggerSummary).toMatch(/missed while FLUJO was closed/);
+    expect(runs[0].cause).toEqual({ kind: 'schedule-catchup', due: expect.any(String) });
+    expect(runFlowMock.mock.calls[0][0].prompt).toMatch(/comes late.*Say in one short sentence/);
 
     // The stamp advanced, so a second reconcile must NOT fire again.
     // A catch-up fire starts inside reconcile: wait for any it started to finish.

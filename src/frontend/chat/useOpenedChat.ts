@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
-import { answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
+import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
@@ -19,7 +19,7 @@ export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>> & Pick
 
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
-  const { areKept, changeDraft, getState } = useChatActions();
+  const { areKept, ask, changeDraft, findAnswerOf, getState } = useChatActions();
   const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -59,6 +59,14 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     });
     return () => { isHere = false; };
   }, [chatId, named, details, areKept]);
+
+  const automation = place.chatId === undefined ? params.get(ANSWER_OF) : null;
+  useEffect(() => {
+    if (automation === null) return undefined;
+    const left = new AbortController();
+    ask(() => findAnswerOf(automation), { signal: left.signal }).then(chatId => { if (chatId !== undefined) becomes(chatId); }, () => undefined);
+    return () => left.abort();
+  }, [automation, ask, findAnswerOf, becomes]);
 
   return { place, open, becomes };
 }

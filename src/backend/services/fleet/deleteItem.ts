@@ -22,9 +22,7 @@ export async function deleteItem(kind: FleetRemoveKind, id: string): Promise<Ite
   if (kind === 'model') {
     const [flows, models, personas] = await Promise.all([flowService.loadFlows(), modelService.loadModels(), listPersonas()]);
     if (!models.some(model => model.id === id)) return { deleted: true, usedBy: [] };
-    const personaNames = new Map(personas.map(persona => [persona.id, persona.name]));
-    const shown = flows.map(flow => ({ ...flow, name: personaNames.get(flow.personaOwnership?.personaId ?? '') ?? flow.name }));
-    const usedBy = [...new Set((modelUsage(shown, models)[id] ?? []).map(use => use.name))];
+    const usedBy = [...new Set((modelUsage(flows, models, personas)[id] ?? []).map(use => use.name))];
     const result = await modelService.deleteModel(id);
     return result.success ? { deleted: true, usedBy } : { deleted: false, refusal: refusalOf(result) };
   }
