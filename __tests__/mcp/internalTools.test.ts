@@ -8,6 +8,7 @@
 jest.mock('@/backend/services/flow', () => ({
   flowService: {
     loadFlows: jest.fn(),
+    getFlow: jest.fn(),
     deleteFlow: jest.fn(),
     listFlowVersions: jest.fn(),
     getFlowVersion: jest.fn(),
@@ -66,6 +67,7 @@ jest.mock('@/backend/services/flow/flowDeletion', () => ({
   deleteFlowAndMoveUses: jest.fn(),
 }));
 // update_flow goes through compileSpec, which pulls gatherGenerationContext -> mcpService.
+jest.mock('@/backend/services/flow/appsAgentsNeed', () => ({ whyAgentCannotRun: jest.fn() }));
 jest.mock('@/backend/services/flow/compileFlow', () => ({
   compileSpec: jest.fn(),
 }));
@@ -398,7 +400,7 @@ describe('list_flows', () => {
 describe('authoring tool routing', () => {
   it('routes authoring tool names to authoringCallTool', async () => {
     const r = await internalCallTool(makeService(), 'create_flow', { spec: {} });
-    expect(authoringCallTool).toHaveBeenCalledWith('create_flow', { spec: {} });
+    expect(authoringCallTool).toHaveBeenCalledWith('create_flow', { spec: {} }, undefined);
     expect(text(r)).toBe('authored');
   });
 
@@ -1013,6 +1015,8 @@ describe('call_mcp_tool', () => {
       undefined,
       undefined,
       'host',
+      undefined,
+      undefined,
     );
     expect(text(r)).toBe('downstream');
   });
@@ -1042,6 +1046,8 @@ describe('call_mcp_tool', () => {
         undefined,
         undefined,
         source,
+        undefined,
+        undefined,
       );
     },
   );

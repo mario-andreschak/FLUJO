@@ -154,14 +154,12 @@ describe('provider profiles', () => {
       'https://api.openai.com/v1',
     )).toBe(true);
     expect(GEMINI_NATIVE_FALLBACK_MODELS).toEqual(expect.arrayContaining([
+      'gemini-4-carbon',
+      'gemini-helium',
       'gemini-3.8-flash',
-      'gemini-3.7-flash',
       'gemini-3.5-flash-lite',
-      'gemini-2.5-pro',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
     ]));
-    expect(GEMINI_NATIVE_FALLBACK_MODELS).not.toContain('gemini-2.0-flash');
+    expect(GEMINI_NATIVE_FALLBACK_MODELS.filter(name => name.startsWith('gemini-2'))).toEqual([]);
   });
 
   it('discovers Codex without a URL instead of freezing a release-specific catalogue', () => {
