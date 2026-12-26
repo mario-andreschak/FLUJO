@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
+import { revisionWithAppNames } from '@/backend/execution/flow/appNamesInChat';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import {
@@ -915,7 +916,7 @@ async function runParticipantTurn(
         throw new Error(`Persona ${participant.personaId} is not reserved by this meeting.`);
       }
       const flow = reservation
-        ? structuredClone(reservation.revision.flowSnapshot)
+        ? await revisionWithAppNames(reservation.revision)
         : participant.flowId
           ? await flowService.getFlow(participant.flowId)
           : null;
@@ -957,7 +958,7 @@ async function runParticipantTurn(
 
       const result = await runFlow({
         ...(reservation
-          ? { flowDefinition: structuredClone(reservation.revision.flowSnapshot) }
+          ? { flowDefinition: flow }
           : { flowId: participant.flowId! }),
         conversationId: participant.conversationId,
         title: `${meeting.title} · ${participant.name}`,

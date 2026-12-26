@@ -55,3 +55,10 @@ it('a configured folder is used as it is and never created', async () => {
   expect(launch.cwd).toBe(configured);
   await expect(fs.stat(configured)).rejects.toMatchObject({ code: 'ENOENT' });
 });
+
+it('a value the person entered reaches the arguments that name it', async () => {
+  const { args } = await runWithWorkspace('default-workspace', () => resolveStdioLaunch(config({
+    args: ['--repository', '${env:MY_REPOSITORY}', '${env:NOT_THERE}'], env: { MY_REPOSITORY: '/projects/a b' },
+  })));
+  expect(args).toEqual(['--repository', '/projects/a b', '${env:NOT_THERE}']);
+});

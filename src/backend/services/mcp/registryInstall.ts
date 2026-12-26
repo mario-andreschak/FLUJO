@@ -34,7 +34,7 @@ import {
   verificationStatusOf,
   QualitySummary,
 } from '@/utils/mcp/registry';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { valuesAppWaitsFor } from './valuesAppWaitsFor';
 import { mcpService } from '@/backend/services/mcp';
 import { enrichAndRank } from '@/backend/services/mcp/quality/orchestrator';
 import { ServerCandidate, ScoredCandidate } from '@/backend/services/mcp/quality/types';
@@ -575,7 +575,7 @@ export async function installRegistryServer(
     return { installed: false, error: `Saving the server failed: ${saved.error ?? 'unknown error'}` };
   }
 
-  const open = missingRequiredValues(config as MCPServerConfig);
+  const open = await valuesAppWaitsFor(config as MCPServerConfig);
   if (open.length > 0) return { installed: true, serverName, plan, needsEnv: open };
 
   // updateServerConfig connects synchronously; listServerTools self-heals with a

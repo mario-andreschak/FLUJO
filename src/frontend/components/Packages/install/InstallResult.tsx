@@ -18,7 +18,7 @@ const STATUS: Record<InstallStepStatus, TranslationKey> = {
   'needs-key': 'packages.install.status.needsKey',
   failed: 'packages.install.status.failed',
 };
-const NOTES = { 'old-app-stays': 'packages.install.oldAppStays', 'automation-off': 'packages.install.automationOff' } as const;
+const NOTES = { 'old-app-stays': 'packages.install.oldAppStays', 'automation-off': 'packages.install.automationOff', 'address-gone': 'apps.install.gone' } as const;
 const NEEDS_A_LOOK: readonly InstallStepStatus[] = ['skipped', 'disabled', 'needs-key', 'failed'];
 
 function Steps({ steps }: { steps: InstallStep[] }) {

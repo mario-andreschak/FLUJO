@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { revisionWithAppNames } from '@/backend/execution/flow/appNamesInChat';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
 import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
@@ -2857,7 +2859,7 @@ export class PersonaFlowDispatcher {
         await this.inWorkspace(async () => {
           await this.dependencies.assertPersonaActivityLease(fence);
           await this.assertGoalDispatchCurrent(record, false);
-          await authorizePersonaCoreAppAccess(record.personaId, coreAppRefs, serverName);
+          await authorizePersonaCoreAppAccess(record.personaId, coreAppRefs, serverName, record.startedAt);
         });
       },
       commitWhileCurrent: <T>(task: () => Promise<T>) => this.inWorkspace(() => (
@@ -3182,12 +3184,13 @@ export class PersonaFlowDispatcher {
         behaviors: behaviorPersona.composition?.behaviors ?? [],
         excludeBehaviorId: revision.behaviorId,
       });
+      coreAppRefs = await this.inWorkspace(() => appNamesAsNow(coreAppRefs, record.startedAt!));
       const coreFlowDefinition = claim.activity.kind === 'maintenance'
         ? restrictedMaintenanceFlow(revision.flowSnapshot)
-        : await this.inWorkspace(() => this.dependencies.projectPersonaCoreAppsIntoFlow(
+        : await this.inWorkspace(async () => this.dependencies.projectPersonaCoreAppsIntoFlow(
             record.personaId,
             coreAppRefs,
-            structuredClone(revision.flowSnapshot),
+            await revisionWithAppNames(revision),
             record.startedAt,
           ));
       const originalInput = {

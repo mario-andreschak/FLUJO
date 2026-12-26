@@ -10,6 +10,7 @@ import {
   fillFlujoSystemSections,
   normalizeExcludedSystemPromptSections,
 } from '@/shared/utils/flujoSystemPrompt';
+import { tellAboutMissingApps } from '../appsOfRun';
 import { appUnavailable } from '../appUnavailable';
 import { ToolHandler } from '../handlers/ToolHandler';
 import { ModelHandler } from '../handlers/ModelHandler';
@@ -692,6 +693,12 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
     // Check if tools are already available in shared state
     let availableTools: ToolDefinition[] = [];
+    const whoAsksForApps = () => ({
+      conversationId: sharedState.conversationId,
+      contextWindow: admission.model.contextWindow,
+      triedApps: sharedState.missingApps?.filter(({ runId }) => runId === sharedState.logicalRunId),
+      signal: sharedState.abortSignal,
+    });
 
     // Hoisted out of the else-branch below: the bound MCP nodes are needed for
     // resource-tool dispatch and for the synthetic-tool arming decision
@@ -714,19 +721,18 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         });
 
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
+          ...whoAsksForApps(),
           mcpNodes,
-          conversationId: sharedState.conversationId,
-          contextWindow: admission.model.contextWindow,
-          signal: sharedState.abortSignal,
           executionExtensionContext,
         }));
 
         if (!mcpResult.success) {
           log.error('Failed to process MCP nodes', { error: mcpResult.error });
-          throw appUnavailable(mcpResult.error, { name: node_params?.label ?? '', agentId: flowId });
+          throw appUnavailable(mcpResult.error, flowId);
         }
 
         availableTools = mcpResult.value.availableTools;
+        tellAboutMissingApps(sharedState, mcpNodes.flatMap(({ properties }) => properties?.boundServer ?? []), mcpResult.value.missingApps ?? []);
       }
     }
 
@@ -739,13 +745,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         restricted: Boolean(executionExtensionContext) || terminalRouting === 'tool-free',
       })
     ) {
-      const { mcpService } = await import('@/backend/services/mcp');
-      const learned = await resolveLearnedToolsForStep(
-        sharedState.learnedTools,
-        availableTools,
-        mcpNodes,
-        mcpService,
-      );
+      const learned = await resolveLearnedToolsForStep(sharedState.learnedTools, availableTools, mcpNodes, whoAsksForApps());
+      tellAboutMissingApps(sharedState, sharedState.learnedTools.map(({ server }) => server), learned.missingApps);
       if (learned.tools.length > 0) {
         availableTools = [...availableTools, ...learned.tools];
       }

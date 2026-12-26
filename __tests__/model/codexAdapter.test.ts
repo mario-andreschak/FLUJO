@@ -145,6 +145,7 @@ jest.mock('@/backend/services/mcp', () => ({
     callTool: (...a: unknown[]) => callToolMock(...(a as [])),
     loadServerConfigs: (...a: unknown[]) => loadServerConfigsMock(...(a as [])),
     listServerTools: (...a: unknown[]) => listServerToolsMock(...(a as [])),
+    connectServer: async () => ({ success: true }),
     getClient: (...a: unknown[]) => getClientMock(...(a as [])),
     getClientGeneration: (...a: unknown[]) => getClientGenerationMock(...(a as [])),
     getToolSchemaHash: (...a: unknown[]) => getToolSchemaHashMock(...(a as [])),
@@ -1067,7 +1068,7 @@ describe('CodexAdapter — tool bridging', () => {
     expect(transcript?.find(message => message.role === 'tool')).toMatchObject({ media: [pixels] });
     expect(transcript?.find(message => message.role === 'tool')?.content).not.toContain(pixels.data);
   });
-  it('rejects an MCP client replaced while bridge approval was pending', async () => {
+  it('does not call a tool that is gone after its app connected again while bridge approval was pending', async () => {
     const approve = jest.fn(async () => {
       getClientGenerationMock.mockReturnValue(2);
       return { approved: true };
@@ -1088,7 +1089,7 @@ describe('CodexAdapter — tool bridging', () => {
 
     expect(approve).toHaveBeenCalledTimes(1);
     expect(callToolMock).not.toHaveBeenCalled();
-    expect(sdkResult).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('re-registered') }] });
+    expect(sdkResult).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('does not have this tool any more') }] });
     expect(transcript?.filter(message => message.role === 'tool')).toEqual([expect.objectContaining({ toolFailed: true })]);
   });
 

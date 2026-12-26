@@ -6,7 +6,9 @@ import { Face, QuietButton } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import type { OwnMessage } from '../store';
 import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
@@ -28,11 +30,28 @@ function Content({ message }: { message: FlujoChatMessage }) {
   );
 }
 
-/** What a line of FLUJO says in the words of the person. What it says to the AI only is shown as it is. */
-function useNotice({ flujoNotice, missingApps }: FlujoChatMessage): string | undefined {
+function WorksWithout({ app: { name, why, values = [] } }: { app: MissingApp }) {
   const { t, formatList } = useI18n();
-  if (flujoNotice === 'restarted') return t('chat.messages.restarted');
-  return missingApps && t('chat.messages.missingApps', { names: formatList(missingApps) });
+  return (
+    <p className={styles.worksWithout}>
+      {t(`chat.messages.worksWithout.${why}`, { name, values: formatList(values) })}{' '}
+      <QuietButton
+        size="small"
+        href={magicLinkPath({ kind: 'mcp-server', id: name })}
+        aria-label={why === 'not_here' ? undefined : t('chat.messages.showAppNamed', { name })}
+      >
+        {t(why === 'not_here' ? 'apps.title' : 'chat.messages.showApp')}
+      </QuietButton>
+    </p>
+  );
+}
+
+/** A line of FLUJO in the words of the person. What it says to the AI only is shown as it is. */
+function Body({ message }: { message: FlujoChatMessage }) {
+  const { t } = useI18n();
+  if (message.flujoNotice === 'restarted') return <p>{t('chat.messages.restarted')}</p>;
+  if (message.missingApps) return message.missingApps.map(app => <WorksWithout key={app.name} app={app} />);
+  return <Content message={message} />;
 }
 
 function useMessageTime(timestamp: number): { time: string; when: string } {
@@ -90,7 +109,6 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const speaker = speakerOf(message, t) ?? name;
-  const notice = useNotice(message);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
@@ -135,7 +153,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
         </p>
       )}
       <div className={styles.body}>
-        {notice ? <p>{notice}</p> : <Content message={message} />}
+        <Body message={message} />
       </div>
       {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}

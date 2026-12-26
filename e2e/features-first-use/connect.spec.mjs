@@ -34,6 +34,13 @@ for (const [transport, title, endpoint] of [
     const url = `${environment.fixture.url}${endpoint}`;
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    const own = new Set([environment.baseURL, environment.fixture.url, `http://127.0.0.1:${environment.snapshot().sandboxPort}`]
+      .map(address => new URL(address).origin));
+    const askedElsewhere = [];
+    await page.route(({ protocol, origin }) => /^https?:$/.test(protocol) && !own.has(origin), async route => {
+      askedElsewhere.push(route.request().url());
+      await route.abort('blockedbyclient');
+    });
     const observations = {
       scope: 'automated UI-created synthetic MCP connection and explicit echo; not a real-model/human journey',
       declaredSourceSha: process.env.FEATURE_BROWSER_SOURCE_SHA ?? null,
@@ -101,11 +108,12 @@ for (const [transport, title, endpoint] of [
       expect(environment.fixture.state.snapshot().toolCalls).toBe(1);
       await expect(page.getByText('UI connection receipt', { exact: false }).first()).toBeVisible();
       expect(errors).toEqual([]);
+      expect(askedElsewhere).toEqual([]);
       record('one explicit echo with matching argument digest; no page errors');
       await page.screenshot({ path: testInfo.outputPath('ui-created-connection.png'), fullPage: true });
     } finally {
       await testInfo.attach('ui-connection-observations', {
-        body: JSON.stringify({ ...observations, pageErrors: errors, environment: environment.snapshot() }, null, 2),
+        body: JSON.stringify({ ...observations, pageErrors: errors, askedElsewhere, environment: environment.snapshot() }, null, 2),
         contentType: 'application/json',
       });
     }

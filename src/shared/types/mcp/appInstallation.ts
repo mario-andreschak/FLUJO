@@ -9,6 +9,8 @@ export interface AppInstallation {
   step?: InstallationStep;
   /** Why it did not work, in the words of the program that failed. */
   error?: string;
+  /** There is no repository at the address any more, or not everybody may read it. */
+  isGone?: boolean;
   /** The folder the link names, which is not in the repository. */
   missingFolder?: string;
   /** The Git branch that holds what the person had changed. */
