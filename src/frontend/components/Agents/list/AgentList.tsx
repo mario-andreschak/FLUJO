@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { Typography } from '@mui/material';
-import { GrowingList } from '@/frontend/components/ui';
+import { LongList } from '@/frontend/components/ui';
 import type { AgentItem, AgentSection } from './agentItems';
 import ListRow from './ListRow';
 
@@ -26,16 +26,13 @@ export default function AgentList({ sections, at, openId, chosen, hrefOf, onSele
   ]), [sections]);
 
   return (
-    <GrowingList items={lines} atLeast={lines.findIndex(line => 'item' in line && line.item.id === openId)}>
+    <LongList main items={lines} itemKey={line => ('heading' in line ? `heading:${line.heading}` : line.item.id)} atLeast={lines.findIndex(line => 'item' in line && line.item.id === openId)}>
       {line => ('heading' in line ? (
-        <li key={`heading:${line.heading}`}>
-          <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
-            {line.heading}
-          </Typography>
-        </li>
+        <Typography component="h2" variant="body2" color="textSecondary" sx={{ fontWeight: 570, px: 2, pt: 2, pb: 0.5, overflowWrap: 'anywhere' }}>
+          {line.heading}
+        </Typography>
       ) : (
         <ListRow
-          key={line.item.id}
           item={line.item}
           at={at}
           href={hrefOf(line.item.id)}
@@ -45,6 +42,6 @@ export default function AgentList({ sections, at, openId, chosen, hrefOf, onSele
           onGoOn={() => onGoOn(line.item.id)}
         />
       ))}
-    </GrowingList>
+    </LongList>
   );
 }

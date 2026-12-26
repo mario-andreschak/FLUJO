@@ -40,7 +40,7 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
   const { t } = useI18n();
   const Icon = START_ICONS[execution.trigger.type];
   return (
-    <li data-automation-id={execution.id}>
+    <div data-automation-id={execution.id}>
       <ItemRow
         roomy
         href={isChosen === undefined ? href : undefined}
@@ -63,6 +63,6 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
         secondary={sentence}
         state={<StateText shown={shown} />}
       />
-    </li>
+    </div>
   );
 }

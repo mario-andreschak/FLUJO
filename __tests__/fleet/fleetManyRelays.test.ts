@@ -157,6 +157,19 @@ it('looks for all relays at the same time', async () => {
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
 }, 30_000);
 
+it('looks for the machine itself already while the relays it was last reached through are silent, and only once', async () => {
+  allAway();
+  whileRelayIsAsked = undefined;
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
+  const desktopAsked = Promise.withResolvers<void>();
+  whileRelayIsAsked = () => desktopAsked.promise;
+  whileDesktopIsAsked = async () => desktopAsked.resolve();
+  checked.length = 0;
+  await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
+  expect(checked.filter(origin => origin === DESKTOP)).toHaveLength(1);
+  whileDesktopIsAsked = undefined;
+}, 30_000);
+
 it('looks for relays already while the machine itself is silent at an address that worked half an hour ago', async () => {
   offline.clear();
   whileRelayIsAsked = undefined;

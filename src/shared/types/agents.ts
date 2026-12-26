@@ -24,6 +24,8 @@ export interface AgentRow {
 /** Who uses an agent, and what it did last. */
 export interface AgentUse {
   uses: FlowUse[];
+  /** AI teams at work in chats with it. */
+  teams: { teamId: string; name: string; conversationId: string }[];
   /** Programs outside FLUJO talked to it. */
   hasOutsidePrograms: boolean;
   chats: ConversationListItem[];

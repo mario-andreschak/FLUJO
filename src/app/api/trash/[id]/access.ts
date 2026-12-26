@@ -7,7 +7,7 @@ export function isKeptOnThisMachine(kind: string): boolean {
   return ['persona', 'persona-task', 'persona-draft', 'persona-role'].includes(kind);
 }
 
-const LOCAL_ONLY_KINDS = new Set(['mcp-server', 'package']);
+const LOCAL_ONLY_KINDS = new Set(['mcp-server', 'outside-agent', 'package']);
 
 /** The refusal for a deleted thing this caller may not touch, by the same rules as before it was deleted. */
 export async function refuseTrashChange(request: Request, id: string): Promise<Response | null> {

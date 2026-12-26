@@ -1,8 +1,7 @@
 "use client";
 
-import { Dialog, DialogContent } from '@mui/material';
+import { Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import DialogHeaderActions from './DialogHeaderActions';
 import FolderPicker, { type FolderPickerProps } from './FolderPicker';
 
 export interface FolderPickerDialogProps extends FolderPickerProps {
@@ -10,13 +9,12 @@ export interface FolderPickerDialogProps extends FolderPickerProps {
   title?: string;
 }
 
-/** The folder picker in a dialog of its own. */
+/** The folder picker in a sheet of its own. */
 export default function FolderPickerDialog({ open, title, ...picker }: FolderPickerDialogProps) {
   const { t } = useI18n();
   return (
-    <Dialog open={open} onClose={picker.onClose} maxWidth="sm" fullWidth>
-      <DialogHeaderActions title={title ?? t('folderPicker.title')} onClose={picker.onClose} />
-      <DialogContent dividers><FolderPicker {...picker} /></DialogContent>
-    </Dialog>
+    <Sheet open={open} title={title ?? t('folderPicker.title')} onClose={picker.onClose}>
+      <FolderPicker {...picker} />
+    </Sheet>
   );
 }
