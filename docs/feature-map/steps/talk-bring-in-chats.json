@@ -6,7 +6,7 @@
   { "do": "choose-file", "role": "button", "name": "From a file", "file": "__tests__/fixtures/other-chats/chatgpt.json" },
   { "do": "expect-text", "text": "1 chat came in", "within": { "role": "dialog", "name": "Bring in chats" } },
   { "do": "shot", "out": "talk/bring-in-chats.png" },
-  { "do": "click", "role": "link", "name": "Which tea sells best?" },
-  { "do": "expect-text", "text": "Green tea." },
+  { "do": "click", "role": "link", "name": "Which tea sells best?", "isNotOneText": true },
+  { "do": "expect-text", "text": "Green tea.", "isNotOneText": true },
   { "do": "shot", "out": "talk/brought-in-chat.png" }
 ]
