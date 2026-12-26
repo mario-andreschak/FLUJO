@@ -31,6 +31,7 @@ import { ToWhom } from './ToWhom';
 import { useAddedFiles } from './useAddedFiles';
 import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
+import { useEarlierWords } from './useEarlierWords';
 import { useOptionKeys } from './useOptionKeys';
 import { usePicks } from './usePicks';
 import { useRecorder } from './useRecorder';
@@ -78,6 +79,8 @@ export interface MessageBoxProps {
   /** Nobody can answer, and somebody sends a message or wants to choose who answers. */
   onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
   onOpenDetails?: (part: AlongsidePart) => void;
+  /** What the person wrote in this chat, the last first. */
+  earlierWords?: () => readonly string[];
 }
 
 /**
@@ -86,7 +89,7 @@ export interface MessageBoxProps {
  */
 export function MessageBox({
   ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
-  onNoAnswerer, onOpenDetails,
+  onNoAnswerer, onOpenDetails, earlierWords = () => [],
 }: MessageBoxProps) {
   const { t, formatNumber } = useI18n();
   const isLookOnly = useIsLookOnly();
@@ -187,6 +190,7 @@ export function MessageBox({
     onMention: picks.pickMention,
     onChooseFolder: () => setChooser('folder'),
   });
+  const bringBack = useEarlierWords(boxText, earlierWords);
   const { index, mark, onKey } = useOptionKeys(suggestions.options, suggestions.typed);
 
   const press = (event: KeyboardEvent) => {
@@ -201,7 +205,7 @@ export function MessageBox({
       }
       if (onKey(event)) return;
     }
-    if (!isSendKey(event)) return;
+    if (bringBack(event) || !isSendKey(event)) return;
     event.preventDefault();
     if (!event.repeat) send();
   };

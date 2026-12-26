@@ -9,6 +9,7 @@ import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { hasNoChatHere } from '@/shared/types/chatPage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
@@ -21,9 +22,11 @@ import { FolderNote } from './setup/FolderNote';
 import { CountingNotice } from './setup/Notices';
 import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat, useUsualAnswerer } from './setup/useSetup';
-import { NEW_CHAT, problemId, stateOfChat } from './store';
+import { NEW_CHAT, problemId, stateOfChat, type ChatPageState } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
+import { textOf } from './talk/messageContent';
+import { useEscapeStops } from './useEscapeStops';
 import { TalkHere } from './TalkHere';
 import { useFollowUp } from './useFollowUp';
 import { useSeen } from './useSeen';
@@ -34,6 +37,10 @@ import styles from './ChatPage.module.css';
 
 const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart[];
 const partOf = (name: string | undefined): DetailsPart | undefined => parts.find(part => part === name);
+
+/** What the person wrote in a chat, the last first. */
+const earlierWordsOf = ({ chats }: ChatPageState, chatId: string | undefined) =>
+  (chats.get(chatId ?? '')?.pages ?? []).flatMap(({ messages }) => messages).filter(isFromPerson).map(textOf).filter(Boolean).toReversed();
 
 const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
 
@@ -93,6 +100,9 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   const isStart = chatId === undefined;
   const box = useRef<MessageBoxHandle>(null);
   const talk = useRef<ChatTalkHandle>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const { getState } = useChatActions();
+  useEscapeStops(chatId, page);
   const { open: openDetails } = useDetails();
   const [notExported, setNotExported] = useKeyedState(chatId, false);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
@@ -120,7 +130,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   }, [mapOf, openDetails, t]);
 
   return (
-    <div className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
+    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
       {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
         <ChatHead
           key={chatId}
@@ -171,6 +181,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
         onMoved={onBecome}
         onMeeting={isStart ? start.openMeeting : undefined}
         onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
+        earlierWords={() => earlierWordsOf(getState(), chatId)}
         onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
       />
       {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}

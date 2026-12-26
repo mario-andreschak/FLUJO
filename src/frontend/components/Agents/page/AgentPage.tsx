@@ -12,6 +12,7 @@ import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
+import { isShortcut } from '@/frontend/utils/keyboard';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
 import { ownerOf } from '../steps/stepEdits';
 import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
@@ -89,11 +90,11 @@ function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
 function useUndoKeys({ undo, redo }: AgentDocument) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      const isRedo = isShortcut(event, 'y') || isShortcut(event, 'z', true);
+      if (event.defaultPrevented || !(isRedo || isShortcut(event, 'z'))) return;
       if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
       event.preventDefault();
-      if (key === 'y' || event.shiftKey) redo();
+      if (isRedo) redo();
       else undo();
     };
     window.addEventListener('keydown', onKey);

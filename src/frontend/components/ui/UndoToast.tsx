@@ -8,7 +8,8 @@ import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { goesOnWorking, isAppleDevice, isUndoKey } from '@/frontend/utils/keyboard';
+import { useKeyNames } from '@/frontend/hooks/useKeyNames';
+import { goesOnWorking, isUndoKey } from '@/frontend/utils/keyboard';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
 
@@ -35,6 +36,7 @@ function Toast({ item, onUndo, onDismiss, endsByItself }: {
   endsByItself: boolean;
 }) {
   const { t } = useI18n();
+  const { nameOf } = useKeyNames();
   const toast = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<Element>(null);
   const [wentOn, setWentOn] = useState(endsByItself);
@@ -96,7 +98,7 @@ function Toast({ item, onUndo, onDismiss, endsByItself }: {
       <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{item.message}</Typography>
       <QuietButton onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
       <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
-        {isAppleDevice() ? '⌘Z' : t('ui.undoKey')}
+        {nameOf('Ctrl+Z')}
       </Typography>
       <IconButton aria-label={t('ui.close')} onClick={() => goBackAnd(() => onDismiss(item.id))}>
         <CloseRounded fontSize="small" />

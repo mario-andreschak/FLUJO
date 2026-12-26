@@ -12,7 +12,20 @@ export const isPartOfWord = ({ nativeEvent, keyCode }: ReactKeyboardEvent) => na
 export const isSendKey = ({ key, shiftKey, altKey, ctrlKey, metaKey }: ReactKeyboardEvent) =>
   key === 'Enter' && !shiftKey && !altKey && (ctrlKey || metaKey || !isTouchDevice());
 
+/**
+ * Ctrl or, on a Mac, Command with this letter or sign. The letter counts as it stands on the keyboard; where the keyboard
+ * has other letters, as in Russian or Greek, the key at its place does.
+ */
+export function isShortcut(event: KeyboardEvent, letter: string, withShift = false): boolean {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+  const key = event.key.toLowerCase();
+  if (!/^[a-z]$/.test(letter)) return key === letter;
+  return event.shiftKey === withShift && (key === letter || (!/^[a-z]$/.test(key) && event.code === `Key${letter.toUpperCase()}`));
+}
+
 const FIELDS = 'input, textarea, [contenteditable="true"]';
+
+export const isInField = (target: EventTarget | null) => target instanceof Element && target.closest(`${FIELDS}, select`) !== null;
 
 function hasOwnUndo(target: EventTarget | null): boolean {
   const field = target instanceof Element ? target.closest(FIELDS) : null;
@@ -22,7 +35,7 @@ function hasOwnUndo(target: EventTarget | null): boolean {
 
 /** Ctrl+Z, except in a field with something in it: there it undoes what was typed. */
 export const isUndoKey = (event: KeyboardEvent) =>
-  event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !hasOwnUndo(event.target);
+  isShortcut(event, 'z') && !hasOwnUndo(event.target);
 
 /** The person does something, and does not only look around with Tab, the arrows or a scroll key. */
 export const goesOnWorking = (event: Event) =>

@@ -6,6 +6,7 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import { ButtonBase, ListItemText, Menu, MenuItem } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useKeyNames } from '@/frontend/hooks/useKeyNames';
 import type { SendMessage } from '@/shared/types/chatPage';
 import styles from './MessageBox.module.css';
 
@@ -78,6 +79,7 @@ interface SendButtonProps {
 
 export function SendButton({ stops, isStopping, isEmpty, onSend, onStop }: SendButtonProps) {
   const { t } = useI18n();
+  const { withKeys } = useKeyNames();
   const name = t(!stops ? 'chat.box.send' : isStopping ? 'chat.box.stopping' : 'chat.box.stop');
   return (
     <ButtonBase
@@ -85,7 +87,7 @@ export function SendButton({ stops, isStopping, isEmpty, onSend, onStop }: SendB
       data-stops={stops || undefined}
       data-empty={(!stops && isEmpty) || undefined}
       aria-label={name}
-      title={name}
+      title={stops && !isStopping ? withKeys(name, 'Esc') : stops ? name : withKeys(name, 'Enter')}
       aria-busy={isStopping || undefined}
       onPointerDown={event => event.preventDefault()}
       onClick={event => {
