@@ -45,6 +45,11 @@ Only the sign-in page has none.
   choice, an app or a picture in full size) before they leave the page.
 - While FLUJO does not answer, a line above every page says so within about five
   seconds, clocks and signs of work stand still, and the page goes on by itself.
+- A click on a place marks it at once. When its page is not there within a
+  moment, its title, its text and, in Settings, its search stand there with a
+  sign of loading, and the page before is gone. FLUJO fetches the pages one after
+  the other while nothing else is loading, the one under the pointer first, and
+  none when the browser says that the person saves data.
 - An app or a map in "full screen" stands above the column. On a phone an app
   is always a page of its own, with one row at the top that folds or closes it.
 - Above the page stands what the whole FLUJO needs a person for. In Docker it

@@ -5,19 +5,27 @@ import { Box, Paper, Stack, Typography } from '@mui/material';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import LivingWorldGate from './AmbientWorld/LivingWorldGate';
-import { HealAfterChunkFailure, isChunkLoadError, lazyEssential, lazyOptional } from '@/frontend/lazy';
+import ChatFrame from '@/frontend/chat/ChatFrame';
+import { ChatStoreProvider } from '@/frontend/chat/store/react';
+import { HealAfterChunkFailure, isChunkLoadError, lazyOptional } from '@/frontend/lazy';
 import { createLogger } from '@/utils/logger';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { AskFlujoProvider } from '@/frontend/contexts/AskFlujoContext';
 import WorkspaceBootstrap from './WorkspaceBootstrap';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
+import { StorageProvider } from '@/frontend/contexts/StorageContext';
+import { ThemeProvider } from '@/frontend/contexts/ThemeContext';
+import { TourProvider } from '@/frontend/contexts/TourContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import { isChatPage } from '@/frontend/utils/chatAddresses';
 import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useMovedPresses } from '@/frontend/hooks/useMovedPresses';
+import { useTimeout } from '@/frontend/hooks/timing';
+import { forgetEarlyAnswers } from '@/frontend/utils/earlyAnswers';
 import AppLoading from './AppLoading';
+import MainPart from './MainPart';
 import { WORLD } from './ui/columnWidth';
 import AccessEnded from '@/frontend/access/AccessEnded';
 import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
@@ -26,46 +34,21 @@ import PageRoom from './ui/PageRoom';
 
 const log = createLogger('frontend/components/AppWrapper');
 
-const ThemeProvider = lazyEssential(() => import('../contexts/ThemeContext').then(mod => mod.ThemeProvider), {
-  name: 'ThemeProvider',
-  loading: () => <AppLoading />,
-});
-
-const StorageProvider = lazyEssential(() => import('../contexts/StorageContext').then(mod => mod.StorageProvider), {
-  name: 'StorageProvider',
-  loading: () => <AppLoading />,
-});
-
-const ChatFrame = lazyEssential(() => import('@/frontend/chat/ChatFrame'), {
-  name: 'ChatFrame',
-  loading: () => <AppLoading />,
-});
-
-const TourProvider = lazyEssential(() => import('../contexts/TourContext').then(mod => mod.TourProvider), {
-  name: 'TourProvider',
-  loading: () => <AppLoading />,
-});
-
-const ChatStoreProvider = lazyEssential(() => import('@/frontend/chat/store/react').then(mod => mod.ChatStoreProvider), {
-  name: 'ChatStoreProvider',
-  loading: () => null,
-});
-
-const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
-const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
-const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
-const HeldBackNotice = lazyOptional(() => import('./HeldBackNotice'), { name: 'HeldBackNotice' });
-const LeftOutNotice = lazyOptional(() => import('./LeftOutNotice'), { name: 'LeftOutNotice' });
-const OtherFolderNotice = lazyOptional(() => import('./OtherFolderNotice'), { name: 'OtherFolderNotice' });
-const RenewedNotice = lazyOptional(() => import('./NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
-const NotReachedNotice = lazyOptional(() => import('./NotReachedNotice'), { name: 'NotReachedNotice' });
-const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
-const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
-const CopyByHand = lazyOptional(() => import('./shared/CopyByHand'), { name: 'CopyByHand' });
-const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
-const ChatNotifier = lazyOptional(() => import('@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
-const PhoneUpkeep = lazyOptional(() => import('@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
-const GlobalMcpAppsHost = lazyOptional(() => import('./mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
+const EncryptionAuthDialog = lazyOptional(() => import(/* webpackChunkName: "beside" */ './EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
+const TourOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/TourOverlay'), { name: 'TourOverlay' });
+const StorageNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './StorageNotice'), { name: 'StorageNotice' });
+const HeldBackNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './HeldBackNotice'), { name: 'HeldBackNotice' });
+const LeftOutNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './LeftOutNotice'), { name: 'LeftOutNotice' });
+const OtherFolderNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './OtherFolderNotice'), { name: 'OtherFolderNotice' });
+const RenewedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
+const NotReachedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NotReachedNotice'), { name: 'NotReachedNotice' });
+const WorkspaceElsewhereNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
+const BigTutorialOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
+const CopyByHand = lazyOptional(() => import(/* webpackChunkName: "beside" */ './shared/CopyByHand'), { name: 'CopyByHand' });
+const UsageSignal = lazyOptional(() => import(/* webpackChunkName: "beside" */ './UsageSignal'), { name: 'UsageSignal' });
+const ChatNotifier = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
+const PhoneUpkeep = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
+const GlobalMcpAppsHost = lazyOptional(() => import(/* webpackChunkName: "beside" */ './mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
 
 interface ErrorBoundaryState {
   failure: { error: unknown } | null;
@@ -138,7 +121,7 @@ export default function AppWrapper({ children, phoneHost = false, isHeldBack = f
   if (pathname === '/owner/login') return <>{children}</>;
   log.debug('Rendering AppWrapper');
   return (
-    <I18nProvider>
+    <I18nProvider fallback={<AppLoading />}>
       <ErrorBoundary>
         <Suspense fallback={<AppLoading />}>
           <PhoneHostBoundary enabled={phoneHost} fallback={<AppLoading />}>
@@ -169,7 +152,9 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
   const isAlone = useBrowserValue(isInsideOtherPage, false);
   const pathname = usePathname();
   const isWorld = pathname === WORLD;
-  const page = <main id="main-content" className="app-main" tabIndex={-1}>{children}</main>;
+  const knowsChats = !isAlone || isChatPage(pathname);
+  useTimeout(forgetEarlyAnswers, 0);
+  const page = <MainPart knowsChats={knowsChats}>{children}</MainPart>;
   if (isAlone) {
     return (
       <div className="app-shell">
@@ -178,7 +163,7 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
         <NotReachedNotice />
         <LookOnly>
           <PageRoom below={<GlobalMcpAppsHost />}>
-            {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+            {knowsChats ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
           </PageRoom>
         </LookOnly>
         <AccessEnded />

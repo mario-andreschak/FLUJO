@@ -1,9 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { Stack } from '@mui/material';
-import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
+import { PageHead, QuietButton, Section, TabbedContent, WayUp } from '@/frontend/components/ui';
+import { ALL_NUMBERS_WIDTH } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey, type StatisticsDashboardFilters,
@@ -134,11 +134,9 @@ export default function AllNumbersPage() {
   };
 
   return (
-    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 1440, mx: 'auto' }}>
+    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: ALL_NUMBERS_WIDTH, mx: 'auto' }}>
       <div>
-        <QuietButton size="small" startIcon={<ArrowBackRounded />} href={hrefWith({ ...withoutFilters, show: null, sort: null, direction: null, [SEARCH]: null }, USAGE_PAGE)} sx={{ ml: -1.25, mb: 0.5 }}>
-          {t('usage.title')}
-        </QuietButton>
+        <WayUp href={hrefWith({ ...withoutFilters, show: null, sort: null, direction: null, [SEARCH]: null }, USAGE_PAGE)}>{t('usage.title')}</WayUp>
         <PageHead
           title={t('usage.all')}
           description={t('usage.all.lead')}

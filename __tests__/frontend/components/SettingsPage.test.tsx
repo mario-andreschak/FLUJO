@@ -8,7 +8,8 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
 import { SECTIONS } from '@/frontend/components/Settings/sections';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
-import { LOCALE_STORAGE_KEY, translate } from '@/frontend/i18n';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { chooseOption } from '../../helpers/chooseOption';
 
 const mockStorage = { isLoading: false };

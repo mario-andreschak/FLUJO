@@ -19,6 +19,8 @@ const createJestConfig = nextJest({ dir: "./" });
 // Shared across both projects: the "@/" alias.
 const moduleNameMapper = {
   '^@flujo-ai/avatar-sdk/native-voice$': '<rootDir>/node_modules/@flujo-ai/avatar-sdk/dist/native-voice.js',
+  // A page loads the words of its language. Tests have all languages at once. SWC has made "@/" relative before.
+  "^\\.{1,2}/(.*/)?loadedWords$": "<rootDir>/__tests__/helpers/allWords.ts",
   "^@/(.*)$": "<rootDir>/src/$1",
   "^uuid$": "<rootDir>/__tests__/uuidJestAdapter.ts",
   // unpdf's CommonJS entry loads PDF.js with a native import(), which Jest's
@@ -45,6 +47,8 @@ const moduleNameMapper = {
   // path with its transformed extension.
   "^(\\.{1,2}/.*)\\.js$": "$1",
 };
+
+const transform = { "\\.words$": "<rootDir>/__tests__/helpers/wordFileTransform.cjs" };
 
 // Packages that ship ESM-only builds and are pulled in (directly or
 // transitively) by code under test — chokidar v4+ and its readdirp v5+
@@ -113,6 +117,7 @@ const nodeProject = {
   // tests never write JSONL files into the repo's db/.
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   moduleNameMapper,
+  transform,
   testMatch: nodeTestMatch,
   testPathIgnorePatterns: nodeTestPathIgnorePatterns,
 };
@@ -134,6 +139,7 @@ const jsdomProject = {
     "^.+\\.(png|jpg|jpeg|gif|webp|avif|svg)$":
       "<rootDir>/__tests__/frontend/components/fileMock.js",
   },
+  transform,
   testMatch: jsdomTestMatch,
 };
 

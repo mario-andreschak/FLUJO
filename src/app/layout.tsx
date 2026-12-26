@@ -6,8 +6,10 @@ import { hasStartNews } from '@/backend/services/theStart';
 import { getHeldBackExposure } from '@/utils/http/exposureMode';
 import { createLogger } from '@/utils/logger';
 import AppWrapper from "@/frontend/components/AppWrapper";
+import { ONLY_OWN_LANGUAGE } from '@/frontend/components/openingWords';
 import { themeColors } from '@/frontend/utils/paletteTokens';
 import { columnScript } from '@/frontend/components/ui/columnWidth';
+import { startScript } from '@/frontend/utils/startScript';
 import { connection } from 'next/server';
 
 const log = createLogger('app/layout');
@@ -39,6 +41,7 @@ const geistMono = localFont({
   variable: "--font-geist-mono",
   weight: "100 900",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -65,6 +68,8 @@ export default async function RootLayout({
 }>) {
   await connection();
   log.debug('Rendering RootLayout');
+  const phoneHost = process.env.FLUJO_AVATAR_PHONE_HOST === '1';
+  const isCompiledOnDemand = process.env.NODE_ENV === 'development';
   return (
     <html
       lang="en"
@@ -72,11 +77,12 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript + columnScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript + columnScript + startScript(!phoneHost && !isCompiledOnDemand) }} />
+        <style dangerouslySetInnerHTML={{ __html: ONLY_OWN_LANGUAGE }} />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <title>FLUJO</title>
-        <AppWrapper phoneHost={process.env.FLUJO_AVATAR_PHONE_HOST === '1'} isHeldBack={getHeldBackExposure() !== undefined} hasStartNews={hasStartNews()}>
+        <AppWrapper phoneHost={phoneHost} isHeldBack={getHeldBackExposure() !== undefined} hasStartNews={hasStartNews()}>
           {children}
         </AppWrapper>
       </body>
