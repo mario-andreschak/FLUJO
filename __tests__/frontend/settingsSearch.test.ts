@@ -11,7 +11,7 @@ const find = (query: string, locale: SupportedLocale = 'en') => {
 
 it.each([
   ['where is my data', 'dataFolder'], ['storage location', 'dataFolder'], ['change port', 'address'], ['port', 'address'], ['stop asking', 'approvals'],
-  ['confirm', 'approvals'], ['approval', 'approvals'], ['add person', 'users'], ['spending', 'usage'], ['currency', 'usage'], ['default model', 'models'],
+  ['confirm', 'approvals'], ['approval', 'approvals'], ['add person', 'users'], ['spending', 'monthAmount'], ['budget', 'monthAmount'], ['currency', 'usage'], ['default model', 'models'],
   ['workspace', 'users'], ['font size', 'appearance'], ['reset', 'restore'], ['key expired', 'models'], ['key', 'models'], ['new key', 'models'],
   ['time zone', 'automations'], ['mute', 'chatNotes'], ['too loud', 'chatNotes'], ['battery', 'keepAwake'], ['connect my phone', 'phone'],
   ['aproval', 'approvals'], ['langauge', 'appearance'], ['notificatoins', 'chatNotes'],
