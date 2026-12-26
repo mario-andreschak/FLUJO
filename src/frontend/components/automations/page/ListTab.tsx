@@ -18,6 +18,7 @@ import { folderOf, LIST_VIEWS, sectionsOf, type ListView } from './automationOrd
 import type { useAutomationAddress } from './useAutomationAddress';
 import type { PageNames } from './useAutomationNames';
 import type { AutomationChanges } from './useAutomations';
+import type { OneChange } from './useChangeSeveral';
 
 export interface ListTabProps {
   entries: readonly PlannedExecutionListEntry[];
@@ -25,6 +26,7 @@ export interface ListTabProps {
   names: PageNames;
   address: ReturnType<typeof useAutomationAddress>;
   onChange: (ids: readonly string[], changes: AutomationChanges) => void;
+  onChangeSeveral: (ids: readonly string[], change: OneChange) => void;
   onDelete: (ids: readonly string[]) => void;
   onClearStarts: (entry: PlannedExecutionListEntry) => void;
   onRecentlyDeleted: () => void;
@@ -33,7 +35,7 @@ export interface ListTabProps {
 }
 
 /** What can be done with all chosen ones. */
-function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChange: (changes: AutomationChanges) => void; onDelete: () => void }) {
+function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChange: (change: OneChange) => void; onDelete: () => void }) {
   const { t } = useI18n();
   const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
   return (
@@ -54,7 +56,7 @@ function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChang
   );
 }
 
-export default function ListTab({ entries, at, names, address, onChange, onDelete, onClearStarts, onRecentlyDeleted, onRan, onRestored }: ListTabProps) {
+export default function ListTab({ entries, at, names, address, onChange, onChangeSeveral, onDelete, onClearStarts, onRecentlyDeleted, onRan, onRestored }: ListTabProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const [search, setSearch] = useState('');
@@ -127,7 +129,7 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
             >
               <ForChosen
                 folders={folders}
-                onChange={changes => onChange([...chosen], changes)}
+                onChange={change => onChangeSeveral([...chosen], change)}
                 onDelete={() => { onDelete([...chosen]); setChosen(undefined); }}
               />
             </ChosenBar>

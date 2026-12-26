@@ -22,6 +22,7 @@ import TechnicalText from './page/TechnicalText';
 import { AUTOMATION_VIEWS, useAutomationAddress } from './page/useAutomationAddress';
 import { useAutomationNames } from './page/useAutomationNames';
 import { useAutomations } from './page/useAutomations';
+import { useChangeSeveral } from './page/useChangeSeveral';
 import PlanTab from './plan/PlanTab';
 
 const clearStartsOf = async (id: string) => {
@@ -41,6 +42,7 @@ export default function AutomationsPage() {
   const { entries, paused, at, timezone, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const isNotRead = useIsReached() && isStale;
   const { agents, names } = useAutomationNames(entries, timezone);
+  const several = useChangeSeveral(entries, change);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
   const [newId, setNewId] = useState(() => uuid());
@@ -133,6 +135,7 @@ export default function AutomationsPage() {
         names={names}
         address={address}
         onChange={(ids, changes) => void change(ids, changes)}
+        onChangeSeveral={several.changeSeveral}
         onDelete={remove}
         onClearStarts={entry => void clearing.remove([entry])}
         onRecentlyDeleted={() => setIsTrashOpen(true)}
@@ -204,8 +207,8 @@ export default function AutomationsPage() {
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
       {deletion.question}
       <UndoToast
-        items={[...deletion.toasts, ...clearing.toasts, ...toasts]}
-        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); }}
+        items={[...deletion.toasts, ...clearing.toasts, ...several.toasts, ...toasts]}
+        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); several.dismiss(id); }}
       />
     </>
   );
