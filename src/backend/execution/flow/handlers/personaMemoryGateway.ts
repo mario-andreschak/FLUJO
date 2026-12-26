@@ -38,6 +38,11 @@ export const PERSONA_MEMORY_TOOL_NAMES = [
   'unpin',
 ] as const satisfies readonly PersonaNativeAbilityId[];
 
+/** Without it an agent asks for a fact again that the person has already told it, and promises to remember it. */
+const ABOUT_WAITING_NOTES = 'What you look for may stand in a note the user has not decided on yet. When you do not find it, '
+  + 'say that such notes wait for them under "Needs you" and count once they keep them. You may ask for what you need now, '
+  + 'but do not offer to save it for next time.';
+
 export type PersonaMemoryToolName = (typeof PERSONA_MEMORY_TOOL_NAMES)[number];
 
 const PersonaMemoryToolNameSchema = z.enum(PERSONA_MEMORY_TOOL_NAMES);
@@ -273,7 +278,7 @@ export async function executePersonaMemoryGatewayTool(
             })),
             notes_in_total: total,
             ...(nextOffset === undefined ? {} : { next_offset: nextOffset }),
-            ...(waiting > 0 ? { notes_waiting: waiting } : {}),
+            ...(waiting > 0 ? { notes_waiting: waiting, about_waiting_notes: ABOUT_WAITING_NOTES } : {}),
             ...(conflictNotice ? { conflict_notice: conflictNotice } : {}),
           },
         };

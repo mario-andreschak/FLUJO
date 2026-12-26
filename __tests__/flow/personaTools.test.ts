@@ -334,7 +334,13 @@ describe('authored Persona tools', () => {
         activityId: 'activity_test',
         behaviorRevisionId: 'revision_test',
       },
-    })).resolves.toEqual({ success: true, data: { memories: [], notes_in_total: 0, notes_waiting: 2 } });
+    })).resolves.toEqual({
+      success: true,
+      data: {
+        memories: [], notes_in_total: 0, notes_waiting: 2,
+        about_waiting_notes: expect.stringMatching(/wait for them under "Needs you".*do not offer to save it/),
+      },
+    });
     expect(executionAuthority.assertCurrent).toHaveBeenCalledTimes(2);
     expect(recallPersonaMemoryMock).toHaveBeenCalledWith('persona_test', {
       query: 'release', limit: 50, offset: 0, coreOnly: false,
