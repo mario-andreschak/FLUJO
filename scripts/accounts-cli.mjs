@@ -260,6 +260,10 @@ function newUser(name, displayName, passwordHash, role, hostAccess) {
 
 const NO_PEOPLE = Object.freeze({ schemaVersion: 1, enabled: false, revision: 0, users: [], teams: [], workspaces: {}, apiTokens: [] });
 
+/** The line that brought the person here, so what is said next can be typed as it stands. */
+const typedAs = () => process.env.FLUJO_CONTAINER === '1' ? 'docker compose exec flujo node scripts/accounts-cli.mjs'
+  : process.env.npm_lifecycle_event === 'users' ? 'npm run users --' : 'npx flujo-ai users';
+
 function whatIsWrong(problem, files) {
   const what = {
     missing: 'The list of people of this FLUJO is missing, so nobody can sign in. Chats, agents and files are all there.',
@@ -269,9 +273,9 @@ function whatIsWrong(problem, files) {
   return `${what}
 Choose one:
   - Put the old list back. It belongs at ${files.accounts}. FLUJO goes on by itself, without a restart.
-  - "users init <name>" makes a new first person, who is an admin. What belonged to the people of before stays, and an admin can give it to somebody.${
-  problem === 'other' ? '\n  - "users on" goes on with the list that lies here now.' : ''}
-  - "users off" turns sign-in off: whoever opens FLUJO then uses everything in it.`;
+  - "${typedAs()} init <name>" makes a new first person, who is an admin. What belonged to the people of before stays, and an admin can give it to somebody.${
+  problem === 'other' ? `\n  - "${typedAs()} on" goes on with the list that lies here now.` : ''}
+  - "${typedAs()} off" turns sign-in off: whoever opens FLUJO then uses everything in it.`;
 }
 
 const HELP = `Usage: users <list|init|on|off|add|disable|enable|reset-password|assign> [name] [options]
