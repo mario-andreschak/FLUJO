@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Alert } from '@mui/material';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';

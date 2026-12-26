@@ -1,7 +1,7 @@
 import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';

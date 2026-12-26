@@ -37,6 +37,7 @@ import type {
 } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { McpAppFrame } from './lazyAppFrame';
+import { useCoversPage } from '@/frontend/hooks/useOnTop';
 import { appsKeptRunning, appsToRest, type CanvasAppEntry } from './canvasState';
 import {
   clampFloatingPosition,
@@ -131,6 +132,8 @@ export function canFullscreenCanvas(
     return modes.includes('pip') && modes.includes('fullscreen');
   });
 }
+
+const nameOf = ({ name, serverName }: CanvasAppEntry) => name ?? serverName;
 
 const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
   conversationId,
@@ -402,6 +405,8 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
       ));
     });
   }, [fullscreen, startPointerDrag]);
+
+  useCoversPage(fullscreen, toggleFullscreen);
 
   // #371: translate floating viewport geometry into the containing block
   // established by any `backdrop-filter`/`transform` ancestor.
@@ -690,7 +695,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                   borderColor: isActive ? 'primary.main' : 'divider',
                   bgcolor: isActive ? 'action.selected' : 'transparent',
                 }}
-                title={isResting(e.key) ? t('chat.canvas.resting') : `${e.serverName} — ${e.uri}`}
+                title={isResting(e.key) ? t('chat.canvas.resting') : nameOf(e)}
               >
                 <Box
                   component="button"
@@ -723,12 +728,14 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                   {isResting(e.key) && <BedtimeOutlinedIcon titleAccess={t('chat.canvas.resting')} fontSize="inherit" color="action" />}
                   <Badge color="primary" variant="dot" invisible={!e.unread}>
                     <Typography variant="caption" sx={{ fontWeight: isActive ? 600 : 400 }}>
-                      {shortResource(e.uri)}
+                      {nameOf(e)}
                     </Typography>
                   </Badge>
-                  <Typography variant="caption" color="text.secondary">
-                    {e.serverName}
-                  </Typography>
+                  {entries.some((other) => other !== e && nameOf(other) === nameOf(e)) && (
+                    <Typography variant="caption" color="text.secondary">
+                      {shortResource(e.uri)}
+                    </Typography>
+                  )}
                 </Box>
                 <Tooltip title={inSplit ? t('chat.canvas.removeSplit') : t('chat.canvas.addSplit')}>
                   <IconButton
@@ -818,24 +825,13 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
           </Tooltip>
         )}
 
-        {!isRail && (
+        {!isRail && (fullscreen || fullscreenAvailable) && (
         <Tooltip
-          title={fullscreen
-            ? t('chat.canvas.exitFullscreen')
-            : fullscreenAvailable
-              ? t('chat.canvas.fullscreen')
-              : t('chat.canvas.fullscreenUnavailable')}
+          title={fullscreen ? t('chat.canvas.exitFullscreen') : t('chat.canvas.fullscreen')}
         >
-          <span>
-            <IconButton
-              size="small"
-              disabled={!fullscreen && !fullscreenAvailable}
-              onClick={toggleFullscreen}
-              aria-label={t('chat.canvas.toggleFullscreen')}
-            >
-              {fullscreen ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
-            </IconButton>
-          </span>
+          <IconButton size="small" onClick={toggleFullscreen} aria-label={t('chat.canvas.toggleFullscreen')}>
+            {fullscreen ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
+          </IconButton>
         </Tooltip>
         )}
         {/* #375: the top-right chevron is now a single X that closes every
@@ -903,6 +899,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                 conversationId={conversationId}
                 ownerScopeId={appOwnerScopePrefix ? `${appOwnerScopePrefix}:${e.key}` : undefined}
                 serverName={e.serverName}
+                name={e.name}
                 uri={e.uri}
                 toolName={e.toolName}
                 toolArgs={e.latestToolArgs}

@@ -183,6 +183,12 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   );
 };
 
+/** The colours this browser remembers, for a page before the sign-in: FLUJO does not say yet which ones were chosen. */
+export function SavedColours({ children }: { children: ReactNode }) {
+  const [theme] = useState(() => createAppTheme(resolveMode(cachedMode())));
+  return <MuiThemeProvider theme={theme}><CssBaseline />{children}</MuiThemeProvider>;
+}
+
 export const useOptionalTheme = (): ThemeContextProps => (
   useContext(ThemeContext) ?? DEFAULT_THEME_CONTEXT
 );

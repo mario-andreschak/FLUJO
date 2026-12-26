@@ -11,6 +11,8 @@ import type { Model } from '@/shared/types';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+jest.mock('@/frontend/services/reach');
+
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
   t: (key: never, values?: Record<string, string | number>) => translate('en', key, values),
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat('en', options).format(value),

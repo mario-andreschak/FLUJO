@@ -33,7 +33,7 @@ import { doingOf, failedOf } from './useMachineActions';
 import { useMachinesAddress } from './useMachinesAddress';
 import { madeFrom, useMachines } from './useMachines';
 import { useOlderTeams } from './useOlderTeams';
-import { useOpenMatters } from './useOpenMatters';
+import { useChatsOnMachines } from './useChatsOnMachines';
 import { useOutsideAgents } from './useOutsideAgents';
 import { useSeveralMachines } from './useSeveralMachines';
 import { useUnlessUndone } from './useUnlessUndone';
@@ -65,7 +65,7 @@ export default function MachinesPage() {
   const thisMachine = overview?.thisMachine;
   const thisId = thisMachine?.machineId;
   const { opened, open } = address;
-  const mattersOf = useOpenMatters(thisId);
+  const { waitingOn, workingHere } = useChatsOnMachines(thisId);
   const known = [...(overview?.swarms ?? []), ...(factoryTree.snapshot && thisId ? [factoryTreeSummary(factoryTree.snapshot, thisId)] : [])];
   const isUnknownTeam = opened?.kind === 'team' && !opened.on && !known.some(({ swarmId }) => swarmId === opened.id);
   const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
@@ -100,7 +100,7 @@ export default function MachinesPage() {
     const told = doing(machine);
     if (told) return { state: 'working', text: t(told) };
     const failed = failedOf(machine, thisMachine.flujoVersion);
-    return failed ? didNotWork(failed, words) : machineState(machine, words);
+    return failed ? didNotWork(failed, words) : machineState(machine, words, machine.isThis ? workingHere : undefined);
   };
   const everything = {
     thisMachine,
@@ -117,7 +117,7 @@ export default function MachinesPage() {
     actions,
     unlessUndone,
     nameOf,
-    mattersOf,
+    waitingOn,
     stateOf,
     open,
     leave: address.leave,
@@ -160,7 +160,7 @@ export default function MachinesPage() {
         thisMachine={thisMachine}
         thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
         nameOf={nameOf}
-        mattersOf={mattersOf}
+        waitingOn={waitingOn}
         stateOf={stateOf}
         openKey={openKey}
         hrefOf={address.hrefOfOpened}

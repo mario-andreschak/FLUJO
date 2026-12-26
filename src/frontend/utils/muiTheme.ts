@@ -1,4 +1,5 @@
 import { createTheme, type Palette, type PaletteMode, type Shadows } from '@mui/material/styles';
+import { modalDefaults } from '@/frontend/components/ui/ModalRoot';
 import { themeColors } from './paletteTokens';
 
 const noShadows = Array.from({ length: 25 }, () => 'none') as Shadows;
@@ -161,6 +162,7 @@ export function createAppTheme(mode: PaletteMode) {
           },
         },
       },
+      MuiModal: { defaultProps: modalDefaults },
       MuiPaper: {
         styleOverrides: {
           root: {

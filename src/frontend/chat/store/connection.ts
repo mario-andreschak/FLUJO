@@ -15,6 +15,8 @@ interface Options {
   onNewLife: () => void;
 }
 
+const HEARD_JUST_NOW_MS = 2_000;
+
 /** The one stream of this window. When it breaks or falls silent it is opened again, with longer and longer pauses. */
 export function createConnection({ api, asking, request, onWord, onConnected, onNewLife }: Options) {
   let wanted = false;
@@ -23,6 +25,7 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
   let followed: string | undefined;
   let life: string | undefined;
   let longestSilence: number | undefined;
+  let heardAt = 0;
 
   const oneStream = (onHello: () => void) => new Promise<boolean>(resolve => {
     let silence: ReturnType<typeof setTimeout> | undefined;
@@ -38,6 +41,7 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       if (longestSilence) silence = setTimeout(() => end(true), longestSilence);
     };
     const asked = request();
+    heardAt = Date.now();
     endStream = end;
     followed = asked.chat;
     waitForWord();
@@ -45,6 +49,7 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       onLost: () => end(true),
       onWord(word) {
         if (ended) return;
+        heardAt = Date.now();
         if (word.type === 'hello' || word.type === 'ping') serverSaysItIs(word.data.now);
         if (word.type === 'hello') {
           answeredBy(word.data.build);
@@ -85,6 +90,10 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       const follows = request().chat === followed;
       if (!follows) endStream?.(false);
       return follows;
+    },
+    /** A stream from before the device slept, or from before the network changed, may be dead without having ended. */
+    doubt() {
+      if (Date.now() - heardAt > HEARD_JUST_NOW_MS) endStream?.(true);
     },
     close() {
       wanted = false;

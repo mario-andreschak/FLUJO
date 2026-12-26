@@ -1,6 +1,7 @@
 import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
+import { onCameBack } from '@/frontend/services/changes';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { isAutomationRow, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
@@ -189,6 +190,11 @@ export function createChatStore(
     };
   });
 
+  const comeBack = () => {
+    connection.doubt();
+    asking.wake();
+  };
+
   let started = false;
   let triedDevice: () => void;
   const deviceIsRead = new Promise<void>(resolve => { triedDevice = resolve; });
@@ -238,15 +244,17 @@ export function createChatStore(
       const onVisibility = () => {
         core.publish();
         connectWhenNeeded();
-        if (document.visibilityState === 'visible') asking.wake();
+        if (document.visibilityState === 'visible') comeBack();
         else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
-      window.addEventListener('online', asking.wake);
+      const stopReturns = onCameBack(comeBack);
+      window.addEventListener('online', comeBack);
       window.addEventListener('pagehide', leave);
       return () => {
         document.removeEventListener('visibilitychange', onVisibility);
-        window.removeEventListener('online', asking.wake);
+        stopReturns();
+        window.removeEventListener('online', comeBack);
         window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();

@@ -28,7 +28,7 @@ import AppLoading from './AppLoading';
 import MainPart from './MainPart';
 import { WORLD } from './ui/columnWidth';
 import AccessEnded from '@/frontend/access/AccessEnded';
-import LookOnly, { LookOnlyNotice } from '@/frontend/access/LookOnly';
+import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
 import MainButton from './ui/MainButton';
 import PageRoom from './ui/PageRoom';
 
@@ -39,8 +39,10 @@ const TourOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ '
 const StorageNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './StorageNotice'), { name: 'StorageNotice' });
 const HeldBackNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './HeldBackNotice'), { name: 'HeldBackNotice' });
 const RenewedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NewVersion/RenewedNotice'), { name: 'RenewedNotice' });
+const NotReachedNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './NotReachedNotice'), { name: 'NotReachedNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import(/* webpackChunkName: "beside" */ './WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import(/* webpackChunkName: "beside" */ './Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
+const CopyByHand = lazyOptional(() => import(/* webpackChunkName: "beside" */ './shared/CopyByHand'), { name: 'CopyByHand' });
 const UsageSignal = lazyOptional(() => import(/* webpackChunkName: "beside" */ './UsageSignal'), { name: 'UsageSignal' });
 const ChatNotifier = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
 const PhoneUpkeep = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
@@ -154,12 +156,14 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
       <div className="app-shell">
         <EncryptionAuthDialog />
         <AvatarPanelBridge />
+        <NotReachedNotice />
         <LookOnly>
           <PageRoom below={<GlobalMcpAppsHost />}>
             {knowsChats ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
           </PageRoom>
         </LookOnly>
         <AccessEnded />
+        <CopyByHand />
       </div>
     );
   }
@@ -177,6 +181,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
         <ChatFrame
           above={(
             <>
+              <NotReachedNotice />
               <LookOnlyNotice />
               {isHeldBack && <HeldBackNotice />}
               <StorageNotice />
@@ -196,6 +201,7 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
           {!isWorld && <BigTutorialOverlay />}
         </ChatFrame>
         <AccessEnded />
+        <ForOneself><CopyByHand /></ForOneself>
       </LookOnly>
     </div>
   );

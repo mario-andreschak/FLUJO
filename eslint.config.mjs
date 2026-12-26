@@ -240,6 +240,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/frontend/utils/copyText.ts'],
+    rules: {
+      'flujo/copy-through-helper': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
     ignores: ['src/utils/freeMemory.ts'],
     rules: {
       'flujo/free-memory-through-helper': 'error',
@@ -325,7 +332,7 @@ export default defineConfig([
   },
   {
     files: ['src/{app,frontend}/**/*.{ts,tsx}'],
-    ignores: ['src/frontend/hooks/useSearchOf.ts'],
+    ignores: ['src/frontend/hooks/useSearchOf.ts', 'src/frontend/utils/onTop.ts'],
     rules: {
       'flujo/address-through-helper': 'error',
     },

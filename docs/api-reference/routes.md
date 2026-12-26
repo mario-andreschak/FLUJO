@@ -12,6 +12,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/a2a/peers` | GET, POST | [source](../../src/app/api/a2a/peers/route.ts) | |
 | `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) | |
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) | |
+| `/api/accounts/devices` | DELETE, GET | [source](../../src/app/api/accounts/devices/route.ts) | |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) | |
 | `/api/accounts/session` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/session/route.ts) | |
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) | |
