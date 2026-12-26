@@ -1,5 +1,5 @@
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
-import { flujoBaseUrl, flujoRequest, toolRoute, withFleetCaller } from '../../mcp-servers/flujo/src/client';
+import { flujoBaseUrl, flujoRequest, toolRoute, withAsker } from '../../mcp-servers/flujo/src/client';
 import { MCP_SKILLS_SUPPORTED_REVISION as STANDALONE_SKILLS_REVISION } from '../../mcp-servers/flujo/src/skills';
 import { MCP_SKILLS_SUPPORTED_REVISION as HOST_SKILLS_REVISION } from '@/shared/types/mcp';
 
@@ -35,7 +35,7 @@ describe('standalone flujo HTTP client', () => {
   it('says which run asks, so a later result comes back to its chat', async () => {
     const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{}' });
     global.fetch = fetchMock as typeof fetch;
-    await withFleetCaller({ flujo: { ownerScope: 'run:1' } }, () => flujoRequest('callTool', { name: 'execute_flow', args: { flow: 'Review' } }));
+    await withAsker({ flujo: { ownerScope: 'run:1' } }, () => flujoRequest('callTool', { name: 'execute_flow', args: { flow: 'Review' } }));
     await flujoRequest('callTool', { name: 'execute_flow', args: { flow: 'Review' } });
     expect(fetchMock.mock.calls.map(([, { body }]) => JSON.parse(body))).toEqual([
       { name: 'execute_flow', args: { flow: 'Review' }, run: 'run:1' }, { name: 'execute_flow', args: { flow: 'Review' } },
