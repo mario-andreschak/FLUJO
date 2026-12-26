@@ -22,16 +22,17 @@ async function runsByAutomation(personas: boolean): Promise<Record<string, Conve
   const runs: Array<{ id: string; automation: string }> = [];
   const failing = new Set<string>();
   for (const id of chats.ids()) {
+    await shortTurn();
     const automation = chats.get(id)?.plannedExecutionId;
     if (!automation) continue;
-    await shortTurn();
     runs.push({ id, automation });
     if (!failing.has(automation) && mayHaveFailed(chats, id)) failing.add(automation);
   }
   const rows: ConversationListItem[] = [];
   for (const { id, automation } of runs) {
-    if (!failing.has(automation) || !chats.get(id) || rootOf(chats, id) !== id) continue;
+    if (!failing.has(automation)) continue;
     await shortTurn();
+    if (!chats.get(id) || rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
     if (isInChatList(row, {})) rows.push(row);
   }
