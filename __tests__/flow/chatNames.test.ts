@@ -88,7 +88,7 @@ const send = (conversationId: string, content: unknown = MESSAGE, from: { source
 const saved = (id: string) => loadItem<SharedState | undefined>(`conversations/${id}` as StorageKey, undefined);
 const titleInList = async (id: string) => {
   const { groups, rows } = await readChatList({}, { limit: 50 }, true);
-  return [...groups.needsYou, ...groups.working, ...rows].find(row => row.id === id)?.title;
+  return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows].find(row => row.id === id)?.title;
 };
 const rename = (id: string, title: string) => PATCH(new NextRequest(`http://localhost/v1/chat/conversations/${id}`, {
   method: 'PATCH', headers: { host: 'localhost', 'content-type': 'application/json' }, body: JSON.stringify({ title }),
@@ -362,4 +362,20 @@ it('does not start a chat on another machine only to name this one', async () =>
   await namingIsOver();
   expect(questionsForAName).toHaveLength(0);
   expect((await saved('elsewhere'))?.title).toBe(FIRST_WORDS);
+});
+
+it('calls the chat of an automation what the automation is called, also after the person wrote in it, until they rename it', async () => {
+  const id = 'by-an-automation';
+  opened.add(id);
+  await runFlow({
+    conversationId: id, prompt: MESSAGE, source: 'schedule', mode: 'conversation', userTurn: true,
+    plannedExecutionId: 'watering', plannedExecutionName: 'Beet gießen', flowDefinition: agent(step('process', 'answering-ai')),
+  });
+  expect(await titleInList(id)).toBe('Beet gießen');
+  await send(id, 'Und morgen?');
+  await namingIsOver();
+  expect(await titleInList(id)).toBe('Beet gießen');
+  expect(questionsForAName).toHaveLength(0);
+  expect((await rename(id, 'Mein Beet')).status).toBe(200);
+  expect(await titleInList(id)).toBe('Mein Beet');
 });

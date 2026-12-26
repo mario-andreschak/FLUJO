@@ -18,7 +18,7 @@ import { STUB_FINAL_PREFIX, STUB_MODEL_ID, startStubModel } from './stub-model.m
 export const NAMES = Object.freeze({
   ai: 'Local stub AI',
   agent: 'Folder helper',
-  app: 'filesystem',
+  app: 'Files',
   tool: 'get_allowed_directories',
   goal: 'Tell me which folders you can read.',
   question: 'Which folders can you read? Please use get_allowed_directories.',
@@ -105,14 +105,12 @@ export const STAGES = [
     async run({ page, baseUrl, log }) {
       await openNavigationTo(page, routeUrl(baseUrl, 'mcp'), log);
       // Open the app from its row with the keyboard, the way a keyboard or screen-reader user must.
-      await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).focus();
+      await visible(page.getByRole('main').getByRole('link', { name: new RegExp(`^${NAMES.app} `) })).focus();
       await page.keyboard.press('Enter');
       const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
       const showAll = app.getByRole('button', { name: /^Show all / });
-      const wakeUp = app.getByRole('button', { name: 'Show what it can do' });
       const firstTool = app.getByRole('button', { name: /^Try: / }).first();
-      await firstTool.or(wakeUp).first().waitFor({ timeout: WAIT });
-      if (await wakeUp.count()) await wakeUp.click();
+      await app.getByRole('button', { name: 'What it can do, one by one' }).click();
       await firstTool.waitFor({ timeout: WAIT });
       if (await showAll.count()) await showAll.click();
       await app.getByRole('button', { name: `Try: ${NAMES.tool}`, exact: true }).click();
@@ -172,7 +170,7 @@ export const STAGES = [
     title: 'Expose the app and use it from an outside MCP client',
     async run({ page, baseUrl, log, notes }) {
       await openNavigationTo(page, routeUrl(baseUrl, 'mcp'), log);
-      await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).click();
+      await visible(page.getByRole('main').getByRole('link', { name: new RegExp(`^${NAMES.app} `) })).click();
       const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
       await app.getByRole('button', { name: 'Others may use it' }).click();
       await app.getByRole('switch', { name: 'Let programs outside FLUJO use it' }).check();

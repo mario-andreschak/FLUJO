@@ -6,6 +6,7 @@ import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 import type { FlowEventTriggerConfig } from '@/shared/types/plannedExecution';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { buildTopicEmitterIndex } from '@/shared/utils/signalTopics';
@@ -19,7 +20,7 @@ const CHAIN_LIMIT = 100;
 
 const EMPTY: Record<Watched, FlowEventTriggerConfig['source']> = { flowId: { flowId: '' }, executionId: { executionId: '' }, topic: { topic: '' } };
 
-const NO_FLOWS: readonly Flow[] = [];
+const NO_FLOWS: readonly AgentToChoose<Flow>[] = [];
 
 const watchedOf = ({ source }: FlowEventTriggerConfig): Watched =>
   source.topic !== undefined ? 'topic' : source.executionId !== undefined ? 'executionId' : 'flowId';
@@ -28,7 +29,7 @@ interface AgentStartProps {
   config: FlowEventTriggerConfig;
   onChange: (config: FlowEventTriggerConfig) => void;
   /** Missing until they are read. */
-  flows?: readonly Flow[];
+  flows?: readonly AgentToChoose<Flow>[];
   /** The automation being changed: it cannot wait for itself. */
   currentExecutionId?: string;
 }
@@ -36,7 +37,7 @@ interface AgentStartProps {
 /** Which signals exist, and who sends each. */
 function SignalField({ topic, flows, others, onPick }: {
   topic: string;
-  flows: readonly Flow[];
+  flows: readonly AgentToChoose<Flow>[];
   others: readonly PlannedExecutionListEntry[];
   onPick: (topic: string) => void;
 }) {

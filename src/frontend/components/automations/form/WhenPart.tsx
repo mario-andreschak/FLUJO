@@ -4,7 +4,8 @@ import { useRef } from 'react';
 import { FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
-import type { TriggerConfig, TriggerType } from '@/shared/types/plannedExecution';
+import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
+import { catchesUp, type TriggerConfig, type TriggerType } from '@/shared/types/plannedExecution';
 import AddressStart from '../start/AddressStart';
 import AgentStart from '../start/AgentStart';
 import AppChangeStart from '../start/AppChangeStart';
@@ -18,21 +19,22 @@ interface WhenPartProps {
   trigger: TriggerConfig;
   onChange: (trigger: TriggerConfig) => void;
   /** Missing until they are read. */
-  flows?: readonly Flow[];
+  flows?: readonly AgentToChoose<Flow>[];
   automationId: string;
   isSaved: boolean;
-  /** The person's own, when FLUJO runs in another one. */
+  /** That of FLUJO's computer. A start that names no time zone follows it. */
   timezone?: string;
 }
 
-function StartSettings({ trigger, onChange, flows, automationId, isSaved }: WhenPartProps) {
+function StartSettings({ trigger: saved, onChange, flows, automationId, isSaved, timezone }: WhenPartProps) {
+  const trigger = 'cron' in saved ? { ...saved, timezone: saved.timezone ?? timezone } : saved;
   switch (trigger.type) {
     case 'schedule': return (
       <HowOften
         cron={trigger.cron}
         timezone={trigger.timezone}
         onChange={next => onChange({ ...trigger, ...next })}
-        catchUp={trigger.catchUp}
+        catchUp={catchesUp(trigger)}
         onCatchUpChange={catchUp => onChange({ ...trigger, catchUp })}
       />
     );
@@ -48,12 +50,12 @@ function StartSettings({ trigger, onChange, flows, automationId, isSaved }: When
 /** Seven ways to start, and what the chosen one needs to know. */
 export default function WhenPart(props: WhenPartProps) {
   const { t } = useI18n();
-  const { trigger, onChange, timezone } = props;
+  const { trigger, onChange } = props;
   // Going back to a way to start brings back what was filled in there.
   const filledIn = useRef(new Map<TriggerType, TriggerConfig>());
   const choose = (type: TriggerType) => {
     filledIn.current.set(trigger.type, trigger);
-    onChange(filledIn.current.get(type) ?? newStart(type, timezone));
+    onChange(filledIn.current.get(type) ?? newStart(type));
   };
   return (
     <Stack spacing={1.5}>

@@ -7,6 +7,7 @@ import UsedByList from '@/frontend/components/shared/UsedByList';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { shippedAppOf } from '@/frontend/utils/shippedApps';
 import { missingRequiredValues } from '@/utils/mcp/values';
 import { isInstalling, type AppInstallation as Installation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
@@ -72,6 +73,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
   const goesOn = installation !== undefined && isInstalling(installation);
   const updating = useAppUpdate(app, goesOn);
   const { source } = app;
+  const shipped = shippedAppOf(app);
   const ownValues = missingRequiredValues(app);
   const sharedValues = state?.kind === 'needsValues' ? state.names.filter(name => !ownValues.includes(name)) : [];
 
@@ -80,8 +82,9 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfApp(app)}</Typography>
+          {shipped && <Typography>{t(`apps.shipped.${shipped}.about`)}</Typography>}
           <Typography variant="body2" color="textSecondary">{line}</Typography>
-          <div role="status">{state && <AppStateText state={state} />}</div>
+          <div role="status">{state && <><span className="sr-only">{nameOfApp(app)}: </span><AppStateText state={state} /></>}</div>
           <div aria-live="polite">
             {others.length > 0 && (
               <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>

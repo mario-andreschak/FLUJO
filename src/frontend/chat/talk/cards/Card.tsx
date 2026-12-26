@@ -5,14 +5,15 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { ButtonRow, CutText } from '@/frontend/components/ui';
+import { goOnWriting } from '@/frontend/utils/messageField';
 import type { ChatProblem } from '../../store';
 import { useUnfold } from '../Steps';
 import { Trouble } from '../Trouble';
 import styles from './Cards.module.css';
 
 /**
- * An answered card goes. The focus then goes on to the next card that asks, or stays at the last message instead of
- * falling out of the page. The next card comes into view once the answered one has left its room to the others.
+ * An answered card goes. The focus then goes on to the next card that asks, or to the message box where the person
+ * writes on, and stays in the talk where there is none. The next card comes into view once the answered one has left its room to the others.
  */
 function useFocusStays(card: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
@@ -20,12 +21,16 @@ function useFocusStays(card: RefObject<HTMLElement | null>) {
     const talk = element?.closest<HTMLElement>('[role="list"], [data-cards]');
     return () => {
       if (!element?.contains(document.activeElement)) return;
-      const places = [...talk?.querySelectorAll<HTMLElement>('[data-asks], [data-message][tabindex]') ?? []];
-      const cards = places.filter(place => place.dataset.asks !== undefined && place !== element);
+      const cards = [...talk?.querySelectorAll<HTMLElement>('[data-asks]') ?? []].filter(other => other !== element);
       const next = cards.find(other => element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
-      const place = next ?? cards[0] ?? places.findLast(({ dataset }) => dataset.message !== undefined);
-      place?.focus({ preventScroll: true });
-      if (place?.dataset.asks !== undefined) queueMicrotask(() => place.scrollIntoView({ block: 'nearest' }));
+      const asking = next ?? cards[0];
+      if (!asking) {
+        if (!talk?.closest('aside') && goOnWriting()) return;
+        [...talk?.querySelectorAll<HTMLElement>('[data-message][tabindex]') ?? []].at(-1)?.focus({ preventScroll: true });
+        return;
+      }
+      asking.focus({ preventScroll: true });
+      queueMicrotask(() => asking.scrollIntoView({ block: 'nearest' }));
     };
   }, [card]);
 }
@@ -69,6 +74,7 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
     <section
       ref={card}
       tabIndex={-1}
+      data-card
       data-asks={tone === 'quiet' ? undefined : ''}
       aria-labelledby={titleId}
       className={[styles.ask, tone === 'failed' && styles.failed, tone === 'plain' && styles.plain, tone === 'quiet' && styles.oneLine].filter(Boolean).join(' ')}

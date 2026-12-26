@@ -1,12 +1,13 @@
+import { isStatusLine } from './statusLine';
+
 const LAST_CHARS = 2_000;
-const STATUS_LINE = /^\[[^\n]*\]$/;
 
 /** The end of the output with one more message. A repeated "[still running …]" line takes the place of the one before. */
 export function withOutput(previous: string, message: string): string {
   const status = message.trim();
   const lines = previous.split('\n');
-  const endsWithStatus = STATUS_LINE.test(lines.at(-1)!);
-  if (!STATUS_LINE.test(status)) return (endsWithStatus ? `${previous}\n${message}` : previous + message).slice(-LAST_CHARS);
+  const endsWithStatus = isStatusLine(lines.at(-1)!);
+  if (!isStatusLine(status)) return (endsWithStatus ? `${previous}\n${message}` : previous + message).slice(-LAST_CHARS);
   const said = endsWithStatus ? lines.slice(0, -1).join('\n') : previous;
   return `${said}${said && !said.endsWith('\n') ? '\n' : ''}${status}`.slice(-LAST_CHARS);
 }

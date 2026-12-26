@@ -83,20 +83,19 @@ function Groups() {
     setTyped('');
     writeAddress('pushState', addressOf(next));
   };
+  const status = isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : undefined;
   const choice = { chosen: isSearching ? undefined : group, onChoose: choose };
 
   return (
     <Box sx={{ containerType: 'inline-size', ...SETTINGS_PAGE }}>
-      <PageHead title={t('settings.title')} action={<HeadSearch label={t('settings.search')} typed={typed} onTyped={setTyped} />} />
+      <PageHead title={t('settings.title')} action={<HeadSearch label={t('settings.search')} typed={typed} onTyped={setTyped} says={status} />} />
       <Box sx={{ display: 'grid', gap: 2.5, mt: 2.5, minWidth: 0, [BESIDE]: { gridTemplateColumns: '208px minmax(0, 1fr)', gap: 0 } }}>
         <Box sx={{ display: 'none', [BESIDE]: { display: 'block', pr: 1.5, borderRight: 1, borderColor: 'divider' } }}>
           <Box sx={{ position: 'sticky', top: 'calc(var(--page-top) + 16px)' }}><GroupList {...choice} /></Box>
         </Box>
         <Box sx={{ [BESIDE]: { display: 'none' } }}><GroupSelect {...choice} /></Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 4, minWidth: 0, minHeight: 320, [BESIDE]: { pl: 4 } }}>
-          <Typography role="status" color="textSecondary" sx={isLoading || (shown.length > 0 && isSearching) ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
-            {isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : ''}
-          </Typography>
+          {status && (isLoading || shown.length > 0) && <Typography aria-hidden color="textSecondary">{status}</Typography>}
           {!isLoading && shown.map(({ id, title, description, Component, isPersonal, needs }) => (
             <Section key={id} title={t(title)} description={description && t(description)} anchor={id}>
               <Allowed isPersonal={isPersonal} needs={needs}>

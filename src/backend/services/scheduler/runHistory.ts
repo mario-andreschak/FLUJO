@@ -68,8 +68,11 @@ async function loadTerminalPublicationOutbox(): Promise<StableTerminalPublicatio
   };
 }
 
-const runsKey = (executionId: string) =>
-  `planned-execution-runs/${executionId}` as StorageKey;
+const RUNS = 'planned-execution-runs/';
+const runsKey = (executionId: string) => `${RUNS}${executionId}` as StorageKey;
+
+/** The automation whose runs are saved under this key. */
+export const automationOfRuns = (key: string): string | undefined => key.startsWith(RUNS) ? key.slice(RUNS.length) : undefined;
 
 const runPagesDir = (executionId: string) => {
   assertSafeCollectionId(executionId);

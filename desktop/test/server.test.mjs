@@ -12,13 +12,13 @@ import { FlujoServer, answers } from '../src/server.mjs';
 const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'launcher.mjs');
 const QUICK = { pollMs: 20, watchMs: 30, watchMisses: 2, restartWaitsMs: [10, 10, 10], stopMs: 500 };
 
-async function playing(t, play, { timing, ...extra } = {}) {
+async function playing(t, play, { timing, startWithComputer, ...extra } = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'flujo-desktop-test-'));
   const starts = path.join(directory, 'starts');
   await writeFile(starts, '');
   const environment = { ...process.env, PLAY: play, STARTS: starts, ...extra };
   const logFile = path.join(directory, 'logs', 'server.log');
-  const server = new FlujoServer({ node: process.execPath, launcher, environment, logFile, timing: { ...QUICK, ...timing } });
+  const server = new FlujoServer({ node: process.execPath, launcher, environment, logFile, startWithComputer, timing: { ...QUICK, ...timing } });
   const seen = [];
   server.on('state', (state) => seen.push(state));
   t.after(async () => { await server.stop(); await rm(directory, { recursive: true, force: true, maxRetries: 10 }); });
@@ -118,6 +118,16 @@ test('knows what FLUJO could not save yet, and lets it try again', async (t) => 
   assert.deepEqual(server.notSaved, ['a chat']);
   await server.saveNow();
   assert.equal(server.notSaved, undefined);
+});
+
+test('tells FLUJO whether the app starts with the computer, and lets it change that', async (t) => {
+  let starts = false;
+  const { server, reach, logFile } = await playing(t, 'starts with the computer', { startWithComputer: (wanted) => (starts = wanted ?? starts) });
+  server.start();
+  await reach('ready');
+  while (!(await readFile(logFile, 'utf8')).includes('starts true')) await delay(20);
+  assert.match(await readFile(logFile, 'utf8'), /starts false\r?\n(.*\n)*starts true/);
+  assert.equal(starts, true);
 });
 
 test('nothing waits any more for a FLUJO that is gone', async (t) => {

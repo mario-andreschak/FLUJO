@@ -78,7 +78,6 @@ const OWN = [
   { name: 'start_subflow_helper', args: { task: 'Say one word.' } },
   { name: 'subflow_send_message', args: { taskId: 'nobody', message: 'Hello' } },
   { name: 'subflow_task_cancel', args: { taskId: 'nobody' } },
-  { name: 'list_mcp_resources', args: {} },
   { name: 'ring_bell', args: {} },
 ];
 
@@ -102,7 +101,7 @@ describe.each([['at once', false], ['after FLUJO was restarted', true]])('answer
   });
 
   it('two in one answer each get their own yes', async () => {
-    const chat = await asksFor([OWN[0], OWN[5]]);
+    const chat = await asksFor([OWN[0], { name: 'ring_bell', args: {} }]);
     if (restarts) await chats.restart(chat);
     expect(await respond(chat, 'approve')).toBe('awaiting_tool_approval');
     expect(await respond(chat, 'approve')).toBe('completed');

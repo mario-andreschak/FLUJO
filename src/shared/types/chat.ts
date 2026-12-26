@@ -259,6 +259,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    */
   clock?: string;
 
+  /** The time zone of the person who wrote it. */
+  timeZone?: string;
+
   /**
    * The chat's working folder when this message was sent, '' once it had lost one.
    * Sent as a line after the content, like `clock`.

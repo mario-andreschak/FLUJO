@@ -2,6 +2,7 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import { AppFrame } from '@/frontend/components/ui';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
@@ -15,7 +16,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
-import { thisComputer } from './standInServices';
+import { localAisNow, thisComputer } from './standInServices';
 import { StandInServer } from '../standInServer';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
@@ -188,7 +189,7 @@ test('on a computer without an AI the main ways stand right there, and the messa
   expect(ways.getByText(/^Your message waits\. /)).toBeTruthy();
   await ways.findByRole('button', { name: 'ChatGPT: Sign in' });
   expect(ways.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-    'ChatGPT: Sign in', 'Claude: Sign in', 'With a key: Connect', 'An AI that runs here: Connect', 'All ways',
+    'ChatGPT: Sign in', 'I don’t pay for an AI: Start for free', 'Claude: Sign in', 'With a key: Connect', 'An AI that runs here: Set up', 'All ways',
   ]);
   expect(ways.queryByText('Another AI')).toBeNull();
   fireEvent.click(ways.getByRole('button', { name: 'With a key: Connect' }));
@@ -196,6 +197,23 @@ test('on a computer without an AI the main ways stand right there, and the messa
   expect(sheet.getAllByRole('button', { name: /key/ })[0].textContent).toMatch(/^Claude/);
   fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
   expect(sheet.getByRole('button', { name: /^Google Antigravity/ })).toBeTruthy();
+});
+
+test('Antigravity is only asked for its sign-in after a press, because it can open the page of Google', async () => {
+  const checkGoogleSignIn = jest.fn(async () => undefined);
+  const connectSubscription = jest.fn(async () => undefined);
+  await start({ isNew: true, services: { subscriptions: async () => [], checkGoogleSignIn, connectSubscription } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  fireEvent.click(await ways.findByRole('button', { name: 'All ways' }));
+  const sheet = await sheetOf('Connect an AI');
+  fireEvent.click(await sheet.findByRole('button', { name: /^Google Antigravity/ }));
+  expect(await sheet.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+  expect(checkGoogleSignIn).not.toHaveBeenCalled();
+  fireEvent.click(sheet.getByRole('button', { name: 'I am signed in' }));
+  expect(await sheet.findByText(/^FLUJO does not see your sign-in yet\./)).toBeTruthy();
+  expect(connectSubscription).toHaveBeenCalledWith('antigravity-cli');
 });
 
 test('a program that is here without a sign-in does not hide the other ways, and stands there once', async () => {
@@ -211,7 +229,7 @@ test('a program that is here without a sign-in does not hide the other ways, and
   const first = await ways.findByRole('button', { name: 'ChatGPT: Sign in' });
   expect(first.className).toContain('MuiButton-contained');
   expect(ways.getAllByRole('listitem').map(item => item.querySelector('strong')?.textContent ?? item.textContent)).toEqual([
-    'Google Antigravity', 'ChatGPT', 'Claude', 'With a key', 'An AI that runs here', 'All ways',
+    'Google Antigravity', 'ChatGPT', 'I don’t pay for an AI', 'Claude', 'With a key', 'An AI that runs here', 'All ways',
   ]);
   expect(ways.getAllByText('Found on this computer. Sign in once to use it.')).toHaveLength(1);
   expect(ways.queryByText('Another AI')).toBeNull();
@@ -226,24 +244,60 @@ test('the ways do not move under the person: they come when it is known who may 
   expect(await ways.findByRole('status')).toHaveProperty('textContent', 'Looking for sign-ins on this computer…');
   expect(ways.queryAllByRole('button')).toEqual([]);
   await computer.give({ ...thisComputer, maySignIn: false });
-  expect(ways.getAllByRole('button')[0].getAttribute('aria-label')).toBe('Claude: Sign in');
+  expect(ways.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toContain('Claude: Sign in');
 });
 
 test.each([
   ['no program may run', { mayUsePrograms: false, maySignIn: false }, []],
-  ['the sign-in belongs to somebody else', { mayUsePrograms: true, maySignIn: false }, ['Claude: Sign in']],
+  ['the sign-in belongs to somebody else', { mayUsePrograms: true, maySignIn: false }, ['Claude: Set up']],
 ])('no sign-in is offered that cannot be used: %s', async (_why, may, offered) => {
-  const computer = async () => ({ canInstall: false, hasClaude: false, isContainer: true, ...may });
+  const computer = async () => ({ ...thisComputer, platform: 'linux', canInstall: false, hasClaude: false, isContainer: true, ...may });
   await start({ isNew: true, services: { subscriptions: async () => [], computer } });
   write('Hello');
   send();
   const ways = within(await question());
   await ways.findByRole('button', { name: 'With a key: Connect' });
-  await waitFor(() => expect(ways.queryAllByRole('button', { name: /: Sign in$/ }).map(button => button.getAttribute('aria-label'))).toEqual(offered));
+  await waitFor(() => expect(ways.queryAllByRole('button', { name: /^(ChatGPT|Claude|Google.*): / }).map(button => button.getAttribute('aria-label'))).toEqual(offered));
+});
+
+test('an AI that is ready on this computer comes first, with one click', async () => {
+  const { server } = await start({ isNew: true, services: { subscriptions: async () => [], localAis: async () => localAisNow({ wholeContext: ['newest', 'older'] }) } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  const use = await ways.findByRole('button', { name: 'newest: Use and send' });
+  expect(ways.getAllByRole('button')[0]).toBe(use);
+  expect(use.className).toContain('MuiButton-contained');
+  expect(ways.getByText(/^Ready on this computer\./)).toBeTruthy();
+  expect(ways.queryByRole('button', { name: /^An AI that runs here/ })).toBeNull();
+  fireEvent.click(use);
+  await waitFor(() => expect(server.gotText('Hello')).toBe(true));
+});
+
+test('an AI of another computer is not called one of this computer', async () => {
+  await start({ isNew: true, services: {
+    subscriptions: async () => [],
+    localAis: async () => localAisNow({ wholeContext: ['newest'], isOllamaHere: false, ollamaUrl: 'http://192.168.1.20:11434' }),
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByText('Ready in Ollama at http://192.168.1.20:11434. Costs nothing.')).toBeTruthy();
+  expect(ways.queryByText(/this computer/)).toBeNull();
+});
+
+test('Claude without its program says so before the click', async () => {
+  await start({ isNew: true, services: { subscriptions: async () => [], computer: async () => ({ ...thisComputer, hasClaude: false }) } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByRole('button', { name: 'Claude: Set up' })).toBeTruthy();
+  expect(ways.getByText(/Needs the program Claude Code\./)).toBeTruthy();
 });
 
 test('nothing else wants an answer while a message waits for its first AI', async () => {
-  await start({ isNew: true, services: { keysHaveNoPassword: async () => true } });
+  const installation = { globalEnvVars: {}, settings: {}, settingsHydrated: true } as Installation;
+  await start({ isNew: true, installation, services: { keysHaveNoPassword: async () => true } });
   expect(await screen.findByText(/^Your saved keys have no password yet/)).toBeTruthy();
   write('Hello');
   send();
@@ -619,9 +673,71 @@ test('the next new chat works in the folder itself and not in the separate copy 
 
 test('an example fills the box and sends nothing', async () => {
   await start();
-  fireEvent.click(await screen.findByRole('button', { name: 'Build a small website' }));
-  expect(box()).toHaveProperty('value', 'Build a small website');
+  fireEvent.click(await screen.findByRole('button', { name: 'Help me answer a customer who complains' }));
+  expect(box()).toHaveProperty('value', 'Help me answer a customer who complains');
   expect(document.activeElement).toBe(box());
+  expect(opened()).toBeNull();
+});
+
+const invoices = 'Go through my invoices: what is still open?';
+const startWithInvoices = async (isNew: boolean) => {
+  const page = await start({ isNew, services: { projects: async () => [website] } });
+  fireEvent.click(await screen.findByRole('button', { name: invoices }));
+  return { ...page, sheet: await sheetOf('Setup of this chat') };
+};
+
+test('an example about files asks for the folder and then goes on by itself', async () => {
+  const { server, setupOf, sheet } = await startWithInvoices(false);
+  expect(opened()).toBeNull();
+  fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
+  await waitFor(() => expect(server.gotText(invoices)).toBe(true));
+  expect(setupOf().folder).toMatchObject({ path: '/projects/website' });
+});
+
+test('without an AI such an example asks for the folder, then who answers, and then goes out', async () => {
+  const { server, sheet } = await startWithInvoices(true);
+  fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
+  const ways = within(await question());
+  fireEvent.click(await ways.findByRole('button', { name: 'Claude: Use and send' }));
+  await waitFor(() => expect(server.gotText(invoices)).toBe(true));
+});
+
+test('an example that has its folder before it is known who answers waits for the question', async () => {
+  const looking = heldAnswer<Model[]>();
+  const { server } = await start({ isNew: true, services: { ais: () => looking.answer } });
+  fireEvent.click(await screen.findByRole('button', { name: invoices }));
+  const sheet = within(await screen.findByRole('dialog'));
+  fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
+  await looking.give([]);
+  fireEvent.click(within(await question()).getByRole('button', { name: 'Claude: Use and send' }));
+  await waitFor(() => expect(server.gotText(invoices)).toBe(true));
+});
+
+test('an example that needs a folder is there for somebody who can choose one', async () => {
+  const [here] = knownWorkspaces.get();
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  try {
+    const without = await start({ services: { projects: async () => [] } });
+    const examples = within(await screen.findByRole('group', { name: 'Examples' }));
+    expect(examples.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Help me answer a customer who complains']);
+    without.unmount();
+    await start();
+    expect(await screen.findByRole('button', { name: invoices })).toBeTruthy();
+  } finally {
+    act(() => knownWorkspaces.set([here]));
+  }
+});
+
+test('who closes the choice of the folder keeps the words, and nothing is sent later', async () => {
+  const { sheet } = await startWithInvoices(false);
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(box()).toHaveProperty('value', invoices);
+  const again = await wholeSetup();
+  fireEvent.click(again.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await again.findByRole('button', { name: /^website/ }));
+  fireEvent.click(again.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Folder/ }).textContent).toBe('website'));
   expect(opened()).toBeNull();
 });
 
@@ -751,7 +867,17 @@ test('a meeting that could not finish offers no "Try again", which is for chats'
   const card = within((await region()).getByRole('group', { name: 'Talk' }));
   expect(card.getByRole('heading', { name: /^Nobody could answer\./ })).toBeTruthy();
   expect(card.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(card.getByRole('link', { name: 'Open the meeting' }).getAttribute('href')).toBe('/chat?conversation=Talk');
   expect(card.getByRole('button', { name: 'Put away' })).toBeTruthy();
+});
+
+test('a meeting that could not finish for a reason nobody knows says what the person can do there', async () => {
+  const server = failedChats();
+  server.addChat({ id: 'Talk', title: 'Talk', source: 'meeting', status: 'error', finishedAt: 5, lastError: { message: 'x' } });
+  await start({ server });
+  const card = within((await region()).getByRole('group', { name: 'Talk' }));
+  expect(card.getByText('In the meeting you see what happened and can let it go on.')).toBeTruthy();
+  expect(card.queryByText(/Try again/)).toBeNull();
 });
 
 test('a question of a chat that could not finish stands there as a question', async () => {
@@ -867,6 +993,23 @@ test.each([[false, 'search'], [true, 'body']])('who chooses who answers can type
   const sheet = await sheetOf('Who answers');
   const search = sheet.getByRole('searchbox');
   await waitFor(() => expect(document.activeElement === search).toBe(focused === 'search'));
+  giveBack();
+});
+
+test.each([true, false])('says how far chats of other apps are where the list of chats is out of sight (phone: %s)', async isPhone => {
+  const giveBack = stubMatchMedia(query => !isPhone && query.includes('min-width'));
+  const usualFetch = global.fetch;
+  const imports = [{ id: 'j', createdAt: 1, state: 'running', progress: 0.42, came: [], alreadyHere: 0, damaged: 0, notRead: [] }];
+  const looks = jest.fn(() => ({ imports }));
+  global.fetch = jest.fn(async (address: unknown) => (
+    { ok: true, status: 200, json: async () => String(address).split('?')[0] === '/api/chat-imports' ? looks() : {} } as Response
+  ));
+  window.history.replaceState(null, '', '/');
+  await showPart(<AppFrame column={null} waiting={0} isWorld={false}><ChatPage /></AppFrame>);
+  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  if (isPhone) await screen.findByRole('button', { name: 'Bringing in chats, 42%' });
+  expect(looks.mock.calls.length > 0).toBe(isPhone);
+  global.fetch = usualFetch;
   giveBack();
 });
 

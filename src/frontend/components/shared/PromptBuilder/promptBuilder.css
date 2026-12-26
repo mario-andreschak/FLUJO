@@ -6,7 +6,11 @@
 
 .slate-editor {
   min-height: 100%;
-  outline: none;
+}
+
+.slate-editor [data-slate-placeholder] {
+  color: var(--text-3);
+  opacity: 1 !important;
 }
 
 .global-reference-editor.bare,

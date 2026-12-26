@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EncryptionSettings from '@/frontend/components/Settings/EncryptionSettings';
 
+const mockSetKey = jest.fn();
 const mockT = (key: string) => key;
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({ t: mockT }) }));
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({
-  setKey: jest.fn(), changeKey: jest.fn(), verifyKey: jest.fn(),
+  setKey: mockSetKey, changeKey: jest.fn(), verifyKey: jest.fn(),
 }) }));
 const savedFetch = global.fetch;
 afterEach(() => { global.fetch = savedFetch; });
@@ -17,15 +18,28 @@ test('operator profile is labeled separately and offers no browser passphrase re
   expect(screen.queryByLabelText('settings.encryption.newPassword')).not.toBeInTheDocument();
   expect(screen.queryByText('settings.encryption.statusDefault')).not.toBeInTheDocument();
 });
-test('legacy metadata directs the owner to full migration and offers no metadata-only password upgrade', async () => {
+test('keys with the password of every FLUJO get a new one with two fields and one button, and the rest is behind More', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true,
     json: async () => ({ initialized: true, locked: false, protection: 'legacy-default' }) });
+  mockSetKey.mockResolvedValue(undefined);
   render(<EncryptionSettings open />);
   expect(await screen.findByText('settings.encryption.statusDefault')).toBeInTheDocument();
   expect(screen.getByText('settings.encryption.migrationRequired')).toBeInTheDocument();
-  expect(screen.getByText('settings.migration.title')).toBeInTheDocument();
+  expect(screen.getByText('encryption.recovery.minLength')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'settings.migration.preflight' })).not.toBeInTheDocument();
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const set = () => fireEvent.click(screen.getByRole('button', { name: 'settings.encryption.setAction' }));
+  type('settings.encryption.newPassword', 'only-12-long');
+  type('settings.encryption.confirmPassword', 'only-12-long');
+  set();
+  await waitFor(() => expect(screen.getAllByText('encryption.recovery.minLength')).toHaveLength(2));
+  expect(mockSetKey).not.toHaveBeenCalled();
+  type('settings.encryption.newPassword', 'sixteen-letters-long');
+  type('settings.encryption.confirmPassword', 'sixteen-letters-long');
+  set();
+  await waitFor(() => expect(mockSetKey).toHaveBeenCalledWith('sixteen-letters-long'));
+  fireEvent.click(screen.getByRole('button', { name: 'settings.encryption.more' }));
   expect(screen.getByRole('button', { name: 'settings.migration.preflight' })).toBeInTheDocument();
-  expect(screen.queryByLabelText('settings.encryption.newPassword')).not.toBeInTheDocument();
 });
 
 test('optional custom password setup remains available in Settings for a fresh unlocked workspace', async () => {
@@ -58,6 +72,7 @@ test('private password changes remain available alongside optional retirement mi
   expect(await screen.findByText('settings.encryption.statusCustom')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'settings.encryption.changeAction' })).toBeInTheDocument();
   expect(screen.getByText('settings.migration.title')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'settings.migration.preflight' })).not.toBeInTheDocument();
   expect(screen.queryByText('settings.encryption.migrationRequired')).not.toBeInTheDocument();
 });
 

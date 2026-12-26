@@ -24,7 +24,7 @@ import { invalidateOperatorKeyring, OperatorKeyringContextChangedError, verified
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getDataDir } from '@/utils/paths';
 import { assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
-import { findStoredCiphertext, holdsLostSecret, opensStoredSecret } from './storedCiphertext';
+import { findStoredCiphertext, lookAtSecrets, opensStoredSecret } from './storedCiphertext';
 import { keepKeyFileCopy, keyFileCopies } from './keyFileCopies';
 import { realpath } from '../realpath';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -764,14 +764,19 @@ export async function getEncryptionStatus() {
     ? process.env.FLUJO_ENCRYPTION_SECRET_FILE !== undefined ? 'operator-file' : 'uninitialized'
     : metadata.key_protection ?? (metadata.encryption_type === 'user' ? 'passphrase' : 'legacy-default');
   const systemKey = await systemKeyStatusFor(protection, locked);
-  const lostKeys = !locked && await hasLostKeys().catch(() => false);
-  return { initialized: metadata !== null, locked, protection, ...(systemKey ? { systemKey } : {}), ...(lostKeys ? { lostKeys } : {}) };
+  const { isAnyLost, isAnyReal } = locked ? NOTHING_KNOWN : await lookAtOwnSecrets().catch(() => NOTHING_KNOWN);
+  return {
+    initialized: metadata !== null, locked, protection,
+    ...(systemKey ? { systemKey } : {}), ...(isAnyLost ? { lostKeys: true } : {}), ...(isAnyReal ? { holdsKeys: true } : {}),
+  };
 }
 
-/** Saved keys and passwords that nothing opens any more, because the key file they belong to is gone. */
-async function hasLostKeys(): Promise<boolean> {
+const NOTHING_KNOWN = { isAnyLost: false, isAnyReal: false };
+
+/** Some may be lost: nothing opens them any more, because the key file they belong to is gone. */
+async function lookAtOwnSecrets() {
   const ring = await readMetadata() ? await getKeys() : null;
-  return holdsLostSecret(ring && 'activeKey' in ring ? ring : null);
+  return lookAtSecrets(ring && 'activeKey' in ring ? ring : null);
 }
 
 /** What Settings and the unlock dialog say about the system key, in plain words; nothing where it plays no part. */

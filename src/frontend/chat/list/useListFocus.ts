@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 
 /**
  * Whether the focus is in the list or in what the list has opened. React says nothing when it takes the focused element
@@ -13,7 +13,9 @@ export function useListFocus() {
       if (!isWindowLeft) isHere.current = false;
     },
   }), []);
-  return { isHere, handlers };
+  /** The person goes on somewhere else, so the list does not take the focus back. */
+  const letGo = useCallback(() => { isHere.current = false; }, []);
+  return { isHere, handlers, letGo };
 }
 
 export type ListFocus = ReturnType<typeof useListFocus>;

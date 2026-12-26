@@ -7,7 +7,7 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
-import { CutText, Field, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
+import { CutText, Field, Found, ItemRow, LongList, QuietButton, Said } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import { mcpService } from '@/frontend/services/mcp';
@@ -17,6 +17,7 @@ import { readPastedSource, type PastedSource } from '@/utils/mcp/pastedSource';
 import type { SpotlightCache } from '@/utils/mcp/registry';
 import AddFailed from './AddFailed';
 import { offerFromMarket, offerOf, type AppOffer, type NewApp } from './offers';
+import { bestFor, inWords } from './recommended';
 import { useMarket } from './useMarket';
 
 async function readyMade(): Promise<AppOffer[]> {
@@ -79,10 +80,9 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
   const ready = useReading('ready', readyMade);
   const adding = useDoing();
   const moreRef = useMoreOnScroll(market.more ?? null);
-  const lower = words.toLowerCase();
-  const readyMatches = ready.value?.filter(({ title, about, origin }) => [title, about, origin].some(part => part?.toLowerCase().includes(lower))) ?? [];
+  const readyMatches = bestFor(words, ready.value?.map(offer => inWords(offer, t)) ?? []);
   const isReady = new Set(readyMatches.map(({ id }) => id));
-  const offers = market.results.map(result => offerFromMarket(result)).filter(({ id }) => !isReady.has(id));
+  const offers = market.results.map(result => inWords(offerFromMarket(result), t)).filter(({ id }) => !isReady.has(id));
 
   const use = () => {
     if (pasted.kind === 'search') return;
@@ -93,6 +93,8 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
       else await onApps(apps, skipped);
     });
   };
+
+  const offered = pasted.kind === 'search' ? undefined : t(adding.isBusy ? 'apps.add.adding' : `apps.add.pasted.${pasted.kind}`);
 
   return (
     <Stack spacing={2.5} data-tour="add-app">
@@ -109,11 +111,13 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
           onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); use(); } }}
         />
       </form>
-      {pasted.kind !== 'search' && (
-        <div role="status">
+      <Found search={words} count={market.isLoading ? undefined : readyMatches.length + offers.length} />
+      <Said>{offered}</Said>
+      {offered && (
+        <div>
           <ItemRow
             onSelect={use}
-            primary={adding.isBusy ? t('apps.add.adding') : t(`apps.add.pasted.${pasted.kind}`)}
+            primary={offered}
             secondary={pasted.kind === 'github' ? shortAddress(pasted.repositoryUrl) : pasted.kind === 'address' ? shortAddress(pasted.url)
               : pasted.kind === 'command' ? pasted.text : undefined}
             trailing={<ChevronRightRounded fontSize="small" />}
@@ -133,7 +137,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
       {words && (
         <Section title={t('apps.add.market')}>
           <LongList main items={offers} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
-          <Typography role="status" color="textSecondary" sx={{ px: 1 }}>
+          <Typography color="textSecondary" sx={{ px: 1 }}>
             {market.isLoading ? t('apps.add.searching') : !offers.length && !market.failed ? t('apps.add.nothing') : ''}
           </Typography>
           {market.failed && (

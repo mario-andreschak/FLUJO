@@ -22,6 +22,7 @@
   { "do": "click", "role": "button", "name": "Add", "exact": true, "within": { "role": "dialog", "name": "Add an app" } },
   { "do": "wait-for", "role": "heading", "name": "hello-bundle", "timeout": 120000 },
   { "do": "expect-text", "text": "Works", "within": { "role": "region", "name": "hello-bundle", "exact": true }, "timeout": 120000 },
+  { "do": "click", "role": "button", "name": "What it can do, one by one", "exact": true, "within": { "role": "region", "name": "hello-bundle", "exact": true } },
   { "do": "click", "role": "button", "name": "Try: hello" },
   { "do": "click", "role": "button", "name": "Try", "exact": true, "within": { "role": "region", "name": "hello-bundle", "exact": true } },
   { "do": "expect-text", "text": "Hello, world!" },
