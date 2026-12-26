@@ -23,7 +23,7 @@ export async function viewUltrateam(record: UltrateamRecord, changesOf?: string)
       await addTaskChanges(view, record, team, changesOf);
       await addHandIn(view, team, changesOf);
     }
-    return { view, events: await recentUltrateamEvents(record.teamId, team) };
+    return view;
   });
   return { ...view, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
 }
