@@ -62,6 +62,7 @@ export const localAisNow = (more: Partial<LocalAiCapability> = {}): LocalAiCapab
   isOllamaHere: true,
   totalRamBytes: 16e9,
   freeDiskBytes: 100e9,
+  installedModels: [],
   wholeContext: [],
   offers: [
     { model: 'qwen3.5:4b', name: 'Qwen3.5 4B', downloadBytes: 3.3e9, memoryBytes: 9.9e9, isQuick: false },

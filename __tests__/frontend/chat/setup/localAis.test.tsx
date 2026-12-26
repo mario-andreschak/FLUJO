@@ -88,6 +88,23 @@ test('a computer that is too small is told so, with a way that works', async () 
   expect(onOpen).toHaveBeenCalledWith('free');
 });
 
+test('an AI that holds too little is named with the reason, beside those that hold enough', async () => {
+  await open({ installedModels: ['llama3.2:3b', 'phi4:14b'] });
+  expect(await screen.findByText('Already here, but too forgetful for FLUJO (it takes 200,000 tokens): llama3.2:3b and phi4:14b.')).toBeInTheDocument();
+  expect(await button('Qwen3.5 4B: Load')).toBeInTheDocument();
+});
+
+test('Look again after a loading that broke off does not load by itself', async () => {
+  const loadLocal = jest.fn(async (): Promise<void> => { throw new Error('no route to host'); });
+  const { become } = await open({ loading: [{ model: 'qwen3.5:2b', loadedBytes: 1e9, totalBytes: 2.7e9 }] }, { loadLocal });
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  become({});
+  fireEvent.click(await button('Look again'));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(await button('Qwen3.5 2B: Load')).toBeInTheDocument();
+  expect(loadLocal).toHaveBeenCalledTimes(1);
+});
+
 test('Look again takes the old error away', async () => {
   await open({ wholeContext: ['qwen3.5:4b'] }, { connectLocal: async () => { throw new Error('out of memory'); } });
   fireEvent.click(await button('qwen3.5:4b: Use'));

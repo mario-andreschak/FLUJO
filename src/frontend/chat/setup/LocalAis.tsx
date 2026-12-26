@@ -176,9 +176,9 @@ function OnThisComputer({ local, onOpenFree, onLookAgain, onConnected }: {
   onLookAgain: () => void;
   onConnected: OnConnected;
 }) {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const gigabytes = useGigabytes();
-  const { ollamaReachable, isOllamaHere, wholeContext, offers, freeDiskBytes, loading } = local;
+  const { ollamaReachable, isOllamaHere, installedModels, wholeContext, offers, freeDiskBytes, loading } = local;
   const [chosen, setChosen] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const nameOf = (model: string) => offers.find(offer => offer.model === model)?.name ?? model;
@@ -233,6 +233,7 @@ function OnThisComputer({ local, onOpenFree, onLookAgain, onConnected }: {
   return (
     <>
       {!ollamaReachable && <GetOllama />}
+      {installedModels.length > 0 && <Typography>{t('chat.connect.local.forgetful', { names: formatList(installedModels) })}</Typography>}
       {loadFailed}
       <section className={styles.chooser} aria-label={t('chat.connect.local.fits')}>
         <Typography component="h3" variant="body2" color="textSecondary">
@@ -256,9 +257,9 @@ export function LocalAis({ onOpenFree, onConnected }: {
   const { localAis } = useSetupServices();
   const loaded = useReading('local', localAis);
   const [looks, setLooks] = useState(0);
-  const lookAgain = () => {
+  const lookAgain = async () => {
+    await loaded.readAgain();
     setLooks(times => times + 1);
-    void loaded.readAgain();
   };
   useLooking(loaded.value !== undefined && !loaded.value.wholeContext.length, async signal => {
     const next = await localAis();

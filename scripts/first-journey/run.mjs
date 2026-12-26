@@ -18,7 +18,7 @@ import { STUB_FINAL_PREFIX, STUB_MODEL_ID, startStubModel } from './stub-model.m
 export const NAMES = Object.freeze({
   ai: 'Local stub AI',
   agent: 'Folder helper',
-  app: 'filesystem',
+  app: 'Files',
   tool: 'get_allowed_directories',
   goal: 'Tell me which folders you can read.',
   question: 'Which folders can you read? Please use get_allowed_directories.',

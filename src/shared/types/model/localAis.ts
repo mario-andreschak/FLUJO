@@ -25,6 +25,8 @@ export interface LocalAiCapability {
   isOllamaHere: boolean;
   totalRamBytes: number;
   freeDiskBytes: number | null;
+  /** What Ollama has, also what holds too little. */
+  installedModels: string[];
   /** Installed and able to hold the whole context FLUJO works with, the newest first. */
   wholeContext: string[];
   /** The ones that fit this computer, the best first. */
