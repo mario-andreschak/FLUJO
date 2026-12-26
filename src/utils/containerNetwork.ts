@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { BlockList } from 'node:net';
 import os from 'node:os';
 import { getInstallMode } from '@/utils/paths';
 
@@ -13,4 +14,24 @@ export async function innerInterfaces(): Promise<ReadonlySet<string>> {
   const names = Object.keys(os.networkInterfaces());
   const outer = await Promise.all(names.map(async name => await isCard(name) || hasOwnAddress(name)));
   return new Set(names.filter((_, index) => !outer[index]));
+}
+
+/** Whether an address belongs to a network this container is in, where other containers may have it. */
+export function isInOwnNetwork(address: string): boolean {
+  const own = new BlockList();
+  for (const { family, cidr } of Object.values(os.networkInterfaces()).flatMap(entries => entries ?? [])) {
+    const [network, length] = cidr?.split('/') ?? [];
+    if (family === 'IPv4' && network) own.addSubnet(network, Number(length));
+  }
+  return own.check(address);
+}
+
+/** The computer's own end of the network Docker made for this container. */
+export async function containerGateway(): Promise<string | undefined> {
+  const [routes, inner] = await Promise.all([fs.readFile('/proc/net/route', 'utf8').catch(() => ''), innerInterfaces()]);
+  for (const line of routes.split('\n').slice(1)) {
+    const [name, destination, gateway] = line.trim().split(/\s+/);
+    if (destination === '00000000' && inner.has(name)) return Buffer.from(gateway, 'hex').reverse().join('.');
+  }
+  return undefined;
 }

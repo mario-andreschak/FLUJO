@@ -7,7 +7,8 @@
 // check (Claude subscription model through the bundled Claude Code and one MCP tool, held to fixed
 // limits) against local stand-ins. Then the container is killed in the middle of an
 // answer and started again: every finished turn must still be there and that chat must go on. Then it is killed
-// ten times at different moments of its start and must open each time. Finally a second container starts the way a
+// ten times at different moments of its start and must open each time. What belongs to the person at this computer works
+// through the passed-on port, and is refused to a second container and to a foreign page. Finally a second container starts the way a
 // plain `docker run` or `docker compose` user starts it (no sealing secret, no key store): its
 // Fleet must work and say that its keys have basic protection. No account, key or outside service
 // is used beyond the registry the image was built from.
@@ -21,6 +22,7 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { RESULT_PREFIX, STAND_IN_PORTS, TRACE_FILE, describeVoiceLimits, median } from './container-smoke/inside.mjs';
+import { askAsOwner, makeAgentWithMemory } from './container-smoke/owner.mjs';
 import { delay, unusedPort } from './packaged-acceptance/targets.mjs';
 import { assertContainerBaseIndex, containerBaseRecord, shippedNodeRuntimes } from './verify-ci-node.mjs';
 import { UNCOUNTED_CONTAINER } from './uncounted-instance.mjs';
@@ -290,7 +292,7 @@ export async function main(argv = process.argv.slice(2)) {
     const port = await unusedPort();
     await check(`The container starts on ${MACHINE.cpus} CPU and ${MACHINE.memory} and its health check passes`, async () => {
       await dockerOk(['run', '--detach', '--name', name, '--label', `${LABEL}=1`, '--cpus', MACHINE.cpus, '--memory', MACHINE.memory,
-        '--publish', `127.0.0.1:${port}:4200`,
+        '--publish', `127.0.0.1:${port}:4200`, '--env', `FLUJO_PORT_ON_THIS_COMPUTER=127.0.0.1:${port}`,
         // Claude Code sends its model requests to the stand-in; the subscription token stays a placeholder.
         '--env', `ANTHROPIC_BASE_URL=http://127.0.0.1:${STAND_IN_PORTS.anthropic}`, '--env', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
         '--env', 'DISABLE_AUTOUPDATER=1', '--env', `FLUJO_TURN_TRACE_FILE=${TRACE_FILE}`, ...fleetSealEnv(), ...UNCOUNTED_CONTAINER, report.imageId]);
@@ -300,6 +302,31 @@ export async function main(argv = process.argv.slice(2)) {
     await check('The published port answers', () => publishedPortAnswers(port));
     await check('The image hands out its signed fleet card', () => fleetCardAnswers(port));
     await phase('A first chat answers through a flow and directly', 'first-chat');
+    await check('The person at this computer chats and meets with an agent with memory, sees Machines and backs agents up; nobody else does', async () => {
+      const address = `http://127.0.0.1:${port}`;
+      const agent = await makeAgentWithMemory(address);
+      const owner = await askAsOwner(address, agent, { origin: address, 'sec-fetch-site': 'same-origin' });
+      const refusedToOwner = Object.entries(owner).filter(([, answer]) => typeof answer !== 'number');
+      if (refusedToOwner.length) throw new Error(`The person at this computer was refused: ${JSON.stringify(refusedToOwner)}\n${await logs()}`);
+      const inside = await dockerOk(['inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.Gateway}}{{end}}', name]);
+      const [ownAddress, gateway] = inside.split(' ');
+      const neighbour = async (headers) => {
+        const result = await docker(['run', '--rm', '--label', `${LABEL}=1`, '--entrypoint', 'node', report.imageId, 'scripts/container-smoke/owner.mjs',
+          `http://${ownAddress}:4200`, agent, JSON.stringify({ host: `127.0.0.1:${port}`, ...headers })]);
+        const parsed = readPhaseResult(result.stdout);
+        if (!parsed?.ok) throw new Error(`The second container could not ask: ${parsed?.error ?? result.stderr.slice(-2000)}`);
+        return parsed.answers;
+      };
+      const strangers = {
+        'a second container': await neighbour({}),
+        'a second container that says it is the gateway': await neighbour({ 'x-forwarded-for': gateway }),
+        'a foreign page': await askAsOwner(address, agent, { origin: 'https://example.com', 'sec-fetch-site': 'cross-site' }),
+        'a page of another program on this computer': await askAsOwner(address, agent, { origin: 'http://127.0.0.1:3000', 'sec-fetch-site': 'same-site' }),
+      };
+      const letIn = Object.entries(strangers).flatMap(([who, answers]) => Object.entries(answers).filter(([, answer]) => typeof answer === 'number').map(([what]) => `${who}: ${what}`));
+      if (letIn.length) throw new Error(`Strangers were let in: ${letIn.join('; ')}`);
+      return { owner, strangers };
+    });
     await phase('The voice check answers within its fixed limits', 'voice');
     await check('A hard stop during an answer and a new start keep every finished turn, and the chat goes on', async () => {
       const cut = report.phases.voice.conversations[0].id;

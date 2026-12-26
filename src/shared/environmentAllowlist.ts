@@ -54,6 +54,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_EXTRA_LOCAL_HOSTS: 'Old hosted installs that never saved Settings > Network exposure keep their trusted host names.',
     FLUJO_REGISTRY_BASE_URL: 'An administrator can fix the package registry of a hosted install; otherwise it is chosen beside the package account.',
     FLUJO_AVATAR_OPENROUTER_KEY: 'An administrator can give the World voice its own key; otherwise it uses a saved OpenRouter model.',
+    FLUJO_PORT_ON_THIS_COMPUTER: 'docker-compose.yml says where Docker passes on the port of FLUJO, when that is only this computer.',
     FLUJO_OWNER_GATE_TOKEN: 'Shared secret the owner\'s sign-in proxy adds to requests, so read-only owner views work behind it.',
     FACTORY_FLEETS_URL: 'Address of the local FACTORY fleet view server the page Machines reads.',
     FACTORY_FLEETS_TOKEN: 'Viewer token for the local FACTORY fleet view server; it stays on the server.',
