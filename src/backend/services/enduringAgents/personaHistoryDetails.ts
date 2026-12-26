@@ -1,9 +1,10 @@
-import type { PersonaActivity, PersonaHistoryDetails } from '@/shared/types/enduringAgent';
+import type { PersonaHistoryDetails } from '@/shared/types/enduringAgent';
 import { messageText } from '@/utils/shared/edgeConditions';
+import { getActivityIndex } from './indexing';
 import { listPersonaFlowDispatches, type PersonaFlowDispatchRecord } from './personaDispatcher';
 import { DISPATCH_OUTPUT_MAX_CHARS } from './personaFlowDispatchSchema';
 import { personaHistoryKey } from './personaPresentation';
-import { listPersonaActivities } from './store';
+import { getPersonaActivity } from './store';
 import { readWholeRecords, type WholeRecordCollection } from './wholeRecords';
 
 async function whole<T extends { id: string; personaId: string; compactedAt?: number }>(
@@ -23,13 +24,14 @@ function whatWasAsked(input: PersonaFlowDispatchRecord['flowInput']): string | u
 
 /** Everything one entry of the history can tell, from the daily records or from what was put away. */
 export async function readPersonaHistoryDetails(personaId: string, key: string): Promise<PersonaHistoryDetails | null> {
-  const known: PersonaActivity | undefined = (await listPersonaActivities(personaId))
-    .find((activity) => personaHistoryKey(activity) === key);
+  const entry = (await getActivityIndex(personaId)).entries.find((activity) => personaHistoryKey(activity) === key);
+  const known = entry && await getPersonaActivity(personaId, entry.id);
   if (!known) return null;
   const [activities, dispatches] = await Promise.all([
     whole('activities', personaId, [known]),
-    whole('flow-dispatches', personaId, (await listPersonaFlowDispatches(personaId))
-      .filter(({ activityId, outcome }) => (activityId ?? outcome?.activityId) === known.id)),
+    whole('flow-dispatches', personaId, (await listPersonaFlowDispatches(
+      personaId, ({ activityId }) => activityId === known.id, { forPage: true },
+    )).filter(({ activityId, outcome }) => (activityId ?? outcome?.activityId) === known.id)),
   ]);
   const [activity] = activities.records;
   const { outcome, error, instructionContext } = dispatches.records.find(({ routingDecision }) => (

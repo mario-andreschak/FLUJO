@@ -21,22 +21,29 @@ export interface LongListProps<Item> {
   main?: boolean;
   /** This one is there from the start, for example the open one. */
   atLeast?: number;
+  /** For `items` that are only the first of more: how many there are, and what gets as many as are to be shown. */
+  total?: number;
+  onMore?: (wanted: number) => void;
 }
 
 /**
  * Rows under each other, of which only a part is made at first, so 2,000 entries open as fast as three.
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
-export default function LongList<Item>({ items, itemKey, children, label, main = false, first = main ? GROWS_BY : FIRST, atLeast = -1 }: LongListProps<Item>) {
+export default function LongList<Item>({ items, itemKey, children, label, main = false, first = main ? GROWS_BY : FIRST, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
   const { t } = useI18n();
   const [grown, setGrown] = useState(first);
   const list = useRef<HTMLUListElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
   const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + first);
-  const rest = items.length - shown;
-  const growsItself = rest > 0 && (main || grown > first);
+  const rest = total - shown;
+  const isComing = items.length < Math.min(shown, total);
+  const grow = () => {
+    setGrown(shown + GROWS_BY);
+    onMore?.(shown + GROWS_BY);
+  };
 
-  const end = useMoreOnScroll(growsItself ? () => setGrown(shown + GROWS_BY) : null, 800);
+  const end = useMoreOnScroll(rest > 0 && !isComing && (main || grown > first) ? grow : null, 800);
 
   useLayoutEffect(() => {
     const row = inUse.current;
@@ -64,10 +71,9 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
             </li>
           );
         })}
-        {growsItself ? <li key={shown} ref={end} aria-hidden="true" /> : null}
       </Box>
-      {rest > 0 && !growsItself ? (
-        <QuietButton onClick={() => setGrown(shown + GROWS_BY)}>
+      {rest > 0 ? (
+        <QuietButton ref={end} onClick={grow}>
           {t('ui.showMore', { count: rest })}
         </QuietButton>
       ) : null}

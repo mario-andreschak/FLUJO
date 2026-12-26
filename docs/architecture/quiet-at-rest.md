@@ -37,7 +37,7 @@ Both are built from one block, `utils/storage/folderIndex.ts`:
 - A missing or damaged index, or one of another version of FLUJO, is made again from the files.
 
 An index is read and written in short turns (`utils/shortTurn.ts`), which all long work shares. Something that goes
-through thousands of things waits for `shortTurn()` after each, and calls that nobody waits for start with `inTurn`, so
+through thousands of things waits for `shortTurn()` after each or uses `inShortTurns`, and calls that nobody waits for start with `inTurn`, so
 nobody else waits for more than a moment.
 
 The same indexes keep FLUJO quick with much data: what looks one thing up asks for that one, and a page opens only the

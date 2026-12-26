@@ -18,9 +18,10 @@ const ENDED = new Set(['completed', 'error', 'cancelled']);
 
 const dispatchFacts = collectionIndex(ENDURING_AGENT_COLLECTIONS.flowDispatches, (record: Partial<PersonaFlowDispatchRecord> | null): DispatchFacts | undefined => {
   if (typeof record?.personaId !== 'string' || !record.admission) return undefined;
-  const { personaId, admission, activityId, flowInput, outcome, terminalProjectionsSettledAt } = record;
+  const { personaId, admission, flowInput, outcome, terminalProjectionsSettledAt } = record;
   return {
-    personaId, activityId,
+    personaId,
+    activityId: record.activityId ?? outcome?.activityId,
     chats: [...new Set([flowInput?.conversationId, outcome?.conversationId].filter((chat) => chat !== undefined))],
     maintains: admission.kind === 'maintenance' ? admission.source?.sourceId : undefined,
     state: !ENDED.has(record.state!) ? 'open' : terminalProjectionsSettledAt === undefined ? 'ended' : 'settled',
@@ -29,10 +30,13 @@ const dispatchFacts = collectionIndex(ENDURING_AGENT_COLLECTIONS.flowDispatches,
 
 /**
  * Tells by the id whether a dispatch has to be opened to answer a question. One that says nothing about itself, because
- * it is damaged, is opened too, so a strict read still stops at it.
+ * it is damaged, is opened too, so a strict read still stops at it. A page does not wait until every file was looked at
+ * after a start.
  */
-export async function dispatchesWhere(isWanted: (facts: DispatchFacts) => boolean): Promise<(id: string) => boolean> {
-  const known = await dispatchFacts.checked();
+export async function dispatchesWhere(
+  isWanted: (facts: DispatchFacts) => boolean, { forPage = false } = {},
+): Promise<(id: string) => boolean> {
+  const known = await (forPage ? dispatchFacts.known() : dispatchFacts.checked());
   return (id) => {
     const facts = known.get(id);
     return !facts || isWanted(facts);

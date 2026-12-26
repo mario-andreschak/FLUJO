@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FleetLinkRecord, FleetProblem, FleetReachCardAnswer, FleetRoute, FleetRpcRequest } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { noteOutgoingCall } from './activity';
 import { isEncryptedRoute } from './addressKinds';
 import { advertisedPower } from './advertised';
@@ -449,6 +450,7 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
 async function throughAddressRelays(attempt: Attempt, relayed: string, stage: RouteStage, state: RelayState): Promise<Delivered | null> {
   const { link, notes } = attempt;
   const relays = (await relayCandidates(attempt)).filter(relay => !state.refused.has(relay.machineId));
+  await shortTurn();
   for await (const { relay, address } of usableAddresses(relays, attempt.call, transport(), notes, { stage, tried: state.tried, since: attempt.relays.began })) {
     if (state.refused.has(relay.machineId)) continue;
     try {
