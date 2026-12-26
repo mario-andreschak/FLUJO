@@ -187,6 +187,30 @@ describe('files', () => {
     expect(await screen.findByText(/^Text extracted · .*1,000/)).toBeInTheDocument();
   });
 
+  it('says how many there are only while some of them are out of sight', async () => {
+    const watchers: Array<() => void> = [];
+    global.ResizeObserver = class {
+      constructor(onChange: () => void) { watchers.push(onChange); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const { store } = await openBox({ server: openedChat(), chat: 'a' });
+      act(() => { store.addDraftFiles('a', Array.from({ length: 7 }, (_, at) => new File(['1'], `${at}.pdf`))); });
+      const list = await screen.findByRole('list', { name: 'Files' });
+      expect(screen.queryByText('With 7 files')).toBeNull();
+      Object.defineProperties(list, { scrollHeight: { value: 230, configurable: true }, clientHeight: { value: 176, configurable: true } });
+      act(() => watchers.forEach(tell => tell()));
+      expect(screen.getByText('With 7 files')).toBeVisible();
+      Object.defineProperty(list, 'scrollHeight', { value: 176 });
+      act(() => watchers.forEach(tell => tell()));
+      expect(screen.queryByText('With 7 files')).toBeNull();
+    } finally {
+      completeWindow();
+    }
+  });
+
   it('a refused upload says so at the file and can be tried again', async () => {
     const device = new StandInDevice();
     const { network, store, server } = await openBox({ server: openedChat(), chat: 'a', device });

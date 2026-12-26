@@ -577,6 +577,28 @@ test('a new chat works in the separate copy that was just made, also when Git ca
   expect(await folderOfStartedChat(page)).toEqual({ path: '/copies/my-idea', name: 'website', branch: 'my-idea' });
 });
 
+test('the buttons that come up under the name of a new branch are scrolled into view', async () => {
+  await start({ services: { projects: async () => [website] } });
+  const { sheet } = await chooseFolder();
+  const scrolled = jest.mocked(Element.prototype.scrollIntoView);
+  scrolled.mockClear();
+  fireEvent.change(sheet.getByLabelText('New branch'), { target: { value: 'my-idea' } });
+  const button = await sheet.findByRole('button', { name: 'Make a separate copy' });
+  expect(scrolled.mock.contexts.some(shown => (shown as Element).contains(button))).toBe(true);
+});
+
+test.each([
+  ['below, where the box stands high', { top: 120, bottom: 160 }, '160px'],
+  ['above, where it stands low', { top: 700, bottom: 740 }, '700px'],
+])('the choices open on the side with more room: %s', async (_side, at, top) => {
+  await start();
+  const button = await screen.findByRole('button', { name: /^Folder/ });
+  Object.defineProperty(button, 'offsetParent', { value: document.body });
+  button.getBoundingClientRect = () => ({ ...at, left: 20, right: 120, width: 100, height: 40, x: 20, y: at.top, toJSON: () => at });
+  fireEvent.click(button);
+  expect((await screen.findByRole('dialog', { name: 'Folder' })).style.top).toBe(top);
+});
+
 test('a chosen folder stays while Git cannot say whether it is there, and goes when it is gone', async () => {
   const copy = { path: '/copies/look', name: 'website', branch: 'look' };
   const projects = jest.fn(async () => [unreadable]);

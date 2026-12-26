@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import { IconButton } from '@mui/material';
@@ -100,11 +100,23 @@ interface FilesProps extends Pick<FileItemProps, 'box' | 'onIntoText' | 'onRemov
 }
 
 export function Files({ files, nameOfPastedText, ...rest }: FilesProps) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
+  const [isMore, setIsMore] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const { current } = list;
+    if (!current) return undefined;
+    const observer = new ResizeObserver(() => setIsMore(current.scrollHeight > current.clientHeight));
+    for (const element of [current, ...current.children]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [files.length]);
   if (!files.length) return null;
   return (
-    <ul className={styles.files} aria-label={t('chat.box.files')}>
-      {files.map(file => <FileItem key={file.id} {...rest} file={file} isPastedText={file.name === nameOfPastedText} />)}
-    </ul>
+    <>
+      {isMore && <p className={styles.count}>{tp('chat.box.withFiles', files.length)}</p>}
+      <ul ref={list} className={styles.files} aria-label={t('chat.box.files')}>
+        {files.map(file => <FileItem key={file.id} {...rest} file={file} isPastedText={file.name === nameOfPastedText} />)}
+      </ul>
+    </>
   );
 }

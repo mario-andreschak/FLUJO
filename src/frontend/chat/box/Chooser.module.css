@@ -27,9 +27,13 @@
   box-shadow: var(--overlay-shadow);
 }
 
+.paper.below {
+  margin-top: 8px;
+}
+
 .content {
   display: flex;
-  max-height: min(440px, 60dvh);
+  max-height: calc(100dvh - var(--keyboard-height, 0px) - 42px);
   flex-direction: column;
 }
 
