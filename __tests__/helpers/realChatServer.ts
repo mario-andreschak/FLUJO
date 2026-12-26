@@ -414,7 +414,7 @@ export class RealChatServer {
   readonly way = new Way(() => this.port);
   private address = '';
   private folder = '';
-  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, folder: process.env.FLUJO_DATA_DIR, leaseIdle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
+  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, BroadcastChannel: globalThis.BroadcastChannel, folder: process.env.FLUJO_DATA_DIR, leaseIdle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
 
   static async start(): Promise<RealChatServer> {
     const server = new RealChatServer();
@@ -432,6 +432,7 @@ export class RealChatServer {
     globalThis.EventSource = class extends EventSource {
       constructor(url: string) { super(new URL(url, server.address)); }
     } as unknown as typeof globalThis.EventSource;
+    Reflect.deleteProperty(globalThis, 'BroadcastChannel');
     await server.boot(async () => {
       const { saveItem } = require('@/utils/storage/backend') as typeof import('@/utils/storage/backend');
       const { flowService } = require('@/backend/services/flow') as typeof import('@/backend/services/flow');
@@ -491,7 +492,7 @@ export class RealChatServer {
     await this.way.close();
     await this.life.end();
     for (const server of [this.server, ...this.killed, this.provider]) await shut(server);
-    Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource });
+    Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource, BroadcastChannel: this.before.BroadcastChannel });
     this.forget();
     process.env.FLUJO_DATA_DIR = this.before.folder;
     process.env.FLUJO_WRITER_LEASE_IDLE_MS = this.before.leaseIdle;

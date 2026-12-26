@@ -22,7 +22,7 @@ async function openWindow(from?: number) {
   const { setup, at } = await jim.open();
   let shown: ChatSetup = setup;
   let position = from ?? at.chat;
-  const close = jim.flujo.api().stream({ list: at.list, matters: at.matters, chat: jim.chat, from: position }, {
+  const close = jim.flujo.api().stream(() => ({ list: at.list, matters: at.matters, chat: jim.chat, from: position }), {
     onWord: (word: ChatPageWord) => {
       if (word.type === 'setup') shown = word.data.setup;
       if ('seq' in word.data && typeof word.data.seq === 'number') position = word.data.seq;

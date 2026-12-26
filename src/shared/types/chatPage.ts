@@ -12,6 +12,7 @@ import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
+import type { FleetEvent } from './fleet';
 import type { MeetingPlan } from './meeting';
 import type { MissingInChat } from './gone';
 import type { AutomationTell } from './plannedExecution';
@@ -767,3 +768,16 @@ export interface ChatPageStreamRequest {
   chat?: string;
   from?: number;
 }
+
+/** The numbers on a stream that several windows share: one for each chat they show. A chat that may not be seen has none. */
+export interface SharedPositions extends Omit<Positions, 'chat'> {
+  chats: Record<string, number>;
+}
+type OnSharedStream<Word> = Word extends { type: infer Type; data: { from: Positions } }
+  ? { type: Type; data: Omit<Word['data'], 'from'> & { from: SharedPositions } } : Word;
+
+/** Something happened on the linked machines. Only a page that shows them asks for it. */
+export interface FleetWord { type: 'fleet'; data: FleetEvent }
+
+/** A word as it comes over the stream that all windows of a browser share. Each window makes its own of it. */
+export type SharedPageWord = OnSharedStream<ChatPageWord>;

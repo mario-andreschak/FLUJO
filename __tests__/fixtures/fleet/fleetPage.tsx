@@ -3,7 +3,6 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import MachinesPage from '@/frontend/components/Fleet';
-import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
 import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
@@ -24,15 +23,13 @@ type Listener = (message: { data: string }) => void;
 
 export class FakeEventSource {
   static instances: FakeEventSource[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: Listener | null = null;
   onerror: (() => void) | null = null;
   private listeners = new Map<string, Listener[]>();
   closed = false;
 
   constructor(readonly url: string) {
     FakeEventSource.instances.push(this);
-    void Promise.resolve().then(() => this.onopen?.());
+    void Promise.resolve().then(() => this.emit('hello', { life: 'one', build: '', pingEvery: 2_000, now: Date.now(), from: { chats: {} } }));
   }
 
   addEventListener(name: string, listener: Listener) {
@@ -47,7 +44,7 @@ export class FakeEventSource {
 
   static push(event: FleetEvent) {
     act(() => {
-      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit(FLEET_EVENT_NAME, event);
+      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit('fleet', event);
     });
   }
 

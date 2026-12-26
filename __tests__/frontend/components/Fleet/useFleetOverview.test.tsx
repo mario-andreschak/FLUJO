@@ -145,7 +145,7 @@ it('reads the picture once and then only after a change, and lets go of the live
   const realEventSource = global.EventSource;
   const stream = installChangeStream();
   const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-  const live = () => ChangeStream.opened.filter((opened) => !opened.closed && opened.url.startsWith('/api/fleet/events'));
+  const live = () => ChangeStream.opened.filter((opened) => !opened.closed && opened.url.includes('fleet='));
   const show = (state: 'hidden' | 'visible') => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
@@ -164,6 +164,7 @@ it('reads the picture once and then only after a change, and lets go of the live
     show('hidden');
     expect(live()).toHaveLength(0);
     show('visible');
+    await passTime(0);
     expect(live()).toHaveLength(1);
   } finally {
     Reflect.deleteProperty(document, 'visibilityState');
@@ -175,21 +176,25 @@ it('reads the picture once and then only after a change, and lets go of the live
 it('opens the live line at once when the fleet can be read again, instead of waiting out the pause', async () => {
   jest.useFakeTimers();
   const realEventSource = global.EventSource;
-  installChangeStream();
+  const stream = installChangeStream();
   const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-  const live = () => ChangeStream.opened.filter((opened) => !opened.closed && opened.url.startsWith('/api/fleet/events'));
+  const live = () => ChangeStream.opened.filter((opened) => !opened.closed && opened.url.includes('fleet='));
   try {
     failReads = true;
     const { result } = renderHook(() => useFleetOverview(), { wrapper });
     for (let failure = 0; failure < 6; failure += 1) {
       await passTime(30_000);
-      act(() => { live()[0].onerror?.(); });
+      while (stream.open().length > 0) {
+        act(() => { stream.open()[0].onerror?.(); });
+        await passTime(0);
+      }
     }
-    await passTime(100);
     expect(live()).toHaveLength(0);
 
     failReads = false;
     await act(async () => { await result.current.refresh(); });
+    await passTime(0);
+    act(() => { for (const opened of stream.open()) opened.hello(); });
     await passTime(0);
     expect(live()).toHaveLength(1);
   } finally {
@@ -210,6 +215,7 @@ it('keeps what happened on the page however many calls between machines arrive a
     await waitFor(() => expect(result.current.loading).toBe(false));
     const pulses = jest.fn();
     result.current.subscribe(pulses);
+    await waitFor(() => expect(receivers).not.toHaveLength(0));
     const at = (second: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, second)).toISOString();
     const send = (event: object) => receivers.at(-1)!(new MessageEvent('fleet', { data: JSON.stringify(event) }));
     act(() => {
