@@ -26,8 +26,7 @@ export interface Built {
 }
 
 async function makeAutomation({ id: flowId, name }: Flow, { message, ...start }: StartOfBuiltAgent): Promise<PlannedExecution | undefined> {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const trigger = { ...newStart(start.type, timezone), ...start } as TriggerConfig;
+  const trigger = { ...newStart(start.type), ...start } as TriggerConfig;
   const { execution } = await plannedExecutionsService.create(inputOf({ ...draftOf(), trigger, flowId, prompt: message }, name));
   return execution;
 }

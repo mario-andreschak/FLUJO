@@ -10,7 +10,6 @@ import {
   helpersBelow,
   openChats,
   withVersions,
-  type Chats,
 } from '@/backend/execution/flow/conversationList';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
