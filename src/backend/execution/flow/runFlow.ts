@@ -41,7 +41,8 @@ import { variablesSince } from './recoveryRecord';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION, type RunRecord } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { ensureMessageId } from './conversationMessages';
+import { NewMessages } from './conversationMessages';
+import { resultsInChat } from './grownChat';
 import { levelForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -317,7 +318,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const underlyingEmit: EmitFn = input.emit ?? executionEventBus.emitterFor(effectiveConvId, event => {
     lastEmissionAdmitted = true;
     if (event.type === 'error') errorEventAdmitted = true;
-    if (event.type === 'message' && event.message.id) emittedMessageIds.add(event.message.id);
+    if (event.type === 'message' && event.message.id) newMessages.note(event.message.id);
   });
   const emit: EmitFn = event => {
     lastEmissionAdmitted = false;
@@ -353,27 +354,23 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // message (the user's turn — seen as a duplicated bubble in the live view).
   // Everything present at run start counts as already known to the client
   // (it fetches full state on connect / shows the user message optimistically).
-  const emittedMessageIds = new Set<string>(
-    sharedState.messages.map(m => m.id).filter((id): id is string => !!id)
-  );
+  const newMessages = new NewMessages(sharedState.messages);
 
   const emitNewMessages = (inputMessageIds?: ReadonlySet<string>) => {
-    for (let index = 0; index < sharedState.messages.length; index++) {
-      const msg = ensureMessageId(sharedState.messages, index);
-      if (emittedMessageIds.has(msg.id)) continue;
+    for (const msg of newMessages.in(sharedState.messages)) {
       // The node's system prompt (prepended into the transcript by
       // ProcessNode.post's write-back) is model plumbing, not conversation
       // content — never emitted under the old index cursor either (it lands
       // BEFORE the cursor). Keep it out of the live stream.
-      if (msg.role === 'system') { emittedMessageIds.add(msg.id); continue; }
-      if (input.emit) emittedMessageIds.add(msg.id);
+      if (msg.role === 'system') { newMessages.note(msg.id); continue; }
+      if (input.emit) newMessages.note(msg.id);
       emit({
         type: 'message',
         message: msg,
         messageOrigin: inputMessageIds?.has(msg.id) ? 'input' : 'internal',
         node: msg.processNodeId ? { nodeId: msg.processNodeId } : undefined,
       });
-      if (lastEmissionAdmitted) { emittedMessageIds.add(msg.id); accumulateUsage(sharedState, emit, msg); }
+      if (lastEmissionAdmitted) { newMessages.note(msg.id); accumulateUsage(sharedState, emit, msg); }
     }
   };
 
@@ -758,7 +755,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }, recoveryEmit);
         handedOver = {};
         const variablesBeforeStep = { ...sharedState.variables };
-        const assistantMessageIdBeforeStep = [...sharedState.messages].reverse().find(
+        const assistantMessageIdBeforeStep = sharedState.messages.findLast(
           message => message.role === 'assistant',
         )?.id;
         const stepResult = await FlowExecutor.executeStep(sharedState, emit);
@@ -791,7 +788,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         // tools, approvals, handoffs, or finalization consume its action. This
         // is the missing boundary that previously made Step jump straight from
         // narration to a handoff (and made Attach wait for that handoff).
-        const latestAssistant = [...sharedState.messages].reverse().find(
+        const latestAssistant = sharedState.messages.findLast(
           message => message.role === 'assistant',
         );
         const completedModelTurn =
@@ -1001,7 +998,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           // work for ModelHandler.
           const lastAssistantMsg = sharedState.handoffRequested
             ? findStagedHandoffAssistant(sharedState)
-            : [...sharedState.messages].reverse().find((message) => message.role === 'assistant');
+            : sharedState.messages.findLast((message) => message.role === 'assistant');
           const ordinaryToolCalls = lastAssistantMsg
             ? unansweredOrdinaryCalls(sharedState, lastAssistantMsg)
             : [];
@@ -1166,17 +1163,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             // the handoff bound to the turn that originally selected this edge.
             const lastAssistantMsg = sharedState.handoffRequested
               ? findStagedHandoffAssistant(sharedState)
-              : [...sharedState.messages].reverse().find((message) => message.role === 'assistant');
+              : sharedState.messages.findLast((message) => message.role === 'assistant');
             const isSubflowHandoff = sharedState.handoffTargetTypes?.[nextNodeId] === 'subflow';
             // A later deterministic edge can follow a completed handoff turn,
             // for example when a user resumes after Finish. Its existing result
             // must not be duplicated or its old caller brief captured again.
-            const answeredCallIds = new Set(sharedState.messages
-              .filter((message) => message.role === 'tool')
-              .map((message) => message.tool_call_id));
+            const results = resultsInChat(sharedState.messages);
             const handoffCallsForBoundary = lastAssistantMsg?.role === 'assistant'
               ? requireFunctionToolCalls(lastAssistantMsg.tool_calls).filter(
-                  (call) => isHandoffToolCall(call) && !answeredCallIds.has(call.id),
+                  (call) => isHandoffToolCall(call) && !results.has(call.id),
                 )
               : undefined;
 
@@ -1527,7 +1522,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     // Opaque emitters have no receipt and are attempted exactly once.
     const terminalEmit = input.emit ?? executionEventBus.emitterFor(effectiveConvId, accepted => {
       if (accepted.type === 'error') errorEventAdmitted = true;
-      if (accepted.type === 'message' && accepted.message.id) emittedMessageIds.add(accepted.message.id);
+      if (accepted.type === 'message' && accepted.message.id) newMessages.note(accepted.message.id);
     });
     if (!sequenceFailure) terminalEmit(event);
   };
@@ -1574,12 +1569,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // Flush any trailing messages and signal terminal completion to live consumers.
   try {
-    for (let index = 0; index < sharedState.messages.length; index++) {
-      const msg = ensureMessageId(sharedState.messages, index);
-      if (emittedMessageIds.has(msg.id) || msg.role === 'system') continue;
+    for (const msg of newMessages.in(sharedState.messages)) {
+      if (msg.role === 'system') continue;
       await publishTerminalEvent({ type: 'message', message: msg, messageOrigin: 'internal',
         node: msg.processNodeId ? { nodeId: msg.processNodeId } : undefined });
-      emittedMessageIds.add(msg.id);
+      newMessages.note(msg.id);
       accumulateUsage(sharedState, emit, msg);
     }
   }

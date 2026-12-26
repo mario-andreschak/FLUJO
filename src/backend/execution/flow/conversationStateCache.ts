@@ -26,9 +26,11 @@
  */
 import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
+import { getHeapStatistics } from 'node:v8';
 import { loadConversationFileMetadata } from './conversationFiles';
 import { getConversationStates } from './conversationStateRegistry';
 import { recoveryOwnerId } from './runOwner';
+import { savedBytesOfChat } from './shownMessages';
 import { SharedState } from './types';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
@@ -39,8 +41,8 @@ const log = createLogger('backend/execution/flow/conversationStateCache');
 const DEFAULT_TTL_MS = 30 * 60_000;
 /** Maximum number of cached conversations (live + terminal). */
 const DEFAULT_MAX_ENTRIES = 200;
-/** Approximate retained-payload budget (protected entries also count). */
-const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+/** Approximate retained-payload budget (protected entries also count). A run that finds no memory gets it back. */
+const DEFAULT_MAX_BYTES = getHeapStatistics().heap_size_limit / 4;
 /** Bound estimator work without serializing or copying transcript/media data. */
 const MAX_ESTIMATE_VALUES = 100_000;
 const SATURATED_ESTIMATE = Number.MAX_SAFE_INTEGER;
@@ -224,6 +226,7 @@ function isLiveOwned(state: SharedState | undefined): boolean {
 /**
  * Conservative payload estimate, not a measurement of V8 heap/RSS. Includes
  * canonical messages, media, tool arguments, debug snapshots and subflow data.
+ * The messages of a saved chat count with what their files take, however many they are.
  * Walk ordinary own data properties without invoking accessors or toJSON, and
  * count shared objects/backing stores once. Runtime capabilities/clients and
  * opaque class instances are excluded; closures/SDK allocations need separate
@@ -236,6 +239,7 @@ export function estimateStateBytes(state: SharedState | undefined): number {
   let inspected = 0;
   const seen = new WeakSet<object>();
   const pending: object[] = [];
+  const savedBytes = savedBytesOfChat(state);
   const add = (value: unknown): boolean => {
     if (++inspected > MAX_ESTIMATE_VALUES) return false;
     if (typeof value === 'string') bytes += 24 + value.length * 2;
@@ -278,6 +282,10 @@ export function estimateStateBytes(state: SharedState | undefined): number {
     for (const key in value) {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor?.enumerable || (value === state && RUNTIME_STATE_FIELDS.has(key))) continue;
+      if (savedBytes !== undefined && value === state && key === 'messages') {
+        bytes += savedBytes * 2 + state.messages.length * 64;
+        continue;
+      }
       bytes += 8 + key.length * 2;
       if (!add('value' in descriptor ? descriptor.value : undefined)) return SATURATED_ESTIMATE;
     }
@@ -419,7 +427,7 @@ function refreshEntries(): Array<[string, CacheEntry]> {
  * re-validated against the live state before removal, so a conversation that
  * became live again between marking and sweeping is left alone.
  */
-export function enforceBounds(): number {
+export function enforceBounds(budget = maxBytes()): number {
   const map = getConversationStates();
   const now = Date.now();
   const ttl = ttlMs();
@@ -468,7 +476,6 @@ export function enforceBounds(): number {
   }
 
   // 3) Approximate byte budget.
-  const budget = maxBytes();
   let total = 0;
   for (const [, entry] of entriesForCurrentWorkspace()) total += entry.bytes;
   if (total > budget) {

@@ -168,7 +168,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     sharedState.messages = initialMessages;
     await tellWorkingFolder(initialMessages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     // Stamp lastUserMessageAt for the initial user turn
-    const _initLastUser = [...initialMessages].reverse().find(m => m.role === 'user');
+    const _initLastUser = initialMessages.findLast(m => m.role === 'user');
     if (_initLastUser) {
       sharedState.lastUserMessageAt = _initLastUser.timestamp ?? Date.now();
     }
@@ -188,7 +188,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages, getHarnessExecution()?.begunAt);
       if (input.resumeAsNewTurn) {
         sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
-        const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');
+        const lastUser = normalizedInputMessages.findLast(m => m.role === 'user');
         if (lastUser) sharedState.lastUserMessageAt = lastUser.timestamp ?? Date.now();
         log.info(`Appended ${normalizedInputMessages.length} follow-up message(s) to resumed conversation ${sharedState.conversationId}`);
       } else {
@@ -197,7 +197,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       }
       // Stamp lastUserMessageAt whenever a user turn is received
       if (userTurn) {
-        const _existLastUser = [...sharedState.messages].reverse().find(m => m.role === 'user');
+        const _existLastUser = sharedState.messages.findLast(m => m.role === 'user');
         if (_existLastUser) {
           sharedState.lastUserMessageAt = _existLastUser.timestamp ?? Date.now();
         }

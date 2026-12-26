@@ -2,7 +2,8 @@
 import { createRunPassGuard } from '@/backend/execution/flow/runPassGuard';
 import { LoggedMessages } from '@/backend/execution/flow/shownMessages';
 import { finalizeModelInputMaterialization, prepareModelInputMaterialization } from '@/backend/execution/flow/materializeModelInput';
-import { freezeFinishedMessage, sameAtStart } from '@/backend/execution/flow/conversationMessages';
+import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMessages';
+import { sameAtStart } from '@/backend/execution/flow/grownChat';
 import { stampWorkingFolder } from '@/backend/execution/flow/messageClock';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';

@@ -5,6 +5,7 @@ import { parseToolArgs } from '@/backend/services/model/adapters/messageUtils';
 import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
+import { LookedThrough, PlacesInChats, resultsInChat } from './grownChat';
 import { isHandoffToolCall } from './stagedHandoff';
 import type { SharedState } from './types';
 
@@ -12,30 +13,33 @@ import type { SharedState } from './types';
  * Hands out ids that are not taken yet. A free id stays as it is; a taken one counts on from its own
  * number, so it keeps the form the server chose (`call_0` becomes `call_1`).
  */
-function createIdClaimer(used: Iterable<string>) {
-  const taken = new Set(used);
+function createIdClaimer(isUsed: (id: string) => boolean) {
+  const claimedIds = new Set<string>();
+  const isTaken = (id: string) => claimedIds.has(id) || isUsed(id);
   const lastNumbers = new Map<string, number>();
   return (id: string): string => {
     let claimed = id || 'call_0';
-    if (taken.has(claimed)) {
+    if (isTaken(claimed)) {
       const digits = /\d{0,9}$/.exec(claimed)![0];
       const stem = digits ? claimed.slice(0, -digits.length) : `${claimed}_`;
       let number = lastNumbers.get(stem) ?? Number(digits || 1);
       do {
         number++;
         claimed = stem + String(number).padStart(digits.length, '0');
-      } while (taken.has(claimed));
+      } while (isTaken(claimed));
       lastNumbers.set(stem, number);
     }
-    taken.add(claimed);
+    claimedIds.add(claimed);
     return claimed;
   };
 }
 
-/** Also the ids of results whose call is gone: a new call with that id would look answered. */
-function toolCallIdsOf(messages: readonly FlujoChatMessage[]): string[] {
-  return messages.flatMap(message => message.role === 'tool' ? [message.tool_call_id]
-    : message.role === 'assistant' ? (message.tool_calls ?? []).map(call => call.id) : []);
+const callsInChats = new PlacesInChats(message => message.role === 'assistant' ? (message.tool_calls ?? []).map(({ id }) => id) : []);
+
+/** Tells where an id stands first. Also that of a result whose call is gone: a new call with that id would look answered. */
+function placeOfCallIn(messages: readonly FlujoChatMessage[]): (id: string) => number {
+  const calls = callsInChats.of(messages), results = resultsInChat(messages);
+  return id => Math.min(calls.get(id) ?? Infinity, results.get(id) ?? Infinity);
 }
 
 function sameCall(a: FlujoFunctionToolCall, b: FlujoFunctionToolCall): boolean {
@@ -82,7 +86,13 @@ function withoutHandoffCopies(messages: FlujoChatMessage[]): FlujoChatMessage[] 
  */
 export function createReplyToolCallIds(history: readonly FlujoChatMessage[]) {
   let claim: ((id: string) => string) | undefined;
-  const claimNew = (id: string) => (claim ??= createIdClaimer(toolCallIdsOf(history)))(id);
+  const claimNew = (id: string) => {
+    if (!claim) {
+      const before = history.slice();
+      claim = createIdClaimer(used => placeOfCallIn(before)(used) < before.length);
+    }
+    return claim(id);
+  };
   const streamed = new Map<string, { messageId: string; sent: string; own: string }>();
   return {
     delta(delta: ModelStreamDelta): ModelStreamDelta {
@@ -107,14 +117,16 @@ export function createReplyToolCallIds(history: readonly FlujoChatMessage[]) {
  * The same history with an id of its own for every tool call that repeats an earlier one, also on its
  * result. A result belongs to the latest open call before it. Earlier calls keep their ids, so the
  * start of the conversation stays the same for the provider's prompt cache, and so does a message the
- * provider signed.
+ * provider signed. The calls before `start`, which is the first message or one of the person, have
+ * their own already.
  */
-export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessage[] {
-  const claim = createIdClaimer(toolCallIdsOf(messages));
+export function withOwnToolCallIds(messages: FlujoChatMessage[], start = 0): FlujoChatMessage[] {
+  const placeOf = placeOfCallIn(messages);
+  const claim = createIdClaimer(id => placeOf(id) < messages.length);
   const seen = new Set<string>();
   const latest = new Map<string, { open: string[]; last: string }>();
   let changed = false;
-  const owned = messages.map((message): FlujoChatMessage => {
+  const owned = messages.slice(start).map((message): FlujoChatMessage => {
     if (message.role === 'tool') {
       seen.add(message.tool_call_id);
       const calls = latest.get(message.tool_call_id);
@@ -124,7 +136,7 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessa
     if (message.role !== 'assistant' || !message.tool_calls?.length) return message;
     const calls: FlujoFunctionToolCall[] = message.tool_calls;
     const ids = calls.map(({ id }) => {
-      const own = message.providerMetadata || (id && !seen.has(id)) ? id : claim(id);
+      const own = message.providerMetadata || (id && !seen.has(id) && placeOf(id) >= start) ? id : claim(id);
       seen.add(id);
       return own;
     });
@@ -141,7 +153,14 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessa
         mcpToolCalls[id] ? [[ids[index], mcpToolCalls[id]]] : [])) } : {}),
     };
   });
-  return changed ? owned : messages;
+  return changed ? [...messages.slice(0, start), ...owned] : messages;
+}
+
+const chatsWithOwnIds = new LookedThrough();
+
+function startOfTurn(messages: readonly FlujoChatMessage[], index: number): number {
+  while (index > 0 && messages[index]?.role !== 'user') index--;
+  return index;
 }
 
 /**
@@ -187,5 +206,40 @@ export function parkedToolCallIds(state: SharedState): Set<string> {
  */
 export function giveToolCallsOwnIds(state: SharedState): void {
   if (answersOpenToolCallsItself(state) || parkedToolCallIds(state).size > 0) return;
-  state.messages = withOwnToolCallIds(withoutHandoffCopies(state.messages ?? []));
+  const messages = state.messages ?? [], known = chatsWithOwnIds.count(messages);
+  if (known === messages.length) return;
+  const start = startOfTurn(messages, known);
+  const turns = messages.slice(start), kept = withoutHandoffCopies(turns);
+  state.messages = withOwnToolCallIds(kept === turns ? messages : [...messages.slice(0, start), ...kept], start);
+  chatsWithOwnIds.note(state.messages);
+}
+
+const chatsWithAnswers = new LookedThrough();
+
+function isAnsweredRightBelow(messages: readonly FlujoChatMessage[], index: number): boolean {
+  const message = messages[index];
+  if (message.role !== 'assistant' || !message.tool_calls?.length) return true;
+  const open = new Set(message.tool_calls.map(call => call.id).filter(Boolean));
+  for (let next = index + 1; open.size > 0; next++) {
+    const answer = messages[next];
+    if (answer?.role !== 'tool') return false;
+    open.delete(answer.tool_call_id);
+  }
+  return true;
+}
+
+/** The first message with a call that is not answered right below it, or the end. Nearly every chat is answered up to its end. */
+export function answeredUpTo(messages: readonly FlujoChatMessage[]): number {
+  let index = chatsWithAnswers.count(messages);
+  while (index > 0 && messages[--index].role === 'tool');
+  while (index < messages.length && isAnsweredRightBelow(messages, index)) index++;
+  chatsWithAnswers.note(messages, index);
+  return index;
+}
+
+export function hasUnansweredToolCalls({ messages }: Pick<SharedState, 'messages'>): boolean {
+  const open = messages.slice(answeredUpTo(messages));
+  if (open.length === 0) return false;
+  const results = resultsInChat(messages);
+  return open.some(message => message.role === 'assistant' && message.tool_calls?.some(({ id }) => id && !results.has(id)));
 }

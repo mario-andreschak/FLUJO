@@ -30,7 +30,8 @@ import { withConversationLogWriter, withConversationPublicationIntent } from './
 import { traceSpan } from './turnTrace';
 import { isStorageError } from '@/utils/durableSave';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { freezeFinishedMessages, sameAtStart } from './conversationMessages';
+import { freezeFinishedMessages } from './conversationMessages';
+import { LookedThrough, placesInChat, resultsInChat, sameAtStart } from './grownChat';
 import {
   chatHistory,
   displayedMessage,
@@ -45,7 +46,7 @@ import {
   shownMessages,
   type LogPosition,
 } from './shownMessages';
-import { answersOpenToolCallsItself, parkedToolCallIds } from './toolCallIds';
+import { answeredUpTo, answersOpenToolCallsItself, parkedToolCallIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/conversationLog');
 
@@ -857,6 +858,8 @@ function messageSignature(m: FlujoChatMessage): string {
   ]);
 }
 
+const chatsInTheLog = new LookedThrough();
+
 /**
  * Turn-start reconcile: bring the log in line with the state's just-configured
  * messages. The chat client sends its FULL (possibly pruned or edited) history
@@ -879,11 +882,14 @@ export async function reconcileConversationLog(
   const conversationId = state.conversationId;
   if (!conversationId || !SAFE_ID.test(conversationId)) return;
 
-  const current = (state.messages ?? []).filter((m) => m.role !== 'system' && !!m.id);
+  const messages = state.messages ?? [];
   const logExists = await hasConversationLog(conversationId);
-  const baseline = logExists
-    ? previousMessages.filter((m) => m.role !== 'system' && !!m.id)
-    : [];
+  const places = placesInChat(messages);
+  let known = logExists ? Math.min(sameAtStart(messages, previousMessages), chatsInTheLog.count(messages)) : 0;
+  for (const id of inputMessageIds) known = Math.min(known, places.get(id) ?? known);
+  const isLogged = (m: FlujoChatMessage) => m.role !== 'system' && !!m.id;
+  const current = messages.slice(known).filter(isLogged);
+  const baseline = logExists ? previousMessages.slice(known).filter(isLogged) : [];
 
   const unchanged = sameAtStart(current, baseline);
   const baselineById = new Map(baseline.slice(unchanged).map((m) => [m.id, m]));
@@ -907,6 +913,7 @@ export async function reconcileConversationLog(
     }
   }
   await appendRawForState(state, raws);
+  chatsInTheLog.note(messages);
 }
 
 /**
@@ -918,18 +925,6 @@ export async function reconcileConversationLog(
  */
 export const INTERRUPTED_TOOL_RESULT_CONTENT =
   'Tool execution interrupted (FLUJO restarted before this tool finished)';
-
-/** As in nearly every chat. Only when a call has no answer there does the whole chat have to be looked through for it. */
-function isAnsweredRightBelow(messages: readonly FlujoChatMessage[], message: FlujoChatMessage, index: number): boolean {
-  if (message.role !== 'assistant' || !message.tool_calls?.length) return true;
-  const open = new Set(message.tool_calls.map(call => call.id).filter(Boolean));
-  for (let next = index + 1; open.size > 0; next++) {
-    const answer = messages[next];
-    if (answer?.role !== 'tool') return false;
-    open.delete(answer.tool_call_id);
-  }
-  return true;
-}
 
 /**
  * Reconcile dangling tool calls (issue #256). If a crash/restart lands between
@@ -958,27 +953,21 @@ export function repairDanglingToolCalls(
   const parked = parkedToolCallIds(state);
 
   const messages = state.messages ?? [];
-  if (messages.every((message, index) => isAnsweredRightBelow(messages, message, index))) return [];
+  const firstOpen = answeredUpTo(messages);
+  if (firstOpen === messages.length) return [];
 
-  // Ground truth: every tool_call_id that already has a role:'tool' result.
-  const answered = new Set<string>();
-  for (const m of messages) {
-    if (m.role === 'tool') {
-      const id = (m as { tool_call_id?: string }).tool_call_id;
-      if (id) answered.add(id);
-    }
-  }
-
+  const results = resultsInChat(messages);
+  const repaired = new Set<string>();
   const synthesized: FlujoChatMessage[] = [];
   // Rebuild so each synthetic result lands right after the owning assistant
   // turn's existing (contiguous) tool-result block, not blindly at the end.
-  const rebuilt: FlujoChatMessage[] = [];
-  for (let i = 0; i < messages.length; i++) {
+  const rebuilt = messages.slice(0, firstOpen);
+  for (let i = firstOpen; i < messages.length; i++) {
     const m = messages[i];
     rebuilt.push(m);
     const toolCalls = m.tool_calls;
     if (m.role !== 'assistant' || !Array.isArray(toolCalls) || toolCalls.length === 0) continue;
-    const unanswered = toolCalls.filter((tc) => !!tc.id && !answered.has(tc.id) && !parked.has(tc.id));
+    const unanswered = toolCalls.filter((tc) => !!tc.id && !results.has(tc.id) && !repaired.has(tc.id) && !parked.has(tc.id));
     if (unanswered.length === 0) continue;
     // Copy this turn's existing contiguous tool-result block first so the
     // synthetic results are appended AFTER them.
@@ -999,7 +988,7 @@ export function repairDanglingToolCalls(
       };
       rebuilt.push(synthetic);
       synthesized.push(synthetic);
-      answered.add(tc.id!);
+      repaired.add(tc.id!);
     }
     i = j - 1; // skip the tool block already copied
   }
@@ -1026,6 +1015,11 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   if (!conversationId || !SAFE_ID.test(conversationId)) return false;
 
   const { covered, logged: known } = chatHistory(state);
+  if (covered && await holdsWholeLog(state)) {
+    seedSequence(conversationId, ck(conversationId), covered.sequence);
+    chatHistory(state).notStarted = new Set();
+    return false;
+  }
   const before = state.messages ?? [];
   const logged = covered ? known : new LoggedMessages('shown', [], true);
   const context = covered ? await new LoggedMessages('context', before).learnPlaces() : new LoggedMessages('context', [], true);
@@ -1075,6 +1069,7 @@ export async function withLoggedMessages(state: Readonly<SharedState>): Promise<
   const view = { ...state };
   if (!state.ephemeral && SAFE_ID.test(state.conversationId ?? '')) {
     await flushConversationLogForRead(state.conversationId!);
+    if (await holdsWholeLog(state)) return view;
     const { logged, covered } = chatHistory(state);
     setChatHistory(view, logged.list(), covered);
     await recoverMessagesFromLog(view);
@@ -1109,6 +1104,12 @@ export async function hasMessagesAfter(conversationId: string, covered: LogPosit
     changed ||= event.type === 'message' || event.type === 'message:removed' || event.type === 'node:changed-files' || event.type === 'files:changed' || event.type === 'files:back';
   });
   return changed;
+}
+
+/** Nothing was logged that the chat does not know. */
+async function holdsWholeLog(state: Readonly<SharedState>): Promise<boolean> {
+  const written = await fs.stat(logFilePath(state.conversationId!)).catch(() => undefined);
+  return written !== undefined && written.size === chatHistory(state).covered?.offset;
 }
 
 /** True if a persisted log exists for this conversation. */

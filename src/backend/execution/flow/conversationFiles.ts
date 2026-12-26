@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import sumBy from 'lodash/sumBy';
 import { withoutOldSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
@@ -298,7 +299,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
     let saved: SavedChat = { ...state, messages: chat.messages as FlujoChatMessage[] };
     try {
       if (covered && covered.offset > 0 && chat.history.holdsChat) {
-        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages), new Set(present)));
+        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages, id => chat.history.logged.has(id)), new Set(present)));
         await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
         const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
         saved = {
@@ -315,6 +316,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
       throw error;
     }
     for (const group of groups) savedGroups.set(group.messages[0], group);
+    chat.history.savedBytes = groups.length > 0 ? sumBy(groups, 'bytes') : undefined;
     const named = new Set(groups.map(group => group.saved!.segment.file));
     await removeFiles(home, present.filter(file => !named.has(file)));
   }));
@@ -450,7 +452,7 @@ async function withMessagesOf<T extends object>(conversationId: string, value: T
     }
     const state = await withMessages(saved, messages);
     setChatHistory(state, messages, missing.length > 0 ? undefined : saved.coveredLogPosition);
-    Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing });
+    Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing, savedBytes: sumBy(segments, 'bytes') });
     await chatHistory(state).logged.learnPlaces();
     return state as T;
   }
@@ -685,7 +687,7 @@ export function withConversationFile<T, R>(
 ): Promise<R> {
   return withConversationSnapshot<T, R>(conversationId, saved => {
     const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
-    return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
+    return withConversationLogReadAdmission(sumBy(segments, 'bytes'),
       async () => consume(await withSavedMessages(conversationId, saved)));
   });
 }

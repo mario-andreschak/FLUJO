@@ -16,6 +16,7 @@ import { createLogger } from '@/utils/logger';
 import { addToolResult } from './conversationMessages';
 import { getConversationStates } from './conversationStateRegistry';
 import { pushStepNotice } from './flujoControlMessage';
+import { resultsInChat } from './grownChat';
 import { persistConversationState } from './persistConversationState';
 import { markOwnRun } from './runOwner';
 import type { SharedState } from './types';
@@ -397,8 +398,7 @@ export function resultOfLostCall(
  * result instead. Returns the helpers that asked, for the caller to end them.
  */
 export function dropPendingInputs(state: SharedState, toolResult = 'The person stopped the run without an answer.'): Array<{ conversationId: string }> {
-  const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
-  state.pendingInputAnswers = state.pendingInputAnswers?.filter(({ toolCallId }) => toolCallId && !answered.has(toolCallId));
+  state.pendingInputAnswers = state.pendingInputAnswers?.filter(({ toolCallId }) => toolCallId && !resultsInChat(state.messages).has(toolCallId));
   const open = state.pendingInputs ?? [];
   for (const { id, kind } of open) settlePendingInput(state, id, { action: 'cancel', toolResult, ...(kind === 'question' ? {} : { toolFailed: true }) });
   state.pendingInputs = undefined;

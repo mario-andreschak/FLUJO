@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { messageText } from '@/utils/shared/edgeConditions';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { placesInChat, sameAtStart } from './grownChat';
 
 /** A finished message never changes in place. Only this function freezes one, always as a whole. */
 export function freezeFinishedMessage<T extends FlujoChatMessage>(message: T): T {
@@ -28,19 +29,35 @@ export function keepMessage(message: FlujoChatMessage): FlujoChatMessage {
   return Object.isFrozen(message) ? message : freezeFinishedMessage(structuredClone(message));
 }
 
-/** How many messages at the start of both are the very same. What a new message changes in a long chat comes after them. */
-export function sameAtStart(messages: readonly FlujoChatMessage[], others: readonly FlujoChatMessage[]): number {
-  let same = 0;
-  while (same < messages.length && messages[same] === others[same]) same++;
-  return same;
-}
-
 export function ensureMessageId(messages: FlujoChatMessage[], index: number): FlujoChatMessage {
   const message = messages[index];
   if (message.id) return message;
   const identified = { ...message, id: crypto.randomUUID() };
   messages[index] = identified;
   return identified;
+}
+
+/** Finds what came to a chat since `atStart` and was not noted yet. */
+export class NewMessages {
+  private seen: readonly FlujoChatMessage[];
+  private readonly atStart: readonly FlujoChatMessage[];
+  private idsAtStart: ReadonlySet<string> | undefined;
+  private readonly noted = new Set<string>();
+
+  constructor(atStart: readonly FlujoChatMessage[]) {
+    this.seen = this.atStart = atStart.slice();
+  }
+
+  note(id: string): void { this.noted.add(id); }
+
+  in(messages: FlujoChatMessage[]): FlujoChatMessage[] {
+    const same = sameAtStart(messages, this.seen);
+    if (same < this.atStart.length) this.idsAtStart ??= new Set(this.atStart.map(({ id }) => id));
+    for (let index = same; index < messages.length; index++) ensureMessageId(messages, index);
+    const found = messages.slice(same).filter(({ id }) => !this.noted.has(id) && !this.idsAtStart?.has(id));
+    this.seen = messages.slice(0, found.length > 0 ? messages.indexOf(found[0], same) : messages.length);
+    return found;
+  }
 }
 
 /**
@@ -56,8 +73,8 @@ export function upsertMessageById(
   messages: FlujoChatMessage[],
   message: FlujoChatMessage
 ): FlujoChatMessage[] {
-  const idx = messages.findIndex(m => m.id === message.id);
-  if (idx >= 0) {
+  const idx = placesInChat(messages).get(message.id);
+  if (idx !== undefined) {
     messages[idx] = message;
   } else {
     messages.push(message);
@@ -68,10 +85,10 @@ export function upsertMessageById(
 /** A new list with every update in place of the message with its id, or at the end. */
 export function upsertMessagesById(messages: readonly FlujoChatMessage[], updates: readonly FlujoChatMessage[]): FlujoChatMessage[] {
   const updated = [...messages];
-  const places = new Map(messages.map((message, index) => [message.id, index]));
+  const places = placesInChat(messages), added = new Map<string, number>();
   for (const update of updates) {
-    const place = places.get(update.id) ?? updated.length;
-    places.set(update.id, place);
+    const place = places.get(update.id) ?? added.get(update.id) ?? updated.length;
+    if (place === updated.length) added.set(update.id, place);
     updated[place] = update;
   }
   return updated;
