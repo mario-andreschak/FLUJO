@@ -13,6 +13,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { rowAfter } from '@/frontend/utils/rowAfter';
+import { shippedAppOf } from '@/frontend/utils/shippedApps';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
@@ -79,7 +80,11 @@ export default function AppsPage() {
   const stateOfApp = useCallback((app: AppConfig) => stateOf(app, statuses[app.name], starting.has(app.name)), [statuses, starting]);
   const sections = useMemo(() => {
     const words = search.trim().toLowerCase();
-    const shown = words ? apps.filter(app => [nameOfApp(app), app.name, folderOf(app), addressOf(app) ?? ''].some(text => text.toLowerCase().includes(words))) : apps;
+    const textsOf = (app: AppConfig) => {
+      const shipped = shippedAppOf(app);
+      return [nameOfApp(app), app.name, folderOf(app), addressOf(app) ?? '', shipped ? t(`apps.shipped.${shipped}.about`) : ''];
+    };
+    const shown = words ? apps.filter(app => textsOf(app).some(text => text.toLowerCase().includes(words))) : apps;
     return sectionsOf(shown, view, {
       stateOf: stateOfApp,
       stateTitle: group => t(`apps.group.${group}`),
@@ -93,7 +98,8 @@ export default function AppsPage() {
   // What is open beside the list stays open, with what was typed into it, while a new state, a new name or a search moves its row.
   const [last, setLast] = useState<{ name?: string; nextName?: string; visit: number }>({ visit: 0 });
   const lastOpened = appNamed(last.name, apps, newNames);
-  const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames) ?? shown[0];
+  const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames)
+    ?? (shown.every(shippedAppOf) ? shown.find(app => shippedAppOf(app) === 'filesystem') : undefined) ?? shown[0];
   const nextName = rowAfter(shown, app => app === opened)?.name;
   if (opened?.name !== last.name || nextName !== last.nextName) setLast({ name: opened?.name, nextName, visit: opened === lastOpened ? last.visit : last.visit + 1 });
   const { openApp } = address;

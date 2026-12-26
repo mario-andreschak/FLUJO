@@ -24,3 +24,12 @@ it('keeps what an app said before when it does not answer again, and forgets it 
   rerender({ name: 'search', version: '2' });
   await waitFor(() => expect(result.current.value).toMatchObject({ failed: 'No answer', tools: [] }));
 });
+
+it('counts only the tools an AI can use, as the list of apps does', async () => {
+  const tool = (name: string, visibility?: string[]) => ({ name, inputSchema: { type: 'object' as const }, ...(visibility && { _meta: { ui: { visibility } } }) });
+  jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [tool('find'), tool('ask', ['model']), tool('redraw', ['app'])] });
+  jest.spyOn(mcpService, 'listServerResources').mockResolvedValue({ resources: [], resourceTemplates: [] });
+  jest.spyOn(mcpService, 'listServerPrompts').mockResolvedValue({ prompts: [] });
+  const { result } = renderHook(() => useAbilities('terminal', '1'));
+  await waitFor(() => expect(result.current.value?.tools.map(({ name }) => name)).toEqual(['find', 'ask']));
+});

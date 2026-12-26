@@ -1,37 +1,22 @@
 'use client';
 
-import { useState } from 'react';
 import { Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { useMay } from '@/frontend/access/rights';
-import ServerAddressField from '@/frontend/components/Settings/ServerAddressField';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import { answererOfAi, type Answerer } from './answerers';
+import { keysOf, services, signIns, signInsOn, useConnectionTitle, type Connection, type KeyServiceName, type SignIn } from './connections';
 import { ChatGptSignIn } from './ChatGptSignIn';
 import { ClaudeSignIn } from './ClaudeSignIn';
+import { FreeStart } from './FreeStart';
 import { FromMachine } from './FromMachine';
-import { KeyForm, services, type KeyServiceName } from './KeyForm';
+import { KeyForm } from './KeyForm';
+import { LocalAis } from './LocalAis';
 import { useSetupServices } from './services';
-import { ConnectFailed, GoogleSignIn, type SignInProps } from './SignInPages';
-import { useDoing } from './useDoing';
-import { Loaded } from '@/frontend/components/shared/Loaded';
+import { GoogleSignIn, type SignInProps } from './SignInPages';
 import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
-
-const signIns = { chatgpt: 'ChatGPT', claude: 'Claude', antigravity: 'Google Antigravity' } as const;
-
-type SignIn = keyof typeof signIns;
-export type Connection = SignIn | KeyServiceName | 'local' | 'machine';
-
-const keysOf = <Key extends string>(names: Record<Key, string>) => Object.keys(names) as Key[];
-
-export function useConnectionTitle(): (connection: Connection) => string {
-  const { t } = useI18n();
-  const names = { ...signIns, ...services, local: t('chat.connect.local'), machine: t('chat.connect.machine') };
-  return connection => names[connection];
-}
 
 const keysAbout: Record<KeyServiceName, TranslationKey> = {
   anthropic: 'chat.connect.anthropicAbout',
@@ -47,15 +32,6 @@ const signInAbout: Record<SignIn, TranslationKey> = {
   claude: 'chat.connect.claudeAbout',
   antigravity: 'chat.connect.antigravityAbout',
 };
-
-/** The sign-ins this person can use on the computer FLUJO runs on. Nothing until that is known. */
-export function useSignIns(): readonly SignIn[] | undefined {
-  const { value: computer, failure } = useReading('computer', useSetupServices().computer);
-  const all = keysOf(signIns);
-  if (!computer) return failure ? all : undefined;
-  if (computer.maySignIn) return all;
-  return all.filter(signIn => signIn === 'claude' && computer.mayUsePrograms);
-}
 
 function Group({ title, isTitleShown = true, connections, onOpen }: {
   title: string;
@@ -89,7 +65,7 @@ export function KeysMenu({ isTitleShown, onOpen }: { isTitleShown?: boolean; onO
     <Group
       title={t('chat.connect.withKey')}
       isTitleShown={isTitleShown}
-      connections={keysOf(services).map(service => [service, keysAbout[service]] as const)}
+      connections={[['free', 'chat.connect.freeAbout'], ...keysOf(services).map(service => [service, keysAbout[service]] as const)]}
       onOpen={onOpen}
     />
   );
@@ -102,7 +78,7 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
   onOtherWay?: () => void;
 }) {
   const { t } = useI18n();
-  const mine = useSignIns() ?? keysOf(signIns);
+  const mine = signInsOn(useReading('computer', useSetupServices().computer)) ?? keysOf(signIns);
   const mayUseComputer = useMay('host');
   const mayOpenMachines = useMay('installation');
   return (
@@ -116,68 +92,18 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
   );
 }
 
-function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }) {
-  const { t } = useI18n();
-  const { localAis, connectLocal } = useSetupServices();
-  const loaded = useReading('local', localAis);
-  const [chosen, setChosen] = useState<string>();
-  const connecting = useDoing();
-  const use = (name: string) => {
-    setChosen(name);
-    void connecting.run(() => connectLocal(name), ai => onConnected(answererOfAi(ai)));
-  };
-  return (
-    <div className={styles.chooser}>
-      <Typography color="textSecondary">{t('chat.connect.localHelp')}</Typography>
-      <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
-        {({ isRunning, names }) => (
-          <>
-            {names.length ? (
-              <ul className={styles.ways}>
-                {names.map(name => (
-                  <li key={name}>
-                    <span><strong>{name}</strong></span>
-                    <QuietButton
-                      className={styles.wayButton}
-                      loading={connecting.isBusy && name === chosen}
-                      disabled={connecting.isBusy && name !== chosen}
-                      aria-label={`${name}: ${t('chat.connect.use')}`}
-                      onClick={() => use(name)}
-                    >
-                      {t('chat.connect.use')}
-                    </QuietButton>
-                  </li>
-                ))}
-              </ul>
-            ) : <Typography>{t(isRunning ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning')}</Typography>}
-            <QuietButton onClick={loaded.readAgain}>
-              {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
-            </QuietButton>
-          </>
-        )}
-      </Loaded>
-      <ServerAddressField
-        name="FLUJO_OLLAMA_URL"
-        label={t('models.wizard.ollamaAddress')}
-        help={t('models.wizard.ollamaAddressHelp')}
-        placeholder="http://localhost:11434"
-        onSaved={loaded.readAgain}
-      />
-      <ConnectFailed reason={connecting.failed} />
-    </div>
-  );
-}
-
 export function ConnectPage({ connection, isAgain, onOpen, onConnected }: SignInProps & {
   connection: Connection;
   /** Opens another way over this one, where the sheet has pages. */
   onOpen?: (connection: Connection) => void;
 }) {
+  const mayUseComputer = useMay('host');
   switch (connection) {
     case 'claude': return <ClaudeSignIn isAgain={isAgain} onWithKey={onOpen && (() => onOpen('anthropic'))} onConnected={onConnected} />;
     case 'chatgpt': return <ChatGptSignIn isAgain={isAgain} onConnected={onConnected} />;
     case 'antigravity': return <GoogleSignIn onConnected={onConnected} />;
-    case 'local': return <LocalAis onConnected={onConnected} />;
+    case 'free': return <FreeStart onLocal={onOpen && mayUseComputer ? () => onOpen('local') : undefined} onConnected={onConnected} />;
+    case 'local': return <LocalAis onOpenFree={onOpen && (() => onOpen('free'))} onConnected={onConnected} />;
     case 'machine': return <FromMachine onConnected={onConnected} />;
     default: return <KeyForm service={connection} onConnected={onConnected} />;
   }

@@ -66,14 +66,14 @@ async function secretsIn(file: string): Promise<string[]> {
   return [...text.matchAll(VALUES)].map(([, current, legacy]) => current ?? legacy);
 }
 
-function opens(secret: string, ring: Keyring): boolean {
+function opened(secret: string, ring: Keyring): string | undefined {
   try {
-    if (secret.startsWith('v2:')) open(secret, ring.activeKey, SECRET_PURPOSE);
-    else if (ring.legacyKey) decryptLegacy(secret, ring.legacyKey);
-    else return false;
-    return true;
-  } catch { return false; }
+    if (secret.startsWith('v2:')) return open(secret, ring.activeKey, SECRET_PURPOSE);
+    return ring.legacyKey ? decryptLegacy(secret, ring.legacyKey) : undefined;
+  } catch { return undefined; }
 }
+
+const opens = (secret: string, ring: Keyring) => opened(secret, ring) !== undefined;
 
 /**
  * Whether these keys belong to what this workspace has saved. The old format proves nothing by one value that opens, so
@@ -96,10 +96,17 @@ export async function opensStoredSecret(ring: Keyring): Promise<boolean> {
   return isAnything && areAllOld && doAllOpen;
 }
 
-/** Whether a saved key or password of an AI model, an app or a shared value does not open with these keys, or with none. */
-export async function holdsLostSecret(ring: Keyring | null): Promise<boolean> {
+/** What stands in the place of a key for an AI on this computer, which takes any. */
+const NO_REAL_KEY = 'ollama';
+
+/** About the saved keys and passwords of AI models, apps and shared values, with these keys or with none. */
+export async function lookAtSecrets(ring: Keyring | null): Promise<{ isAnyLost: boolean; isAnyReal: boolean }> {
   const stores = await Promise.all(CREDENTIAL_STORES.map(store => secretsIn(path.join(getWorkspaceDbDir(), `${store}.json`))));
-  return stores.flat().some(secret => !ring || !opens(secret, ring));
+  const values = stores.flat().map(secret => ring ? opened(secret, ring) : undefined);
+  return {
+    isAnyLost: values.includes(undefined),
+    isAnyReal: values.some(value => value !== undefined && value !== NO_REAL_KEY),
+  };
 }
 
 /**
