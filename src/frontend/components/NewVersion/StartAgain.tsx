@@ -13,7 +13,7 @@ export function StartAgain({ why }: { why: string }) {
   const { t, tp } = useI18n();
   const { reading, ...doings } = useVersionNews();
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={null}>
       {(news) => (
         <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
           <Starting news={news} {...doings} />

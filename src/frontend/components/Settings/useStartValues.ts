@@ -32,6 +32,14 @@ export interface StartValues {
   start: StartNews;
 }
 
+export const USUAL_START: StartValues = {
+  configured: {},
+  active: {},
+  file: '',
+  isWindows: false,
+  start: { port: '4200', folder: '', usualFolder: '', given: [], leftOut: [], waiting: [] },
+};
+
 /** What was chosen for the start of FLUJO, and how the last start took it. */
 export const useStartValues = (isWanted = true) => useReading<StartValues>(isWanted ? START_VALUES : null, request, TOPICS);
 

@@ -12,6 +12,7 @@ import { request } from '@/frontend/utils/request';
 import { SwitchRow, TextRow } from './SavedRow';
 
 const ADDRESS = '/api/ultrateam/settings';
+const USUALLY: Saved = { outsideAllowed: false };
 
 /** Who may help an AI team from outside of FLUJO (#1706), and the server of the teams that work elsewhere (#1817). */
 export default function UltrateamSettings({ open }: { open: boolean }) {
@@ -22,7 +23,7 @@ export default function UltrateamSettings({ open }: { open: boolean }) {
   );
   return (
     <>
-      <WhenRead from={reading}>
+      <WhenRead from={reading} usually={USUALLY}>
         {({ outsideAllowed: isAllowed, outsideFolder }) => (
           <>
             <SwitchRow

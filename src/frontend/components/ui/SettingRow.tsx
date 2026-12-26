@@ -43,7 +43,7 @@ export default function SettingRow({ label, description, children }: SettingRowP
       }}
     >
       <Box sx={{ minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
-        <Typography component="label" id={labelId} htmlFor={id} sx={{ display: 'block', fontWeight: 570 }}>
+        <Typography component="label" data-known id={labelId} htmlFor={id} sx={{ display: 'block', fontWeight: 570 }}>
           {label}
         </Typography>
         {description ? (

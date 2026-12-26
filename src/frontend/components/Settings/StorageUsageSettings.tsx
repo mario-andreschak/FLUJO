@@ -5,7 +5,7 @@ import { Alert, Box, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import type { StorageKind, StorageUsage, TidyResult } from '@/shared/types/storageUsage';
+import { STORAGE_KINDS, type StorageKind, type StorageUsage, type TidyResult } from '@/shared/types/storageUsage';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
@@ -24,6 +24,8 @@ const NAMES: Readonly<Record<StorageKind, TranslationKey>> = {
   apps: 'settings.storageUsage.apps',
   other: 'settings.storageUsage.other',
 };
+
+const USUALLY: StorageUsage = { kinds: [], disk: { free: 0, total: 0, short: false } };
 
 function Size({ name, bytes, isTotal = false }: { name: string; bytes: number; isTotal?: boolean }) {
   const size = useSize();
@@ -61,11 +63,11 @@ export default function StorageUsageSettings() {
 
   return (
     <>
-      <WhenRead from={reading} waiting={t('settings.storageUsage.counting')}>
+      <WhenRead from={reading} waiting={t('settings.storageUsage.counting')} usually={USUALLY}>
         {({ kinds, disk }) => (
           <>
             <Box component="dl" sx={{ m: 0, mb: 1.5, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 2, rowGap: 1 }}>
-              {kinds.map(({ kind, bytes }) => <Size key={kind} name={t(NAMES[kind])} bytes={bytes} />)}
+              {STORAGE_KINDS.map((kind) => <Size key={kind} name={t(NAMES[kind])} bytes={kinds.find((one) => one.kind === kind)?.bytes ?? 0} />)}
               <Size name={t('settings.storageUsage.free')} bytes={disk.free} isTotal />
             </Box>
             {disk.short && <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.storageUsage.short')}</Alert>}

@@ -33,7 +33,7 @@ function Decisions() {
   return (
     <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 1.75 }}>
       <Typography component="h3" sx={{ fontWeight: 570 }}>{t('settings.appViews.decisions')}</Typography>
-      <WhenRead from={reading}>
+      <WhenRead from={reading} usually={null}>
         {({ entries = [] }) => (entries.length === 0
           ? <Typography variant="body2" color="textSecondary">{t('settings.appViews.none')}</Typography>
           : (

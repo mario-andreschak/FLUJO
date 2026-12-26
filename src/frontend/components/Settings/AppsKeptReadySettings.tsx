@@ -15,9 +15,6 @@ import type { SectionProps } from './sections';
 
 export const APPS = '/api/mcp/servers';
 
-/** So few that folding them away would only cost a click. */
-const FEW = 10;
-
 export interface App {
   name: string;
   shownName?: string;
@@ -26,6 +23,8 @@ export interface App {
   source?: MCPServerConfig['source'];
 }
 
+const USUALLY: App[] = [{ name: '' }];
+
 export const appNameOf = (app: App) => namedInWords(app).shownName || app.name;
 
 /** Apps close when nobody uses them and start again when they are needed, except the ones kept ready here. */
@@ -33,7 +32,7 @@ export default function AppsKeptReadySettings(props: Omit<SectionProps, 'open'>)
   const reading = useReading<App[]>(APPS);
   return (
     <>
-      <WhenRead from={reading}>{(apps) => <Apps {...props} apps={apps} show={reading.show} />}</WhenRead>
+      <WhenRead from={reading} usually={USUALLY}>{(apps) => <Apps {...props} apps={apps} show={reading.show} />}</WhenRead>
       <EarlierAppValues />
     </>
   );
@@ -64,13 +63,11 @@ function Apps({ apps, show, matches }: { apps: App[]; show: Reading<App[]>['show
 
   const found = matches ? inUse.filter((app) => matches(appNameOf(app))) : [];
   if (found.length > 0) return rows(found, t('settings.appsKeptReady.title'));
-  const kept = inUse.filter(({ name }) => keptAtFirst.has(name));
-  const others = inUse.filter(({ name }) => !keptAtFirst.has(name));
-  const othersTitle = t('settings.appsKeptReady.others', { count: formatNumber(others.length) });
+  const keptFirst = inUse.toSorted((one, other) => Number(keptAtFirst.has(other.name)) - Number(keptAtFirst.has(one.name)));
+  const count = formatNumber(inUse.filter(({ alwaysOn }) => alwaysOn).length);
   return (
-    <>
-      {kept.length > 0 && rows(kept, t('settings.appsKeptReady.title'))}
-      {others.length > 0 && <Fold title={othersTitle} defaultOpen={others.length <= FEW}>{rows(others, othersTitle)}</Fold>}
-    </>
+    <Fold title={<span data-value>{t('settings.appsKeptReady.count', { count, all: formatNumber(inUse.length) })}</span>}>
+      {rows(keptFirst, t('settings.appsKeptReady.title'))}
+    </Fold>
   );
 }

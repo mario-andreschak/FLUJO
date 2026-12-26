@@ -6,7 +6,7 @@ import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoint
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useReading } from '@/frontend/hooks/useReading';
+import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
@@ -31,15 +31,29 @@ function reloadWholePage() {
   window.location.reload();
 }
 
+const USUALLY: NetworkExposure = {
+  active: 'localhost',
+  chosen: 'localhost',
+  acceptsAllPages: false,
+  isHeldBack: false,
+  isSignInSetUp: false,
+  isOnlyPerson: true,
+  installMode: 'npm',
+  appViewPort: 0,
+  appViewAddressSet: false,
+};
+
 /** Who can open this FLUJO: this computer, the devices at home, or everybody. */
 export default function NetworkExposureSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
-  const { t } = useI18n();
   const reading = useReading<NetworkExposure>(ADDRESS, request, VERSIONS);
+  return <WhenRead from={reading} usually={USUALLY}>{(running) => <Exposure running={running} reading={reading} reloadPage={reloadPage} />}</WhenRead>;
+}
+
+function Exposure({ running, reading, reloadPage }: { running: NetworkExposure; reading: Reading<NetworkExposure>; reloadPage: () => void }) {
+  const { t } = useI18n();
   const wordsOf = useNotSavedWords();
   const [waiting, setWaiting] = useState<ExposureMode>();
   const [notSaved, setNotSaved] = useState<unknown>();
-  const running = reading.value;
-  if (!running) return <WhenRead from={reading}>{() => null}</WhenRead>;
   const chosen = waiting ?? running.chosen;
   const isOpen = chosen !== 'localhost';
   const needsSignIn = isOpen && !running.isSignInSetUp;

@@ -48,7 +48,7 @@ function OpenForHome() {
   };
 
   return (
-    <WhenRead from={exposure}>
+    <WhenRead from={exposure} usually={null}>
       {(now) => {
         const { chosen, active, isSignInSetUp, installMode } = now;
         if (chosen !== 'localhost' && active === 'localhost' && isSignInSetUp) {
@@ -145,7 +145,7 @@ export default function PhonePage() {
     <Stack spacing={4}>
       <PageHead title={t('phone.title')} />
       {!kind && (
-        <WhenRead from={wayIn}>
+        <WhenRead from={wayIn} usually={null}>
           {({ isOpen }) => {
             if (!isOpen) return <Closed />;
             return (

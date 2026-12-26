@@ -24,10 +24,12 @@ interface Capacity {
   automatic: Record<AgentCapacityField, number>;
 }
 
+const USUALLY: Capacity = { saved: {}, automatic: Object.fromEntries(AGENT_CAPACITY_FIELDS.map((field) => [field, LEAST_AGENT_CAPACITY])) as Record<AgentCapacityField, number> };
+
 /** How much FLUJO does at once (#1706). It follows the computer; a number typed here counts instead. */
 export default function AgentCapacitySettings({ open }: { open: boolean }) {
   const reading = useReading<Capacity>(ADDRESS);
-  return <WhenRead from={reading}>{(capacity) => <Capacities {...capacity} show={reading.show} open={open} />}</WhenRead>;
+  return <WhenRead from={reading} usually={USUALLY}>{(capacity) => <Capacities {...capacity} show={reading.show} open={open} />}</WhenRead>;
 }
 
 function Capacities({ saved, automatic, show, open }: Capacity & { show: (capacity: Capacity) => void; open: boolean }) {

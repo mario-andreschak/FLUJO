@@ -26,6 +26,7 @@ export default function Fold({ title, children, defaultOpen = false, open: openF
   return (
     <Box sx={{ minWidth: 0 }}>
       <QuietButton
+        data-known
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => toggle(!open)}

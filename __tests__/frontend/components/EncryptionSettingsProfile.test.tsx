@@ -94,7 +94,8 @@ describe('system key protection (#1443)', () => {
   test('shows the protection, the recovery key and remembers that it was saved; no public-password warning', async () => {
     const calls = serve({ initialized: true, locked: false, protection: 'os-store', systemKey });
     render(<EncryptionSettings open />);
-    expect(await screen.findByText('settings.systemKey.status')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'settings.systemKey.show' })).toBeInTheDocument();
+    expect(screen.getByText('settings.systemKey.status')).toBeInTheDocument();
     expect(screen.getByText('settings.systemKey.help')).toBeInTheDocument();
     expect(screen.getByText('settings.systemKey.recoveryNotSaved')).toBeInTheDocument();
     expect(screen.queryByText('settings.encryption.migrationRequired')).not.toBeInTheDocument();
