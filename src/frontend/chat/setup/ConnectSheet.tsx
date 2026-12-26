@@ -3,7 +3,8 @@
 import { Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Answerer } from './answerers';
-import { ConnectMenu, ConnectPage, KeysMenu, useConnectionTitle, type Connection } from './ConnectPages';
+import { useConnectionTitle, type Connection } from './connections';
+import { ConnectMenu, ConnectPage, KeysMenu } from './ConnectPages';
 import { SheetAt, SheetPages, useSheetPages } from './sheetPages';
 
 /** `menu` shows all ways, `keys` the ones with a key. */

@@ -6,30 +6,17 @@ import { useMay } from '@/frontend/access/rights';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { keysOf, services, signIns, signInsOn, useConnectionTitle, type Connection, type KeyServiceName, type SignIn } from './connections';
 import { ChatGptSignIn } from './ChatGptSignIn';
 import { ClaudeSignIn } from './ClaudeSignIn';
 import { FreeStart } from './FreeStart';
 import { FromMachine } from './FromMachine';
-import { KeyForm, services, type KeyServiceName } from './KeyForm';
+import { KeyForm } from './KeyForm';
 import { LocalAis } from './LocalAis';
 import { useSetupServices } from './services';
 import { GoogleSignIn, type SignInProps } from './SignInPages';
-import type { SetupComputer } from './connecting';
-import { useReading, type Reading } from '@/frontend/hooks/useReading';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
-
-const signIns = { chatgpt: 'ChatGPT', claude: 'Claude', antigravity: 'Google Antigravity' } as const;
-
-type SignIn = keyof typeof signIns;
-export type Connection = SignIn | KeyServiceName | 'free' | 'local' | 'machine';
-
-const keysOf = <Key extends string>(names: Record<Key, string>) => Object.keys(names) as Key[];
-
-export function useConnectionTitle(): (connection: Connection) => string {
-  const { t } = useI18n();
-  const names = { ...signIns, ...services, free: t('chat.connect.free'), local: t('chat.connect.local'), machine: t('chat.connect.machine') };
-  return connection => names[connection];
-}
 
 const keysAbout: Record<KeyServiceName, TranslationKey> = {
   anthropic: 'chat.connect.anthropicAbout',
@@ -45,14 +32,6 @@ const signInAbout: Record<SignIn, TranslationKey> = {
   claude: 'chat.connect.claudeAbout',
   antigravity: 'chat.connect.antigravityAbout',
 };
-
-/** The sign-ins this person can use on the computer FLUJO runs on. Nothing until that is known. */
-export function signInsOn({ value: computer, failure }: Pick<Reading<SetupComputer>, 'value' | 'failure'>): readonly SignIn[] | undefined {
-  const all = keysOf(signIns);
-  if (!computer) return failure ? all : undefined;
-  if (computer.maySignIn) return all;
-  return all.filter(signIn => signIn === 'claude' && computer.mayUsePrograms);
-}
 
 function Group({ title, isTitleShown = true, connections, onOpen }: {
   title: string;

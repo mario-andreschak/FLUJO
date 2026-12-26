@@ -7,8 +7,9 @@ import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { answererOfAi, type Answerer } from './answerers';
+import type { KeyServiceName } from './connections';
+import { ConnectFailed } from './Failed';
 import { useSetupServices } from './services';
-import { ConnectFailed } from './SignInPages';
 import { useDoing } from './useDoing';
 import styles from './Setup.module.css';
 
@@ -19,11 +20,6 @@ interface KeyConnection {
   keys: string;
   label: TranslationKey;
 }
-
-export const services = {
-  anthropic: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter', requesty: 'Requesty', gemini: 'Google Gemini', azure: 'Azure OpenAI',
-} as const;
-export type KeyServiceName = keyof typeof services;
 
 const keyConnections: Record<KeyServiceName, KeyConnection> = {
   anthropic: { kind: 'anthropic', keys: 'https://platform.claude.com/settings/keys', label: 'chat.connect.anthropicKey' },

@@ -11,7 +11,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import { useReading } from '@/frontend/hooks/useReading';
 import { answererOfAi, type Answerer } from './answerers';
-import { Failed } from './Failed';
+import { ConnectFailed, Failed } from './Failed';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import styles from './Setup.module.css';
@@ -59,11 +59,6 @@ function useSignInHere(provider: SubscriptionProvider, onConnected: SignInProps[
     });
   };
   return { use, isMissing, connecting };
-}
-
-export function ConnectFailed({ reason }: { reason?: string }) {
-  const { t } = useI18n();
-  return <Failed reason={reason}>{t('chat.connect.failed')}</Failed>;
 }
 
 /** Uses the sign-in on the computer FLUJO runs on. Usually the person says so after the command above. */

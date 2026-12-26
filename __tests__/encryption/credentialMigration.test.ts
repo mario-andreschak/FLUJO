@@ -19,6 +19,9 @@ import { issueOwnerCredential } from '@/backend/services/security/ownerCredentia
 import { readOAuthTokens, readOAuthClientInformation, readOAuthCodeVerifier, sealOAuthCredential } from '@/backend/services/mcp/oauthCredentialStorage';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { captureWorkspaceSnapshot } from '@/backend/services/workspace/snapshotArchive';
+import { onUnlocked } from '@/backend/init';
+
+jest.mock('@/backend/init', () => ({ onUnlocked: jest.fn(async () => undefined) }));
 
 jest.setTimeout(60_000);
 const sourcePassphrase = 'source-private-passphrase';
@@ -578,6 +581,7 @@ test('one new password locks everything anew that the password of every FLUJO ha
   expect(await decryptWithPassword(ApiKey.slice('encrypted:'.length))).toBe('v2-canary');
   expect(await getEncryptionStatus()).toMatchObject({ protection: 'passphrase', locked: false });
   expect(await isCredentialMigrationPending()).toBe(false);
+  expect(onUnlocked).toHaveBeenCalledTimes(1);
 });
 
 test('explicit retirement protects future credentials from copied DEFAULT metadata after historical USER rewrapping', async () => {

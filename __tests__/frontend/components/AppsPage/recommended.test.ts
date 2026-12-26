@@ -1,6 +1,7 @@
 import { bestFor, inWords } from '@/frontend/components/mcp/page/add/recommended';
 import type { AppOffer } from '@/frontend/components/mcp/page/add/offers';
-import { translate, type SupportedLocale, type Translator } from '@/frontend/i18n';
+import type { SupportedLocale, Translator } from '@/frontend/i18n';
+import { translate } from '@/frontend/i18n/messages';
 import { SPOTLIGHT_SERVERS, normalizeSpotlightSource } from '@/shared/config/spotlightServers';
 
 const speak = (locale: SupportedLocale): Translator => (key, values) => translate(locale, key, values);

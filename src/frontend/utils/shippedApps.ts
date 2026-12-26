@@ -1,4 +1,6 @@
-import { DEFAULT_LOCALE, resolveLocale, translate } from '@/frontend/i18n';
+import { DEFAULT_LOCALE, resolveLocale } from '@/frontend/i18n';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Only an open page asks for the list of apps, and every reader of that list gets these names from here.
+import { translate } from '@/frontend/i18n/loadedWords';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 
 const PACKAGE = /^@(?:mario\.andreschak|flujo-ai)\/mcp-(flujo|filesystem|bash|browser)$/;
