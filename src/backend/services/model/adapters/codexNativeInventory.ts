@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { newFolder } from '@/utils/newFolder';
 import { admitCodexDirectory } from './codexRuntimeFiles';
 import { createQualificationCodexThread } from './codexQualificationThread';
 import { neutralProjectOverrides, RESTRICTED_CODEX_CONFIG } from './codexRestrictedProfile';
@@ -17,7 +18,7 @@ const refused=()=>new Error('Native Codex effective inventory or forced-call den
 export async function qualifyCodexNativeInventory(input:{executable:string;catalogPath:string;model:string;
   signal:AbortSignal;assertCurrent:()=>Promise<void>}) {
   const parent=path.join(getWorkspaceDataDir(),'db');const parentGuard=await admitCodexDirectory(parent,true);
-  await parentGuard();const home=await fs.mkdtemp(path.join(parent,'codex-private-inventory-'));
+  await parentGuard();const home=await newFolder(path.join(parent,'codex-private-inventory-'));
   const guard=await admitCodexDirectory(home,true);const cwd=path.join(home,'workspace');await admitCodexDirectory(cwd,true);
   const env:NodeJS.ProcessEnv={NODE_ENV:'production'};
   for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','SSL_CERT_FILE','SSL_CERT_DIR'])

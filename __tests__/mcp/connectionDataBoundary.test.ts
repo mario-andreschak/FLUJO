@@ -96,7 +96,9 @@ describe('MCP connection data admission', () => {
       ['MODE', 'SYNTHETIC'], ['EMPTY', ''], ['__proto__', 'SYNTHETIC-OWN'],
     ]) });
     try {
-    const result = await resolveStdioLaunch(approved.config);
+    process.env.FLUJO_COMMAND = 'run-7';
+    const result = await resolveStdioLaunch(approved.config).finally(() => { delete process.env.FLUJO_COMMAND; });
+    expect(result.env.FLUJO_COMMAND).toBe('run-7');
     expect(result.env.MODE).toBe('SYNTHETIC');
     expect(result.env.EMPTY).toBe('');
     expect(Object.getPrototypeOf(result.env)).toBeNull();

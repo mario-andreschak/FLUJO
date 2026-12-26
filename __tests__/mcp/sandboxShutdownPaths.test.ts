@@ -305,7 +305,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
   test('the desktop stop request stops the tool servers while Fleet activity is still being saved, and exits after both', async () => {
     const messages = new Set(process.listeners('message'));
     const disconnects = new Set(process.listeners('disconnect'));
-    process.env.FLUJO_LAUNCHER = '1';
+    process.env.FLUJO_LAUNCHER = String(process.ppid);
     const send = process.send;
     process.send = () => true;
     await expect(ensureBackendInitialized()).rejects.toThrow('Startup stops after arming shutdown hooks.');

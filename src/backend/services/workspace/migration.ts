@@ -15,9 +15,12 @@ import { writeFileAtomic } from '@/utils/storage/backend';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from './backupRestoreFs';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
+import { tellFolderProblem } from './folderProblem';
 import {
   failWorkspaceLayoutPreparation,
   getWorkspaceLayoutPreparation,
+  hasWorkspaceLayoutFailedRepeatedly,
+  isWorkspaceLayoutRetrying,
   setWorkspaceLayoutPreparation,
 } from './layoutReadiness';
 import { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
@@ -729,7 +732,6 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
   await fs.mkdir(getDataDir(), { recursive: true });
   await fs.mkdir(getWorkspacesDir(), { recursive: true });
   const release = await acquireLock();
-  migrationConsole('exclusive lock acquired', { pid: process.pid, lock: lockPath() });
   try {
   // Mutation admission prepares workspace directories for its process locks.
   // Observe the starting layout before admission so those internal creations
@@ -782,11 +784,16 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
         destination: getWorkspaceDir(DEFAULT_WORKSPACE),
         reason: 'completion marker already exists; no folders needed to move',
       });
-      migrationConsole('existing layout marker found', { version: current.version });
-      migrationConsole('layout already current; no data move required', {
-        workspaceRoot: getWorkspaceDir(DEFAULT_WORKSPACE),
-      });
       return current;
+    }
+    if ((legacySourcesPresent.length > 0 || pendingLinks.length > 0) && !isWorkspaceLayoutRetrying()) {
+      migrationConsole('started', {
+        version: WORKSPACE_LAYOUT_VERSION,
+        pid: process.pid,
+        dataRoot: getDataDir(),
+        workspaceRoot: getWorkspaceDir(DEFAULT_WORKSPACE),
+        strategy: 'direct rename/merge',
+      });
     }
     if (current && legacySourcesPresent.length > 0) {
       migrationConsole('legacy workspace data found after completion marker', {
@@ -952,13 +959,6 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
   const existing = getWorkspaceLayoutPreparation<WorkspaceLayoutMarker>();
   if (existing) return existing;
   const startedAt = Date.now();
-  migrationConsole('started', {
-    version: WORKSPACE_LAYOUT_VERSION,
-    pid: process.pid,
-    dataRoot: getDataDir(),
-    workspaceRoot: getWorkspaceDir(DEFAULT_WORKSPACE),
-    strategy: 'direct rename/merge',
-  });
   const preparation = isWorkerMode()
     ? import('./snapshotRestore').then(async ({ restoreConfiguredWorkerSnapshot }) => {
       await restoreConfiguredWorkerSnapshot();
@@ -971,6 +971,7 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
       error: error instanceof Error ? error.message : String(error),
     }, 'error');
     failWorkspaceLayoutPreparation(promise, error);
+    if (hasWorkspaceLayoutFailedRepeatedly()) tellFolderProblem(error);
     throw error;
   });
   void promise.then(marker => {
@@ -986,51 +987,17 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
   return promise;
 }
 
-function browserStartUrl(): string {
-  const configured = process.env.FLUJO_BROWSER_URL?.trim()
-    || process.env.FLUJO_BASE_URL?.trim();
-  const fallbackPort = /^\d+$/.test(process.env.FLUJO_PORT?.trim() || '')
-    ? process.env.FLUJO_PORT!.trim()
-    : '4200';
-  try {
-    const url = new URL(configured || `http://localhost:${fallbackPort}`);
-    if (['127.0.0.1', '[::1]', '::1', '0.0.0.0', '[::]', '::'].includes(url.hostname)) {
-      url.hostname = 'localhost';
-    }
-    url.username = '';
-    url.password = '';
-    url.search = '';
-    url.hash = '';
-    return url.toString().replace(/\/$/, '');
-  } catch {
-    return `http://localhost:${fallbackPort}`;
-  }
-}
-
 function printCompletionSummary(marker: WorkspaceLayoutMarker, elapsed: string): void {
   const moved = lastNarration.filter(item => item.status === 'MOVED').length;
   const merged = lastNarration.filter(item => item.status === 'MERGED').length;
   const updated = lastNarration.filter(item => item.status === 'UPDATED').length;
-  const skipped = lastNarration.filter(item => item.status === 'SKIPPED').length;
   const cleaned = lastNarration.filter(item => item.status === 'CLEANED').length;
   const errorCount = marker.errors?.length ?? 0;
-  const browserUrl = browserStartUrl();
-  const onlySkipped = errorCount === 0
-    && lastNarration.length > 0
-    && lastNarration.every(item => item.status === 'SKIPPED');
-
-  if (onlySkipped) {
-    console.info([
-      '',
-      `[FLUJO] Workspace migration: nothing to do (${skipped} skipped, ${elapsed})`,
-      `[FLUJO] Start FLUJO in the browser: [${browserUrl}](${browserUrl})`,
-      '',
-    ].join('\n'));
-    return;
-  }
+  const done = lastNarration.filter(item => item.status !== 'SKIPPED');
+  if (!done.length && !errorCount) return;
 
   const lines = [''];
-  for (const item of lastNarration) {
+  for (const item of done) {
     const route = item.source && item.destination
       ? `${item.source} -> ${item.destination}`
       : item.source ?? item.destination ?? item.subject;
@@ -1043,9 +1010,8 @@ function printCompletionSummary(marker: WorkspaceLayoutMarker, elapsed: string):
   }
   lines.push(
     '[FLUJO] Workspace migration summary',
-    `[FLUJO] Result: ${moved} moved, ${merged} merged, ${updated} updated, ${skipped} skipped, `
+    `[FLUJO] Result: ${moved} moved, ${merged} merged, ${updated} updated, `
       + `${errorCount} errors, ${cleaned} obsolete artifacts cleaned (${elapsed})`,
-    `[FLUJO] Start FLUJO in the browser: [${browserUrl}](${browserUrl})`,
     '',
   );
   console.info(lines.join('\n'));

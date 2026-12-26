@@ -4,7 +4,7 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { endProcessTree } from './process-tree.mjs';
-import { choiceFile, launcherOf, readChoice, START_AGAIN, versionToStart, writeChoice } from './versions.mjs';
+import { launcherOf, readChoice, START_AGAIN, versionToStart, writeChoice } from './versions.mjs';
 
 const ASK_AGAIN_MS = 500;
 /** Each error is a whole new try of FLUJO to read its data, and there is a longer pause after each. */
@@ -86,9 +86,6 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
       : installed.command;
     const node = launcher ? await nodeFor(launcher) : process.execPath;
     if (stopSignal) return { code: null, signal: stopSignal };
-    if (launcher && isFirst) {
-      console.log(`[FLUJO] Starting ${version.version}, the version chosen in FLUJO. To start the installed ${installed.version} instead, delete ${choiceFile(dataRoot)}`);
-    }
     const child = spawn(node, command, {
       stdio: ['inherit', 'inherit', patienceMs ? 'pipe' : 'inherit', 'ipc'],
       env: { ...environment, FLUJO_DATA_DIR: dataRoot },

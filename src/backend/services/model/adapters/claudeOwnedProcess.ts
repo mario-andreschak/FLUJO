@@ -1,6 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { performance } from 'node:perf_hooks';
+import { assertFolderForPrograms } from '@/utils/process/assertFolderForPrograms';
+import { endsWithFlujo } from '@/utils/process/endsWithFlujo';
 import { captureRuntimeChildIdentity, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { createProgressSignal } from '@/utils/progressWait';
 import { settleChildProcess, type ChildExit } from '@/utils/process/settleChildProcess';
@@ -54,10 +56,11 @@ export function createClaudeOwnedProcessSpawner(input: {
       let child: ChildProcessWithoutNullStreams;
       const spawnedAt = performance.now();
       try {
+        assertFolderForPrograms(options.cwd);
         child = spawn(options.command, options.args, {
           // Next augments ProcessEnv with mandatory NODE_ENV; the SDK allows
-          // arbitrary replacement environments. Preserve its exact map.
-          cwd: options.cwd, env: options.env as NodeJS.ProcessEnv, signal: options.signal,
+          // arbitrary replacement environments. Preserve its map.
+          cwd: options.cwd, env: { ...options.env, ...endsWithFlujo() } as NodeJS.ProcessEnv, signal: options.signal,
           stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
           // Leading its own process group lets a stuck stop reach the helpers it started.
           detached: process.platform !== 'win32',

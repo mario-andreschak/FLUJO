@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createCodexAppServerThread } from './codexAppServerThread';
 import type { CodexUsageLike } from './codexUsage';
 import { removeWithRetry } from '@/utils/transientFileRetry';
+import { newFolder } from '@/utils/newFolder';
 
 const MODEL = 'flujo-qualification-model';
 const REPLY = 'FLUJO qualification reply.';
@@ -50,7 +51,7 @@ export async function qualifyCodexConversation(input: {
 }): Promise<void> {
   const service = standInModelService();
   await new Promise<void>((resolve, reject) => { service.server.once('error', reject); service.server.listen(0, '127.0.0.1', resolve); });
-  const probeHome = await fs.mkdtemp(path.join(input.home, 'conversation-probe-'));
+  const probeHome = await newFolder(path.join(input.home, 'conversation-probe-'));
   try {
     const keyName = 'FLUJO_QUALIFICATION_KEY';
     await fs.writeFile(path.join(probeHome, 'config.toml'), [

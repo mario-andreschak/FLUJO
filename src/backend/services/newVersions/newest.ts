@@ -8,6 +8,7 @@ import { getAppDir, getDataDir } from '@/utils/paths';
 import { gitCopy, installationKind, runningVersion } from './installation';
 import { RenewalFailure, runGit, runNpm } from './programs';
 import { removeWithRetry } from '@/utils/transientFileRetry';
+import { newFolder } from '@/utils/newFolder';
 
 const log = createLogger('backend/services/newVersions/newest');
 
@@ -40,7 +41,7 @@ const QUICK_ANSWER = ['--fetch-retries=0', '--fetch-timeout=30000'];
 
 /** Without a network npm answers with what it stored earlier. With an empty store it says that there is no network. */
 async function askRegistry(): Promise<string> {
-  const emptyStore = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-new-version-'));
+  const emptyStore = await newFolder(path.join(os.tmpdir(), 'flujo-new-version-'));
   try {
     return await runNpm(['view', 'flujo-ai@latest', 'version', ...QUICK_ANSWER, `--cache=${emptyStore}`, '--loglevel=error', '--user-agent=FLUJO'], getDataDir());
   } finally {

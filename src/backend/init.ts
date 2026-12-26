@@ -23,7 +23,8 @@ import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { allWaitingSaves, tryWaitingSavesNow } from '@/utils/durableSave';
-import { talkToLauncher } from '@/backend/launcher';
+import { hasLauncher, talkToLauncher } from '@/backend/launcher';
+import { beginOwnPrograms, ownProgramsEnded } from '@/backend/ownPrograms';
 import { createLogger } from '@/utils/logger';
 import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
@@ -123,6 +124,8 @@ declare global {
 const SHUTDOWN_TIMEOUT_MS = 20_000;
 /** What of it a disk that does not answer may take, so that there is time left to end the tools. */
 const LAST_SAVE_MS = 5_000;
+/** Windows ends every program of a closed window after five seconds; the launcher needs the rest of them. */
+const CLOSED_WINDOW_SAVE_MS = 3_000;
 
 /**
  * Tear down process-owned background services (issue #413).
@@ -142,9 +145,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     log.info(`Shutting down backend services (${reason})`);
     endPrograms();
     global.__flujo_app_installation_cron?.stop();
-    const activitySaved = import('@/backend/services/fleet/events')
-      .then(fleet => fleet.flushFleetEvents())
-      .catch(error => log.warn('Could not save the Fleet activity:', error));
+    const activitySaved = saveActivity();
     if (isWorkerMode()) {
       await import('@/backend/services/workspace/workerMcpServers')
         .then(worker => worker.stopWorkerMcpRecheck())
@@ -173,12 +174,17 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     await settleMcpRuntimeRetirements();
     await activitySaved;
     await saveIndexesNow();
+    await ownProgramsEnded();
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
   });
   global.__flujo_shutdown_promise = promise;
   return promise;
 }
+
+const saveActivity = () => import('@/backend/services/fleet/events')
+  .then(fleet => fleet.flushFleetEvents())
+  .catch(error => log.warn('Could not save the Fleet activity:', error));
 
 async function saveOnceMore(): Promise<void> {
   if (allWaitingSaves().length) await Promise.race([tryWaitingSavesNow(), new Promise(resolve => setTimeout(resolve, LAST_SAVE_MS))]);
@@ -196,6 +202,16 @@ function stopFlujo(reason: string, code = 0): void {
   void Promise.race([saveOnceMore().then(() => shutdownBackendServices(reason)), timeout]).then(endStdioServersNow).finally(() => {
     process.exit(code);
   });
+}
+
+/**
+ * With the little time a closed window leaves, FLUJO only saves. It does not end with 0, so its launcher ends the tools with
+ * all they started as soon as FLUJO is gone (bin/server-stop.mjs).
+ */
+function closeWithItsWindow(): void {
+  log.info('The window was closed; saving');
+  const saved = Promise.allSettled([saveOnceMore(), saveActivity(), saveIndexesNow()]);
+  void Promise.race([saved, new Promise(resolve => setTimeout(resolve, CLOSED_WINDOW_SAVE_MS))]).then(() => process.exit(1));
 }
 
 /** Ends this FLUJO the ordinary way; its launcher starts it again, as the version chosen by then (bin/keeper.mjs). */
@@ -219,18 +235,18 @@ function registerProcessShutdownHooks(): void {
   global.__flujo_shutdown_hooks_registered = true;
 
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
-  // SIGHUP is not deliverable on every platform; arming it is best-effort.
-  if (process.platform !== 'win32') signals.push('SIGHUP');
+  if (process.platform === 'win32') process.on('SIGHUP', closeWithItsWindow);
+  else signals.push('SIGHUP');
 
-  const hasLauncher = process.env.FLUJO_LAUNCHER === '1' && Boolean(process.send);
+  const isLaunched = hasLauncher();
   for (const signal of signals) {
     try {
-      process.on(signal, () => { if (signal !== 'SIGINT' || !hasLauncher) stopFlujo(signal); });
+      process.on(signal, () => { if (signal !== 'SIGINT' || !isLaunched) stopFlujo(signal); });
     } catch (error) {
       log.debug(`Could not arm ${signal} shutdown hook:`, error);
     }
   }
-  if (hasLauncher) talkToLauncher({ stop: stopFlujo });
+  if (isLaunched) talkToLauncher({ stop: stopFlujo });
   log.info(`Armed process shutdown hooks (${signals.join(', ')})`);
 }
 
@@ -597,6 +613,7 @@ async function runInitialization(): Promise<void> {
   // Arm shutdown BEFORE anything spawns a child process, so an early Ctrl+C
   // during a slow startup sweep still tears down whatever already connected.
   registerProcessShutdownHooks();
+  await beginOwnPrograms();
   await learnRunOwner().catch(error => log.warn('Could not learn which process this is; the next look at cut-off chats tries again:', error));
 
   // Verify storage first - if this throws, callers (e.g. the route) surface it.

@@ -1,3 +1,4 @@
+import type { FolderProblem } from '@/shared/folderProblemTexts';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { DEFAULT_WORKSPACE, isValidWorkspaceName, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
 
@@ -20,8 +21,7 @@ export type DiscoveryOutcome =
   | { kind: 'account-sign-in' }
   /** Multi-user mode is on but the accounts file on the server is damaged; `message` is the server's plain answer. */
   | { kind: 'accounts-damaged'; message?: string }
-  /** `storage`: FLUJO answered, but it could not prepare its workspace folders yet. */
-  | { kind: 'unavailable'; storage?: true }
+  | { kind: 'unavailable' }
   | { kind: 'cancelled' };
 
 export interface DiscoveryOptions {
@@ -32,6 +32,8 @@ export interface DiscoveryOptions {
   isCancelled?: () => boolean;
   /** The server is migrating the workspace layout; it tells us when to ask again. */
   onMigrating?: () => void;
+  /** FLUJO cannot open its folders and keeps trying, so discovery goes on. Somebody who has not signed in is not told why. */
+  onFolderProblem?: (problem?: FolderProblem) => void;
   /** An answer failed; discovery keeps trying until `patienceMs` has passed without success. */
   onSlow?: () => void;
 }
@@ -40,7 +42,7 @@ export function pauseAfterFailure(failures: number): number {
   return Math.min(FIRST_PAUSE_MS * 2 ** Math.max(0, failures - 1), LONGEST_PAUSE_MS);
 }
 
-async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; code?: unknown; error?: unknown } | null> {
+async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; code?: unknown; error?: unknown; problem?: FolderProblem } | null> {
   try {
     const payload: unknown = await response.json();
     return payload && typeof payload === 'object' ? payload : null;
@@ -74,12 +76,12 @@ export async function discoverWorkspaces({
   patienceMs = DISCOVERY_PATIENCE_MS,
   isCancelled = () => false,
   onMigrating,
+  onFolderProblem,
   onSlow,
 }: DiscoveryOptions = {}): Promise<DiscoveryOutcome> {
   let failures = 0;
   let failingSince: number | undefined;
   while (!isCancelled()) {
-    let storageUnavailable = false;
     try {
       const response = await request();
       if (response.status === 401) {
@@ -93,14 +95,14 @@ export async function discoverWorkspaces({
           ...(typeof payload.error === 'string' && payload.error ? { message: payload.error } : {}),
         };
       }
-      if (response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_PREPARING') {
+      if (response.status === 503 && (payload?.code === 'WORKSPACE_LAYOUT_PREPARING' || payload?.code === 'WORKSPACE_LAYOUT_UNAVAILABLE')) {
         failures = 0;
         failingSince = undefined;
-        onMigrating?.();
+        if (payload.code === 'WORKSPACE_LAYOUT_PREPARING') onMigrating?.();
+        else onFolderProblem?.(payload.problem);
         await wait(retryAfterMs(response));
         continue;
       }
-      storageUnavailable = response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_UNAVAILABLE';
       if (!response.ok || !payload) throw new Error(`Workspace discovery failed (${response.status})`);
       const workspaces = (Array.isArray(payload.workspaces) ? payload.workspaces : [])
         .filter((item) => isValidWorkspaceName(item?.name));
@@ -110,7 +112,7 @@ export async function discoverWorkspaces({
       failures += 1;
       failingSince ??= now();
       if (now() - failingSince >= patienceMs) {
-        return storageUnavailable ? { kind: 'unavailable', storage: true } : { kind: 'unavailable' };
+        return { kind: 'unavailable' };
       }
       onSlow?.();
       await wait(pauseAfterFailure(failures));
