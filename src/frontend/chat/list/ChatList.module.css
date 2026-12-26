@@ -24,6 +24,14 @@
   line-height: 18px;
 }
 
+/* A long group can be closed again from everywhere in it. */
+.stays {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--side);
+}
+
 .heading h3 {
   display: flex;
   flex: 1;
