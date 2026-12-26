@@ -535,6 +535,45 @@ describe('a question of a chat', () => {
     expect(resultOf(await finished(`twice-${kind}`), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
   });
 
+  describe('while another FLUJO that uses the same data works on the chat', () => {
+    const theirRunIs = async (id: string, classification: 'running' | 'paused') => {
+      const file = flujo.conversationStateFile(id);
+      const chat = JSON.parse(await fs.readFile(file, 'utf8')) as SharedState;
+      Object.assign(chat.recovery!, {
+        classification, ownerId: 'the-other-flujo', owner: { pid: process.ppid, processInstanceId: 'the-other-flujo' }, updatedAt: Date.now(),
+      });
+      await fs.writeFile(file, JSON.stringify({ ...chat, status: 'awaiting_tool_approval' }));
+    };
+    const asksThere = async (id: string) => {
+      void start(id, chatFlow(id, 'Ask main.'));
+      const [open] = await matters();
+      await restart();
+      await theirRunIs(id, 'running');
+      return open;
+    };
+    afterEach(() => { delete process.env.FLUJO_CHAT_ADMISSION_WAIT_MS; });
+
+    it('waits with its answer until the run there rests, and then goes on with it', async () => {
+      const open = await asksThere('answered-from-here');
+      const told = answer(open.id, pick('Red'));
+      const isTold = jest.fn();
+      void told.then(isTold);
+      while (!await isAtRest()) await nextTurn();
+      expect([isTold.mock.calls.length, (await savedChat('answered-from-here'))!.pendingInputs?.length]).toEqual([0, 1]);
+
+      await theirRunIs('answered-from-here', 'paused');
+      expect(await told).toMatchObject({ input: { outcome: 'answered' } });
+      expect(resultOf(await finished('answered-from-here'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Which colour?" = "Red"')]);
+    });
+
+    it('says where to answer when that run does not come to its rest, and keeps the question', async () => {
+      const open = await asksThere('answer-it-there');
+      process.env.FLUJO_CHAT_ADMISSION_WAIT_MS = '50';
+      expect(await answer(open.id, pick('Red'))).toMatchObject({ input: { outcome: 'refused', status: 409, error: expect.stringContaining('answer there') } });
+      expect(await matters()).toEqual([open]);
+    });
+  });
+
   it.each(['running', 'restarted'])('ends when a %s chat is stopped: a late answer finds nothing waiting', async (kind) => {
     const id = `stopped-${kind}`;
     void start(id, chatFlow(id, 'Ask main.'));
