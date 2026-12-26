@@ -102,6 +102,7 @@ export function machineState(machine: FleetMachineView, words: Words): Shown {
   const detail = from && t('machines.state.asOf', { time: clock(from, words) });
   const working = resources?.runningChats ?? 0;
   if (state === 'online') {
+    if (problem?.code === 'DISK_FULL') return { state: 'failed', text: problemWords(problem, t, locale).title, detail };
     if (working > 0) return { state: 'working', text: tp('machines.state.chats', working), detail };
     if (machine.slowDescriptionAt) return { text: t('machines.state.slow'), detail };
     if (problem && !machine.isThis) return { state: 'failed', text: problemWords(problem, t, locale).title };

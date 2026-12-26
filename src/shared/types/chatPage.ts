@@ -401,8 +401,8 @@ export interface ChatRun {
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'app' | 'place' | 'memory' | 'automation' | 'test';
-  /** The app that is updated before the work can go on, or the machine that is away. */
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'automation' | 'test';
+  /** The app that is updated before the work can go on, or the computer that has to be reachable. */
   app?: string;
   /** The tool call that waits, when it is not the AI of the chat. */
   waitingCall?: string;

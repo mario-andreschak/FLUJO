@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import {
   ACCOUNTS_BACKUP_FILE, ACCOUNTS_DIRECTORY, ACCOUNTS_FILE, ACCOUNTS_SCHEMA_VERSION, AUDIT_FILE, AUDIT_ROTATE_BYTES,
   SESSIONS_FILE, accountsFileSchema, auditEventSchema, sessionsFileSchema,
@@ -8,6 +7,7 @@ import {
 } from '@/shared/types/accounts';
 import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
+import { writePrivateFile } from '@/utils/privateFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
@@ -113,25 +113,6 @@ async function statOrNull(file: string): Promise<string | null> {
   }
 }
 
-/** Write a private file atomically: a temporary file next to it, flushed, then renamed over the target. */
-export async function writePrivateFileAtomic(file: string, text: string): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temporary = `${file}.tmp.${randomUUID()}`;
-  const handle = await fs.open(temporary, 'wx', 0o600);
-  try {
-    await handle.writeFile(text, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  try {
-    await replaceFileWithRetry(temporary, file, { label: 'accounts-replace' });
-  } catch (error) {
-    await fs.unlink(temporary).catch(() => undefined);
-    throw error;
-  }
-}
-
 async function readJson(file: string): Promise<unknown> {
   return JSON.parse(await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'accounts-read' }));
 }
@@ -221,8 +202,8 @@ export function mutateAccounts(change: (current: AccountsFile | null) => Account
     const draft = await change(current ? structuredClone(current) : null);
     const next = accountsFileSchema.parse({ ...draft, schemaVersion: ACCOUNTS_SCHEMA_VERSION, revision: (current?.revision ?? 0) + 1 });
     const text = `${JSON.stringify(next, null, 2)}\n`;
-    await writePrivateFileAtomic(file, text);
-    await writePrivateFileAtomic(backupFilePath(), text);
+    await writePrivateFile(file, text, 'accounts-replace');
+    await writePrivateFile(backupFilePath(), text, 'accounts-replace');
     const signature = await statOrNull(file);
     if (signature) globals().accounts = { file, signature, value: stateOf(next) };
     return next;
@@ -265,7 +246,7 @@ export function mutateSessions(change: (current: SessionsFile) => SessionsFile, 
       schemaVersion: ACCOUNTS_SCHEMA_VERSION,
       sessions: changed.sessions.filter(session => session.expiresAt > now),
     });
-    await writePrivateFileAtomic(file, `${JSON.stringify(next)}\n`);
+    await writePrivateFile(file, `${JSON.stringify(next)}\n`, 'accounts-replace');
     const signature = await statOrNull(file);
     if (signature) globals().sessions = { file, signature, value: next };
     return next;

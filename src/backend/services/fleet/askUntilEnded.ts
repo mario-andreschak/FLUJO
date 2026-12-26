@@ -46,6 +46,9 @@ export interface QuestionThere {
 
 const isNoAnswer = (error: unknown): boolean => error instanceof FleetModelError && error.text.code === 'fleet-problem' && endsByItself(error.code) === true;
 
+/** A machine whose clock differs refuses a call before it looks at it, and only a person can set the clock. */
+const neverBegan = (error: unknown): boolean => error instanceof FleetModelError && (error.isUndelivered || error.code === 'CLOCK_SKEW');
+
 const isBusyThere = (error: unknown): boolean => error instanceof FleetModelError && error.text.code !== 'fleet-problem'
   && error.status !== undefined && (error.status === 429 || error.status >= 500);
 
@@ -107,7 +110,7 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
       }
       isThere = isBusyThere(error);
       if (!isNoAnswer(error) && !(mayHaveArrived && isThere)) throw error;
-      if (!mayHaveArrived && !(error instanceof FleetModelError && error.isUndelivered)) mayHaveArrived = true;
+      if (!mayHaveArrived && !neverBegan(error)) mayHaveArrived = true;
       else if (!mayHaveArrived && !question.waits) throw error;
     }
     if (question.news() > known) continue;

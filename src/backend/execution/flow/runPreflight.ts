@@ -69,8 +69,8 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
       // Validate the pinned execution definition, including saved-flow runs.
       // Legacy conversations without a snapshot retain the by-id path.
       const validation = await traceSpan('preflight.validate', async () => sharedState.flowSnapshot
-        ? await validateFlowObjectForRun(sharedState.flowSnapshot)
-        : await validateFlowForRun(sharedState.flowId));
+        ? await validateFlowObjectForRun(sharedState.flowSnapshot, { beginsNow: true })
+        : await validateFlowForRun(sharedState.flowId, { beginsNow: true }));
       if (!validation.isRunnable) {
         const errs = validation.issues.filter(i => i.severity === 'error');
         const missing = sharedState.source === 'chat' && errs.some(({ code }) => code === 'process-model-missing')

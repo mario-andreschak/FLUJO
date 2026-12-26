@@ -31,8 +31,8 @@ function appsOfStep(agent: Flow, step: FlowNode, server: string): FlowNode[] {
   return agent.nodes.filter(node => attached.has(node.id) && node.data.properties?.boundServer === server);
 }
 
-/** The agent with the additions of a chat. `tools` are the names of the tools each added app has. */
-export function withAdditions(agent: Flow, { instructions, apps = [] }: Additions, tools: Readonly<Record<string, string[]>>): Flow {
+/** The agent with the additions of a chat. `tools` are the names of the tools each added app has; one nobody could ask comes with all it has. */
+export function withAdditions(agent: Flow, { instructions, apps = [] }: Additions, tools: Readonly<Record<string, string[] | undefined>>): Flow {
   const nodes = instructions
     ? agent.nodes.map(node => holdsInstructions(node) ? withPrompt(node, [promptOf(node), instructions].filter(Boolean).join('\n\n')) : node)
     : [...agent.nodes];
@@ -40,13 +40,13 @@ export function withAdditions(agent: Flow, { instructions, apps = [] }: Addition
   for (const step of agent.nodes.filter(node => node.type === 'process')) {
     apps.forEach(({ server }, index) => {
       const own = appsOfStep(agent, step, server);
-      const added = (tools[server] ?? []).filter(tool => !own.some(node => mayUseTool(node.data.properties?.enabledTools, tool)));
-      if (added.length === 0) return;
+      const added = tools[server]?.filter(tool => !own.some(node => mayUseTool(node.data.properties?.enabledTools, tool)));
+      if (added ? added.length === 0 : own.length > 0 || !(server in tools)) return;
       const app: FlowNode = {
         id: `${ADDED_APP}${step.id}-${index}`,
         type: 'mcp',
         position: { x: step.position.x + 320, y: step.position.y + 150 * index },
-        data: { label: server, type: 'mcp', properties: { boundServer: server, enabledTools: added } },
+        data: { label: server, type: 'mcp', properties: { boundServer: server, ...(added && { enabledTools: added }) } },
       };
       nodes.push(app);
       edges.push(mcpEdge(step, app));

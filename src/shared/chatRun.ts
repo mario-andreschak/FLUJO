@@ -2,7 +2,7 @@ import type { ChatRun, StepLine } from './types/chatPage';
 import type { ExecutionEvent, ModelStatusEvent } from './types/execution/events';
 import { A2A_UNREACHABLE_STATUS } from './a2aModels';
 import { FLEET_UNREACHABLE_STATUS } from './fleetModels';
-import { APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
+import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
 import { factsOf } from './utils/stepLineOf';
@@ -16,6 +16,7 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
   if (kind === A2A_UNREACHABLE_STATUS && state === 'waiting') return 'agent';
   if (kind === FLEET_UNREACHABLE_STATUS && state === 'waiting') return 'machine';
   if (kind === APP_UPDATE_WAIT_STATUS && state === 'waiting') return 'app';
+  if (kind === APP_AWAY_WAIT_STATUS && state === 'waiting') return 'machine-soon';
   return undefined;
 }
 

@@ -170,8 +170,8 @@ const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-
   [LOCKED_ERROR_CODE, 'locked'],
 ]);
 
-function errorTextOf({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
-  if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, said };
+function errorTextOf({ said, code, fleetProblem, clockAheadMs }: Refusal, machineName: string): FleetErrorText {
+  if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, machineName, ...(clockAheadMs === undefined ? {} : { clockAheadMs }), said };
   const known = REFUSAL_TEXTS.get(code);
   return known ? { code: known, machineName } : { code: 'refused', machineName, ...(said ? { said } : {}) };
 }
