@@ -224,7 +224,10 @@ describe('ShadowRepoService', () => {
         'target.txt',
         'created.txt',
       ]);
-      expect(preRevert).toEqual({ before: expect.stringMatching(/^[a-f0-9]{40}$/), left: [] });
+      expect(preRevert).toMatchObject({
+        before: expect.stringMatching(/^[a-f0-9]{40}$/), left: [],
+        changed: [{ path: 'created.txt', now: null }, { path: 'target.txt' }],
+      });
 
       // target.txt restored to its baseline content.
       expect(await fsp.readFile(path.join(repo, 'target.txt'), 'utf-8')).toBe('v1\n');

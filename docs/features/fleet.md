@@ -393,8 +393,9 @@ sees who made it and can take it back:
   everything count as that work's, also after the run has ended. FLUJO waits
   for the program (`wait` of the terminal app without a session), looks once
   more when it has ended, and says until then that the work still goes on. It
-  also looks when the person opens the change, before "Undo", and after it, so
-  what "Undo" puts back is no change of that program.
+  also looks when the person opens the change. "Undo" takes back what was in
+  the change then. What has changed since, by that program or by the person,
+  stays and becomes a change of its own.
 - "Undo" puts each noted file back to how it was just before that work first
   touched it. A file the person changed between two such touches starts
   anew: how they left it is what comes back. What was done to a noted file
