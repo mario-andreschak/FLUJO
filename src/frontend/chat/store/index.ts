@@ -27,6 +27,7 @@ export type { ChatWord } from './chatWords';
 export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export { problemOf, type Waiting } from './asking';
+export { putAway } from './putAway';
 export { chatsWhereSaid } from './said';
 export { OTHER_NOT_TAKEN } from './talkActions';
 
@@ -321,6 +322,7 @@ export function createChatStore(
     copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
+    beginAgain: actions.beginAgain,
 
     leaveOut: talk.leaveOut,
     findInChat: api.findInChat,

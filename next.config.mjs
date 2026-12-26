@@ -44,6 +44,8 @@ const START_FILES = {
 function bringStartInFewFiles(config) {
   const groups = config.optimization?.splitChunks?.cacheGroups;
   if (!groups) return;
+  // This one would divide the styles once more, into six files before the first page.
+  config.plugins = config.plugins.filter((plugin) => plugin.constructor.name !== 'CssChunkingPlugin');
   Object.entries(START_FILES).forEach(([name, takes], place) => {
     groups[name] = {
       name,
@@ -95,8 +97,6 @@ const nextConfig = {
     // graph representation instead of requiring users/CI to raise NODE_OPTIONS.
     webpackBuildWorker: true,
     webpackMemoryOptimizations: true,
-    // Otherwise Next divides the styles once more after `START_FILES`, into six files before the first page.
-    cssChunking: false,
     // Every request crosses the local-origin proxy, which clones request bodies.
     // Next otherwise clips that clone at 10 MiB and still forwards the partial
     // body, leaving large chat-completion JSON unterminated. Normal follow-up

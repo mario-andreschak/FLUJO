@@ -92,3 +92,19 @@ it('tries again after an error without a new message', async () => {
   expect(await jim.said()).toEqual(['first']);
   expect((await jim.open()).matters).toEqual([]);
 });
+
+it('says again why it could not finish when the person takes "Try again" back', async () => {
+  jim.chat = 'taken-back';
+  jim.setup = jim.setups.queue;
+  jim.flujo.ai.refusesWith = 'No money.';
+  await jim.send('first');
+  await waitUntil(async () => (await jim.open()).matters.length === 1, { waitingFor: 'the error' });
+  await jim.isDone();
+  jim.flujo.ai.thinks = true;
+  await jim.flujo.api().answerMatter(matterOfEnd(jim.chat), { action: 'retry', id: 'one-press' });
+  await jim.isThinkingAbout('first for Jim');
+  await jim.flujo.api().answerMatter(matterOfEnd(jim.chat), { action: 'take-back', id: 'one-press' });
+  const { row, matters } = await jim.open();
+  expect(row).toMatchObject({ status: 'error', lastError: { message: expect.stringContaining('No money.') } });
+  expect(matters.map(({ id }) => id)).toEqual([matterOfEnd(jim.chat)]);
+});

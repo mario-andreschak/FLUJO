@@ -1,5 +1,6 @@
 'use client';
 
+import without from 'lodash/without';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
@@ -27,9 +28,9 @@ const actions: Record<string, TranslationKey> = {
   'put-away': 'chat.card.putAway',
 };
 
-/** Work stopped, and only the person can say how it goes on. */
-export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, tp, locale, formatDate } = useI18n();
+/** Work stopped, and only the person can say how it goes on. `onPutAway`: where it stands beside others, it is put away as in the list. */
+export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?: () => void }) {
+  const { t, tp, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const answerer = useChatStore(state => {
     const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
@@ -41,10 +42,9 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const {
     error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
-  const wasClosed = recovery?.classification === 'interrupted';
+  const ended = endedWords({ lastError: error, recovery }, t);
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
-  const kind = wasClosed || isForOthers ? undefined : error && (error.errorClass ?? 'unknown');
-  const machine = fleetErrorWords(error?.fleet, t, locale);
+  const machine = fleetErrorWords(error?.fleet, t);
   const lacksApp = error?.app;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
@@ -53,20 +53,21 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = !lacksApp && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const canSignIn = !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
+    && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const solution = !isHere ? undefined
     : canSignIn ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models' }
       : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
         : undefined;
-  const [first, ...others] = matter.actions;
+  const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
     <AskCard
       from={from}
-      tone={error || wasClosed ? 'failed' : 'needs-you'}
-      title={machine?.message ?? endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
+      tone={ended ? 'failed' : 'needs-you'}
+      title={ended?.title ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        machine ? machine.said : lacksApp ? t('chat.card.errorHelp.app-silent') : kind ? t(`chat.card.errorHelp.${kind}`)
+        ended?.help ? ended.help
           : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}
@@ -80,6 +81,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
+          {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
           {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
         </>
       )}

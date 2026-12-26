@@ -36,6 +36,35 @@
   width: 100%;
 }
 
+.goesOn {
+  width: 100%;
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goesOn > a {
+  align-self: flex-start;
+}
+
+.goesOn > [role="group"] > button {
+  max-width: 100%;
+  justify-content: flex-start;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note.note {
+  padding: 8px;
+}
+
 .notices {
   display: flex;
   width: 100%;

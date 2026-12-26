@@ -6,9 +6,8 @@ import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useIsPersonHere } from '@/frontend/hooks/personHere';
 import type { TranslationKey } from '@/frontend/i18n';
-import { chatNewsAt, hasNoChatHere } from '@/shared/types/chatPage';
+import { hasNoChatHere } from '@/shared/types/chatPage';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
@@ -27,6 +26,7 @@ import { useChatActions, useChatStore } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
 import { TalkHere } from './TalkHere';
 import { useFollowUp } from './useFollowUp';
+import { useSeen } from './useSeen';
 import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
 import styles from './ChatPage.module.css';
@@ -35,17 +35,6 @@ const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart
 const partOf = (name: string | undefined): DetailsPart | undefined => parts.find(part => part === name);
 
 const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
-
-/** Tells the server that the news of the opened chat were seen. */
-function useSeen(chatId: string | undefined) {
-  const store = useChatActions();
-  const newsAt = useChatStore(({ rows }) => {
-    const row = chatId === undefined ? undefined : rows.get(chatId);
-    return row && chatNewsAt(row);
-  });
-  const isSeen = useIsPersonHere();
-  useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
-}
 
 /** The tutorial asks its question in the message box. */
 function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle | null>) {
