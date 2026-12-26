@@ -344,7 +344,7 @@ below:
 | Sessions | Random token in an HttpOnly, SameSite=Lax cookie (Secure over HTTPS); only its SHA-256 digest is stored. 8 hours, like today's owner sessions. Ended by logout, password change or disabling the user. |
 | Cross-site requests | Changes need a same-origin `Origin` header, like `ownerBrowserRequestAllowed` today. |
 | Default role of a new user | Member without host access. |
-| Accounts files (#573) | Exact formats: `accountsFileSchema`, `sessionsFileSchema` and `auditEventSchema` in `src/shared/types/accounts.ts`. Unknown fields are refused; the mode needs one active admin. |
+| Accounts files (#573) | Exact formats: `accountsFileSchema` in `scripts/people-list.mjs`, `sessionsFileSchema` and `auditEventSchema` in `src/shared/types/accounts.ts`. Unknown fields are refused; the mode needs one active admin. |
 | Session cookie (#573) | `__Host-flujo-session` over HTTPS, `flujo-session` over HTTP; `flo_a1_` tokens; see [contracts](multi-user-contracts.md#browser-sessions). |
 | API tokens (#573) | Same format and scope names as owner tokens, stored as digests, default expiry one year, never more than their person; see [contracts](multi-user-contracts.md#api-tokens). |
 | Workspace actions (#573) | `read`, `edit`, `run`, `admin`. Team members get all but `admin`; `admin` covers the workspace password, showing secrets, backup, restore, credential transfer, rename, delete and owner change. |

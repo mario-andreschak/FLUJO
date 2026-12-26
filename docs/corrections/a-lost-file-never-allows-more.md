@@ -12,4 +12,5 @@ the owner policy) needs neither.
 Enforced by:
 - `__tests__/accounts/peopleListKept.test.ts`
 - `__tests__/accounts/accountsCli.test.ts`
+- `__tests__/backend/instrumentationStartupRetry.test.ts`
 - `__tests__/storage/strictSettingsKeptTwice.test.ts`
