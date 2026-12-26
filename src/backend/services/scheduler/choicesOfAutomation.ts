@@ -2,8 +2,10 @@
 import type { FlowRunInput } from '@/backend/execution/flow/runFlowContract';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { forgetFolderOfChat, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { getChatProject } from '@/backend/services/projects/projectStore';
 import { AutomationProblem, POLICY_OF_LEVEL, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { WorkspaceMutationError } from '@/utils/workspace';
+import { loadRunRecords } from './runHistory';
 
 export type ChosenForAutomation = Pick<PlannedExecution, 'flowId' | 'modelId' | 'given' | 'workFolder' | 'approvalPolicy'>;
 
@@ -40,14 +42,23 @@ export async function whoRuns(
   return { ...(flowSnapshot ? { flowDefinition: flowSnapshot } : { flowId }), ...(modelOverrides ? { modelOverrides } : {}), ...(chosen ? { chosen } : {}) };
 }
 
+/** Older automations did not say where they work: each run took the folder that was chosen last. They keep the one of their latest run. */
+export async function folderFromBefore(automationId: string): Promise<string | null> {
+  for (const { conversationId } of (await loadRunRecords(automationId)).reverse()) {
+    const folder = conversationId && (await getChatProject(conversationId))?.path;
+    if (folder) return folder;
+  }
+  return null;
+}
+
 /** The run works in the folder of its automation. One that keeps no chat leaves no note about it either. */
 export async function inFolderOf<T>(
   { workFolder }: PlannedExecution,
   { conversationId, mode }: Pick<FlowRunInput, 'mode'> & { conversationId: string },
   run: () => Promise<T>,
 ): Promise<T> {
-  if (workFolder === undefined) return run();
-  const folder = workFolder === null ? null : await placeInFolder(workFolder).catch((error: unknown) => {
+  if (!workFolder) return run();
+  const folder = await placeInFolder(workFolder).catch((error: unknown) => {
     if (!(error instanceof WorkspaceMutationError)) throw error;
     throw new AutomationProblem(`It cannot work in "${workFolder}": ${error.message}`, { kind: 'folder-gone', folder: workFolder });
   });

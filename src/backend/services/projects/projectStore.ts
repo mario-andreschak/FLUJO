@@ -9,12 +9,9 @@
  *
  * Each chat keeps its own binding `{ project, path }` in a small file beside
  * it (see chatProjectBindings), where `path` is the project's main checkout or
- * one of its Git worktrees. A chat without a binding is pinned to the active
- * project the first time an agent needs its folder, so changing the sidebar
- * selection later never moves an existing chat to another folder. A binding
- * to a removed project is kept on purpose: it marks the chat as bound, so it
- * is never silently re-pinned elsewhere (and it revives if the project is
- * re-added).
+ * one of its Git worktrees. A chat without a binding takes the one of the chat
+ * that started it, and otherwise works in no folder. A binding to a removed
+ * project is kept on purpose: it revives if the project is re-added.
  */
 import fs from 'fs/promises';
 import path from 'path';
@@ -36,7 +33,6 @@ import {
   isStorableChatId,
   readChatProjectRecord,
   writeChatProjectRecord,
-  writeChatProjectRecordIfUnset,
   type ChatProjectBinding,
   type StoredChatProject,
 } from './chatProjectBindings';
@@ -131,10 +127,7 @@ export async function getChatProject(conversationId: string): Promise<ChatProjec
   return (await readChatBinding(conversationId)).binding;
 }
 
-/**
- * The chat's usable binding plus whether it was ever bound. A bound chat whose
- * project is gone has no folder at all rather than the active project's.
- */
+/** The chat's usable binding plus whether it was ever bound. */
 export async function readChatBinding(conversationId: string): Promise<{
   /** Whether the chat was ever bound, even to a project that is gone now. */
   stored: StoredChatProject | undefined;
@@ -200,51 +193,9 @@ export async function readEffectiveChatBinding(conversationId: string, rootConve
   return { owner, ...await readChatBinding(owner) };
 }
 
-/**
- * Pin an unbound chat to `project`. The check runs inside the chat's write
- * queue, so a binding the user chose meanwhile is never overwritten by a first
- * use. A project removed meanwhile leaves the chat unbound.
- */
-async function pinChatProject(conversationId: string, project: string): Promise<void> {
-  await writeChatProjectRecordIfUnset(conversationId, metadata => {
-    const match = rootsOf(metadata).find(root => sameFilesystemPath(root, project));
-    return match ? { project: match, path: match } : undefined;
-  });
-}
-
-/** The folder a chat works in now, without pinning it. */
-export async function readChatFolder(conversationId: string, rootConversationId?: string): Promise<{
-  owner: string;
-  stored: StoredChatProject | undefined;
-  folder: string | undefined;
-}> {
-  const { owner, stored, binding } = await readEffectiveChatBinding(conversationId, rootConversationId);
-  return { owner, stored, folder: stored ? binding?.path : (await loadProjectState()).activeProject };
-}
-
-/**
- * The folder a chat's agents work in: its binding, else the active project —
- * which is then pinned to the chat so later sidebar changes do not move it.
- * A chat whose bound project was removed is never re-pinned elsewhere; it gets
- * no project folder (the data directory) until the user picks one. Undefined
- * when there is no project to use. Child runs (subflow lanes) use their root
- * chat's folder unless they were bound themselves.
- */
-export async function resolveConversationProjectDir(conversationId: string): Promise<string | undefined> {
-  const { owner, stored, folder } = await readChatFolder(conversationId);
-  if (stored || !folder || !isValidConversationId(owner)) return folder;
-  try {
-    await pinChatProject(owner, folder);
-    const pinned = await readChatBinding(owner);
-    return pinned.binding?.path ?? (pinned.stored ? undefined : folder);
-  } catch {
-    return folder;
-  }
-}
-
-/** The folder `resolveConversationProjectDir` answers, without pinning a chat that is only looked at. */
-export async function peekConversationProjectDir(conversationId: string): Promise<string | undefined> {
-  return (await readChatFolder(conversationId)).folder;
+/** The folder a chat's agents work in: the one somebody chose for it or for the chat that started it. */
+export async function folderOfWork(conversationId: string, rootConversationId?: string): Promise<string | undefined> {
+  return (await readEffectiveChatBinding(conversationId, rootConversationId)).binding?.path;
 }
 
 /**

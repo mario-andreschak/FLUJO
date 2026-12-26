@@ -19,17 +19,14 @@ const nameOfFolder = (path: string, projects: readonly ProjectInfo[] = []) =>
   projects.find(project => isSamePath(project.path, path))?.name ?? folderName(path);
 
 /** Where it works and when it asks, as under the message box of a chat. */
-export default function WherePart({ draft: { workFolder, approvalPolicy }, onChange, standardFolder }: {
+export default function WherePart({ draft: { workFolder, approvalPolicy }, onChange }: {
   draft: AutomationDraft;
   onChange: (changes: Partial<AutomationDraft>) => void;
-  /** Where one works that says nothing about it. */
-  standardFolder?: string;
 }) {
   const { t } = useI18n();
   const { projects } = useSetupServices();
   const { value: known } = useReading('folders', projects);
-  const path = workFolder === undefined ? standardFolder : workFolder ?? undefined;
-  const folder = path === undefined ? undefined : { path, name: nameOfFolder(path, known) };
+  const folder = workFolder ? { path: workFolder, name: nameOfFolder(workFolder, known) } : undefined;
   const level = LEVELS[approvalPolicy];
   return (
     <Stack spacing={0.5}>

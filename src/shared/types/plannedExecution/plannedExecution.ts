@@ -356,7 +356,7 @@ export interface PlannedExecution {
   modelId?: string;
   /** What the chat it was made in gives whoever answers there. */
   given?: Partial<Pick<ChatSetup, 'instructions' | 'apps' | 'options'>>;
-  /** The folder it works in, `null` for none. Missing on older ones: the folder chosen for new chats. */
+  /** The folder it works in, `null` for none. Missing on older ones until FLUJO starts. */
   workFolder?: string | null;
   /**
    * Optional trusted Persona target. When present the scheduler admits work to

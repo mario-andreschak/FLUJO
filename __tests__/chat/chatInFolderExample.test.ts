@@ -41,8 +41,8 @@ it('starts a chat in a folder with the calls of the example', async () => {
   await new Function('fetch', 'console', `return (async () => {${code}})()`)(fetchFlujo, { log: (line: string) => printed.push(line) });
 
   expect(printed).toEqual(['It is an app.']);
-  const { readChatFolder } = await import('@/backend/services/projects/projectStore');
+  const { folderOfWork } = await import('@/backend/services/projects/projectStore');
   expect(message).toMatchObject({ appendMessages: true, conversation_id: expect.any(String) });
-  expect(await readChatFolder(message!.conversation_id!)).toMatchObject({ folder, stored: { path: folder } });
+  expect(await folderOfWork(message!.conversation_id!)).toBe(folder);
   await fs.rm(folder, { recursive: true });
 });

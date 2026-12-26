@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import path from 'path';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { tellConversationIndex } from '@/backend/execution/flow/conversationNews';
@@ -39,12 +40,8 @@ function shownFolder({ project, path: folder }: ChatProjectBinding): ChatFolder 
 /** The folder the next answer of a chat works in. `next` is one that was picked and counts from that answer on. */
 export async function folderOfChat(conversationId: string, next?: ChatProjectBinding | null): Promise<ChatFolder | undefined> {
   if (next === null) return undefined;
-  const { stored, binding } = next
-    ? { stored: next, binding: await usableBinding(next) }
-    : await readEffectiveChatBinding(conversationId);
-  if (binding) return shownFolder(binding);
-  const project = stored ? undefined : (await loadProjectState()).activeProject;
-  return project ? shownFolder({ project, path: project }) : undefined;
+  const binding = next ? await usableBinding(next) : (await readEffectiveChatBinding(conversationId)).binding;
+  return binding && shownFolder(binding);
 }
 
 export const isSameFolder = (a: ChatSetup['folder'] | null, b: ChatSetup['folder'] | null): boolean =>
@@ -70,6 +67,18 @@ export async function withFolderOfChat(conversationId: string, folder: ChatProje
 
 /** For a run that keeps no chat. */
 export const forgetFolderOfChat = (conversationId: string): Promise<void> => removeChatProjectRecord(conversationId);
+
+/** Work a chat asks for is done in the folder of that chat. `saved`: the chat of that work, when it keeps one. */
+export async function inFolderOfAsker<T>(asker: string | undefined, saved: string | undefined, run: (conversationId: string | undefined) => Promise<T>): Promise<T> {
+  if (!asker) return run(saved);
+  const conversationId = saved ?? randomUUID();
+  await copyFolderOfChat(asker, conversationId);
+  try {
+    return await run(conversationId);
+  } finally {
+    if (!saved) await forgetFolderOfChat(conversationId);
+  }
+}
 
 /**
  * A copy of a chat works where the next answer of the chat does: in `next` when a folder was picked for it. A chat that

@@ -16,9 +16,10 @@ import {
   loadWorkspaceProjectRoots,
   isProjectAwareServer,
   removeProject,
-  resolveConversationProjectDir,
+  folderOfWork,
   setActiveProject,
 } from '@/backend/services/projects/projectStore';
+import { folderOfChat, inFolderOfAsker } from '@/backend/services/projects/chatFolder';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -70,15 +71,32 @@ describe('workspace projects', () => {
     await expect(inWorkspace(() => addProject(path.join(dataRoot, 'missing')))).rejects.toMatchObject({ code: 'WORKSPACE_INVALID_ROOTS' });
   });
 
-  it('pins an unbound chat to the active project and keeps explicit bindings', async () => {
+  it('gives a chat no folder that nobody chose, and keeps the one an older FLUJO wrote down', async () => {
     await inWorkspace(() => addProject(one));
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-1'))).resolves.toBe(one);
-
     await inWorkspace(() => addProject(two));
-    // The earlier chat stays where it started; a fresh chat follows the sidebar.
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-1'))).resolves.toBe(one);
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-2'))).resolves.toBe(two);
+    await fs.mkdir(chatProjectsDir(), { recursive: true });
+    await fs.writeFile(path.join(chatProjectsDir(), 'from-older.json'), JSON.stringify({ version: 1, project: one, path: one }), 'utf8');
+    await expect(inWorkspace(() => folderOfWork('from-older'))).resolves.toBe(one);
+    await expect(inWorkspace(() => folderOfChat('from-older'))).resolves.toEqual({ path: one, name: 'one' });
 
+    await expect(inWorkspace(() => folderOfWork('chat-1'))).resolves.toBeUndefined();
+    await expect(inWorkspace(() => folderOfChat('chat-1'))).resolves.toBeUndefined();
+    await expect(storedChatIds()).resolves.not.toContain('chat-1');
+  });
+
+  it('lets work a chat asks for run in the folder of that chat, and leaves no note when it keeps no chat', async () => {
+    await inWorkspace(() => addProject(one));
+    await inWorkspace(() => bindChatProject('asker', one));
+    const folderOf = async (id: string | undefined) => ({ id, folder: await folderOfWork(id!) });
+    const { id, folder } = await inWorkspace(() => inFolderOfAsker('asker', undefined, folderOf));
+    expect(folder).toBe(one);
+    await expect(inWorkspace(() => folderOfWork(id!))).resolves.toBeUndefined();
+    await inWorkspace(() => inFolderOfAsker('asker', 'saved', folderOf));
+    await expect(inWorkspace(() => folderOfWork('saved'))).resolves.toBe(one);
+  });
+
+  it('keeps explicit bindings', async () => {
+    await inWorkspace(() => addProject(one));
     const worktree = path.join(dataRoot, 'code', 'one.worktrees', 'feat');
     await fs.mkdir(worktree, { recursive: true });
     await inWorkspace(() => bindChatProject('chat-1', one, worktree));
@@ -90,7 +108,8 @@ describe('workspace projects', () => {
 
   it('treats conversation ids that name Object members like any other id', async () => {
     await inWorkspace(() => addProject(one));
-    await expect(inWorkspace(() => resolveConversationProjectDir('constructor'))).resolves.toBe(one);
+    await inWorkspace(() => bindChatProject('constructor', one));
+    await expect(inWorkspace(() => folderOfWork('constructor'))).resolves.toBe(one);
     await expect(inWorkspace(() => getChatProject('toString'))).resolves.toBeUndefined();
     await expect(storedChatIds()).resolves.toEqual(['constructor']);
   });
@@ -114,19 +133,19 @@ describe('workspace projects', () => {
     await expect(inWorkspace(loadProjectState)).resolves.toEqual({ projects: [one], activeProject: one });
     await expect(inWorkspace(() => getChatProject('chat-2'))).resolves.toBeUndefined();
     // Bound before: no folder at all rather than silently moving to `one`.
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-2'))).resolves.toBeUndefined();
+    await expect(inWorkspace(() => folderOfWork('chat-2'))).resolves.toBeUndefined();
     await expect(fs.stat(two)).resolves.toBeTruthy();
 
     // Re-adding the project revives the chat's binding.
     await inWorkspace(() => addProject(two));
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-2'))).resolves.toBe(two);
+    await expect(inWorkspace(() => folderOfWork('chat-2'))).resolves.toBe(two);
   });
 
   it('keeps the data directory default until a project is explicitly chosen', async () => {
     // Folders configured through the workspace editor do not become active implicitly.
     await updateWorkspaceRoots('side', [one, two]);
     await expect(inWorkspace(loadProjectState)).resolves.toEqual({ projects: [one, two], activeProject: undefined });
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-1'))).resolves.toBeUndefined();
+    await expect(inWorkspace(() => folderOfWork('chat-1'))).resolves.toBeUndefined();
     expect((await listWorkspaces()).find(w => w.name === 'side')?.activeProject).toBeUndefined();
   });
 
@@ -140,23 +159,11 @@ describe('workspace projects', () => {
     states.set('lane-1', { conversationId: 'lane-1', rootConversationId: 'root-chat' } as unknown as SharedState);
     try {
       // The sidebar selects `two`, but the lane works where its chat works.
-      await expect(inWorkspace(() => resolveConversationProjectDir('lane-1'))).resolves.toBe(worktree);
+      await expect(inWorkspace(() => folderOfWork('lane-1'))).resolves.toBe(worktree);
       await expect(storedChatIds()).resolves.toEqual(['root-chat']);
     } finally {
       states.delete('lane-1');
     }
-  });
-
-  it('never lets a first-use pin overwrite a binding chosen meanwhile', async () => {
-    await inWorkspace(() => addProject(one));
-    await inWorkspace(() => addProject(two));
-    // The user's choice and the agent's first tool call race for the same chat.
-    const [, resolved] = await Promise.all([
-      inWorkspace(() => bindChatProject('chat-1', one)),
-      inWorkspace(() => resolveConversationProjectDir('chat-1')),
-    ]);
-    await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toEqual({ project: one, path: one });
-    expect(resolved).toBe(one);
   });
 
   it('lets a workspace save repair an unreadable metadata file', async () => {
@@ -184,7 +191,7 @@ describe('workspace projects', () => {
       fs.writeFile(path.join(chatProjectsDir(), `chat-${index}.json`), record, 'utf8')));
     await inWorkspace(() => bindChatProject('chat-2000', one));
     // The oldest choice survives: the previous shared list dropped it past 2000 chats.
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-0'))).resolves.toBe(one);
+    await expect(inWorkspace(() => folderOfWork('chat-0'))).resolves.toBe(one);
     await expect(inWorkspace(() => getChatProject('chat-2000'))).resolves.toEqual({ project: one, path: one });
     await expect(storedChatIds()).resolves.toHaveLength(2001);
   });
@@ -194,10 +201,10 @@ describe('workspace projects', () => {
     await inWorkspace(() => addProject(two));
     await inWorkspace(() => bindChatProject('chat-1', one));
     await fs.writeFile(path.join(chatProjectsDir(), 'chat-1.json'), '{"project": ', 'utf8');
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-1'))).resolves.toBeUndefined();
+    await expect(inWorkspace(() => folderOfWork('chat-1'))).resolves.toBeUndefined();
     // Picking a folder again repairs it.
     await inWorkspace(() => bindChatProject('chat-1', two));
-    await expect(inWorkspace(() => resolveConversationProjectDir('chat-1'))).resolves.toBe(two);
+    await expect(inWorkspace(() => folderOfWork('chat-1'))).resolves.toBe(two);
   });
 
   it('exposes the active project first plus existing worktree folders as roots', async () => {
@@ -217,7 +224,8 @@ describe('workspace projects', () => {
       name: 'x', transport: 'stdio', command: 'node', args: [], env: {}, internalPackage, ...extra,
     }) as unknown as MCPServerConfig;
     expect(isProjectAwareServer(shipped('@mario.andreschak/mcp-bash'))).toBe(true);
-    await expect(inWorkspace(() => resolveConversationProjectDir('c'))).resolves.toBe(one);
+    await inWorkspace(() => bindChatProject('c', one));
+    await expect(inWorkspace(() => folderOfWork('c'))).resolves.toBe(one);
     expect(isProjectAwareServer(shipped('@mario.andreschak/mcp-flujo'))).toBe(false);
     expect(isProjectAwareServer(shipped('@mario.andreschak/mcp-bash', { isolation: {} } as Partial<MCPServerConfig>))).toBe(false);
     expect(isProjectAwareServer(null)).toBe(false);

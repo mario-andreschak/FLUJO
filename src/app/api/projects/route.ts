@@ -62,8 +62,6 @@ interface ProjectEntry extends ProjectGitState, ChatFolderUse {
 interface ChatProjectEntry extends ChatFolderUse {
   project: string;
   path: string;
-  /** False while the chat still follows the workspace's active project. */
-  pinned: boolean;
   git: ProjectGitStatus | null;
 }
 
@@ -93,13 +91,9 @@ async function payload(conversationId?: string) {
 
   let chat: ChatProjectEntry | null = null;
   // A subflow chat shows the folder its agents actually use: its root chat's.
-  const { stored, binding } = conversationId
-    ? await readEffectiveChatBinding(conversationId)
-    : { stored: undefined, binding: undefined };
-  // A chat bound to a removed project has no folder; it never follows the sidebar.
-  const chatProject = binding?.project ?? (stored ? undefined : activeProject);
-  const chatPath = binding?.path ?? (stored ? undefined : activeProject);
-  if (chatProject && chatPath) {
+  const binding = conversationId ? (await readEffectiveChatBinding(conversationId)).binding : undefined;
+  if (binding) {
+    const { project: chatProject, path: chatPath } = binding;
     const sameAsProject = sameFilesystemPath(chatProject, chatPath);
     const [git, use] = await Promise.all([
       sameAsProject
@@ -107,7 +101,7 @@ async function payload(conversationId?: string) {
         : gitStateOf(chatPath).then(({ git }) => git),
       chatFolderUse(chatPath),
     ]);
-    chat = { project: chatProject, path: chatPath, pinned: Boolean(binding), git, ...use };
+    chat = { project: chatProject, path: chatPath, git, ...use };
   }
   return { projects: entries, activeProject: activeProject ?? null, chat };
 }

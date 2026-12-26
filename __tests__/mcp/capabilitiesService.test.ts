@@ -72,10 +72,10 @@ jest.mock('@/backend/services/mcp/lifecycleCoordinator', () => {
   return { ...actual, waitUntilUnused: jest.fn(actual.waitUntilUnused) };
 });
 
-const foldersForResourceListMock = jest.fn();
+const foldersForToolCallMock = jest.fn();
 jest.mock('@/backend/services/mcp/roots', () => ({
   ...jest.requireActual('@/backend/services/mcp/roots'),
-  foldersForResourceList: (...a: unknown[]) => foldersForResourceListMock(...a),
+  foldersForToolCall: (...a: unknown[]) => foldersForToolCallMock(...a),
 }));
 
 import { MCPService } from '@/backend/services/mcp';
@@ -344,7 +344,7 @@ describe('MCPService.listServerResources', () => {
 describe("MCPService.listServerResources for a chat", () => {
   it('sends the folders of the chat that asks, keeps the lists of two chats apart and sends none without a chat', async () => {
     createNewClientMock.mockReturnValue(makeClient({ getServerCapabilities: () => ({ resources: { listChanged: true } }) }));
-    foldersForResourceListMock.mockImplementation(async (_config: unknown, chat: string) => ({ cwd: `/code/${chat}` }));
+    foldersForToolCallMock.mockImplementation(async (_config: unknown, chat: string) => ({ cwd: `/code/${chat}` }));
     listResourcesMock.mockImplementation(async (_client, _name, _cursor, folders) => ({
       resources: [{ uri: `file://${folders.cwd ?? 'everything'}`, name: 'file' }],
     }));
