@@ -20,6 +20,9 @@ const log = createLogger('app/api/browse/route');
  *
  * Without `path` the user's home directory is served. The response includes
  * the available drives on Windows so the picker can jump between them.
+ *
+ * What a person looks for comes first: in the home directory Documents, Desktop
+ * and Downloads, everywhere folders before files, and hidden folders after the others.
  */
 
 const json = (body: unknown, status = 200) =>
@@ -45,6 +48,13 @@ async function listWindowsDrives(): Promise<string[]> {
   return checks
     .filter((c): c is PromiseFulfilledResult<string> => c.status === 'fulfilled')
     .map(c => c.value);
+}
+
+/** Linux writes down what these are called in the language of the person. */
+async function foldersOfPerson(home: string): Promise<string[]> {
+  const names = await fs.readFile(path.join(home, '.config', 'user-dirs.dirs'), 'utf8').catch(() => '');
+  return [['DOCUMENTS', 'Documents'], ['DESKTOP', 'Desktop'], ['DOWNLOAD', 'Downloads']]
+    .map(([kind, usual]) => new RegExp(`^XDG_${kind}_DIR="\\$HOME/([^"]+)"`, 'm').exec(names)?.[1] ?? usual);
 }
 
 async function GET_handler(request: NextRequest) {
@@ -73,19 +83,20 @@ async function GET_handler(request: NextRequest) {
       return json({ error: message }, 400);
     }
 
+    const home = os.homedir();
+    const first = target === home ? await foldersOfPerson(home) : [];
+    const rank = ({ name, isDirectory }: BrowseEntry) => {
+      if (!isDirectory) return first.length + 2;
+      if (name.startsWith('.')) return first.length + 1;
+      return first.includes(name) ? first.indexOf(name) : first.length;
+    };
     const entries: BrowseEntry[] = dirents
       .map(dirent => ({
         name: dirent.name,
         path: path.join(target, dirent.name),
         isDirectory: dirent.isDirectory(),
       }))
-      .sort((a, b) =>
-        a.isDirectory !== b.isDirectory
-          ? a.isDirectory
-            ? -1
-            : 1
-          : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-      );
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
     const parentPath = path.dirname(target);
     return json({
@@ -93,7 +104,7 @@ async function GET_handler(request: NextRequest) {
       // At a filesystem top (posix "/", Windows drive root) dirname returns
       // the path itself — report no parent instead of a self-loop.
       parent: parentPath === target ? null : parentPath,
-      home: os.homedir(),
+      home,
       sep: path.sep,
       drives: process.platform === 'win32' ? await listWindowsDrives() : [],
       entries,

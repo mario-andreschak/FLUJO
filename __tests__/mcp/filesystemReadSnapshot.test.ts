@@ -152,7 +152,7 @@ it.each([
   const { handle } = descriptor(body, mediaCap + 1);
   const { result, payload } = await read({ path: path.resolve('/synthetic/extensionless'), ...args });
   expect(result.isError).toBe(true);
-  expect(payload.error).toMatch(/Media file is too large/);
+  expect(payload.error).toMatch(/not text, and too large to load/);
   expect(handle.read).toHaveBeenCalledTimes(1);
   expect(handle.close).toHaveBeenCalledTimes(1);
 });

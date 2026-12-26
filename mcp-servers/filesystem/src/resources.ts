@@ -31,13 +31,6 @@ type MCPServiceResponse<T> = {
 const resLog = createLogger('backend/services/mcp/internal/filesystemResources');
 
 export const FILESYSTEM_APP_URI = 'ui://filesystem/browser';
-/**
- * #216: the docked "dev canvas" diff app. A `pip`-capable, persistent surface
- * that the mutation tools (`write_file`, `edit_file`) point their `_meta.ui`
- * link at, so every edit feeds the SAME docked tab and updates in place instead
- * of spawning a fresh iframe per write.
- */
-export const DEVCANVAS_DIFF_URI = 'ui://devcanvas/diff';
 const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 
 /**
@@ -161,7 +154,7 @@ export async function readTouchedFileResource(uri: string): Promise<MCPServiceRe
   }
 }
 
-/** resources/list for the filesystem server: the browser app + diff canvas + tracked files. */
+/** resources/list for the filesystem server: the browser app + tracked files. */
 export function filesystemListResources(): { resources: MCPResource[]; error?: string } {
   return {
     resources: [
@@ -171,12 +164,6 @@ export function filesystemListResources(): { resources: MCPResource[]; error?: s
         mimeType: APP_MIME_TYPE,
         description: 'Interactive file browser (navigate, preview, upload, download) for the filesystem server.',
       },
-      {
-        uri: DEVCANVAS_DIFF_URI,
-        name: 'devcanvas_diff',
-        mimeType: APP_MIME_TYPE,
-        description: 'Docked diff canvas that shows file writes/edits live as they happen (pip display mode).',
-      },
       ...touchedFileResources(),
     ],
   };
@@ -184,15 +171,14 @@ export function filesystemListResources(): { resources: MCPResource[]; error?: s
 
 /** True when a URI is one this module serves. */
 export function isFilesystemAppUri(uri: string): boolean {
-  return uri === FILESYSTEM_APP_URI || uri === DEVCANVAS_DIFF_URI;
+  return uri === FILESYSTEM_APP_URI;
 }
 
-/** resources/read for the filesystem server's built-in MCP Apps. */
+/** resources/read for the filesystem server's built-in MCP App. */
 export function filesystemReadResource(uri: string): MCPServiceResponse<MCPReadResourceResult> {
   if (!isFilesystemAppUri(uri)) {
     return { success: false, error: `Not a filesystem app URI: ${uri}`, statusCode: 404 };
   }
-  const html = uri === DEVCANVAS_DIFF_URI ? DEVCANVAS_DIFF_HTML : FILESYSTEM_APP_HTML;
   return {
     success: true,
     data: {
@@ -200,7 +186,7 @@ export function filesystemReadResource(uri: string): MCPServiceResponse<MCPReadR
         {
           uri,
           mimeType: APP_MIME_TYPE,
-          text: html,
+          text: FILESYSTEM_APP_HTML,
           // Self-contained: no external network/resources, so the default-deny
           // sandbox CSP is sufficient. An empty `ui` block still marks intent.
           _meta: { ui: { csp: {}, permissions: {} } },
@@ -478,249 +464,6 @@ const FILESYSTEM_APP_HTML = `<!doctype html>
   }).catch(function (e) {
     setMsg(listEl, "Failed to initialize app: " + (e && e.message ? e.message : e), true);
   });
-})();
-</script>
-</body>
-</html>`;
-
-
-/**
- * #216 — the docked diff canvas View. Dependency-free, backtick-free MCP Apps
- * client over postMessage (same dialect as the file browser above). It
- * advertises `pip` support so FLUJO can dock it, and renders a live, newest-
- * first log of file writes/edits fed through the standard tool-result channel.
- * Each `write_file` / `edit_file` result appends a change card; re-feeds for the
- * same docked tab update it in place (no new iframe).
- */
-const DEVCANVAS_DIFF_HTML = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
-  :root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --border:#d0d7de; --accent:#1565c0; --add:#e6ffed; --addln:#22863a; --del:#ffebe9; --delln:#cf222e; --hover:#f6f8fa; --gutter:#f6f8fa; }
-  [data-theme="dark"] { --bg:#1e1e1e; --fg:#e8e8e8; --muted:#9e9e9e; --border:#3a3a3a; --accent:#64b5f6; --add:#0f2f18; --addln:#7bd88f; --del:#3b1518; --delln:#ff7b72; --hover:#2a2a2a; --gutter:#252525; }
-  * { box-sizing: border-box; }
-  html,body { margin:0; padding:0; height:100%; }
-  body { font: 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--fg); }
-  #wrap { padding:10px; }
-  h3 { margin:0 0 8px; font-size:14px; }
-  .empty { color:var(--muted); padding:10px 2px; }
-  .card { border:1px solid var(--border); border-radius:6px; margin-bottom:8px; overflow:hidden; }
-  .card h4 { margin:0; padding:6px 10px; background:var(--hover); font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; word-break:break-all; display:flex; gap:8px; align-items:center; }
-  .badge { font-size:11px; padding:1px 6px; border-radius:10px; border:1px solid var(--border); color:var(--muted); }
-  .stat { font-size:11px; color:var(--addln); }
-  pre { margin:0; padding:8px 10px; max-height:320px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:var(--bg); }
-  .diff-section { border-top:1px solid var(--border); }
-  .diff-section:first-of-type { border-top:0; }
-  .diff-label { padding:4px 8px; color:var(--muted); font-size:11px; background:var(--hover); border-bottom:1px solid var(--border); }
-  .diff-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); min-height:34px; overflow:auto; }
-  .pane { min-width:0; overflow:auto; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  .pane + .pane { border-left:1px solid var(--border); }
-  .pane-title { position:sticky; top:0; z-index:1; padding:4px 8px; font:600 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--gutter); border-bottom:1px solid var(--border); }
-  .line { display:grid; grid-template-columns:42px minmax(max-content,1fr); min-height:18px; }
-  .line-no { padding:0 7px; text-align:right; color:var(--muted); background:var(--gutter); user-select:none; border-right:1px solid var(--border); }
-  .line-code { padding:0 8px; white-space:pre; }
-  .removed { background:var(--del); color:var(--delln); }
-  .added { background:var(--add); color:var(--addln); }
-  .empty-side { padding:12px; color:var(--muted); font-style:italic; }
-  @media (max-width:700px) { .diff-grid { grid-template-columns:1fr; } .pane + .pane { border-left:0; border-top:1px solid var(--border); } }
-</style>
-</head>
-<body>
-<div id="wrap">
-  <h3>Diff canvas</h3>
-  <div id="log"><div class="empty">Waiting for file writes / edits...</div></div>
-</div>
-<script>
-(function () {
-  var parentWin = window.parent;
-  var logEl = document.getElementById("log");
-  var changes = [];
-  var seen = 0;
-
-  function post(msg) { parentWin.postMessage(msg, "*"); }
-  function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
-
-  function applyTheme(ctx) {
-    var theme = ctx && ctx.theme ? ctx.theme : "light";
-    document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
-  }
-  function sendSize() {
-    try {
-      var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
-      notify("ui/notifications/size-changed", { width: 0, height: h });
-    } catch (e) {}
-  }
-  function payloadOf(result) {
-    if (!result) return null;
-    if (result.structuredContent) return result.structuredContent;
-    try {
-      var t = result.content && result.content[0] && result.content[0].text;
-      return t ? JSON.parse(t) : null;
-    } catch (e) { return null; }
-  }
-
-  function render() {
-    if (!changes.length) { logEl.innerHTML = '<div class="empty">Waiting for file writes / edits...</div>'; sendSize(); return; }
-    logEl.innerHTML = "";
-    for (var i = changes.length - 1; i >= 0; i--) {
-      var c = changes[i];
-      var card = document.createElement("div"); card.className = "card";
-      var h = document.createElement("h4");
-      var nm = document.createElement("span"); nm.textContent = c.path || "(unknown path)"; nm.style.flex = "1";
-      h.appendChild(nm);
-      if (c.mode) { var b = document.createElement("span"); b.className = "badge"; b.textContent = c.mode; h.appendChild(b); }
-      if (c.stat) { var s = document.createElement("span"); s.className = "stat"; s.textContent = c.stat; h.appendChild(s); }
-      card.appendChild(h);
-      if (Array.isArray(c.comparisons) && c.comparisons.length) {
-        c.comparisons.forEach(function (comparison, index) {
-          renderSideBySide(card, comparison.oldText, comparison.newText, comparison.label || (c.comparisons.length > 1 ? "Edit " + (index + 1) : ""));
-        });
-      } else if (c.diffText) {
-        renderUnifiedDiff(card, c.diffText);
-      } else if (c.body) {
-        renderSideBySide(card, "", c.body, "New content");
-      }
-      logEl.appendChild(card);
-    }
-    sendSize();
-  }
-
-  function textLines(value) {
-    if (typeof value !== "string" || value.length === 0) return [];
-    return value.replace(/\\r\\n?/g, "\\n").split("\\n");
-  }
-
-  function appendPane(grid, title, lines, kind) {
-    var pane = document.createElement("div"); pane.className = "pane";
-    var paneTitle = document.createElement("div"); paneTitle.className = "pane-title"; paneTitle.textContent = title; pane.appendChild(paneTitle);
-    if (!lines.length) {
-      var empty = document.createElement("div"); empty.className = "empty-side"; empty.textContent = "(empty / not captured)"; pane.appendChild(empty);
-    } else {
-      lines.forEach(function (text, index) {
-        var row = document.createElement("div"); row.className = "line " + kind;
-        var no = document.createElement("span"); no.className = "line-no"; no.textContent = String(index + 1);
-        var code = document.createElement("span"); code.className = "line-code"; code.textContent = text || " ";
-        row.appendChild(no); row.appendChild(code); pane.appendChild(row);
-      });
-    }
-    grid.appendChild(pane);
-  }
-
-  function renderSideBySide(card, oldText, newText, label) {
-    var section = document.createElement("div"); section.className = "diff-section";
-    if (label) { var caption = document.createElement("div"); caption.className = "diff-label"; caption.textContent = label; section.appendChild(caption); }
-    var grid = document.createElement("div"); grid.className = "diff-grid";
-    appendPane(grid, "Before", textLines(oldText), "removed");
-    appendPane(grid, "After", textLines(newText), "added");
-    section.appendChild(grid); card.appendChild(section);
-  }
-
-  function renderUnifiedDiff(card, diffText) {
-    var oldLines = [], newLines = [];
-    textLines(diffText).forEach(function (line) {
-      if (line.indexOf("--- ") === 0 || line.indexOf("+++ ") === 0 || line.indexOf("\\\\ No newline") === 0) return;
-      if (line.indexOf("@@") === 0) { oldLines.push(line); newLines.push(line); return; }
-      if (line.charAt(0) === "-") { oldLines.push(line.slice(1)); return; }
-      if (line.charAt(0) === "+") { newLines.push(line.slice(1)); return; }
-      var context = line.charAt(0) === " " ? line.slice(1) : line;
-      oldLines.push(context); newLines.push(context);
-    });
-    renderSideBySide(card, oldLines.join("\\n"), newLines.join("\\n"), "Unified diff");
-  }
-
-  function addFromResult(payload, args) {
-    if (!payload && !args) return;
-    var p = payload || {};
-    var a = args || {};
-    if (p.snapshotDiff) {
-      var sd = p.snapshotDiff;
-      var files = Array.isArray(sd.changedFiles) ? sd.changedFiles : [];
-      var change = {
-        path: (sd.nodeName || sd.nodeId || "Snapshot") + " — " + (sd.root || ""),
-        mode: "snapshot",
-        stat: files.length + " file(s)",
-        body: files.map(function (f) { return (f.status || "?") + "  " + (f.path || ""); }).join("\\n")
-          + (sd.resourceUri ? "\\n\\nPatch resource: " + sd.resourceUri : "")
-      };
-      changes.push(change);
-      render();
-      if (sd.resourceUri) {
-        rpc("resources/read", { uri: sd.resourceUri }).then(function (result) {
-          var contents = result && result.contents;
-          var text = contents && contents[0] && contents[0].text;
-          if (typeof text === "string" && text.length) {
-            change.diffText = text;
-            render();
-          }
-        }).catch(function () {});
-      }
-      return;
-    }
-    var change = { path: p.path || a.path || "", mode: p.mode || (a.edits ? "edit" : (a.diff ? "diff" : undefined)), stat: "", body: "", diffText: "", comparisons: [] };
-    if (p.diff && (typeof p.diff.added === "number" || typeof p.diff.removed === "number")) {
-      change.stat = "+" + (p.diff.added || 0) + " -" + (p.diff.removed || 0);
-    } else if (typeof p.bytesWritten === "number") {
-      change.stat = p.bytesWritten + " B";
-    } else if (typeof p.editsApplied === "number") {
-      change.stat = p.editsApplied + " edit(s)";
-    } else if (typeof p.applied === "number") {
-      change.stat = p.applied + " edit(s)";
-    }
-    if (Array.isArray(a.edits)) {
-      change.comparisons = a.edits.slice(0, 50).map(function (edit, index) {
-        return {
-          oldText: typeof edit.oldText === "string" ? edit.oldText.slice(0, 12000) : "",
-          newText: typeof edit.newText === "string" ? edit.newText.slice(0, 12000) : "",
-          label: "Edit " + (index + 1) + (edit.startLine ? " near line " + edit.startLine : "")
-        };
-      });
-    } else if (typeof a.diff === "string") change.diffText = a.diff.slice(0, 30000);
-    else if (typeof a.content === "string") change.body = a.content.slice(0, 30000);
-    changes.push(change);
-    render();
-  }
-
-  var lastArgs = null;
-  window.addEventListener("message", function (event) {
-    var m = event.data;
-    if (!m || m.jsonrpc !== "2.0") return;
-    if (m.method === "ui/notifications/host-context-changed") { applyTheme(m.params); return; }
-    if (m.method === "ui/notifications/tool-input") { lastArgs = m.params && m.params.arguments; return; }
-    if (m.method === "ui/notifications/tool-result") {
-      addFromResult(payloadOf(m.params && m.params.result ? m.params.result : m.params), lastArgs);
-      lastArgs = null;
-      return;
-    }
-    if (m.method === "ping" && m.id !== undefined) { post({ jsonrpc: "2.0", id: m.id, result: {} }); return; }
-    if (m.method === "ui/resource-teardown" && m.id !== undefined) { post({ jsonrpc: "2.0", id: m.id, result: {} }); return; }
-  });
-
-  // Handshake: advertise pip so the host can dock this app.
-  var idc = 1; var pending = {};
-  function rpc(method, params) {
-    return new Promise(function (resolve, reject) {
-      var id = idc++; pending[id] = { resolve: resolve, reject: reject };
-      post({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
-    });
-  }
-  window.addEventListener("message", function (event) {
-    var m = event.data;
-    if (!m || m.jsonrpc !== "2.0") return;
-    if (m.id !== undefined && (m.result !== undefined || m.error !== undefined)) {
-      var pr = pending[m.id]; if (!pr) return; delete pending[m.id];
-      if (m.error) pr.reject(new Error(m.error.message || "RPC error")); else pr.resolve(m.result);
-    }
-  });
-  rpc("ui/initialize", {
-    appInfo: { name: "devcanvas-diff", version: "1.0.0" },
-    appCapabilities: { availableDisplayModes: ["inline", "fullscreen", "pip"] },
-    protocolVersion: "${MCP_APPS_PROTOCOL_VERSION}"
-  }).then(function (result) {
-    applyTheme(result && result.hostContext);
-    notify("ui/notifications/initialized", {});
-    sendSize();
-  }).catch(function () { sendSize(); });
 })();
 </script>
 </body>

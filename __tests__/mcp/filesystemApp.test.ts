@@ -22,7 +22,8 @@ jest.mock('@modelcontextprotocol/ext-apps', () => ({
 // first evaluated. Import it here only to keep the test self-documenting.
 const LATEST_PROTOCOL_VERSION = '2026-01-26';
 
-import { filesystemReadResource, FILESYSTEM_APP_URI, DEVCANVAS_DIFF_URI } from '../../mcp-servers/filesystem/src/resources';
+import { filesystemListResources, filesystemReadResource, FILESYSTEM_APP_URI } from '../../mcp-servers/filesystem/src/resources';
+import { filesystemToolDefinitions } from '../../mcp-servers/filesystem/src/tools';
 import { Script } from 'node:vm';
 
 function appHtml(): string {
@@ -34,20 +35,15 @@ function appHtml(): string {
   return html as string;
 }
 
-function devcanvasHtml(): string {
-  const res = filesystemReadResource(DEVCANVAS_DIFF_URI);
-  expect(res.success).toBe(true);
-  const content = res.data?.contents?.[0];
-  const html = content && 'text' in content ? content.text : undefined;
-  expect(typeof html).toBe('string');
-  return html as string;
-}
-
 describe('filesystem MCP App', () => {
-  it('advertises inline, fullscreen, and pip from every published app View', () => {
-    for (const html of [appHtml(), devcanvasHtml()]) {
-      expect(html).toContain('availableDisplayModes: ["inline", "fullscreen", "pip"]');
-    }
+  it('advertises inline, fullscreen, and pip from the published app View', () => {
+    expect(appHtml()).toContain('availableDisplayModes: ["inline", "fullscreen", "pip"]');
+  });
+
+  it('opens no window for a file that is written: FLUJO shows what changed itself', () => {
+    const withWindow = filesystemToolDefinitions().filter(({ _meta }) => _meta?.ui).map(({ name }) => name);
+    expect(withWindow).toEqual(['file_browser_ui']);
+    expect(filesystemListResources().resources.map(({ uri }) => uri)).toEqual([FILESYSTEM_APP_URI]);
   });
 
   it('sends ui/message content as an array of content blocks (not a bare object)', () => {
@@ -68,24 +64,8 @@ describe('filesystem MCP App', () => {
     expect(LATEST_PROTOCOL_VERSION).toBeTruthy();
   });
 
-  it('uses LATEST_PROTOCOL_VERSION from ext-apps in devcanvas-diff ui/initialize', () => {
-    const html = devcanvasHtml();
-    expect(html).toContain(`protocolVersion: "${LATEST_PROTOCOL_VERSION}"`);
-    expect(LATEST_PROTOCOL_VERSION).toBeTruthy();
-  });
-
-  it('renders literal edits and unified patches as red/green side-by-side diffs', () => {
-    const html = devcanvasHtml();
-    expect(html).toContain('grid-template-columns:minmax(0,1fr) minmax(0,1fr)');
-    expect(html).toContain('renderSideBySide(card, comparison.oldText, comparison.newText');
-    expect(html).toContain('renderUnifiedDiff(card, c.diffText)');
-    expect(html).toContain('className = "line " + kind');
-    expect(html).toContain('oldText: typeof edit.oldText');
-    expect(html).toContain('newText: typeof edit.newText');
-  });
-
-  it('ships syntactically valid devcanvas JavaScript', () => {
-    const html = devcanvasHtml();
+  it('ships syntactically valid JavaScript', () => {
+    const html = appHtml();
     const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), match => match[1]);
     expect(scripts).toHaveLength(1);
     expect(() => new Script(scripts[0])).not.toThrow();

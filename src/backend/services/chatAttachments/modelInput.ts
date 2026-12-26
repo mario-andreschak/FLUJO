@@ -88,39 +88,38 @@ export function pagePictureCount(model: ModelIdentity): number {
   return Math.max(1, Math.floor((window / 2) / TOKENS_PER_PAGE_PICTURE));
 }
 
-async function pdfForModel(
-  dataUrl: string,
+/** A PDF as an AI reads it that gets no PDF files: its text, and as many `pictures` of its pages. */
+export async function pdfForReading(
+  bytes: Buffer,
   name: string,
-  model: ModelIdentity,
-  limits: ChatAttachmentLimits,
-): Promise<unknown[]> {
+  { pictures: maxPages, limits, because = '' }: { pictures: number; limits: ChatAttachmentLimits; because?: string },
+): Promise<Array<OpenAI.ChatCompletionContentPartText | OpenAI.ChatCompletionContentPartImage>> {
   const label = `PDF "${name}"`;
-  const bytes = Buffer.from(parseDataUrl(dataUrl)?.base64 ?? '', 'base64');
   let pdf: Awaited<ReturnType<typeof cachedPdfText>>;
   try {
     pdf = await cachedPdfText(bytes, limits);
   } catch (error) {
-    log.warn('Could not turn a PDF attachment into text for a model without PDF support', error);
+    log.warn('Could not read a PDF for an AI that gets no PDF files', error);
     return [{ type: 'text', text: `[${label} not sent: it could not be read.]` }];
   }
   const textPart = pdf.cut ? `; the first ${limits.maxTextCharacters} characters of its text` : '';
 
-  if (modelSeesImages(model)) {
+  if (maxPages > 0) {
     try {
-      const pictures = await cachedPdfPages(bytes, { maxPages: pagePictureCount(model), maxBytes: limits.maxInlineBytes });
+      const pictures = await cachedPdfPages(bytes, { maxPages, maxBytes: limits.maxInlineBytes });
       if (pictures.images.length > 0) {
         const shown = pictures.images.length;
         const rest = shown < pdf.pages
           ? ` Pages ${shown + 1}-${pdf.pages} were not drawn, to leave room in the conversation${pdf.hasText ? '; their text is included' : ''}.`
           : '';
         const head = pdf.hasText
-          ? `[${label} (${pagesText(pdf.pages)}${textPart}). This model cannot read PDF files, so FLUJO sent its text and pictures of ${pageRange(shown)}.${rest}]\n${pdf.text}`
-          : `[${label} (${pagesText(pdf.pages)}) has no text layer (it may be a scan). This model cannot read PDF files, so FLUJO sent pictures of ${pageRange(shown)}.${rest}]`;
+          ? `[${label} (${pagesText(pdf.pages)}${textPart}). ${because}FLUJO sent its text and pictures of ${pageRange(shown)}.${rest}]\n${pdf.text}`
+          : `[${label} (${pagesText(pdf.pages)}) has no text layer (it may be a scan). ${because}FLUJO sent pictures of ${pageRange(shown)}.${rest}]`;
         return [
           { type: 'text', text: head },
           ...pictures.images.flatMap(image => [
-            { type: 'text', text: `[Page ${image.page} of "${name}"]` },
-            { type: 'image_url', image_url: { url: image.dataUrl } },
+            { type: 'text' as const, text: `[Page ${image.page} of "${name}"]` },
+            { type: 'image_url' as const, image_url: { url: image.dataUrl } },
           ]),
         ];
       }
@@ -129,9 +128,9 @@ async function pdfForModel(
     }
   }
   if (!pdf.hasText) {
-    return [{ type: 'text', text: `[${label} (${pagesText(pdf.pages)}) not sent: this model cannot read PDF files and this one has no text layer (it may be a scan).]` }];
+    return [{ type: 'text', text: `[${label} (${pagesText(pdf.pages)}) not sent: ${because ? 'this model cannot read PDF files and this one' : 'it'} has no text layer (it may be a scan)${because ? '' : ', and its pages could not be drawn'}.]` }];
   }
-  return [{ type: 'text', text: `[${label} (${pagesText(pdf.pages)}${textPart}). This model cannot read PDF files, so FLUJO sent its text:]\n${pdf.text}` }];
+  return [{ type: 'text', text: `[${label} (${pagesText(pdf.pages)}${textPart}). ${because}FLUJO sent its text:]\n${pdf.text}` }];
 }
 
 /**
@@ -189,7 +188,11 @@ export async function adaptMediaInputsForModel(
       const heic = readsHeic ? undefined : heicImageMime(part);
       if (pdf) {
         limits ??= await loadLimits();
-        content.push(...await pdfForModel(pdf, attachedFileName(part) ?? composerFileName(parts[index - 1]) ?? 'attachment.pdf', model, limits));
+        content.push(...await pdfForReading(
+          Buffer.from(parseDataUrl(pdf)?.base64 ?? '', 'base64'),
+          attachedFileName(part) ?? composerFileName(parts[index - 1]) ?? 'attachment.pdf',
+          { pictures: modelSeesImages(model) ? pagePictureCount(model) : 0, limits, because: 'This model cannot read PDF files, so ' },
+        ));
       } else if (heic) {
         content.push({ type: 'text', text: `[Attachment not sent: this model cannot read ${heic === 'image/heic' ? 'HEIC' : 'HEIF'} photos. Ask for a JPEG or PNG copy if it matters.]` });
       } else {

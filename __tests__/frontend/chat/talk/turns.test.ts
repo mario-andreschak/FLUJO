@@ -112,6 +112,13 @@ describe('turnsOf', () => {
     expect(slots[2].kind === 'files' && slots[2].files).toHaveLength(2);
   });
 
+  it('opens no window of the app for files in an older chat, since the changed files stand there', () => {
+    const [turn] = turnsIn([
+      asks('1'), calls('2', 'a', 'write_file'), results('3', 'a', 'ok', { ui: { uri: 'ui://devcanvas/diff', serverName: 'filesystem' } }), answers('4', 'Done'),
+    ]);
+    expect(turn.parts.filter(part => part.kind === 'slot')).toEqual([]);
+  });
+
   it('leaves nothing of a workflow the person did not allow but their no', () => {
     const [turn] = turnsIn([asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', 'tool denied'), answers('4')]);
     expect(turn.parts.map(part => part.kind === 'slot' ? part.slot.kind : part.kind)).toEqual(['answered', 'text']);

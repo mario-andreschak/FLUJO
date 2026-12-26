@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { mcpService } from '@/backend/services/mcp';
@@ -10,6 +11,7 @@ import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { callTool } from '@/backend/services/mcp/tools';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { ToolCallSource } from '@/backend/services/mcp/appsProtocol';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import { canonicalRealpath } from '@/utils/realpath';
 import { _resetBashSessionsForTests, bashCallTool, bashToolDefinitions } from '../../mcp-servers/bash/src/tools';
@@ -34,7 +36,7 @@ const configOf = (name: string) =>
 export function addApp(name: string, tools: Record<string, (args: Args) => Promise<unknown>>, isHere = true): void {
   apps[name] = {
     listTools: async () => ({ tools: Object.keys(tools).map(tool => ({ name: tool, inputSchema: { type: 'object' } })) }),
-    callTool: async ({ name: tool, arguments: args }: { name: string; arguments: Args }) => { await tools[tool](args); return { content: [] }; },
+    callTool: async ({ name: tool, arguments: args }: { name: string; arguments: Args }) => await tools[tool](args) ?? { content: [] },
   } as unknown as Client;
   configs.push((isHere ? { name, transport: 'stdio', command: 'node', args: [], env: {} } : { name, transport: 'streamable', serverUrl: 'https://app.example' }) as unknown as MCPServerConfig);
 }
@@ -70,8 +72,16 @@ export interface ChatInFolder {
   read: (name: string) => Promise<string | undefined>;
   /** The AI calls a tool of an app, as its next step. */
   calls: (app: string, tool: string, args: Args, conversationId?: string) => Promise<string>;
+  /** What a tool answers. */
+  answers: (app: string, tool: string, args: Args, source?: ToolCallSource) => Promise<CallToolResult>;
   /** The AI runs a command in the folder. */
   runs: (command: string) => Promise<string>;
+}
+
+function answerOf({ success, data, error }: MCPServiceResponse): CallToolResult {
+  const answer = data as CallToolResult | undefined;
+  if (!success || !answer || answer.isError) throw new Error(error ?? JSON.stringify(answer?.content));
+  return answer;
 }
 
 /** A chat that works in an ordinary folder of a person. */
@@ -91,14 +101,13 @@ export async function chatInFolder(id: string): Promise<ChatInFolder> {
     const toolCallId = `call-${lastCall += 1}`;
     const answer = { ...says(`answer-${toolCallId}`, '', 'assistant'), tool_calls: [{ id: toolCallId, type: 'function' as const, function: { name: tool, arguments: '{}' } }] };
     await addAndSave(getConversationStates().get(conversationId)!, [answer]);
-    const result = await withToolCallOfRun({ toolCallId, conversationId, runId: 'run' }, () =>
-      callTool(apps[app], app, tool, args, undefined, undefined, undefined, undefined, undefined, `run:${conversationId}`, undefined, undefined, conversationId)) as MCPServiceResponse;
-    const { isError, content } = (result.data ?? {}) as { isError?: boolean; content?: unknown };
-    if (!result.success || isError) throw new Error(result.error ?? JSON.stringify(content));
+    answerOf(await withToolCallOfRun({ toolCallId, conversationId, runId: 'run' }, () =>
+      callTool(apps[app], app, tool, args, undefined, undefined, undefined, undefined, undefined, `run:${conversationId}`, undefined, undefined, conversationId)));
     return toolCallId;
   };
   return {
     id, folder, state, at, calls,
+    answers: async (app, tool, args, source) => answerOf(await callTool(apps[app], app, tool, args, undefined, undefined, undefined, source)),
     write: async (name, text) => { await fs.mkdir(path.dirname(at(name)), { recursive: true }); await fs.writeFile(at(name), text); },
     read: name => fs.readFile(at(name), 'utf8').catch(() => undefined),
     runs: command => calls('bash', 'run', { command, cwd: folder }),

@@ -187,6 +187,17 @@ describe('MCP Apps tool visibility', () => {
     expect(callToolMock).toHaveBeenCalledTimes(1);
   });
 
+  it('reads a file for the AI, and leaves an App the bytes it asked for', async () => {
+    const { client, callToolMock } = clientWithTools([defaultTool]);
+    const file = { type: 'resource', resource: { uri: 'mail://1/letter.txt', mimeType: 'text/plain', blob: Buffer.from('Dear Lena').toString('base64') } };
+    callToolMock.mockResolvedValue({ content: [file] } as never);
+    const answerFor = async (source: 'app' | 'model') =>
+      (await callTool(client, 'own-server', 'default', {}, undefined, undefined, undefined, source)).data;
+
+    expect(await answerFor('app')).toEqual({ content: [file] });
+    expect(await answerFor('model')).toMatchObject({ content: [file, { type: 'text', text: expect.stringContaining('Dear Lena') }] });
+  });
+
   it('distinguishes a missing tool from a visibility denial', () => {
     expect(checkToolCallVisibility([appOnly] as never, 'srv', 'missing', 'app')).toMatchObject({
       allowed: false,

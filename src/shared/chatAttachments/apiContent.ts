@@ -96,7 +96,7 @@ function attachmentFacts(attachment: Attachment, note: AttachmentNote): string {
     case 'disk-full': return `${head}: not sent; the computer has too little free disk space for it`;
     case 'failed': return `${head}: not sent; it could not be read${note.values?.reason === 'password' ? ' because it is protected with a password' : ''}`;
     case 'name-only':
-    default: return `${head}: not sent; FLUJO cannot read this file type`;
+    default: return `${head}: not sent; it is no text, and FLUJO cannot read this kind of file`;
   }
 }
 

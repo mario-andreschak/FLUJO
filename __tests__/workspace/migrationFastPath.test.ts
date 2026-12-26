@@ -2,6 +2,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import * as earlierFiles from '@/backend/services/earlierFiles/earlierFilesWorker';
+
+jest.mock('@/backend/services/earlierFiles/earlierFilesWorker', () => ({ __esModule: true, ...jest.requireActual('@/backend/services/earlierFiles/earlierFilesWorker') }));
+
 import {
   _resetWorkspaceMigrationState,
   _workspaceMigrationPathsForTests,

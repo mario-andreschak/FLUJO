@@ -260,6 +260,12 @@ export function classifyAttachment(name: string, browserMime?: string): Attachme
   return { family: 'binary', mimeType: mime || 'application/octet-stream', format: 'File' };
 }
 
+/** Windows writes some text as UTF-16, which begins with a mark. */
+export function utf16Of([first, second]: Uint8Array): 'utf-16le' | 'utf-16be' | undefined {
+  if (first === 0xff && second === 0xfe) return 'utf-16le';
+  return first === 0xfe && second === 0xff ? 'utf-16be' : undefined;
+}
+
 /** True when a decoded file looks like text rather than binary bytes. */
 export function looksLikeText(sample: Uint8Array): boolean {
   if (sample.length === 0) return true;
