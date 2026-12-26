@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FleetCardPower, FleetLinkRecord, FleetMachineCard, FleetRpcReplyChunk } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
@@ -28,7 +29,12 @@ const log = createLogger('backend/services/fleet/inbox');
  *
  * An open line does not prove that a call is still worked on: the other FLUJO may have restarted. The keeper says
  * `working=1` in the same path and posts every 15 seconds which calls it is working on; a call it stops naming fails
- * after two minutes. An older FLUJO names none.
+ * after two minutes. An older FLUJO names none. The path also names the run of FLUJO that keeps the line (`run=`): when
+ * a FLUJO that was just started opens its first line, the calls of the one before it are over at once, or as soon as the
+ * last line of that one is seen to be gone.
+ *
+ * A line can break without a word, and what was written into it is lost. So when the same run opens its next line, every
+ * call that showed no sign of life goes down that one again, unchanged: its signature lets it run only once.
  */
 
 export const INBOX_WINDOW_MS = 50_000;
@@ -52,14 +58,20 @@ export interface InboxNeed {
 
 interface InboxStream {
   encrypted: boolean;
+  run?: string;
   send(frame: string): boolean;
 }
 
-interface QueuedCall {
+interface WrittenCall {
   frame: string;
+  signedAt: number;
   encrypted: boolean;
+}
+
+interface QueuedCall extends WrittenCall {
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
+  sent(stream: InboxStream): void;
   fail(error: FleetError): void;
 }
 
@@ -71,6 +83,8 @@ interface InboxState {
   lastHeardAt: number;
   /** The machine posts which calls it is working on. */
   namesCalls: boolean;
+  /** Every run of FLUJO there that has kept a line here. */
+  runs: Set<string>;
 }
 
 const undelivered = new WeakSet<FleetError>();
@@ -89,6 +103,12 @@ const fits = (encrypted: boolean, need: InboxNeed): boolean => encrypted || !nee
 
 interface PendingAnswer {
   peerId: string;
+  call: WrittenCall;
+  /** The other machine named the call, or answered it. */
+  isHeardOf: boolean;
+  isSentAgain: boolean;
+  /** The run of FLUJO there that got the call; missing until one did. */
+  takenBy?: { run?: string };
   /** Since the call was last heard of, counted by the sweep: time this computer slept is not silence of the other. */
   quietMs: number;
   nextSeq: number;
@@ -112,7 +132,7 @@ function inboxOf(holding: Holder, peerId: string): InboxState {
   const inboxes = holding.inboxes;
   let state = inboxes.get(peerId);
   if (!state) {
-    state = { streams: [], queue: [], lastClosedAt: 0, lastEncryptedClosedAt: 0, lastHeardAt: 0, namesCalls: false };
+    state = { streams: [], queue: [], lastClosedAt: 0, lastEncryptedClosedAt: 0, lastHeardAt: 0, namesCalls: false, runs: new Set() };
     inboxes.set(peerId, state);
   }
   return state;
@@ -142,12 +162,12 @@ function rpcFrame(envelope: FleetRpcEnvelope): string {
   return `event: rpc\ndata: ${JSON.stringify(envelope)}\n\n`;
 }
 
-function deliver(state: InboxState, frame: string, need: InboxNeed): boolean {
+function deliver(state: InboxState, frame: string, need: InboxNeed): InboxStream | undefined {
   for (let index = state.streams.length - 1; index >= 0; index -= 1) {
     const stream = state.streams[index];
-    if (fits(stream.encrypted, need) && stream.send(frame)) return true;
+    if (fits(stream.encrypted, need) && stream.send(frame)) return stream;
   }
-  return false;
+  return undefined;
 }
 
 function notPickedUp(detail?: string): FleetError {
@@ -160,8 +180,12 @@ function flushQueue(state: InboxState, now = Date.now()): void {
     if (call.expiresAt <= now) {
       clearTimeout(call.timer);
       call.fail(notPickedUp());
-    } else if (deliver(state, call.frame, { encrypted: call.encrypted })) {
+      continue;
+    }
+    const stream = deliver(state, call.frame, { encrypted: call.encrypted });
+    if (stream) {
       clearTimeout(call.timer);
+      call.sent(stream);
     } else {
       state.queue.push(call);
     }
@@ -173,15 +197,47 @@ export function inboxRequestEncrypted(url: URL): boolean {
   return url.searchParams.get('encrypted') === '1';
 }
 
+/** The run of FLUJO that keeps the line (`?run=` in the signed path); an older one does not say. */
+export function inboxRequestRun(url: URL): string | undefined {
+  return url.searchParams.get('run') ?? undefined;
+}
+
 /** Whether a keeper said it posts which calls it is working on (`?working=1` in the signed path). */
 export function inboxRequestNamesCalls(url: URL): boolean {
   return url.searchParams.get('working') === '1';
 }
 
+/** The FLUJO that was started last knows nothing of the calls an earlier run got whose lines are gone. */
+function endCallsOfEarlierRuns(holding: Holder, peerId: string, state: InboxState): void {
+  const hasLine = (run: string | undefined) => state.streams.some(stream => stream.run === run);
+  for (const [id, pending] of holding.pending) {
+    const { takenBy } = pending;
+    if (pending.peerId !== peerId || !takenBy || hasLine(takenBy.run)) continue;
+    fail(holding, id, pending, FleetError.of('PEER_UNREACHABLE', 'The other machine went away while answering.', {
+      detail: `FLUJO was started again on ${peerId} while it worked on this call.`,
+    }));
+  }
+}
+
+/** What was written into a line that broke is lost; the machine runs a call that did arrive only once. */
+function sendAgain(holding: Holder, peerId: string, stream: InboxStream): void {
+  const lost = [...holding.pending.values()].filter(({ call, isHeardOf, takenBy, ...pending }) => pending.peerId === peerId && !isHeardOf
+    && stream.run && takenBy?.run === stream.run && fits(stream.encrypted, call) && Date.now() - call.signedAt < STALE_MS);
+  for (const pending of lost) {
+    pending.isSentAgain = stream.send(pending.call.frame) || pending.isSentAgain;
+  }
+}
+
 /** The SSE answer to a verified `GET /api/fleet/protocol/inbox` from `peerId`. */
-export function openInboxStream(peerId: string, signal: AbortSignal, options: { encrypted: boolean; namesCalls?: boolean } = { encrypted: false }): Response {
+export function openInboxStream(peerId: string, signal: AbortSignal, options: { encrypted: boolean; namesCalls?: boolean; run?: string } = { encrypted: false }): Response {
   const encoder = new TextEncoder();
-  const state = inboxOf(holder(), peerId);
+  const holding = holder();
+  const state = inboxOf(holding, peerId);
+  const { run } = options;
+  if (run && !state.runs.has(run)) {
+    state.runs.add(run);
+    endCallsOfEarlierRuns(holding, peerId, state);
+  }
   state.namesCalls = options.namesCalls === true;
   let finished = false;
   let keepalive: ReturnType<typeof setInterval> | undefined;
@@ -192,6 +248,7 @@ export function openInboxStream(peerId: string, signal: AbortSignal, options: { 
     start(controller) {
       stream = {
         encrypted: options.encrypted,
+        run,
         send(frame) {
           if (finished) return false;
           try {
@@ -213,10 +270,14 @@ export function openInboxStream(peerId: string, signal: AbortSignal, options: { 
         if (stream.encrypted) state.lastEncryptedClosedAt = state.lastClosedAt;
         state.lastHeardAt = state.lastClosedAt;
         try { controller.close(); } catch { /* the reader already went away */ }
+        setTimeout(() => {
+          if (state.streams.some(entry => entry.run === [...state.runs].at(-1))) endCallsOfEarlierRuns(holding, peerId, state);
+        }, REOPEN_GRACE_MS).unref();
       };
       state.streams.push(stream);
       state.lastHeardAt = Date.now();
       stream.send(': open\n\n');
+      sendAgain(holding, peerId, stream);
       flushQueue(state);
       keepalive = setInterval(() => {
         state.lastHeardAt = Date.now();
@@ -319,8 +380,12 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
         }));
       }
     }, options.timeoutMs);
+    const call: WrittenCall = { frame: rpcFrame(envelope), signedAt: now, encrypted: Boolean(need.encrypted) };
     const pending: PendingAnswer = {
       peerId,
+      call,
+      isHeardOf: false,
+      isSentAgain: false,
       quietMs: 0,
       nextSeq: 0,
       early: new Map(),
@@ -337,23 +402,25 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
     timer.unref?.();
     if (options.signal?.aborted) { onAbort(); return; }
     options.signal?.addEventListener('abort', onAbort, { once: true });
-    const frame = rpcFrame(envelope);
-    if (!deliver(inbox, frame, need)) {
-      const call: QueuedCall = {
-        frame,
-        encrypted: Boolean(need.encrypted),
+    const sent = ({ run }: InboxStream) => { pending.takenBy = { run }; };
+    const stream = deliver(inbox, call.frame, need);
+    if (stream) sent(stream);
+    else {
+      const queued: QueuedCall = {
+        ...call,
         expiresAt: now + REOPEN_GRACE_MS,
         timer: setTimeout(() => {
-          inbox.queue = inbox.queue.filter(entry => entry !== call);
-          call.fail(notPickedUp(`Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`));
+          inbox.queue = inbox.queue.filter(entry => entry !== queued);
+          queued.fail(notPickedUp(`Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`));
         }, REOPEN_GRACE_MS),
+        sent,
         fail: error => {
           const current = state.pending.get(id);
           if (current) fail(state, id, current, error);
         },
       };
-      call.timer.unref?.();
-      inbox.queue.push(call);
+      queued.timer.unref?.();
+      inbox.queue.push(queued);
     }
   });
 }
@@ -389,6 +456,11 @@ function applyChunk(state: Holder, id: string, pending: PendingAnswer, chunk: Fl
   }
 }
 
+function hear(pending: PendingAnswer): void {
+  pending.quietMs = 0;
+  pending.isHeardOf = true;
+}
+
 /**
  * Pieces of answers posted by `from`, and the ids of the calls it is `working` on. Answers nobody waits for any more
  * (the caller gave up or went away) come back in `unknown`, so the answering machine stops producing them.
@@ -400,7 +472,7 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[], wo
   if (inbox) inbox.lastHeardAt = Date.now();
   for (const id of working) {
     const pending = state.pending.get(id);
-    if (pending?.peerId === from) pending.quietMs = 0;
+    if (pending?.peerId === from) hear(pending);
     else unknown.push(id);
   }
   for (const chunk of chunks) {
@@ -409,7 +481,8 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[], wo
       if (!unknown.includes(chunk.id)) unknown.push(chunk.id);
       continue;
     }
-    pending.quietMs = 0;
+    if (pending.isSentAgain && chunk.problem?.code === 'REPLAYED') continue;
+    hear(pending);
     if (chunk.seq < pending.nextSeq) continue;
     if (chunk.seq > pending.nextSeq) {
       pending.early.set(chunk.seq, chunk);
@@ -546,9 +619,9 @@ export function answeringCall(id: string, target: ReplyTarget, abort: AbortContr
   };
 }
 
-/** The signed inbox path: it says whether the keeper reached the holder over an encrypted route, and that it names the calls it works on. */
+/** The signed inbox path: whether the keeper reached the holder over an encrypted route, that it names the calls it works on, and which run of FLUJO it is. */
 export function inboxPathFor(address: string): string {
-  return `${INBOX_PATH}?${isEncryptedRoute(address) ? 'encrypted=1&' : ''}working=1`;
+  return `${INBOX_PATH}?${isEncryptedRoute(address) ? 'encrypted=1&' : ''}working=1&run=${installState('inbox-run', randomUUID)}`;
 }
 
 export function keeperBackoffMs(failures: number): number {

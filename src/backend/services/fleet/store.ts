@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { writePrivateFile } from '@/utils/privateFile';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { FleetError, fleetProblem } from './errors';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
@@ -65,24 +65,6 @@ export const inFleetQueue = <T>(name: string, task: () => Promise<T>): Promise<T
 export async function fleetSavesSettled(): Promise<void> {
   const chains = shared().chains;
   while (chains.size > 0) await Promise.allSettled([...chains.values()]);
-}
-
-export async function writePrivateFile(file: string, text: string, label: string): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temporary = `${file}.tmp.${randomUUID()}`;
-  const handle = await fs.open(temporary, 'wx', 0o600);
-  try {
-    await handle.writeFile(text, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  try {
-    await replaceFileWithRetry(temporary, file, { label });
-  } catch (error) {
-    await fs.unlink(temporary).catch(() => undefined);
-    throw error;
-  }
 }
 
 async function readText(file: string): Promise<string | null> {

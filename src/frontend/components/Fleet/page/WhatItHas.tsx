@@ -52,13 +52,27 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
   there: MachineResources;
   onUseHere: () => void;
 }) {
-  const { t, formatNumber } = useI18n();
+  const words = useI18n();
+  const { t, tp, formatNumber, formatList } = words;
   const kindsOf = useKinds();
   const { resources, problem, isWaking, wake } = there;
   const { open, wake: { available: canWake } } = machine.controls;
   const row = (thing: Omit<Thing, 'id'>): ReactNode => <ThereRow machine={machine} actions={actions} {...thing} />;
 
+  const knownLast = () => {
+    const { resources: counts, lastSeenAt } = machine;
+    const kinds = counts && [
+      counts.models > 0 && tp('machines.offers.models', counts.models),
+      counts.agents > 0 && tp('machines.offers.agents', counts.agents),
+      counts.tools > 0 && tp('machines.offers.apps', counts.tools),
+    ].filter((kind) => kind !== false);
+    return kinds?.length ? [formatList(kinds), lastSeenAt && t('machines.state.asOf', { time: clock(lastSeenAt, words) })].filter(Boolean).join(' · ') : undefined;
+  };
+
   const body = () => {
+    if (machine.problem && machine.state !== 'online') {
+      return <Typography variant="body2" color="textSecondary">{knownLast() ?? t('machines.has.away')}</Typography>;
+    }
     if (resources) {
       return (
         <>

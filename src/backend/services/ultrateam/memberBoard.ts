@@ -51,7 +51,7 @@ export async function answerMemberBoard(principal: FleetPrincipal | null, teamId
     return { status: 200, body: { jsonrpc: '2.0', id, result: { protocolVersion: PROTOCOL_VERSION, serverInfo: { name: 'flujo-ultrateam-board', version: '1' }, capabilities: { tools: {} } } } };
   }
   if (call.method === 'tools/list') {
-    const tools = await withUltrateamBoard(teamId, async (team) => team.member(name).tools);
+    const tools = await withUltrateamBoard(teamId, async (team) => (await team.member(name).about()).tools);
     return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) } } };
   }
   if (call.method === 'tools/call') {
