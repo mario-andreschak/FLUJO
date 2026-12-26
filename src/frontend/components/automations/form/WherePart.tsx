@@ -19,8 +19,10 @@ const nameOfFolder = (path: string, projects: readonly ProjectInfo[] = []) =>
   projects.find(project => isSamePath(project.path, path))?.name ?? folderName(path);
 
 /** Where it works and when it asks, as under the message box of a chat. */
-export default function WherePart({ draft: { workFolder, approvalPolicy }, onChange }: {
+export default function WherePart({ draft: { workFolder, approvalPolicy, modelId, given }, worker, onChange }: {
   draft: AutomationDraft;
+  /** The name of who does it. */
+  worker: string | undefined;
   onChange: (changes: Partial<AutomationDraft>) => void;
 }) {
   const { t } = useI18n();
@@ -31,7 +33,11 @@ export default function WherePart({ draft: { workFolder, approvalPolicy }, onCha
   return (
     <Stack spacing={0.5}>
       <Fold title={t('automations.form.choice', { what: t('chat.setup.folder'), chosen: folder?.name ?? t('chat.setup.noFolder') })}>
-        <FolderChooser folder={folder} onChange={next => onChange({ workFolder: next?.path ?? null })} />
+        <FolderChooser
+          folder={folder}
+          works={modelId && worker ? { answerer: { kind: 'ai', id: modelId, name: worker }, apps: given?.apps ?? [] } : undefined}
+          onChange={next => onChange({ workFolder: next?.path ?? null })}
+        />
       </Fold>
       <Fold title={level ? t('automations.form.choice', { what: t('chat.box.level'), chosen: t(`chat.box.level.${level}`) }) : t('chat.box.level')} defaultOpen={!level}>
         {!level && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}

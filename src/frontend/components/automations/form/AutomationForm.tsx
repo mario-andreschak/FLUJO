@@ -100,7 +100,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
       </div>
       {!draft.personaId && <GivenPart draft={draft} onChange={change} />}
-      <WherePart draft={draft} onChange={change} />
+      <WherePart draft={draft} worker={agent} onChange={change} />
       <RulesPart draft={draft} onChange={change} flows={known} />
       <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
       {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}

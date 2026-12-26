@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { AnswererChooser } from '@/frontend/chat/setup/AnswererChooser';
-import { AppsChooser } from '@/frontend/chat/setup/AppsChooser';
+import { AppsChooser, appsWords } from '@/frontend/chat/setup/AppsChooser';
 import { FolderChooser } from '@/frontend/chat/setup/FolderChooser';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import type { LinkedMachine } from '@/shared/types/fleet';
@@ -86,10 +86,24 @@ test('somebody without other machines is never asked about', async () => {
 const brain = { kind: 'ai', id: brains[0].id, name: 'Brain of Laptop' } as const;
 
 test.each([
-  ['an app of this computer reaches it', [app('files'), app('flujo')], /with the apps of this computer/, false],
-  ['only FLUJO’s own app and one of the laptop are on', [app('flujo'), app('notes', laptop)], /cannot reach this folder/, true],
-])('the folder of a chat with an AI of another machine: %s', async (_case, apps, words, canConnect) => {
-  await show(<FolderChooser folder={folder} answerer={brain} onChange={() => undefined} />, { apps: async () => apps });
+  ['an app of this computer that was chosen reaches it', [{ server: 'files' }], /with the apps of this computer you chose/, false],
+  ['an app of this computer that nobody chose for the chat does not', [], /cannot reach this folder/, true],
+  ['none of its tools is chosen', [{ server: 'files', tools: [] }], /cannot reach this folder/, true],
+  ['only FLUJO’s own app and one of the laptop are chosen', [{ server: 'flujo' }, { server: 'notes' }], /cannot reach this folder/, true],
+])('the folder of a chat with an AI of another machine: %s', async (_case, apps, words, offersApps) => {
+  const onApps = jest.fn();
+  await show(<FolderChooser folder={folder} works={{ answerer: brain, apps, onApps }} onChange={() => undefined} />, {
+    apps: async () => [app('files'), app('flujo'), app('notes', laptop)],
+  });
   expect(await screen.findByText(words)).toBeTruthy();
-  expect(Boolean(screen.queryByRole('link', { name: 'Connect an app' }))).toBe(canConnect);
+  const choose = screen.queryByRole('button', { name: 'Choose apps' });
+  expect(Boolean(choose)).toBe(offersApps);
+  if (choose) fireEvent.click(choose);
+  expect(onApps).toHaveBeenCalledTimes(offersApps ? 1 : 0);
+});
+
+test('an AI of another machine is not said to find the apps of this computer by itself', () => {
+  expect(appsWords(false, brain.id)).toEqual({ none: 'chat.setup.appsOfItsMachine', help: 'chat.setup.appsHelpOfItsMachine' });
+  expect(appsWords(false, 'gpt').help).toBe('chat.setup.appsHelp');
+  expect(appsWords(true, 'writer').help).toBe('chat.setup.appsHelpOfAgent');
 });
