@@ -9,6 +9,6 @@ it.each(SUPPORTED_LOCALES)('row, chat and automation say in the same words who c
   const words = wordsIn(code);
   const sentence = words.t('people.app.host');
   expect(mcpRefusalText({ errorCode: HOST_ACCESS_REQUIRED }, words.t)).toBe(sentence);
-  expect(endedWords({ lastError: { message: 'raw', code: HOST_ACCESS_REQUIRED, errorClass: 'unknown' } }, words.t)).toBe(sentence);
+  expect(endedWords({ lastError: { message: 'raw', code: HOST_ACCESS_REQUIRED, errorClass: 'unknown' } }, { ...words, locale: code })?.title).toBe(sentence);
   expect(runState(run('1', { status: 'error', reason: { kind: 'host-only' } }), words, names).detail).toBe(sentence);
 });

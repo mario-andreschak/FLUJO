@@ -1,4 +1,4 @@
-import { entriesOf, heldEntries, type GroupBy, type ListEntry } from '@/frontend/chat/list/listEntries';
+import { entriesOf, foldedEntries, heldEntries, isSameList, type GroupBy, type ListEntry } from '@/frontend/chat/list/listEntries';
 import { layoutOf, rowsBetween, shiftOf } from '@/frontend/chat/list/listLayout';
 import { compareChats, type ChatHelper, type ConversationListItem } from '@/shared/types/chatPage';
 
@@ -58,6 +58,77 @@ describe('the groups of the list', () => {
   });
 });
 
+const entriesFor = (chats: ConversationListItem[]) => entriesOf({
+  order: [...chats].sort(compareChats).map(row => row.id), foundIn: [], rows: new Map(chats.map(row => [row.id, row])), by: 'day',
+  startOfToday: today, hasTwoLines: () => false,
+});
+const failure = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) =>
+  chat(id, now - minutesAgo * 60_000, { status: 'error', finishedAt: now - minutesAgo * 60_000, ...more });
+
+describe('the same trouble many times', () => {
+  const run = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) =>
+    failure(id, minutesAgo, { source: 'schedule', plannedExecutionId: 'hourly', ...more });
+
+  it('is one row for one automation or one agent, and never for chats of the person', () => {
+    const entries = entriesFor([
+      run('run 1', 180), run('run 2', 120), run('run 3', 1), run('other', 60, { plannedExecutionId: 'weekly' }),
+      failure('mine 1', 2), failure('mine 2', 3),
+      failure('api 1', 4, { source: 'api', flowId: 'shop' }), failure('api 2', 5, { source: 'api', flowId: 'shop' }),
+    ]);
+    expect(entries.map(({ id, runs }) => runs ?? id)).toEqual([
+      ['run 3', 'run 2', 'run 1'], 'mine 1', 'mine 2', ['api 1', 'api 2'], 'other',
+    ]);
+  });
+
+  it('that was seen stands apart from what is new, at its date', () => {
+    const seen = { seenAt: now };
+    expect(entriesFor([run('new 1', 1), run('new 2', 2), run('seen 1', 3, seen), run('seen 2', 4, seen), run('last week', 6 * 24 * 60, seen)])
+      .map(({ group, id, runs }) => [group.key, runs ?? id])).toEqual([
+      ['needs-you', ['new 1', 'new 2']], ['today', ['seen 1', 'seen 2']], ['week', 'last week'],
+    ]);
+  });
+
+  it('is another picture when one more comes', () => {
+    const [before, after] = [entriesFor([run('a', 1), run('b', 2)]), entriesFor([run('a', 1), run('b', 2), run('c', 3)])];
+    expect(isSameList(before, entriesFor([run('a', 1), run('b', 2)]))).toBe(true);
+    expect(isSameList(before, after)).toBe(false);
+  });
+});
+
+describe('the groups on top', () => {
+  const many = [
+    ...Array.from({ length: 40 }, (_, index) => failure(`failed ${index}`, index)),
+    ...Array.from({ length: 5 }, (_, index) => chat(`works ${index}`, now - index, { status: 'running' })),
+    chat('done', now),
+  ];
+  const shown = (open: string[] = [], openedChat?: string) =>
+    foldedEntries(entriesFor(many), open, openedChat).map(({ id, all }) => all === undefined ? id : `all ${all}`);
+
+  it('show five and three rows, and how many there are', () => {
+    expect(shown()).toEqual([
+      'failed 0', 'failed 1', 'failed 2', 'failed 3', 'failed 4', 'all 40', 'works 0', 'works 1', 'works 2', 'all 5', 'done',
+    ]);
+  });
+
+  it('show all of a group the person opened, and always the opened chat', () => {
+    expect(shown(['needs-you'])).toHaveLength(40 + 3 + 1 + 1);
+    expect(shown([], 'failed 30').slice(0, 7)).toEqual(['failed 0', 'failed 1', 'failed 2', 'failed 3', 'failed 4', 'failed 30', 'all 40']);
+  });
+
+  it('are no longer than before when there is nothing to fold', () => {
+    const few = entriesFor(many.slice(35));
+    expect(foldedEntries(few.filter(({ group }) => group.key === 'needs-you'), [])).toHaveLength(5);
+  });
+
+  it('say whether the work goes on or is paused', () => {
+    const kinds = (...statuses: Array<ConversationListItem['status']>) =>
+      new Set(entriesFor(statuses.map((status, index) => chat(`${index}`, now, { status }))).map(({ group }) => group.kind));
+    expect(kinds('running')).toEqual(new Set(['working']));
+    expect(kinds('paused_debug')).toEqual(new Set(['paused']));
+    expect(kinds('running', 'paused_debug')).toEqual(new Set(['working-and-paused']));
+  });
+});
+
 const entry = (id: string, more: Partial<ListEntry> = {}): ListEntry =>
   ({ id, group: { key: 'today', kind: 'today' }, twoLines: false, ...more });
 
@@ -68,18 +139,21 @@ describe('the list under the pointer', () => {
       .toEqual([...shown, entry('d'), entry('e')]);
     expect(heldEntries(shown, [entry('c'), entry('a')])).toBe(shown);
     expect(heldEntries([], shown)).toBe(shown);
+    expect(heldEntries(shown, [entry('a'), entry('runs', { runs: ['new', 'b'] }), entry('d')])).toEqual([...shown, entry('d')]);
   });
 });
 
 describe('where the rows stand', () => {
-  const heights = { heading: 30, oneLine: 30, twoLines: 50 };
+  const heights = { heading: 30, oneLine: 30, twoLines: 50, threeLines: 70 };
   const helper = (id: string, children: ChatHelper[] = []): ChatHelper => ({ ...chat(id, now), children });
   const pinned = { key: 'pinned', kind: 'pinned' } as const;
+  const closed: ReadonlySet<string> = new Set();
 
   it('goes by headings, lines and opened helpers', () => {
     const layout = layoutOf(
       [entry('p', { group: pinned }), entry('a', { twoLines: true }), entry('b')],
       new Map([['a', [helper('h1', [helper('h2')])]]]),
+      closed,
       heights,
     );
     expect(layout.rows.map(({ id, top, height }) => [id, top, height])).toEqual([
@@ -90,8 +164,18 @@ describe('where the rows stand', () => {
     expect(layout.height).toBe(230);
   });
 
+  it('goes by the runs of an opened row too, and counts chats and not rows', () => {
+    const entries = [entry('runs', { twoLines: true, runs: ['r1', 'r2', 'r3'] }), entry('a')];
+    const layout = layoutOf(entries, new Map(), new Set(['runs']), heights);
+    expect(layout.rows.map(({ id, top, runOf }) => [id, top, runOf])).toEqual([
+      ['runs', 30, undefined], ['r1', 100, 'runs'], ['r2', 130, 'runs'], ['r3', 160, 'runs'], ['a', 190, undefined],
+    ]);
+    expect(layout.groups).toMatchObject([{ chats: 4, own: 2, first: 0, end: 5 }]);
+    expect(layoutOf(entries, new Map(), closed, heights).rows.map(({ id }) => id)).toEqual(['runs', 'a']);
+  });
+
   it('draws only the rows in view and the one with the focus', () => {
-    const layout = layoutOf(Array.from({ length: 10_000 }, (_, index) => entry(`${index}`)), new Map(), heights);
+    const layout = layoutOf(Array.from({ length: 10_000 }, (_, index) => entry(`${index}`)), new Map(), closed, heights);
     expect(rowsBetween(layout, 3_000, 3_090).map(row => row.id)).toEqual(['99', '100', '101']);
     expect(rowsBetween(layout, 3_000, 3_090, '5').map(row => row.id)).toEqual(['5', '99', '100', '101']);
     expect(rowsBetween(layout, 3_000, 3_090, '9999').map(row => row.id)).toEqual(['99', '100', '101', '9999']);
@@ -99,10 +183,10 @@ describe('where the rows stand', () => {
   });
 
   it('knows how far what the person looks at moved, also when one of the chats went away', () => {
-    const before = layoutOf(['a', 'b', 'c', 'd', 'e'].map(id => entry(id)), new Map(), heights);
-    const after = layoutOf(['new', 'd', 'a', 'b', 'c', 'e'].map(id => entry(id)), new Map(), heights);
+    const before = layoutOf(['a', 'b', 'c', 'd', 'e'].map(id => entry(id)), new Map(), closed, heights);
+    const after = layoutOf(['new', 'd', 'a', 'b', 'c', 'e'].map(id => entry(id)), new Map(), closed, heights);
     expect(shiftOf(before, after, 60, 180)).toBe(60);
     expect(shiftOf(before, before, 60, 180)).toBe(0);
-    expect(shiftOf(before, layoutOf([], new Map(), heights), 60, 180)).toBe(0);
+    expect(shiftOf(before, layoutOf([], new Map(), closed, heights), 60, 180)).toBe(0);
   });
 });

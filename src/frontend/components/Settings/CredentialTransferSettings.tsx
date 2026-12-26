@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Checkbox, FormControlLabel, TextField } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { TRANSFER_PROBLEMS } from '@/shared/types/credentialTransfer';
 import { PART_BYTES, uploadInParts } from '@/frontend/utils/uploadInParts';
 import { getSelectedWorkspace, isValidWorkspaceName, onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
@@ -58,7 +59,12 @@ export default function CredentialTransferSettings() {
       }
       const response = await fetch(`/api/credential-transfer${restore ? '/restore' : ''}?workspace=${encodeURIComponent(workspace)}`,
         { method: 'POST', headers, body, cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const { code } = await response.json().catch(() => ({})) as { code?: string };
+        const problem = response.status === 403 ? 'other-computer' : TRANSFER_PROBLEMS.find(known => known === code);
+        if (current()) setMessage({ error: true, text: t(`settings.credentialTransfer.${problem ?? 'failed'}`) });
+        return;
+      }
       if (restore) {
         const result = await response.json() as { workspace?: string };
         if (!result.workspace || !isValidWorkspaceName(result.workspace)) throw new Error();

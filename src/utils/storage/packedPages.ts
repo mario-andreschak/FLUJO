@@ -115,6 +115,18 @@ export async function packEntries<T>(directory: string, entries: readonly T[], i
   for (const page of inPages([...stayed, ...entries], limit)) await writePackedPage(directory, next++, page);
 }
 
+/** Puts the pages of one history before those of another. Cut short, it goes on where it stopped. */
+export async function movePackedPages(from: string, to: string): Promise<void> {
+  const older = await listPackedPages(from);
+  if (older.length === 0) return;
+  await withWorkspaceMutation(async () => {
+    await fs.mkdir(to, { recursive: true });
+    for (const page of await listPackedPages(to)) await replaceFileWithRetry(pageFile(to, page), pageFile(to, page + older[0]), { label: 'packed-page' });
+    for (const page of older) await replaceFileWithRetry(pageFile(from, page), pageFile(to, page), { label: 'packed-page' });
+    await fs.rm(from, { recursive: true, force: true });
+  });
+}
+
 export interface HistoryPage<T> {
   /** Oldest first. */
   entries: T[];

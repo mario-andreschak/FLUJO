@@ -53,6 +53,16 @@ describe('a chat on a linked machine that waits for the person', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Trip' })).toBeInTheDocument();
   });
 
+  it('says its question first, also when somebody has seen before that it could not finish', async () => {
+    const server = serverWith({ id: 'Shop' });
+    const failure = { kind: 'decision', text: 'x', askedAt: hoursAgo(3), seenAt: hoursAgo(2), options: { error: { message: 'x' } } } as const;
+    server.askElsewhere(studio, 'Trip', 'Trip~ended', failure);
+    server.askElsewhere(studio, 'Trip', 'day', { text: 'Which day?', askedAt: hoursAgo(1) });
+    await openPage(server, { page: <ChatPage /> });
+    expect(shownGroups()['Needs you· 1']).toEqual(['Trip']);
+    expect(rowOf('Trip')).toHaveTextContent('Studio · Asks: Which day?');
+  });
+
   it('asks in the words of this FLUJO when the other FLUJO itself asks', async () => {
     await openWithTrip(studio, { text: 'As the other one says it', options: [{ prompt: 'As the other one says it', options: ['Yes', 'No'], permission: 'screen' }] });
     expect(rowOf('Trip')).toHaveTextContent('Studio · Asks: This agent wants to see your screen.');

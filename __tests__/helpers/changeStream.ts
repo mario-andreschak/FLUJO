@@ -22,7 +22,7 @@ export class ChangeStream extends EventTarget {
   }
 
   hello(sameFor: Partial<Record<ChangeTopic, number>> = {}): void {
-    this.say('hello', { life: 'one', pingEvery: PING_EVERY_MS, from: {} });
+    this.say('hello', { life: 'one', pingEvery: PING_EVERY_MS, now: Date.now(), from: {} });
     this.say('unchanged', { ...Object.fromEntries(CHANGE_TOPICS.map((topic) => [topic, Number.MAX_SAFE_INTEGER])), ...sameFor });
   }
 

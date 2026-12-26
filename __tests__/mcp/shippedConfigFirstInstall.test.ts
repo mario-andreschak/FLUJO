@@ -69,7 +69,7 @@ describe('saving a shipped stdio config before its first connection', () => {
       await ensureShippedWorkspacePackages(workspace, application, ['flujo']);
       return { success: true };
     });
-    const result = await runWithWorkspace('first-install', () => service.updateServerConfig('flujo', config()));
+    const result = await runWithWorkspace('first-install', () => service.updateServerConfig('flujo', config(), { add: true }));
     expect(result).toMatchObject({ name: 'flujo' });
     expect(records.has('flujo')).toBe(true);
     expect(connect).toHaveBeenCalledTimes(1);
@@ -83,7 +83,7 @@ describe('saving a shipped stdio config before its first connection', () => {
     const ordinary = { ...config(), name: 'ordinary-package', rootPath: 'mcp-servers/ordinary-package',
       cwd: 'mcp-servers/ordinary-package', disabled: true,
       source: { type: 'marketplace' as const, id: '@example/ordinary-package' } };
-    await runWithWorkspace('first-install', () => service.updateServerConfig(ordinary.name, ordinary));
+    await runWithWorkspace('first-install', () => service.updateServerConfig(ordinary.name, ordinary, { add: true }));
     expect((await fs.stat(path.join(workspace, ordinary.rootPath))).isDirectory()).toBe(true);
     await expect(fs.stat(path.join(workspace, 'mcp-servers/flujo'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -98,7 +98,7 @@ describe('saving a shipped stdio config before its first connection', () => {
       catch (error) { copyErrors.push((error as Error).message); return { success: false }; }
       return { success: true };
     });
-    await runWithWorkspace('first-install', () => service.updateServerConfig('flujo', config()));
+    await runWithWorkspace('first-install', () => service.updateServerConfig('flujo', config(), { add: true }));
     expect(copyErrors).toEqual(['Shipped package manifest is missing: flujo']);
     await expect(fs.stat(path.join(destination, 'package.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await fs.readdir(destination)).toEqual(nonempty ? ['owner.txt'] : []);

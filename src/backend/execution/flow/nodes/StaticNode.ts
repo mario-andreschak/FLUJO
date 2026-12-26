@@ -12,6 +12,7 @@ import { resolveRunVars, isValidRunVarName } from '@/utils/shared/resolveRunVars
 import { boundStaticText, staticResultJson, staticResultText, MAX_STATIC_ERROR_CHARS } from '@/utils/shared/staticToolResult';
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
@@ -416,7 +417,7 @@ export class StaticNode extends BaseNode<
           };
 
           const executionMode = entry.executionMode === 'real' ? 'real' : 'mock';
-          const serverName = (entry.serverName ?? '').trim();
+          const serverName = await currentServerName((entry.serverName ?? '').trim());
           const captureVariable = entry.captureVariable?.trim();
           if (captureVariable && !isValidRunVarName(captureVariable)) {
             throw new Error(`Static node ${nodeId}: invalid capture variable "${captureVariable}".`);
@@ -556,6 +557,7 @@ export class StaticNode extends BaseNode<
                 code,
                 name: boundStaticText(toolName, 200),
                 param: boundStaticText(serverName, 200),
+                ...(callResult.errorType === 'timeout' || callResult.errorType === 'server-gone' ? { app: { kind: 'app-silent', app: boundStaticText(serverName, 200) } } : {}),
                 status: callResult.statusCode,
               };
             }

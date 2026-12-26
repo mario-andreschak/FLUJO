@@ -1,4 +1,6 @@
+import compact from 'lodash/compact';
 import mapValues from 'lodash/mapValues';
+import minBy from 'lodash/minBy';
 import pick from 'lodash/pick';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
@@ -248,6 +250,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const helpers = helpersBelow(chats, [id]).map(now);
     const asking = helpers.flatMap(helper => helper.waiting ? [helper.waiting] : [])
       .sort((left, right) => (left.waitingSince ?? 0) - (right.waitingSince ?? 0));
+    const itsEnd = chat.status === 'error' && waiting?.waitingFor === 'decision' ? waiting : undefined;
+    const asked = minBy(compact([waiting, ...asking]), wait => wait.waitingFor === 'note' ? 2 : Number(wait === itsEnd));
     const stopped = isStoppedConversation({ ...chat, isCancelled: getConversationStates().get(id)?.isCancelled });
     const underWay = chat.status === 'running' || chat.status === 'awaiting_tool_approval' || chat.status === 'paused_debug';
     const parent = chat.parentConversationId && chats.get(chat.parentConversationId) ? chat.parentConversationId : undefined;
@@ -274,7 +278,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
-      ...((waiting?.waitingFor === 'note' ? asking[0] : undefined) ?? waiting ?? asking[0] ?? {}),
+      ...asked,
       ...(chat.resumesAt !== undefined ? { resumesAt: chat.resumesAt } : {}),
       ...(activity ? { activity } : {}),
       ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),

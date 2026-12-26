@@ -1,6 +1,7 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { endedWords, waitingWords } from '@/frontend/utils/waitingWords';
+import { serverNow } from '@/frontend/services/serverClock';
+import { endedWords, waitingWords, type Asked } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
@@ -60,24 +61,31 @@ export function hasTwoLines(row: ConversationListItem, worthSaying: WorthSaying)
 }
 
 /** What a chat asks the person, or which tool it wants to use. */
-export function sayAsked(asked: Parameters<typeof waitingWords>[0], t: I18n['t']): string {
-  const text = waitingWords(asked, t);
+export function sayAsked(asked: Asked, i18n: I18n): string {
+  const { t } = i18n;
+  const text = waitingWords(asked, i18n);
   if (!text) return t('chat.list.asksYou');
-  return asked.waitingFor === 'approval' || asked.waitingFor === 'note' ? text : t('chat.list.asks', { text });
+  const isWhole = asked.waitingFor === 'approval' || asked.waitingFor === 'note' || asked.missing;
+  return isWhole ? text : t('chat.list.asks', { text });
 }
 
-function sayFact(fact: RowFact, today: number, i18n: I18n): string {
+/** Why a chat could not finish, in a few words. `whole`: as a sentence. */
+export function sayWhyFailed(row: ConversationListItem, i18n: Pick<I18n, 't' | 'locale'>, whole = false): string {
+  const { t } = i18n;
+  const ended = endedWords(row, i18n);
+  if (whole) return ended ? t('chat.list.notFinished', { text: ended.title }) : t('chat.list.stoppedEarly');
+  return ended?.short ?? t('chat.list.notDone');
+}
+
+function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): string {
   const { t } = i18n;
   switch (fact.kind) {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
-    case 'asks': return sayAsked(fact.row, t);
-    case 'failed': {
-      const text = endedWords(fact.row, t);
-      return text ? t('chat.list.notFinished', { text }) : t('chat.list.stoppedEarly');
-    }
+    case 'asks': return sayAsked(fact.row, i18n);
+    case 'failed': return sayWhyFailed(fact.row, i18n, whole);
     case 'paused':
-      if (fact.until === undefined || fact.until <= Date.now()) return t('chat.list.state.paused');
+      if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t, true);
     case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });
@@ -87,8 +95,9 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
   }
 }
 
-export function secondLineOf(row: ConversationListItem, worthSaying: WorthSaying, today: number, i18n: I18n): string {
-  return factsOf(row, worthSaying).map(fact => sayFact(fact, today, i18n)).join(' · ');
+/** `whole`: without leaving anything out for want of room. */
+export function secondLineOf(row: ConversationListItem, worthSaying: WorthSaying, today: number, i18n: I18n, whole = false): string {
+  return factsOf(row, worthSaying).map(fact => sayFact(fact, today, i18n, whole)).join(' · ');
 }
 
 /** The sign at the end of a row. A chat with nothing new shows when it was used last. */

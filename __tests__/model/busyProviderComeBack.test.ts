@@ -129,6 +129,14 @@ it('keeps trying a 503 without Retry-After with growing pauses', async () => {
   jest.restoreAllMocks();
 });
 
+it('names the service of an AI that answers with an error, and none when a list of AIs was asked', async () => {
+  createCompletionMock.mockRejectedValue(failure(402, { message: 'Insufficient credits' }));
+  getModelMock.mockResolvedValue({ id: 'model-1', name: 'test-model', provider: 'openrouter' });
+  expect(await callModel('no-credit')).toMatchObject({ success: false, error: { details: { provider: 'openrouter', status: 402 } } });
+  getModelMock.mockResolvedValue({ id: 'model-1', name: 'test-model', provider: 'openrouter', fallbackPolicy: { models: [] } });
+  expect((await callModel('no-credit-in-a-list') as { error: { details?: object } }).error.details).not.toHaveProperty('provider');
+});
+
 it('follows a named wait exactly even when the provider also says the plan is used up', async () => {
   for (let attempt = 0; attempt < 4; attempt++) {
     createCompletionMock.mockRejectedValueOnce(failure(429, { message: 'You exceeded your current quota.', code: 'insufficient_quota' }, '30'));

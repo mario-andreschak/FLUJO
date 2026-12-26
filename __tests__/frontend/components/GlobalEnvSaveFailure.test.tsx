@@ -48,12 +48,20 @@ describe('global variable saves that succeed (#1509)', () => {
 
   it('keep unchanged secrets on screen and show a renamed one under both names until the old one is removed', async () => {
     const loaded = {
-      KEEP_SECRET: { value: '********', metadata: { isSecret: true } },
-      OLD_NAME: { value: '********', metadata: { isSecret: true } },
+      KEEP_SECRET: { value: '********', metadata: { isSecret: true }, revision: 'k1' },
+      OLD_NAME: { value: '********', metadata: { isSecret: true }, revision: 'o1' },
     };
+    let stored: Record<string, unknown> = loaded;
+    const asked: unknown[] = [];
     global.fetch = jest.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const url = String(input);
-      if (url === '/api/env' && init?.method === 'POST') return response({ success: true });
+      if (url === '/api/env' && init?.method === 'POST') {
+        const { variables, remove, seen } = JSON.parse(String(init.body));
+        asked.push(seen);
+        const { [remove[0]]: _removed, ...left } = { ...stored, ...variables };
+        stored = left;
+        return response({ success: true, variables: stored });
+      }
       if (url === '/api/init') return response({ success: true });
       if (url === '/api/encryption/secure') return response({ initialized: true });
       if (url === '/api/env?includeSecrets=false') return response({ variables: loaded });
@@ -73,6 +81,7 @@ describe('global variable saves that succeed (#1509)', () => {
       await storage!.setGlobalEnvVars({}, { removed: ['OLD_NAME'] });
     });
     expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME']);
+    expect(asked).toEqual([{ NEW_NAME: null }, { OLD_NAME: 'o1' }]);
   });
 });
 

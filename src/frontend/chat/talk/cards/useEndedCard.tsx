@@ -2,11 +2,18 @@
 
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { chatStateOf, matterOfEnd } from '@/shared/types/chatPage';
+import type { Translator } from '@/frontend/i18n/core';
+import { canTryAgain, chatStateOf, matterOfEnd, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { AskCard } from './Card';
 import { DecisionCard } from './DecisionCard';
+
+/** Asks about the end of a chat that asks nothing itself, for example a run of an automation. */
+export const matterOfRow = (row: ConversationListItem, t: Translator): Matter => ({
+  id: matterOfEnd(row.id), kind: 'decision', source: 'chat', chat: row.id, title: row.title, text: t('chat.list.stoppedEarly'), askedAt: row.updatedAt,
+  options: { error: row.lastError, recovery: row.recovery }, actions: canTryAgain(row) ? ['retry'] : [],
+});
 
 /**
  * The work in this chat ended before it was done: why, and how it goes on. A chat that a person leads asks about an
@@ -24,21 +31,12 @@ export function useEndedCard(chatId: string) {
   if (!row || !hasTalk || row.run || row.elsewhere || row.deletedAt || isAsked) return undefined;
   const isLed = Boolean(row.parentConversationId) || row.source === 'meeting';
   const state = chatStateOf(row);
-  if (state === 'failed') {
-    return (
-      <DecisionCard
-        matter={{
-          id, kind: 'decision', source: 'chat', chat: chatId, title: row.title, text: t('chat.list.stoppedEarly'), askedAt: row.updatedAt,
-          options: { error: row.lastError, recovery: row.recovery }, actions: isLed ? [] : ['retry'],
-        }}
-      />
-    );
-  }
+  if (state === 'failed') return <DecisionCard matter={matterOfRow(row, t)} />;
   if (isLed || state !== 'done' || row.recovery?.classification !== 'cancelled') return undefined;
   const automation = row.recovery.failure?.automation;
   return (
     <AskCard
-      tone="plain"
+      tone="quiet"
       title={automation ? t('chat.card.endedByAutomation', { name: automation.name }) : t('chat.card.stopped')}
       problem={problem}
       buttons={<QuietButton onClick={() => void answerMatter(id, { action: 'retry' })}>{t('chat.card.goOn')}</QuietButton>}

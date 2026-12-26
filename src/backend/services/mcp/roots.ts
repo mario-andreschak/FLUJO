@@ -12,6 +12,7 @@ import { StorageKey, type Settings } from '@/shared/types/storage';
 import { isMcpTransport } from './transportAdmission';
 import { assertHostMcpLaunchAllowed } from './isolation';
 import { serverConfigInUse } from './retiringServers';
+import { isSameApp } from './connectionNames';
 import { getManagedTrustedHost } from './trustedHost';
 import {
   bindToCurrentWorkspace,
@@ -324,7 +325,7 @@ export function getNodeRoots(serverName: string): string[] {
   const workspace = getCurrentWorkspace();
   for (const entry of nodeRootsRegistry().values()) {
     const entryWorkspace = entry.workspace ?? DEFAULT_WORKSPACE;
-    if (entryWorkspace !== workspace || entry.serverName !== serverName) continue;
+    if (entryWorkspace !== workspace || !isSameApp(entry.serverName, serverName)) continue;
     for (const root of entry.roots) {
       if (!out.includes(root)) out.push(root);
     }
@@ -340,7 +341,7 @@ export function getNodeRoots(serverName: string): string[] {
 export function getNodeRootsForId(serverName: string, nodeId: string): string[] {
   const entry = nodeRootsRegistry().get(nodeKey(nodeId));
   const entryWorkspace = entry?.workspace ?? DEFAULT_WORKSPACE;
-  if (!entry || entryWorkspace !== getCurrentWorkspace() || entry.serverName !== serverName) return [];
+  if (!entry || entryWorkspace !== getCurrentWorkspace() || !isSameApp(entry.serverName, serverName)) return [];
   return entry.roots;
 }
 

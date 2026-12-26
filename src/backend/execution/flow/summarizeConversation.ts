@@ -3,6 +3,7 @@ import pick from 'lodash/pick';
 import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { HeldToolCall } from '@/shared/types/approval';
+import { END_REASON } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
@@ -185,6 +186,6 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
     ...(state.broughtIn ? { broughtIn: pick(state.broughtIn, 'app', 'at', 'goneFolder', 'mark') } : {}),
-    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass', 'fleet', 'app') } : {}),
+    ...(error ? { lastError: pick(error, END_REASON) } : {}),
   };
 }

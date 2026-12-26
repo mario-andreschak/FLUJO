@@ -1,12 +1,14 @@
 // A chat whose work ended before it was done: after an error, after Stop, or because FLUJO was closed. The person says
 // how it goes on.
 import { randomUUID } from 'node:crypto';
+import pick from 'lodash/pick';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { beginAgain, freePlace, goesOnByItself } from '@/backend/execution/flow/chatDelivery';
 import { outboxOf } from '@/backend/execution/flow/chatOutbox';
 import { memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { giveToPersona, untilPersonaTookIt } from '@/backend/execution/flow/personaChatDelivery';
@@ -14,6 +16,7 @@ import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversatio
 import { recordFailedRun } from '@/backend/execution/flow/recordFailedRun';
 import { withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { stopChat } from '@/backend/execution/flow/stopChat';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
@@ -23,6 +26,8 @@ import type { MatterAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import type { AnswerOutcome } from './answerPendingInput';
+
+const isDone = ({ status }: SharedState): boolean => status === 'completed' || status === 'capped';
 
 const log = createLogger('backend/services/pendingInputs/endedChat');
 
@@ -55,6 +60,7 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
   }
   if (goesOnByItself(chat)) return { outcome: 'answered', conversationId: chat };
   state.answerToEnd = answerId;
+  state.endBefore = structuredClone(pick(state, 'lastError', 'lastResponse', 'recovery'));
   const tell = executionEventBus.emitterFor(chat);
   const overIfNothingBegan = () => {
     if (isBeginningAgain(chatRunOf(chat))) tell({ type: 'run:done', status: 'error' });
@@ -90,10 +96,27 @@ async function putAway(chat: string, state: SharedState, answerId: string): Prom
     : { outcome: 'refused', status: 409, error: 'FLUJO could not save this right now. Try again in a moment.' };
 }
 
-/** `undefined`: there is no such action. The same answer sent again, after a broken connection, changes nothing. */
+/** The person did not mean "Try again": what began ends, and the chat says again why it had ended. */
+async function takeBack(chat: string, state: SharedState, answerId: string): Promise<AnswerOutcome> {
+  if (state.answerToEnd !== answerId) return { outcome: 'not_waiting' };
+  if (state.endBefore && !isDone(state)) {
+    const { body: { error } } = await stopChat(chat, `take-back-${chat}`);
+    if (error) return { outcome: 'refused', status: 409, error };
+    await saveBetweenRuns(chat, (now) => {
+      if (!now.endBefore || isDone(now)) return false;
+      Object.assign(now, now.endBefore, { status: 'error', isCancelled: false, endBefore: undefined });
+      return true;
+    });
+  }
+  return { outcome: 'answered', conversationId: chat };
+}
+
+/** `undefined`: there is no such action. A meeting goes on in its own way. The same answer sent again, after a broken connection, changes nothing. */
 export async function answerEndedChat(chat: string, { action, id = randomUUID() }: MatterAnswer): Promise<AnswerOutcome | undefined> {
-  if (action !== 'retry' && action !== 'put-away') return undefined;
+  if (action !== 'retry' && action !== 'put-away' && action !== 'take-back') return undefined;
   const state = await loadConversationState(chat, { throwOnReadError: true });
+  if (state?.meetingRoom) return undefined;
+  if (state && action === 'take-back') return takeBack(chat, state, id);
   if (state?.status === 'running' || state?.answerToEnd === id) return { outcome: 'answered', conversationId: chat };
   if (state?.status !== 'error') return { outcome: 'not_waiting' };
   return action === 'retry' ? goOnAgain(chat, state, id) : withConversationExecutionLock(chat, () => putAway(chat, state, id));

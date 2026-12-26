@@ -28,6 +28,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 // flow files nor the version records touch disk.
 const collections: Record<string, Record<string, unknown>> = {};
 jest.mock('@/utils/storage/backend', () => ({
+  loadItem: async (_key: string, fallback: unknown) => fallback,
   saveCollectionItem: jest.fn(async (c: string, id: string, val: unknown) => {
     (collections[c] ??= {})[id] = JSON.parse(JSON.stringify(val));
   }),

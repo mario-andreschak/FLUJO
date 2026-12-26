@@ -32,6 +32,10 @@ const makeClient = (impl?: jest.Mock) => {
 };
 
 describe('callTool timeout handling', () => {
+  it('says of an app that is not connected that it is gone', async () => {
+    expect(await callTool(undefined, 'srv', 'demo', {})).toMatchObject({ success: false, errorType: 'server-gone' });
+  });
+
   it('passes "no timeout" (the setTimeout ceiling) to the SDK when no timeout is given', async () => {
     const { client, callToolMock } = makeClient();
 

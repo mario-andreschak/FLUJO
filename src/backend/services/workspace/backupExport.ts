@@ -1,5 +1,5 @@
 /** Ordinary exports omit credential stores and executable server files. */
-export const ORDINARY_BACKUP_SELECTIONS = ['models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'] as const;
+export const ORDINARY_BACKUP_SELECTIONS = ['models', 'mcpServers', 'flows', 'automations', 'chatHistory', 'settings', 'globalEnvVars'] as const;
 
 const credentialFields = new Set([
   'apikey', 'password', 'passphrase', 'secret', 'token', 'accesstoken', 'refreshtoken',
@@ -10,25 +10,25 @@ const credentialFields = new Set([
 
 /**
  * Strip structured credential material, including legacy failed-encryption
- * envelopes. User-authored text is preserved and still needs review before
+ * envelopes and the name and password at the start of an address. User-authored text is preserved and still needs review before
  * sharing; this is not a classifier for secrets embedded in prose or code.
  */
 export function redactBackupCredentials(value: unknown): unknown {
   if (typeof value === 'string') {
-    return /^(encrypted:|encrypted_failed:)/.test(value) ? undefined : value;
+    return /^(encrypted:|encrypted_failed:)/.test(value) ? undefined : value.replace(/^(https?:\/\/)[^/?#\s]*@/i, '$1');
   }
   if (Array.isArray(value)) return value.map(redactBackupCredentials).filter(item => item !== undefined);
   if (!value || typeof value !== 'object') return value;
   const record = value as Record<string, unknown>;
   const secret = record.metadata && typeof record.metadata === 'object'
     && (record.metadata as Record<string, unknown>).isSecret === true;
-  const result: Record<string, unknown> = {};
+  const result: [string, unknown][] = [];
   for (const [key, item] of Object.entries(record)) {
     if (credentialFields.has(key.replace(/[_-]/g, '').toLowerCase()) || (secret && key === 'value')) continue;
     const sanitized = redactBackupCredentials(item);
-    if (sanitized !== undefined) Object.defineProperty(result, key, { value: sanitized, enumerable: true });
+    if (sanitized !== undefined) result.push([key, sanitized]);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 
 /** What an ordinary export writes for every variable: its name only, never its value. */

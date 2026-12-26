@@ -17,7 +17,6 @@ import { untilItWorks } from '@/backend/startup';
 const log = createLogger('instrumentation');
 const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
 
-
 /** A Fleet machine whose data folder cannot keep owner-only permissions finds out before any private file is read (#1942). */
 async function learnStoragePermissions(): Promise<void> {
   const [{ learnDataFolderPermissions }, { thisMachineKind }, { getDataDir }] = await Promise.all([

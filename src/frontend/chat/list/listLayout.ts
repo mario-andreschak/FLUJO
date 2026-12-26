@@ -1,24 +1,26 @@
 import minBy from 'lodash/minBy';
 import type { ChatHelper } from '@/shared/types/chatPage';
-import type { ListEntry, ListGroup } from './listEntries';
+import { chatsOf, type ListEntry, type ListGroup } from './listEntries';
 
 /** How high the parts are, in pixels. The rows of a long list are placed without asking the browser. */
 export interface ListHeights {
   heading: number;
   oneLine: number;
   twoLines: number;
+  /** Of a row for several chats. */
+  threeLines: number;
 }
 
-export interface PlacedRow {
-  id: string;
+export interface PlacedRow extends Pick<ListEntry, 'id' | 'twoLines' | 'runs' | 'all'> {
   top: number;
   height: number;
   /** The number of the row in the whole list, from 0. */
   place: number;
   group: number;
-  twoLines: boolean;
   /** Set for the chat of a helper, which stands under its chat. */
   helper?: { parent: string; depth: number };
+  /** Set for one of the chats with the same trouble: the row that was opened to them. */
+  runOf?: string;
 }
 
 export interface PlacedGroup {
@@ -30,6 +32,8 @@ export interface PlacedGroup {
   end: number;
   /** The chats of this group, without helpers. */
   chats: number;
+  /** The rows of this group, without those that were opened under another one. */
+  own: number;
 }
 
 export interface ListLayout {
@@ -47,13 +51,15 @@ export function heldHelpers(shown: OpenHelpers, next: OpenHelpers): OpenHelpers 
   return new Map([...next].map(([id, helpers]) => [id, shown.get(id) ?? helpers]));
 }
 
-export function layoutOf(entries: readonly ListEntry[], openHelpers: OpenHelpers, heights: ListHeights): ListLayout {
+export function layoutOf(
+  entries: readonly ListEntry[], openHelpers: OpenHelpers, openRuns: ReadonlySet<string>, heights: ListHeights,
+): ListLayout {
   const rows: PlacedRow[] = [];
   const groups: PlacedGroup[] = [];
   let top = 0;
 
-  const place = (row: Pick<PlacedRow, 'id' | 'twoLines' | 'helper'>) => {
-    const height = row.twoLines ? heights.twoLines : heights.oneLine;
+  const place = (row: Omit<PlacedRow, 'top' | 'height' | 'place' | 'group'>) => {
+    const height = row.runs ? heights.threeLines : row.twoLines ? heights.twoLines : heights.oneLine;
     rows.push({ ...row, top, height, place: rows.length, group: groups.length - 1 });
     top += height;
   };
@@ -64,20 +70,26 @@ export function layoutOf(entries: readonly ListEntry[], openHelpers: OpenHelpers
     }
   };
 
-  for (const { id, group, twoLines } of entries) {
+  for (const { group, ...entry } of entries) {
     if (groups.at(-1)?.group.key !== group.key) {
-      groups.push({ group, top, height: 0, first: rows.length, end: rows.length, chats: 0 });
+      groups.push({ group, top, height: 0, first: rows.length, end: rows.length, chats: 0, own: 0 });
       top += heights.heading;
     }
-    place({ id, twoLines });
-    placeHelpers(openHelpers.get(id) ?? [], id, 1);
+    place(entry);
+    placeHelpers(openHelpers.get(entry.id) ?? [], entry.id, 1);
+    if (openRuns.has(entry.id)) for (const id of entry.runs ?? []) place({ id, twoLines: false, runOf: entry.id });
     const current = groups.at(-1)!;
-    current.chats += 1;
+    current.chats = entry.all ?? current.chats + chatsOf(entry).length;
+    current.own += 1;
     current.end = rows.length;
     current.height = top - current.top;
   }
   return { rows, groups, byId: new Map(rows.map(row => [row.id, row])), height: top };
 }
+
+/** The row that shows this chat: its own one, or the one for several chats. */
+export const rowOfChat = ({ byId, rows }: ListLayout, chatId: string): PlacedRow | undefined =>
+  byId.get(chatId) ?? rows.find(({ runs }) => runs?.includes(chatId));
 
 function firstWhere(rows: readonly PlacedRow[], isBehind: (row: PlacedRow) => boolean): number {
   let low = 0;

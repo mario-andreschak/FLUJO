@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { SwitchRow } from '@/frontend/components/Settings/SavedRow';
 import { StorageProvider, useStorage } from '@/frontend/contexts/StorageContext';
+import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { StorageKey } from '@/utils/storage';
 
 function SettingsProbe() {
@@ -44,7 +45,7 @@ describe('StorageProvider fresh-install defaults', () => {
       if (url === '/api/encryption/secure') return response({ initialized: false });
       if (url === '/api/env?includeSecrets=false') return response({ variables: {} });
       if (url.startsWith('/api/storage?')) return response({ value: null });
-      if (url === '/api/storage' && init?.method === 'POST') return response({ success: true });
+      if (url === '/api/storage' && init?.method === 'POST') return response({ value: JSON.parse(String(init.body)).value });
       throw new Error(`Unexpected fetch: ${url}`);
     });
     global.fetch = fetchMock as typeof fetch;
@@ -69,6 +70,7 @@ describe('StorageProvider fresh-install defaults', () => {
     expect(settingsWrite).toBeDefined();
     expect(JSON.parse(String(settingsWrite?.[1]?.body))).toEqual({
       key: StorageKey.SPEECH_SETTINGS,
+      base: { speech: { enabled: true } },
       value: { speech: { enabled: true } },
     });
   });
@@ -99,7 +101,7 @@ describe('StorageProvider fresh-install defaults', () => {
     await act(async () => { await expect(save((now) => ({ ...now, speech: { enabled: false } }))).rejects.toMatchObject({ status: 500 }); });
     expect(shown().settings).toEqual(saved);
 
-    answer = response({ success: true });
+    answer = response({ value: { ...saved, speech: { enabled: false } } });
     await act(async () => save((now) => ({ ...now, speech: { enabled: false } })));
     expect(shown().settings).toEqual({ ...saved, speech: { enabled: false } });
   });
@@ -112,11 +114,13 @@ describe('StorageProvider fresh-install defaults', () => {
       if (url === '/api/env?includeSecrets=false') return response({ variables: {} });
       if (url.startsWith('/api/storage?')) return response({ value: saved });
       if (url === '/api/storage' && init?.method === 'POST') {
-        const { value } = JSON.parse(String(init.body));
+        const { base, value: sent } = JSON.parse(String(init.body));
+        const value = mergeChanges(base, sent, saved);
         if (value.mcp.folderAccess !== (saved.mcp as { folderAccess: string }).folderAccess) {
           return response({ code: 'WORKSPACE_ADMIN_REQUIRED' }, false);
         }
         saved = value;
+        return response({ value });
       }
       return response({ success: true });
     }) as typeof fetch;
@@ -151,6 +155,7 @@ describe('StorageProvider fresh-install defaults', () => {
       if (url === '/api/storage' && init?.method === 'POST') {
         if (!isReachable) return response({}, false);
         saved = JSON.parse(String(init.body)).value;
+        return response({ value: saved });
       }
       return response({ success: true });
     }) as typeof fetch;

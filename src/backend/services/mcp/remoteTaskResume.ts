@@ -33,6 +33,7 @@ import {
   patchRemoteTaskRecord,
   serverIdentityFingerprint,
 } from './remoteTaskStore';
+import { appNamesAsNow } from './appNames';
 import { serverConfigInUse } from './retiringServers';
 import { askTaskStatus } from './taskStatusLine';
 import { cancelRemoteTask, discoverTaskNegotiation, fetchTaskStatus, getTaskNegotiation } from './tasksProtocol';
@@ -66,7 +67,8 @@ export async function resumeRemoteMcpTasks(): Promise<ResumeSummary> {
   if (!Array.isArray(configs)) return summary;
 
   for (const record of records) {
-    const config = configs.find(c => c.name === record.serverName);
+    const [name] = await appNamesAsNow([record.serverName], record.createdAt);
+    const config = configs.find(c => c.name === name);
     if (!config) {
       await patchRemoteTaskRecord(record.recordId, {
         status: 'failed',
@@ -77,7 +79,7 @@ export async function resumeRemoteMcpTasks(): Promise<ResumeSummary> {
       continue;
     }
 
-    if (serverIdentityFingerprint(config) !== record.serverIdentity) {
+    if (serverIdentityFingerprint({ ...config, name: record.serverName }) !== record.serverIdentity) {
       await patchRemoteTaskRecord(record.recordId, {
         status: 'failed',
         diagnostic: 'identity-mismatch',
@@ -88,7 +90,7 @@ export async function resumeRemoteMcpTasks(): Promise<ResumeSummary> {
       continue;
     }
 
-    const client = mcpService.getClient(record.serverName);
+    const client = mcpService.getClient(name);
     if (!client) {
       // Not an error: the server may connect later. Leave the record
       // non-terminal with a diagnostic so the next sweep can retry.
@@ -135,13 +137,14 @@ async function pollResumedRecord(
   const generation = record.generation ?? '2025-11-25';
   const stillCurrent = async () => {
     const { mcpService } = await import('@/backend/services/mcp');
-    const configs = await mcpService.loadServerConfigs(record.serverName);
-    const config = Array.isArray(configs) ? serverConfigInUse(configs, record.serverName) : undefined;
-    if (!config || serverIdentityFingerprint(config) !== record.serverIdentity) {
+    const [name] = await appNamesAsNow([record.serverName], record.createdAt);
+    const configs = await mcpService.loadServerConfigs(name);
+    const config = Array.isArray(configs) ? serverConfigInUse(configs, name) : undefined;
+    if (!config || serverIdentityFingerprint({ ...config, name: record.serverName }) !== record.serverIdentity) {
       await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'identity-mismatch' });
       return false;
     }
-    if (mcpService.getClient(record.serverName) !== client) {
+    if (mcpService.getClient(name) !== client) {
       await patchRemoteTaskRecord(record.recordId, { diagnostic: 'server-disconnected' });
       return false;
     }

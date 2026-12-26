@@ -1,5 +1,6 @@
 import type { TranslationValues } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { serverNow } from '@/frontend/services/serverClock';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 
 type Translate = (key: TranslationKey, values?: TranslationValues) => string;
@@ -11,7 +12,7 @@ export function shortGoalText(text: string, limit = 120): string {
 }
 
 /** Where the goal stands, in a few words (#1225). */
-export function chatGoalStateText(goal: ChatGoal, t: Translate, now = Date.now()): string {
+export function chatGoalStateText(goal: ChatGoal, t: Translate, now = serverNow()): string {
   if (goal.state === 'achieved') return t('chat.goal.state.achieved');
   if (goal.state === 'paused') {
     switch (goal.pause?.reason) {
@@ -35,7 +36,7 @@ export function chatGoalHint(goal: ChatGoal, t: Translate): string {
 }
 
 /** The goal as notice lines: what it is, where it stands, the agent's last words and what to do. */
-export function chatGoalLines(goal: ChatGoal, t: Translate, now = Date.now()): string[] {
+export function chatGoalLines(goal: ChatGoal, t: Translate, now = serverNow()): string[] {
   const state = chatGoalStateText(goal, t, now);
   return [
     shortGoalText(goal.text, 500),

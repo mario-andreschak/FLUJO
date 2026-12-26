@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useGuideTarget } from '@/frontend/components/Tour/useGuideTarget';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { CHAT_PAGES, chatAddress, isChatPage, isLinkToMeetings } from '@/frontend/utils/chatAddresses';
-import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
-import type { ListView } from './list/listView';
+import { CHAT_PAGES, chatAddress, isChatPage, listOfLink } from '@/frontend/utils/chatAddresses';
+import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
 import { ChatStoreProvider } from './store/react';
 import { Undos } from './Undos';
 import { useWindowTitle } from './useWindowTitle';
@@ -24,17 +24,39 @@ export interface ChatFrameProps {
 
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
-/** A link to all meetings shows them in the list, and the list, wherever it is. */
-function MeetingsOfLink({ setFilter }: Pick<ListView, 'setFilter'>) {
+/** A link to all meetings, or to all that needs the person, shows them in the list, and the list, wherever it is. */
+function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
   const frame = useFrame();
-  const isWanted = isLinkToMeetings(useSearchOf(...CHAT_PAGES));
-  const show = useEffectEvent(() => {
-    setFilter({ source: 'meeting' });
+  const wanted = listOfLink(useSearchOf(...CHAT_PAGES));
+  const show = useEffectEvent((part: NonNullable<typeof wanted>) => {
+    if (part === 'meetings') setFilter({ source: 'meeting' });
+    else showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
     writeAddress('replaceState', addressOf());
   });
-  useEffect(() => { if (isWanted) show(); }, [isWanted]);
+  useEffect(() => { if (wanted) show(wanted); }, [wanted]);
+  return null;
+}
+
+/** While the guide points at something in the column, the column stands there open and without a search. */
+function ColumnForGuide({ text, setText }: Pick<ListView, 'text' | 'setText'>) {
+  const frame = useFrame();
+  const pathname = usePathname();
+  const isWanted = useGuideTarget()?.includes('"nav-') ?? false;
+  const isSearching = text !== undefined;
+  const show = useEffectEvent(() => {
+    if (frame?.column === 'away') {
+      frame.openColumn();
+      return frame.done;
+    }
+    if (frame?.column !== 'narrow') return undefined;
+    frame.setNarrow(false);
+    return () => frame.setNarrow(true);
+  });
+  const endSearch = useEffectEvent(() => setText(undefined));
+  useEffect(() => { if (isWanted && isSearching) endSearch(); }, [isWanted, isSearching]);
+  useEffect(() => isWanted ? show() : undefined, [isWanted, pathname]);
   return null;
 }
 
@@ -59,11 +81,12 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<><Undos /><MeetingsOfLink setFilter={view.setFilter} /></>}
+      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /></>}
       above={above}
       below={below}
       column={<ChatColumn view={view} openedChat={openedChat} addressOf={addressOf} onOpen={open} />}
     >
+      <ColumnForGuide text={view.text} setText={view.setText} />
       {children}
     </AppFrame>
   );

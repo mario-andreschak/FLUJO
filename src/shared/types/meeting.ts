@@ -54,6 +54,8 @@ export interface MeetingA2AParticipantTarget {
 export interface MeetingChatOrigin {
   conversationId: string;
   upToMessageId?: string;
+  /** The last message of the chat when the person let it go on again. The guests also read what came since they were asked. */
+  wentOnToMessageId?: string;
   ask?: string;
   /** The person put the finished second opinion away, so the chat no longer shows its line. */
   putAway?: true;
@@ -67,6 +69,9 @@ export const SECOND_OPINION_TITLE = 'Second opinion';
 /** What stands behind a saved English `error`, so the page can say it in the reader's language. */
 export type MeetingErrorCode =
   | 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests' | 'gone' | 'switched-off' | 'one-failed' | 'all-failed';
+
+/** Why nobody works in the chat of a meeting. `rests`: nothing is wrong, it waits until the person lets it go on. */
+export type MeetingRestCode = MeetingErrorCode | 'rests';
 
 export interface MeetingParticipant {
   id: string;

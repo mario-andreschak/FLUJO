@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { ButtonRow, CutText } from '@/frontend/components/ui';
 import type { ChatProblem } from '../../store';
@@ -38,8 +39,8 @@ function ignoreSecondClick(event: MouseEvent) {
 
 interface AskCardProps {
   title: string;
-  /** `plain`: the person may do something, and nothing waits for it. */
-  tone?: 'needs-you' | 'failed' | 'plain';
+  /** `plain`: the person may do something, and nothing waits for it. `quiet`: the same in one line that is no card. */
+  tone?: 'needs-you' | 'failed' | 'plain' | 'quiet';
   from?: string;
   why?: string;
   problem?: ChatProblem;
@@ -68,12 +69,12 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
     <section
       ref={card}
       tabIndex={-1}
-      data-asks=""
+      data-asks={tone === 'quiet' ? undefined : ''}
       aria-labelledby={titleId}
-      className={[styles.ask, tone === 'failed' && styles.failed, tone === 'plain' && styles.plain].filter(Boolean).join(' ')}
+      className={[styles.ask, tone === 'failed' && styles.failed, tone === 'plain' && styles.plain, tone === 'quiet' && styles.oneLine].filter(Boolean).join(' ')}
     >
       {from && <p className={styles.from}>{from}</p>}
-      <h3 id={titleId} className={styles.title} dir="auto">{title}</h3>
+      <h3 id={titleId} className={styles.title} dir="auto">{tone === 'failed' && <ErrorOutlineRounded aria-hidden />}{title}</h3>
       {why && <p className={styles.why} dir="auto">{why}</p>}
       {onSubmit ? <form noValidate onSubmit={submit}>{body}</form> : body}
     </section>

@@ -1,27 +1,66 @@
-import { fleetErrorTitle } from '@/frontend/components/Chat/fleetTexts';
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
+import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import type { ConversationListItem } from '@/shared/types/chatPage';
+import { sayRest } from '@/frontend/utils/meetingWords';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
+import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
+import { serviceNameOf } from '@/shared/types/model/serviceNames';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
-type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status'> & Ended;
+export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
+
+/** What a row is called. What is missing may have no name any more. */
+export function nameOfRow(row: Pick<ConversationListItem, 'title' | 'missing'>, t: Translator): string {
+  return row.title || (row.missing ? t('chat.missing.noName') : '');
+}
+
+/** What cannot do its work because something is missing. */
+export function missingWords({ kind, automations, agents }: MissingThing, { tp }: Pick<ReturnType<typeof useI18n>, 'tp'>): string {
+  return [
+    ...(automations.length ? [tp(kind === 'app' ? 'chat.missing.automationsNeedApp' : 'chat.missing.automationsNeedAgent', automations.length)] : []),
+    ...(agents.length ? [tp('chat.missing.agentsNeedAgent', agents.length)] : []),
+  ].join(' · ');
+}
+
+const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonNullable<Ended['lastError']>): boolean =>
+  httpStatus === 402 || /insufficient_quota|billing/i.test(`${code} ${providerType}`) || /credit balance is too low/i.test(message);
+
+interface EndedWords {
+  /** Why the work of the chat ended. */
+  title: string;
+  /** What helps. */
+  help?: string;
+  /** The title in the few words that a row has room for. */
+  short: string;
+}
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
-export function endedWords({ lastError, recovery }: Ended, t: Translator): string | undefined {
-  const machine = fleetErrorTitle(lastError?.fleet, t);
-  if (machine) return machine;
-  if (recovery?.classification === 'interrupted') return t('chat.card.wasClosed');
-  if (lastError?.code === HOST_ACCESS_REQUIRED) return t('people.app.host');
-  if (lastError?.app) return t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app });
-  return lastError && t(`chat.card.error.${lastError.errorClass ?? 'unknown'}`);
+export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
+  const words = (title: string, help?: string, short = title) => ({ title, help, short });
+  const machine = fleetErrorWords(lastError?.fleet, t, locale);
+  if (machine) return words(machine.message, machine.said);
+  const rest = sayRest(lastError?.code, t);
+  if (rest) return words(rest);
+  if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
+  if (!lastError) return undefined;
+  if (lastError.code === HOST_ACCESS_REQUIRED) return words(t('people.app.host'));
+  if (lastError.app) return words(t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app }), t('chat.card.errorHelp.app-silent'));
+  if (hasNoCredit(lastError)) {
+    const service = lastError.provider && serviceNameOf(lastError.provider);
+    return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
+  }
+  const kind = lastError.errorClass ?? 'unknown';
+  return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined);
 }
 
 /** What a chat asks the person: in their language where FLUJO itself asks, else as it was written. */
-export function waitingWords(asked: Asked, t: Translator): string | undefined {
-  const { waitingFor, waitingAbout, waitingText } = asked;
+export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>, 't' | 'tp' | 'locale'>): string | undefined {
+  const { t } = i18n;
+  const { waitingFor, waitingAbout, waitingText, missing } = asked;
+  if (missing) return missingWords(missing, i18n);
   if (waitingAbout?.permission) return t(`chat.permission.${waitingAbout.permission}`);
   if (waitingAbout?.skill) return t('chat.card.wantsSkill', { name: waitingAbout.skill.name });
-  if (waitingFor === 'decision') return endedWords(asked, t) ?? t('chat.card.cutOff');
+  if (waitingFor === 'decision') return endedWords(asked, i18n)?.title ?? t('chat.card.cutOff');
   if (waitingFor === 'note' && waitingText) return t('chat.list.wantsToRemember', { text: waitingText });
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingFor !== 'approval' || !waitingText) return waitingText;

@@ -281,7 +281,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'Failed', actions: ['retry'],
       options: { error: { message: 'The app "files" does not answer.', code: 'app-silent', httpStatus: 409, app: { kind: 'app-silent', app: 'files', agentId: 'letters' } } },
     });
-    const card = screen.getByRole('region', { name: 'files does not answer' });
+    const card = screen.getByRole('region', { name: 'App files does not answer' });
     expect(within(card).getByRole('link', { name: 'Open files' }).getAttribute('href')).toBe('/mcp?server=files');
   });
 
@@ -646,7 +646,9 @@ describe('work that ended before it was done', () => {
     expect(screen.getAllByRole('region', { name: 'The AI did not accept your sign-in' })).toHaveLength(1);
     await click('Put away');
     expect(server.row('chat')).toMatchObject({ status: 'completed', recovery: { classification: 'cancelled' } });
-    expect(screen.getByRole('region', { name: 'Stopped' })).toBeTruthy();
+    const stopped = screen.getByRole('region', { name: 'Stopped' });
+    expect(within(stopped).getByRole('button', { name: 'Go on' })).toBeTruthy();
+    expect(stopped.matches('[data-asks]')).toBe(false);
   });
 
   it.each([

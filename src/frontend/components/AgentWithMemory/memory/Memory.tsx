@@ -5,6 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { EmptyState, Field, Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
+import { serverNow } from '@/frontend/services/serverClock';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import { personasService } from '@/frontend/services/personas';
 import type { MemoryItem, PersonaNoteGroup, PersonaNotes } from '@/shared/types/enduringAgent';
@@ -30,7 +31,7 @@ export default function Memory({ section }: { section?: string }) {
   const [wanted, setWanted] = useState<Partial<Record<PersonaNoteGroup, number>>>({});
   const [adding, setAdding] = useState(false);
   const [pair, setPair] = useState<{ note: MemoryItem; other: MemoryItem } | null>(null);
-  const [now] = useState(() => Date.now());
+  const [now] = useState(serverNow);
   const query = useDebouncedValue(words.trim(), WRITING_PAUSE_MS);
   const readNotes = useCallback((asked: string) => personasService.notes(agentId, asked), [agentId]);
   const part = usePart({ q: query, note: section, ...wanted }, readNotes);

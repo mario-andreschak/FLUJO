@@ -1,5 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SeenMessage } from '@/shared/types/chatPage';
+import { isOtherDay } from './days';
 import { saysSomething } from './messageContent';
 import { answersOf, canFold } from './turns';
 import type { TalkTurn } from './types';
@@ -14,6 +15,14 @@ export function shownMessages(turn: TalkTurn): FlujoChatMessage[] {
       ? [part.message]
       : []),
   ];
+}
+
+/** Before which turns another day begins than the one of what stands above them. */
+export function daysBetween(turns: readonly TalkTurn[]): boolean[] {
+  return turns.map(({ startedAt }, index) => {
+    const before = turns[index - 1];
+    return !before || isOtherDay(shownMessages(before).at(-1)?.timestamp ?? before.startedAt, startedAt);
+  });
 }
 
 /**

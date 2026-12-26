@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
-import { workspaceCacheKey } from '@/utils/workspace';
+import { connectionCacheKey } from './connectionNames';
 import { MAX_TIMEOUT_MS, toolTimeoutMessage } from './toolTimeout';
 
 /** The model's tool call an MCP call belongs to. */
@@ -49,7 +49,7 @@ export function ownToolCallInFlight(): ToolCallInFlight | undefined {
  * calls open, one over HTTP is known by its own request, else it is the newest.
  */
 export function toolCallInFlight(serverName: string): ToolCallInFlight | undefined {
-  const calls = [...inFlight.get(workspaceCacheKey(serverName)) ?? []];
+  const calls = [...inFlight.get(connectionCacheKey(serverName)) ?? []];
   return calls.find((call) => call === ownToolCallInFlight()) ?? calls.at(-1);
 }
 
@@ -114,7 +114,7 @@ export async function withToolCallInFlight(
     return () => goOn.forEach((next) => next?.());
   };
   const entry: ToolCallInFlight = { ...call, toolName, signal, pauseLimit, restartLimit: limit?.restart ?? (() => undefined) };
-  const key = workspaceCacheKey(serverName);
+  const key = connectionCacheKey(serverName);
   const calls = inFlight.get(key) ?? new Set();
   inFlight.set(key, calls.add(entry));
   try {

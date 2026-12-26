@@ -41,6 +41,7 @@ import {
   type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
+import { newestName } from './connectionNames';
 import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from './retiringServers';
 import { bundledWorkloadEndsWithin } from './trustedHost';
 
@@ -453,7 +454,7 @@ export function getPoolDiagnostics(): PoolDiagnostics {
     idleTtlMs: DEFAULT_IDLE_CLOSE_MS,
     maxWarmServers: maxWarmServers(),
     servers: listRuntimes().map(record => ({
-      server: record.serverName,
+      server: newestName(record.serverName),
       state: record.state,
       leases: record.leases,
       pins: Array.from(record.pins),

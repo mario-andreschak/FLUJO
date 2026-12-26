@@ -97,6 +97,8 @@ export interface SaidInChats {
   isReading: boolean;
   /** The server does not look for this, or not yet: only the titles were searched. */
   isRefused: boolean;
+  /** Chats without a place of which not everything could be read. */
+  unread: ReadonlyArray<{ id: string; title: string }>;
 }
 
 export interface DraftFile {
@@ -243,6 +245,8 @@ export type ProblemAbout =
   | 'message'
   | 'go-back'
   | 'matter'
+  /** "Try again" for chats of the list. */
+  | 'again'
   | 'draft'
   | 'device';
 

@@ -264,11 +264,12 @@ describe('why a chat could not finish', () => {
     expect(await reasonOf()).toEqual(reason);
   });
 
-  it('is the closed FLUJO for work that was under way and does not go on by itself', async () => {
-    await saveChat(server, 'chat-a', { source: 'chat', status: 'error', recovery: recovery('running') });
-    server = startServer();
-    expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
+  it('is the closed FLUJO for work that was under way and is not to go on by itself', async () => {
+    await fs.writeFile(inDb('speech_settings.json'), JSON.stringify({ goOnAfterRestart: false }));
+    await saveChat(server, 'chat-a', { source: 'chat', status: 'running', recovery: recovery('running') });
     await call('conversations/chat-a/open', 'GET');
+    expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
+    server = startServer();
     expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
   });
 
@@ -279,12 +280,24 @@ describe('why a chat could not finish', () => {
   });
 });
 
+it('puts what a helper still asks before the failure of its chat, also when somebody has seen that', async () => {
+  const lastError = { message: 'Bad key.', errorClass: 'authentication', occurredAt: 5 } as const;
+  await saveChat(server, 'chat-a', { source: 'chat', status: 'error', lastError });
+  await saveChat(server, 'chat-helper', {
+    parentConversationId: 'chat-a', source: 'subflow', status: 'running',
+    pendingInputs: [{ kind: 'question', id: 'q', askedAt: 9, text: 'Which one?', askedBy: { kind: 'model' }, questions: [] }],
+  });
+  await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-a', marks: { seenAt: Date.now() } }] });
+  const { json } = await call('conversations/list', 'GET');
+  expect(json.groups.needsYou).toEqual([expect.objectContaining({ id: 'chat-a', waitingFor: 'question', waitingText: 'Which one?' })]);
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
   expect((await mark({ updates: [{ id: 'chat-a', marks: { pinned: true } }] })).json)
     .toEqual({ at: { list: server.index.touchConversationsInIndex([]) } });
-  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
+  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: `m_${'a'.repeat(26)}`, marks: { seen: 5 } }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
     expect((await mark(body)).status).toBe(400);
   }
   expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', pinned: true }]);
@@ -465,7 +478,7 @@ describe('the stream of a window', () => {
     const window = open();
     await said(window);
     expect(window.words[0]).toEqual({
-      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
+      type: 'hello', data: { life: server.index.serverLife, build: packageJson.version, pingEvery: 15_000, now: expect.any(Number), from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
     });
     jest.useFakeTimers({ doNotFake: [
       'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
@@ -511,7 +524,7 @@ describe('the stream of a window', () => {
       await saveChat(server, 'chat-a', { updatedAt: 9_000 });
       jest.advanceTimersByTime(15_000);
       await said(window, 2);
-      const from = (list: number) => ({ type: 'ping', data: { from: { list, matters: expect.any(Number) } } });
+      const from = (list: number) => ({ type: 'ping', data: { now: expect.any(Number), from: { list, matters: expect.any(Number) } } });
       jest.advanceTimersByTime(15_000);
       await waitUntil(() => window.pings.length === 3, { waitingFor: 'the next ping' });
       expect(window.pings.map(({ word }) => word)).toEqual(window.pings.map(({ listTold }) => from(listTold)));
