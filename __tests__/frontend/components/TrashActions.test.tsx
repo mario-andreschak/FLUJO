@@ -9,6 +9,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
 }));
 
 import { useState } from 'react';
+import { GoneLine } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 
 const item = (id: string, more = 0) => ({ id, kind: 'ticket', itemId: id, label: id, deletedAt: 1, expiresAt: 2, counts: { more } });
@@ -109,4 +110,12 @@ it('names a deleted ticket of FLUJO in the language of the page, and by its save
   await openList();
   expect(await screen.findByText(/tickets\.problem\.title/)).toHaveTextContent('Inbox');
   expect(screen.getByText('Kept name')).toBeInTheDocument();
+});
+
+it('says why something deleted did not come back, and that a machine which left needs an invitation', async () => {
+  mockFetch.mockResolvedValue(answer({ code: 'PEER_REFUSED' }, false));
+  render(<GoneLine gone={{ kind: 'machine', id: 'box', name: 'Box', trashId: 'machine~box' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'gone.bringBack' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('gone.failed The other machine has ended the connection itself. Connect it with an invitation.');
+  expect(mockFetch).toHaveBeenCalledWith('/api/fleet/links/deleted/box', expect.objectContaining({ method: 'POST' }));
 });
