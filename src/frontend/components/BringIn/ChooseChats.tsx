@@ -47,6 +47,7 @@ function CannotRead({ unreadable }: { unreadable: UnreadableChats }) {
   const { app, version, count } = unreadable;
   const name = [NAMES_OF_APPS[app], version].filter(Boolean).join(' ');
   const report = buildNewIssueUrl({
+    // eslint-disable-next-line flujo/ui-text-from-catalogs -- a report on GitHub is written for the developers of FLUJO
     title: `FLUJO cannot read the chats of ${name}`,
     body: `FLUJO could not read the format of ${count} chat(s) written by ${name}.\n\nThis report holds nothing of the chats.`,
     labels: ['bug'],

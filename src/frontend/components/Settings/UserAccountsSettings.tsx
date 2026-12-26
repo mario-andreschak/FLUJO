@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
-import { QuietButton } from '@/frontend/components/ui';
+import { QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { loadAccounts } from './accounts/accountsApi';
 import { AddPersonForm, PeoplePanel } from './accounts/PeoplePanel';
@@ -42,7 +42,7 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
     return (
       <Stack spacing={1.5}>
         <Alert severity="error">
-          {loaded.kind === 'unreachable' ? t('settings.users.unreachable') : loaded.message ?? t('settings.users.failed')}
+          {loaded.kind === 'unreachable' ? t('settings.users.unreachable') : loaded.reason ? <Reason>{loaded.reason}</Reason> : t('settings.users.failed')}
         </Alert>
         <Box><QuietButton onClick={reload}>{t('settings.users.tryAgain')}</QuietButton></Box>
       </Stack>
@@ -61,7 +61,7 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
   return (
     <Stack spacing={4}>
       <SignedInPanel user={loaded.user} />
-      {loaded.problem && <Alert severity="error">{loaded.problem.message ?? t('settings.users.failed')}</Alert>}
+      {loaded.problem && <Alert severity="error">{loaded.problem.reason ? <Reason>{loaded.problem.reason}</Reason> : t('settings.users.failed')}</Alert>}
       <TokensPanel tokens={loaded.tokens} loadedAt={loaded.loadedAt} reload={reload} />
       {loaded.teams && <TeamsPanel teams={loaded.teams} isAdmin={loaded.user.role === 'admin'} reload={reload} />}
       {loaded.people && (

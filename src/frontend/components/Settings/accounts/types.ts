@@ -77,7 +77,7 @@ export type ServerError = string | null;
 export type Loaded =
   | { kind: 'loading' }
   | { kind: 'unreachable' }
-  | { kind: 'failed'; message: ServerError }
+  | { kind: 'failed'; reason: ServerError }
   | {
     kind: 'ready';
     mode: 'off' | 'on' | 'damaged';
@@ -86,7 +86,7 @@ export type Loaded =
     people: PeopleList | null;
     teams: TeamsList | null;
     loadedAt: number;
-    problem: { message: ServerError } | null;
+    problem: { reason: ServerError } | null;
   };
 
 export interface ApiResult {

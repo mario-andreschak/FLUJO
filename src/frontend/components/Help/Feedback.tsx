@@ -65,6 +65,7 @@ export default function Feedback() {
   const handleGitHubFallback = () => {
     if (!sentiment) return;
     openGitHubNewIssue({
+      // eslint-disable-next-line flujo/ui-text-from-catalogs -- a report on GitHub is written for the developers of FLUJO
       title: 'FLUJO feedback',
       body: `Sentiment: ${sentiment === 'happy' ? 'Happy' : 'Not really'}\n\n${notice.trim()}`,
     });

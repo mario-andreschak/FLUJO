@@ -72,8 +72,8 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
       </Typography>
     ) : (
       <Box sx={{ pl: 3 }}>
-        <Typography variant="body2" color="error.main">
-          {attempt.error?.message}
+        <Typography component="div" variant="body2" color="error.main">
+          <Raw text={attempt.error?.message ?? ''} />
         </Typography>
         {(attempt.error?.code || attempt.error?.type) && (
           <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>

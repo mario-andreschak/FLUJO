@@ -20,6 +20,7 @@ import {
 } from '@/frontend/components/Tour/bigTutorialFlow';
 import { flowService } from '@/frontend/services/flow';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { reasonOf, reasonText } from '@/frontend/utils/request';
 import { modelService } from '@/frontend/services/model';
 import { mcpService } from '@/frontend/services/mcp';
 import type { Flow } from '@/shared/types/flow';
@@ -226,7 +227,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error instanceof TutorialModelRequiredError) {
       await commitBigProgress({ ...bigProgressRef.current, stepId: 'connect-ai', status: 'active' });
     }
-    setBigTutorialError(error instanceof BigTutorialError ? t(error.key, error.values) : error instanceof Error ? error.message : String(error));
+    setBigTutorialError(error instanceof BigTutorialError ? reasonText(t(error.key, error.values)) : reasonOf(error));
   }, [commitBigProgress, t]);
 
   const startBigTutorial = useCallback(async () => {

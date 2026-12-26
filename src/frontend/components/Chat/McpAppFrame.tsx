@@ -32,6 +32,7 @@ import type {
   TransportSendOptions,
 } from '@modelcontextprotocol/client';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { reasonOf, reasonText } from '@/frontend/utils/request';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { mcpService } from '@/frontend/services/mcp';
 import { routeMcpAppRequests } from './mcpAppClient';
@@ -1572,7 +1573,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           modes,
         );
         if (verifiedDisplayMode === null) {
-          setError(t('chat.app.canvasUnsupported'));
+          setError(reasonText(t('chat.app.canvasUnsupported')));
           setLoading(false);
           void teardown();
           return;
@@ -1652,7 +1653,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     } catch (e) {
       if (!isCurrentMount()) return;
       log.warn(`Failed to mount MCP App ${uri} from ${serverName}`, e);
-      setError(e instanceof Error ? e.message : t('chat.app.loadFailed'));
+      setError(reasonOf(e));
       setLoading(false);
       void teardown();
     }
@@ -1839,7 +1840,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           && detail.config?.disabled !== true
         )
       ) return;
-      setError(t('chat.app.accessDisabled'));
+      setError(reasonText(t('chat.app.accessDisabled')));
       setLoading(false);
       void teardown().finally(() => {
         if (dockedRef.current) onRequestCloseRef.current?.();

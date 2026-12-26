@@ -41,6 +41,7 @@ import queueThroughHelper from './rules/queue-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
 import newFolderThroughHelper from './rules/new-folder-through-helper.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
+import reasonThroughHelper from './rules/reason-through-helper.mjs';
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
@@ -92,6 +93,7 @@ const flujoPlugin = {
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
     'new-folder-through-helper': newFolderThroughHelper,
     'realpath-through-helper': realpathThroughHelper,
+    'reason-through-helper': reasonThroughHelper,
     'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,

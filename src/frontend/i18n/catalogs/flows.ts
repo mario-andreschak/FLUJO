@@ -1,7 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const flowMessageRows = {
-  'flows.inspector.technicalDetails': ['Technical details', 'Detalles técnicos', 'Technische Details', 'Détails techniques', 'Dettagli tecnici', 'Detalhes técnicos', '技术详情'],
   'flows.edge.bendHelp': ['Drag to move; double-click to remove this bend', 'Arrastra para mover; haz doble clic para quitar este codo', 'Zum Verschieben ziehen; mit Doppelklick diese Biegung entfernen', 'Faites glisser pour déplacer ; double-cliquez pour supprimer ce coude', 'Trascina per spostare; fai doppio clic per rimuovere questa curva', 'Arraste para mover; clique duas vezes para remover esta curva', '拖动可移动；双击可移除此转折点'],
   'flows.static.decisionType': ['Kind of answer', 'Tipo de respuesta', 'Art der Antwort', 'Type de réponse', 'Tipo di risposta', 'Tipo de resposta', '答案类型'],
   'flows.static.decisionChoice': ['One of several options', 'Una de varias opciones', 'Eine von mehreren Möglichkeiten', 'Une option parmi plusieurs', 'Una tra più opzioni', 'Uma de várias opções', '多个选项之一'],

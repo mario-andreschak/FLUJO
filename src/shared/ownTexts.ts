@@ -10,6 +10,9 @@ export const OWN_TEXTS = {
   'goal-round-did-not-start': 'Inspect and recover the previous admission failure before repeating work:',
   'goal-needs-somebody': 'This goal needs information or authorization before it can continue.',
   'goal-rounds-used-up': 'The configured total round limit was reached. Increase the limit or remove it, then resume.',
+  'workflow-waits-for-usage': 'An AI reached its usage limit; the run goes on after the reset.',
+  'workflow-out-of-credit': 'An AI has no credits left. Add credits, then continue the run.',
+  'workflow-paused-by-person': 'Paused by a person.',
 } as const;
 
 export type OwnText = keyof typeof OWN_TEXTS;

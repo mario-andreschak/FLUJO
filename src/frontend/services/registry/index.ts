@@ -128,11 +128,7 @@ class RegistryService {
       body: JSON.stringify({ manifest }),
     });
     const body = await parse<RegistryPublishResult>(response);
-    if (body?.ok === undefined) {
-      log.warn('Unexpected publish response shape', { status: response.status });
-      return { ok: false, code: 'error', error: new RequestError(body, response.status).message };
-    }
-    return body;
+    return body?.ok ? body : { ...body, ok: false, error: new RequestError(body, response.status).message };
   }
 
   /** Permanently delete one of the signed-in publisher's packages. */
@@ -143,11 +139,7 @@ class RegistryService {
       body: JSON.stringify({ packageId }),
     });
     const body = await parse<RegistryDeleteResult & { error?: string }>(response);
-    if (body?.ok === undefined) {
-      log.warn('Unexpected package deletion response shape', { status: response.status });
-      return { ok: false, code: 'error', error: new RequestError(body, response.status).message };
-    }
-    return body;
+    return body?.ok ? body : { ...body, ok: false, error: new RequestError(body, response.status).message };
   }
 }
 

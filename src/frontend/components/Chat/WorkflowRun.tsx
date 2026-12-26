@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Alert, Box, Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ownWords } from '@/frontend/i18n/ownWords';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import type { WorkflowHelperView, WorkflowRunView } from '@/shared/types/workflow';
@@ -75,12 +76,12 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
     <>
       {run.saveProblem && <Alert severity="warning" sx={{ mt: 1 }}>{t(`storage.notSaved.${run.saveProblem}`)}</Alert>}
       {run.pauseReason && run.status !== 'running' && (
-        <Typography variant="body2" sx={{ mt: 0.5 }}>{run.pauseReason}</Typography>
+        <Typography variant="body2" sx={{ mt: 0.5 }}>{ownWords(run.pauseReason, t)}</Typography>
       )}
       {isLargeWorkflow(run) && (
         <Typography variant="caption" color="warning.main" component="p" sx={{ mt: 0.5 }}>{t('chat.workflow.large')}</Typography>
       )}
-      {run.error && <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>{run.error}</Typography>}
+      {run.error && <Typography component="div" variant="body2" color="error" sx={{ mt: 0.5 }}><Reason>{run.error}</Reason></Typography>}
 
       <Box sx={{ mt: 1 }}>
         {helpersByPhase(run).map(({ phase, helpers }) => (

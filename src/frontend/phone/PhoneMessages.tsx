@@ -5,6 +5,7 @@ import { Box, Stack, Typography } from '@mui/material';
 import { SwitchRow } from '@/frontend/components/Settings/SavedRow';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { QuietButton, Reason, SettingRow } from '@/frontend/components/ui';
+
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Reading } from '@/frontend/hooks/useReading';
 import { useNotificationPreferences } from '@/frontend/notifications/preferences';
@@ -41,7 +42,7 @@ export function TellThisPhone({ phones }: { phones: Reading<PhonesView> }) {
       return await turnOn(publicKey!, locale);
     } catch (cause) {
       if (!(cause instanceof BrowserRefusal)) throw cause;
-      setBrowserSays(cause.message);
+      setBrowserSays(reasonOf(cause));
       return false;
     }
   };
@@ -53,7 +54,7 @@ export function TellThisPhone({ phones }: { phones: Reading<PhonesView> }) {
         description={(
           <>
             {t(WORDS[state])}
-            {browserSays && <Typography component="span" variant="inherit" role="alert" color="error" sx={{ display: 'block' }}>{t('phone.tell.failed', { reason: browserSays })}</Typography>}
+            {browserSays && <Typography component="div" variant="inherit" role="alert" color="error"><Reason says={t('phone.tell.failed')}>{browserSays}</Reason></Typography>}
           </>
         )}
         stored={isOn}

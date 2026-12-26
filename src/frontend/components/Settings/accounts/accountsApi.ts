@@ -98,7 +98,7 @@ export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
   if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') {
     return { kind: 'ready', mode: 'damaged', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
   }
-  if (!session.ok) return { kind: 'failed', message: session.error };
+  if (!session.ok) return { kind: 'failed', reason: session.error };
   if (session.body.mode !== 'on') {
     return { kind: 'ready', mode: 'off', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
   }
@@ -121,6 +121,6 @@ export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
       : null,
     teams: teams.ok ? teamsListFrom(teams.body) : null,
     loadedAt,
-    problem: problems[0] ? { message: problems[0].error } : null,
+    problem: problems[0] ? { reason: problems[0].error } : null,
   };
 }

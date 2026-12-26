@@ -63,8 +63,8 @@ export default function FindPackages({ search, onSearch, onInstall }: { search: 
     setFailed(undefined);
     try {
       const answer = await registryService.deletePackage(item.id);
-      if (!answer.ok) throw new Error(answer.error);
-      find(search);
+      if (answer.ok) find(search);
+      else setFailed(answer.error);
     } catch (error) {
       setFailed(reasonOf(error));
     }

@@ -50,10 +50,18 @@ const byStatus: Readonly<Record<number, TranslationKey>> = {
  * Why something did not work, as one text: the first line is a sentence for the person, and may be empty; the lines
  * after it are the words of the program. A text of one line has only the words of the program.
  */
-const reasonText = (says = '', details = '') => `${says}\n${details}`;
+export const reasonText = (says = '', details = '') => `${says}\n${details}`;
 
-/** FLUJO said no. The message is a reason that `reasonParts` takes apart. */
-export class RequestError extends Error {
+/** Something did not work, and the page has a sentence for it. The message is a reason that `reasonParts` takes apart. */
+export class ToldError extends Error {
+  constructor(says?: string, details?: string) {
+    super(reasonText(says, details));
+    this.name = new.target.name;
+  }
+}
+
+/** FLUJO said no. */
+export class RequestError extends ToldError {
   readonly code?: string;
   /** The sentence for the reason FLUJO named. */
   readonly told?: string;
@@ -66,8 +74,7 @@ export class RequestError extends Error {
     const told = toldReason(answer);
     const words = firstText(reason.error, [reason.message, reason.action].filter(Boolean).join(' ')) ?? `HTTP ${status}`;
     const general = byStatus[status];
-    super(told ? reasonText(told) : reasonText(general && pageWords(general), words));
-    this.name = 'RequestError';
+    super(told ?? (general && pageWords(general)), told ? undefined : words);
     this.code = codeIn(reason);
     this.told = told;
     this.words = words;
@@ -84,7 +91,7 @@ export function reasonParts(reason: string): { says?: string; details?: string }
 /** Why something did not work, for `reasonParts`. */
 export function reasonOf(error: unknown): string {
   if (error instanceof TypeError) return reasonText(pageWords('chat.page.notReached'), error.message);
-  if (error instanceof RequestError) return error.message;
+  if (error instanceof ToldError) return error.message;
   const words = error instanceof Error ? error.message : String(error);
   return words.includes('\n') ? reasonText(undefined, words) : words;
 }

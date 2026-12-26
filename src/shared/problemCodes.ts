@@ -13,9 +13,9 @@ export const PROBLEM_CODES = [
   'file-gone', 'OPTIONS_CHANGED', 'FLOW_DELETE_REFUSED', 'MCP_SERVER_DELETE_REFUSED', 'PACKAGE_UNINSTALL_REFUSED',
   'agent-not-readable', 'ai-gone', 'ai-key-unreadable', 'ai-key-needed', 'ai-without-tools', 'ai-is-stand-in',
   'ai-list-busy', 'PERSONA_RUNTIME_LOCK_TIMEOUT', 'agent-deleted-chat', 'agent-keeps-chat',
-  'agent-changed-since-preview', 'app-gone', 'app-name-taken', 'app-off', 'app-updating', 'app-files-gone',
+  'agent-changed-since-preview', 'app-gone', 'app-name-taken', 'app-off', 'app-updating',
   'app-source-unreadable', 'store-search-expired', 'automation-gone', 'automation-agent-deleted',
-  'automation-still-runs', 'HISTORY_ENTRY_NOT_FOUND', 'EDIT_CONFLICT', 'TEAM_COPY_BUSY', 'TEAM_COPY_DEPENDENCIES',
+  'HISTORY_ENTRY_NOT_FOUND', 'EDIT_CONFLICT', 'TEAM_COPY_BUSY', 'TEAM_COPY_DEPENDENCIES',
   'SAME_WORKSPACE', 'answered-already', 'answer-too-large', 'chat-gone', 'message-gone', 'chat-still-works',
   'chat-went-on', 'files-not-restorable', 'answerer_missing', 'app_missing', 'app_not_reached', 'chat-has-several',
   'chat-has-one', 'agent-already', 'meeting-answering', 'meeting-needs-two', 'only-from-its-machine', 'team-gone',
@@ -29,6 +29,9 @@ export const PROBLEM_CODES = [
   'disk-full', 'wrong-platform', 'unsupported-command', 'missing-entry-point', 'changed-since-review', 'invalid-name',
   'missing-config', 'invalid-config', 'host-install-blocked', 'invalid-signature',
   'agents-in-a-circle', 'step-leads-nowhere',
+  'goal-over', 'goal-not-running', 'PERSONA_WORK_ITEM_BLOCKED', 'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
+  'PERSONA_GOAL_CONTROL_PENDING', 'PERSONA_LEARNING_DISABLED', 'STARTER_LOST_ACCESS', 'SIGN_IN_NOT_SET_UP',
+  'name_collision', 'persona_unavailable',
 ] as const;
 
 export type ProblemCode = typeof PROBLEM_CODES[number];

@@ -955,6 +955,8 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
     ui('const view = <TextField placeholder="https://example.com/mcp" />;'),
     ui('const view = <TextField placeholder="npm start" />;'),
     ui('const view = <Button type="submit" variant="outlined">{kind === "all" ? t("a") : t("b")}</Button>;'),
+    ui("const row = { label: t('row.name'), message: 'The file is gone' };"),
+    ui("setProblem('chat.page.notReached'); search('Find this text');"),
   ],
   invalid: [
     uiBad('const view = <p>Loading page</p>;', 'fromCatalog'),
@@ -963,6 +965,26 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
     uiBad('const view = <button aria-label="Close" />;', 'fromCatalog'),
     uiBad("const view = <button title={open ? 'Close' : 'Open'} />;", 'fromCatalog'),
     uiBad('const view = <TextField placeholder="Search your chats" />;', 'fromCatalog'),
+    uiBad('const view = <TextField helperText="Optional" />;', 'fromCatalog'),
+    uiBad("const choices = [{ value: 'a', label: 'Every folder' }];", 'fromCatalog'),
+    uiBad("setNotice(ok ? 'All is saved' : t('row.failed'));", 'fromCatalog'),
+    uiBad("toast.show('All is saved');", 'fromCatalog'),
+  ],
+});
+
+tester.run('reason-through-helper', rules['reason-through-helper'], {
+  valid: [
+    ui('const view = <Reason>{error.message}</Reason>;'),
+    ui('const view = <p>{item.message}{failed && t("row.failed")}</p>;'),
+    ui('setError(reasonOf(error)); setMessage(ticket.message);'),
+    ui('log.warn("no answer", error.message);'),
+  ],
+  invalid: [
+    uiBad('const view = <p>{error.message}</p>;', 'raw'),
+    uiBad('const view = <p>{run?.failure?.message}</p>;', 'raw'),
+    uiBad("setError(cause instanceof Error ? cause.message : t('row.failed'));", 'raw'),
+    uiBad('setProblem(String(err));', 'raw'),
+    uiBad('setProblem(`${title}: ${loadError.message}`);', 'raw'),
   ],
 });
 
