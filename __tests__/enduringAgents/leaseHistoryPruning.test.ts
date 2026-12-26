@@ -194,10 +194,10 @@ describe('guarded Persona lease-history pruning', () => {
         retainedProtected: 2,
         retainedUnverifiable: 0,
       });
-      await expect(getPersonaLeaseRecord(expired.id)).resolves.toBeNull();
+      await expect(getPersonaLeaseRecord(expired.personaId, expired.id)).resolves.toBeNull();
       await expect(readWholeRecord(personaId, 'leases', expired.id, expired.acquiredAt)).resolves.toEqual(expired);
-      await expect(getPersonaLeaseRecord(released.id)).resolves.toEqual(released);
-      await expect(getPersonaLeaseRecord(active.id)).resolves.toEqual(active);
+      await expect(getPersonaLeaseRecord(released.personaId, released.id)).resolves.toEqual(released);
+      await expect(getPersonaLeaseRecord(active.personaId, active.id)).resolves.toEqual(active);
     });
   });
 
