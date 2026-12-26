@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CredentialMigrationRecovery from '@/frontend/components/CredentialMigrationRecovery';
 import EncryptionAuthDialog from '@/frontend/components/EncryptionAuthDialog';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const mockVerify = jest.fn();
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ verifyKey: mockVerify }) }));
@@ -57,13 +58,27 @@ test('unlock broadcasts reload without storing or replacing the password', async
   const password = await locked();
   const storage = jest.spyOn(Storage.prototype, 'setItem');
   const unlocked = jest.fn(); window.addEventListener('fixture-unlocked', unlocked);
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'passphrase' }));
   fireEvent.change(password, { target: { value: 'long-owner-passphrase' } });
   fireEvent.click(screen.getByRole('button', { name: 'encryption.unlock.action' }));
   await waitFor(() => expect(mockVerify).toHaveBeenCalledWith('long-owner-passphrase'));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(mockFetch).toHaveBeenCalledTimes(1);
   expect(storage).not.toHaveBeenCalled(); expect(unlocked).toHaveBeenCalledTimes(1);
   window.removeEventListener('fixture-unlocked', unlocked); storage.mockRestore();
+});
+
+test('goes within a second when somebody else unlocks, also with a half typed password', async () => {
+  const stream = installChangeStream();
+  const password = await locked();
+  act(() => stream.open()[0].hello());
+  const unlocked = jest.fn(); window.addEventListener('fixture-unlocked', unlocked);
+  fireEvent.change(password, { target: { value: 'half of the pass' } });
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'passphrase' }));
+  act(() => stream.changed('keys'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 1_000 });
+  expect(mockVerify).not.toHaveBeenCalled();
+  expect(unlocked).toHaveBeenCalledTimes(1);
+  window.removeEventListener('fixture-unlocked', unlocked);
 });
 
 test('failed unlock ignores raw diagnostics and clears the password', async () => {

@@ -8,7 +8,10 @@ export const CHANGE_TOPICS = [
   'closed',
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
-  'goals', 'meetings', 'models', 'personas',
+  'goals',
+  // The saved keys of the workspace were locked or unlocked.
+  'keys',
+  'meetings', 'models', 'personas',
   // The phones that get messages from here.
   'phones',
   'projects', 'saving', 'servers', 'teams',
