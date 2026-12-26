@@ -66,7 +66,7 @@ describe('ReadingColumn', () => {
       asks('1', composeTriggerPrompt('Say one word.', {}, { trigger: 'manual', nextPlannedRun }), { timestamp: at }),
       answers('2', 'Hello', { timestamp: at }),
     ]) });
-    expect(screen.getByText(/^Started by hand · Next: tomorrow 8:00\sAM$/)).toBeTruthy();
+    expect(screen.getByText(/^Started by hand · Next: Tue, May 5, 8:00\sAM$/)).toBeTruthy();
     const message = screen.getByText('Say one word.').closest<HTMLElement>('[data-message]')!;
     expect(message.textContent).not.toContain('Run info');
     const details = within(message).getByText('Details').closest('details')!;

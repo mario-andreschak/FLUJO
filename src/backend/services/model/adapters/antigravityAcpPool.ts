@@ -116,7 +116,8 @@ interface PoolState {
   readonly catalogs: Map<string, { models: AntigravityListedModel[]; agentVersion: string; at: number }>;
   readonly generations: Map<string, number>;
   readonly stopping: Set<string>;
-  needsSignIn: boolean;
+  /** Undefined until the note of the last FLUJO was read. */
+  needsSignIn: boolean | undefined;
   frontGeneration: number;
   readonly admission: CapacityWaitQueue;
   /** The parked session being closed to make room; the next one is closed only after memory is measured again. */
@@ -129,7 +130,7 @@ const runtime = globalThis as typeof globalThis & { __flujoAntigravityPool?: Poo
 function createPoolState(): PoolState {
   return {
     fronts: new Map(), sessions: new Map(), gates: new Map(), catalogs: new Map(), generations: new Map(),
-    stopping: new Set(), needsSignIn: false, frontGeneration: 0, admission: new CapacityWaitQueue(),
+    stopping: new Set(), needsSignIn: undefined, frontGeneration: 0, admission: new CapacityWaitQueue(),
   };
 }
 const state: PoolState = runtime.__flujoAntigravityPool ??= createPoolState();
@@ -218,11 +219,16 @@ function noteSignIn(profile: AntigravityProfile, isMissing: boolean): void {
   state.needsSignIn = isMissing;
   const note = missingSignInNote(profile);
   void (isMissing ? fs.writeFile(note, '') : fs.rm(note, { force: true }))
-    .catch(() => log.warn('Whether the Google sign-in of Antigravity is missing could not be saved; after a restart it may be tried once more.'));
+    .catch(() => log.warn('Whether the Google sign-in of Antigravity is missing could not be saved; after a restart FLUJO goes by what was saved before.'));
 }
 
-const isSignInKnownMissing = (profile: AntigravityProfile): Promise<boolean> => profile.mode !== 'account' ? Promise.resolve(false)
-  : fs.access(missingSignInNote(profile)).then(() => true, () => false);
+async function isSignInKnownMissing(profile: AntigravityProfile): Promise<boolean> {
+  if (state.needsSignIn === undefined) {
+    const isNoted = await fs.access(missingSignInNote(profile)).then(() => true, () => false);
+    state.needsSignIn ??= isNoted;
+  }
+  return state.needsSignIn;
+}
 
 /** agy answered "Authentication required" after it had authenticated: the next turn starts and authenticates a new one. */
 function authenticationLost(front: Front): void {
@@ -609,7 +615,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     await assertAntigravitySignInUse();
     if (options.retrySignIn || isAntigravityRecheck()) state.needsSignIn = false;
     // No repeated background sign-in attempts: the person signs in, loads the model list or tests the model.
-    if (state.needsSignIn) throw antigravityProblem('sign_in_required');
+    if (await isSignInKnownMissing(profile)) throw antigravityProblem('sign_in_required');
   }
   await waitForGate(profile.id, signal, deadlineAt);
   scheduleAntigravityProfileSweep(() => ({ openSessions: new Set(state.sessions.keys()), runningProfiles: new Set(state.fronts.keys()) }));
@@ -771,7 +777,6 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
 /** The models agy offers on a profile, from a one-off session with no tools. */
 export async function listAntigravityModels(profile: AntigravityProfile, apiKey: string,
   options: { retrySignIn?: boolean; signal?: AbortSignal; deadlineAt?: number } = {}): Promise<{ models: AntigravityListedModel[]; agentVersion: string; generation: number }> {
-  if (!options.retrySignIn && await isSignInKnownMissing(profile)) throw antigravityProblem('sign_in_required');
   const lease = await leaseAntigravitySession({
     profile, apiKey, tools: [], model: 'default', signal: options.signal,
     deadlineAt: options.deadlineAt ?? Date.now() + 2 * 60_000, retrySignIn: options.retrySignIn,
@@ -888,7 +893,7 @@ export async function _resetAntigravityPoolForTests(): Promise<void> {
   state.catalogs.clear();
   state.generations.clear();
   state.stopping.clear();
-  state.needsSignIn = false;
+  state.needsSignIn = undefined;
   state.closingForMemory = undefined;
   state.memory = undefined;
 }
