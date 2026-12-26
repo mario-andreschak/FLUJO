@@ -82,6 +82,8 @@ const RING_MARGIN = 54;
 const MACHINE_ROOM = 140;
 /** Room under a machine for its name and state line, in world units. */
 const LABEL_ROOM = 46;
+/** Teams beside a machine keep clear of the line to it. */
+const WIDEST_FAN = (Math.PI * 4) / 3;
 
 export const swarmNodeId = (machineId: string, swarmId: string) => `swarm:${machineId}:${swarmId}`;
 const agentNodeId = (machineId: string, swarmId: string, name: string) => `agent:${machineId}:${swarmId}:${name}`;
@@ -130,7 +132,19 @@ function placeAgents(swarm: FleetSwarmSummary, center: Vec, machineId: string, s
 /** How far a machine's swarms reach out from the machine's centre. */
 function swarmReach(swarms: FleetSwarmSummary[], machineRadius: number): number {
   if (swarms.length === 0) return machineRadius;
-  return machineRadius + 22 + LABEL_ROOM + Math.max(...swarms.map((swarm) => constellationRadius(swarm.members.length) * 2));
+  return fanOf(swarms, machineRadius).distance + widestOf(swarms) + LABEL_ROOM + 2;
+}
+
+const widestOf = (swarms: FleetSwarmSummary[]) => Math.max(...swarms.map((swarm) => constellationRadius(swarm.members.length)));
+
+/** The teams beside a machine stand in a fan. The more there are, the further out they stand, so none covers another. */
+function fanOf(swarms: FleetSwarmSummary[], machineRadius: number): { step: number; distance: number } {
+  const widest = widestOf(swarms);
+  const close = machineRadius + 20 + widest;
+  if (swarms.length < 2) return { step: 0, distance: close };
+  const apart = 2 * widest + 8;
+  const step = Math.min(2 * Math.asin(Math.min(1, apart / (2 * close))), WIDEST_FAN / (swarms.length - 1));
+  return { step, distance: Math.max(close, apart / (2 * Math.sin(step / 2))) };
 }
 
 /** Extra distance for a swarm hanging below its machine, so it clears the machine's name. */
@@ -174,11 +188,10 @@ export function placeSwarms(machine: Vec, machineRadius: number, direction: numb
       return { x: machine.x + Math.cos(angle) * reach, y: machine.y + Math.sin(angle) * reach };
     });
   }
-  const fan = Math.min(1.25, 0.62 * (swarms.length - 1));
-  return swarms.map((swarm, index) => {
-    const offset = swarms.length === 1 ? 0 : -fan / 2 + (fan * index) / (swarms.length - 1);
-    const angle = direction + offset;
-    const distance = machineRadius + 20 + constellationRadius(swarm.members.length) + labelClearance(angle);
+  const fan = fanOf(swarms, machineRadius);
+  return swarms.map((_, index) => {
+    const angle = direction + (index - (swarms.length - 1) / 2) * fan.step;
+    const distance = fan.distance + labelClearance(angle);
     return { x: machine.x + Math.cos(angle) * distance, y: machine.y + Math.sin(angle) * distance };
   });
 }

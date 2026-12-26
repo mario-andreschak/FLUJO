@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Typography } from '@mui/material';
+import { Alert, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { useMay } from '@/frontend/access/rights';
@@ -85,6 +85,11 @@ export function FolderChooser({ folder, works, onChange }: {
 
   return (
     <div className={styles.chooser}>
+      {works && there === 'not-reached' && (
+        <Alert severity="warning" action={works.onApps && <QuietButton size="small" onClick={works.onApps}>{t('chat.setup.chooseApps')}</QuietButton>}>
+          {t('chat.setup.folderNotReached', { ai: works.answerer.name })}
+        </Alert>
+      )}
       <Loaded
         from={loaded}
         failed={t(isForbidden(loaded) ? 'chat.setup.foldersNotAllowed' : 'chat.setup.foldersNotLoaded')}
@@ -147,12 +152,11 @@ export function FolderChooser({ folder, works, onChange }: {
           );
         }}
       </Loaded>
-      {folder && (
+      {folder && there !== 'not-reached' && (
         <Typography variant="body2" color="textSecondary">
-          {there ? t(there === 'reached' ? 'chat.setup.folderThere' : 'chat.setup.folderNotReached', { ai: works!.answerer.name }) : t('chat.setup.folderHelp')}
+          {there ? t('chat.setup.folderThere', { ai: works!.answerer.name }) : t('chat.setup.folderHelp')}
         </Typography>
       )}
-      {there === 'not-reached' && works?.onApps && <div className={styles.actions}><QuietButton onClick={works.onApps}>{t('chat.setup.chooseApps')}</QuietButton></div>}
     </div>
   );
 }

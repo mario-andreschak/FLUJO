@@ -78,20 +78,22 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
     <Stack component="form" spacing={2} onSubmit={(event) => { event.preventDefault(); void start(); }}>
       <Typography color="textSecondary">{t('fleet.team.intro', { name })}</Typography>
       <Field autoFocus multiline minRows={2} label={t('fleet.team.goal')} placeholder={t('fleet.team.goalExample')} value={goal} onChange={(event) => setGoal(event.target.value)} />
-      <Field
-        select
-        label={t('fleet.team.folder', { name })}
-        value={folder}
-        disabled={!folders}
-        help={isTooOldForFolders ? t('fleet.team.folderTooOld', { name }) : t('fleet.team.folderHelp')}
-        onChange={(event) => setFolder(event.target.value)}
-        slotProps={{ select: { displayEmpty: true } }}
-      >
-        <MenuItem value="">{t('chat.box.noFolder')}</MenuItem>
-        {folders?.map(({ path, name: called }) => (
-          <MenuItem key={path} value={path}>{called}{folders.some((other) => other.path !== path && other.name === called) && ` · ${path}`}</MenuItem>
-        ))}
-      </Field>
+      {isTooOldForFolders ? <Typography color="textSecondary">{t('fleet.team.folderTooOld', { name })}</Typography> : (
+        <Field
+          select
+          label={t('fleet.team.folder', { name })}
+          value={folder}
+          disabled={!folders}
+          help={t('fleet.team.folderHelp')}
+          onChange={(event) => setFolder(event.target.value)}
+          slotProps={{ select: { displayEmpty: true } }}
+        >
+          <MenuItem value="">{t('chat.box.noFolder')}</MenuItem>
+          {folders?.map(({ path, name: called }) => (
+            <MenuItem key={path} value={path}>{called}{folders.some((other) => other.path !== path && other.name === called) && ` · ${path}`}</MenuItem>
+          ))}
+        </Field>
+      )}
       {modelsProblem && <FleetProblemAlert dense severity="warning" problem={modelsProblem} heading={t('fleet.team.modelsUnreadable')} onRetry={again} />}
       <div>
         <Typography component="h3" variant="h3">{t('fleet.team.members')}</Typography>

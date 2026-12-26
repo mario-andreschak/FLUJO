@@ -116,7 +116,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   const rowOfAi = (model: Model): Row => ({
     answerer: answererOfAi(model),
     name: nameById.get(model.id)!,
-    about: [connectionLine(connectionOf(model), { t }), awayText(fleetMachineOf(model))].filter(Boolean).join(' · '),
+    about: [awayText(fleetMachineOf(model)), connectionLine(connectionOf(model), { t })].filter(Boolean).join(' · '),
   });
   const rowOfOrder = (model: Model): Row => ({
     answerer: answererOfAi(model),

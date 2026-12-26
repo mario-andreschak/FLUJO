@@ -115,7 +115,7 @@ it('says of a machine that is too old for it where its teams work', async () => 
   await choose(await details('Home server'), 'Home server', t('fleet.team.button'));
   const sheet = await screen.findByRole('dialog', { name: t('fleet.team.title', { name: 'Home server' }) });
   expect(await within(sheet).findByText(t('fleet.team.folderTooOld', { name: 'Home server' }))).toBeInTheDocument();
-  expect(within(sheet).getByRole('combobox', { name: startsWith(t('fleet.team.folder', { name: 'Home server' })) })).toHaveAttribute('aria-disabled', 'true');
+  expect(within(sheet).queryByRole('combobox', { name: startsWith(t('fleet.team.folder', { name: 'Home server' })) })).toBeNull();
 });
 
 describe('a team that starts while its window is closed', () => {
