@@ -5,12 +5,15 @@ jest.mock('@/backend/services/workspace/layoutReadiness', () => ({
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { NextRequest } from 'next/server';
 import { POST as modeRoute } from '@/app/api/accounts/mode/route';
 import { GET as sessionRoute } from '@/app/api/accounts/session/route';
 import { config as proxyConfig, proxy } from '@/proxy';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
+import { disableMultiUser } from '@/backend/services/accounts/admin';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { didPeopleSignInBefore } from '@/backend/services/accounts/earlierSignIn';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { ROUTE_CAPABILITIES } from '@/backend/services/accounts/routeCapabilities';
 import { createAccountSession, endAllSessions } from '@/backend/services/accounts/sessions';
@@ -18,10 +21,15 @@ import {
   AccountsDamagedError, accountsFilePath, loadAccountsState, mutateAccounts, resetAccountsStoreCache,
 } from '@/backend/services/accounts/store';
 import { issueAccountToken } from '@/backend/services/accounts/tokens';
+import { listBackups, startBackup } from '@/backend/services/backups';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import type { AccountsFile } from '@/shared/types/accounts';
-import { runWithWorkspace } from '@/utils/workspace';
+import type { BackupJob } from '@/shared/types/backup';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
+import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 import { accountsFixture, ids, NOW } from './fixtures';
 import { snapshotTree, useTemporaryDataDir } from './helpers';
 
@@ -303,6 +311,81 @@ describe('going on without the old list', () => {
     const list = await turnOn();
     await expect(mutateAccounts(() => list, { goOnWith: 'a-new-list' })).rejects.toMatchObject({ status: 409 });
   });
+});
+
+describe('a workspace in which people once worked', () => {
+  const database = (file: string) => path.join(dir, 'workspaces', 'default-workspace', 'db', file);
+  const forgetWhatWasFound = () => { delete (globalThis as { __flujo_people_worked_here?: unknown }).__flujo_people_worked_here; };
+  beforeEach(forgetWhatWasFound);
+  afterEach(forgetWhatWasFound);
+
+  it.each([
+    ['an automation that runs for one of them', () => fs.writeFile(database('planned_executions.json'), JSON.stringify([{ id: 'daily', startedBy: ids.admin }]))],
+    ['what they changed in an agent', async () => {
+      await fs.mkdir(database('history/flow'), { recursive: true });
+      await fs.writeFile(database('history/flow/a-flow.json'), '[]');
+    }],
+  ])('leads to one question and never to a locked FLUJO: %s', async (_name, leave) => {
+    await leave();
+    expect(await didPeopleSignInBefore()).toBe(true);
+    expect((await start()).mode).toBe('off');
+    expect(await fs.readdir(path.join(dir, 'workspaces'))).toEqual(['default-workspace']);
+
+    await disableMultiUser(null);
+    forgetWhatWasFound();
+    expect(await didPeopleSignInBefore()).toBe(false);
+    expect((await start()).mode).toBe('off');
+    expect(await readNote()).toMatchObject({ signIn: 'off', list: null });
+  });
+
+  it('is not asked about where one person used FLUJO alone, or while sign-in is on', async () => {
+    await fs.writeFile(database('planned_executions.json'), JSON.stringify([{ id: 'daily' }]));
+    expect(await didPeopleSignInBefore()).toBe(false);
+    await disableMultiUser(null);
+    expect(await fs.readdir(path.join(dir, 'workspaces'))).toEqual(['default-workspace']);
+
+    forgetWhatWasFound();
+    await fs.writeFile(database('planned_executions.json'), JSON.stringify([{ id: 'daily', startedBy: ids.admin }]));
+    await turnOn();
+    expect(await didPeopleSignInBefore()).toBe(false);
+  });
+
+  it('does not bring the note along when it is copied into another FLUJO', async () => {
+    await turnOn();
+    const elsewhere = await useTemporaryDataDir();
+    try {
+      await fs.cp(path.join(dir, 'workspaces', 'default-workspace'), path.join(elsewhere.dir, 'workspaces', 'default-workspace'), { recursive: true });
+      expect((await start()).mode).toBe('off');
+    } finally {
+      await elsewhere.restore();
+    }
+    expect((await start()).mode).toBe('on');
+  });
+});
+
+describe('backups', () => {
+  it('neither hold the list or the note nor change them when they are brought back', async () => {
+    await turnOn();
+    const signIn = async () => Object.fromEntries(Object.entries(await snapshotTree(dir)).filter(([file]) => /accounts|sign-in/.test(file)));
+    const before = await signIn();
+    expect(Object.keys(before).sort()).toEqual(['accounts/accounts.json', 'accounts/accounts.json.bak', 'workspaces/.sign-in.json']);
+    const finished = async (id: string) => {
+      let job: BackupJob | undefined;
+      await waitUntil(async () => { job = (await listBackups()).find(backup => backup.id === id); return job?.state !== 'running'; });
+      expect(job).toMatchObject({ state: 'finished' });
+      return id;
+    };
+    await runWithWorkspace('default-workspace', async () => {
+      await saveItem(StorageKey.MODELS, []);
+      const made = await finished((await startBackup(['models', 'encryptionKey'])).id);
+      const { names } = await JSZip.loadAsync(await fs.readFile(path.join(getWorkspaceDataDir(), 'backups', made, 'archive.zip'))).then(zip => ({ names: Object.keys(zip.files) }));
+      expect(names).toContain('storage/models.json');
+      expect(names.filter(name => /accounts|sign-in/.test(name))).toEqual([]);
+      await finished((await startBackup(['models'], { backupId: made })).id);
+    });
+    expect(await signIn()).toEqual(before);
+    expect((await start()).mode).toBe('on');
+  }, 60_000);
 });
 
 describe('work that runs without anybody signed in', () => {

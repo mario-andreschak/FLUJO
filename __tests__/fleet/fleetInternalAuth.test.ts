@@ -3,6 +3,7 @@ jest.mock('@/utils/paths', () => ({
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
 
+import fs from 'node:fs/promises';
 import { NextRequest } from 'next/server';
 import { FLEET_HEADERS, type FleetLinkRecord, type FleetScope, type SignedFleetMachineCard } from '@/shared/types/fleet';
 import { getThisMachine } from '@/backend/services/fleet/identity';
@@ -10,7 +11,9 @@ import {
   checkFleetPrincipal, forgetInternalKey, INTERNAL_TOKEN_TTL_MS, isFleetLoopbackRequest, mintFleetInternalToken, readFleetPrincipal,
 } from '@/backend/services/fleet/internalAuth';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
+import { accountsFilePath, mutateAccounts } from '@/backend/services/accounts/store';
 import { proxy } from '@/proxy';
+import { accountsFixture } from '../accounts/fixtures';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 let peer: TestMachine, target: TestMachine;
@@ -90,6 +93,21 @@ describe('the fleet pass on loopback calls', () => {
     }
     const broken = await target.run(() => checkFleetPrincipal(loopback('/v1/models', { [FLEET_HEADERS.internal]: 'v1.nope.nope' })));
     expect(broken.kind === 'refused' && broken.response.status).toBe(401);
+  });
+
+  it('waits like everybody else while the list of people of this FLUJO is missing', async () => {
+    const pass = await token();
+    const look = () => target.run(() => checkFleetPrincipal(loopback('/v1/models', { [FLEET_HEADERS.internal]: pass })));
+    await target.run(() => mutateAccounts(() => accountsFixture()));
+    expect((await look()).kind).toBe('fleet');
+    const list = await target.run(async () => accountsFilePath());
+    const kept = await fs.readFile(list);
+    for (const file of [list, `${list}.bak`]) await fs.rm(file);
+    const refused = await look();
+    expect(refused.kind === 'refused' && (await refused.response.json()).problem.code).toBe('PEER_REFUSED');
+    await fs.writeFile(list, kept);
+    expect((await look()).kind).toBe('fleet');
+    await target.run(() => mutateAccounts(accounts => ({ ...accounts!, enabled: false })));
   });
 });
 
