@@ -12,6 +12,10 @@ interface DispatchFacts {
   maintains?: string;
   /** `settled`: nothing about it is left to do after a crash either. */
   state: 'open' | 'ended' | 'settled';
+  /** Missing unless it went well. */
+  completedAt?: number;
+  /** For an upkeep run: it left out a message no AI could read. */
+  passedOver?: true;
 }
 
 const ENDED = new Set(['completed', 'error', 'cancelled']);
@@ -24,6 +28,8 @@ const dispatchFacts = collectionIndex(ENDURING_AGENT_COLLECTIONS.flowDispatches,
     activityId: record.activityId ?? outcome?.activityId,
     chats: [...new Set([flowInput?.conversationId, outcome?.conversationId].filter((chat) => chat !== undefined))],
     maintains: admission.kind === 'maintenance' ? admission.source?.sourceId : undefined,
+    completedAt: record.state === 'completed' ? record.completedAt ?? 0 : undefined,
+    passedOver: record.maintenancePlan?.read?.passedOver ? true : undefined,
     state: !ENDED.has(record.state!) ? 'open' : terminalProjectionsSettledAt === undefined ? 'ended' : 'settled',
   };
 });
@@ -43,10 +49,23 @@ export async function dispatchesWhere(
   };
 }
 
-/** The work of a Persona in one chat, and the upkeep runs that read it. */
+const lastCompletion = (all: readonly DispatchFacts[]) => all.reduce((last, { completedAt = -1 }) => Math.max(last, completedAt), -1);
+
+/**
+ * What tells how far upkeep is with one chat of a Persona: the last work there that went well, and the upkeep runs that
+ * read the chat. Of those that went well only the last ones and their work, so it is as few after 10,000 messages as after 10.
+ */
 export async function dispatchesOfUpkeep(personaId: string, conversationId: string): Promise<(id: string) => boolean> {
-  const isWorkThere = (facts: DispatchFacts) => facts.maintains === undefined && facts.chats.includes(conversationId);
-  const activities = new Set([...(await dispatchFacts.checked()).values()].filter(isWorkThere).map(({ activityId }) => activityId));
-  return dispatchesWhere((facts) => facts.personaId === personaId
-    && (isWorkThere(facts) || (facts.maintains !== undefined && activities.has(facts.maintains))));
+  const all = [...(await dispatchFacts.checked()).values()];
+  const works = all.filter((facts) => facts.personaId === personaId && facts.maintains === undefined && facts.completedAt !== undefined
+    && facts.chats.includes(conversationId));
+  const activities = new Set(works.map(({ activityId }) => activityId));
+  const isRunThere = ({ maintains }: DispatchFacts) => maintains !== undefined && activities.has(maintains);
+  const runs = all.filter(isRunThere);
+  const [lastWork, lastRun, lastPassedOver] = [works, runs, runs.filter(({ passedOver }) => passedOver)].map(lastCompletion);
+  const saysMore = ({ completedAt, passedOver }: DispatchFacts) =>
+    completedAt === undefined || completedAt >= lastRun || (passedOver === true && completedAt >= lastPassedOver);
+  const read = new Set(runs.filter(saysMore).map(({ maintains }) => maintains));
+  return dispatchesWhere((facts) => facts.personaId === personaId && (isRunThere(facts) ? saysMore(facts)
+    : facts.maintains === undefined && activities.has(facts.activityId) && (facts.completedAt! >= lastWork || read.has(facts.activityId))));
 }

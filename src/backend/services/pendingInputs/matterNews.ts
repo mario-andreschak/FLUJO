@@ -5,6 +5,7 @@ import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { chatOfEnd, MISSING, machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
+import type { Persona } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
@@ -83,9 +84,18 @@ function currentNews(): MatterNews {
 }
 
 /** Beside the agents, only a change of these can make something missing or bring it back, not the work of an agent. */
-const NAMES_OTHERS: ReadonlySet<string> = new Set([
-  StorageKey.MCP_SERVERS, StorageKey.PLANNED_EXECUTIONS, ENDURING_AGENT_COLLECTIONS.personas,
-]);
+const NAMES_OTHERS: ReadonlySet<string> = new Set([StorageKey.MCP_SERVERS, StorageKey.PLANNED_EXECUTIONS]);
+
+/** Whether agents with memory need something else now. Each is also saved when it begins and ends its work. */
+function needsOfAgentsWithMemory(): (agent: string | undefined, saved: Persona | undefined) => boolean {
+  const known = new Map<string | undefined, string | undefined>();
+  return (agent, saved) => {
+    const needs = saved && JSON.stringify([saved.name, saved.composition, saved.roleVersionId, saved.lifecycleState === 'disabled']);
+    const isSame = needs !== undefined && known.get(agent) === needs;
+    known.set(agent, needs);
+    return !isSame;
+  };
+}
 
 function lookWhenItChanges(news: MatterNews): void {
   const lookAtChats = onceForAll(news, 'chats', lookAtChanged);
@@ -98,7 +108,12 @@ function lookWhenItChanges(news: MatterNews): void {
   const lookForMissing = onceForAll(news, MISSING, lookAtMissing);
   followWorkspaceChanges(topic => { if (topic === 'agents') lookForMissing(); });
   const here = getCurrentWorkspace();
-  onStoredChange(({ workspace, collection }) => { if (workspace === here && NAMES_OTHERS.has(collection)) lookForMissing(); });
+  const needSomethingElse = needsOfAgentsWithMemory();
+  onStoredChange(({ workspace, collection, id, value }) => {
+    if (workspace !== here) return;
+    if (NAMES_OTHERS.has(collection)
+      || (collection === ENDURING_AGENT_COLLECTIONS.personas && needSomethingElse(id, value as Persona | undefined))) lookForMissing();
+  });
 }
 
 const inTurn = <Value>(news: MatterNews, turns: Turns, work: (news: MatterNews) => Promise<Value>): Promise<Value> =>

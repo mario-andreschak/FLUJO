@@ -24,7 +24,7 @@ export interface WaitingMessage extends OutboxEntry {
   linkedMachine?: string;
   /** Another agent wrote it, not a person. */
   from?: NonNullable<FlujoChatMessage['agentMessage']>;
-  /** The agent with memory that has it in its own inbox as well, also after a restart. */
+  /** The agent with memory whose own inbox it goes to and may lie in already, also after a restart. */
   inboxOf?: string;
 }
 

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
+import { forgetLockedFile } from './storage/lockedFiles';
 
 const host = globalThis as typeof globalThis & { __flujoFilesOfAnswer?: AsyncLocalStorage<Set<string>>; __flujoAnswersOfFile?: Map<string, Set<Seen>> };
 const filesOfAnswer = host.__flujoFilesOfAnswer ??= new AsyncLocalStorage<Set<string>>();
@@ -18,6 +19,7 @@ export function noteFileOfAnswer(file: string): void {
 /** Everything of this FLUJO that writes or removes a stored file, or a folder of them, says so here. */
 export function noteFileChanged(changed: string): void {
   const target = path.resolve(changed);
+  forgetLockedFile(target);
   for (const [file, answers] of answersOfFile) {
     if (file === target || file.startsWith(target + path.sep)) answers.forEach(answer => { answer.seen = undefined; });
   }
@@ -89,8 +91,8 @@ export class UnchangedAnswers<Answer> {
   }
 
   /** The standing answer, or else a new one. */
-  async ask(key: string, read: () => Promise<Answer>): Promise<Answer> {
-    return (await this.standing(key) ?? await this.read(key, read)).answer;
+  async ask(key: string, read: () => Promise<Answer>, lock?: unknown): Promise<Answer> {
+    return (await this.standing(key, lock) ?? await this.read(key, read)).answer;
   }
 
   private keep(key: string, known: Known<Answer>): void {

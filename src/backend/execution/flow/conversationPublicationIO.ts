@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { processAlive } from '@/utils/process/processAlive';
 import { aSave } from '@/utils/savesUnderWay';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { lookAtFolderToWrite } from '@/utils/storage/folderToWrite';
 import { assertWorkspaceMutationOwned } from '@/backend/services/workspace/workspaceMutationGate';
 import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/security/bundledFlujoWorkload';
 import { conversationJsonChunks, fenceConversationPublication, ConversationPublicationError,
@@ -81,8 +82,7 @@ export async function withConversationPublicationIntent<T>(conversationId: strin
   const inherited = intentContext.getStore();
   if (inherited?.live && inherited.filename === filename) return task();
   await assertCurrent();
-  await conversationPublicationIO(() => fs.mkdir(path.dirname(filename), { recursive: true }));
-  const parent = await conversationPublicationIO(() => fs.lstat(path.dirname(filename), { bigint: true }));
+  const parent = await conversationPublicationIO(() => lookAtFolderToWrite(path.dirname(filename)));
   if (!parent.isDirectory() || parent.isSymbolicLink()) throw new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'publication intent directory is unsafe');
   let handle: FileHandle | undefined;
   const waitUntil = Date.now() + FOREIGN_INTENT_WAIT_MS;
@@ -186,8 +186,7 @@ export interface ConversationLogWriter {
 export async function withConversationLogWriter<T>(filename: string, task: (writer: ConversationLogWriter) => Promise<T>): Promise<T> {
   await assertCurrent();
   const directory = path.dirname(filename);
-  await conversationPublicationIO(() => fs.mkdir(directory, { recursive: true }));
-  const parent = await conversationPublicationIO(() => fs.lstat(directory, { bigint: true }));
+  const parent = await conversationPublicationIO(() => lookAtFolderToWrite(directory));
   if (!parent.isDirectory() || parent.isSymbolicLink()) throw new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'conversation log directory is unsafe');
   const handle = await conversationPublicationIO(() => fs.open(filename, constants.O_RDWR | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600));
   let receipt: Record<string, string> = { filename };
@@ -199,9 +198,9 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
     let witness = original;
     let position = Number(original.size);
     receipt = { filename, dev: String(original.dev), ino: String(original.ino), start: String(original.size) };
-    const verify = async () => {
+    const verify = async (seen?: BigIntStats) => {
       const named = await conversationPublicationIO(() => fs.lstat(filename, { bigint: true }));
-      const current = await conversationPublicationIO(() => handle.stat({ bigint: true }));
+      const current = seen ?? await conversationPublicationIO(() => handle.stat({ bigint: true }));
       const currentParent = await conversationPublicationIO(() => fs.lstat(directory, { bigint: true }));
       if (!sameVersion(current, witness) || !sameVersion(named, witness)
         || !currentParent.isDirectory() || currentParent.isSymbolicLink()
@@ -210,7 +209,6 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
       }
       await assertCurrent();
     };
-    await verify();
     // A crash can leave a torn final record. Start on a fresh line so it stays
     // one isolated, skipped line instead of swallowing the first new event.
     let separator = false;
@@ -253,7 +251,7 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
           if (!sameFile(witness, original) || witness.size !== BigInt(position)) {
             throw fenceConversationPublication('conversation append completion has no owned suffix witness', undefined, false, receipt);
           }
-          await verify();
+          await verify(witness);
           separator = false;
         } catch (error) {
           if (await rollbackAppend(appendStart)) {
