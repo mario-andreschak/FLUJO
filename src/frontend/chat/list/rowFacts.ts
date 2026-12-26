@@ -69,16 +69,20 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
   return isWhole ? text : t('chat.list.asks', { text });
 }
 
-function sayFact(fact: RowFact, today: number, i18n: I18n): string {
+/** Why a chat could not finish, in a few words. `whole`: as a sentence. */
+export function sayWhyFailed(row: ConversationListItem, { t }: Pick<I18n, 't'>, whole = false): string {
+  const ended = endedWords(row, t);
+  if (whole) return ended ? t('chat.list.notFinished', { text: ended.title }) : t('chat.list.stoppedEarly');
+  return ended?.short ?? t('chat.list.notDone');
+}
+
+function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): string {
   const { t } = i18n;
   switch (fact.kind) {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
     case 'asks': return sayAsked(fact.row, i18n);
-    case 'failed': {
-      const text = endedWords(fact.row, t);
-      return text ? t('chat.list.notFinished', { text }) : t('chat.list.stoppedEarly');
-    }
+    case 'failed': return sayWhyFailed(fact.row, i18n, whole);
     case 'paused':
       if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
@@ -90,8 +94,9 @@ function sayFact(fact: RowFact, today: number, i18n: I18n): string {
   }
 }
 
-export function secondLineOf(row: ConversationListItem, worthSaying: WorthSaying, today: number, i18n: I18n): string {
-  return factsOf(row, worthSaying).map(fact => sayFact(fact, today, i18n)).join(' · ');
+/** `whole`: without leaving anything out for want of room. */
+export function secondLineOf(row: ConversationListItem, worthSaying: WorthSaying, today: number, i18n: I18n, whole = false): string {
+  return factsOf(row, worthSaying).map(fact => sayFact(fact, today, i18n, whole)).join(' · ');
 }
 
 /** The sign at the end of a row. A chat with nothing new shows when it was used last. */

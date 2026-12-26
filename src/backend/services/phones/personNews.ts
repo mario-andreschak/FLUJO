@@ -10,8 +10,9 @@ import { runWithWorkspace } from '@/utils/workspace';
 import type { Hearing } from './whoHears';
 
 /** What a person is told about one chat, and where the chat is. */
-export interface PhoneNews extends Pick<ChatNews, 'title' | 'state' | 'at'> {
+export interface PhoneNews extends Pick<ChatNews, 'state' | 'at'> {
   key: string;
+  title: string;
   chat: string;
   workspace: string;
   /** It is on a linked machine, whose clock may differ from the one here. */
@@ -44,7 +45,7 @@ const newsFrom = (row: ConversationListItem, workspace: string): PhoneNews | und
   const news = newsOf(row);
   return news && {
     key: row.elsewhere ? row.id : `${workspace}/${row.id}`,
-    chat: news.chat, title: news.title, state: news.state, at: news.at, workspace,
+    chat: row.id, title: row.title, state: news.state, at: news.at, workspace,
     ...(row.elsewhere ? { isElsewhere: true } : {}),
   };
 };

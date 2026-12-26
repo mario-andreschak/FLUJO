@@ -31,9 +31,10 @@ For a new container installation, the persistent mount is one named volume at
 `/app/data`, not just `/app/data/workspaces`. Installation-local state such as
 `.worker-local-recovery`, local-instance registration and independently protected
 key material can live outside the workspace subtree. Never share that volume or
-its authority with another independently active worker. Existing nested legacy
-Compose volumes need an explicit inventory and stopped, verified migration;
-adding an empty parent mount does not combine their data automatically. Docker
+its authority with another independently active worker. The Compose file of the
+repository keeps three older volumes inside that mount; an install from before it
+takes the rest along as [described for Docker](../start-here/docker.md#keep-what-is-in-an-older-container).
+FLUJO warns on its page and in its log when `/app/data` is not kept. Docker
 documents [volume persistence and backup](https://docs.docker.com/engine/storage/volumes/).
 
 Run a container without privileged mode, host filesystem roots or the host Docker

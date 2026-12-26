@@ -14,14 +14,27 @@
   background: var(--wait-soft);
 }
 
-.failed {
-  border-color: color-mix(in srgb, var(--bad) 40%, var(--bad-soft));
-  background: var(--bad-soft);
-}
-
+.failed,
 .plain {
   border-color: var(--line);
   background: none;
+}
+
+.failed {
+  border-inline-start: 3px solid var(--bad);
+}
+
+.failed > .title {
+  display: flex;
+  gap: 8px;
+}
+
+.failed > .title svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1.5px;
+  color: var(--bad);
 }
 
 .oneLine {

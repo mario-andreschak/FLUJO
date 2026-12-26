@@ -102,6 +102,8 @@ jest.mock('@/backend/services/workspace/backupRestoreFs', () => ({
 }));
 
 const modelsData = [{ id: 'model-1', name: 'Test Model' }];
+/** A backup holds no keys. */
+const modelsBack = modelsData.map(model => ({ ...model, ApiKey: '' }));
 // Flows now carry server-managed timestamps (#108); include them so loadFlows'
 // mtime backfill is a no-op and the backup zip round-trips exactly.
 const flowsData = [{ id: 'flow-1', name: 'Test Flow', nodes: [], edges: [], createdAt: 1000, updatedAt: 2000 }];
@@ -564,7 +566,7 @@ describe('backup → restore round-trip', () => {
     expect(restoreResponse.status).toBe(200);
     expect(await restoreResponse.json()).toMatchObject({ success: true, status: 'complete' });
 
-    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsData);
+    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsBack);
     // Flows are restored one-file-per-flow via flowService.saveFlow, which
     // stamps createdAt (preserved) / updatedAt (refreshed to now) authoritatively
     // (#108), so assert on content and the preserved createdAt rather than exact
@@ -656,7 +658,7 @@ describe('backup → restore round-trip', () => {
     expect(restoreResponse.status).toBe(200);
 
     expect(saveItemMock).toHaveBeenCalledTimes(1);
-    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsData);
+    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsBack);
   });
 
   it('refuses the damaged backups the checks of the installed app send, and changes nothing', async () => {
@@ -691,7 +693,7 @@ describe('backup → restore round-trip', () => {
 
     const response = await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['models', 'chatHistory']);
     expect(await response.json()).toMatchObject({ success: true, selectionResults: { chatHistory: { restored: 1, failed: 0 } } });
-    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, [{ id: 'imported-model' }]);
+    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, [{ id: 'imported-model', ApiKey: '' }, ...modelsData]);
     const chat = conversationFiles.get('persona-later');
     expect(chat).toMatchObject({ status: 'error', personaArchived: true, messages: [{ role: 'user', content: 'Answer the mail' }] });
     for (const field of ['personaTargetId', 'personaAttribution', 'codexSessions']) expect(chat).not.toHaveProperty(field);

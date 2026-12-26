@@ -237,12 +237,67 @@ it('says that a sub-agent works while its AI has not said anything yet, and that
   expect(await statuses()).toEqual([['error', 'error'], ['error', 'error']]);
 });
 
+describe('why a chat could not finish', () => {
+  const recovery = (classification: string) =>
+    ({ version: 1, runId: 'run', attempt: 1, ownerId: 'gone', classification }) as unknown as SharedState['recovery'];
+  const reasonOf = async () => {
+    const { json } = await call('conversations/list', 'GET');
+    const [{ lastError, recovery: known, waitingFor }] = [...json.groups.needsYou, ...json.groups.working, ...json.rows] as ConversationListItem[];
+    return { lastError, classification: known?.classification, waitingFor };
+  };
+  const clock = { code: 'fleet-problem', problem: 'CLOCK_SKEW', said: 'The clocks differ.' } as const;
+
+  it.each<[string, SharedState['lastError'], string]>([
+    ['the AI refused', { message: 'Bad key.', errorClass: 'authentication' }, 'permanent_failure'],
+    ['there was no network', { message: 'fetch failed', errorClass: 'network' }, 'retryable_failure'],
+    ['the clock of the other computer was wrong', { message: 'The clocks differ.', errorClass: 'authentication', fleet: clock }, 'retryable_failure'],
+    ['too much was asked', { message: 'Slow down.', errorClass: 'rate_limit' }, 'retryable_failure'],
+    ['a run fell over before its end was noted', { message: 'fetch failed', errorClass: 'network' }, 'running'],
+  ])('is said as it was, also after it was opened and after a restart: %s', async (_what, lastError, saved) => {
+    await saveChat(server, 'chat-a', { source: 'chat', status: 'error', lastError, recovery: recovery(saved) });
+    const reason = { lastError, classification: saved === 'running' ? 'retryable_failure' : saved, waitingFor: 'decision' };
+    expect(await reasonOf()).toEqual(reason);
+    server = startServer();
+    const { json } = await call('conversations/chat-a/open', 'GET');
+    expect(json.matters).toEqual([expect.objectContaining({ kind: 'decision', options: expect.objectContaining({ error: lastError }) })]);
+    expect(json.matters[0].options.recovery.classification).not.toBe('interrupted');
+    expect(await reasonOf()).toEqual(reason);
+  });
+
+  it('is the closed FLUJO for work that was under way and is not to go on by itself', async () => {
+    await fs.writeFile(inDb('speech_settings.json'), JSON.stringify({ goOnAfterRestart: false }));
+    await saveChat(server, 'chat-a', { source: 'chat', status: 'running', recovery: recovery('running') });
+    await call('conversations/chat-a/open', 'GET');
+    expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
+    server = startServer();
+    expect(await reasonOf()).toMatchObject({ classification: 'interrupted' });
+  });
+
+  it('is a failure for a helper too, that nobody is asked about', async () => {
+    await saveChat(server, 'chat-a', { source: 'schedule', status: 'error', lastError: { message: 'x', errorClass: 'network' }, recovery: recovery('retryable_failure') });
+    const { json } = await call('conversations/list', 'GET', undefined, '?state=failed');
+    expect(json.rows.map((row: ConversationListItem) => row.id)).toEqual(['chat-a']);
+  });
+});
+
+it('puts what a helper still asks before the failure of its chat, also when somebody has seen that', async () => {
+  const lastError = { message: 'Bad key.', errorClass: 'authentication', occurredAt: 5 } as const;
+  await saveChat(server, 'chat-a', { source: 'chat', status: 'error', lastError });
+  await saveChat(server, 'chat-helper', {
+    parentConversationId: 'chat-a', source: 'subflow', status: 'running',
+    pendingInputs: [{ kind: 'question', id: 'q', askedAt: 9, text: 'Which one?', askedBy: { kind: 'model' }, questions: [] }],
+  });
+  await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-a', marks: { seenAt: Date.now() } }] });
+  const { json } = await call('conversations/list', 'GET');
+  expect(json.groups.needsYou).toEqual([expect.objectContaining({ id: 'chat-a', waitingFor: 'question', waitingText: 'Which one?' })]);
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
   expect((await mark({ updates: [{ id: 'chat-a', marks: { pinned: true } }] })).json)
     .toEqual({ at: { list: server.index.touchConversationsInIndex([]) } });
-  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
+  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: `m_${'a'.repeat(26)}`, marks: { seen: 5 } }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
     expect((await mark(body)).status).toBe(400);
   }
   expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', pinned: true }]);

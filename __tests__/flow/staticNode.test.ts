@@ -10,6 +10,7 @@
  *  - `injectOnce` suppresses a second traversal;
  *  - it always passes through to its first successor.
  */
+import type { AppProblem } from '@/shared/types/execution/errors';
 import { StaticNode } from '@/backend/execution/flow/nodes/StaticNode';
 import { FINAL_RESPONSE_ACTION, type SharedState, type StaticNodeParams } from '@/backend/execution/flow/types';
 import { mcpService } from '@/backend/services/mcp';
@@ -599,14 +600,16 @@ describe('Static deterministic output and failure policy (#537/#538)', () => {
   });
 
   it.each([
-    [{ success: false, error: 'offline' }, 'static_mcp_service_error'],
-    [{ success: false, error: 'request expired', errorType: 'timeout', statusCode: 408 }, 'static_mcp_timeout'],
-    [{ success: false, error: 'cancelled', errorType: 'cancelled' }, 'static_tool_cancelled'],
-  ])('keeps service failure classification in a bounded structured reason %#', async (result, code) => {
+    [{ success: false, error: 'offline' }, 'static_mcp_service_error', undefined],
+    [{ success: false, error: 'request expired', errorType: 'timeout', statusCode: 408 }, 'static_mcp_timeout', 'bash'],
+    [{ success: false, error: 'gone', errorType: 'server-gone', statusCode: 504 }, 'static_mcp_service_error', 'bash'],
+    [{ success: false, error: 'cancelled', errorType: 'cancelled' }, 'static_tool_cancelled', undefined],
+  ])('keeps service failure classification in a bounded structured reason, with the app that did not answer %#', async (result, code, app) => {
     (mcpService.callTool as jest.Mock).mockResolvedValue(result);
     const state = makeState();
     expect(await run(nodeWithSuccessor(), state, realParams([realEntry({ onError: 'fail' })]))).toBe('ERROR');
     expect(state.lastResponse).toMatchObject({ success: false, errorDetails: { type: 'mcp_service_error', code, name: 'run', param: 'bash' } });
+    expect((state.lastResponse as { errorDetails: { app?: AppProblem } }).errorDetails.app).toEqual(app && { kind: 'app-silent', app });
   });
 
   it('stops after the first failure, retains paired context, bounds and redacts the reason', async () => {

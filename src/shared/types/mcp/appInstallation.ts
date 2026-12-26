@@ -2,6 +2,7 @@ export type InstallationStep = 'download' | 'install' | 'build' | 'start';
 
 /** An update or an installation of an app. FLUJO does it without a page, and goes on with it after a restart. */
 export interface AppInstallation {
+  /** Empty when nobody has begun it: the app is saved, and its program is not here. */
   id: string;
   kind: 'update' | 'install';
   /** `waiting`: as many others are at work as the computer allows. `stopped`: a person stopped it. */
@@ -17,6 +18,8 @@ export interface AppInstallation {
   keptAs?: string;
   /** The files that are there are not installed, and there are no older ones to go back to. */
   needsInstall?: boolean;
+  /** Only the person has the file it is installed from. */
+  needsFile?: boolean;
   /** The app never ran before. */
   isNew?: boolean;
 }

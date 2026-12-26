@@ -50,7 +50,7 @@ export const mayLook = () => installationKind() !== 'desktop' && !isWorkerMode()
   && !isHostedCustomer() && !process.env.NO_UPDATE_NOTIFIER;
 
 /** Windows PowerShell 5.1 knows `;` between two commands, but not `&&`. */
-export const RENEW_BY_HAND: Record<InstallationKind, string | undefined> = {
+const RENEW_BY_HAND: Record<InstallationKind, string | undefined> = {
   npm: 'npm install -g flujo-ai@latest',
   npx: 'npx flujo-ai@latest',
   setup: 'irm https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts/install.ps1 | iex',
@@ -58,3 +58,7 @@ export const RENEW_BY_HAND: Record<InstallationKind, string | undefined> = {
   container: 'git pull --ff-only; docker compose up --build --detach',
   desktop: undefined,
 };
+
+/** What a person types to renew FLUJO. An image that was built on their computer names no published revision. */
+export const renewByHand = (kind = installationKind()) => (kind === 'container' && process.env.FLUJO_BUILD_REVISION
+  ? 'docker compose pull; docker compose up --detach' : RENEW_BY_HAND[kind]);

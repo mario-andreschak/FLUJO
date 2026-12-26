@@ -20,7 +20,7 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 | --- | --- |
 | `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. |
 | `GET /v1/chat/conversations/{id}/helpers` | The helpers of a chat as a tree. |
-| `PATCH /v1/chat/conversations/marks` | Pins, archives or marks chats as seen. A mark that is not named stays; `null` takes it away. |
+| `PATCH /v1/chat/conversations/marks` | Pins, archives or marks chats as seen. A mark that is not named stays; `null` takes it away. Chats of linked machines can be marked as seen too; the answer then has the number of the open matters (`at.matters`). |
 | `POST /v1/chat/conversations/delete` | Deletes the chats with these ids, or all chats of a list. For the list of deleted chats it empties the trash. |
 | `POST /v1/chat/conversations/restore` | Brings deleted chats back. |
 | `GET /v1/chat/stream` | Tells one window what changes in the list. With `changes=too` it also says which other parts of the workspace changed, with `changes=only` just that: [A FLUJO at rest does nothing](./quiet-at-rest.md). |

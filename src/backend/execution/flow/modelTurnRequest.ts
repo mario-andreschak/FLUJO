@@ -5,6 +5,7 @@ import path from 'node:path';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelTurnMediaDescriptor } from '@/shared/types/modelTurn';
+import { aSave } from '@/utils/savesUnderWay';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { PieceTree } from './modelTurnFrames';
 import { RequestJson, type KeptMedia, type RequestMedia, type RequestPart } from './modelTurnJson';
@@ -57,7 +58,7 @@ async function writeMedia(directory: string, write: (file: FileHandle) => Promis
     let sha256: string;
     try {
       sha256 = await write(file);
-      await file.datasync();
+      await aSave(() => file.datasync());
     } finally {
       await file.close();
     }

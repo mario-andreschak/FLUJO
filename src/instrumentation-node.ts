@@ -12,29 +12,10 @@ import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
 import { tellHowToOpen } from '@/backend/startMessage';
 import { assertWorkerStartup } from '@/backend/services/security/ownerStartup';
+import { untilItWorks } from '@/backend/startup';
 
 const log = createLogger('instrumentation');
 const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
-
-const FIRST_RETRY_MS = 1_000;
-const LONGEST_RETRY_MS = 30_000;
-
-export function startupRetryDelay(failures: number): number {
-  return Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** Math.max(0, failures - 1));
-}
-
-async function untilItWorks(step: string, run: () => Promise<void>): Promise<void> {
-  for (let failures = 1; ; failures += 1) {
-    try {
-      await run();
-      return;
-    } catch (error) {
-      const wait = startupRetryDelay(failures);
-      log.error(`Server startup: ${step} failed (attempt ${failures}); trying again in ${wait / 1000} s`, error);
-      await new Promise(resolve => { setTimeout(resolve, wait).unref?.(); });
-    }
-  }
-}
 
 /** A Fleet machine whose data folder cannot keep owner-only permissions finds out before any private file is read (#1942). */
 async function learnStoragePermissions(): Promise<void> {
@@ -51,6 +32,10 @@ export async function initializeNodeRuntime(): Promise<void> {
   // Refuse startup when a configured integration was not included in this build.
   const { executionExtensionAdapter } = await import('@/backend/execution/extensions');
   executionExtensionAdapter();
+  const { learnWhoCallsTheContainer } = await import('@/backend/services/security/containerCallers');
+  void untilItWorks('who calls the container', learnWhoCallsTheContainer);
+  const { announceLostWithContainer } = await import('@/backend/services/workspace/lostWithContainer');
+  void untilItWorks('what the container keeps', announceLostWithContainer);
   log.info('Server startup: preparing workspace layout');
 
   // Start the barrier immediately, but do not make Next's instrumentation hook

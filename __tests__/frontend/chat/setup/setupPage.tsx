@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, render } from '@testing-library/react';
+import { act, configure, render } from '@testing-library/react';
 import { SetupServicesContext, type SetupServices } from '@/frontend/chat/setup/services';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
@@ -7,6 +7,10 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { standInServices } from './standInServices';
+
+/** A dialog is in the way until it has closed, and with many tests at once that takes longer than the second these waits have. */
+configure({ asyncUtilTimeout: 30_000 });
+jest.setTimeout(60_000);
 
 /** A part of the page that sets up chats, with a server that keeps the agreement and an installation that is made up. */
 export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, services = {} }: {

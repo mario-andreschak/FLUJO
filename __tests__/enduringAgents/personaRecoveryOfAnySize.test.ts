@@ -123,6 +123,42 @@ describe('a backup of the agents of any size', () => {
     await expect(fs.access(journal)).rejects.toMatchObject({ code: 'ENOENT' });
   }));
 
+  it('knows after an interruption and on a full disk what is there already and how much room the rest takes', async () => fresh(async () => {
+    const { home } = await agentWithHome({ 'a.bin': randomBytes(3 * MB), 'b.bin': randomBytes(3 * MB) });
+    const archive = path.join(home, '..', '..', 'backup.zip');
+    const journal = `${archive}.journal`;
+    const told: number[][] = [];
+    const onProgress = (...progress: number[]) => { told.push(progress); };
+    const stop = new AbortController();
+    await expect(capturePersonaRecovery(archive, {
+      journal, signal: stop.signal,
+      onFile: async keep => { await keep(); if ((await fs.readFile(journal, 'utf8')).includes('a.bin')) stop.abort(new Error('FLUJO was closed')); },
+    })).rejects.toThrow('FLUJO was closed');
+
+    await expect(capturePersonaRecovery(archive, { journal, onProgress, onFile: async () => {
+      if (told.at(-1)![0] > told[0][0]) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    } })).rejects.toThrow('disk full');
+    const [[done, , room]] = told;
+    expect(done).toBeGreaterThan(3 * MB);
+    expect(room).toBe(3 * MB);
+    expect(told.at(-1)).toEqual(told[0]);
+    await capturePersonaRecovery(archive, { journal, onProgress });
+    expect(told.at(-1)![0]).toBe(told.at(-1)![1]);
+  }));
+
+  it('tells how much room a new workspace takes when the disk was full, without the file that is already there', async () => fresh(async () => {
+    const { home } = await agentWithHome({ 'photos.bin': randomBytes(3 * MB) });
+    const archive = path.join(home, '..', '..', 'backup.zip');
+    await capturePersonaRecovery(archive);
+    const told: Array<number | undefined> = [];
+    await expect(restorePersonaRecovery(archive, `${getCurrentWorkspace()}-full`, {
+      giveArchive: true, onProgress: (_done, _total, roomToCome) => { told.push(roomToCome); },
+      onCheckpoint: async checkpoint => { if (checkpoint === 'staged') throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); },
+    })).rejects.toThrow('disk full');
+    expect(told.at(-1)).toBeGreaterThan(3 * MB);
+    expect(told.at(-1)).toBeLessThan(4 * MB);
+  }));
+
   it('is made while agents work and programs write in their homes', async () => fresh(async () => {
     const { persona, home } = await agentWithHome({ 'diary.txt': 'monday', 'gone.txt': 'soon', 'state.db': 'SQLite format 3\0' });
     await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'activity', kind: 'assignment', source: { kind: 'assignment', sourceId: 'activity' } });
