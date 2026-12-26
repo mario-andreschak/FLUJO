@@ -73,7 +73,7 @@ describe('from the click to the page', () => {
     expect(seen()).toBe('Page /flows');
     await pass(99);
     expect(seen()).toBe('Apps');
-    expect(main()).toHaveTextContent('What your agents can use.');
+    expect(main()).toHaveTextContent('What your agents can use to work: your files, the browser, your mail and more.');
     expect(within(main()).getByRole('status')).toHaveTextContent('Loading');
     await arrive();
     expect(seen()).toBe('Page /mcp');
