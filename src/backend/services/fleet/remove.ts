@@ -4,7 +4,7 @@ import { itemByName, KIND_WORDS } from './byName';
 import { fleetJson } from './client';
 import { deleteItem } from './deleteItem';
 import { noteDescriptionChanged } from './describeFreshness';
-import { FleetError, isFleetError } from './errors';
+import { FleetError, isFleetError, sentenceOf } from './errors';
 import { recordFleetEvent } from './events';
 import { asWorkOf } from './fleetCaller';
 import type { FleetPrincipal } from './internalAuth';
