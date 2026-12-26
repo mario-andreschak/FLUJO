@@ -665,6 +665,26 @@ describe('AI', () => {
     await says(chat, { type: 'model:dispatch-result', node: { nodeId: 'work' }, dispatchId: 'one', outcome: 'completed' });
     expect(screen.getByText(/^Answered/)).toBeVisible();
   });
+
+  it.each([['the last message that was sent', 'm11'], ['the end of the chat, when that message is gone', 'gone']])('reads what the AI answered long ago, from %s', async (_name, lastSent) => {
+    const entry = {
+      id: 'one', conversationId: 'a', node: { nodeId: 'work', nodeName: 'Work' }, modelId: 'm', modelName: 'AI one', timestamp: 1_011.5,
+      outcome: 'completed', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+    };
+    jest.spyOn(chatService, 'getModelTurnInspection').mockResolvedValue(
+      { entry, media: [], source: {}, canonical: { items: () => [{ id: 'm10' }, { id: lastSent }] } } as unknown as ModelTurnInspection,
+    );
+    await openedAt('ai', ({ server, reads }) => {
+      for (let index = 0; index < 600; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}`, processNodeId: 'work', timestamp: 1_000 + index });
+      }
+      reads.give('', { id: 'a', messages: [] });
+      reads.give('model-turns', { conversationId: 'a', turns: [entry] });
+    });
+    await press(/AI one/);
+    const answered = await waitFor(() => section('What the AI answered'));
+    expect(await answered.findByText('Text 13')).toBeVisible();
+  });
 });
 
 describe('Step by step', () => {

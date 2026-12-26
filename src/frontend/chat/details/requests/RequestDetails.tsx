@@ -7,13 +7,17 @@ import ModelTurnJsonPreview from '@/frontend/components/Chat/ModelTurnJsonPrevie
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
+import type { MessagePageQuery } from '@/frontend/chat/api';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MessagePage } from '@/shared/types/chatPage';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import type { ChatWord } from '../../store';
-import { useChatStore } from '../../store/react';
+import { PAGE_SIZE } from '../../store/pageSize';
+import { useChatActions, useChatStore } from '../../store/react';
 import { ownStepName } from '@/utils/shared/stepNames';
 import { Fold, LongList, Mark, Quiet, Section, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
-import { useLiveCopy } from '../useServerCopy';
+import { useLiveCopy, useServerCopy } from '../useServerCopy';
 import { Message } from './Message';
 import { markOfRequest, withOutcome } from './Requests';
 import styles from './Requests.module.css';
@@ -23,12 +27,43 @@ function withAnswer(request: ModelTurnInspection, word: ChatWord): ModelTurnInsp
   return entry === request.entry ? request : { ...request, entry };
 }
 
-/** The first thing the AI of this step wrote after the request, as long as the talk has it. */
-function useAnswer(chatId: string, entry: ModelTurnIndexEntry | undefined) {
-  return useChatStore(state => entry?.outcome === 'completed'
-    ? state.chats.get(chatId)?.pages.flatMap(({ messages }) => messages).find(message =>
-      message.role === 'assistant' && message.timestamp >= entry.timestamp && message.processNodeId === entry.node.nodeId)
-    : undefined);
+const startsBefore = ({ messages, before }: MessagePage, { timestamp }: ModelTurnIndexEntry) =>
+  before === undefined || messages[0]?.timestamp < timestamp;
+
+/** The first thing the AI of this step wrote after the request. */
+const answerIn = ({ messages }: MessagePage, { timestamp, node }: ModelTurnIndexEntry) => messages.find(message =>
+  message.role === 'assistant' && message.timestamp >= timestamp && message.processNodeId === node.nodeId);
+
+/** Looks for it from the last message that was sent on. When that one is gone, the first page is the newest of the chat. */
+async function readAnswer({ entry, canonical }: ModelTurnInspection, readPage: (query: MessagePageQuery) => Promise<MessagePage>) {
+  const [lastSent] = canonical ? [...canonical.items()].slice(-1) as Array<{ id?: string }> : [];
+  let page = await readPage({ limit: PAGE_SIZE, ...(lastSent?.id ? { around: lastSent.id } : {}) });
+  while (!startsBefore(page, entry)) page = await readPage({ limit: PAGE_SIZE, before: page.before });
+  for (;;) {
+    const answer = answerIn(page, entry);
+    if (answer || page.after === undefined) return answer ?? null;
+    page = await readPage({ limit: PAGE_SIZE, after: page.after });
+  }
+}
+
+/** What came back, from the talk where it is loaded. */
+function Answer({ chatId, request }: { chatId: string; request: ModelTurnInspection }) {
+  const { t } = useI18n();
+  const { getState, readMessages } = useChatActions();
+  const read = useCallback(async (known: FlujoChatMessage | null | undefined) => {
+    if (known) return known;
+    const loaded = getState().chats.get(chatId)?.pages.find(page => startsBefore(page, request.entry) && answerIn(page, request.entry));
+    return loaded ? answerIn(loaded, request.entry)! : readAnswer(request, query => readMessages(chatId, query));
+  }, [chatId, request, getState, readMessages]);
+  const newest = useChatStore(state => state.chats.get(chatId)?.pages.at(-1)?.messages.at(-1)?.id);
+  const copy = useServerCopy(read, newest);
+  if (copy.value === null) return null;
+  return (
+    <Section title={t('chat.details.ai.answered')}>
+      <Waiting copy={copy} />
+      {copy.value && <LongList items={[copy.value]} render={message => <Message key={message.id} message={message} />} />}
+    </Section>
+  );
 }
 
 /** One request to an AI, exactly as it was sent, and what came back. */
@@ -45,7 +80,6 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
     ),
     [request, chatId, id],
   );
-  const answer = useAnswer(chatId, request?.entry);
   if (!request) return <Waiting copy={copy} />;
   const { entry, counts } = request;
   const leftOut = counts ? counts.threaded - counts.sent : 0;
@@ -73,11 +107,7 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
           <LongList items={sent.messages} render={message => <Message key={message.id} message={message} />} />
         </Section>
       )}
-      {answer && (
-        <Section title={t('chat.details.ai.answered')}>
-          <LongList items={[answer]} render={message => <Message key={message.id} message={message} />} />
-        </Section>
-      )}
+      {entry.outcome === 'completed' && <Answer key={id} chatId={chatId} request={request} />}
       <Section title={t('chat.details.ai.exact')}>
         <Quiet>{t('chat.details.ai.exactWhat')}</Quiet>
         <Fold title={t('chat.details.ai.showExact')} startsOpen={!sent}>
