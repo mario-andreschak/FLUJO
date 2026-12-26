@@ -577,9 +577,12 @@ export function machineInId(id: string): string | undefined {
 export const MISSING = 'missing';
 export const matterOfMissing = ({ kind, id }: Pick<MissingThing, 'kind' | 'id'>): string => `${MISSING}~${kind}:${id}`;
 
-/** Something a person or FLUJO deleted although automations or agents need it. */
+/**
+ * Something a person or FLUJO deleted although automations or agents need it, or somebody who may not run things here
+ * now although automations need their rights: who set them up (`starter`), or the owner of the workspace.
+ */
 export interface MissingThing {
-  kind: 'agent' | 'agent-with-memory' | 'app';
+  kind: 'agent' | 'agent-with-memory' | 'app' | 'starter' | 'owner';
   id: string;
   /** The names of what cannot do its work without it. */
   automations: string[];

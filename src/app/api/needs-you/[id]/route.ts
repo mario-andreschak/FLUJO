@@ -75,6 +75,8 @@ async function answerOnMachine(machineId: string, id: string, answer: MatterAnsw
  *   missing:  "replace" with { "value": the id of one of its `others` }, "bring-back" (while it is in
  *             "Recently deleted") or "let-rest" (what needs it stays as it is and nothing asks about it).
  *             The reply to "replace" names in `changed` what works with the other one now; "put-back" undoes that.
+ *             When it is a person who may not run things here any more: "take-over" lets the automations go on
+ *             with the rights of whoever answers
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply; `by` names the machine it was given on, when that is

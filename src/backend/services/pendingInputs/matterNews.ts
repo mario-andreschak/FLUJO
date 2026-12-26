@@ -1,3 +1,4 @@
+import { followAccounts } from '@/backend/services/accounts/store';
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
@@ -15,7 +16,7 @@ import { missingMatters } from './missingThings';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { onStoredChange } from '@/utils/storage/storedChanges';
-import { followWorkspaceChanges } from '@/utils/workspaceChanges';
+import { followWorkspaceChanges, tellChange } from '@/utils/workspaceChanges';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
@@ -112,6 +113,10 @@ function lookWhenItChanges(news: MatterNews): void {
   const lookForMissing = onceForAll(news, MISSING, lookAtMissing);
   followWorkspaceChanges(topic => { if (topic === 'agents') lookForMissing(); });
   const here = getCurrentWorkspace();
+  followAccounts(() => {
+    lookForMissing();
+    tellChange('automations', here);
+  });
   const needSomethingElse = needsOfAgentsWithMemory();
   onStoredChange(({ workspace, collection, id, value }) => {
     if (workspace !== here) return;
