@@ -20,7 +20,9 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
 /** The apps that start with a value the person wanted to change. */
 const appsOf = (cause: unknown): string[] => (cause instanceof Error && 'apps' in cause && Array.isArray(cause.apps) ? cause.apps : []);
 
-const codeOf = (cause: unknown) => (cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '');
+const partOf = (cause: unknown, part: 'code' | 'status') => (cause && typeof cause === 'object' && part in cause ? String((cause as Record<string, unknown>)[part]) : '');
+const codeOf = (cause: unknown) => partOf(cause, 'code');
+const KEYS_LOCKED = '423';
 
 /** Whether FLUJO said no for a reason that trying again does not change. */
 export const isRefusal = (cause: unknown): boolean => codeOf(cause) in WORDS;
@@ -31,7 +33,7 @@ export function useRefusalWords(): (cause: unknown, otherwise?: string) => strin
   return useCallback((cause, otherwise) => {
     const apps = appsOf(cause);
     if (apps.length > 0) return t('refused.startValue', { names: formatList(apps) });
-    const words = WORDS[codeOf(cause)];
+    const words = partOf(cause, 'status') === KEYS_LOCKED ? 'keys.locked' : WORDS[codeOf(cause)];
     if (words) return t(words);
     return otherwise ?? (cause instanceof Error ? cause.message : String(cause));
   }, [t, formatList]);

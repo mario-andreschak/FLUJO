@@ -24,7 +24,7 @@ async function GET_handler(request: NextRequest) {
   if (notLocal) return notLocal;
   const { searchParams } = request.nextUrl;
   const changes = searchParams.get('changes');
-  const locked = changes === 'only' ? null : await assertUnlocked({ openai: true });
+  const locked = changes === 'only' ? null : await assertUnlocked({ openai: true, toRead: true });
   if (locked) return locked;
   const viewer = await matterViewer(request);
   const numbers = Object.fromEntries(['list', 'matters', 'from'].flatMap(name => {

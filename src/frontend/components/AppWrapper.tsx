@@ -200,6 +200,7 @@ function LocalizedAppShell({ children, isHeldBack, hasLeftOut }: { children: Rea
           above={(
             <>
               <NotReachedNotice />
+              <EncryptionAuthDialog />
               <LookOnlyNotice />
               {isHeldBack && <HeldBackNotice />}
               {hasLeftOut && <LeftOutNotice />}
@@ -212,7 +213,6 @@ function LocalizedAppShell({ children, isHeldBack, hasLeftOut }: { children: Rea
         >
           {!isWorld && <LivingWorldGate />}
           {page}
-          <EncryptionAuthDialog />
           <UsageSignal />
           <ChatNotifier />
           <PhoneUpkeep />

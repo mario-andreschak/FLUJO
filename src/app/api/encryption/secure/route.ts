@@ -19,13 +19,18 @@ import {
 import { onUnlocked } from '@/backend/init';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { whoUnlocksTheKeys } from '@/backend/services/accounts/keyHolders';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { v4 as uuidv4 } from 'uuid';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/encryption/secure/route');
 
-const statusResponse = async () => NextResponse.json(await getEncryptionStatus(), { headers: { 'Cache-Control': 'no-store' } });
+const statusResponse = async () => {
+  const status = await getEncryptionStatus();
+  const unlockedBy = status.locked ? await whoUnlocksTheKeys() : undefined;
+  return NextResponse.json({ ...status, ...(unlockedBy && { unlockedBy }) }, { headers: { 'Cache-Control': 'no-store' } });
+};
 
 async function GET_handler(req: NextRequest) {
   return assertLocalRequest(req) ?? statusResponse();
