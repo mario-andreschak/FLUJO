@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STEP_FILE_DIR, drivingBullets, parseEntryChecks, readStepFile } from './release-sweep/steps.mjs';
+import { readWhatFlujoSays, stepsWithOldWords } from './step-words.mjs';
 
 export const MAP_DIR = 'docs/feature-map';
 export const SECTIONS = ['Sub-features', 'How to get to it (user POV)', 'Driving it with flujo-drive', 'Gotchas'];
@@ -90,6 +91,13 @@ export function checkStepFiles(entries, stepFiles, readSteps) {
   return problems;
 }
 
+/** Only a browser runs the step files, long after a text was changed. So their words are compared with the texts here. */
+export function checkStepWords(stepFiles, readSteps, says) {
+  return stepFiles.flatMap((file) => stepsWithOldWords(readSteps(`${STEP_FILE_DIR}/${file}`), says)
+    .map(({ step, words }) => `${STEP_FILE_DIR}/${file}, step ${step}: FLUJO nowhere says "${words}". Write the words the page shows now. `
+      + 'When they come from the data the step works with, or from several texts beside each other, add "isNotOneText": true to the step.'));
+}
+
 /** Every entry keeps at least one step the release sweep can run, so the sweep never skips a page without anyone noticing. */
 export function checkSweepCoverage(entries, readSteps) {
   return entries
@@ -135,7 +143,7 @@ export function run({ cwd = process.cwd(), log = console.log, error = console.er
     ...checkFeatureMap(routes, entries, readFileSync(path.join(mapDir, 'README.md'), 'utf8')),
     ...checkConditionalSteps(entries),
     ...stepProblems,
-    ...(stepProblems.length ? [] : checkSweepCoverage(entries, readSteps)),
+    ...(stepProblems.length ? [] : [...checkSweepCoverage(entries, readSteps), ...checkStepWords(stepFiles, readSteps, readWhatFlujoSays(cwd))]),
   ];
   if (problems.length) {
     error(['The feature map is out of step with the app:', ...problems.map((problem) => `  ${problem}`)].join('\n'));
