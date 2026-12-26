@@ -2,10 +2,15 @@
 import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { personaIndexFile } from '@/backend/services/enduringAgents/filesOfPersona';
+import { getWorkItemIndex, saveIndexedCollectionItem, type IndexedCollection, type IndexedRecord } from '@/backend/services/enduringAgents/indexing';
 import { PersonaRuntimeLockLostError, withPersonaRuntimeLock, withWorkspaceProcessSnapshot } from '@/backend/services/enduringAgents/runtimeLock';
 import { isRoomMissing } from '@/utils/diskRoom';
 import { deleteCollectionItem, loadCollectionItem, saveApart, saveCollectionItem, saveTogether } from '@/utils/storage/backend';
-import { getWorkspaceDbDir } from '@/utils/workspace';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS } from '@/utils/storage/folderIndex';
+import { getCurrentWorkspace, getWorkspaceDbDir } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 
 const JIM = 'persona_jim';
 const before = { data: process.env.FLUJO_DATA_DIR, idle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
@@ -18,6 +23,11 @@ const onDisk = async (...collections: string[]) => Promise.all(collections.map(a
   JSON.parse(await fs.readFile(path.join(folderOf(collection), `${JIM}.json`), 'utf8').catch(() => 'null')) as { says: string } | null)?.says));
 const leftovers = async (...collections: string[]) => (await Promise.all(collections.map(one => fs.readdir(folderOf(one)).catch(() => [])))).flat().filter(name => name.includes('.tmp.'));
 const failing = (code: string) => Object.assign(new Error(code), { code });
+
+async function anotherFlujoTakesTheLock(): Promise<void> {
+  const owner = JSON.parse(await fs.readFile(lockFile(), 'utf8')) as object;
+  await fs.writeFile(lockFile(), JSON.stringify({ ...owner, ownerId: '00000000-0000-4000-8000-000000000311', processInstanceId: 'another-one' }));
+}
 
 beforeEach(async () => {
   data = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-saved-together-'));
@@ -121,12 +131,65 @@ it('writes nothing for whoever lost the right to work meanwhile', async () => {
   await expect(withPersonaRuntimeLock(JIM, () => saveTogether(async () => {
     await save('personas', 'after');
     await save('persona-flow-dispatches', 'after');
-    const owner = JSON.parse(await fs.readFile(lockFile(), 'utf8')) as object;
-    await fs.writeFile(lockFile(), JSON.stringify({ ...owner, ownerId: '00000000-0000-4000-8000-000000000311', processInstanceId: 'another-one' }));
+    await anotherFlujoTakesTheLock();
   }))).rejects.toBeInstanceOf(PersonaRuntimeLockLostError);
   expect(await onDisk('personas', 'persona-flow-dispatches')).toEqual(['before', undefined]);
   expect(await leftovers('personas', 'persona-flow-dispatches')).toEqual([]);
   await fs.unlink(lockFile());
+});
+
+describe('the list of what there is of an agent', () => {
+  const { workItems, memoryItems } = ENDURING_AGENT_COLLECTIONS;
+  const recordOf = (id: string) => ({ id, personaId: JIM, updatedAt: 1, status: 'active' });
+  const saveRecord = (id: string, collection: IndexedCollection = workItems) => saveIndexedCollectionItem(collection, recordOf(id) as unknown as IndexedRecord);
+  const listedAfterRestart = async () => {
+    forgetCachedWorkspace(getCurrentWorkspace());
+    return (await getWorkItemIndex(JIM)).entries.map(({ id }) => id);
+  };
+
+  async function anotherFlujoSaves(id: string): Promise<void> {
+    await fs.appendFile(personaIndexFile(JIM), `${JSON.stringify([{ collection: workItems, saved: [recordOf(id)], removed: [] }])}\n`);
+    await fs.writeFile(path.join(folderOf(workItems), JIM, `${id}.json`), JSON.stringify(recordOf(id)));
+  }
+
+  it('is left alone by whoever lost the right to work meanwhile', async () => {
+    await withPersonaRuntimeLock(JIM, () => saveRecord('first'));
+    let left = '';
+    await expect(withPersonaRuntimeLock(JIM, () => saveTogether(async () => {
+      await saveRecord('mine');
+      await anotherFlujoTakesTheLock();
+      await anotherFlujoSaves('of_the_other');
+      left = await fs.readFile(personaIndexFile(JIM), 'utf8');
+    }))).rejects.toBeInstanceOf(PersonaRuntimeLockLostError);
+    expect(await fs.readFile(personaIndexFile(JIM), 'utf8')).toBe(left);
+    expect(await listedAfterRestart()).toEqual(['first', 'of_the_other']);
+    await fs.unlink(lockFile());
+  });
+
+  it.each([['adds a line', workItems], ['writes it anew', memoryItems]] as const)('keeps what another FLUJO wrote since the last look when this one %s', async (_how, collection) => {
+    await withPersonaRuntimeLock(JIM, async () => {
+      await saveRecord('first');
+      await anotherFlujoSaves('of_the_other');
+      await saveRecord('mine', collection);
+    });
+    expect(await listedAfterRestart()).toEqual(['first', ...collection === workItems ? ['mine'] : [], 'of_the_other']);
+  });
+});
+
+it('opens only a few files at once, however many it saves', async () => {
+  const open = fs.open.bind(fs);
+  let [now, most] = [0, 0];
+  jest.spyOn(fs, 'open').mockImplementation(async (...asked) => {
+    const handle = await open(...asked);
+    const close = handle.close.bind(handle);
+    most = Math.max(most, now += 1);
+    handle.close = () => close().finally(() => { now -= 1; });
+    return handle;
+  });
+  const many = Array.from({ length: 4 * FILES_AT_ONCE_WHEN_SOMEBODY_WAITS }, (_, at) => `persona_${at}`);
+  await saveTogether(async () => { for (const id of many) await saveCollectionItem('personas', id, { says: id }); });
+  expect(await fs.readdir(folderOf('personas'))).toHaveLength(many.length);
+  expect(most).toBeLessThanOrEqual(FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
 });
 
 it('looks again when its folder was replaced since the last save, and never writes through a link', async () => {

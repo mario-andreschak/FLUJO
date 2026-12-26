@@ -90,6 +90,8 @@ export interface FileToSave {
 /** What else belongs to a piece, saved around its files: it calls `publish` with what must be on the disk before them. */
 export interface PartOfPiece {
   save(publish: (before: () => Promise<void>) => Promise<void>): Promise<void>;
+  /** Nothing of the piece was saved, or nobody knows how much. */
+  forget?(): void;
 }
 
 /** What is saved in one go, see `saveTogether`. */
@@ -155,6 +157,9 @@ export async function assertLocksOf(files: readonly string[]): Promise<void> {
 }
 
 export const pieceHere = (): Piece | undefined => now().piece;
+
+/** Whether the piece of work that runs here changed this file and has not saved it yet. */
+export const isUnsaved = (file: string): boolean => Boolean(pieceHere()?.files.has(file));
 
 export function withPiece<T>(piece: Piece, task: () => Promise<T>): Promise<T> {
   return runWith({ ...now(), piece, isOver: false }, task);

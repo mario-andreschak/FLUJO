@@ -20,7 +20,7 @@ import {
   type MemoryItem,
   type PersonaLease,
 } from '@/shared/types/enduringAgent';
-import { deletePersonaCollectionShard, deleteShardedCollectionItem, saveCollectionItem, saveShardedCollectionItem } from '@/utils/storage/backend';
+import { deletePersonaCollectionShard, deleteShardedCollectionItem, saveCollectionItem, saveShardedCollectionItem, saveTogether } from '@/utils/storage/backend';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import {
   getCurrentWorkspace,
@@ -138,6 +138,7 @@ describe('PersonaRecordIndex lifecycle', () => {
     ['lists something that says too little', () => listOnly({ 'persona-memories': [{ id: 'memory_a' }] })],
     ['tells of a change to no list', () => fs.writeFile(indexPath(), '{"version":1,"collections":{}}\n[{"collection":"persona-memories","saved":[],"removed":["memory_a"]}]\n')],
     ['ends in the middle of a line', () => fs.appendFile(indexPath(), '[{"collection":"persona-mem')],
+    ['ends in the middle of a letter', () => fs.appendFile(indexPath(), Buffer.from('[{"collection":"ü').subarray(0, -1))],
   ])('lists the records when the file %s, and the next save makes it whole', async (_what, damage) => {
     await inFreshWorkspace(async () => {
       for (const id of ['memory_b', 'memory_a']) await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory(id, 'persona_a', 10));
@@ -164,6 +165,20 @@ describe('PersonaRecordIndex lifecycle', () => {
       await saveIndexedCollectionItem(memoryItems, memory('memory_c', 'persona_a', 40));
       forget();
       expect(await memoriesOf('persona_a')).toEqual(['memory_a', 'memory_b', 'memory_c']);
+    });
+  });
+
+  it.each([1, 40])('knows what a work changed before it is saved, and forgets it when the work fails, with %i notes', async (count) => {
+    await inFreshWorkspace(async () => {
+      const { memoryItems } = ENDURING_AGENT_COLLECTIONS;
+      const saysNow = async () => (await listMemoryItems('persona_a')).find(({ id }) => id === 'memory_0')?.content;
+      await saveIndexedCollectionItems(memoryItems, 'persona_a', Array.from({ length: count }, (_, at) => memory(`memory_${at}`, 'persona_a', 10)));
+      await expect(saveTogether(async () => {
+        await saveIndexedCollectionItem(memoryItems, { ...memory('memory_0', 'persona_a', 10), content: 'never saved' });
+        expect(await saysNow()).toBe('never saved');
+        throw new Error('It does not work.');
+      })).rejects.toThrow('It does not work.');
+      expect(await saysNow()).toBe('Memory memory_0');
     });
   });
 
@@ -354,6 +369,18 @@ describe('PersonaRecordIndex lifecycle', () => {
         expect(opened.mock.calls.map(([file]) => String(file)).filter(file => /memory_[ab]\.json$/.test(file))).toEqual([]);
         opened.mockRestore();
         expect(await Promise.all(['index', 'generation'].map(part => exists(sharedFile(part))))).toEqual([false, false]);
+      });
+    });
+
+    it('shows the notes also when the disk is full at that start', async () => {
+      await inFreshWorkspace(async () => {
+        await olderVersionSaves([note('memory_a')]);
+        forget();
+        const isFull = refuseWrites('persona_a.json');
+        expect(await notesOf('persona_a')).toEqual(['memory_a']);
+        isFull.mockRestore();
+        await start();
+        expect(await notesOf('persona_a')).toEqual(['memory_a']);
       });
     });
 

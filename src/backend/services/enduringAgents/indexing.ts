@@ -259,7 +259,9 @@ async function takeSharedIndexesApart(configs: readonly Config[]): Promise<void>
       personas.set(personaId, (personas.get(personaId) ?? new Map()).set(config.collection, own));
     }
   }
-  for (const [personaId, lists] of personas) await index.begin(personaId, lists);
+  for (const [personaId, lists] of personas) {
+    await index.begin(personaId, lists).catch(error => log.warn('The index of a Persona could not be saved. The next look makes it again.', { personaId, error }));
+  }
 }
 
 /**

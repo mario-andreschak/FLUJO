@@ -24,6 +24,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
+import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from './folderIndex';
 import { lookAtFolderToWrite } from './folderToWrite';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -390,9 +391,13 @@ async function writeBeside(written: WrittenFile): Promise<void> {
   }
 }
 
-async function allSettledOrThrow(tasks: Promise<unknown>[]): Promise<void> {
-  const failed = (await Promise.allSettled(tasks)).find(result => result.status === 'rejected');
-  if (failed) throw failed.reason;
+/** Ends only once nothing is being written any more, also when one of them fails. */
+async function writeAllBeside(files: readonly WrittenFile[]): Promise<void> {
+  const failures: unknown[] = [];
+  await inParallel(files, async one => {
+    if (!failures.length) await writeBeside(one).catch(error => { failures.push(error); });
+  }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
+  if (failures.length) throw failures[0];
 }
 
 async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<void>, onRemembered: () => void): Promise<void> {
@@ -411,7 +416,7 @@ async function saveFilesOnce(files: readonly FileToSave[], begin: () => Promise<
   })));
   const written = files.map((one): WrittenFile => ({ ...one, tmpPath: `${one.file}.tmp.${randomUUID()}`, folder: folders.get(path.dirname(one.file))! }));
   try {
-    await allSettledOrThrow(written.map(writeBeside));
+    await writeAllBeside(written);
     const looked = new Set<SafeFolder>();
     let isBegun = false;
     for (const one of written) {
@@ -462,6 +467,7 @@ async function saveFiles(files: readonly FileToSave[], before: readonly (() => P
     let isRemembered = false;
     const begin = async () => {
       isBegun = true;
+      if (before.length) await assertLocksOf(files.map(({ file }) => file));
       for (const prepare of before) await prepare();
     };
     if (!files.length) return begin();
@@ -498,9 +504,14 @@ export function saveTogether<T>(task: () => Promise<T>): Promise<T> {
 /** The same for what must be saved even when the work it belongs to fails. */
 export async function saveApart<T>(task: () => Promise<T>): Promise<T> {
   const piece: Piece = { files: new Map(), parts: new Map() };
-  const result = await withPiece(piece, task);
-  await savePiece(piece);
-  return result;
+  try {
+    const result = await withPiece(piece, task);
+    await savePiece(piece);
+    return result;
+  } catch (error) {
+    piece.parts.forEach(part => part.forget?.());
+    throw error;
+  }
 }
 
 /** Saves a file now, or with the rest of the piece of work it belongs to. */

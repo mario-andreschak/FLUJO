@@ -86,10 +86,10 @@ function currentNews(): MatterNews {
 const NAMES_OTHERS: ReadonlySet<string> = new Set([StorageKey.MCP_SERVERS, StorageKey.PLANNED_EXECUTIONS]);
 
 /** Whether agents with memory need something else now. Each is also saved when it begins and ends its work. */
-function needsOfAgentsWithMemory(): (agent: string | undefined, saved: Pick<Persona, 'name' | 'composition'> | undefined) => boolean {
+function needsOfAgentsWithMemory(): (agent: string | undefined, saved: Persona | undefined) => boolean {
   const known = new Map<string | undefined, string | undefined>();
   return (agent, saved) => {
-    const needs = saved && JSON.stringify([saved.name, saved.composition]);
+    const needs = saved && JSON.stringify([saved.name, saved.composition, saved.roleVersionId, saved.lifecycleState === 'disabled']);
     const isSame = needs !== undefined && known.get(agent) === needs;
     known.set(agent, needs);
     return !isSame;

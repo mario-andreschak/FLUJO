@@ -55,6 +55,7 @@ import {
 } from '@/utils/storage/backend';
 import { openPersonaCopies } from '@/utils/storage/personaCopies';
 import { collectionIndex } from '@/utils/storage/collectionIndex';
+import { isUnsaved } from '@/utils/storage/lockedFiles';
 
 import {
   behaviorRevisionId,
@@ -321,7 +322,7 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
     load: async (id, ofMany) => {
       try {
         const isKnownOnceRead = !ofMany && lockOfPersona(options.personaId);
-        const read = isKnownOnceRead ? undefined
+        const read = isKnownOnceRead || isUnsaved(getShardedCollectionItemPath(options.collection, options.personaId, id)) ? undefined
           : (await (shard ??= (ofMany ? openPersonaCopies : openPersonaShard)(options.collection, options.personaId))).read;
         const record = await getRecord({
           collection: options.collection,

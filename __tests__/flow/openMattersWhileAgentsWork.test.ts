@@ -56,6 +56,8 @@ it('does not look for what is missing at each step an agent saves', () => runWit
   const jim = { name: 'Jim', composition: { appRefs: ['mail'] }, lifecycleState: 'idle', updatedAt: 1 };
   expect(await looksAfter('personas', jim)).toBe(2);
   expect(await looksAfter('personas', { ...jim, lifecycleState: 'busy', updatedAt: 2 })).toBe(1);
+  expect(await looksAfter('personas', { ...jim, lifecycleState: 'disabled' })).toBe(2);
+  expect(await looksAfter('personas', { ...jim, roleVersionId: 'another role' })).toBe(2);
   expect(await looksAfter('personas', { ...jim, composition: { appRefs: ['calendar'] } })).toBe(2);
   expect(await looksAfter('personas')).toBe(2);
   expect(await looksAfter('personas', jim)).toBe(2);

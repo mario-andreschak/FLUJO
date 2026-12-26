@@ -61,6 +61,8 @@ const nextRevision = () => host.__flujoPersonaIndexRevision = (host.__flujoPerso
 const keyOf = (personaId: string) => workspaceCacheKey('persona-index', personaId);
 const chainOf = (personaId: string) => `persona-index/${personaId}`;
 const nameOf = ({ dev, ino, birthtimeNs }: BigIntStats) => `${dev}:${ino}:${birthtimeNs}`;
+/** Whether the file still is as it was when this was known. */
+const isOf = ({ name, size }: Known, seen?: BigIntStats) => name === (seen && nameOf(seen)) && size === Number(seen?.size ?? 0);
 const idsOf = ({ saved, removed }: Change) => [...saved.map(({ id }) => id), ...removed];
 const listOf = (collection: string, entries: readonly Entry[]): List => ({
   collection, revision: nextRevision(), entries: [...entries].sort((left, right) => left.id.localeCompare(right.id)),
@@ -111,6 +113,10 @@ class PendingChanges implements PartOfPiece {
     return this.index.commit(this.personaId, this.changes, publish);
   }
 
+  forget(): void {
+    this.changes.forEach(({ collection }) => invalidatePersonaRecordCache(collection, this.personaId));
+  }
+
   over(list: List): List {
     const own = this.changes.filter(({ collection }) => collection === list.collection);
     if (!own.length) return list;
@@ -149,14 +155,10 @@ export class PersonaIndex {
   async commit(personaId: string, changes: readonly Change[], publish: (before: () => Promise<void>) => Promise<void>): Promise<void> {
     await runInWriteChain(chainOf(personaId), async () => {
       const known = await this.look(personaId);
-      for (const { collection } of changes) {
-        if (known.lists.has(collection)) continue;
-        known.lists.set(collection, listOf(collection, await this.records.readAll(collection, personaId)));
-        known.isWhole = false;
-      }
+      await this.addMissing(personaId, known, changes);
       known.isBeingSaved = true;
       try {
-        await publish(() => this.write(personaId, known, [...known.corrections, ...changes]));
+        await publish(() => this.write(personaId, known, changes));
         Object.assign(known, { unsettled: [], corrections: [] });
         for (const change of changes) {
           const before = known.lists.get(change.collection)!.revision;
@@ -179,7 +181,9 @@ export class PersonaIndex {
   async drop(collection: string, personaId: string, removeRecords: () => Promise<void>): Promise<void> {
     await runInWriteChain(chainOf(personaId), async () => {
       try {
-        const { lists } = await this.look(personaId);
+        const known = await this.look(personaId);
+        if (!isOf(known, await this.statOf(personaIndexFile(personaId)))) await this.readAgain(personaId, known);
+        const { lists } = known;
         const others = [...lists.values()].filter(list => list.collection !== collection);
         if (!others.length) await this.remove(personaId);
         else if (others.length < lists.size) await writeFileAtomic(personaIndexFile(personaId), textOf(others));
@@ -209,7 +213,7 @@ export class PersonaIndex {
     const last = indexes.get(key);
     if (last?.isBeingSaved || (last && era && last.era === era)) return last;
     const seen = await this.statOf(file);
-    const isSame = last && last.name === (seen && nameOf(seen)) && last.size === Number(seen?.size ?? 0);
+    const isSame = last && isOf(last, seen);
     const known = isSame ? last : await this.read(personaId, file);
     if (!isSame && !indexes.get(key)?.isBeingSaved) indexes.set(key, known);
     await this.settle(personaId, known);
@@ -223,13 +227,13 @@ export class PersonaIndex {
   }
 
   private async read(personaId: string, file: string): Promise<Known> {
-    const known: Known = { size: 0, lists: new Map(), isWhole: false, changes: 0, unsettled: [], corrections: [] };
-    let text: string;
+    const known: Known = { name: undefined, size: 0, lists: new Map(), isWhole: false, changes: 0, unsettled: [], corrections: [] };
+    let bytes: Buffer;
     try {
       const handle = await retryTransientFileOperation(() => fs.open(file, 'r'), { label: 'persona-index-read' });
       try {
         known.name = nameOf(await handle.stat({ bigint: true }));
-        text = await handle.readFile('utf8');
+        bytes = await handle.readFile();
       } finally {
         await handle.close();
       }
@@ -237,9 +241,9 @@ export class PersonaIndex {
       if (isNotThere(error)) return known;
       throw error;
     }
-    known.size = Buffer.byteLength(text);
+    known.size = bytes.length;
     try {
-      const [first, ...lines] = text.split('\n');
+      const [first, ...lines] = bytes.toString('utf8').split('\n');
       const cutOff = lines.pop();
       const { version, collections } = JSON.parse(first) as { version: unknown; collections: Record<string, unknown[]> };
       if (version !== VERSION) throw new Error('It is of another version.');
@@ -311,18 +315,42 @@ export class PersonaIndex {
     });
   }
 
+  /** Lists what there was before these changes, where nobody asked for it yet. */
+  private async addMissing(personaId: string, known: Known, changes: readonly Change[]): Promise<void> {
+    for (const { collection } of changes) {
+      if (known.lists.has(collection)) continue;
+      known.lists.set(collection, listOf(collection, await this.records.readAll(collection, personaId)));
+      known.isWhole = false;
+    }
+  }
+
   private async write(personaId: string, known: Known, changes: readonly Change[]): Promise<void> {
     const file = personaIndexFile(personaId);
-    const count = changes.flatMap(idsOf).length;
+    const all = [...known.corrections, ...changes];
+    const count = all.flatMap(idsOf).length;
     const isLong = known.changes + count > Math.max(FEW_CHANGES, [...known.lists.values()].reduce((sum, { entries }) => sum + entries.length, 0));
-    if (known.name && known.isWhole && !isLong && await this.addTo(personaId, known, `${JSON.stringify(changes)}\n`)) {
-      known.changes += count;
+    if (known.name && known.isWhole && !isLong) {
+      if (await this.addTo(personaId, known, `${JSON.stringify(all)}\n`)) {
+        known.changes += count;
+        return;
+      }
+    } else if (isOf(known, await this.statOf(file))) {
+      const text = textOf(known.lists.values(), all);
+      await writeFileAtomic(file, text);
+      const seen = await this.statOf(file);
+      Object.assign(known, { name: seen && nameOf(seen), size: Buffer.byteLength(text), isWhole: true, changes: count });
       return;
     }
-    const text = textOf(known.lists.values(), changes);
-    await writeFileAtomic(file, text);
-    const seen = await this.statOf(file);
-    Object.assign(known, { name: seen && nameOf(seen), size: Buffer.byteLength(text), isWhole: true, changes: count });
+    await this.readAgain(personaId, known);
+    await this.addMissing(personaId, known, changes);
+    await this.write(personaId, known, changes);
+  }
+
+  /** Another FLUJO wrote the file meanwhile: what that one listed stays. */
+  private async readAgain(personaId: string, known: Known): Promise<void> {
+    const newer = await this.read(personaId, personaIndexFile(personaId));
+    await this.settle(personaId, newer);
+    Object.assign(known, newer);
   }
 
   /** Puts text at the end of the file. `false` when it is another one by now. */
@@ -334,7 +362,7 @@ export class PersonaIndex {
     try {
       const handle = opened = await retryTransientFileOperation(() => fs.open(file, flags), { label: 'persona-index-add' });
       const stats = await handle.stat({ bigint: true });
-      if (!isNew && (nameOf(stats) !== known.name || Number(stats.size) !== known.size)) return false;
+      if (!isNew && !isOf(known, stats)) return false;
       await handle.appendFile(text);
       await aSave(() => handle.sync());
       Object.assign(known, { name: nameOf(stats), size: known.size + Buffer.byteLength(text), isWhole: true });
