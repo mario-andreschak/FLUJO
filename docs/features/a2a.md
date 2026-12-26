@@ -97,6 +97,8 @@ with error -32009. The same network, sign-in and workspace-lock settings as for 
   another address is refused with `code: "a2a_other_address"` and the `address`; send it as
   `confirmedOrigin` when the person agrees. A `PATCH` that moves an agent with a key to
   another site needs the key again.
+- `DELETE` moves an agent with its access key and its AIs to the trash and answers its
+  `trashId`; `POST /api/trash/{trashId}/restore` brings all of it back for 30 days.
 - A saved agent is a model with provider and adapter `a2a`
   (`src/backend/services/model/adapters/a2aAdapter.ts`).
 - Code: `src/backend/services/a2a/` (`client.ts` asks and follows a task, `versions.ts` turns

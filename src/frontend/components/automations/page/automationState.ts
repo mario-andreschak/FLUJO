@@ -36,7 +36,7 @@ export function runState(record: RunRecord, words: Words, names: AutomationNames
   if (waitsForAnswer(record)) return {
     state: 'needs-you',
     text: t('automations.state.needsYou'),
-    detail: t('automations.state.asksFirst'),
+    detail: t(record.pausedInDebugger ? 'automations.state.inDebugger' : 'automations.state.asksFirst'),
     fix: { label: t('automations.run.openChat'), href: magicLinkPath({ kind: 'conversation', id: record.conversationId }) },
   };
   switch (record.status) {

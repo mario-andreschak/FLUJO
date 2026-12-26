@@ -202,6 +202,7 @@ describe('AllTicketsDialog', () => {
     render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
     await waitFor(() => expect(screen.getByText('tickets.dialog.empty')).toBeInTheDocument());
+    expect(screen.queryByText('tickets.bulk.selectAll')).not.toBeInTheDocument();
   });
 
   it('reports a failed load without wiping out the dialog', async () => {

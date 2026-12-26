@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Box, Checkbox, FormControlLabel, InputAdornment, Stack, TextField, Typography } from '@mui/material';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { ForOneself } from '@/frontend/access/LookOnly';
-import { GrowingList, QuietButton } from '@/frontend/components/ui';
+import { LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { getMCPToolDisplayName, getMCPToolSection } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/mcpToolPresentation';
@@ -53,10 +53,9 @@ export default function ToolChoices({ tools, chosen, onChange }: {
           return (
             <Box key={section} role="group" aria-label={t(`agentEdit.app.${section}`)}>
               <Typography variant="body2" color="textSecondary" sx={{ mb: 0.5 }}>{t(`agentEdit.app.${section}`)}</Typography>
-              <GrowingList items={items}>
+              <LongList main items={items} itemKey={({ name }) => name}>
                 {tool => (
                   <FormControlLabel
-                    key={tool.name}
                     sx={{ display: 'flex', alignItems: 'flex-start', mr: 0 }}
                     control={<Checkbox size="small" sx={{ py: 0.5 }} checked={chosen.includes(tool.name)} onChange={(_event, isOn) => toggle(tool.name, isOn)} />}
                     label={(
@@ -67,7 +66,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
                     )}
                   />
                 )}
-              </GrowingList>
+              </LongList>
             </Box>
           );
         })}

@@ -492,6 +492,8 @@ export interface RunRecord {
   status: RunRecordStatus;
   /** Set with status 'capped': which limit the run reached. */
   cappedReason?: RunCappedReason;
+  /** It stands in the debugger until a person lets it go on there. */
+  pausedInDebugger?: true;
   /** Set when a step ended without handing off, even after a reminder (#1701). */
   stalled?: true;
   /** FLUJO ended during the run. It was not started again by itself; "Run again" does that with the same data. */

@@ -12,7 +12,7 @@ import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChange
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { EmptyState, ListAndDetails, MainButton, PageHead, QuietButton, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -28,7 +28,7 @@ import { collectFolders } from '@/utils/shared/cardGrouping';
 import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
 import type { ConnectionDraft } from './connectionDraft';
-import { ChosenBar, ListTools } from './ListTools';
+import ChosenModels from './ChosenModels';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine, connectionOf } from './modelFacts';
@@ -36,7 +36,7 @@ import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
 import MoveSheet from './MoveSheet';
 import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
-import { useModelStates, type ModelState } from './modelState';
+import { useModelStates, type ModelState, type TestOutcome } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
 import { useModelDeletion } from './useModelDeletion';
@@ -60,7 +60,7 @@ export default function AiModelsPage() {
   const { subscriptions } = useSetupServices();
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
-  const [tested, setTested] = useState<Record<string, boolean>>({});
+  const [tested, setTested] = useState<Record<string, TestOutcome>>({});
   const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
@@ -123,7 +123,7 @@ export default function AiModelsPage() {
   }, [change, models, t]);
   useAskFlujoModels({ models, search, open: wanted, onChange: changeForPerson });
 
-  const test = useModelTest(open ?? null, (id, works) => setTested(results => ({ ...results, [id]: works })));
+  const test = useModelTest(open ?? null, (id, outcome) => setTested(results => ({ ...results, [id]: outcome })));
 
   if (!isLoaded) {
     return (
@@ -233,9 +233,12 @@ export default function AiModelsPage() {
                   search={search}
                   onSearch={setSearch}
                   view={view}
+                  views={MODEL_VIEWS.map(key => ({ key, label: t(`aiModels.view.${key}`) }))}
                   onView={setView}
-                  onChooseSeveral={() => setChosen(new Set())}
-                  onRecentlyDeleted={() => setIsTrashOpen(true)}
+                  more={[
+                    { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
+                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
+                  ]}
                 />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}
                 <ModelList
@@ -255,7 +258,7 @@ export default function AiModelsPage() {
                   onMove={(model, changes) => void move(model, changes)}
                 />
                 {chosen && (
-                  <ChosenBar
+                  <ChosenModels
                     count={chosen.size}
                     folders={folders}
                     areStarred={chosenModels.every(({ favorite }) => favorite)}

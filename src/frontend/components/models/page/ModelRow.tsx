@@ -78,20 +78,19 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
         </>
       )}
       state={state && !canRepair && <ModelStateText state={state} />}
-      trailing={canRepair ? (
-        <Stack sx={{ alignItems: 'flex-end', pl: 1 }}>
+      repair={canRepair ? (
+        <>
           <ModelStateText state={state} />
           <QuietButton changes size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
             {t(`aiModels.repair.${state.kind}`)}
           </QuietButton>
-        </Stack>
+        </>
       ) : undefined}
     />
   );
 
   return (
     <Box
-      component="li"
       data-model-id={model.id}
       draggable={moving !== undefined}
       onDragStart={event => {

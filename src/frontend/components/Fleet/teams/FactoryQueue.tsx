@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Box, Link, Stack, Typography } from '@mui/material';
-import { Field, GrowingList, ItemRow, MoreMenu, QuietButton } from '@/frontend/components/ui';
+import { Field, ItemRow, LongList, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FactoryFleet } from '@/shared/types/factoryFleets';
 import type { Ask } from './FactorySettings';
@@ -39,31 +39,29 @@ export default function FactoryQueue({ team, changes, ask }: { team: FactoryFlee
       {isHeld && <Typography variant="body2" color="textSecondary">{t('ultrateam.fleet.intakeHeld')}</Typography>}
       {order.length === 0 && <Typography variant="body2" color="textSecondary">{t('ultrateam.fleet.queueEmpty')}</Typography>}
       <Box sx={{ mx: -1 }}>
-        <GrowingList items={order}>
+        <LongList items={order} itemKey={String}>
           {(issue, index) => {
             const address = addressOf(issue);
             return (
-              <li key={issue}>
-                <ItemRow
-                  primary={titleOf(issue) ?? `#${issue}`}
-                  secondary={address ? <Link href={address} target="_blank" rel="noopener noreferrer">#{issue}</Link> : `#${issue}`}
-                  trailing={mayOrder && (
-                    <MoreMenu
-                      label={t('machines.more', { name: `#${issue}` })}
-                      items={[
-                        ...(index > 0 ? [
-                          { key: 'first', label: t('ultrateam.fleet.queuePut'), onSelect: () => put(issue, 0) },
-                          { key: 'earlier', label: t('machines.factory.earlier'), onSelect: () => put(issue, index - 1) },
-                        ] : []),
-                        ...(index < order.length - 1 ? [{ key: 'later', label: t('machines.factory.later'), onSelect: () => put(issue, index + 1) }] : []),
-                      ]}
-                    />
-                  )}
-                />
-              </li>
+              <ItemRow
+                primary={titleOf(issue) ?? `#${issue}`}
+                secondary={address ? <Link href={address} target="_blank" rel="noopener noreferrer">#{issue}</Link> : `#${issue}`}
+                trailing={mayOrder && (
+                  <MoreMenu
+                    label={t('machines.more', { name: `#${issue}` })}
+                    items={[
+                      ...(index > 0 ? [
+                        { key: 'first', label: t('ultrateam.fleet.queuePut'), onSelect: () => put(issue, 0) },
+                        { key: 'earlier', label: t('machines.factory.earlier'), onSelect: () => put(issue, index - 1) },
+                      ] : []),
+                      ...(index < order.length - 1 ? [{ key: 'later', label: t('machines.factory.later'), onSelect: () => put(issue, index + 1) }] : []),
+                    ]}
+                  />
+                )}
+              />
             );
           }}
-        </GrowingList>
+        </LongList>
       </Box>
       {mayOrder && (
         <Stack component="form" spacing={0.5} onSubmit={(event) => { event.preventDefault(); put(first, 0); setTyped(''); }}>

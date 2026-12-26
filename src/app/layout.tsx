@@ -5,6 +5,7 @@ import "./living-watershed.css";
 import { getHeldBackExposure } from '@/utils/http/exposureMode';
 import { createLogger } from '@/utils/logger';
 import AppWrapper from "@/frontend/components/AppWrapper";
+import { themeColors } from '@/frontend/utils/paletteTokens';
 import { columnScript } from '@/frontend/components/ui/columnWidth';
 import { connection } from 'next/server';
 
@@ -47,8 +48,8 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#12131a' },
+    { media: '(prefers-color-scheme: light)', color: themeColors.light.page },
+    { media: '(prefers-color-scheme: dark)', color: themeColors.dark.page },
   ],
 };
 

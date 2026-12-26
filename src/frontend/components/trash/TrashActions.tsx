@@ -1,15 +1,11 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Menu,
   MenuItem,
@@ -18,7 +14,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import UndoToast from '@/frontend/components/ui/UndoToast';
+import { Sheet, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { trashService } from '@/frontend/services/trash';
@@ -111,15 +107,10 @@ export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Delet
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
-      <DialogTitle id={titleId}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kinds={[kind].flat().join()} {...deleted} /></DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('common.close')}</Button>
-      </DialogActions>
-    </Dialog>
+    <Sheet open={open} title={t('trash.recentlyDeleted')} onClose={onClose}>
+      <DeletedItems kinds={[kind].flat().join()} {...deleted} />
+    </Sheet>
   );
 }
 

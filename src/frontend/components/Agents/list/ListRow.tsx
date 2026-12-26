@@ -31,7 +31,7 @@ function Ais({ ais: [first, ...others], needsAi }: AgentItem) {
   if (!first) return needsAi && <CutText variant="body2" color="warning.main">{t('agents.noAi')}</CutText>;
   const [before, after] = others.length ? t('agents.andMore', { name: NAME, count: others.length }).split(NAME) : [];
   return (
-    <Typography component="span" variant="body2" color={needsAi ? 'warning.main' : 'textSecondary'} sx={{ display: 'flex', maxWidth: '100%', whiteSpace: 'pre' }}>
+    <Typography component="span" variant="body2" color={needsAi ? 'warning.main' : 'textSecondary'} sx={{ display: 'inline-flex', maxWidth: '100%', whiteSpace: 'pre' }}>
       {before}<CutText variant="body2" color="inherit">{first}</CutText>{after && <Box component="span" sx={{ flexShrink: 0 }}>{after}</Box>}
     </Typography>
   );
@@ -39,10 +39,10 @@ function Ais({ ais: [first, ...others], needsAi }: AgentItem) {
 
 function Now({ item, at }: { item: AgentItem; at: number }) {
   const { t, localeInfo: { languageTag } } = useI18n();
-  if (item.state) return <Box component="span" sx={{ flexShrink: 0 }}><StatusLabel state={item.state} label={t(`agents.state.${item.state}`)} /></Box>;
+  if (item.state) return <StatusLabel state={item.state} label={t(`agents.state.${item.state}`)} />;
   const used = item.usedAt ? t('agents.used', { when: relativeTime(new Date(item.usedAt).toISOString(), languageTag, t, at) })
     : item.kind === 'agent' ? t('agents.neverUsed') : '';
-  return used && <Typography component="span" variant="body2" color="textSecondary" sx={{ flexShrink: 0 }}>{used}</Typography>;
+  return used && <Typography component="span" variant="body2" color="textSecondary">{used}</Typography>;
 }
 
 /** One agent: its name, what it does, who answers and what it does now. */
@@ -55,7 +55,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
   const Icon = isUnfinished ? EditNoteRounded : PersonOutlineRounded;
 
   return (
-    <Box component="li" data-agent-id={item.id}>
+    <Box data-agent-id={item.id}>
       <ItemRow
         roomy
         href={isChoosing ? undefined : href}
@@ -82,13 +82,10 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
           </Box>
         )}
         state={isUnfinished ? undefined : (
-          <Stack
-            direction={{ xs: 'row', sm: 'column' }}
-            sx={{ columnGap: 1.5, flexWrap: { xs: 'wrap', sm: 'nowrap' }, flexBasis: { xs: '100%', sm: 'auto' }, minWidth: 0, maxWidth: { sm: 220 }, alignItems: { sm: 'flex-end' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}
-          >
-            <Ais {...item} />
-            <Now item={item} at={at} />
-          </Stack>
+          <Box sx={{ minWidth: 0 }}>
+            <div><Ais {...item} /></div>
+            <div><Now item={item} at={at} /></div>
+          </Box>
         )}
         trailing={isUnfinished && !isChoosing ? <QuietButton changes size="small" onClick={onGoOn}>{t('agents.goOn')}</QuietButton> : undefined}
       />
