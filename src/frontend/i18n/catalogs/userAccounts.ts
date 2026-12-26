@@ -1,8 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const userAccountsMessageRows = {
-  "settings.users.loading": ["Loading…", "Cargando…", "Wird geladen…", "Chargement…", "Caricamento…", "Carregando…", "正在加载…"],
-  "settings.users.tryAgain": ["Try again", "Intentar de nuevo", "Erneut versuchen", "Réessayer", "Riprova", "Tentar novamente", "重试"],
   "settings.users.cancel": ["Cancel", "Cancelar", "Abbrechen", "Annuler", "Annulla", "Cancelar", "取消"],
   "settings.users.unreachable": ["Could not reach FLUJO. Check that it is still running, then try again.", "No se pudo conectar con FLUJO. Comprueba que sigue en marcha y vuelve a intentarlo.", "FLUJO ist nicht erreichbar. Prüfe, ob es noch läuft, und versuche es dann erneut.", "Impossible de joindre FLUJO. Vérifiez qu’il fonctionne toujours, puis réessayez.", "Impossibile raggiungere FLUJO. Controlla che sia ancora in esecuzione, poi riprova.", "Não foi possível acessar o FLUJO. Verifique se ele ainda está em execução e tente novamente.", "无法连接到 FLUJO。请确认它仍在运行，然后重试。"],
   "settings.users.failed": ["Something went wrong. Try again.", "Algo salió mal. Inténtalo de nuevo.", "Etwas ist schiefgelaufen. Versuche es erneut.", "Une erreur s’est produite. Réessayez.", "Qualcosa è andato storto. Riprova.", "Algo deu errado. Tente novamente.", "出了点问题。请重试。"],
