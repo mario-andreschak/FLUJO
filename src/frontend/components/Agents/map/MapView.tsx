@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import {
   ConnectionLineType, ConnectionMode, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useReactFlowStoreApi,
@@ -20,12 +20,16 @@ import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { validTargetTypesFor } from '@/utils/shared/connectionRules';
+import { HUMAN_ROUTES } from '@/utils/shared/humanStep';
+import { goesBothWays } from '@/utils/shared/stepWays';
 import AddStep from '../steps/AddStep';
 import { useAgentEditor } from '../steps/editor';
 import { stepText } from '../steps/stepSummary';
 import { useStepActions } from '../steps/useStepActions';
+import { setAfterAnswer } from '../steps/wayEdits';
+import { answersInWords } from '../steps/wayWords';
 import { copySteps, hasCopiedSteps, pasteSteps } from './mapClipboard';
-import { addConnected, canGoBothWays, connectSteps, hasItsOnlyWay, placeBeside, removeFromMap, setBothWays, type Origin } from './mapEdits';
+import { addConnected, canGoBothWays, connectSteps, hasItsOnlyWay, lineOfPerson, placeBeside, removeFromMap, setBothWays, type LineOfPerson, type Origin } from './mapEdits';
 import MapMenu, { KindLabel, type FollowingKind, type MapPoint } from './MapMenu';
 import { useMapSteps } from './useMapSteps';
 
@@ -47,6 +51,7 @@ const ALL_OF_IT = { maxZoom: 1, padding: { top: '8%', left: '8%', right: '8%', b
 type OpenMenu = { at: MapPoint } & (
   | { kind: 'follow'; origin: Origin; position: MapPoint }
   | { kind: 'step' | 'way'; id: string }
+  | { kind: 'answer'; line: LineOfPerson }
   | { kind: 'map' }
   | { kind: 'several' }
 );
@@ -76,6 +81,7 @@ function TheMap({ shown }: { shown?: string }) {
   const store = useReactFlowStoreApi<FlowNode, Edge>();
   const onNextFrame = useAnimationFrame();
   const [menu, setMenu] = useState<OpenMenu>();
+  const unclear = useRef<LineOfPerson>(undefined);
 
   const follow = (type: NodeType, origin: Origin, position: MapPoint) => {
     const { agent: next, step } = addConnected(agent, type, origin, position);
@@ -130,11 +136,16 @@ function TheMap({ shown }: { shown?: string }) {
   }), [agent, textOf, doing, isLookOnly]);
 
   const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle, toHandle }) => {
+    const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0] : event;
+    if (unclear.current) {
+      setMenu({ kind: 'answer', line: unclear.current, at: { x, y } });
+      unclear.current = undefined;
+      return;
+    }
     if (!fromNode || !fromHandle?.id || !shouldOpenNodePicker({
       fromNodeType: fromNode.type, fromHandleType: fromHandle.type, fromHandleId: fromHandle.id, landedOnHandle: Boolean(toHandle),
       droppedOnPane: Boolean((event.target as Element | null)?.closest('.react-flow__pane')), subflowHasOutgoing: hasItsOnlyWay(agent, fromNode.id),
     })) return;
-    const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0] : event;
     askWhatFollows({ nodeId: fromNode.id, handleId: fromHandle.id }, screenToFlowPosition({ x, y }), { x, y });
   };
 
@@ -166,14 +177,19 @@ function TheMap({ shown }: { shown?: string }) {
         .map(kind => ({ key: kind, label: <KindLabel type={kind} />, onSelect: () => follow(kind, current.origin, current.position) }));
     }
     if (current.kind === 'map') return pasteItem;
+    if (current.kind === 'answer') return HUMAN_ROUTES.map(answer => ({
+      key: answer, label: answersInWords([answer], t), onSelect: () => change(now => setAfterAnswer(now, current.line.person, answer, { step: current.line.to })),
+    }));
     if (current.kind === 'several') return [
       { key: 'copy', label: t('agentEdit.copy'), onSelect: () => { copySteps(agent, steps.chosenSteps); } },
       { key: 'remove', label: t('agentEdit.remove'), onSelect: () => remove(steps.chosenSteps, steps.chosenWays) },
     ];
     if (current.kind === 'way') {
       const edge = agent.edges.find(({ id }) => id === current.id);
-      const isBoth = (edge?.data as { bidirectional?: boolean } | undefined)?.bidirectional === true;
+      const isBoth = edge !== undefined && goesBothWays(edge);
+      const person = agent.nodes.find(({ id, data }) => id === edge?.target && data.type === 'human');
       return edge ? [
+        ...(person && !isBoth ? [{ key: 'no', label: t('agentBuild.map.backAfterNo'), onSelect: () => change(now => setAfterAnswer(now, person.id, 'rejected', { step: edge.source })) }] : []),
         ...(canGoBothWays(agent, edge) ? [{ key: 'both', label: t(isBoth ? 'agentEdit.way.oneWay' : 'agentEdit.way.bothWays'), onSelect: () => change(now => setBothWays(now, edge.id, !isBoth)) }] : []),
         { key: 'remove', label: t('agentEdit.remove'), onSelect: () => remove([], [edge.id]) },
       ] : [];
@@ -209,7 +225,9 @@ function TheMap({ shown }: { shown?: string }) {
           onEdgesChange={steps.onEdgesChange}
           onConnect={connection => {
             const startsAtTop = store.connectionStore.getState().connection.fromHandle?.type === 'target';
-            change(current => connectSteps(current, connection, startsAtTop));
+            const line = lineOfPerson(agent, connection, startsAtTop);
+            if (line && !line.answer) unclear.current = line;
+            else change(current => connectSteps(current, connection, startsAtTop));
           }}
           onConnectEnd={onConnectEnd}
           onDelete={({ nodes, edges }) => remove(nodes.map(({ id }) => id), edges.map(({ id }) => id))}
@@ -242,7 +260,7 @@ function TheMap({ shown }: { shown?: string }) {
           </Panel>
         </ReactFlow>
       </Box>
-      <MapMenu at={menu?.at} label={t(menu?.kind === 'follow' ? 'agentEdit.addStep' : 'agentEdit.actions')} items={itemsOf(menu)} onClose={() => setMenu(undefined)} />
+      <MapMenu at={menu?.at} label={t(menu?.kind === 'follow' ? 'agentEdit.addStep' : menu?.kind === 'answer' ? 'agentBuild.map.whichAnswer' : 'agentEdit.actions')} isQuestion={menu?.kind === 'answer'} items={itemsOf(menu)} onClose={() => setMenu(undefined)} />
     </MapEditingContext>
   );
 }

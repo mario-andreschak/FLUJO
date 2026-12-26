@@ -313,10 +313,10 @@ describe('the page of an agent', () => {
     const asking = { ...simpleAgent(step('ask', 'human', { mode: 'approval', prompt: 'Send?', timeoutMinutes: 120, onTimeout: 'continue' }, 'Ask me')), id: 'report', name: 'Weekly report' };
     const { flujo } = renderAgents({ agents: [asking], address: `${page}&step=ask` });
     click(await screen.findByRole('button', { name: 'More options for this step' }));
-    expect(screen.getByRole('combobox', { name: 'If nobody answers in time' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Without an answer in time' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Unit' })).toHaveTextContent('Hours');
     type(screen.getByRole('textbox', { name: 'Wait up to' }), '');
-    expect(screen.queryByRole('combobox', { name: 'If nobody answers in time' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Without an answer in time' })).not.toBeInTheDocument();
     expect(screen.getByText('Empty: waits until somebody answers.')).toBeInTheDocument();
     await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toEqual({ mode: 'approval', prompt: 'Send?' }), { timeout: 3_000 });
   });

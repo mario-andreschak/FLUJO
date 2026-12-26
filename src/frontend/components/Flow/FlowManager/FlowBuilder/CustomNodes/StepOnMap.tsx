@@ -71,7 +71,7 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
       }}
     >
       {STEP_HANDLES[kind].map(({ id: handleId, side, type: end, at, title }) => (
-        <Handle key={handleId} id={handleId} type={end} position={POSITION[side]} style={at ? { top: at } : undefined} title={title && t(title)} aria-label={title && t(title)} />
+        <Handle key={handleId} id={handleId} type={end} position={POSITION[side]} style={at ? { top: at } : undefined} title={t(title)} aria-label={t(title)} />
       ))}
       <Box sx={{ minWidth: 0, px: 1.5, py: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRadius: 'inherit', bgcolor: selected ? 'action.selected' : undefined }}>
         <CutText sx={{ fontWeight: 570 }}>{name}</CutText>

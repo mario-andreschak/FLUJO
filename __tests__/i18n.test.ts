@@ -85,7 +85,7 @@ describe('i18n core', () => {
       nodeLabel: 'Writer',
     };
     expect(localizeFlowIssue(issue, (key, values) => translate('de', key, values)))
-      .toBe('Dem Prozessknoten „Writer“ ist kein Modell zugewiesen.');
+      .toBe('„Writer“ hat noch keine KI. Wähle eine.');
   });
 });
 

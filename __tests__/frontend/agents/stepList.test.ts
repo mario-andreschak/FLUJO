@@ -2,12 +2,13 @@ import { onlyStepOf, stepList, type ListItem } from '@/frontend/components/Agent
 import { agentOf, simpleAgent, step } from './testAgent';
 
 /** The list in short: a name, `(back to x)`, or the ways in brackets. */
-const inShort = (items: ListItem[] | null): unknown => items?.map(item => {
+const inShort = (items: ListItem[]): unknown => items.map(item => {
   if (item.kind === 'step') return item.step.id;
-  if (item.kind === 'back') return `back to ${item.to.id}`;
+  if (item.kind === 'jump') return `${item.isBack ? 'back to' : 'on with'} ${item.to.id}`;
   if (item.kind === 'done') return 'done';
-  return item.ways.map(way => [way.answer, inShort(way.items)]);
-}) ?? null;
+  if (item.kind === 'apart') return { apart: inShort(item.items) };
+  return item.ways.map(way => [way.answers?.join(), inShort(way.items)]);
+});
 
 describe('The steps of an agent as a list', () => {
   it('shows steps that follow each other in the order the agent takes them', () => {
@@ -51,18 +52,24 @@ describe('The steps of an agent as a list', () => {
     expect(inShort(stepList(agent))).toEqual(['look']);
   });
 
-  it('is no list when a step has nothing that leads to it, so nothing is hidden', () => {
+  it('shows steps nothing leads to below the others, so nothing is hidden', () => {
     const agent = simpleAgent(step('look'));
-    expect(stepList({ ...agent, nodes: [...agent.nodes, step('lost')] })).toBeNull();
+    expect(inShort(stepList({ ...agent, nodes: [...agent.nodes, step('lost')] }))).toEqual(['look', { apart: ['lost'] }]);
   });
 
-  it('is no list when a connection goes both ways or the ways cross', () => {
+  it('shows a connection that goes both ways as two ways', () => {
     const agent = simpleAgent(step('look'), step('write'));
-    expect(stepList({ ...agent, edges: agent.edges.map(edge => edge.id === 'look>write' ? { ...edge, data: { bidirectional: true } } : edge) })).toBeNull();
+    const both = { ...agent, edges: agent.edges.map(edge => edge.id === 'look>write' ? { ...edge, data: { bidirectional: true } } : edge) };
+    expect(inShort(stepList(both))).toEqual(['look', 'write', [[undefined, ['back to look']], [undefined, []]]]);
+  });
+
+  it('says in words where ways cross, and shows every step once', () => {
     const crossing = agentOf(
       [step('start', 'start'), step('sort'), step('a'), step('b'), step('c'), step('d'), step('end', 'finish')],
       ['start>sort', 'sort>a', 'sort>b', 'a>c', 'a>d', 'b>c', 'b>d', 'c>end', 'd>end'],
     );
-    expect(stepList(crossing)).toBeNull();
+    const list = inShort(stepList(crossing));
+    expect(JSON.stringify(list)).toContain('on with');
+    for (const id of ['sort', 'a', 'b', 'c', 'd']) expect(JSON.stringify(list).split(`"${id}"`)).toHaveLength(2);
   });
 });
