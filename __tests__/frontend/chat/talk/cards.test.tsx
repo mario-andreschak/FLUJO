@@ -418,6 +418,23 @@ describe('what waits for the person', () => {
     expect(within(card).getByText(/No room/)).toBeTruthy();
   });
 
+  it.each([['PEER_UNREACHABLE', 'Office cannot be reached right now.', 'Show Office', '/fleet?machine=m_office'], ['NOT_LINKED', 'Office is not connected.', 'Connect again', '/fleet?add=choose']] as const)('names the machine and leads to what helps: %s', async (problem, name, button, href) => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', errorClass: 'server', fleet: { code: 'fleet-problem', problem, machineId: 'm_office', machineName: 'Office', said: 'English' } } },
+    });
+    expect(within(screen.getByRole('region', { name })).getByRole('link', { name: button }).getAttribute('href')).toBe(href);
+  });
+
+  it.each([['PEER_UNREACHABLE', 'Show Office'], ['DISK_FULL', 'Try again']] as const)('puts first what helps: %s', async (problem, first) => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', errorClass: 'server', fleet: { code: 'fleet-problem', problem, machineId: 'm_office', machineName: 'Office', said: 'English' } } },
+    });
+    const both = [screen.getByRole('link', { name: 'Show Office' }), screen.getByRole('button', { name: 'Try again' })];
+    expect(both.filter(button => button.classList.contains('MuiButton-contained')).map(({ textContent }) => textContent)).toEqual([first]);
+  });
+
   it('goes on with another AI after an error, once the server has the change', async () => {
     const { server, given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'], options: { error: { message: 'No', errorClass: 'rate_limit' } },
@@ -814,7 +831,7 @@ describe('work that ended before it was done', () => {
     await openTalk(undefined, on => on.changeRow('chat', {
       status: 'error', lastError, recovery: { classification: 'retryable_failure' } as ConversationListItem['recovery'],
     }));
-    const card = within(screen.getByRole('region', { name: 'The clocks of the two machines are too far apart.' }));
+    const card = within(screen.getByRole('region', { name: 'Laptop: The clocks of the two machines are too far apart.' }));
     expect(card.queryByRole('link', { name: 'Open the AI' })).toBeNull();
     expect(card.getByText(/^Laptop is 1 hour ahead of this computer\. Let both computers/)).toBeTruthy();
     expect(card.queryByText(/caller's time/)).toBeNull();
@@ -836,6 +853,21 @@ describe('work that ended before it was done', () => {
 });
 
 describe('an AI that does not answer', () => {
+  it.each([
+    ['its AI failed', { code: 'run-failed', machineId: 'm_laptop', machineName: 'Laptop', said: 'Overloaded' }, 'Laptop stopped with an error before it answered.'],
+    ['its disk is full', { code: 'fleet-problem', problem: 'DISK_FULL', machineId: 'm_laptop', machineName: 'Laptop', said: 'Overloaded' }, 'Laptop: '],
+  ])('on a machine that is there says what the matter is and when it is asked again: %s', async (_case, fleet, begin) => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Overloaded', fleet: fleet as never } });
+    await wait();
+    const line = screen.getByText(/The AI does not answer\. Next try: /).textContent!;
+    expect(line.startsWith(begin)).toBe(true);
+    expect(line).not.toContain('when it is back');
+    await click('Details');
+    expect(screen.getByText('Overloaded')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show Laptop' })).toBeTruthy();
+  });
+
   it('can be left for another one, and the choice stays open while FLUJO asks the first one again', async () => {
     const { server } = await openTalk(undefined, on => on.startRun('chat'));
     server.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
@@ -854,6 +886,18 @@ describe('an AI that does not answer', () => {
     expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
     expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
   });
+});
+
+it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
+  const { server } = await openTalk(undefined, on => on.startRun('chat'));
+  server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: {
+    message: 'English', fleet: { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineId: 'm_laptop', machineName: 'Laptop', said: 'English' },
+  } });
+  await wait();
+  expect(screen.getByText('Laptop cannot be reached right now. FLUJO goes on when it is back.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
+  expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
+  expect(screen.queryByText('English')).toBeNull();
 });
 
 describe('a plan that is used up', () => {

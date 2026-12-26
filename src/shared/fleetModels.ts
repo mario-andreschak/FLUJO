@@ -7,6 +7,9 @@
 import type { FleetErrorCode } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 
+/** Who pays for an AI on the computer it runs on: a plan, a key that costs per use, or nobody. */
+export type AiPayment = 'claude' | 'chatgpt' | 'google' | 'perUse' | 'nothing';
+
 /** Where a Fleet model runs, saved on the model by "Use here". */
 export interface FleetModelOrigin {
   /** The machine the model runs on. Its relay address and relay key belong to this machine alone. */
@@ -18,6 +21,8 @@ export interface FleetModelOrigin {
   kind: 'model' | 'agent';
   /** The name FLUJO gave the model last; while the model still has it, it follows renames of the machine. */
   shownAs?: string;
+  /** Who pays for it there. An older machine does not say. */
+  payment?: AiPayment;
 }
 
 export const FLEET_MODEL_PROVIDER = 'fleet' as const;
@@ -119,6 +124,7 @@ export function asFleetModel(model: Model): Model {
     callAs,
     kind: model.fleet?.kind ?? (callAs.startsWith('flow-') ? 'agent' : 'model'),
     ...(model.fleet?.shownAs ? { shownAs: model.fleet.shownAs } : {}),
+    ...(model.fleet?.payment ? { payment: model.fleet.payment } : {}),
   };
   const baseUrl = machineOfRelayUrl(model.baseUrl) === machineId ? model.baseUrl! : relayUrlFor(machineId, model.baseUrl);
   const automaticDescription = isAutomaticFleetDescription(model.description);
@@ -232,9 +238,10 @@ export type FleetResultText =
  * message for outside apps. `said` is what the other machine gave as its reason, or, for `fleet-problem`, FLUJO's own
  * English words.
  */
-export type FleetErrorText =
+export type FleetErrorText = { machineId?: string } & (
   | { code: 'not-for-linked-work' | 'not-for-outside-apps' | 'no-machine' | 'not-linked' }
   | { code: 'too-old' | 'approval-gone' | 'not-offered' | 'tools-not-ready' | 'locked'; machineName: string }
   | { code: 'needs-update'; machineName: string; version: string }
   | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
-  | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string };
+  | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string }
+);

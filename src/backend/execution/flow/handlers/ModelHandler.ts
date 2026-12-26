@@ -36,7 +36,7 @@ import { modelService } from '@/backend/services/model';
 import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
-import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
+import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry, whenItsMachineIsBack } from './providerRecovery';
 import { runTakesOverWait } from '../whenToAskAgain';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
@@ -1336,7 +1336,7 @@ export class ModelHandler {
           tellAboutRetry(opts, plan, attemptResult.error, { attempt: nextAttempt, waitingSince: retryWaitingSince });
 
           const waited = await waitForRetryWindow(plan.delayMs, {
-            signal: abortController.signal,
+            signal: abortController.signal, wake: whenItsMachineIsBack(attemptResult.error),
             shouldAbort: () => runWaits() || Boolean(opts?.shouldAbort?.()),
           });
           if (waited === 'aborted') {

@@ -850,6 +850,8 @@ export interface StatisticsRankingRow extends StatisticsNumbers {
   billing?: ModelAllowance['billing'];
   /** It was deleted. The name is the last one it had, as far as it is known. */
   isGone?: true;
+  /** The other machine an AI model runs on, which pays for it. */
+  paidBy?: string;
 }
 
 /** The first rows for everything but chats, which can be many thousands. */

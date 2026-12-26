@@ -1,4 +1,6 @@
+import type { AiPayment } from '@/shared/fleetModels';
 import type { Flow } from '@/shared/types/flow';
+import { connectionOf } from '@/shared/types/model/connection';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { STATISTICS_THIS_MACHINE, type StatisticsDetailRow, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { loadEnabledAccounts } from '@/backend/services/accounts/store';
@@ -9,7 +11,7 @@ import { listWorkspaces, runWithWorkspace } from '@/utils/workspace';
 
 const log = createLogger('backend/services/statistics/names');
 
-type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'since' | 'isGone'>;
+type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'paidBy' | 'since' | 'isGone'>;
 const EVERY_DAY = { from: '0001-01-01', to: '9999-12-31' };
 const named = (names: ReadonlyMap<string, string>): Map<string, Known> => new Map([...names].map(([id, name]) => [id, { name }]));
 
@@ -23,6 +25,8 @@ async function savedFlows(): Promise<Flow[]> {
     return whole ? { ...flow, name: flow.personaOwnership?.kind === 'core' ? whole : `${whole} · ${flow.name}` } : flow;
   });
 }
+
+const BILLING_THERE: Record<AiPayment, Known['billing']> = { claude: 'subscription', chatgpt: 'subscription', google: 'subscription', perUse: 'api', nothing: 'local' };
 
 const agentNames = (flows: readonly Flow[]) => distinctNames(flows, ({ name }) => name, [({ folder }) => folder]);
 
@@ -43,7 +47,13 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
     ]);
     const models = await modelService.loadModels();
     const names = distinctModelNames(models);
-    return new Map(models.map(model => [model.id, { name: names.get(model.id), billing: modelBilling(model) }]));
+    return new Map(models.map(model => {
+      const connection = connectionOf(model);
+      const paid = connection.kind === 'machine'
+        ? { billing: connection.payment && BILLING_THERE[connection.payment], paidBy: connection.name }
+        : { billing: modelBilling(model) };
+      return [model.id, { name: names.get(model.id), ...paid }];
+    }));
   },
   flows: async () => named(agentNames(await savedFlows())),
   subflows: async () => named(agentNames(await savedFlows())),

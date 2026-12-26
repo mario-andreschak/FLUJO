@@ -2,6 +2,7 @@
  * Fleet: shapes shared by the fleet service, its routes and the Fleet page.
  * Design: docs/features/fleet.md.
  */
+import type { AiPayment } from '@/shared/fleetModels';
 
 export const FLEET_PROTOCOL_VERSION = 1 as const;
 
@@ -58,6 +59,7 @@ export type FleetErrorCode =
   | 'PEER_REFUSED'
   | 'SIGNATURE_REJECTED'
   | 'NOT_LINKED'
+  | 'NOT_USED_HERE'
   | 'LINK_REVOKED'
   | 'SCOPE_DENIED'
   | 'INVITE_INVALID'
@@ -467,6 +469,8 @@ export interface FleetMachineView {
   routes?: FleetRouteView[];
   /** The FLUJO that linked this machine with this one by introducing them, named as this FLUJO names it. */
   introducedBy?: { machineId: string; name: string };
+  /** Its FLUJO is too old to be introduced to the other machines. */
+  notIntroduced?: boolean;
 }
 
 export type FleetSwarmKind = 'ultrateam' | 'factory-fleet';
@@ -497,6 +501,8 @@ export interface FleetSwarmSummary {
   updatedAt?: string;
   /** The workspace an Ultrateam belongs to, when it is not the default one (open it with `?workspace=`). */
   workspace?: string;
+  /** Its machine does not answer now: everything here is from then. */
+  asOf?: string;
 }
 
 export type FleetAccountStatus = 'linked' | 'invalid' | 'unchecked';
@@ -934,9 +940,17 @@ export interface FleetLoginPushResult {
 export interface FleetOffers {
   machineId?: string;
   /** `callAs` is the name to use on `/v1/responses` (`model-<name>` or `flow-<name>`). */
-  models: Array<{ id: string; name: string; callAs: string; provider?: string }>;
+  models: Array<{ id: string; name: string; callAs: string; provider?: string; payment?: AiPayment }>;
   agents: Array<{ id: string; name: string; callAs: string; isDefault?: boolean }>;
   tools: Array<{ name: string; enabled: boolean }>;
+}
+
+/** One entry of `GET /api/fleet/linked`. */
+export interface LinkedMachine {
+  machineId: string;
+  name: string;
+  /** Set while it cannot be reached. */
+  awaySince?: string;
 }
 
 /** One machine as fleet tools for agents see it (`GET /api/fleet/directory`). */
@@ -951,9 +965,23 @@ export interface FleetDirectoryEntry {
   scopesHeld: FleetScope[];
   offers?: FleetOffers;
   problem?: FleetProblem;
+  /** What the selected workspace uses of it, also while it is away. */
+  usedHere: FleetUsedHere[];
 }
 
 export type FleetUseKind = 'model' | 'agent' | 'tool-server';
+
+/** A model, agent or app of another machine that was made usable here. */
+export interface FleetUsedHere {
+  kind: FleetUseKind;
+  /** Its `callAs` in that machine's offers; for an app its name there. */
+  id: string;
+  /** Its name there. */
+  offered: string;
+  /** The model id or app name it has here, and what it is called here. */
+  localId: string;
+  name: string;
+}
 
 /** `POST /api/fleet/machines/[machineId]/use`: make another machine's model, agent or tool server usable here. */
 export interface FleetUseRequest {
@@ -1005,6 +1033,8 @@ export interface FleetTeamStartRequest {
   checklist?: string[];
   title?: string;
   conversationId?: string;
+  /** A folder of that machine. Left out: none. */
+  folder?: string;
 }
 
 export interface FleetTeamStartResult {

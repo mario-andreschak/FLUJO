@@ -61,6 +61,8 @@ export interface FleetMockOptions {
   /** The workspace of a team, by team id, when it is not its machine's default workspace. */
   teamWorkspaces?: Record<string, string>;
   /** `GET /api/ultrateam`: teams of this workspace that finished longer ago than the overview tells. */
+  /** The other machine says no folders for a team. */
+  tooOldForFolders?: boolean;
   olderTeams?: UltrateamView[];
   /** How Fleet's own keys are protected (`overview.secrets`), e.g. basic protection on a computer without a key store. */
   secrets?: FleetSecretsView;
@@ -214,7 +216,10 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     if (path === '/api/flow' && method === 'GET') return { status: 200, body: LOCAL_FLOWS };
     if (path === '/api/mcp/servers' && method === 'GET') return { status: 200, body: LOCAL_SERVERS };
     if (path === '/api/ultrateam/models' && method === 'GET') {
-      return { status: 200, body: { models: [{ id: 'mdl-opus', name: 'Claude Opus', efforts: ['low', 'medium', 'high'] }, { id: 'mdl-qwen', name: 'Qwen 3.5 Coder', efforts: [] }] } };
+      return { status: 200, body: {
+        models: [{ id: 'mdl-opus', name: 'Claude Opus', efforts: ['low', 'medium', 'high'] }, { id: 'mdl-qwen', name: 'Qwen 3.5 Coder', efforts: [] }],
+        ...(options.tooOldForFolders ? {} : { folders: [{ path: '/home/me/docs', name: 'docs' }] }),
+      } };
     }
     if (path === '/api/ultrateam' && method === 'GET') return { status: 200, body: { teams: options.olderTeams ?? [] } };
     if (parts[0] === 'api' && parts[1] === 'ultrateam' && parts[2]) return answerTeam(method, parts[2], parts[3], record);

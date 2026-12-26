@@ -24,7 +24,7 @@ import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from 
 import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { hasOpenInbox } from './inbox';
-import { introductionsSoon, introductionsView } from './introductions';
+import { introductionsSoon, introductionsView, leftOutOfIntroductions } from './introductions';
 import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState, toldOf } from './machines';
@@ -355,11 +355,15 @@ async function refreshCard(link: FleetLinkRecord, signed: SignedFleetMachineCard
   await updateLink(link.machineId, current => ({ ...current, card })).catch(error => log.warn(`Could not keep the card of ${link.machineId}`, error));
 }
 
-/** The peer's description, at most every 30 seconds; never wakes a machine (status read). */
+/**
+ * The peer's description, at most every 30 seconds; never wakes a machine (status read). When something was changed
+ * there from here, or a person asks, that machine reads it anew too: it keeps what it says of itself for some seconds.
+ */
 async function describePeer(link: FleetLinkRecord, force = false): Promise<CachedDescription> {
   const state = shared();
   const cached = state.peers.get(link.machineId);
-  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS && isDescriptionCurrent(cached.tick, link.machineId)) return cached;
+  const isOutOfDate = cached !== undefined && !isDescriptionCurrent(cached.tick, link.machineId);
+  if (!force && cached && Date.now() - cached.at < DESCRIBE_CACHE_MS && !isOutOfDate) return cached;
   const running = state.inflight.get(link.machineId);
   if (running && isDescriptionCurrent(running.tick, link.machineId)) return running.work;
   const tick = startDescribeRead();
@@ -368,7 +372,7 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
     const askCard = () => (card ??= machineAnswers(link));
     const timer = cached?.value ? setTimeout(askCard, ASK_CARD_AFTER_MS) : undefined;
     try {
-      const value = await fleetJson<FleetLocalDescription>(link.machineId, DESCRIBE_PATH, {
+      const value = await fleetJson<FleetLocalDescription>(link.machineId, force || isOutOfDate ? `${DESCRIBE_PATH}?refresh=1` : DESCRIBE_PATH, {
         background: true, timeoutMs: DESCRIBE_TIMEOUT_MS, signal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS + 2_000),
       });
       await refreshCard(link, value);
@@ -523,6 +527,13 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   return asOf ? { ...view, asOf } : view;
 }
 
+function teamsOf(peer: MachineAnswer['peer'], state: FleetMachineState): FleetSwarmSummary[] {
+  const teams = peer?.value?.swarms ?? [];
+  if (state !== 'offline' || !peer?.valueAt) return teams;
+  const asOf = new Date(peer.valueAt).toISOString();
+  return teams.map(team => ({ ...team, asOf }));
+}
+
 function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
   const { state: managedState, cost } = answer.managed ?? {};
   const peer = isAsleep(managedState) ? undefined : answer.peer;
@@ -552,7 +563,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     ...(description ? { resources: description.counts, goesOnAfterRestart: description.goesOnAfterRestart } : {}),
     ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
     ...(description && isWorkStillRead(description) ? { stillReading: true } : {}),
-    swarms: description?.swarms ?? [],
+    swarms: teamsOf(peer, state),
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
     ...(told ? { told } : {}),
@@ -611,14 +622,15 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
   await startFleetEvents();
   const local = ask ? await describeThisMachine() : await knownThisMachine();
   const links = await listLinks();
-  const [asked, accounts, introductions, secrets] = await Promise.all([
+  const [asked, accounts, introductions, secrets, leftOut] = await Promise.all([
     ask ? Promise.all(links.map(link => machineView(link, local.card.publicKey, { force: true }))) : undefined,
     accountViews(),
     introductionsView().catch(() => undefined),
     fleetSecretsView(),
+    leftOutOfIntroductions(links).catch((): ReadonlySet<string> => new Set()),
   ]);
   const views = asked ?? links.map(link => knownMachineView(link, local.card.publicKey));
-  const machines = views.map(machine => namedIntroducer(machine, links));
+  const machines = views.map(machine => namedIntroducer(leftOut.has(machine.machineId) ? { ...machine, notIntroduced: true } : machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
   const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));
   for (const machine of machines) {

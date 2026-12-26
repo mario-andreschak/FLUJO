@@ -48,10 +48,12 @@ export function useUsageWords() {
     size: (bytes: number) => inUnit(bytes, SIZE_UNITS, 'byte'),
     money: (usd: number) => (usd > 0 && usd < CENT ? t('usage.cost.below', { sum: dollars(CENT) }) : dollars(usd)),
     tokens: (usage: StatisticsUsageTotals) => (isNotReported(usage) ? t('usage.notReported') : words.short(usage.totalTokens)),
-    cost: ({ billing, cost }: Pick<StatisticsRankingRow, 'billing' | 'cost'>) => {
-      if (billing === 'subscription') return t('usage.cost.plan');
+    cost: ({ billing, cost, paidBy }: Pick<StatisticsRankingRow, 'billing' | 'cost' | 'paidBy'>) => {
+      if (billing === 'subscription') return paidBy ? t('usage.cost.planThere', { name: paidBy }) : t('usage.cost.plan');
       if (billing === 'local') return t('usage.cost.nothing');
-      return cost ? words.money(cost.usd) : nothing;
+      if (cost) return words.money(cost.usd);
+      if (billing === 'api' && paidBy) return t('usage.cost.paidBy', { name: paidBy });
+      return nothing;
     },
   };
   return words;

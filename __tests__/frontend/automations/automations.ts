@@ -12,6 +12,7 @@ export const wordsIn = (locale: SupportedLocale): Words => ({
   tp: (key, count, values) => translatePlural(locale, key, count, values),
   formatDate: (date, options) => formatDate(locale, date, options),
   formatRelative: (value, unit) => formatRelative(locale, value, unit),
+  locale,
 });
 
 export const names: AutomationNames = {

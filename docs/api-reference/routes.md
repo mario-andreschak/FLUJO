@@ -71,6 +71,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/fleet/introductions/forget` | POST | [source](../../src/app/api/fleet/introductions/forget/route.ts) | |
 | `/api/fleet/introductions/invite` | POST | [source](../../src/app/api/fleet/introductions/invite/route.ts) | |
 | `/api/fleet/invites` | POST | [source](../../src/app/api/fleet/invites/route.ts) | |
+| `/api/fleet/linked` | GET | [source](../../src/app/api/fleet/linked/route.ts) | |
 | `/api/fleet/links` | GET, POST | [source](../../src/app/api/fleet/links/route.ts) | |
 | `/api/fleet/links/preview` | POST | [source](../../src/app/api/fleet/links/preview/route.ts) | |
 | `/api/fleet/links/{machineId}` | DELETE, PATCH | [source](../../src/app/api/fleet/links/[machineId]/route.ts) | |

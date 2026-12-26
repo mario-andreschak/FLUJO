@@ -6,6 +6,7 @@ import {
 import type { UltrateamMachineChoice } from '@/shared/types/ultrateam';
 import { normalizeWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
+import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { getLink, linkName } from './links';
@@ -114,7 +115,7 @@ export async function askMachine(machineId: string, request: FleetAskRequest, st
     text = await response.text();
   } catch (error) {
     if (timeout.signal.aborted) {
-      throw FleetError.of('PEER_TIMEOUT', `${link.card.name} did not answer within ${Math.round(waitMs / 1000)} seconds.`, {
+      throw FleetError.of('PEER_TIMEOUT', `${linkName(link)} did not answer within ${Math.round(waitMs / 1000)} seconds.`, {
         action: 'Ask again without timeoutSeconds, or check the conversation on that machine.',
       });
     }
@@ -123,15 +124,15 @@ export async function askMachine(machineId: string, request: FleetAskRequest, st
     clearTimeout(timer);
   }
   if (!response.ok) {
-    throw FleetError.of('PEER_REFUSED', `${link.card.name} could not answer.`, { detail: peerWords(text), action: 'Read the reason, fix it on that machine, then ask again.' });
+    throw FleetError.of('PEER_REFUSED', `${linkName(link)} could not answer.`, { detail: peerWords(text), action: 'Read the reason, fix it on that machine, then ask again.' });
   }
   let parsed: { choices?: Array<{ message?: { content?: unknown } }>; conversation_id?: unknown };
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw FleetError.of('PEER_REFUSED', `${link.card.name} answered in a form FLUJO does not understand.`, { detail: text.slice(0, 2000) });
+    throw FleetError.of('PEER_REFUSED', `${linkName(link)} answered in a form FLUJO does not understand.`, { detail: text.slice(0, 2000) });
   }
-  recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Asked ${asked} on ${link.card.name}.` });
+  recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Asked ${asked} on ${linkName(link)}.` });
   return {
     machineId,
     asked,
@@ -168,6 +169,7 @@ export function validateTeamStart(value: unknown): FleetTeamStartRequest {
     ...(body.checklist ? { checklist: body.checklist } : {}),
     ...(typeof body.title === 'string' && body.title ? { title: body.title } : {}),
     ...(typeof body.conversationId === 'string' && body.conversationId ? { conversationId: body.conversationId } : {}),
+    ...(typeof body.folder === 'string' && body.folder ? { folder: body.folder } : {}),
   };
 }
 
@@ -181,11 +183,12 @@ export async function startTeamOn(machineId: string, request: FleetTeamStartRequ
     timeoutMs: LONGEST_CALL_MS,
   });
   if (typeof started?.teamId !== 'string') {
-    throw FleetError.of('PEER_REFUSED', `${link.card.name} did not start the team.`, {
+    throw FleetError.of('PEER_REFUSED', `${linkName(link)} did not start the team.`, {
       action: 'Update FLUJO on that machine to the same version as this one.',
     });
   }
-  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: started.teamId, text: `Started a team on ${link.card.name}.` });
+  noteDescriptionChanged(machineId);
+  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: started.teamId, text: `Started a team on ${linkName(link)}.` });
   return { machineId, teamId: started.teamId, ...(typeof started.conversationId === 'string' ? { conversationId: started.conversationId } : {}) };
 }
 
@@ -333,6 +336,7 @@ export async function changeTeamOn(machineId: string, teamId: string, change: Fl
     body: JSON.stringify(checked),
     timeoutMs: LONGEST_CALL_MS,
   }).catch((error: unknown) => { throw unknownChangeThere(error, linkName(link)); });
+  noteDescriptionChanged(machineId);
   recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `${DONE[checked.action] ?? 'Changed'} a team on ${linkName(link)}.` });
   return answer;
 }
