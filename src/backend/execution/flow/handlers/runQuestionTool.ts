@@ -76,7 +76,7 @@ export function offersQuestionTool(
   const isDenied = (behaviorRules ?? []).some(({ effect, action, resource }) =>
     effect === 'deny' && action === QUESTION_TOOL_NAME && (resource === '*' || resource === undefined));
   return !isDenied && (allowQuestion
-    ?? (modelCaller !== 'outside-app' && !unattended && !ephemeral && !executionExtensionContext && terminalRouting !== 'tool-free'));
+    ?? (modelCaller !== 'outside-app' && unattended === false && !ephemeral && !executionExtensionContext && terminalRouting !== 'tool-free'));
 }
 
 /**
