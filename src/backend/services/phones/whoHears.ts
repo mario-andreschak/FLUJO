@@ -59,6 +59,9 @@ export function isSessionOf(request: Request): (owner: PhoneOwner) => boolean {
   return (owner) => session !== undefined && owner.session === session;
 }
 
+/** The same for a browser that is somewhere else, by the digest FLUJO keeps of its session. */
+export const isSessionWith = (digest: string) => ({ session }: PhoneOwner): boolean => session === Buffer.from(digest, 'hex').toString('base64url');
+
 async function isCredentialValid(id: string, now: number): Promise<boolean> {
   const { credentials } = await readOwnerPolicy(process.env.FLUJO_OWNER_AUTH_FILE!.trim());
   const credential = credentials.find((candidate) => candidate.id === id);

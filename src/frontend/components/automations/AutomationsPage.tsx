@@ -11,6 +11,7 @@ import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions'
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -43,6 +44,7 @@ export default function AutomationsPage() {
   const { t, tp } = i18n;
   const address = useAutomationAddress();
   const { entries, paused, at, timezone, folder, failed, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const notRead = useIsReached() ? failed : undefined;
   const { agents, names } = useAutomationNames(entries, timezone);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -115,8 +117,8 @@ export default function AutomationsPage() {
 
   const list = () => {
     if (!entries) {
-      return failed !== undefined
-        ? <ListNotLoaded title={t('automations.page.notRead')} reason={failed} onAgain={load} />
+      return notRead !== undefined
+        ? <ListNotLoaded title={t('automations.page.notRead')} reason={notRead} onAgain={load} />
         : <Spinner />;
     }
     if (entries.length === 0) {
@@ -171,7 +173,7 @@ export default function AutomationsPage() {
                 {t(pauseInDoubt ? 'automations.page.pauseInDoubt' : 'automations.page.goOnInDoubt')}
               </Alert>
             )}
-            {failed !== undefined && entries && (
+            {notRead !== undefined && entries && (
               <Alert severity="warning" action={<QuietButton size="small" onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>}>
                 {t('automations.page.stale')}
               </Alert>

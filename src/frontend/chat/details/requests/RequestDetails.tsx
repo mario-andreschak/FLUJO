@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { CutText, Raw } from '@/frontend/components/ui';
+import { CutText, Picture, Raw } from '@/frontend/components/ui';
 import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
 import { modelTurnChatMessages } from '@/frontend/components/Chat/modelTurnChatMessages';
 import ModelTurnJsonPreview from '@/frontend/components/Chat/ModelTurnJsonPreview';
@@ -26,8 +26,7 @@ function Media({ content }: { content: Content }) {
   const { t } = useI18n();
   if (!Array.isArray(content)) return null;
   return content.map((part, index) => part.type === 'image_url'
-    // eslint-disable-next-line @next/next/no-img-element -- a picture of a request has no known size and may be a data URL
-    ? <img key={index} src={part.image_url.url} alt={t('chat.details.ai.picture')} className={styles.picture} />
+    ? <Picture key={index} src={part.image_url.url} name={t('chat.details.ai.picture')} className={styles.picture} />
     : null);
 }
 

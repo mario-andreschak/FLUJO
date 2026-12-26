@@ -132,7 +132,7 @@ export function teamStages(people) {
     ] },
     // Someone with no workspace gets a personal one at their first sign-in, so Ben signs in before he joins a team.
     { id: 'ben-signs-in', who: 'ben', title: 'Ben signs in and lands in his own new workspace', steps: [
-      goto('/owner/login'), see('Sign in to FLUJO'), fill('Name', ben.name), fill('Password', ben.password), click('button', 'Sign in', { exact: true }),
+      goto('/owner/login'), see('Sign in to FLUJO'), fill('Name', ben.name, { exact: false }), fill('Password', ben.password, { exact: false }), click('button', 'Sign in', { exact: true }),
       waitFor('button', `Current workspace: ${ben.name}`),
     ] },
     { id: 'anna-makes-team', who: 'anna', title: 'Anna makes a team, adds Ben as a member and makes a team workspace', steps: [

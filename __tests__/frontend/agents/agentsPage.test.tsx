@@ -718,7 +718,7 @@ describe('a new agent', () => {
     const { flujo } = renderAgents({ models: [ai('Claude'), ai('GPT')], address: '/flows?create=1' });
     click(await screen.findByRole('button', { name: /Start with an empty agent/ }));
     await waitFor(() => expect(flujo.agents).toHaveLength(1));
-    expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`);
+    await waitFor(() => expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`));
     await waitFor(() => expect(button(flujo.agents[0].name)).toHaveFocus());
     expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');

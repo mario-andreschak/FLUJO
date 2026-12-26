@@ -232,6 +232,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         request,
         about: 'stop',
         id: chatId,
+        notYet: 'chat.page.notStoppedYet',
         refused: 'chat.page.notStopped',
         isIn: () => work.run === undefined
           || (!(isOpened() && isMeant(core.server.content(chatId)?.run)) && core.server.row(chatId)?.run !== work.run),

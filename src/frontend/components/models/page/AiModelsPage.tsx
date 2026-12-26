@@ -7,6 +7,7 @@ import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { reasonOf } from '@/frontend/utils/request';
 import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
@@ -58,6 +59,7 @@ export default function AiModelsPage() {
   const i18n = useI18n();
   const { t, formatNumber } = i18n;
   const { settings } = useStorage();
+  const isReached = useIsReached();
   const address = useModelAddress();
   const { models: known, isLoaded, loadFailed, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
@@ -140,7 +142,7 @@ export default function AiModelsPage() {
       <>
         <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
         <Box sx={{ mt: 3 }}>
-          {loadFailed !== undefined
+          {isReached && loadFailed !== undefined
             ? <ListNotLoaded title={t('models.error.description')} reason={loadFailed} onAgain={load} />
             : <Spinner className="after-a-second" />}
         </Box>

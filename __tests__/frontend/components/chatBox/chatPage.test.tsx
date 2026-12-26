@@ -298,3 +298,15 @@ describe('the keys people know from other chats', () => {
     expect(screen.getByRole('button', { name: 'Search chats' })).toHaveAttribute('title', 'Search chats (Ctrl+K)');
   });
 });
+
+it('says that speaking needs a secure address, and leads to the page that explains it', async () => {
+  Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+  try {
+    await openNewChat();
+    await user.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
+    expect(await screen.findByText(/Speaking needs an address that begins with https/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Phone' })).toHaveAttribute('href', '/phone');
+  } finally {
+    Reflect.deleteProperty(window, 'isSecureContext');
+  }
+});

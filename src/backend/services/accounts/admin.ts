@@ -218,8 +218,8 @@ export interface UserChange {
 }
 
 /**
- * Change one person. Disabling or a new password raises their generation,
- * which ends their sessions at once; enabling again lets them sign in anew.
+ * Change one person. Disabling, a new password or taking rights away raises their
+ * generation, which ends their sessions at once; they sign in anew.
  */
 export async function changeUser(userId: string, change: UserChange, actorUserId: string | null,
   expectedRevision?: number): Promise<PublicUser> {
@@ -241,10 +241,12 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
       }
       if (INSTALLATION_ROLES.includes(change.role as InstallationRole) && change.role !== user.role) {
         next.role = change.role as InstallationRole;
+        if (next.role === 'member') next.generation += 1;
         audits.push({ action: 'user-changed', actorUserId, target: { type: 'user', id: userId }, detail: { role: next.role } });
       }
       if (typeof change.hostAccess === 'boolean' && change.hostAccess !== user.hostAccess) {
         next.hostAccess = change.hostAccess;
+        if (!next.hostAccess) next.generation += 1;
         audits.push({ action: 'user-changed', actorUserId, target: { type: 'user', id: userId }, detail: { hostAccess: next.hostAccess } });
       }
       if (change.displayName !== undefined) next.displayName = cleanDisplayName(change.displayName, user.displayName);
@@ -258,7 +260,7 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
     });
     return { ...current!, users };
   }, expectedRevision);
-  if (updated && (updated.disabled || passwordHash)) await endSessionsForUser(userId);
+  if (updated && updated.generation !== existing.generation) await endSessionsForUser(userId);
   for (const audit of audits) await appendAudit(audit);
   return publicUser(updated!);
 }

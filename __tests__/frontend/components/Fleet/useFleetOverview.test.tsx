@@ -10,6 +10,8 @@ import { ChangeStream, installChangeStream } from '../../../helpers/changeStream
 import type { FleetProviderAccountView } from '@/shared/types/fleet';
 import { fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 
+jest.mock('@/frontend/services/reach');
+
 const realFetch = global.fetch;
 const held: Array<() => void> = [];
 let reads: string[] = [];

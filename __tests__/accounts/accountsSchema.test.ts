@@ -1,7 +1,7 @@
 import { randomBytes, scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
-  ACCOUNT_SESSION_MAX_AGE_MS, ACCOUNT_TOKEN_SCOPES, API_TOKEN_PATTERN, PASSWORD_HASH_PATTERN, SCRYPT_MAXMEM_BYTES,
+  ACCOUNT_SESSION_IDLE_MS, ACCOUNT_TOKEN_SCOPES, API_TOKEN_PATTERN, PASSWORD_HASH_PATTERN, SCRYPT_MAXMEM_BYTES,
   SCRYPT_PARAMETERS, SESSION_TOKEN_PATTERN, WORKSPACE_NAME_PATTERN,
   accountApiTokenSchema, accountsFileSchema, auditEventSchema, isMultiUserEnabled, sessionsFileSchema,
 } from '@/shared/types/accounts';
@@ -119,11 +119,12 @@ describe('passwords', () => {
 
 describe('sessions.json and audit.jsonl', () => {
   const sessionRecord = { id: 'sess_0000000000000001', digest: digest(), userId: ids.anna, userGeneration: 2,
-    issuedAt: NOW, expiresAt: NOW + ACCOUNT_SESSION_MAX_AGE_MS };
+    issuedAt: NOW, expiresAt: NOW + ACCOUNT_SESSION_IDLE_MS };
 
-  it('keeps sessions at most eight hours long and stores only digests', () => {
+  it('keeps sessions for 30 days after their last use and stores only digests', () => {
     expect(sessionsFileSchema.safeParse({ schemaVersion: 1, sessions: [sessionRecord] }).success).toBe(true);
-    expect(sessionsFileSchema.safeParse({ schemaVersion: 1, sessions: [{ ...sessionRecord, expiresAt: NOW + ACCOUNT_SESSION_MAX_AGE_MS + 1 }] }).success).toBe(false);
+    expect(sessionsFileSchema.safeParse({ schemaVersion: 1, sessions: [{ ...sessionRecord, expiresAt: NOW + ACCOUNT_SESSION_IDLE_MS + 1 }] }).success).toBe(false);
+    expect(sessionsFileSchema.safeParse({ schemaVersion: 1, sessions: [{ ...sessionRecord, usedAt: NOW + 1, expiresAt: NOW + ACCOUNT_SESSION_IDLE_MS + 1, device: 'Android · Chrome' }] }).success).toBe(true);
     expect(sessionsFileSchema.safeParse({ schemaVersion: 1, sessions: [{ ...sessionRecord, token: 'flo_a1_x' }] }).success).toBe(false);
     expect(`flo_a1_${randomBytes(32).toString('base64url')}`).toMatch(SESSION_TOKEN_PATTERN);
   });

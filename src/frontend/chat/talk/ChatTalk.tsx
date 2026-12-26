@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -130,7 +130,6 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     }
     const copy = async (text: string) => {
       if (await copyText(text)) setCopied(messageId);
-      else setProblem({ key: 'chat.talk.notCopied' });
     };
     switch (action) {
       case 'copy': void copy(textOf(message)); break;

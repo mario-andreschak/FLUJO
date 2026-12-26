@@ -33,14 +33,16 @@ function Problem({ chats, problem, onDismiss }: { chats: readonly string[]; prob
   );
 }
 
-/** What did not work, with the name of the chat it is about. The same trouble of several chats is said once. */
+/** What did not work, with the name of the chat it is about. The same trouble of several chats is said once, and that the opened one did not stop stands at its box. */
 export function ListProblems() {
   const { dismissProblem } = useChatActions();
   const problems = useChatStore(state => state.problems);
   const rows = useChatStore(state => state.rows);
+  const openedChat = useChatStore(state => state.openedChat);
   const shown = ofTheList.flatMap(about => [...problems]
     .filter(([id]) => id === about || id.startsWith(`${about}:`))
-    .map(([id, problem]) => ({ about, id: id.slice(about.length + 1) || undefined, problem })));
+    .map(([id, problem]) => ({ about, id: id.slice(about.length + 1) || undefined, problem })))
+    .filter(({ about, id }) => about !== 'stop' || id !== openedChat);
   if (!shown.length) return null;
   return (
     <div className={styles.problems}>

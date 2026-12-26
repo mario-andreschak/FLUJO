@@ -83,12 +83,11 @@ test('a browser authentication flag cannot hide a server lock after restart', as
   render(<EncryptionAuthDialog />);
   expect(await screen.findByLabelText('encryption.unlock.password')).toBeInTheDocument();
 });
-test('operator mount failure gives operator remediation and disables browser password attempts', async () => {
+test('operator mount failure gives operator remediation and no field for a password that would not help', async () => {
   mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'operator-file' }));
   render(<EncryptionAuthDialog />);
   expect(await screen.findByText('encryption.operator.unavailable')).toBeInTheDocument();
-  expect(screen.getByLabelText('encryption.unlock.password')).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'encryption.unlock.action' })).toBeDisabled();
+  expect(screen.queryByLabelText('encryption.unlock.password')).not.toBeInTheDocument();
   expect(mockVerify).not.toHaveBeenCalled();
 });
 test('a missing first-start operator mount does not offer a passphrase downgrade', async () => {
@@ -96,7 +95,7 @@ test('a missing first-start operator mount does not offer a passphrase downgrade
   render(<EncryptionAuthDialog />);
   expect(await screen.findByText('encryption.operator.unavailable')).toBeInTheDocument();
   expect(screen.queryByLabelText('settings.encryption.newPassword')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'encryption.unlock.action' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'encryption.unlock.action' })).not.toBeInTheDocument();
 });
 test('unlocked operator and existing legacy profiles remain usable', async () => {
   mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'operator-file' }));
@@ -195,7 +194,7 @@ test('double Enter admits only one unlock mutation', async () => {
   render(<EncryptionAuthDialog />);
   const field = await screen.findByLabelText('encryption.unlock.password');
   fireEvent.change(field, { target: { value: 'private-owner-passphrase' } });
-  fireEvent.keyDown(field, { key: 'Enter' }); fireEvent.keyDown(field, { key: 'Enter' });
+  fireEvent.submit(field.closest('form')!); fireEvent.submit(field.closest('form')!);
   expect(mockVerify).toHaveBeenCalledTimes(1);
 });
 

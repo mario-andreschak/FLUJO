@@ -31,7 +31,17 @@ jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: as
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [], getAllServerStatuses: async () => ({}) } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
-jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: () => mockSummaries() }));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({
+  openConversationIndex: async () => {
+    const chats = new Map<string, { id: string; parentConversationId?: string }>((await mockSummaries()).map((chat: { id: string }) => [chat.id, chat]));
+    return {
+      version: 1, get: (id: string) => chats.get(id), ids: () => chats.keys(),
+      helpersOf: (id: string) => [...chats.values()].filter(({ parentConversationId }) => parentConversationId === id).map((chat) => chat.id),
+    };
+  },
+  touchConversationsInIndex: () => 1,
+  conversationActivity: () => undefined,
+}));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: () => mockMeetings() }));
 
 import os from 'node:os';
@@ -39,6 +49,8 @@ import type { FleetLocalDescription, FleetSwarmSummary } from '@/shared/types/fl
 import { isFleetMachineBusy } from '@/shared/types/fleet';
 import { GET as describeRouteOfThisMachine } from '@/app/api/fleet/local/describe/route';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
+import { workingChildren } from '@/backend/execution/flow/runsHere';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from '@/backend/services/fleet/describeFreshness';
@@ -62,6 +74,15 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+/** The chats run or stand still here with this status. */
+const runHere = (statuses: Record<string, SharedState['status']>) => machine.run(async () => {
+  for (const [id, status] of Object.entries(statuses)) {
+    getConversationStates().set(id, { status, sharedState: {}, messages: [] } as unknown as SharedState);
+    workingChildren.set(id, '');
+  }
+  noteDescriptionChanged();
+});
 
 const holdTime = () => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
 
@@ -100,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  workingChildren.clear();
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -285,15 +307,28 @@ it('counts as working when the team records cannot be read', async () => {
 it('does not count a chat that waits for a person as working', async () => {
   mockSummaries.mockResolvedValue([
     { id: 'c1', title: 'Works', updatedAt: 1, status: 'running' },
-    { id: 'c2', title: 'Asks', updatedAt: 2, status: 'running', waitingFor: 'question' },
+    { id: 'c2', title: 'Asks', updatedAt: 2, status: 'awaiting_tool_approval', waitingFor: 'question' },
     { id: 'c3', title: 'Wants', updatedAt: 3, status: 'awaiting_tool_approval' },
   ]);
-  const described = await machine.run(async () => {
-    for (const [id, status] of [['c1', 'running'], ['c2', 'running'], ['c3', 'awaiting_tool_approval']]) getConversationStates().set(id, { status } as SharedState);
-    noteDescriptionChanged();
-    return describeThisMachine();
-  });
+  await runHere({ c1: 'running', c2: 'awaiting_tool_approval', c3: 'awaiting_tool_approval' });
+  const described = await machine.run(describeThisMachine);
   expect(described.counts.runningChats).toBe(1);
+});
+
+it('counts the chats that work as the chat list does', async () => {
+  mockSummaries.mockResolvedValue([
+    { id: 'c1', title: 'Works', updatedAt: 1, status: 'running' },
+    { id: 'c2', title: 'Helper', updatedAt: 2, status: 'running', parentConversationId: 'c1' },
+    { id: 'c3', title: 'Remembers', updatedAt: 3, status: 'running', personaOwned: true },
+    { id: 'c4', title: 'Tidies its memory', updatedAt: 4, status: 'running', personaOwned: true, isMemoryUpkeep: true },
+    { id: 'c5', title: 'Paused', updatedAt: 5, status: 'paused_debug' },
+    { id: 'c6', title: 'Put away', updatedAt: 6, status: 'running' },
+  ]);
+  await runHere({ c1: 'running', c2: 'running', c3: 'running', c4: 'running', c5: 'paused_debug', c6: 'running' });
+  await machine.run(() => changeConversationMarks([{ id: 'c6', marks: { archivedAt: 6 } }]));
+  const { counts, resources } = await machine.run(describeThisMachine);
+  expect(counts.runningChats).toBe(2);
+  expect(resources.chats.flatMap(({ title, running }) => running ? [title] : [])).toEqual(['Works']);
 });
 
 it('sees a running chat although the chat list is held up', async () => {

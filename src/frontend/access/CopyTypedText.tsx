@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { copyText } from '@/frontend/utils/copyText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { typedText } from './typedTexts';
 

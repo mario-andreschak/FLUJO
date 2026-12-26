@@ -413,6 +413,7 @@ button.step {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: turn 900ms linear infinite;
+  animation-play-state: var(--signs-of-work, running);
 }
 
 @keyframes turn {
@@ -458,6 +459,10 @@ button.step {
   font: inherit;
   font-size: 13.5px;
   cursor: pointer;
+}
+
+.column:has([data-asks]:focus-within) > .toEnd {
+  display: none;
 }
 
 .toEnd:hover {

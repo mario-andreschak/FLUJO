@@ -4,11 +4,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import MachinesPage from '@/frontend/components/Fleet';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
+import { createChatStore } from '@/frontend/chat/store';
+import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { translate } from '@/frontend/i18n/messages';
 import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import type { ConversationListItem } from '@/shared/types/chatPage';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { encodeNdjsonLine } from '@/shared/utils/ndjson';
 import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from './fleetFixture';
@@ -102,14 +105,23 @@ export function installFetch(options: FleetMockOptions = {}) {
   }) as typeof fetch;
 }
 
+/** The list of chats beside the page, which reads nothing by itself here. */
+function chatsAre(chats: readonly ConversationListItem[]) {
+  const store = createChatStore();
+  const state = { ...store.getState(), rows: new Map(chats.map((chat) => [chat.id, chat])) };
+  return { ...store, start: () => () => undefined, getState: () => state, getInitialState: () => state };
+}
+
 /** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */
-export function showPage({ at = '', prepare, ...options }: FleetMockOptions & { at?: string; prepare?: (fixture: FleetFixture) => void } = {}) {
+export function showPage({ at = '', prepare, chats = [], ...options }: FleetMockOptions & {
+  at?: string; prepare?: (fixture: FleetFixture) => void; chats?: readonly ConversationListItem[];
+} = {}) {
   installFetch(options);
   prepare?.(fixture);
   window.history.replaceState(null, '', `/fleet${at}`);
   return render(
     <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-      <I18nProvider><MachinesPage /></I18nProvider>
+      <I18nProvider><ChatStoreProvider create={() => chatsAre(chats)}><MachinesPage /></ChatStoreProvider></I18nProvider>
     </ThemeProvider>,
   );
 }

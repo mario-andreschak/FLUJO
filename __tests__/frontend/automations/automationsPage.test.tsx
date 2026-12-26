@@ -11,6 +11,7 @@ import type { Model } from '@/shared/types/model';
 import type { NewChat } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
+import { reach } from '@/frontend/services/reach';
 import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
@@ -96,6 +97,16 @@ describe('the list', () => {
     await changed();
     expect(await screen.findByText(/does not answer right now/)).toBeInTheDocument();
     expect(rowNames()).toEqual(['mail']);
+  });
+
+  it.each([['after', [mail()]], ['before', undefined]])('leaves it to the one line of FLUJO to say that it cannot be reached, %s the first answer', async (_when, known) => {
+    const { list } = renderPage(known ?? []);
+    if (known) await screen.findByRole('heading', { level: 2, name: 'Morning mail' });
+    jest.spyOn(reach, 'is').mockReturnValue(false);
+    list.mockRejectedValue(new Error('gone'));
+    await changed();
+    expect(screen.queryByText(/does not answer right now/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('offers to try again when the first answer fails, and does not call that empty', async () => {

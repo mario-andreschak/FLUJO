@@ -1,4 +1,4 @@
-const SHELL_FILE = /[\\/]src[\\/]frontend[\\/]components[\\/]ui[\\/](?:Question|Sheet)\.tsx$/;
+const SHELL_FILE = /[\\/]src[\\/]frontend[\\/]components[\\/]ui[\\/](?:Question|Sheet|Picture)\.tsx$/;
 const SHELL_COMPONENTS = new Set(['Dialog', 'Drawer', 'Modal', 'SwipeableDrawer']);
 
 const importedName = (specifier) => specifier.imported?.name ?? specifier.imported?.value;
@@ -6,10 +6,10 @@ const importedName = (specifier) => specifier.imported?.name ?? specifier.import
 export default {
   meta: {
     type: 'problem',
-    docs: { description: 'Dialogs and side panels use the shared Question and Sheet shells' },
+    docs: { description: 'Dialogs, side panels and pictures in full size use the shared shells Question, Sheet and Picture' },
     schema: [],
     messages: {
-      useShell: 'Use Question for a dialog or Sheet for a side panel so focus, sizing, and close behavior stay consistent.',
+      useShell: 'Use Question for a dialog, Sheet for a side panel or Picture for a picture in full size so focus, sizing, and close behavior stay consistent.',
     },
   },
   create(context) {
