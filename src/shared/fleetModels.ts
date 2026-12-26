@@ -253,4 +253,4 @@ export type FleetErrorText =
   | { code: 'cut-off' | 'run-gone' | 'stopped-there' | 'waits-there'; machineName: string }
   | { code: 'needs-update'; machineName: string; version: string }
   | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
-  | { code: 'fleet-problem'; problem: FleetErrorCode; said: string };
+  | { code: 'fleet-problem'; problem: FleetErrorCode; machineName?: string; clockAheadMs?: number; said: string };

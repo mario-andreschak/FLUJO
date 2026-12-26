@@ -68,7 +68,7 @@ class AskThere {
     let isAway = false;
     const onReachable = (isReachable: boolean) => {
       isAway = !isReachable;
-      if (chat) executionEventBus.emit(chat, { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name });
+      if (chat) executionEventBus.emit(chat, { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name, toolCallId: this.toolCallId });
     };
     const question = { machine, id: this.number, signal, waits: this.before !== undefined, onReachable };
     try {

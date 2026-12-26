@@ -102,29 +102,29 @@ class StandIn {
     const rules = textOf(messages[0].content);
     const key = KEY.exec(messages.map(({ role, content }) => role === 'user' ? textOf(content) : '').join('\n'))?.[0];
     const tool = (end) => tools.find(({ function: { name } }) => name.includes(end))?.function.name;
-    const use = (name, args) => ({
+    const call = (name, args) => ({
       role: 'assistant', content: null,
       tool_calls: [{ id: `call_${crypto.randomUUID().replaceAll('-', '')}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
     });
     const say = (content) => ({ role: 'assistant', content });
     const isNoted = (step) => all.includes(`noted ${key}/${step}`);
     if (rules.includes('You are Worker')) {
-      if (!isNoted('one')) return use(tool('note'), { key: `${key}/one` });
+      if (!isNoted('one')) return call(tool('note'), { key: `${key}/one` });
       if (!isNoted('two')) {
         await this.think(key);
-        return use(tool('note'), { key: `${key}/two` });
+        return call(tool('note'), { key: `${key}/two` });
       }
       const handOff = tool('handoff_to_last');
       return handOff && !messages.some(({ role, tool_calls }) => role === 'assistant' && tool_calls?.some(({ function: { name } }) => name === handOff))
-        ? use(handOff, {}) : say(`WHOLE ${key}`);
+        ? call(handOff, {}) : say(`WHOLE ${key}`);
     }
-    if (rules.includes('You are Last')) return isNoted('last') ? say(`WHOLE ${key}`) : use(tool('note'), { key: `${key}/last` });
+    if (rules.includes('You are Last')) return isNoted('last') ? say(`WHOLE ${key}`) : call(tool('note'), { key: `${key}/last` });
     if (rules.includes('You are Asker')) {
       const answer = textOf(messages.findLast(({ role }) => role === 'tool')?.content);
-      if (!answer) return use(tool('fleet_ask'), { machine: B_NAME, agent: 'Worker', message: `Work on ${key}` });
+      if (!answer) return call(tool('fleet_ask'), { machine: B_NAME, agent: 'Worker', message: `Work on ${key}` });
       if (!answer.startsWith('{"running":true')) return say(answer.includes(`WHOLE ${key}`) ? `WHOLE ${key}` : `Heard: ${answer.slice(0, 300)}`);
       this.told.push(key);
-      return use(tool('wait_tool_call'), { toolCallId: JSON.parse(answer).toolCallId, timeout: 20 });
+      return call(tool('wait_tool_call'), { toolCallId: JSON.parse(answer).toolCallId, timeout: 20 });
     }
     return say('I agree.');
   };
