@@ -33,7 +33,7 @@ const JOURNAL_STORES: readonly string[] = [...CREDENTIAL_STORES, StorageKey.ENCR
 const KEPT_COPY_FOLDERS = [StorageKey.TRASH, 'machine-changes'];
 const isKeptCopy = (store: string) => KEPT_COPY_FOLDERS.some(folder => store.startsWith(`${folder}/`) && /^[A-Za-z0-9-]+$/.test(store.slice(folder.length + 1)));
 const KEPT_COPY_KINDS: Record<string, typeof CREDENTIAL_STORES[number]> = {
-  model: StorageKey.MODELS, 'mcp-server': StorageKey.MCP_SERVERS, app: StorageKey.MCP_SERVERS,
+  model: StorageKey.MODELS, 'mcp-server': StorageKey.MCP_SERVERS, app: StorageKey.MCP_SERVERS, 'outside-agent': StorageKey.A2A_AGENTS,
 };
 // Version 1's producer attempted every one of these stores and skipped only
 // ENOENT. Its omissions witness absence only for this original inventory.

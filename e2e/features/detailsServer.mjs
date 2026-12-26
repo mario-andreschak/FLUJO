@@ -106,7 +106,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
   }));
   const boundary = {
     operation: 'tool', phase: 'before', timestamp: new Date(now - MINUTE).toISOString(), nodeId: 'work', stateSnapshot: { messageCount: 6 },
-    toolCalls: [{ id: 'measure', type: 'function', function: { name: 'run_command', arguments: '{"command":"npm run measure"}' } }],
+    toolCalls: [{ id: 'measure', type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command: 'npm run measure', pages: Array.from({ length: 200 }, (_, index) => `page-${index}`) }) } }],
   };
 
   const seen = [];

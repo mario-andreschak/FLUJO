@@ -24,7 +24,7 @@ export function ProgressBar({ done, total }: Progress) {
       value={(100 * done) / total}
       aria-label={t('machines.team.progress')}
       aria-valuetext={t('machines.team.tasksDone', { done, total })}
-      sx={{ width: 120, height: 4, borderRadius: 1, bgcolor: 'action.hover' }}
+      sx={{ display: 'inline-block', width: 120, height: 4, borderRadius: 1, bgcolor: 'action.hover' }}
     />
   );
 }

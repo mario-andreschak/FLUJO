@@ -1300,6 +1300,12 @@ describe('SchedulerService Persona dispatch adapter', () => {
     });
     expect(JSON.stringify(storage.get('pending_approvals'))).not.toContain('not-in-inbox');
 
+    const inDebugger = { ...approval, waitingReason: 'debug' };
+    mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({ dispatch: inDebugger, decision: 'queued' });
+    await expect(scheduler.fire(execution!, { kind: 'schedule', summary: 'Debugger' }, 'run_debug'))
+      .resolves.toMatchObject({ status: 'needs_approval', pausedInDebugger: true });
+    expect(approvalRecord).not.toHaveProperty('pausedInDebugger');
+
     // The approval route patches this row rather than replacing it. Verify the
     // real history implementation keeps immutable Persona/revision attribution.
     await updateRunRecord(execution!.id, 'run_approval', {

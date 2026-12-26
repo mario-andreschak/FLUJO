@@ -16,6 +16,7 @@ const TOPIC_OF_COLLECTION = new Map<string, ChangeTopic>([
   [StorageKey.FLOWS, 'agents'],
   [StorageKey.MCP_SERVERS, 'servers'],
   [StorageKey.MODELS, 'models'],
+  [StorageKey.A2A_AGENTS, 'models'],
   [StorageKey.PENDING_APPROVALS, 'automations'],
   [StorageKey.PLANNED_EXECUTIONS, 'automations'],
   [WORKSPACE_METADATA_FILE, 'projects'],
